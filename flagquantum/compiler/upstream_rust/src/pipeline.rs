@@ -2,7 +2,7 @@
 // (C) Copyright IBM 2025
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE.
-// Adapted to reuse compiler resources and follow the Python Level 2 preset.
+// Adapted to reuse compiler resources and follow the Python optimization presets.
 
 use crate::control_flow::{
     BranchRoutingTrace, contract_idle_wires, mark_branch_swaps, verify_branch_joins,
@@ -18,7 +18,7 @@ use qiskit_transpiler::equivalence::EquivalenceLibrary;
 use qiskit_transpiler::passes::sabre::heuristic::{Heuristic, SetScaling};
 use qiskit_transpiler::passes::sabre::sabre_layout_and_routing;
 use qiskit_transpiler::passes::vf2::{
-    Vf2PassConfiguration, Vf2PassReturn, vf2_layout_pass_average,
+    Vf2PassConfiguration, Vf2PassReturn, vf2_layout_pass_average, vf2_layout_pass_exact,
 };
 use qiskit_transpiler::passes::{
     Optimize1qGatesDecompositionState, UnitarySynthesisConfig, UnitarySynthesisState, apply_layout,
@@ -97,10 +97,11 @@ fn layout_for_level(
         }
     }
     let config = Vf2PassConfiguration {
-        call_limit: if level == 1 {
-            (Some(50_000), Some(1_000))
-        } else {
-            (Some(5_000_000), Some(10_000))
+        call_limit: match level {
+            1 => (Some(50_000), Some(1_000)),
+            2 => (Some(5_000_000), Some(10_000)),
+            3 => (Some(30_000_000), Some(100_000)),
+            _ => unreachable!("level zero starts from the trivial layout"),
         },
         time_limit: None,
         max_trials: None,
@@ -122,7 +123,7 @@ fn layout_for_level(
         dag,
         target,
         heuristic,
-        2,
+        if level == 3 { 4 } else { 2 },
         trials,
         trials,
         Some(seed),
@@ -148,18 +149,28 @@ fn improve_routed_layout(
     dag: &mut DAGCircuit,
     target: &Target,
     layout: &mut TranspileLayout,
+    level: u8,
+    strict: bool,
 ) -> Result<()> {
-    // Match the Level 2 preset's VF2PostLayout budgets and identity score.
+    let (call_limit, max_trials) = match (level, strict) {
+        (3, true) => (300_000, 2_500),
+        (3, false) => (30_000_000, 250_000),
+        (_, false) => (50_000, 2_500),
+        (_, true) => unreachable!("strict post-layout is only run at level three"),
+    };
     let config = Vf2PassConfiguration {
-        call_limit: (Some(50_000), Some(50_000)),
+        call_limit: (Some(call_limit), Some(call_limit)),
         time_limit: None,
-        max_trials: Some(2_500),
+        max_trials: Some(max_trials),
         shuffle_seed: None,
         score_initial_layout: true,
     };
-    if let Vf2PassReturn::Solution(placement) =
+    let result = if strict {
+        vf2_layout_pass_exact(dag, target, &config)?
+    } else {
         vf2_layout_pass_average(dag, target, &config, false, None)?
-    {
+    };
+    if let Vf2PassReturn::Solution(placement) = result {
         update_layout(dag, layout, |qubit| {
             placement[&VirtualQubit::new(qubit.0)].into()
         });
@@ -286,13 +297,14 @@ pub fn optimize_targetless(circuit: &CircuitData, level: u8) -> Result<DAGCircui
         if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
             dag = output;
         }
-        optimize_level_two(
+        optimize_with_synthesis(
             &mut dag,
             one_qubit,
             checker,
             unconstrained,
             None,
             approximation,
+            false,
             |_| Ok(()),
         )?;
         Ok(dag)
@@ -330,24 +342,40 @@ fn optimize_device_level_one(
     }
 }
 
-fn optimize_level_two(
+fn optimize_with_synthesis(
     dag: &mut DAGCircuit,
     one_qubit: &Optimize1qGatesDecompositionState,
     checker: &mut CommutationChecker,
     target: &Target,
     basis_names: Option<&[String]>,
     approximation: Option<f64>,
+    minimum_point: bool,
     mut repair_basis: impl FnMut(&mut DAGCircuit) -> Result<()>,
 ) -> Result<()> {
-    transform_blocks(dag, &mut |block| {
-        if let Some(output) = two_qubit_unitary_peephole_optimize(block, target, approximation)? {
-            *block = output;
-        }
-        Ok(())
-    })?;
+    let synthesize = |dag: &mut DAGCircuit| {
+        transform_blocks(dag, &mut |block| {
+            if let Some(output) = two_qubit_unitary_peephole_optimize(block, target, approximation)?
+            {
+                *block = output;
+            }
+            Ok(())
+        })
+    };
+    if !minimum_point {
+        synthesize(dag)?;
+    }
     let optimization_target = basis_names.map(|_| target);
-    let mut point = (dag.size(true)?, dag.depth(true)?);
+    let mut fixed_point = if minimum_point {
+        None
+    } else {
+        Some((dag.depth(true)?, dag.size(true)?))
+    };
+    let mut best: Option<((usize, usize), DAGCircuit)> = None;
+    let mut since_improvement = 0;
     loop {
+        if minimum_point {
+            synthesize(dag)?;
+        }
         run_remove_identity_equiv(dag, approximation, optimization_target)?;
         transform_blocks(dag, &mut |block| {
             run_optimize_1q_gates_decomposition(
@@ -365,17 +393,42 @@ fn optimize_level_two(
         })?;
         contract_idle_wires(dag)?;
         repair_basis(dag)?;
-        let next = (dag.size(true)?, dag.depth(true)?);
-        if next == point {
-            return Ok(());
+        let score = (dag.depth(true)?, dag.size(true)?);
+        if let Some(previous) = fixed_point.as_mut() {
+            if score == *previous {
+                return Ok(());
+            }
+            *previous = score;
+            continue;
         }
-        point = next;
+        // MinimumPoint first admits the result of an optimization round. A tie
+        // selects the current DAG; four worse rounds restore the saved minimum.
+        if let Some((best_score, best_dag)) = best.as_mut() {
+            match score.cmp(best_score) {
+                std::cmp::Ordering::Less => {
+                    *best_score = score;
+                    *best_dag = dag.clone();
+                    since_improvement = 1;
+                }
+                std::cmp::Ordering::Equal => return Ok(()),
+                std::cmp::Ordering::Greater => {
+                    since_improvement += 1;
+                    if since_improvement == 5 {
+                        std::mem::swap(dag, best_dag);
+                        return Ok(());
+                    }
+                }
+            }
+        } else {
+            best = Some((score, dag.clone()));
+            since_improvement = 1;
+        }
     }
 }
 
 impl StageResources {
     pub fn new(target: &Target, optimization_level: u8) -> Result<Self> {
-        if optimization_level > 2 {
+        if optimization_level > 3 {
             bail!("unsupported native device optimization level: {optimization_level}");
         }
         let mut basis_names = target
@@ -466,7 +519,7 @@ impl StageResources {
                 })?;
                 contract_idle_wires(&mut dag)?;
             }
-            2 => {
+            2 | 3 => {
                 if let Some((output, order)) = run_elide_permutations(&dag)? {
                     dag = output;
                     layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
@@ -504,7 +557,7 @@ impl StageResources {
                         .fixed_router
                         .insert(FixedRouter::new(target, &self.heuristic)?),
                 };
-                let trials = if self.optimization_level == 2 { 20 } else { 5 };
+                let trials = if self.optimization_level >= 2 { 20 } else { 5 };
                 let permutation = router.run(&mut dag, seed, trials)?;
                 layout.add_permutation_inside(|q| permutation[q.index()]);
                 true
@@ -521,7 +574,13 @@ impl StageResources {
                 self.optimization_level,
             )?;
             if used_sabre {
-                improve_routed_layout(&mut dag, target, &mut layout)?;
+                improve_routed_layout(
+                    &mut dag,
+                    target,
+                    &mut layout,
+                    self.optimization_level,
+                    false,
+                )?;
             }
             used_sabre
         };
@@ -542,16 +601,20 @@ impl StageResources {
         match self.optimization_level {
             0 => {}
             1 => optimize_device_level_one(&mut dag, &self.one_qubit, target, repair_basis)?,
-            2 => optimize_level_two(
+            2 | 3 => optimize_with_synthesis(
                 &mut dag,
                 &self.one_qubit,
                 &mut self.checker,
                 target,
                 Some(&self.basis_names),
                 approximation,
+                self.optimization_level == 3,
                 repair_basis,
             )?,
             _ => unreachable!("validated optimization level"),
+        }
+        if self.optimization_level == 3 && initial_layout.is_none() {
+            improve_routed_layout(&mut dag, target, &mut layout, 3, true)?;
         }
         let circuit = CircuitData::from_dag_ref(&dag)?;
         Ok((circuit, layout, branches))

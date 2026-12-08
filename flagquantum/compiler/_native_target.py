@@ -42,9 +42,9 @@ def compile_native_target(
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
 ) -> CircuitIR:
     """Compile against an explicit target and restore logical wire order."""
-    if type(optimization_level) is not int or optimization_level not in (0, 1, 2):
+    if type(optimization_level) is not int or optimization_level not in (0, 1, 2, 3):
         raise CompilationError(
-            "offline target compilation supports optimization levels 0, 1, and 2"
+            "offline target compilation supports optimization levels 0 through 3"
         )
     if target.keys() != {"coupling_map", "basis_gates"}:
         raise ValueError("offline compilation accepts coupling_map and basis_gates")

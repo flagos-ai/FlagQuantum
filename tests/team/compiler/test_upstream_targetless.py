@@ -472,7 +472,7 @@ def test_native_custom_passes_admit_matrix_results_and_refuse_nonconvergence() -
         _compile_targetless(source, passes={"example.grow": grow})
 
 
-@pytest.mark.parametrize("optimization_level", [0, 1, 2])
+@pytest.mark.parametrize("optimization_level", [0, 1, 2, 3])
 def test_device_compilation_relegalizes_custom_pass_with_fixed_layout(
     optimization_level: int,
 ) -> None:
@@ -535,7 +535,7 @@ def test_device_compilation_relegalizes_custom_pass_with_fixed_layout(
         )
 
 
-@pytest.mark.parametrize("optimization_level", [0, 1, 2])
+@pytest.mark.parametrize("optimization_level", [0, 1, 2, 3])
 def test_device_compilation_relegalizes_custom_feedback_pass(
     optimization_level: int,
 ) -> None:
