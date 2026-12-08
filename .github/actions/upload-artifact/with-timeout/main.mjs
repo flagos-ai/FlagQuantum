@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const DEFAULT_TIMEOUT_MS = 100_000;
 const KILL_GRACE_MS = 5_000;
+const DEFAULT_RETRY_DELAY_MS = 0;
 
 function integerEnvironment(name, fallback) {
   const raw = process.env[name];
@@ -40,6 +41,10 @@ function signalProcessTree(child, signal) {
       child.kill(signal);
     }
   }
+}
+
+function delay(milliseconds) {
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
 }
 
 function runUploader(entrypoint, timeoutMs) {
@@ -92,6 +97,10 @@ async function main() {
     "FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS",
     DEFAULT_TIMEOUT_MS,
   );
+  const retryDelayMs = integerEnvironment(
+    "FQ_ARTIFACT_RETRY_DELAY_MS",
+    DEFAULT_RETRY_DELAY_MS,
+  );
 
   if (!existsSync(entrypoint)) {
     console.error(`::error::Artifact uploader entrypoint is missing: ${entrypoint}`);
@@ -100,6 +109,13 @@ async function main() {
   }
   if (process.env.GITHUB_OUTPUT) {
     truncateSync(process.env.GITHUB_OUTPUT, 0);
+  }
+
+  if (retryDelayMs > 0) {
+    console.log(
+      `Waiting ${retryDelayMs} ms before retrying artifact finalization.`,
+    );
+    await delay(retryDelayMs);
   }
 
   const result = await runUploader(entrypoint, timeoutMs);
