@@ -359,16 +359,30 @@ def test_partial_source_caches_get_bounded_verified_api_repair_before_full_trans
         assert 'echo "complete=true"' in repair["run"]
         assert 'echo "complete=false"' in repair["run"]
         assert not repair.get("continue-on-error", False)
+        full_if = (
+            "steps.source-cache.outputs.complete != 'true' && "
+            "steps.source-repair.outputs.complete != 'true'"
+        )
         full = next(
-            step
-            for step in steps
-            if step.get("with", {}).get("name", "").startswith("ci-source-${{")
+            (
+                step
+                for step in steps
+                if step.get("with", {}).get("name", "").startswith("ci-source-${{")
+            ),
+            None,
         )
-        assert (
-            full["if"]
-            == "steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'"
-        )
-        assert full["with"]["digest-mismatch"] == "error"
+        if full is None:
+            full_retry = next(
+                step for step in steps if step.get("id") == "source-full-retry"
+            )
+            assert full_retry["if"] == full_if
+            assert (
+                full_retry["env"]["FQ_CI_SOURCE_ARTIFACT"]
+                == "ci-source-${{ needs.prepare-source.outputs.artifact-key }}"
+            )
+        else:
+            assert full["if"] == full_if
+            assert full["with"]["digest-mismatch"] == "error"
     assert {
         "coverage",
         "coverage-shard",
