@@ -554,8 +554,7 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
     assert all(
-        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
-        for row in rows
+        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
     assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"

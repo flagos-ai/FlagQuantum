@@ -154,7 +154,8 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
             if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
                 matrix = {
                     "include": [
-                        {"shard": i, "hosted-bucket": i % 8} for i in range(256)
+                        {"shard": i, "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7]}
+                        for i in range(256)
                     ]
                 }
             rows = matrix.get("include") or [
@@ -488,10 +489,8 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
     assert all(
-        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
-        for row in rows
+        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
-    assert all(row["hosted-bucket"] != 5 for row in rows)
     expected = {
         30: "fq-bw1100-16-cpu15-validation",
         31: "fq-bw1100-2-cpu14-validation",
