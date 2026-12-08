@@ -190,12 +190,12 @@ elif sys.platform == "darwin":
         ["-lomp"] if TORCH_USES_OPENMP else []
     )
 else:
+    # The kernels use torch::stable::parallel_for for threaded execution.
+    # Enable their SIMD directives without linking a second OpenMP runtime.
     CPP_FLAGS = ["-O3", "-g0", "-std=c++17"] + (
-        ["-fopenmp"] if TORCH_USES_OPENMP else []
+        ["-fopenmp-simd"] if TORCH_USES_OPENMP else []
     )
-    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../../torch/lib"] + (
-        ["-fopenmp"] if TORCH_USES_OPENMP else []
-    )
+    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../../torch/lib"]
 
 CPP_FLAGS.extend(
     [
