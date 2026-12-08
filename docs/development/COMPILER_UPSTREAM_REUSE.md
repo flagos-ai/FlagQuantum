@@ -5,6 +5,24 @@ compiler must reuse useful upstream work while preserving FlagQuantum IR,
 dependency direction, layout contracts, and independent correctness checks.
 Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
+## Native compiler integration in PR #1400
+
+FlagQuantum owns CircuitIR semantics, wire order, layout, and readout mapping.
+The code in native_pipeline/src orchestrates the Rust compilation stages and
+converts circuit data internally. Applications use the FlagQuantum compiler API
+and CircuitIR throughout. The native path runs without either Python SDK.
+[Native pipeline](../../flagquantum/compiler/native_pipeline/src)
+
+The build bundles selected Qiskit 2.6.2 Rust crates in vendor/qiskit. The pinned
+revision and NOTICE document their source and license. Adapted components,
+including SABRE routing and CZ-basis synthesis, retain source attribution.
+[Vendored sources](../../flagquantum/compiler/native_pipeline/vendor/qiskit)
+· [Pinned revision](../../flagquantum/compiler/native_pipeline/vendor/qiskit/UPSTREAM_REVISION)
+· [NOTICE](../../NOTICE)
+
+The following audit covers earlier changes and their validation. Its dependency
+and packaging statements refer to those changes.
+
 ## Inspected sources
 
 The routing implementation was inspected directly at these release revisions on
