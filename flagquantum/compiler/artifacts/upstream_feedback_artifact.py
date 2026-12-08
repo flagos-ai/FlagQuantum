@@ -5,9 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 
+from ...core.artifacts._feedback import (
+    _UpstreamFeedbackDeviceArtifact as _UpstreamFeedbackDeviceArtifact,
+)
+from ...core.artifacts._feedback import (
+    _ValidatedUpstreamFeedbackDevice as _ValidatedUpstreamFeedbackDevice,
+)
 from ...core.classical.control import validate_classical_control
 from ...core.classical.dataflow import ClassicalXor
 from ...core.ir.circuit import CircuitIR, Instruction
@@ -41,45 +47,24 @@ _BIT = re.compile(r"c\[([0-9]+)\]")
 _BRANCH = re.compile(r"if \((.+)\) \{(?: (.+) \})?")
 
 
-@dataclass(frozen=True)
-class _UpstreamFeedbackDeviceArtifact:
-    openqasm: str
-    receipt: str
-    identity: str
-
-
-@dataclass(frozen=True)
-class _ValidatedUpstreamFeedbackDevice:
-    """In-process evidence for a checked device program and source binding."""
-
-    artifact: _UpstreamFeedbackDeviceArtifact
-    replay: _UpstreamFeedbackCompilation
-    source_hash: str
-    snapshot_id: str
-    topology_identity: str
-    classical_width: int
-    evaluated_at: datetime | None
-
-    def bind(
-        self,
-        artifact: _UpstreamFeedbackDeviceArtifact,
-        source: CircuitIR,
-        snapshot: TargetCapabilitySnapshot,
-        coupling: CouplingMap | DirectedCouplingMap,
-        *,
-        evaluated_at: datetime | None = None,
-    ) -> None:
-        if (
-            self.artifact != artifact
-            or self.source_hash != source.content_hash
-            or self.snapshot_id != snapshot.snapshot_id
-            or self.topology_identity != coupling.topology_identity
-        ):
-            raise ArtifactCompilationError(
-                "local feedback conformance binding mismatch"
-            )
-        if evaluated_at is None or evaluated_at != self.evaluated_at:
-            _upstream_target_basis(snapshot, coupling, evaluated_at)
+def _bind_validated_feedback_device(
+    conformance: _ValidatedUpstreamFeedbackDevice,
+    artifact: _UpstreamFeedbackDeviceArtifact,
+    source: CircuitIR,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: CouplingMap | DirectedCouplingMap,
+    *,
+    evaluated_at: datetime | None = None,
+) -> None:
+    if (
+        conformance.artifact != artifact
+        or conformance.source_hash != source.content_hash
+        or conformance.snapshot_id != snapshot.snapshot_id
+        or conformance.topology_identity != coupling.topology_identity
+    ):
+        raise ArtifactCompilationError("local feedback conformance binding mismatch")
+    if evaluated_at is None or evaluated_at != conformance.evaluated_at:
+        _upstream_target_basis(snapshot, coupling, evaluated_at)
 
 
 def _digest(text: str) -> str:
@@ -255,7 +240,7 @@ def _encode_verified_feedback_device(
     str,
     int,
 ]:
-    from ...runtime.dynamic.dialects.openqasm3 import _dynamic_qasm3_lines
+    from ...core.artifacts._dynamic_openqasm3 import _dynamic_qasm3_lines
 
     try:
         _validate_seed(seed)

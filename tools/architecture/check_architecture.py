@@ -620,10 +620,15 @@ def architecture_errors() -> tuple[str, ...]:
 
         if relative.startswith("flagquantum/compiler/"):
             forbidden = tuple(boundaries["compiler_forbidden"])
-            for module, _ in imports:
-                if any(part in module.split(".") for part in forbidden):
+            for module, name in imports:
+                parts = module.split(".")
+                if parts[0] != "flagquantum":
+                    continue
+                layer = parts[1] if len(parts) > 1 else name
+                if layer in forbidden:
+                    target = module if len(parts) > 1 else f"flagquantum.{name}"
                     errors.append(
-                        f"{relative}: compiler imports forbidden layer {module}"
+                        f"{relative}: compiler imports forbidden layer {target}"
                     )
 
         if relative.startswith("flagquantum/runtime/"):

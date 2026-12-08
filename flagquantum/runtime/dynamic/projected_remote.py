@@ -12,21 +12,22 @@ from os import getpid
 from threading import local
 from typing import TYPE_CHECKING
 
-from ...compiler.artifacts.routing_evidence import stable_payload_sha256
-from ...compiler.artifacts.upstream_feedback_artifact import (
+from ...compute.remote.package import CloudBackendProfile
+from ...core.artifacts._feedback import (
     _UpstreamFeedbackDeviceArtifact,
-    _validate_replayed_feedback_device,
     _ValidatedUpstreamFeedbackDevice,
 )
-from ...compiler.topology.coupling import CouplingMap
-from ...compiler.topology.directed_topology import DirectedCouplingMap
-from ...compute.remote.package import CloudBackendProfile
+from ...core.artifacts.compilation._shared import _canonical_bytes
 from ...core.ir.circuit import CircuitIR
 from ...core.target_capabilities import RequirementSet, TargetCapabilitySnapshot
 from ...dynamic import DynamicCircuit
 from ...errors import CapabilityError
 from .remote_capabilities import _dynamic_remote_requirements_from_ir
 from .remote_preflight import _evaluate_dynamic_remote_preflight
+from .remote_sealing import (
+    _projected_feedback_topology,
+    _verify_projected_feedback_text,
+)
 
 if TYPE_CHECKING:
     from ..results import ExecutionResult
@@ -368,11 +369,9 @@ def _admit_projected_dynamic_device(
 ) -> _ProjectedDynamicAdmission:
     """Bind a provider adapter's verified decision to one replayed device payload."""
     target = f"{backend.provider.lower()}:{backend.name}"
-    coupling = backend.coupling_map
+    coupling = _projected_feedback_topology(backend)
     if (
-        not isinstance(coupling, (CouplingMap, DirectedCouplingMap))
-        or coupling.n_qubits != backend.n_qubits
-        or not backend.supports_openqasm
+        not backend.supports_openqasm
         or not backend.supports_dynamic_circuits
         or (backend.dynamic_dialect or "openqasm3") != "openqasm3"
         or snapshot.target_identity.target_id != target
@@ -395,21 +394,14 @@ def _admit_projected_dynamic_device(
     ):
         raise CapabilityError("projected_dynamic_provider_binding_mismatch")
 
-    if local_conformance is None:
-        validated = _validate_replayed_feedback_device(
-            artifact,
-            source,
-            snapshot,
-            coupling,
-            evaluated_at=evaluated_at,
-        )
-    else:
-        # The sender just parsed and checked the exact text it is now sealing.
-        # Wire readers always take the independent parsing path above.
-        local_conformance.bind(
-            artifact, source, snapshot, coupling, evaluated_at=evaluated_at
-        )
-        validated = local_conformance
+    validated = _verify_projected_feedback_text(
+        artifact,
+        source,
+        coupling,
+        snapshot,
+        evaluated_at=evaluated_at,
+        local_conformance=local_conformance,
+    )
     replay = validated.replay
     classical_width = validated.classical_width
     if replay.branch_traces is None:
@@ -496,15 +488,20 @@ def _admit_projected_dynamic_device(
                 "projected_dynamic_capability_mismatch: "
                 + ", ".join(decision.blocker_codes)
             )
-    identity = stable_payload_sha256(
-        {
-            "target": target,
-            "snapshot": snapshot.snapshot_id,
-            "receipt": artifact.identity,
-            "requirements": [decision.requirement_set_id for decision in decisions],
-            "provider": stable_payload_sha256(dict(provider_legality)),
-        }
-    )
+    provider_digest = hashlib.sha256(
+        _canonical_bytes(dict(provider_legality))
+    ).hexdigest()
+    identity = hashlib.sha256(
+        _canonical_bytes(
+            {
+                "target": target,
+                "snapshot": snapshot.snapshot_id,
+                "receipt": artifact.identity,
+                "requirements": [decision.requirement_set_id for decision in decisions],
+                "provider": provider_digest,
+            }
+        )
+    ).hexdigest()
     written = frozenset(
         op.metadata["classical_bit"]
         for op in replay.program.instructions

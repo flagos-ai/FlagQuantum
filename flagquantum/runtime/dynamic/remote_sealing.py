@@ -5,17 +5,33 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from flagquantum.compiler.artifacts.routing_evidence import stable_payload_sha256
 from flagquantum.compute.remote.package import (
+    CloudBackendProfile,
     DeploymentPackage,
     validate_deployment_package,
 )
+from flagquantum.core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
+from flagquantum.core.artifacts._feedback import (
+    FeedbackCompilationArtifact,
+    _UpstreamFeedbackDeviceArtifact,
+    _ValidatedUpstreamFeedbackDevice,
+)
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.errors import CapabilityError
 from flagquantum.runtime.dynamic.deployment import create_dynamic_deployment_package
 from flagquantum.runtime.dynamic.routing_rematch import _DynamicRoutingRematchDecision
+
+if TYPE_CHECKING:
+    from flagquantum.compiler.topology.coupling import CouplingMap
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+
+    _ProjectedFeedbackTopology: TypeAlias = CouplingMap | DirectedCouplingMap
 
 _SEAL_SCHEMA = "flagquantum_dynamic_remote_package_seal_v1"
 
@@ -138,3 +154,73 @@ def _validate_dynamic_remote_package_seal(
 
 
 __all__: tuple[str, ...] = ()
+
+
+def _verify_projected_feedback_text(
+    artifact: _UpstreamFeedbackDeviceArtifact,
+    source: CircuitIR,
+    coupling: _ProjectedFeedbackTopology,
+    snapshot: TargetCapabilitySnapshot,
+    *,
+    evaluated_at: datetime | None,
+    local_conformance: _ValidatedUpstreamFeedbackDevice | None,
+) -> _ValidatedUpstreamFeedbackDevice:
+    """Verify device text independently, or rebind a local verification."""
+    from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
+        _bind_validated_feedback_device,
+        _validate_replayed_feedback_device,
+    )
+
+    if local_conformance is None:
+        return _validate_replayed_feedback_device(
+            artifact, source, snapshot, coupling, evaluated_at=evaluated_at
+        )
+    # Wire readers always parse independently. The sender can reuse its proof
+    # only while the exact circuit, target and receipt are still identical.
+    _bind_validated_feedback_device(
+        local_conformance,
+        artifact,
+        source,
+        snapshot,
+        coupling,
+        evaluated_at=evaluated_at,
+    )
+    return local_conformance
+
+
+def _projected_feedback_topology(
+    backend: CloudBackendProfile,
+) -> _ProjectedFeedbackTopology:
+    from flagquantum.compiler.topology.coupling import CouplingMap
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+
+    coupling = backend.coupling_map
+    if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)) or (
+        coupling.n_qubits != backend.n_qubits
+    ):
+        raise CapabilityError("projected_dynamic_target_incompatible")
+    return coupling
+
+
+def _verify_projected_feedback_artifact(
+    artifact: FeedbackCompilationArtifact,
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: _ProjectedFeedbackTopology,
+    *,
+    evaluated_at: datetime | None,
+    expected_initial_layout: tuple[int, ...] | None,
+) -> _ValidatedUpstreamFeedbackDevice:
+    """Replay a transported compiler artifact at the deployment boundary."""
+    from flagquantum.compiler.artifacts.projected_feedback_handoff import (
+        verify_feedback_compilation_artifact,
+    )
+
+    return verify_feedback_compilation_artifact(
+        artifact,
+        source,
+        snapshot,
+        coupling,
+        evaluated_at=evaluated_at,
+        expected_initial_layout=expected_initial_layout,
+    )

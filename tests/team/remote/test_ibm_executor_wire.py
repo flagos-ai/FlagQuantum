@@ -11,7 +11,6 @@ from zlib import compress
 
 import numpy as np
 import pytest
-
 from flagquantum.compiler.artifacts.artifact_compilation import ArtifactCompilationError
 from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
     _compile_validated_upstream_feedback_device,
@@ -760,9 +759,9 @@ def test_public_ibm_static_sampling_compilation_can_round_trip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import flagquantum as fq
+    from flagquantum.compiler.artifacts import projected_handoff
     from flagquantum.compute.remote import ibm_executor_target
     from flagquantum.core.ir import MeasurementNode
-    from flagquantum.runtime import projected_static_execution
 
     def refuse_compilation(*args, **kwargs):
         raise AssertionError("native compiler called")
@@ -823,7 +822,7 @@ def test_public_ibm_static_sampling_compilation_can_round_trip(
                     fq.run(portable, target=nested)
                 with monkeypatch.context() as stale:
                     stale.setattr(
-                        projected_static_execution,
+                        projected_handoff,
                         "_check_freshness",
                         reject_stale_snapshot,
                     )

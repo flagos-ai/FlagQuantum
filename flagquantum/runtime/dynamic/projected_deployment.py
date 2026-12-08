@@ -8,32 +8,17 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from os import getpid
-from threading import local
 from typing import TYPE_CHECKING, Any, Protocol
 
-from ...compiler.artifacts.artifact_compilation import (
-    _read_bound_circuit_artifact,
-    _resolve_circuit_artifact_lineage,
-)
-from ...compiler.artifacts.projected_feedback_handoff import (
-    FeedbackCompilationArtifact,
-    verify_feedback_compilation_artifact,
-)
-from ...compiler.artifacts.upstream_feedback_artifact import (
-    _compile_validated_upstream_feedback_device,
-    _ValidatedUpstreamFeedbackDevice,
-)
-from ...compiler.artifacts.upstream_static_compilation import (
-    _prepare_upstream_compiler,
-    _PreparedUpstreamCompiler,
-)
-from ...compiler.construction.circuit import instruction_parameter_names
-from ...compiler.topology.coupling import CouplingMap
-from ...compiler.topology.directed_topology import DirectedCouplingMap
 from ...compute.remote.package import CloudBackendProfile, DeploymentPackage
 from ...core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
+from ...core.artifacts._feedback import (
+    FeedbackCompilationArtifact,
+    _ValidatedUpstreamFeedbackDevice,
+)
 from ...core.classical.control import validate_classical_control
 from ...core.ir.circuit import CircuitIR
+from ...core.parameters import parameter_names_in_value
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CapabilityError
 from .projected_remote import (
@@ -44,32 +29,17 @@ from .projected_remote import (
     _seal_projected_dynamic_package,
 )
 from .remote_preflight import _evaluate_dynamic_remote_preflight
+from .remote_sealing import (
+    _projected_feedback_topology,
+    _verify_projected_feedback_artifact,
+)
 
 if TYPE_CHECKING:
     from ...dynamic import DynamicCircuit
     from ..results import ExecutionResult
+    from .remote_sealing import _ProjectedFeedbackTopology
 
-_prepared_feedback_state = local()
 _FEEDBACK_VIEW = "org.flagquantum.target-feedback-compilation-v1"
-
-
-def _prepare_projected_feedback(
-    snapshot: TargetCapabilitySnapshot,
-    coupling: CouplingMap | DirectedCouplingMap,
-    evaluated_at: datetime | None,
-) -> _PreparedUpstreamCompiler:
-    # Compilation resources are mutable and confined to the calling thread.
-    key = (getpid(), snapshot.snapshot_id, coupling.topology_identity, evaluated_at)
-    previous: (
-        tuple[tuple[int, str, str, datetime | None], _PreparedUpstreamCompiler] | None
-    ) = getattr(_prepared_feedback_state, "compiler", None)
-    if previous is not None and previous[0] == key:
-        return previous[1]
-    compiler = _prepare_upstream_compiler(
-        snapshot, coupling, evaluated_at=evaluated_at, feedback=True
-    )
-    _prepared_feedback_state.compiler = key, compiler
-    return compiler
 
 
 class _ProjectedDynamicAdapter(Protocol):
@@ -250,16 +220,14 @@ def _projected_feedback_view(
 def _validate_projected_feedback_source(
     source: CircuitIR,
     target: _ProjectedDynamicTarget,
-) -> tuple[CouplingMap | DirectedCouplingMap, _ProjectedProgramRequirements]:
+) -> tuple[_ProjectedFeedbackTopology, _ProjectedProgramRequirements]:
     profile, snapshot = target.profile, target.snapshot
-    coupling = profile.coupling_map
+    coupling = _projected_feedback_topology(profile)
     target_id = f"{profile.provider.lower()}:{profile.name}"
     if (
-        not isinstance(coupling, (CouplingMap, DirectedCouplingMap))
-        or not profile.supports_openqasm
+        not profile.supports_openqasm
         or not profile.supports_dynamic_circuits
         or (profile.dynamic_dialect or "openqasm3") != "openqasm3"
-        or coupling.n_qubits != profile.n_qubits
         or snapshot.target_identity.target_id != target_id
         or source.n_wires > profile.n_qubits
     ):
@@ -273,7 +241,7 @@ def _validate_projected_feedback_source(
         raise ValueError("dynamic hardware deployment requires one circuit")
     if source.observables or source.measurements:
         raise CapabilityError("dynamic hardware output must be requested at execution")
-    if instruction_parameter_names(source.instructions):
+    if any(parameter_names_in_value(op.params) for op in source.instructions):
         raise ValueError("dynamic deployment requires all parameters to be bound")
 
     classical_width = validate_classical_control(
@@ -304,11 +272,14 @@ def _compile_projected_feedback(
     initial_layout: tuple[int, ...] | None,
 ) -> tuple[_ValidatedUpstreamFeedbackDevice, _ProjectedProgramRequirements]:
     coupling, source_proof = _validate_projected_feedback_source(source, target)
-    compiler = _prepare_projected_feedback(
-        target.snapshot, coupling, target.evaluated_at
-    )
-    conformance = _compile_validated_upstream_feedback_device(
-        source, compiler, initial_layout=initial_layout
+    from .deployment import _compile_projected_feedback_program
+
+    conformance = _compile_projected_feedback_program(
+        source,
+        target.snapshot,
+        coupling,
+        evaluated_at=target.evaluated_at,
+        initial_layout=initial_layout,
     )
     return conformance, source_proof
 
@@ -415,10 +386,11 @@ def _create_projected_dynamic_deployment_package(
     if compiled_artifact is not None:
         if not isinstance(circuit, (ProgramArtifactV2, CircuitArtifactBindingResult)):
             raise TypeError("compiled feedback deployment requires its source artifact")
-        bound, _, _ = _resolve_circuit_artifact_lineage(circuit)
-        source = _read_bound_circuit_artifact(bound)
+        from .deployment import _read_projected_feedback_source
+
+        source = _read_projected_feedback_source(circuit)
         coupling, source_proof = _validate_projected_feedback_source(source, target)
-        conformance = verify_feedback_compilation_artifact(
+        conformance = _verify_projected_feedback_artifact(
             compiled_artifact,
             circuit,
             target.snapshot,

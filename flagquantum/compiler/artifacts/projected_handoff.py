@@ -15,6 +15,7 @@ from ...core._artifacts import (
     ProgramArtifactV2,
     ProgramArtifactV3,
 )
+from ...core.artifacts._topology import PROJECTED_TOPOLOGY as PROJECTED_TOPOLOGY
 from ...core.artifacts.compilation._shared import CouplingEvidence
 from ...core.artifacts.compilation._v2 import DirectedCouplingEvidence
 from ...core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
@@ -48,7 +49,6 @@ from .upstream_static_compilation import (
     _UpstreamSampleCompilation,
 )
 
-PROJECTED_TOPOLOGY = "org.flagquantum.projected-topology-v1"
 _handoff_state = local()
 
 

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
 from flagquantum.circuit import Circuit
@@ -19,15 +20,29 @@ from flagquantum.compiler.artifacts.routing_evidence import (
 )
 from flagquantum.compiler.formats.openqasm import emit_openqasm
 from flagquantum.compiler.formats.qcis import emit_qcis
+from flagquantum.core._artifacts import ProgramArtifactV2
 from flagquantum.core.ir.circuit import (
     CircuitIR,
     Instruction,
     MeasurementNode,
     _reject_native_circuit_input,
 )
+from flagquantum.core.measurement import OutputRequest
+from flagquantum.errors import ValidationError
 from flagquantum.runtime.parallel import group_observables
 
 if TYPE_CHECKING:
+    from flagquantum.compiler.topology.coupling import CouplingMap
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+    from flagquantum.compute.remote.validation import ArtifactDeploymentDryRun
+    from flagquantum.core._artifacts import (
+        CircuitArtifactBindingResult,
+        ProgramArtifactV3,
+    )
+    from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
+    from flagquantum.core.target_capabilities import TargetCapabilitySnapshot
+
+    _ProjectedStaticTopology: TypeAlias = CouplingMap | DirectedCouplingMap
     from flagquantum.compute.remote.qpu.contracts import (
         DeploymentResult,
         QuantumProvider,
@@ -294,3 +309,176 @@ def deploy_circuit(
         metadata=metadata,
     )
     return provider.run(package)
+
+
+@dataclass(frozen=True)
+class _ProjectedSamplePlan:
+    source: ProgramArtifactV2
+    program: CircuitIR
+    initial_layout: tuple[int, ...]
+    final_layout: tuple[int, ...]
+    artifact: ProgramArtifactV3
+    evidence: CompilationEvidenceBundleV5
+    producer_identity: str
+
+
+def _sampling_source(program: CircuitIR) -> CircuitIR:
+    if program.measurements:
+        return program
+    return replace(
+        program,
+        measurements=(MeasurementNode("samples", tuple(range(program.n_wires))),),
+    )
+
+
+def _build_projected_sample_plan(
+    program: CircuitIR,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: _ProjectedStaticTopology,
+    evaluated_at: datetime | None,
+    target_qubits: Sequence[int] | None,
+) -> _ProjectedSamplePlan:
+    from flagquantum.compiler.artifacts.projected_handoff import (
+        _compile_projected_handoff,
+        _projected_handoff_identity,
+    )
+
+    program = _sampling_source(program)
+    source = ProgramArtifactV2.from_circuit_ir(program, producer="flagquantum")
+    compiled, artifact, evidence = _compile_projected_handoff(
+        source,
+        snapshot,
+        coupling,
+        producer="flagquantum",
+        evaluated_at=evaluated_at,
+        initial_layout=None if target_qubits is None else tuple(target_qubits),
+        local_program=program,
+    )
+    return _ProjectedSamplePlan(
+        source,
+        compiled.legalization.program,
+        compiled.initial_layout,
+        compiled.final_layout,
+        artifact,
+        evidence,
+        _projected_handoff_identity(source, snapshot, artifact, evidence),
+    )
+
+
+def _check_projected_static_target(
+    snapshot: TargetCapabilitySnapshot,
+    coupling: _ProjectedStaticTopology,
+    evaluated_at: datetime | None,
+) -> None:
+    from flagquantum.compiler.artifacts.projected_handoff import (
+        _check_freshness,
+        _check_topology,
+    )
+
+    _check_freshness(snapshot, evaluated_at)
+    _check_topology(snapshot, coupling)
+
+
+def _compile_projected_unitary_program(
+    program: CircuitIR,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: _ProjectedStaticTopology,
+    evaluated_at: datetime | None,
+    initial_layout: tuple[int, ...] | None,
+) -> tuple[CircuitIR, tuple[int, ...], tuple[int, ...], int]:
+    from flagquantum.compiler.artifacts.projected_handoff import _prepared_target
+    from flagquantum.compiler.registers.primitives.global_phase import scalar_phase_ir
+
+    compiler = _prepared_target(snapshot, coupling, evaluated_at)
+    legalized, initial, final, phase, restore_phase = (
+        compiler._compile_restored_unitary(
+            replace(program, observables=()), initial_layout=initial_layout
+        )
+    )
+    physical = legalized.program
+    correction = scalar_phase_ir(0, math.remainder(phase + restore_phase, math.tau))
+    return (
+        replace(physical, instructions=physical.instructions + correction),
+        initial,
+        final,
+        len(physical.instructions),
+    )
+
+
+def _projected_sampling_request(
+    program: CircuitIR,
+    outputs: OutputRequest | Sequence[OutputRequest] | None,
+    shots: int | None,
+) -> tuple[OutputRequest | Sequence[OutputRequest] | None, int | None]:
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _validate_upstream_sample_source,
+    )
+
+    if program.measurements:
+        measurement = _validate_upstream_sample_source(program)
+        transport_placeholder = (
+            measurement.kind == "samples"
+            and measurement.shots is None
+            and not measurement.metadata
+            and measurement.wires == tuple(range(program.n_wires))
+        )
+        if outputs is not None and not transport_placeholder:
+            raise ValidationError(
+                "outputs cannot be supplied when the program already contains measurement requests"
+            )
+        if outputs is None:
+            metadata = measurement.metadata
+            outputs = OutputRequest(
+                "counts" if measurement.kind == "counts" else "samples",
+                measurement.wires,
+                name=metadata.get("name", metadata.get("fq_output_name")),
+            )
+        if measurement.shots is not None:
+            if shots is not None and shots != measurement.shots:
+                raise ValidationError(
+                    "shots conflict with the circuit measurement request"
+                )
+            if shots is None:
+                shots = measurement.shots
+    return outputs, shots
+
+
+def _prepare_projected_static_submission(
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    artifact: ProgramArtifactV3,
+    evidence: CompilationEvidenceBundleV5,
+    *,
+    snapshot: TargetCapabilitySnapshot,
+    shots: int,
+    evaluated_at: datetime | None,
+    trusted_producer_identity: str | None,
+) -> tuple[ArtifactDeploymentDryRun, str]:
+    from flagquantum.compiler.artifacts.projected_handoff import (
+        _projected_handoff_identity,
+        _record_projected_handoff_proof,
+    )
+
+    if trusted_producer_identity is not None:
+        # A bound runtime proof may restore the sender's local compiler proof
+        # after an unrelated compilation replaced its thread slot.
+        _record_projected_handoff_proof(trusted_producer_identity)
+
+    from flagquantum.compute.remote.validation import prepare_artifact_deployment
+
+    identity = snapshot.target_identity
+    request = prepare_artifact_deployment(
+        artifact,
+        snapshot=snapshot,
+        source=source,
+        compilation_evidence=evidence,
+        provider=identity.provider,
+        target_id=identity.target_id,
+        shots=shots,
+        evaluated_at=evaluated_at,
+    )
+    # Authorize the receiver's fast path only after the local source replay
+    # has matched the executable (or reused an exact trusted producer proof).
+    expected_producer_identity = _projected_handoff_identity(
+        source, snapshot, artifact, evidence
+    )
+    return request, expected_producer_identity

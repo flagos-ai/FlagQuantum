@@ -2798,7 +2798,7 @@ def test_upstream_feedback_keeps_algorithmic_swaps_inside_routed_branches(
         device._verify_upstream_feedback_recompilation(
             altered_artifact, source.to_ir(), compiler
         )
-    from flagquantum.runtime.dynamic.dialects import openqasm3
+    from flagquantum.core.artifacts import _dynamic_openqasm3 as openqasm3
 
     render = openqasm3._dynamic_qasm3_lines
 

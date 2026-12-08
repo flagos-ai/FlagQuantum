@@ -1,8 +1,14 @@
 """Translate CircuitIR feedback into the upstream native preset."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
+from ...core.artifacts._feedback import (
+    _BranchTrace as _BranchTrace,
+)
+from ...core.artifacts._feedback import (
+    _UpstreamFeedbackCompilation as _UpstreamFeedbackCompilation,
+)
 from ...core.classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
@@ -26,19 +32,6 @@ from .upstream_static_compilation import (
     _upstream_gate_operands,
     _upstream_matrix_values,
 )
-
-_BranchTrace = tuple[
-    tuple[tuple[int, int], ...], tuple[int, ...], tuple[tuple[int, int], ...]
-]
-
-
-@dataclass(frozen=True)
-class _UpstreamFeedbackCompilation:
-    program: CircuitIR
-    initial_layout: tuple[int, ...]
-    final_layout: tuple[int, ...]
-    branch_traces: tuple[_BranchTrace, ...] | None = None
-    requested_initial_layout: tuple[int, ...] | None = None
 
 
 def _encode_feedback(

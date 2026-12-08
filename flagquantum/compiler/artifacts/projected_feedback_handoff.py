@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import re
-from dataclasses import dataclass
 from datetime import datetime
 
 from ...core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
+from ...core.artifacts._feedback import (
+    FeedbackCompilationArtifact as FeedbackCompilationArtifact,
+)
 from ...core.classical.control import is_classical_control_instruction
 from ...core.ir.circuit import CircuitIR
 from ...core.target_capabilities import (
@@ -27,110 +27,11 @@ from .artifact_compilation import (
     _resolve_circuit_artifact_lineage,
 )
 from .projected_handoff import _check_freshness, _check_topology, _prepared_target
-from .routing_evidence import stable_payload_sha256
 from .upstream_feedback_artifact import (
     _compile_validated_upstream_feedback_device,
     _requested_feedback_layout,
-    _UpstreamFeedbackDeviceArtifact,
     _ValidatedUpstreamFeedbackDevice,
 )
-
-_SCHEMA = "flagquantum.projected_feedback_artifact.v1"
-_DIGEST = re.compile(r"[0-9a-f]{64}")
-
-
-@dataclass(frozen=True)
-class FeedbackCompilationArtifact:
-    """Transfer a sealed device program together with its bound source lineage."""
-
-    producer: str
-    source_artifact_identity: str
-    circuit_artifact_identity: str
-    binding_identity: str | None
-    device: _UpstreamFeedbackDeviceArtifact
-    artifact_identity: str = ""
-
-    def __post_init__(self) -> None:
-        if type(self.producer) is not str or not self.producer.strip():
-            raise ValueError("feedback artifact requires a producer")
-        for digest in (self.source_artifact_identity, self.circuit_artifact_identity):
-            if type(digest) is not str or _DIGEST.fullmatch(digest) is None:
-                raise ValueError("invalid feedback artifact source lineage")
-        binding = self.binding_identity
-        if binding is not None and (
-            type(binding) is not str or _DIGEST.fullmatch(binding) is None
-        ):
-            raise ValueError("invalid feedback artifact parameter binding")
-        if type(self.device) is not _UpstreamFeedbackDeviceArtifact or any(
-            type(value) is not str or not value
-            for value in (
-                self.device.openqasm,
-                self.device.receipt,
-                self.device.identity,
-            )
-        ):
-            raise ValueError("feedback artifact requires a sealed device program")
-        if (
-            hashlib.sha256(self.device.receipt.encode()).hexdigest()
-            != self.device.identity
-        ):
-            raise ValueError("feedback device receipt identity mismatch")
-        identity = stable_payload_sha256(self._fields())
-        if self.artifact_identity and self.artifact_identity != identity:
-            raise ValueError("feedback compilation artifact identity mismatch")
-        object.__setattr__(self, "artifact_identity", identity)
-
-    def _fields(self) -> dict[str, object]:
-        return {
-            "schema": _SCHEMA,
-            "producer": self.producer,
-            "source_artifact_identity": self.source_artifact_identity,
-            "circuit_artifact_identity": self.circuit_artifact_identity,
-            "binding_identity": self.binding_identity,
-            "device": {
-                "openqasm": self.device.openqasm,
-                "receipt": self.device.receipt,
-                "identity": self.device.identity,
-            },
-        }
-
-    def to_json(self) -> str:
-        return json.dumps(
-            self._fields() | {"artifact_identity": self.artifact_identity},
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-
-    @classmethod
-    def from_json(cls, text: str) -> FeedbackCompilationArtifact:
-        fields = json.loads(text)
-        if (
-            not isinstance(fields, dict)
-            or set(fields)
-            != {
-                "schema",
-                "producer",
-                "source_artifact_identity",
-                "circuit_artifact_identity",
-                "binding_identity",
-                "device",
-                "artifact_identity",
-            }
-            or fields.pop("schema") != _SCHEMA
-        ):
-            raise ValueError("invalid feedback compilation artifact fields")
-        device = fields.pop("device")
-        if not isinstance(device, dict) or set(device) != {
-            "openqasm",
-            "receipt",
-            "identity",
-        }:
-            raise ValueError("invalid feedback compilation device artifact")
-        result = cls(device=_UpstreamFeedbackDeviceArtifact(**device), **fields)
-        if result.to_json() != text:
-            raise ValueError("feedback compilation artifact is not canonical")
-        return result
 
 
 def _compile_feedback_artifact(

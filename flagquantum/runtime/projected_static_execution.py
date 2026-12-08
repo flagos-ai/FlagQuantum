@@ -7,39 +7,22 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime
-from math import remainder, tau
 from os import getpid
 from typing import TYPE_CHECKING, Protocol
 
-from ..compiler.artifacts.projected_handoff import (
-    PROJECTED_TOPOLOGY,
-    _check_freshness,
-    _check_topology,
-    _compile_projected_handoff,
-    _prepared_target,
-    _projected_handoff_identity,
-    _record_projected_handoff_proof,
-)
-from ..compiler.artifacts.upstream_static_compilation import (
-    _validate_upstream_sample_source,
-)
-from ..compiler.registers.primitives.global_phase import scalar_phase_ir
 from ..core._artifacts import ProgramArtifactV2
-from ..core.ir import CircuitIR, MeasurementNode
+from ..core.artifacts._topology import PROJECTED_TOPOLOGY
+from ..core.ir import CircuitIR
 from ..core.measurement import OutputRequest
-from ..errors import CapabilityError, ValidationError
+from ..errors import CapabilityError
 from .projected_outputs import _project_execution_result, _projected_output
 
 if TYPE_CHECKING:
-    from ..compiler.artifacts.upstream_static_compilation import (
-        _UpstreamSampleCompilation,
-    )
-    from ..compiler.topology.coupling import CouplingMap
-    from ..compiler.topology.directed_topology import DirectedCouplingMap
     from ..compute.remote.validation import ArtifactDeploymentDryRun
     from ..core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV3
     from ..core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
     from ..core.target_capabilities import TargetCapabilitySnapshot
+    from .planner.deployment import _ProjectedSamplePlan, _ProjectedStaticTopology
     from .results import ExecutionResult
 
 
@@ -58,7 +41,7 @@ class _ProjectedStaticAdapter(Protocol):
 @dataclass(frozen=True)
 class _ProjectedStaticTarget:
     snapshot: TargetCapabilitySnapshot
-    coupling: CouplingMap | DirectedCouplingMap
+    coupling: _ProjectedStaticTopology
     adapter: _ProjectedStaticAdapter
     evaluated_at: datetime | None = None
 
@@ -127,39 +110,6 @@ def _resolve_qualified_projected_static_target(
     return None
 
 
-def _sampling_source(program: CircuitIR) -> CircuitIR:
-    if program.measurements:
-        return program
-    return replace(
-        program,
-        measurements=(MeasurementNode("samples", tuple(range(program.n_wires))),),
-    )
-
-
-def _build_projected_static(
-    program: CircuitIR,
-    target: _ProjectedStaticTarget,
-    target_qubits: Sequence[int] | None,
-) -> tuple[
-    ProgramArtifactV2,
-    _UpstreamSampleCompilation,
-    ProgramArtifactV3,
-    CompilationEvidenceBundleV5,
-]:
-    program = _sampling_source(program)
-    source = ProgramArtifactV2.from_circuit_ir(program, producer="flagquantum")
-    compiled, executable, evidence = _compile_projected_handoff(
-        source,
-        target.snapshot,
-        target.coupling,
-        producer="flagquantum",
-        evaluated_at=target.evaluated_at,
-        initial_layout=None if target_qubits is None else tuple(target_qubits),
-        local_program=program,
-    )
-    return source, compiled, executable, evidence
-
-
 _STATIC_SAMPLE_VIEW = "org.flagquantum.target-sampling-compilation-v1"
 _STATIC_UNITARY_VIEW = "org.flagquantum.target-unitary-compilation-v1"
 
@@ -223,12 +173,11 @@ def _projected_sampling_view(
     source: CircuitIR,
     target: _ProjectedStaticTarget,
     target_qubits: Sequence[int] | None,
-    compiled: _UpstreamSampleCompilation,
-    artifact: ProgramArtifactV3,
+    plan: _ProjectedSamplePlan,
 ) -> CircuitIR:
-    physical = compiled.legalization.program
+    physical = plan.program
     measurement = source.measurements[0]
-    logical_readout = tuple(compiled.final_layout[wire] for wire in measurement.wires)
+    logical_readout = tuple(plan.final_layout[wire] for wire in measurement.wires)
     return replace(
         physical,
         measurements=(replace(measurement, wires=logical_readout),),
@@ -240,9 +189,9 @@ def _projected_sampling_view(
                 "requested_layout": (
                     None if target_qubits is None else tuple(target_qubits)
                 ),
-                "initial_layout": compiled.initial_layout,
-                "final_layout": compiled.final_layout,
-                "artifact_identity": artifact.artifact_identity,
+                "initial_layout": plan.initial_layout,
+                "final_layout": plan.final_layout,
+                "artifact_identity": plan.artifact.artifact_identity,
             },
         },
     )
@@ -268,8 +217,11 @@ def _reuse_projected_sampling_proof(
     binding = _static_binding(target)
     proof = None if binding is None else binding.sampling_proof
     if proof is not None and view.content_hash == proof.view_hash:
-        _check_freshness(target.snapshot, target.evaluated_at)
-        _check_topology(target.snapshot, target.coupling)
+        from .planner.deployment import _check_projected_static_target
+
+        _check_projected_static_target(
+            target.snapshot, target.coupling, target.evaluated_at
+        )
         return proof
     return None
 
@@ -277,19 +229,17 @@ def _reuse_projected_sampling_proof(
 def _remember_projected_sampling_proof(
     view: CircuitIR,
     target: _ProjectedStaticTarget,
-    source: ProgramArtifactV2,
-    artifact: ProgramArtifactV3,
-    evidence: CompilationEvidenceBundleV5,
+    plan: _ProjectedSamplePlan,
 ) -> None:
     binding = _static_binding(target)
     if binding is not None:
         # Artifacts and the fingerprint are independent of the mutable CircuitIR view.
         binding.sampling_proof = _StaticSamplingProof(
             view.content_hash,
-            source,
-            artifact,
-            evidence,
-            _projected_handoff_identity(source, target.snapshot, artifact, evidence),
+            plan.source,
+            plan.artifact,
+            plan.evidence,
+            plan.producer_identity,
         )
 
 
@@ -306,15 +256,19 @@ def _compile_projected_static(
             submitted, target
         ):
             return submitted
-        source, compiled, artifact, evidence = _build_projected_static(
-            program, target, target_qubits
+        from .planner.deployment import _build_projected_sample_plan
+
+        plan = _build_projected_sample_plan(
+            program,
+            target.snapshot,
+            target.coupling,
+            target.evaluated_at,
+            target_qubits,
         )
-        view = _projected_sampling_view(
-            program, target, target_qubits, compiled, artifact
-        )
+        view = _projected_sampling_view(program, target, target_qubits, plan)
         if submitted is not program:
             _verify_projected_sampling_view(submitted, view)
-        _remember_projected_sampling_proof(view, target, source, artifact, evidence)
+        _remember_projected_sampling_proof(view, target, plan)
         return view
     return _verified_projected_unitary(submitted, program, target, target_qubits)
 
@@ -325,8 +279,11 @@ def _verified_projected_unitary(
     target: _ProjectedStaticTarget,
     target_qubits: Sequence[int] | None,
 ) -> CircuitIR:
-    _check_freshness(target.snapshot, target.evaluated_at)
-    _check_topology(target.snapshot, target.coupling)
+    from .planner.deployment import _check_projected_static_target
+
+    _check_projected_static_target(
+        target.snapshot, target.coupling, target.evaluated_at
+    )
     binding = _static_binding(target)
     submitted_hash = None if submitted is program else submitted.content_hash
     if (
@@ -351,20 +308,15 @@ def _projected_unitary_view(
     target: _ProjectedStaticTarget,
     target_qubits: Sequence[int] | None,
 ) -> CircuitIR:
-    compiler = _prepared_target(target.snapshot, target.coupling, target.evaluated_at)
+    from .planner.deployment import _compile_projected_unitary_program
+
     layout = None if target_qubits is None else tuple(target_qubits)
-    legalized, initial, final, phase, restore_phase = (
-        compiler._compile_restored_unitary(
-            replace(program, observables=()),
-            initial_layout=layout,
-        )
+    physical, initial, final, native_count = _compile_projected_unitary_program(
+        program, target.snapshot, target.coupling, target.evaluated_at, layout
     )
-    physical = legalized.program
-    correction = scalar_phase_ir(0, remainder(phase + restore_phase, tau))
     width = physical.n_wires
     return replace(
         physical,
-        instructions=physical.instructions + correction,
         observables=program.observables,
         metadata={
             **physical.metadata,
@@ -379,7 +331,7 @@ def _projected_unitary_view(
                 "workspace_initial_state": "standard_zero",
                 "routed_initial_layout": initial,
                 "routed_final_layout": final,
-                "native_operation_count": len(physical.instructions),
+                "native_operation_count": native_count,
             },
         },
     )
@@ -399,32 +351,12 @@ def _execute_projected_static(
     sampling_view = submitted is not program and bool(program.measurements)
     if submitted is not program and not sampling_view:
         _verified_projected_unitary(submitted, program, target, target_qubits)
-    if program.measurements:
-        measurement = _validate_upstream_sample_source(program)
-        transport_placeholder = (
-            measurement.kind == "samples"
-            and measurement.shots is None
-            and not measurement.metadata
-            and measurement.wires == tuple(range(program.n_wires))
-        )
-        if outputs is not None and not transport_placeholder:
-            raise ValidationError(
-                "outputs cannot be supplied when the program already contains measurement requests"
-            )
-        if outputs is None:
-            metadata = measurement.metadata
-            outputs = OutputRequest(
-                "counts" if measurement.kind == "counts" else "samples",
-                measurement.wires,
-                name=metadata.get("name", metadata.get("fq_output_name")),
-            )
-        if measurement.shots is not None:
-            if shots is not None and shots != measurement.shots:
-                raise ValidationError(
-                    "shots conflict with the circuit measurement request"
-                )
-            if shots is None:
-                shots = measurement.shots
+    from .planner.deployment import (
+        _build_projected_sample_plan,
+        _projected_sampling_request,
+    )
+
+    outputs, shots = _projected_sampling_request(program, outputs, shots)
     if type(shots) is not int or shots <= 0:
         raise ValueError("remote execution shots must be a positive integer")
     if name is not None and (not isinstance(name, str) or not name.strip()):
@@ -434,22 +366,28 @@ def _execute_projected_static(
         _reuse_projected_sampling_proof(submitted, target) if sampling_view else None
     )
     if proof is None:
-        source, compiled, artifact, evidence = _build_projected_static(
-            program, target, target_qubits
+        plan = _build_projected_sample_plan(
+            program,
+            target.snapshot,
+            target.coupling,
+            target.evaluated_at,
+            target_qubits,
         )
         if sampling_view:
-            view = _projected_sampling_view(
-                program, target, target_qubits, compiled, artifact
-            )
+            view = _projected_sampling_view(program, target, target_qubits, plan)
             _verify_projected_sampling_view(submitted, view)
-            _remember_projected_sampling_proof(view, target, source, artifact, evidence)
+            _remember_projected_sampling_proof(view, target, plan)
+        source, artifact, evidence = plan.source, plan.artifact, plan.evidence
     else:
         source, artifact, evidence = proof.source, proof.artifact, proof.evidence
-        # The cache is scoped to the target binding. Restore the sender's
-        # local proof even if an unrelated compilation replaced its thread slot.
-        _record_projected_handoff_proof(proof.producer_identity)
     result = _submit_projected_static_artifact(
-        target, source, artifact, evidence, shots=shots, name=name
+        target,
+        source,
+        artifact,
+        evidence,
+        shots=shots,
+        name=name,
+        trusted_producer_identity=None if proof is None else proof.producer_identity,
     )
     return _project_execution_result(result, output, wires, shots, program.n_wires)
 
@@ -462,24 +400,18 @@ def _submit_projected_static_artifact(
     *,
     shots: int,
     name: str | None,
+    trusted_producer_identity: str | None = None,
 ) -> ExecutionResult:
-    from ..compute.remote.validation import prepare_artifact_deployment
+    from .planner.deployment import _prepare_projected_static_submission
 
-    identity = target.snapshot.target_identity
-    request = prepare_artifact_deployment(
+    request, expected_producer_identity = _prepare_projected_static_submission(
+        source,
         artifact,
+        evidence,
         snapshot=target.snapshot,
-        source=source,
-        compilation_evidence=evidence,
-        provider=identity.provider,
-        target_id=identity.target_id,
         shots=shots,
         evaluated_at=target.evaluated_at,
-    )
-    # Authorize the receiver's fast path only after the local source replay
-    # has matched the executable (or reused an exact trusted producer proof).
-    expected_producer_identity = _projected_handoff_identity(
-        source, target.snapshot, artifact, evidence
+        trusted_producer_identity=trusted_producer_identity,
     )
     return target.adapter.run_admitted(
         request,

@@ -2,6 +2,9 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from os import getpid
+from threading import local
 from typing import TYPE_CHECKING, Any
 
 from flagquantum.compiler.artifacts.routing_evidence import (
@@ -27,10 +30,16 @@ from .dialects.openqasm3 import export_dynamic_qasm3_for_backend
 from .routing import route_dynamic_circuit
 
 if TYPE_CHECKING:
-    from ...compiler.artifacts.projected_feedback_handoff import (
-        FeedbackCompilationArtifact,
+    from ...compiler.artifacts.upstream_static_compilation import (
+        _PreparedUpstreamCompiler,
     )
+    from ...core.artifacts._feedback import (
+        FeedbackCompilationArtifact,
+        _ValidatedUpstreamFeedbackDevice,
+    )
+    from ...core.target_capabilities import TargetCapabilitySnapshot
     from .projected_deployment import _ProjectedDynamicTarget
+    from .remote_sealing import _ProjectedFeedbackTopology
 
 
 @dataclass(frozen=True)
@@ -377,6 +386,62 @@ def _resolve_feedback_artifact_target(name: str) -> "_ProjectedDynamicTarget":
     if target is None:
         raise CapabilityError("compiled feedback requires its qualified target context")
     return target
+
+
+_prepared_feedback_state = local()
+
+
+def _prepare_projected_feedback(
+    snapshot: "TargetCapabilitySnapshot",
+    coupling: "_ProjectedFeedbackTopology",
+    evaluated_at: datetime | None,
+) -> "_PreparedUpstreamCompiler":
+    from ...compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
+
+    # Compilation resources are mutable and confined to the calling thread.
+    key = (getpid(), snapshot.snapshot_id, coupling.topology_identity, evaluated_at)
+    previous: (
+        tuple[tuple[int, str, str, datetime | None], _PreparedUpstreamCompiler] | None
+    ) = getattr(_prepared_feedback_state, "compiler", None)
+    if previous is not None and previous[0] == key:
+        return previous[1]
+    compiler = _prepare_upstream_compiler(
+        snapshot, coupling, evaluated_at=evaluated_at, feedback=True
+    )
+    _prepared_feedback_state.compiler = key, compiler
+    return compiler
+
+
+def _compile_projected_feedback_program(
+    source: CircuitIR,
+    snapshot: "TargetCapabilitySnapshot",
+    coupling: "_ProjectedFeedbackTopology",
+    *,
+    evaluated_at: datetime | None,
+    initial_layout: tuple[int, ...] | None,
+) -> "_ValidatedUpstreamFeedbackDevice":
+    from ...compiler.artifacts.upstream_feedback_artifact import (
+        _compile_validated_upstream_feedback_device,
+    )
+
+    compiler = _prepare_projected_feedback(snapshot, coupling, evaluated_at)
+    return _compile_validated_upstream_feedback_device(
+        source, compiler, initial_layout=initial_layout
+    )
+
+
+def _read_projected_feedback_source(
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult,
+) -> CircuitIR:
+    from ...compiler.artifacts.artifact_compilation import (
+        _read_bound_circuit_artifact,
+        _resolve_circuit_artifact_lineage,
+    )
+
+    bound, _, _ = _resolve_circuit_artifact_lineage(source)
+    return _read_bound_circuit_artifact(bound)
 
 
 __all__ = (
