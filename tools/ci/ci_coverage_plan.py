@@ -19,6 +19,7 @@ from pathlib import Path
 from tools.ci.pytest_shard import balanced_assignments, load_duration_hints
 
 SCHEMA = "flagquantum_coverage_plan_v1"
+HOSTED_BULK_BUCKETS = (0, 1, 2, 3, 6, 7)
 MAX_SHARDS = 256
 EXCLUSIVE_TEST_SECONDS = 120.0
 MAX_FILE_BATCH_TESTS = 16
@@ -198,7 +199,7 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
         entries.append(
             {
                 "shard": i,
-                "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7],
+                "hosted-bucket": HOSTED_BULK_BUCKETS[i % len(HOSTED_BULK_BUCKETS)],
                 "xdist_distribution": (
                     "loadscope"
                     if any(

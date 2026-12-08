@@ -13,6 +13,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 FULL_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
+HOSTED_BULK_BUCKETS = (0, 1, 2, 3, 6, 7)
 
 
 def _inventoried_r300_labels() -> set[str]:
@@ -154,7 +155,12 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
             if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
                 matrix = {
                     "include": [
-                        {"shard": i, "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7]}
+                        {
+                            "shard": i,
+                            "hosted-bucket": HOSTED_BULK_BUCKETS[
+                                i % len(HOSTED_BULK_BUCKETS)
+                            ],
+                        }
                         for i in range(256)
                     ]
                 }
@@ -489,8 +495,11 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
     assert all(
-        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
+        row["hosted-bucket"]
+        == HOSTED_BULK_BUCKETS[row["shard"] % len(HOSTED_BULK_BUCKETS)]
+        for row in rows
     )
+    assert {row["hosted-bucket"] for row in rows} == set(HOSTED_BULK_BUCKETS)
     expected = {
         30: "fq-bw1100-16-cpu15-validation",
         31: "fq-bw1100-2-cpu14-validation",

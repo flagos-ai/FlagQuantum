@@ -22,6 +22,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 CEILING = 8
 BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
+HOSTED_BULK_BUCKETS = (0, 1, 2, 3, 6, 7)
 TRUSTED_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 BW_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
 A800_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
@@ -80,7 +81,10 @@ def _groups(job: dict[str, object]) -> set[str]:
     if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
         matrix = {
             "include": [
-                {"shard": i, "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7]}
+                {
+                    "shard": i,
+                    "hosted-bucket": HOSTED_BULK_BUCKETS[i % len(HOSTED_BULK_BUCKETS)],
+                }
                 for i in range(256)
             ]
         }
@@ -342,7 +346,9 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     assert "max-parallel" not in job["strategy"]
     assert _normalized_route(job["runs-on"]) == _normalized_route(A800_CPU_ROUTE)
     assert all(
-        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
+        row["hosted-bucket"]
+        == HOSTED_BULK_BUCKETS[row["shard"] % len(HOSTED_BULK_BUCKETS)]
+        for row in rows
     )
     concurrency = job["concurrency"]["group"]
     assert (
@@ -554,8 +560,11 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
     assert all(
-        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
+        row["hosted-bucket"]
+        == HOSTED_BULK_BUCKETS[row["shard"] % len(HOSTED_BULK_BUCKETS)]
+        for row in rows
     )
+    assert {row["hosted-bucket"] for row in rows} == set(HOSTED_BULK_BUCKETS)
     assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
     assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"

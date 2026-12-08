@@ -203,7 +203,11 @@ def test_workflow_uploads_have_budgets_and_unique_names_for_every_matrix_leg() -
             if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
                 matrix = {
                     "include": [
-                        {"shard": i, "hosted-bucket": i % 8} for i in range(256)
+                        {
+                            "shard": i,
+                            "hosted-bucket": (0, 1, 2, 3, 6, 7)[i % 6],
+                        }
+                        for i in range(256)
                     ]
                 }
             rows = matrix.get("include") or [

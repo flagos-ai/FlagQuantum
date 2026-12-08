@@ -31,7 +31,15 @@ def test_plan_partitions_real_tests_once_without_empty_shards(
             assert owners.setdefault(filename, i) == i
     matrix = json.loads((tmp_path / "output").read_text().split("matrix=", 1)[1])
     assert [row["shard"] for row in matrix["include"]] == list(range(count))
-    assert {row["hosted-bucket"] for row in matrix["include"]} <= {0, 1, 2, 3, 4, 6, 7}
+    assert {row["hosted-bucket"] for row in matrix["include"]} <= {
+        0,
+        1,
+        2,
+        3,
+        6,
+        7,
+    }
+    assert not {row["hosted-bucket"] for row in matrix["include"]} & {4, 5}
 
 
 def test_small_selection_reduces_count_and_refuses_tampered_or_stale_plan(
