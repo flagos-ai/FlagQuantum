@@ -1230,13 +1230,15 @@ impl<'a> RoutingFinalists<'a> {
     }
 }
 
+pub type TrialTieBreak<'a> = dyn Fn(&RoutingResult<'_>) -> usize + Sync + 'a;
+
 pub(super) fn swap_map_finalists<'a>(
     problem: RoutingProblem<'a>,
     initial_layout: &NLayout,
     seed: u64,
     num_trials: usize,
     run_in_parallel: bool,
-    cost: &TrialCost<'_>,
+    tie_break: &TrialTieBreak<'_>,
 ) -> RoutingFinalists<'a> {
     CondIterator::new(
         swap_trial_seeds(Some(seed), num_trials),
@@ -1244,17 +1246,35 @@ pub(super) fn swap_map_finalists<'a>(
     )
     .map(|seed| swap_map_trial(problem, initial_layout, seed))
     .enumerate()
-    .map(|(index, result)| {
-        let preferred_key = (cost(&result), index);
-        let baseline_key = (result.swap_count(), index);
-        let preferred = Arc::new(result);
-        RoutingFinalists {
-            baseline: Arc::clone(&preferred),
-            preferred,
-            preferred_key,
-            baseline_key,
-        }
-    })
+    .fold(
+        || None,
+        |best: Option<RoutingFinalists<'a>>, (index, result)| {
+            let swaps = result.swap_count();
+            // Both rankings minimize the SWAP count before considering depth or trial order.
+            if best.as_ref().is_some_and(|best| swaps > best.baseline_key.0) {
+                return best;
+            }
+            let preferred_key = ((swaps, tie_break(&result)), index);
+            let baseline_key = (swaps, index);
+            if best.as_ref().is_some_and(|best| {
+                preferred_key >= best.preferred_key && baseline_key >= best.baseline_key
+            }) {
+                return best;
+            }
+            let preferred = Arc::new(result);
+            let candidate = RoutingFinalists {
+                baseline: Arc::clone(&preferred),
+                preferred,
+                preferred_key,
+                baseline_key,
+            };
+            Some(match best {
+                Some(best) => best.merge(candidate),
+                None => candidate,
+            })
+        },
+    )
+    .filter_map(|best| best)
     .reduce_with(RoutingFinalists::merge)
     .expect("must have at least one trial")
 }

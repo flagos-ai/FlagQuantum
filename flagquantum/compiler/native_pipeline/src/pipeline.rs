@@ -131,23 +131,21 @@ fn layout_for_level(
 
     // The Python preset protects terminal measurements before running SABRE.
     run_barrier_before_final_measurements(dag, Some(ROUTING_BARRIER_LABEL.into()))?;
-    let score = |trial: &RoutingResult<'_>| {
-        (
-            trial.swap_count(),
-            trial.routed_depth(3, |inst, wires| {
-                if wires.len() != 2 || inst.op.directive() {
-                    0
-                } else if matches!(
-                    inst.op.view(),
-                    OperationRef::StandardGate(StandardGate::Swap)
-                ) {
-                    3
-                } else {
-                    1
-                }
-            }),
-        )
+    let depth = |trial: &RoutingResult<'_>| {
+        trial.routed_depth(3, |inst, wires| {
+            if wires.len() != 2 || inst.op.directive() {
+                0
+            } else if matches!(
+                inst.op.view(),
+                OperationRef::StandardGate(StandardGate::Swap)
+            ) {
+                3
+            } else {
+                1
+            }
+        })
     };
+    let score = |trial: &RoutingResult<'_>| (trial.swap_count(), depth(trial));
     let rank_depth = ranking != SampleRouteRanking::SwapCount
         && level == 2
         && dag.num_clbits() == 0
@@ -157,7 +155,7 @@ fn layout_for_level(
         && target.operation_names().any(|name| name == "cz");
     let ((routed, initial, final_layout), alternate) =
         if rank_depth && ranking == SampleRouteRanking::VerifiedDepth {
-            sabre_layout_with_baseline(dag, target, heuristic, 2, trials, trials, seed, &score)?
+            sabre_layout_with_baseline(dag, target, heuristic, 2, trials, trials, seed, &depth)?
         } else {
             (
                 sabre_layout_and_routing_with_cost(

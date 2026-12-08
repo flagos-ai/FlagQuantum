@@ -41,7 +41,7 @@ use crate::target::{Target, TargetCouplingError};
 use super::dag::SabreDAG;
 use super::heuristic::Heuristic;
 use super::route::{
-    RoutingFinalists, RoutingProblem, RoutingResult, RoutingTarget, TrialCost, swap_map,
+    RoutingFinalists, RoutingProblem, RoutingResult, RoutingTarget, TrialCost, TrialTieBreak, swap_map,
     swap_map_finalists, swap_map_trial, swap_map_with_cost,
 };
 
@@ -145,7 +145,7 @@ pub fn sabre_layout_with_baseline(
     num_swap_trials: usize,
     num_random_trials: usize,
     seed: u64,
-    cost: &TrialCost<'_>,
+    tie_break: &TrialTieBreak<'_>,
 ) -> PyResult<(PhysicalSabreRoute, Option<PhysicalSabreRoute>)> {
     let mut baseline = None;
     let preferred = route_layout(
@@ -158,8 +158,8 @@ pub fn sabre_layout_with_baseline(
         Some(seed),
         Vec::new(),
         false,
-        Some(cost),
-        Some(&mut baseline),
+        None,
+        Some((tie_break, &mut baseline)),
     )?;
     Ok((preferred, baseline))
 }
@@ -176,7 +176,7 @@ fn route_layout(
     partial_layouts: Vec<Vec<Option<PhysicalQubit>>>,
     skip_routing: bool,
     cost: Option<&TrialCost<'_>>,
-    baseline: Option<&mut Option<PhysicalSabreRoute>>,
+    finalists: Option<(&TrialTieBreak<'_>, &mut Option<PhysicalSabreRoute>)>,
 ) -> PyResult<PhysicalSabreRoute> {
     let Some(num_physical_qubits) = target.num_qubits else {
         return Err(TranspilerError::new_err(
@@ -249,10 +249,10 @@ fn route_layout(
     let sabre_full = SabreDAG::from_dag(dag)?;
     match components {
         TargetSplit::Single(mut subset) => {
-            let cost = if subset.is_none() && dag.num_qubits() == num_physical_qubits {
-                cost
+            let (cost, finalists) = if subset.is_none() && dag.num_qubits() == num_physical_qubits {
+                (cost, finalists)
             } else {
-                None
+                (None, None)
             };
             // All the DAG fits into a single component of a disjoint `Target`, so we can safely
             // continue with the entire layout and routing, providing we stay within the subset of
@@ -309,7 +309,7 @@ fn route_layout(
                     expand_layout(num_physical_qubits as u32, &result.final_layout, qubit_fn),
                 ))
             };
-            if let (Some(cost), Some(baseline)) = (cost, baseline) {
+            if let Some((tie_break, baseline)) = finalists {
                 let finalists = trials
                     .map(|(index, seed)| {
                         let initial = optimize_initial_layout(
@@ -324,7 +324,7 @@ fn route_layout(
                             seed,
                             num_swap_trials,
                             allow_parallel && num_swap_trials > 1,
-                            cost,
+                            tie_break,
                         )
                         .at_layout(index)
                     })
