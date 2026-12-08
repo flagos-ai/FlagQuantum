@@ -7,6 +7,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod calibrated_routing;
 mod control_flow;
 mod feedback;
+mod feedback_dataflow;
 mod feedback_predicate;
 mod feedback_routing;
 mod feedback_store;
@@ -903,7 +904,12 @@ fn compile_targetless_feedback(
                 }
             }
         }
-        feedback::unpack(&output)
+        let word = feedback::unpack(&output)?;
+        Ok(if level == 2 {
+            feedback_dataflow::simplify(word, classical_width as usize)
+        } else {
+            word
+        })
     };
     compile().map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
 }

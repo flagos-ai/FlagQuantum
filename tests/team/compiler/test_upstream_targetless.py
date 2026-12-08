@@ -177,6 +177,79 @@ def test_targetless_feedback_respects_classical_write_between_inverse_gates() ->
     assert result.measurements[1].value.tolist() == [[1]] * 8
 
 
+def test_public_feedback_folds_guarded_classical_overwrite_and_reloads_measurement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.core.classical.dataflow import ClassicalXor
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    clear_if_one = ClassicalXor((1,), 1, True).instruction()
+    clear_if_one = replace(
+        clear_if_one, metadata={**clear_if_one.metadata, "conditions": ((1, 1),)}
+    )
+    source = CircuitIR(
+        2,
+        (
+            Instruction("h", (0,)),
+            measurement_instruction(0, classical_bit=0),
+            ClassicalXor((0,), 1).instruction(),
+            clear_if_one,
+            conditional_instruction("x", 1, classical_bit=1),
+            Instruction("h", (0,)),
+            measurement_instruction(0, classical_bit=1),
+            conditional_instruction("x", 1, classical_bit=1),
+        ),
+        dtype="complex128",
+    )
+
+    compiled = fq.compile(source)
+    names = tuple(op.name for op in compiled)
+    assert names.count("measure") == 2
+    assert names.count("x") == 1
+    assert "classical_xor" not in names
+    options = fq.ExecutionOptions(seed=19)
+    expected = fq.run(source, shots=128, options=options)
+    actual = fq.run(compiled, shots=128, options=options)
+    assert torch.equal(actual.samples, expected.samples)
+    assert torch.equal(actual.measurements[1].value, expected.measurements[1].value)
+
+
+def test_public_feedback_folds_redundant_disjunctive_clauses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.core.classical.control import instruction_condition_clauses
+    from flagquantum.core.classical.dataflow import ClassicalXor
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    source = CircuitIR(
+        2,
+        (
+            Instruction("h", (0,)),
+            measurement_instruction(0, classical_bit=0),
+            ClassicalXor((), 1, True).instruction(),
+            ClassicalXor((), 2, True).instruction(),
+            conditional_instruction("x", 1, any_of=({0: 1, 1: 1}, {0: 1, 2: 1})),
+        ),
+    )
+    native = fq.compile(source)
+    (condition,) = (
+        instruction_condition_clauses(op) for op in native if op.name == "x"
+    )
+    assert condition == (((0, 1),),)
+    result = fq.run(native, shots=32, options=fq.ExecutionOptions(seed=7))
+    torch.testing.assert_close(result.samples[:, 0], result.samples[:, 1])
+
+
 def test_targetless_feedback_binds_named_angles_after_compilation() -> None:
     from math import pi
 

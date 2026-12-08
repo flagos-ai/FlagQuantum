@@ -148,6 +148,9 @@ The `sabre` setting also exercises the native optimizer through `fq.compile`
 and `flagquantum.compiler.compile` for calls without a target or topology.
 Optimization levels, custom passes, and the runtime configuration use the
 existing compile arguments. Calls with `optimize=False` retain source lowering.
+Level 2 also folds known classical values and removes stores overwritten before
+any read. The logical feedback pass preserves measurements and the final
+classical register, including bits unused by later quantum gates.
 
 The same `sabre` setting exercises the upstream planner through the manual
 topology compiler and its routing estimates on connected, static circuits with

@@ -147,7 +147,7 @@ def test_dynamic_sabre_routes_multiple_guarded_gates_in_one_branch(
     source.measure(0, classical_bit=0)
     source.measure(3, classical_bit=1)
 
-    monkeypatch.delenv("FQ_RUST_DYNAMIC_PIPELINE", raising=False)
+    monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "0")
     legacy = route_dynamic_circuit(source, coupling).to_ir()
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     routed = route_dynamic_circuit(source, coupling)
