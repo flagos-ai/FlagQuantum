@@ -235,6 +235,71 @@ fn deferred_slot(expression: &ParameterExpression) -> Result<u32> {
         .context("unexpected native angle symbol")
 }
 
+// Merge same-axis rotations only when both operands have the same immediate
+// predecessor. The DAG determines legality. The bridge evaluates the sum on
+// the original FlagQuantum objects, retaining autograd and parameter binding.
+fn merge_deferred_rotations(
+    dag: &mut DAGCircuit,
+    merge_angles: &mut impl FnMut(&Param, &Param) -> Result<Param>,
+) -> Result<()> {
+    use StandardGate::*;
+    if !dag.op_nodes(false).any(|(_, op)| op.is_parameterized()) {
+        return Ok(());
+    }
+    let nodes: Vec<_> = dag.topological_op_nodes(false).collect();
+    for node in nodes {
+        let current = dag[node].unwrap_operation();
+        let OperationRef::StandardGate(
+            gate @ (RX | RY | RZ | Phase | U1 | RXX | RYY | RZZ | CRX | CRY | CRZ | CPhase),
+        ) = current.op.view()
+        else {
+            continue;
+        };
+        let previous = {
+            let mut predecessors = dag.quantum_predecessors(node);
+            match (predecessors.next(), predecessors.next()) {
+                (Some(previous), None) => previous,
+                _ => continue,
+            }
+        };
+        let qiskit_circuit::dag_circuit::NodeType::Operation(prior) = &dag[previous] else {
+            continue;
+        };
+        if prior.op.try_standard_gate() != Some(gate)
+            || prior.qubits != current.qubits
+            || !(prior.is_parameterized() || current.is_parameterized())
+        {
+            continue;
+        }
+        let angle = merge_angles(&prior.params_view()[0], &current.params_view()[0])?;
+        dag.substitute_op(
+            node,
+            gate.into(),
+            Some(Parameters::Params([angle].into_iter().collect())),
+            None,
+        )?;
+        dag.remove_op_node(previous);
+    }
+    Ok(())
+}
+
+fn merge_deferred_angles(merge: &Bound<'_, PyAny>, left: &Param, right: &Param) -> Result<Param> {
+    let py = merge.py();
+    let argument = |angle: &Param| -> Result<Py<PyAny>> {
+        Ok(match angle {
+            Param::ParameterExpression(expr) => (deferred_slot(expr)?,)
+                .into_pyobject(py)?
+                .into_any()
+                .unbind(),
+            _ => number(angle)?.into_pyobject(py)?.into_any().unbind(),
+        })
+    };
+    let slot = merge
+        .call1((argument(left)?, argument(right)?))?
+        .extract()?;
+    Ok(deferred_angle(slot))
+}
+
 fn number(param: &Param) -> Result<f64> {
     match param {
         Param::Float(value) if value.is_finite() => Ok(*value),
@@ -753,13 +818,14 @@ fn targetless_gate_names() -> &'static [&'static str] {
 }
 
 #[pyfunction]
-#[pyo3(signature = (source, schemas, scalar_angle, matrix_values, symbol_slot, level=2, synthesize_two_qubit=true))]
+#[pyo3(signature = (source, schemas, scalar_angle, matrix_values, symbol_slot, merge_angles, level=2, synthesize_two_qubit=true))]
 fn compile_targetless_circuit<'py>(
     source: &Bound<'py, PyAny>,
     schemas: &Bound<'py, PyDict>,
     scalar_angle: &Bound<'py, PyAny>,
     matrix_values: &Bound<'py, PyAny>,
     symbol_slot: &Bound<'py, PyAny>,
+    merge_angles: &Bound<'py, PyAny>,
     level: u8,
     synthesize_two_qubit: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
@@ -775,7 +841,10 @@ fn compile_targetless_circuit<'py>(
             Some(symbol_slot),
             true,
         )?;
-        let dag = pipeline::optimize_targetless(&input, level, synthesize_two_qubit)?;
+        let dag =
+            pipeline::optimize_targetless(&input, level, synthesize_two_qubit, |left, right| {
+                merge_deferred_angles(merge_angles, left, right)
+            })?;
         let phase = principal_angle(number(dag.global_phase())?);
         let mut phase = (phase != 0.0).then_some(phase);
         let has_matrix = phase.is_some()
@@ -888,17 +957,21 @@ fn compile_targetless_circuit<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (width, classical_width, word, level=2, synthesize_two_qubit=true))]
+#[pyo3(signature = (width, classical_width, word, merge_angles, level=2, synthesize_two_qubit=true))]
 fn compile_targetless_feedback(
     width: u32,
     classical_width: u32,
     word: feedback::FeedbackWord,
+    merge_angles: &Bound<'_, PyAny>,
     level: u8,
     synthesize_two_qubit: bool,
 ) -> PyResult<feedback::FeedbackWord> {
     let compile = || -> Result<_> {
         let input = feedback::pack(width, classical_width, word)?;
-        let dag = pipeline::optimize_targetless(&input, level, synthesize_two_qubit)?;
+        let dag =
+            pipeline::optimize_targetless(&input, level, synthesize_two_qubit, |left, right| {
+                merge_deferred_angles(merge_angles, left, right)
+            })?;
         if dag.num_qubits() != width as usize || dag.num_clbits() != classical_width as usize {
             bail!("target-independent feedback changed the register widths");
         }

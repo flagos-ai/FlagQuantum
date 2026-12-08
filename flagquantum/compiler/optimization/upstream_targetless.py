@@ -6,6 +6,7 @@ from dataclasses import replace
 from functools import cache
 from importlib import import_module
 from math import pi, remainder
+from operator import add
 
 from ...core.classical.control import (
     CLASSICAL_CONTROL_KEYS,
@@ -29,6 +30,9 @@ from .one_qubit_optimization import _scalar_angle
 from .optimization_levels import DEFAULT_OPTIMIZATION_LEVEL
 from .pipeline import _with_recorded_level
 
+_AngleOperand = float | tuple[int]
+_MergeAngles = Callable[[_AngleOperand, _AngleOperand], int]
+
 _CompileWord = Callable[
     [
         CircuitIR,
@@ -36,6 +40,7 @@ _CompileWord = Callable[
         Callable[[object], float | None],
         Callable[[Instruction], _MatrixValues | None],
         Callable[[object], int],
+        _MergeAngles,
         int,
         bool,
     ],
@@ -157,6 +162,7 @@ def _decode_word(
 def _optimize_feedback(
     source: CircuitIR,
     remember_angle: Callable[[object], int],
+    merge_angles: _MergeAngles,
     deferred_angles: list[object],
     optimization_level: int,
     synthesize_two_qubit: bool,
@@ -183,6 +189,7 @@ def _optimize_feedback(
                 preserve_branch_anchors=True,
                 passthrough=passthrough,
             ),
+            merge_angles,
             optimization_level,
             synthesize_two_qubit,
         )
@@ -218,6 +225,12 @@ def _optimized_instructions(
         deferred_angles.append(angle)
         return len(deferred_angles) - 1
 
+    def original_angle(operand: _AngleOperand) -> object:
+        return deferred_angles[operand[0]] if isinstance(operand, tuple) else operand
+
+    def merge_angles(left: _AngleOperand, right: _AngleOperand) -> int:
+        return remember_angle(add(original_angle(left), original_angle(right)))
+
     if any(
         instruction.name in ("reset", "classical_xor")
         or (instruction.name == "measure" and not _is_measurement_marker(instruction))
@@ -231,6 +244,7 @@ def _optimized_instructions(
         return _optimize_feedback(
             source,
             remember_angle,
+            merge_angles,
             deferred_angles,
             optimization_level,
             synthesize_two_qubit,
@@ -243,6 +257,7 @@ def _optimized_instructions(
             _targetless_angle,
             _targetless_matrix_values,
             remember_angle,
+            merge_angles,
             optimization_level,
             synthesize_two_qubit,
         )

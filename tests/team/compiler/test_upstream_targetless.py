@@ -88,6 +88,48 @@ def test_targetless_preserves_named_expressions_and_gradients() -> None:
     torch.testing.assert_close(observed, reference, atol=1e-9, rtol=1e-9)
 
 
+@pytest.mark.parametrize("level", [1, 2])
+@pytest.mark.parametrize("guarded", [False, True])
+def test_native_rotation_merge_preserves_both_trainable_angles(
+    level: int, guarded: bool
+) -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    left = torch.tensor(0.2, dtype=torch.float64, requires_grad=True)
+    right = torch.tensor(-0.2, dtype=torch.float64, requires_grad=True)
+    if guarded:
+        instructions = (
+            measurement_instruction(0, classical_bit=0),
+            conditional_instruction("ry", 1, params={"theta": left}, classical_bit=0),
+            conditional_instruction("ry", 1, params={"theta": right}, classical_bit=0),
+        )
+    else:
+        instructions = (
+            Instruction("x", (1,)),
+            Instruction("ry", (1,), params={"theta": left}),
+            Instruction("ry", (1,), params={"theta": right}),
+            Instruction("x", (1,)),
+        )
+    source = CircuitIR(2, instructions, dtype="complex128")
+    compiled = _compile_targetless(source, optimization_level=level)
+    rotations = tuple(op for op in compiled if op.name == "ry")
+    assert len(rotations) == 1
+    assert rotations[0].wires == (1,)
+    if guarded:
+        assert rotations[0].metadata["conditions"] == ((0, 1),)
+        assert rotations[0].metadata["routing_branch_anchor"] == 1
+    else:
+        assert not rotations[0].metadata
+    assert len(compiled.instructions) == len(instructions) - 1
+    merged = rotations[0].params["theta"]
+    assert merged.item() == 0.0
+    assert torch.autograd.grad(merged, (left, right)) == (1.0, 1.0)
+
+
 def test_targetless_keeps_a_batched_trainable_angle() -> None:
     pytest.importorskip("flagquantum.compiler._native_compiler")
     angle = torch.tensor([0.3, -0.4], dtype=torch.float64, requires_grad=True)
@@ -822,8 +864,10 @@ def test_targetless_rechecks_diagonal_gates_after_rewrites(middle: str) -> None:
     from flagquantum.compiler.construction.dynamic import measurement_instruction
 
     pytest.importorskip("flagquantum.compiler._native_compiler")
-    gates = (Instruction("z", (0,)),) if middle == "diagonal" else (
-        Instruction("x", (0,)), Instruction("x", (0,))
+    gates = (
+        (Instruction("z", (0,)),)
+        if middle == "diagonal"
+        else (Instruction("x", (0,)), Instruction("x", (0,)))
     )
     source = CircuitIR(
         2,
@@ -1032,9 +1076,10 @@ def test_guarded_measurement_rechecks_feedback_after_overwriting_its_guard(
         )
     else:
         compiled = _compile_targetless(source, optimization_level=level)
-    assert {
-        op.name for op in compiled if op.metadata.get("guarded_effect")
-    } == {"measure", "reset"}
+    assert {op.name for op in compiled if op.metadata.get("guarded_effect")} == {
+        "measure",
+        "reset",
+    }
     options = fq.ExecutionOptions(seed=19)
     expected = fq.run(source, shots=64, options=options)
     actual = fq.run(compiled, shots=64, options=options)
@@ -1080,5 +1125,7 @@ def test_native_feedback_rejects_read_from_marker_without_destination() -> None:
             conditional_instruction("x", 1, classical_bit=0),
         ),
     )
-    with pytest.raises(ValidationError, match="classical bit 0 was read before measurement"):
+    with pytest.raises(
+        ValidationError, match="classical bit 0 was read before measurement"
+    ):
         _compile_targetless(source)
