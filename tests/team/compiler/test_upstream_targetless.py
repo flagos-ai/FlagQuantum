@@ -278,3 +278,42 @@ def test_targetless_preserves_custom_matrix_autograd() -> None:
         torch.autograd.grad(actual, angle, retain_graph=True)[0],
         torch.autograd.grad(expected, angle)[0],
     )
+
+
+def test_targetless_preserves_phase_with_one_extra_standard_gate() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = fq.Circuit(3, dtype=torch.complex128)
+    source.rx(0, 0.1).rx(0, 0.2).rz(1, 0.0).x(2).x(2).h(0).h(2)
+
+    compiled = _compile_targetless(source)
+
+    assert len(compiled.instructions) == 3
+    assert all(op.matrix is None for op in compiled)
+    for index in range(8):
+        prepare = tuple(
+            Instruction("x", (wire,)) for wire in range(3) if index & (1 << (2 - wire))
+        )
+        restored = CircuitIR.from_json(compiled.to_json())
+        actual = fq.run(replace(restored, instructions=prepare + restored.instructions))
+        ir = source.to_ir()
+        expected = fq.run(replace(ir, instructions=prepare + ir.instructions))
+        torch.testing.assert_close(
+            actual.statevector(), expected.statevector(), atol=1e-9, rtol=1e-9
+        )
+
+
+def test_targetless_preserves_scalar_phase_without_a_bound_carrier() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    angle = fq.Parameter("angle")
+    source = fq.Circuit(2, dtype=torch.complex128)
+    source.x(0).z(0).x(0).z(0).ry(1, angle)
+
+    compiled = _compile_targetless(source)
+
+    assert len(compiled.instructions) == 2
+    assert any(op.params.get("theta") is angle for op in compiled)
+    for value in (-0.27, 0.61):
+        inputs = {"angle": value}
+        actual = fq.run(fq.Circuit.from_ir(compiled), inputs=inputs).statevector()
+        expected = fq.run(source, inputs=inputs).statevector()
+        torch.testing.assert_close(actual, expected, atol=1e-9, rtol=1e-9)

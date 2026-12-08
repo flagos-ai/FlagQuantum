@@ -5,7 +5,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
 from importlib import import_module
-from math import remainder, tau
 
 from ...core.classical.control import (
     is_classical_control_instruction,
@@ -20,7 +19,6 @@ from ..artifacts.upstream_static_compilation import (
     _MatrixValues,
     _upstream_matrix_values,
 )
-from ..registers.primitives.global_phase import scalar_phase_ir
 from .one_qubit_optimization import _scalar_angle
 from .pipeline import _with_recorded_level
 
@@ -32,7 +30,7 @@ _CompileWord = Callable[
         Callable[[Instruction], _MatrixValues | None],
         Callable[[object], int],
     ],
-    tuple[bytes, float],
+    bytes,
 ]
 _GateRecords = dict[int, tuple[OperatorSchema, struct.Struct]]
 _PASSTHROUGH = 252
@@ -182,7 +180,7 @@ def optimize_targetless(source: CircuitIR) -> CircuitIR:
         return _optimize_feedback(source, remember_angle, deferred_angles)
     compile_word, records = _native_targetless_backend()
     try:
-        word, phase = compile_word(
+        word = compile_word(
             replace(source, observables=()) if source.observables else source,
             _UNITARY_PARAMETER_NAMES,
             _scalar_angle,
@@ -193,5 +191,4 @@ def optimize_targetless(source: CircuitIR) -> CircuitIR:
     except (IndexError, OverflowError, RuntimeError, ValueError, struct.error) as error:
         raise CompilationError(str(error)) from error
 
-    instructions.extend(scalar_phase_ir(0, remainder(phase, tau)))
     return _with_recorded_level(source, 2, instructions=tuple(instructions))

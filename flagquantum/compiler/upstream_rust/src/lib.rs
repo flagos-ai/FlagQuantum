@@ -15,6 +15,7 @@ mod static_input;
 
 use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
+use num_complex::Complex64;
 use pipeline::StageResources;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -29,6 +30,7 @@ use qiskit_circuit::standard_gate::{STANDARD_GATE_SIZE, get_standard_gate_names}
 use qiskit_circuit::{PhysicalQubit, Qubit};
 use qiskit_transpiler::target::{InstructionProperties, Qargs, Target};
 use qiskit_transpiler::transpile_layout::TranspileLayout;
+use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 type Gate = (String, Vec<u32>, Vec<f64>);
@@ -478,6 +480,53 @@ const MATRIX_1Q: u8 = 254;
 const MATRIX_2Q: u8 = 255;
 const _: () = assert!(STANDARD_GATE_SIZE <= PASSTHROUGH as usize);
 
+fn append_targetless_matrix(
+    word: &mut Vec<u8>,
+    wires: &[Qubit],
+    matrix: &ndarray::Array2<Complex64>,
+) -> Result<()> {
+    word.push(match wires.len() {
+        1 => MATRIX_1Q,
+        2 => MATRIX_2Q,
+        _ => bail!("unsupported matrix operand width"),
+    });
+    for wire in wires {
+        word.extend_from_slice(&wire.0.to_ne_bytes());
+    }
+    matrix_input::append_matrix(word, matrix, wires.len())
+}
+
+fn append_targetless_rotation(word: &mut Vec<u8>, gate: StandardGate, wire: Qubit, angles: &[f64]) {
+    word.push(gate as u8);
+    word.extend_from_slice(&wire.0.to_ne_bytes());
+    for angle in angles {
+        word.extend_from_slice(&angle.to_ne_bytes());
+    }
+}
+
+fn append_phased_rotation(
+    word: &mut Vec<u8>,
+    wire: Qubit,
+    matrix: &ndarray::Array2<Complex64>,
+    factor: Complex64,
+) {
+    // U = V W, where W = U3(pi, 0, lambda). Choose lambda so that the
+    // top-left entry of V = U W† is real and nonnegative. V is then U3.
+    let matrix = matrix.mapv(|entry| entry * factor);
+    let lambda = (-matrix[(0, 1)]).arg();
+    let conjugate = Complex64::from_polar(1.0, -lambda);
+    let diagonal = matrix[(0, 1)].norm();
+    let lower_left = -matrix[(1, 1)] * conjugate;
+    let theta = 2.0 * lower_left.norm().atan2(diagonal);
+    let (phi, last) = if lower_left.norm() <= f64::EPSILON {
+        (matrix[(1, 0)].arg(), 0.0)
+    } else {
+        (lower_left.arg(), (-matrix[(0, 0)]).arg())
+    };
+    append_targetless_rotation(word, StandardGate::U, wire, &[PI, 0.0, lambda]);
+    append_targetless_rotation(word, StandardGate::U, wire, &[theta, phi, last]);
+}
+
 #[pyfunction]
 fn targetless_gate_names() -> &'static [&'static str] {
     get_standard_gate_names()
@@ -490,7 +539,7 @@ fn compile_targetless_circuit<'py>(
     scalar_angle: &Bound<'py, PyAny>,
     matrix_values: &Bound<'py, PyAny>,
     symbol_slot: &Bound<'py, PyAny>,
-) -> PyResult<(Bound<'py, PyBytes>, f64)> {
+) -> PyResult<Bound<'py, PyBytes>> {
     let result = || -> Result<_> {
         let py = source.py();
         let width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
@@ -504,6 +553,15 @@ fn compile_targetless_circuit<'py>(
             true,
         )?;
         let dag = pipeline::optimize_targetless(&input)?;
+        let phase = number(dag.global_phase())?.rem_euclid(TAU);
+        let phase = if phase > PI { phase - TAU } else { phase };
+        let mut phase = (phase != 0.0).then_some(phase);
+        let has_matrix = phase.is_some()
+            && dag.op_nodes(false).any(|(_, op)| {
+                matches!(op.op.view(), OperationRef::Unitary(_))
+                    || (matches!(op.op.view(), OperationRef::StandardGate(StandardGate::R))
+                        && !op.is_parameterized())
+            });
         let mut preserved = preserved.into_iter();
         let mut word = Vec::with_capacity(dag.num_ops() * 17);
         for node in dag.topological_op_nodes(false) {
@@ -527,29 +585,42 @@ fn compile_targetless_circuit<'py>(
                 continue;
             }
             let wires = dag.get_qargs(instruction.qubits);
-            let (tag, matrix) = match instruction.op.view() {
-                OperationRef::StandardGate(gate)
-                    if gate != StandardGate::R || instruction.is_parameterized() =>
-                {
-                    (gate as u8, None)
+            let parameterized = instruction.is_parameterized();
+            let tag = match instruction.op.view() {
+                OperationRef::StandardGate(gate) if gate != StandardGate::R || parameterized => {
+                    if !has_matrix && !parameterized && wires.len() == 1 {
+                        if let Some(phase) = phase.take() {
+                            let matrix = instruction
+                                .try_matrix()
+                                .context("missing rotation matrix")?;
+                            append_phased_rotation(
+                                &mut word,
+                                wires[0],
+                                &matrix,
+                                Complex64::from_polar(1.0, phase),
+                            );
+                            continue;
+                        }
+                    }
+                    gate as u8
                 }
                 OperationRef::Unitary(_) | OperationRef::StandardGate(StandardGate::R) => {
-                    let tag = match wires.len() {
-                        1 => MATRIX_1Q,
-                        2 => MATRIX_2Q,
-                        _ => bail!("unsupported matrix operand width"),
-                    };
-                    let matrix = instruction
+                    let mut matrix = instruction
                         .try_matrix()
                         .context("missing upstream unitary matrix")?;
-                    (tag, Some(matrix))
+                    if let Some(phase) = phase.take() {
+                        let factor = Complex64::from_polar(1.0, phase);
+                        matrix.mapv_inplace(|entry| entry * factor);
+                    }
+                    append_targetless_matrix(&mut word, wires, &matrix)?;
+                    continue;
                 }
                 _ => bail!(
                     "unsupported targetless output instruction: {}",
                     instruction.op.name()
                 ),
             };
-            if instruction.is_parameterized() {
+            if parameterized {
                 let mask = instruction.params_view().iter().enumerate().fold(
                     0,
                     |mask, (index, parameter)| match parameter {
@@ -564,24 +635,32 @@ fn compile_targetless_circuit<'py>(
             for wire in wires {
                 word.extend_from_slice(&wire.0.to_ne_bytes());
             }
-            if let Some(matrix) = matrix {
-                matrix_input::append_matrix(&mut word, &matrix, wires.len())?;
-            } else {
-                for angle in instruction.params_view() {
-                    let payload = match angle {
-                        Param::ParameterExpression(expression) => {
-                            f64::from(deferred_slot(expression)?)
-                        }
-                        _ => number(angle)?,
-                    };
-                    word.extend_from_slice(&payload.to_ne_bytes());
-                }
+            for angle in instruction.params_view() {
+                let payload = match angle {
+                    Param::ParameterExpression(expression) => f64::from(deferred_slot(expression)?),
+                    _ => number(angle)?,
+                };
+                word.extend_from_slice(&payload.to_ne_bytes());
             }
         }
         if preserved.next().is_some() {
             bail!("native optimization removed a passthrough instruction");
         }
-        Ok((PyBytes::new(py, &word), number(dag.global_phase())?))
+        if let Some(phase) = phase {
+            // U3(pi, 0, pi) is X. Shifting both phases multiplies X by a scalar.
+            if phase == PI {
+                append_targetless_rotation(&mut word, StandardGate::RX, Qubit(0), &[TAU]);
+            } else {
+                append_targetless_rotation(&mut word, StandardGate::U, Qubit(0), &[PI, 0.0, PI]);
+                append_targetless_rotation(
+                    &mut word,
+                    StandardGate::U,
+                    Qubit(0),
+                    &[PI, phase, phase + PI],
+                );
+            }
+        }
+        Ok(PyBytes::new(py, &word))
     };
     result().map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
 }
