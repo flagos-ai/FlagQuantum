@@ -293,7 +293,7 @@ def test_render_tests_are_parallel_shards_with_a_bounded_restore_budget() -> Non
             '"self-hosted"',
             '"linux"',
             '"x64"',
-            '"flagquantum-cpu"',
+            '"flagquantum-cpu-general"',
         )
     )
     assert '"flagquantum-a800-cpu"' not in job["runs-on"]
