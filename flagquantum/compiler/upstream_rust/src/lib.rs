@@ -246,13 +246,14 @@ struct PreparedTarget {
 #[pymethods]
 impl PreparedTarget {
     #[new]
-    #[pyo3(signature = (width, edges, basis, feedback=false, *, link_errors=None))]
+    #[pyo3(signature = (width, edges, basis, feedback=false, *, link_errors=None, optimization_level=2))]
     fn new(
         width: u32,
         edges: Vec<(u32, u32)>,
         basis: Vec<String>,
         feedback: bool,
         link_errors: Option<Vec<f64>>,
+        optimization_level: u8,
     ) -> PyResult<Self> {
         let mut target = target_for(width, &edges, &basis, link_errors.as_deref())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
@@ -260,7 +261,7 @@ impl PreparedTarget {
             target = feedback::enable_feedback(target)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
         }
-        let resources = StageResources::new(&target)
+        let resources = StageResources::new(&target, optimization_level)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(Self {
             target,

@@ -472,7 +472,10 @@ def test_native_custom_passes_admit_matrix_results_and_refuse_nonconvergence() -
         _compile_targetless(source, passes={"example.grow": grow})
 
 
-def test_device_compilation_relegalizes_custom_pass_with_fixed_layout() -> None:
+@pytest.mark.parametrize("optimization_level", [1, 2])
+def test_device_compilation_relegalizes_custom_pass_with_fixed_layout(
+    optimization_level: int,
+) -> None:
     from flagquantum.compiler._native_target import compile_native_target
     from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 
@@ -505,6 +508,7 @@ def test_device_compilation_relegalizes_custom_pass_with_fixed_layout() -> None:
         {"coupling_map": device, "basis_gates": basis},
         layout,
         passes={"example.add_operations": add_operations},
+        optimization_level=optimization_level,
     )
 
     assert observed[0] == "before_routing" and observed[-1] == "after_routing"
@@ -531,7 +535,10 @@ def test_device_compilation_relegalizes_custom_pass_with_fixed_layout() -> None:
         )
 
 
-def test_device_compilation_relegalizes_custom_feedback_pass() -> None:
+@pytest.mark.parametrize("optimization_level", [1, 2])
+def test_device_compilation_relegalizes_custom_feedback_pass(
+    optimization_level: int,
+) -> None:
     from flagquantum.compiler._native_target import compile_native_target
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,
@@ -573,6 +580,7 @@ def test_device_compilation_relegalizes_custom_feedback_pass() -> None:
         {"coupling_map": device, "basis_gates": basis},
         (2, 1, 0),
         passes={"example.add_feedback": add_feedback},
+        optimization_level=optimization_level,
     )
 
     assert all(op.name in (*basis, "measure") for op in compiled)
@@ -700,3 +708,64 @@ def test_native_custom_passes_use_the_requested_level(level: int, count: int) ->
     assert compiled.metadata["optimization"] == {"level": level}
     assert compiled.metadata["admitted_passes"] == ["example.add_pair"]
     assert len(compiled.instructions) == count
+
+
+def test_device_level_one_keeps_a_legal_trivial_layout() -> None:
+    from flagquantum.compiler._native_target import compile_native_target
+    from flagquantum.compiler.topology.coupling import CouplingMap
+    from flagquantum.compiler.topology.link_error_rates import LinkErrorRates
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    coupling = CouplingMap.line(4)
+    calibration = LinkErrorRates(coupling, {(0, 1): 0.25, (1, 2): 0.25, (2, 3): 0.002})
+    target = {"coupling_map": calibration, "basis_gates": ("rx", "rz", "cz")}
+    source = fq.Circuit(2, dtype=torch.complex128).h(0).cz(0, 1).to_ir()
+
+    level_one = compile_native_target(source, target, None, optimization_level=1)
+    level_two = compile_native_target(source, target, None, optimization_level=2)
+
+    first = level_one.metadata["native_topology_compilation"]
+    second = level_two.metadata["native_topology_compilation"]
+    assert first["routed_initial_layout"] == (0, 1)
+    assert set(second["routed_initial_layout"]) == {2, 3}
+    assert first["workspace_qubits"] == (2, 3)
+    assert level_one.metadata["optimization"] == {"level": 1}
+    torch.testing.assert_close(
+        fq.run(level_one).statevector(),
+        fq.run(level_two).statevector(),
+        atol=1e-9,
+        rtol=1e-9,
+    )
+
+
+def test_device_level_one_checks_layout_inside_feedback_blocks() -> None:
+    from flagquantum.compiler._native_target import compile_native_target
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.compiler.topology.coupling import CouplingMap
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    coupling = CouplingMap.line(3)
+    source = CircuitIR(
+        3,
+        (
+            Instruction("x", (0,)),
+            measurement_instruction(0, classical_bit=2),
+            conditional_instruction("cx", (0, 2), classical_bit=2),
+        ),
+        dtype="complex128",
+    )
+
+    compiled = compile_native_target(
+        source,
+        {"coupling_map": coupling, "basis_gates": ("rx", "rz", "cz")},
+        None,
+        optimization_level=1,
+    )
+    layout = compiled.metadata["native_topology_compilation"]["routed_initial_layout"]
+    assert layout != (0, 1, 2)
+    assert coupling.has_edge(layout[0], layout[2])
+    assert all(coupling.has_edge(*op.wires) for op in compiled if len(op.wires) == 2)
+    assert fq.run(compiled, shots=8).samples.tolist() == [[1, 0, 1]] * 8

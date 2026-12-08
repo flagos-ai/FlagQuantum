@@ -74,7 +74,7 @@ impl FixedRouter {
         Ok(())
     }
 
-    pub fn run(&self, dag: &mut DAGCircuit, seed: u64) -> Result<Vec<Qubit>> {
+    pub fn run(&self, dag: &mut DAGCircuit, seed: u64, trials: usize) -> Result<Vec<Qubit>> {
         self.check_components(dag, None)?;
         Python::attach(|py| -> PyResult<_> {
             let width = dag.num_qubits() as u32;
@@ -86,7 +86,7 @@ impl FixedRouter {
                     self.routing_target.bind(py),
                     self.heuristic.bind(py),
                     Py::new(py, initial)?,
-                    20,
+                    trials,
                     seed,
                 ),
             )?;

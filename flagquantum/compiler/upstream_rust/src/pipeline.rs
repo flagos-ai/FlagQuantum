@@ -39,6 +39,7 @@ use std::cell::RefCell;
 const ROUTING_BARRIER_LABEL: &str = "qiskit.transpiler.internal.routing.protection.barrier";
 
 pub struct StageResources {
+    optimization_level: u8,
     checker: CommutationChecker,
     init_checker: CommutationChecker,
     library: EquivalenceLibrary,
@@ -59,15 +60,48 @@ fn transform_blocks(
     transform(dag)
 }
 
-fn layout_level_two(
+fn check_trivial_layout(dag: &DAGCircuit, target: &Target, mapping: &[Qubit]) -> bool {
+    dag.op_nodes(false).all(|(_, op)| {
+        let wires = dag.get_qargs(op.qubits);
+        if let Some(flow) = dag.try_view_control_flow(op) {
+            let operands: Vec<_> = wires.iter().map(|q| mapping[q.index()]).collect();
+            flow.blocks()
+                .into_iter()
+                .all(|block| check_trivial_layout(block, target, &operands))
+        } else if let [left, right] = wires {
+            let left = PhysicalQubit::new(mapping[left.index()].0);
+            let right = PhysicalQubit::new(mapping[right.index()].0);
+            target.contains_qargs(&[left, right]) || target.contains_qargs(&[right, left])
+        } else {
+            true
+        }
+    })
+}
+
+fn layout_for_level(
     dag: &mut DAGCircuit,
     target: &Target,
     seed: u64,
     heuristic: &Heuristic,
     layout: &mut TranspileLayout,
+    level: u8,
 ) -> Result<bool> {
+    let trials = if level == 1 { 5 } else { 20 };
+    if level == 1 {
+        let trivial: Vec<_> = (0..dag.num_qubits() as u32).map(Qubit).collect();
+        if check_trivial_layout(dag, target, &trivial) {
+            apply_layout(dag, layout, target.num_qubits.unwrap(), |qubit| {
+                PhysicalQubit::new(qubit.0)
+            });
+            return Ok(false);
+        }
+    }
     let config = Vf2PassConfiguration {
-        call_limit: (Some(5_000_000), Some(10_000)),
+        call_limit: if level == 1 {
+            (Some(50_000), Some(1_000))
+        } else {
+            (Some(5_000_000), Some(10_000))
+        },
         time_limit: None,
         max_trials: None,
         shuffle_seed: None,
@@ -89,8 +123,8 @@ fn layout_level_two(
         target,
         heuristic,
         2,
-        20,
-        20,
+        trials,
+        trials,
         Some(seed),
         Vec::new(),
         false,
@@ -273,6 +307,29 @@ fn targetless_euler_bases() -> Vec<String> {
     .to_vec()
 }
 
+fn optimize_device_level_one(
+    dag: &mut DAGCircuit,
+    one_qubit: &Optimize1qGatesDecompositionState,
+    target: &Target,
+    mut repair_basis: impl FnMut(&mut DAGCircuit) -> Result<()>,
+) -> Result<()> {
+    let mut point = (dag.size(true)?, dag.depth(true)?);
+    loop {
+        transform_blocks(dag, &mut |block| {
+            run_optimize_1q_gates_decomposition(block, one_qubit, Some(target), None, None)?;
+            run_inverse_cancellation_standard_gates(block);
+            Ok(())
+        })?;
+        contract_idle_wires(dag)?;
+        repair_basis(dag)?;
+        let next = (dag.size(true)?, dag.depth(true)?);
+        if next == point {
+            return Ok(());
+        }
+        point = next;
+    }
+}
+
 fn optimize_level_two(
     dag: &mut DAGCircuit,
     one_qubit: &Optimize1qGatesDecompositionState,
@@ -317,13 +374,17 @@ fn optimize_level_two(
 }
 
 impl StageResources {
-    pub fn new(target: &Target) -> Result<Self> {
+    pub fn new(target: &Target, optimization_level: u8) -> Result<Self> {
+        if !matches!(optimization_level, 1 | 2) {
+            bail!("unsupported native device optimization level: {optimization_level}");
+        }
         let mut basis_names = target
             .operation_names()
             .map(str::to_owned)
             .collect::<Vec<_>>();
         basis_names.sort_unstable();
         Ok(Self {
+            optimization_level,
             checker: cancellation_checker(),
             init_checker: cancellation_checker(),
             library: generate_standard_equivalence_library(),
@@ -384,14 +445,24 @@ impl StageResources {
             run_unroll_3q_or_more(block, Some(target))?;
             Ok(())
         })?;
-        if let Some((output, order)) = run_elide_permutations(&dag)? {
-            dag = output;
-            layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
-        }
-        initialize_level_two(&mut dag, &mut self.init_checker, approximation)?;
-        if let Some((output, order)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, true)? {
-            dag = output;
-            layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+        if self.optimization_level == 1 {
+            transform_blocks(&mut dag, &mut |block| {
+                run_inverse_cancellation_standard_gates(block);
+                Ok(())
+            })?;
+            contract_idle_wires(&mut dag)?;
+        } else {
+            if let Some((output, order)) = run_elide_permutations(&dag)? {
+                dag = output;
+                layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+            }
+            initialize_level_two(&mut dag, &mut self.init_checker, approximation)?;
+            if let Some((output, order)) =
+                run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, true)?
+            {
+                dag = output;
+                layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
+            }
         }
         mark_branch_swaps(&mut dag, true)?;
         let protected_measurements = if let Some(initial) = initial_layout {
@@ -411,15 +482,22 @@ impl StageResources {
                         .fixed_router
                         .insert(FixedRouter::new(target, &self.heuristic)?),
                 };
-                let permutation = router.run(&mut dag, seed)?;
+                let trials = if self.optimization_level == 1 { 5 } else { 20 };
+                let permutation = router.run(&mut dag, seed, trials)?;
                 layout.add_permutation_inside(|q| permutation[q.index()]);
                 true
             } else {
                 false
             }
         } else {
-            let used_sabre =
-                layout_level_two(&mut dag, target, seed, &self.heuristic, &mut layout)?;
+            let used_sabre = layout_for_level(
+                &mut dag,
+                target,
+                seed,
+                &self.heuristic,
+                &mut layout,
+                self.optimization_level,
+            )?;
             if used_sabre {
                 improve_routed_layout(&mut dag, target, &mut layout)?;
             }
@@ -433,20 +511,25 @@ impl StageResources {
         let branches = verify_branch_joins(&dag)?;
         mark_branch_swaps(&mut dag, false)?;
         translation_stage(&mut dag, target, &mut synthesis, &mut self.library)?;
-        optimize_level_two(
-            &mut dag,
-            &self.one_qubit,
-            &mut self.checker,
-            target,
-            Some(&self.basis_names),
-            approximation,
-            |dag| {
-                if gates_missing_from_target(dag, target)? {
-                    translation_stage(dag, target, &mut synthesis, &mut self.library)?;
-                }
-                Ok(())
-            },
-        )?;
+        let repair_basis = |dag: &mut DAGCircuit| {
+            if gates_missing_from_target(dag, target)? {
+                translation_stage(dag, target, &mut synthesis, &mut self.library)?;
+            }
+            Ok(())
+        };
+        if self.optimization_level == 1 {
+            optimize_device_level_one(&mut dag, &self.one_qubit, target, repair_basis)?;
+        } else {
+            optimize_level_two(
+                &mut dag,
+                &self.one_qubit,
+                &mut self.checker,
+                target,
+                Some(&self.basis_names),
+                approximation,
+                repair_basis,
+            )?;
+        }
         let circuit = CircuitData::from_dag_ref(&dag)?;
         Ok((circuit, layout, branches))
     }

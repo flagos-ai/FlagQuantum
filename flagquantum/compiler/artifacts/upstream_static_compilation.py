@@ -747,6 +747,7 @@ def _prepare_native_topology(
     basis: tuple[str, ...],
     *,
     feedback: bool = False,
+    optimization_level: int = 2,
 ) -> _PreparedNativeTopology:
     """Prepare the same native chain for an explicitly specified offline target."""
     rates = topology if isinstance(topology, LinkErrorRates) else None
@@ -771,6 +772,7 @@ def _prepare_native_topology(
         canonical,
         feedback=feedback,
         link_errors=None if rates is None else rates.link_errors,
+        optimization_level=optimization_level,
     )
     return _PreparedNativeTopology(coupling, weak, canonical, native, slots)
 
@@ -782,6 +784,7 @@ def _native_topology_resources(
     unavailable: tuple[int, ...] = (),
     feedback: bool = False,
     link_errors: tuple[tuple[int, int, float], ...] | None = None,
+    optimization_level: int = 2,
 ) -> tuple[CouplingMap, _NativePreparedTarget, tuple[int, ...] | None]:
     directed = isinstance(coupling, DirectedCouplingMap)
     try:
@@ -822,11 +825,12 @@ def _native_topology_resources(
             )
         edges = tuple((indices[left], indices[right]) for left, right in edges)
         width = len(slots)
-    native = (
-        extension.PreparedTarget(width, edges, basis, feedback)
-        if error_probabilities is None
-        else extension.PreparedTarget(
-            width, edges, basis, feedback, link_errors=error_probabilities
-        )
+    native = extension.PreparedTarget(
+        width,
+        edges,
+        basis,
+        feedback,
+        link_errors=error_probabilities,
+        optimization_level=optimization_level,
     )
     return weak, native, slots

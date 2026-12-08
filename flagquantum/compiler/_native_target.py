@@ -39,8 +39,13 @@ def compile_native_target(
     target_qubits: Sequence[int] | None,
     *,
     passes: Mapping[str, PassBinding] | None = None,
+    optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
 ) -> CircuitIR:
     """Compile against an explicit target and restore logical wire order."""
+    if type(optimization_level) is not int or optimization_level not in (1, 2):
+        raise CompilationError(
+            "offline target compilation supports optimization levels 1 and 2"
+        )
     if target.keys() != {"coupling_map", "basis_gates"}:
         raise ValueError("offline compilation accepts coupling_map and basis_gates")
     coupling = target["coupling_map"]
@@ -74,7 +79,12 @@ def compile_native_target(
             logical, admitted, equivalent=_same_round_value
         )
     physical, initial, final, phase = _compile_native_word(
-        source, coupling, basis, layout, preserve_branch_anchors=bool(passes)
+        source,
+        coupling,
+        basis,
+        layout,
+        optimization_level,
+        preserve_branch_anchors=bool(passes),
     )
     placement = {
         "logical_qubits": tuple(range(source.n_wires)),
@@ -92,7 +102,7 @@ def compile_native_target(
             metadata={**physical.metadata, "native_topology_compilation": placement},
         )
         physical, added_phase = _optimize_routed_program(
-            physical, coupling, basis, manager, admitted
+            physical, coupling, basis, manager, admitted, optimization_level
         )
         phase += added_phase
         placement = {**placement, "native_operation_count": len(physical.instructions)}
@@ -107,8 +117,8 @@ def compile_native_target(
         observables=physical.observables if passes else source.observables,
         metadata={**physical.metadata, "native_topology_compilation": placement},
     )
-    if admitted:
-        return _with_recorded_level(output, DEFAULT_OPTIMIZATION_LEVEL, admitted)
+    if admitted or optimization_level != DEFAULT_OPTIMIZATION_LEVEL:
+        return _with_recorded_level(output, optimization_level, admitted)
     return output
 
 
@@ -125,14 +135,15 @@ def _compile_native_word(
     coupling: CouplingMap | DirectedCouplingMap | LinkErrorRates,
     basis: tuple[str, ...],
     layout: tuple[int, ...] | None,
+    optimization_level: int,
     *,
     preserve_branch_anchors: bool = False,
 ) -> tuple[CircuitIR, tuple[int, ...], tuple[int, ...], float]:
     feedback = _is_feedback(source)
-    key = (getpid(), coupling, basis, feedback)
+    key = (getpid(), coupling, basis, feedback, optimization_level)
     if getattr(_prepared, "key", None) != key:
         _prepared.compiler = _prepare_native_topology(
-            coupling, basis, feedback=feedback
+            coupling, basis, feedback=feedback, optimization_level=optimization_level
         )
         _prepared.key = key
     compiler: _PreparedNativeTopology = _prepared.compiler
@@ -162,6 +173,7 @@ def _optimize_routed_program(
     basis: tuple[str, ...],
     manager: PassManager,
     admitted: tuple[str, ...],
+    optimization_level: int,
 ) -> tuple[CircuitIR, float]:
     """Apply physical passes and repair target constraints after each changed word."""
     authorized_width = physical.n_wires
@@ -178,7 +190,12 @@ def _optimize_routed_program(
         # Input operands already refer to physical slots. A fresh automatic
         # placement here could invalidate the published logical placement.
         restored, _, _, phase = _compile_native_word(
-            program, coupling, basis, fixed_slots, preserve_branch_anchors=True
+            program,
+            coupling,
+            basis,
+            fixed_slots,
+            optimization_level,
+            preserve_branch_anchors=True,
         )
         legal_instructions = restored.instructions
         added_phase += phase
