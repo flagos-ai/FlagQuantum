@@ -32,6 +32,7 @@ _CompileWord = Callable[
         Callable[[Instruction], _MatrixValues | None],
         Callable[[object], int],
         int,
+        bool,
     ],
     bytes,
 ]
@@ -140,6 +141,7 @@ def _optimize_feedback(
     remember_angle: Callable[[object], int],
     deferred_angles: list[object],
     optimization_level: int,
+    synthesize_two_qubit: bool,
 ) -> tuple[Instruction, ...]:
     width = source.n_wires
     classical_width = validate_classical_control(source.instructions, n_qubits=width)
@@ -161,6 +163,7 @@ def _optimize_feedback(
                 passthrough=passthrough,
             ),
             optimization_level,
+            synthesize_two_qubit,
         )
         instructions = _decode_feedback(
             word,
@@ -178,7 +181,7 @@ def _optimize_feedback(
 
 
 def _optimized_instructions(
-    source: CircuitIR, optimization_level: int
+    source: CircuitIR, optimization_level: int, *, synthesize_two_qubit: bool = True
 ) -> tuple[Instruction, ...]:
     """Optimize instructions without changing logical operand order."""
     if optimization_level == 0:
@@ -201,7 +204,11 @@ def _optimized_instructions(
         for instruction in source.instructions
     ):
         return _optimize_feedback(
-            source, remember_angle, deferred_angles, optimization_level
+            source,
+            remember_angle,
+            deferred_angles,
+            optimization_level,
+            synthesize_two_qubit,
         )
     compile_word, records = _native_targetless_backend()
     try:
@@ -212,6 +219,7 @@ def _optimized_instructions(
             _targetless_matrix_values,
             remember_angle,
             optimization_level,
+            synthesize_two_qubit,
         )
         instructions = _decode_word(word, records, deferred_angles, source.instructions)
     except (IndexError, OverflowError, RuntimeError, ValueError, struct.error) as error:

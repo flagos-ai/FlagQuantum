@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
+from functools import partial
 from os import environ
 from typing import Any
 
@@ -37,7 +38,7 @@ from flagquantum.compiler.topology.routing import (
 from flagquantum.compiler.topology.routing import (
     select_routing_strategy as select_routing_strategy,
 )
-from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.ir.circuit import ensure_circuit_ir as ensure_circuit_ir
 
 from ..core.runtime_config import RuntimeConfig
@@ -180,17 +181,45 @@ def compile(
     call asked for nothing to run.
     """
 
-    if (
-        optimize
-        and coupling_map is None
-        and environ.get("FQ_RUST_STATIC_PIPELINE") == "sabre"
-    ):
+    use_native = optimize and environ.get("FQ_RUST_STATIC_PIPELINE") == "sabre"
+    if use_native and coupling_map is None:
         return _compile_targetless(
             circuit_or_ir,
             passes=passes,
             config=config,
             optimization_level=optimization_level,
         )
+    optimize_program = _optimize_to_fixed_point
+    optimize_routed_program = None
+    if use_native:
+        from .optimization.manual_topology import (
+            _logical_instructions,
+            _physical_instructions,
+        )
+
+        selected_config = config or get_runtime_config()
+        optimize_program = partial(
+            _optimize_lowered_native,
+            config=selected_config,
+            transform=_logical_instructions,
+        )
+
+        def optimize_native_route(
+            program: CircuitIR,
+            coupling: CouplingMap | DirectedCouplingMap | LinkErrorRates,
+            level: int,
+            admitted: Mapping[str, PassBinding] | None,
+        ) -> CircuitIR:
+            return _optimize_lowered_native(
+                program,
+                level,
+                admitted,
+                config=selected_config,
+                transform=partial(_physical_instructions, coupling=coupling),
+            )
+
+        optimize_routed_program = optimize_native_route
+
     return _compile_circuit(
         circuit_or_ir,
         coupling_map=coupling_map,
@@ -199,8 +228,9 @@ def compile(
         optimization_level=optimization_level,
         config=config,
         passes=passes,
-        optimize_program=_optimize_to_fixed_point,
+        optimize_program=optimize_program,
         route_program=route_to_topology,
+        optimize_routed_program=optimize_routed_program,
     )
 
 
@@ -212,7 +242,10 @@ def _compile_targetless(
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
 ) -> CircuitIR:
     """Run the native optimizer through existing source lowering."""
-    from .optimization.upstream_targetless import optimize_targetless
+    from .optimization.upstream_targetless import (
+        _optimized_instructions,
+        optimize_targetless,
+    )
 
     optimization_level_stages(optimization_level)
     source, instructions = _lower_source(circuit_or_ir)
@@ -220,15 +253,37 @@ def _compile_targetless(
         source = replace(source, instructions=instructions)
     selected_config = config or get_runtime_config()
     if passes:
-        return _optimization_pipeline._optimize_native_with_passes(
+        return _optimize_lowered_native(
             source,
+            optimization_level,
             passes,
-            selected_config,
-            optimization_level=optimization_level,
-            registry_factory=default_pass_registry,
+            config=selected_config,
+            transform=_optimized_instructions,
         )
     return optimize_targetless(
         source, optimization_level=optimization_level, runtime_config=selected_config
+    )
+
+
+def _optimize_lowered_native(
+    source: CircuitIR,
+    optimization_level: int,
+    passes: Mapping[str, PassBinding] | None,
+    *,
+    config: RuntimeConfig,
+    transform: Callable[[CircuitIR, int], tuple[Instruction, ...]],
+) -> CircuitIR:
+    if passes:
+        return _optimization_pipeline._optimize_native_with_passes(
+            source,
+            passes,
+            config,
+            optimization_level=optimization_level,
+            registry_factory=default_pass_registry,
+            optimize_instructions=transform,
+        )
+    return _optimization_pipeline._with_recorded_level(
+        source, optimization_level, instructions=transform(source, optimization_level)
     )
 
 

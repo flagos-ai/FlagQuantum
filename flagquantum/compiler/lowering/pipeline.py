@@ -48,6 +48,16 @@ def compile_circuit(
     passes: Mapping[str, PassBinding] | None = None,
     optimize_program: Callable[[Any, int, Mapping[str, PassBinding] | None], CircuitIR],
     route_program: Callable[..., CircuitIR],
+    optimize_routed_program: Callable[
+        [
+            CircuitIR,
+            CouplingMap | DirectedCouplingMap | LinkErrorRates,
+            int,
+            Mapping[str, PassBinding] | None,
+        ],
+        CircuitIR,
+    ]
+    | None = None,
 ) -> CircuitIR:
     """Lower a circuit and compose the supplied optimization and routing stages."""
 
@@ -85,7 +95,11 @@ def compile_circuit(
         else:
             ir = route_program(ir, coupling, strategy=routing_strategy)
         if optimize:
-            ir = optimize_program(ir, optimization_level, passes)
+            ir = (
+                optimize_program(ir, optimization_level, passes)
+                if optimize_routed_program is None
+                else optimize_routed_program(ir, coupling, optimization_level, passes)
+            )
         ir = record_post_routing_optimization(ir)
         if strategy_selection is not None:
             metadata = dict(ir.metadata)

@@ -166,6 +166,15 @@ caller's output order. They are used only when fewer SWAPs are emitted. An adjac
 any required direction repair. Automatic selection prices the resulting plan and
 can reuse it during emission.
 
+With optimization enabled, the manual topology compiler runs the native
+optimizer before and after routing. A bare coupling map has no target gate
+basis, so this path keeps explicit two-qubit gates visible to the router and
+subsequent device translation. Placed synthesis honors classical guards and
+barriers, and accepts only local rewrites within the device's direction and
+link-cost constraints. The placement of retained routing SWAPs is preserved
+when unconditional inverse pairs cancel on disjoint operations. User-supplied
+passes run at both stages.
+
 The compiler crate pins `rand` and `rand_pcg` to the Qiskit reference versions
 to reproduce trial seeds and tie breaking. Their licenses are MIT OR
 Apache-2.0. The dependencies are scoped to the Rust crate with `rand` default

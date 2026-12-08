@@ -104,7 +104,9 @@ def _supports_static_operand(op: Instruction) -> bool:
     ):
         return False
     schema = get_operator_schema(op.name)
-    return schema is not None and schema.unitary
+    return (schema is not None and schema.unitary) or (
+        op.name == "unitary" and op.matrix is not None
+    )
 
 
 def _prepare_static_sabre(

@@ -736,7 +736,7 @@ fn targetless_gate_names() -> &'static [&'static str] {
 }
 
 #[pyfunction]
-#[pyo3(signature = (source, schemas, scalar_angle, matrix_values, symbol_slot, level=2))]
+#[pyo3(signature = (source, schemas, scalar_angle, matrix_values, symbol_slot, level=2, synthesize_two_qubit=true))]
 fn compile_targetless_circuit<'py>(
     source: &Bound<'py, PyAny>,
     schemas: &Bound<'py, PyDict>,
@@ -744,6 +744,7 @@ fn compile_targetless_circuit<'py>(
     matrix_values: &Bound<'py, PyAny>,
     symbol_slot: &Bound<'py, PyAny>,
     level: u8,
+    synthesize_two_qubit: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let result = || -> Result<_> {
         let py = source.py();
@@ -757,7 +758,7 @@ fn compile_targetless_circuit<'py>(
             Some(symbol_slot),
             true,
         )?;
-        let dag = pipeline::optimize_targetless(&input, level)?;
+        let dag = pipeline::optimize_targetless(&input, level, synthesize_two_qubit)?;
         let phase = principal_angle(number(dag.global_phase())?);
         let mut phase = (phase != 0.0).then_some(phase);
         let has_matrix = phase.is_some()
@@ -870,16 +871,17 @@ fn compile_targetless_circuit<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (width, classical_width, word, level=2))]
+#[pyo3(signature = (width, classical_width, word, level=2, synthesize_two_qubit=true))]
 fn compile_targetless_feedback(
     width: u32,
     classical_width: u32,
     word: feedback::FeedbackWord,
     level: u8,
+    synthesize_two_qubit: bool,
 ) -> PyResult<feedback::FeedbackWord> {
     let compile = || -> Result<_> {
         let input = feedback::pack(width, classical_width, word)?;
-        let dag = pipeline::optimize_targetless(&input, level)?;
+        let dag = pipeline::optimize_targetless(&input, level, synthesize_two_qubit)?;
         if dag.num_qubits() != width as usize || dag.num_clbits() != classical_width as usize {
             bail!("target-independent feedback changed the register widths");
         }

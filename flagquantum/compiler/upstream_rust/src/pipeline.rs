@@ -193,6 +193,7 @@ fn initialize_level_two(
     dag: &mut DAGCircuit,
     checker: &mut CommutationChecker,
     approximation: Option<f64>,
+    consolidate_two_qubit: bool,
 ) -> Result<()> {
     transform_blocks(dag, &mut |block| {
         run_remove_diagonal_before_measure(block);
@@ -208,10 +209,12 @@ fn initialize_level_two(
         cancel_commutations(block, checker, None, 1.0)?;
         Ok(())
     })?;
-    transform_blocks(dag, &mut |block| {
-        run_consolidate_blocks(block, false, approximation, None)?;
-        Ok(())
-    })?;
+    if consolidate_two_qubit {
+        transform_blocks(dag, &mut |block| {
+            run_consolidate_blocks(block, false, approximation, None)?;
+            Ok(())
+        })?;
+    }
     Ok(())
 }
 
@@ -274,7 +277,11 @@ fn optimize_targetless_level_one(
     }
 }
 
-pub fn optimize_targetless(circuit: &CircuitData, level: u8) -> Result<DAGCircuit> {
+pub fn optimize_targetless(
+    circuit: &CircuitData,
+    level: u8,
+    synthesize_two_qubit: bool,
+) -> Result<DAGCircuit> {
     let approximation = Some(1.0);
     let mut dag = DAGCircuit::from_circuit_data(circuit, false, None, None)?;
     TARGETLESS_RESOURCES.with(|resources| {
@@ -292,10 +299,12 @@ pub fn optimize_targetless(circuit: &CircuitData, level: u8) -> Result<DAGCircui
             2 => {}
             _ => bail!("unsupported native targetless optimization level: {level}"),
         }
-        initialize_level_two(&mut dag, init_checker, approximation)?;
+        initialize_level_two(&mut dag, init_checker, approximation, synthesize_two_qubit)?;
         // With routing disabled, the Python preset keeps explicit wire permutations.
-        if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
-            dag = output;
+        if synthesize_two_qubit {
+            if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
+                dag = output;
+            }
         }
         optimize_with_synthesis(
             &mut dag,
@@ -305,6 +314,7 @@ pub fn optimize_targetless(circuit: &CircuitData, level: u8) -> Result<DAGCircui
             None,
             approximation,
             false,
+            synthesize_two_qubit,
             |_| Ok(()),
         )?;
         Ok(dag)
@@ -350,6 +360,7 @@ fn optimize_with_synthesis(
     basis_names: Option<&[String]>,
     approximation: Option<f64>,
     minimum_point: bool,
+    synthesize_two_qubit: bool,
     mut repair_basis: impl FnMut(&mut DAGCircuit) -> Result<()>,
 ) -> Result<()> {
     let synthesize = |dag: &mut DAGCircuit| {
@@ -361,7 +372,7 @@ fn optimize_with_synthesis(
             Ok(())
         })
     };
-    if !minimum_point {
+    if synthesize_two_qubit && !minimum_point {
         synthesize(dag)?;
     }
     let optimization_target = basis_names.map(|_| target);
@@ -373,7 +384,7 @@ fn optimize_with_synthesis(
     let mut best: Option<((usize, usize), DAGCircuit)> = None;
     let mut since_improvement = 0;
     loop {
-        if minimum_point {
+        if synthesize_two_qubit && minimum_point {
             synthesize(dag)?;
         }
         run_remove_identity_equiv(dag, approximation, optimization_target)?;
@@ -578,7 +589,7 @@ impl StageResources {
                     dag = output;
                     layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
                 }
-                initialize_level_two(&mut dag, &mut self.init_checker, approximation)?;
+                initialize_level_two(&mut dag, &mut self.init_checker, approximation, true)?;
                 if let Some((output, order)) =
                     run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, true)?
                 {
@@ -663,6 +674,7 @@ impl StageResources {
                 Some(&self.basis_names),
                 approximation,
                 self.optimization_level == 3,
+                true,
                 repair_basis,
             )?,
             _ => unreachable!("validated optimization level"),

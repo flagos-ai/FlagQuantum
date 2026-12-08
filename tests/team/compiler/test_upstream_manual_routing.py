@@ -7,7 +7,11 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler import compile
+from flagquantum.compiler import compile, pipeline
+from flagquantum.compiler.construction.dynamic import (
+    conditional_instruction,
+    measurement_instruction,
+)
 from flagquantum.compiler.topology import (
     routing_emission,
     routing_strategy,
@@ -20,6 +24,7 @@ from flagquantum.compiler.topology.upstream_sabre import (
     _plan_upstream_static_sabre,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.runtime.options import ExecutionOptions
 
 pytestmark = pytest.mark.unit
 
@@ -51,11 +56,18 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
         observed.append("routing" in program.metadata)
         return program
 
-    with patch.object(
-        upstream_sabre,
-        "_plan_upstream_sabre_candidate",
-        wraps=_plan_upstream_sabre_candidate,
-    ) as planner:
+    with (
+        patch.object(
+            upstream_sabre,
+            "_plan_upstream_sabre_candidate",
+            wraps=_plan_upstream_sabre_candidate,
+        ) as planner,
+        patch.object(
+            pipeline,
+            "_optimize_to_fixed_point",
+            side_effect=AssertionError("legacy optimizer"),
+        ),
+    ):
         compiled = compile(
             source,
             coupling_map=topology,
@@ -92,6 +104,60 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
             replace(compiled, instructions=(placed, *compiled.instructions))
         ).statevector()
         torch.testing.assert_close(actual, expected, atol=1e-12, rtol=1e-12)
+
+
+def test_post_routing_native_synthesis_keeps_predicates_and_swap_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
+    source = CircuitIR(
+        4,
+        (
+            Instruction("h", (0,)),
+            measurement_instruction(0, classical_bit=0),
+            Instruction("x", (3,)),
+            conditional_instruction("cx", (3, 0), conditions={0: 1}),
+        ),
+        dtype="complex128",
+    )
+
+    def add_after_routing(program: CircuitIR) -> CircuitIR:
+        if "routing" not in program.metadata or program.metadata.get("added_pair"):
+            return program
+        # Use the guarded gate's actual placement and branch anchor. Inserting
+        # an identity here makes the second optimizer observable independently
+        # from the logical optimizer.
+        instructions = []
+        for op in program:
+            instructions.append(op)
+            if op.name == "cx":
+                x = replace(op, name="x", wires=(op.wires[1],))
+                instructions.extend((x, x))
+        return replace(
+            program,
+            instructions=tuple(instructions),
+            metadata={**program.metadata, "added_pair": True},
+        )
+
+    topology = CouplingMap.line(4)
+    direct = compile(source, coupling_map=topology, routing_strategy="sabre")
+    actual = compile(
+        source,
+        coupling_map=topology,
+        routing_strategy="sabre",
+        passes={"example.identity": add_after_routing},
+    )
+    assert actual.metadata["added_pair"]
+    assert [op.name for op in actual] == [op.name for op in direct]
+    swaps = [op for op in direct if "routing_phase" in op.metadata]
+    assert swaps
+    assert [op for op in actual if "routing_phase" in op.metadata] == swaps
+    options = ExecutionOptions(seed=19)
+    expected = fq.run(source, options=options, shots=64)
+    result = fq.run(CircuitIR.from_json(actual.to_json()), options=options, shots=64)
+    assert torch.equal(result.samples, expected.samples)
 
 
 def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(

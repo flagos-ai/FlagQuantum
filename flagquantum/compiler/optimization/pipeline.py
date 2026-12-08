@@ -159,10 +159,13 @@ def _optimize_native_with_passes(
     *,
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
     registry_factory: Callable[[], PassRegistry] = default_pass_registry,
+    optimize_instructions: Callable[[CircuitIR, int], tuple[Instruction, ...]]
+    | None = None,
 ) -> CircuitIR:
     """Run one native optimization stage before the admitted passes each round."""
     from .upstream_targetless import _optimized_instructions
 
+    transform = optimize_instructions or _optimized_instructions
     admitted = tuple(passes)
     manager = PassManager(
         _registry_admitting(passes, registry_factory=registry_factory)
@@ -180,7 +183,7 @@ def _optimize_native_with_passes(
         ):
             # A metadata-only pass does not require another synthesis of the same gates.
             return program
-        optimized_instructions = _optimized_instructions(program, optimization_level)
+        optimized_instructions = transform(program, optimization_level)
         return replace(program, instructions=optimized_instructions)
 
     optimized = manager._to_fixed_point(
