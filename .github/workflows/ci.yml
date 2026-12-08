@@ -2821,8 +2821,6 @@ jobs:
           rm -rf /tmp/fq-wheel
       - name: Clean-install sdist and run quick start
         env:
-          FQ_BUILD_RUST_COMPILER: "1"
-          FQ_BUILD_UPSTREAM_COMPILER: "1"
           RUSTUP_TOOLCHAIN: "1.89.0"
           CARGO_PROFILE_RELEASE_OPT_LEVEL: "s"
           CARGO_PROFILE_RELEASE_STRIP: "symbols"

@@ -51,8 +51,7 @@ wheels. Given an activated build environment and a downloaded source archive:
 
 ```bash
 uv pip install 'torch>=2.10,<2.11' 'setuptools>=77.0.3' setuptools-rust==1.14.0 wheel
-FQ_BUILD_RUST_COMPILER=1 FQ_BUILD_UPSTREAM_COMPILER=1 \
-  uv build --no-build-isolation --wheel flagquantum-0.4.0.tar.gz
+uv build --no-build-isolation --wheel flagquantum-0.4.0.tar.gz
 ```
 
 The upstream extension statically links mimalloc for its Rust allocations.
@@ -123,8 +122,9 @@ routed operations to RX/RZ/CZ, compacts each source-local rotation recipe, and
 schedules the final instructions.
 
 A build containing `_upstream_compiler` uses native compilation by default
-through the existing compiler entry. Build the extension with
-`FQ_BUILD_UPSTREAM_COMPILER=1`. The native pipeline routes a wire-dependency
+through the existing compiler entry. Published wheels and source distributions include
+the extension by default. A development checkout uses the existing Rust build
+flags to include it. The native pipeline routes a wire-dependency
 graph with the Qiskit
 2.6.2 SABRE decay preset (seed 19, up to 20 trials). The private routing
 probe ranks forward SWAP count to reproduce the upstream trace. The device
