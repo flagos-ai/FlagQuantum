@@ -40,7 +40,10 @@ class _UpstreamFeedbackCompilation:
 
 
 def _encode_feedback(
-    source: CircuitIR, *, remember_angle: Callable[[object], int] | None = None
+    source: CircuitIR,
+    *,
+    remember_angle: Callable[[object], int] | None = None,
+    preserve_branch_anchors: bool = False,
 ) -> _FeedbackInputWord:
     if source.measurements or source.observables:
         raise ArtifactCompilationError(
@@ -48,6 +51,7 @@ def _encode_feedback(
         )
     word: _FeedbackInputWord = []
     previous_gate = False
+    previous_anchor = None
     for instruction in source:
         clauses = instruction_condition_clauses(instruction)
         guard = (
@@ -64,6 +68,7 @@ def _encode_feedback(
             )
             previous_gate = False
             continue
+        anchor = None
         if instruction.name in {"measure", "reset"}:
             allowed = (
                 {"is_dynamic", "classical_bit"}
@@ -85,11 +90,14 @@ def _encode_feedback(
             )
             guard = None
         else:
-            if instruction.metadata.keys() - {
-                "is_dynamic",
-                "conditions",
-                "condition_clauses",
-            }:
+            allowed = {"is_dynamic", "conditions", "condition_clauses"}
+            if preserve_branch_anchors and guard is not None:
+                allowed.add("routing_branch_anchor")
+                if "routing_branch_anchor" in instruction.metadata:
+                    anchor = instruction.metadata["routing_branch_anchor"]
+                    if type(anchor) is not int or anchor < 0:
+                        raise ArtifactCompilationError("invalid feedback branch anchor")
+            if instruction.metadata.keys() - allowed:
                 raise ArtifactCompilationError(
                     "unsupported instruction metadata in feedback circuit"
                 )
@@ -97,11 +105,12 @@ def _encode_feedback(
                 operation = (instruction.wires, _upstream_matrix_values(instruction))
             else:
                 operation = (_upstream_gate_operands(instruction, remember_angle), None)
-        if previous_gate and word[-1][0] == guard:
+        if previous_gate and word[-1][0] == guard and previous_anchor == anchor:
             word[-1][1].append(operation)
         else:
             word.append((guard, [operation]))
         previous_gate = True
+        previous_anchor = anchor
     return word
 
 

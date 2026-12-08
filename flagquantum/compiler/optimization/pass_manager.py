@@ -47,6 +47,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from operator import eq
 from types import MappingProxyType
 from typing import cast
 
@@ -629,6 +630,17 @@ class PassManager:
             ValueError: ``max_rounds`` is not positive.
         """
 
+        return self._to_fixed_point(program, sequence, max_rounds=max_rounds)
+
+    def _to_fixed_point(
+        self,
+        program: CircuitIR,
+        sequence: Sequence[str],
+        *,
+        max_rounds: int | None = None,
+        before_round: PassFunction | None = None,
+        equivalent: Callable[[CircuitIR, CircuitIR], bool] = eq,
+    ) -> CircuitIR:
         resolved = self.registry.resolve_sequence(sequence)
         ir = ensure_circuit_ir(program)
         limit = len(ir) + 1 if max_rounds is None else int(max_rounds)
@@ -640,9 +652,11 @@ class PassManager:
         run = _AnalysisRun(self.registry)
         for _ in range(limit):
             previous = ir
+            if before_round is not None:
+                ir = before_round(ir)
             for name, spec in resolved:
                 ir = self._applied(name, spec, ir, run)
-            if ir == previous:
+            if equivalent(ir, previous):
                 return ir
         raise CompilationError(
             "compiler optimization passes did not reach a fixed point"

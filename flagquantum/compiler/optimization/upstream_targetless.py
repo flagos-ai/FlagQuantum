@@ -137,8 +137,7 @@ def _optimize_feedback(
     source: CircuitIR,
     remember_angle: Callable[[object], int],
     deferred_angles: list[object],
-    runtime_config: RuntimeConfig | None,
-) -> CircuitIR:
+) -> tuple[Instruction, ...]:
     width = source.n_wires
     classical_width = validate_classical_control(source.instructions, n_qubits=width)
     try:
@@ -154,6 +153,7 @@ def _optimize_feedback(
             _encode_feedback(
                 replace(source, measurements=(), observables=()),
                 remember_angle=remember_angle,
+                preserve_branch_anchors=True,
             ),
         )
         instructions = _decode_feedback(word, None, deferred_angles=deferred_angles)
@@ -163,14 +163,10 @@ def _optimize_feedback(
         raise CompilationError(
             "target-independent feedback changed the classical width"
         )
-    return _with_recorded_level(
-        source, 2, instructions=instructions, runtime_config=runtime_config
-    )
+    return instructions
 
 
-def optimize_targetless(
-    source: CircuitIR, *, runtime_config: RuntimeConfig | None = None
-) -> CircuitIR:
+def _optimized_instructions(source: CircuitIR) -> tuple[Instruction, ...]:
     """Optimize instructions without changing logical operand order."""
     # Native passes see an unbound symbol. Binding and autograd continue to
     # read the exact original angle, even when the same value feeds many gates.
@@ -185,9 +181,7 @@ def optimize_targetless(
         or (instruction.metadata and is_classical_control_instruction(instruction))
         for instruction in source.instructions
     ):
-        return _optimize_feedback(
-            source, remember_angle, deferred_angles, runtime_config
-        )
+        return _optimize_feedback(source, remember_angle, deferred_angles)
     compile_word, records = _native_targetless_backend()
     try:
         word = compile_word(
@@ -201,6 +195,15 @@ def optimize_targetless(
     except (IndexError, OverflowError, RuntimeError, ValueError, struct.error) as error:
         raise CompilationError(str(error)) from error
 
+    return tuple(instructions)
+
+
+def optimize_targetless(
+    source: CircuitIR, *, runtime_config: RuntimeConfig | None = None
+) -> CircuitIR:
     return _with_recorded_level(
-        source, 2, instructions=tuple(instructions), runtime_config=runtime_config
+        source,
+        2,
+        instructions=_optimized_instructions(source),
+        runtime_config=runtime_config,
     )

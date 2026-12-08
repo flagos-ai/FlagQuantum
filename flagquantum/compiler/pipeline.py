@@ -192,14 +192,24 @@ def compile(
     )
 
 
-def _compile_targetless(circuit_or_ir: Any) -> CircuitIR:
+def _compile_targetless(
+    circuit_or_ir: Any,
+    *,
+    passes: Mapping[str, PassBinding] | None = None,
+    config: RuntimeConfig | None = None,
+) -> CircuitIR:
     """Run the native default-level candidate through existing source lowering."""
     from .optimization.upstream_targetless import optimize_targetless
 
     source, instructions = _lower_source(circuit_or_ir)
     if instructions is not source.instructions:
         source = replace(source, instructions=instructions)
-    return optimize_targetless(source, runtime_config=get_runtime_config())
+    selected_config = config or get_runtime_config()
+    if passes:
+        return _optimization_pipeline._optimize_native_with_passes(
+            source, passes, selected_config, registry_factory=default_pass_registry
+        )
+    return optimize_targetless(source, runtime_config=selected_config)
 
 
 __all__ = [

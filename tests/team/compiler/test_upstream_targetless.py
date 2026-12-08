@@ -360,3 +360,113 @@ def test_targetless_records_active_runtime_config_without_mutating_source(
     assert compiled.metadata["runtime_config"] == selected.to_manifest()
     assert compiled.metadata["owner"] == "experiment"
     assert source.metadata == {"owner": "experiment"}
+
+
+def test_native_compilation_interleaves_custom_passes_until_stable() -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = fq.Circuit(2).x(0).x(0).h(1).to_ir()
+    observed: list[tuple[str, tuple[str, ...]]] = []
+
+    def add_pair_once(program: CircuitIR) -> CircuitIR:
+        assert "runtime_config" in program.metadata
+        assert "admitted_passes" not in program.metadata
+        observed.append(("add", tuple(op.name for op in program)))
+        if program.metadata.get("pair_added"):
+            return program
+        pair = (Instruction("h", (0,)),) * 2
+        return replace(
+            program,
+            instructions=(*program.instructions, *pair),
+            metadata={**program.metadata, "pair_added": True},
+        )
+
+    def observe(program: CircuitIR) -> CircuitIR:
+        observed.append(("observe", tuple(op.name for op in program)))
+        return program
+
+    compiled = _compile_targetless(
+        source, passes={"example.add_pair": add_pair_once, "example.observe": observe}
+    )
+
+    assert observed[:4] == [
+        ("add", ("h",)),
+        ("observe", ("h", "h", "h")),
+        ("add", ("h",)),
+        ("observe", ("h",)),
+    ]
+    assert all(op.wires == (1,) for op in compiled)
+    assert compiled.metadata["admitted_passes"] == [
+        "example.add_pair",
+        "example.observe",
+    ]
+    assert compiled.metadata["optimization"] == {"level": 2}
+
+
+def test_native_feedback_recompiles_branches_changed_by_custom_pass() -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    source = CircuitIR(
+        2,
+        (
+            Instruction("x", (0,)),
+            measurement_instruction(0, classical_bit=2),
+            conditional_instruction("x", 1, classical_bit=2),
+        ),
+    )
+    seen: list[str] = []
+
+    def flip_guard(program: CircuitIR) -> CircuitIR:
+        if program.metadata.get("flipped"):
+            return program
+        branch = program.instructions[-1]
+        assert "routing_branch_anchor" in branch.metadata
+        seen.append(branch.name)
+        return replace(
+            program,
+            instructions=(
+                *program.instructions[:-1],
+                replace(branch, metadata={**branch.metadata, "conditions": ((2, 0),)}),
+            ),
+            metadata={**program.metadata, "flipped": True},
+        )
+
+    compiled = _compile_targetless(source, passes={"example.flip_guard": flip_guard})
+
+    assert seen == ["x"]
+    assert fq.run(source, shots=8).samples.tolist() == [[1, 1]] * 8
+    assert fq.run(compiled, shots=8).samples.tolist() == [[1, 0]] * 8
+
+
+def test_native_custom_passes_admit_matrix_results_and_refuse_nonconvergence() -> None:
+    from flagquantum.compiler.optimization.pass_manager import PassRegistryError
+    from flagquantum.errors import CompilationError
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    matrix = torch.eye(4, dtype=torch.complex128)
+    matrix[[2, 3]] = matrix[[3, 2]]
+    source = CircuitIR(
+        2, (Instruction("unitary", (1, 0), matrix=matrix),), dtype="complex128"
+    )
+
+    def inspect(program: CircuitIR) -> CircuitIR:
+        return program
+
+    def grow(program: CircuitIR) -> CircuitIR:
+        return replace(
+            program,
+            metadata={
+                **program.metadata,
+                "round": program.metadata.get("round", 0) + 1,
+            },
+        )
+
+    compiled = _compile_targetless(source, passes={"example.inspect": inspect})
+    assert compiled.metadata["admitted_passes"] == ["example.inspect"]
+    with pytest.raises(PassRegistryError, match="merge_self_inverse"):
+        _compile_targetless(source, passes={"merge_self_inverse": inspect})
+    with pytest.raises(CompilationError, match="fixed point"):
+        _compile_targetless(source, passes={"example.grow": grow})
