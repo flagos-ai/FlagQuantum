@@ -16,7 +16,6 @@ def main() -> None:
 
     import flagquantum as fq
     from flagquantum.compiler import optimize
-    from flagquantum.compiler import optimize
     from flagquantum.compiler.optimization import one_qubit_optimization
     from flagquantum.simulation.kernels.native_cpu.adjoint import (
         native_cpu_adjoint_available,
@@ -45,8 +44,6 @@ def main() -> None:
         assert len(multiply.call_args_list[0].args[0]) > 1
 
     expected = source.state()
-    torch.testing.assert_close(optimized.state(), expected, rtol=1e-12, atol=1e-12)
-    compiled = source.compile(optimization_level=2)
     torch.testing.assert_close(optimized.state(), expected, rtol=1e-12, atol=1e-12)
     compiled = source.compile(optimization_level=2)
     actual = compiled.state()
