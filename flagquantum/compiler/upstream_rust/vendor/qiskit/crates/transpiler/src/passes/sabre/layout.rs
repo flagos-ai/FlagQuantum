@@ -240,7 +240,7 @@ pub fn sabre_layout_and_routing_with_cost(
             })
             .min_by_key(|(index, result)| {
                 (
-                    cost.map_or_else(|| result.swap_count(), |cost| cost(result)),
+                    cost.map_or_else(|| (result.swap_count(), 0), |cost| cost(result)),
                     *index,
                 )
             })

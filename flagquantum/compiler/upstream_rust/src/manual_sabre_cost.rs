@@ -7,6 +7,8 @@ use std::sync::Mutex;
 use anyhow::{Result, ensure};
 use qiskit_circuit::VirtualQubit;
 use qiskit_circuit::nlayout::NLayout;
+use qiskit_circuit::operations::Operation;
+use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_transpiler::passes::sabre::RoutingResult;
 use qiskit_transpiler::target::Target;
 
@@ -108,11 +110,11 @@ impl<'a> RestoredCost<'a> {
         })
     }
 
-    pub fn score(&self, trial: &RoutingResult<'_>) -> usize {
+    pub fn score(&self, trial: &RoutingResult<'_>) -> (usize, usize) {
         let forward = trial.swap_count();
         let ceiling = self.cost_ceiling.unwrap_or(usize::MAX);
         if forward >= ceiling {
-            return ceiling;
+            return (ceiling, usize::MAX);
         }
         let initial;
         let final_layout: Vec<u32>;
@@ -134,7 +136,7 @@ impl<'a> RestoredCost<'a> {
         if let Some(search) = &self.search
             && search.lower_bound(&final_layout) >= ceiling - forward
         {
-            return ceiling;
+            return (ceiling, usize::MAX);
         }
         let upper = if forward == 0 {
             self.tree_cost(&final_layout)
@@ -159,21 +161,37 @@ impl<'a> RestoredCost<'a> {
             upper
         };
 
-        let directions = self.orientation.as_ref().map_or(0, |(edges, directed)| {
+        let direction_swaps = |instruction: &PackedInstruction, left: u32, right: u32| {
+            let Some((edges, directed)) = &self.orientation else {
+                return 0;
+            };
+            let index = instruction
+                .label
+                .as_ref()
+                .and_then(|label| label.parse::<usize>().ok())
+                .expect("manual SABRE source label");
+            2 * usize::from(directed[index] && !edges.contains(&(left, right)))
+        };
+        let directions = self.orientation.as_ref().map_or(0, |_| {
             trial.two_qubit_placement_cost(|instruction, left, right| {
-                let index = instruction
-                    .label
-                    .as_ref()
-                    .and_then(|label| label.parse::<usize>().ok())
-                    .expect("manual SABRE source label");
-                if directed[index] && !edges.contains(&(left.0, right.0)) {
-                    2
-                } else {
-                    0
-                }
+                direction_swaps(instruction, left.0, right.0)
             })
         });
-        (forward + restore + directions).min(ceiling)
+        let count = forward + restore + directions;
+        if count >= ceiling {
+            return (ceiling, usize::MAX);
+        }
+        let depth = trial.routed_depth(|instruction, wires| {
+            1 + match wires {
+                [left, right] if !instruction.op.directive() => {
+                    direction_swaps(instruction, left.0, right.0)
+                }
+                _ => 0,
+            }
+        });
+        // Restoration can run in parallel on disjoint wires. Adding the
+        // restore count gives an upper bound without replaying the search here.
+        (count, depth + restore)
     }
 
     fn placed(layout: &NLayout, wire: u32) -> u32 {

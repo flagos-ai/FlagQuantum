@@ -16,7 +16,7 @@ use std::convert::Infallible;
 use std::num::NonZero;
 
 use numpy::{PyArray2, ToPyArray};
-// FlagQuantum adds a native trial-cost hook for identity-restored circuit output.
+// FlagQuantum adds native trial scoring for identity restoration and scheduled depth.
 
 use pyo3::Python;
 use pyo3::exceptions::PyValueError;
@@ -166,6 +166,51 @@ impl RoutingResult<'_> {
     #[inline]
     pub fn swap_count(&self) -> usize {
         self.order.swap_count()
+    }
+
+    /// Compute the straight-line physical depth without rebuilding the DAG.
+    pub fn routed_depth(
+        &self,
+        duration: impl Fn(&PackedInstruction, &[PhysicalQubit]) -> usize,
+    ) -> usize {
+        let mut layout = self.initial_layout.clone();
+        let mut layers = vec![0; self.num_qubits()];
+        let mut place = |wires: &[PhysicalQubit], length: usize| {
+            let layer = wires
+                .iter()
+                .map(|wire| layers[wire.index()])
+                .max()
+                .unwrap_or(0);
+            for wire in wires {
+                layers[wire.index()] = layer + length;
+            }
+        };
+        let instruction =
+            |node: NodeIndex, layout: &NLayout, place: &mut dyn FnMut(&[PhysicalQubit], usize)| {
+                if let NodeType::Operation(inst) = &self.problem.dag[node] {
+                    let wires: SmallVec<[PhysicalQubit; 2]> = self
+                        .problem
+                        .dag
+                        .get_qargs(inst.qubits)
+                        .iter()
+                        .map(|wire| VirtualQubit(wire.0).to_phys(layout))
+                        .collect();
+                    place(&wires, duration(inst, &wires));
+                }
+            };
+        for &node in &self.problem.sabre.initial {
+            instruction(node, &layout, &mut place);
+        }
+        for item in &self.order.order {
+            for swap in item.initial_swaps() {
+                layout.swap_physical(swap[0], swap[1]);
+                place(swap, 1);
+            }
+            for &node in &self.problem.sabre.dag[item.node].indices {
+                instruction(node, &layout, &mut place);
+            }
+        }
+        layers.into_iter().max().unwrap_or(0)
     }
 
     /// Sum a cost over placed two-qubit operations in a straight-line result.
@@ -1057,7 +1102,7 @@ pub fn sabre_routing(
     )
 }
 
-pub type TrialCost<'a> = dyn Fn(&RoutingResult<'_>) -> usize + Sync + 'a;
+pub type TrialCost<'a> = dyn Fn(&RoutingResult<'_>) -> (usize, usize) + Sync + 'a;
 
 #[allow(clippy::too_many_arguments)]
 pub fn sabre_routing_with_cost(
@@ -1135,7 +1180,7 @@ pub fn swap_map_with_cost<'a>(
     .enumerate()
     .min_by_key(|(index, result)| {
         (
-            cost.map_or_else(|| result.swap_count(), |cost| cost(result)),
+            cost.map_or_else(|| (result.swap_count(), 0), |cost| cost(result)),
             *index,
         )
     })

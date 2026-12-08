@@ -158,6 +158,8 @@ one- and two-qubit unitary instructions and wire-scoped ordering barriers.
 Barriers retain their position relative to their operands and create no routing
 interactions. Native SABRE ranks its existing swap
 and layout trials by forward, direction-repair, and output restoration SWAPs.
+For tied estimates it favors lower scheduled physical depth, with restoration
+SWAP count as an upper bound on the depth added at the output.
 Explicit `sabre_layout` also considers a reverse SABRE trace starting at the
 requested output layout. For compact undirected straight-line programs a
 bounded SWAP search can refine that trace or refine a fixed-layout route.
