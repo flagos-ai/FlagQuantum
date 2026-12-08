@@ -111,7 +111,11 @@ def _decode_word(
     return instructions
 
 
-def _optimize_feedback(source: CircuitIR) -> CircuitIR:
+def _optimize_feedback(
+    source: CircuitIR,
+    remember_angle: Callable[[object], int],
+    deferred_angles: list[object],
+) -> CircuitIR:
     width = source.n_wires
     classical_width = validate_classical_control(source.instructions, n_qubits=width)
     try:
@@ -124,10 +128,13 @@ def _optimize_feedback(source: CircuitIR) -> CircuitIR:
         word = extension.compile_targetless_feedback(
             width,
             classical_width,
-            _encode_feedback(replace(source, measurements=(), observables=())),
+            _encode_feedback(
+                replace(source, measurements=(), observables=()),
+                remember_angle=remember_angle,
+            ),
         )
-        instructions = _decode_feedback(word, None)
-    except (OverflowError, RuntimeError, ValueError) as error:
+        instructions = _decode_feedback(word, None, deferred_angles=deferred_angles)
+    except (IndexError, OverflowError, RuntimeError, ValueError) as error:
         raise CompilationError(str(error)) from error
     if validate_classical_control(instructions, n_qubits=width) != classical_width:
         raise CompilationError(
@@ -137,14 +144,7 @@ def _optimize_feedback(source: CircuitIR) -> CircuitIR:
 
 
 def optimize_targetless(source: CircuitIR) -> CircuitIR:
-    """Optimize bound instructions without changing logical operand order."""
-    if any(
-        instruction.name in ("measure", "reset", "classical_xor")
-        or (instruction.metadata and is_classical_control_instruction(instruction))
-        for instruction in source.instructions
-    ):
-        return _optimize_feedback(source)
-    compile_word, records = _native_targetless_backend()
+    """Optimize instructions without changing logical operand order."""
     # Native passes see an unbound symbol. Binding and autograd continue to
     # read the exact original angle, even when the same value feeds many gates.
     deferred_angles: list[object] = []
@@ -153,6 +153,13 @@ def optimize_targetless(source: CircuitIR) -> CircuitIR:
         deferred_angles.append(angle)
         return len(deferred_angles) - 1
 
+    if any(
+        instruction.name in ("measure", "reset", "classical_xor")
+        or (instruction.metadata and is_classical_control_instruction(instruction))
+        for instruction in source.instructions
+    ):
+        return _optimize_feedback(source, remember_angle, deferred_angles)
+    compile_word, records = _native_targetless_backend()
     try:
         word, phase = compile_word(
             replace(source, observables=()) if source.observables else source,

@@ -1,5 +1,6 @@
 """Translate CircuitIR feedback into the upstream native preset."""
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from ...core.classical.control import (
@@ -38,7 +39,9 @@ class _UpstreamFeedbackCompilation:
     requested_initial_layout: tuple[int, ...] | None = None
 
 
-def _encode_feedback(source: CircuitIR) -> _FeedbackInputWord:
+def _encode_feedback(
+    source: CircuitIR, *, remember_angle: Callable[[object], int] | None = None
+) -> _FeedbackInputWord:
     if source.measurements or source.observables:
         raise ArtifactCompilationError(
             "feedback compilation requires inline measurements"
@@ -93,7 +96,7 @@ def _encode_feedback(source: CircuitIR) -> _FeedbackInputWord:
             if instruction.matrix is not None:
                 operation = (instruction.wires, _upstream_matrix_values(instruction))
             else:
-                operation = (_upstream_gate_operands(instruction), None)
+                operation = (_upstream_gate_operands(instruction, remember_angle), None)
         if previous_gate and word[-1][0] == guard:
             word[-1][1].append(operation)
         else:
@@ -107,6 +110,7 @@ def _decode_feedback(
     compiler: _PreparedNativeTopology | None,
     *,
     active_slots: tuple[int, ...] | None = None,
+    deferred_angles: Sequence[object] | None = None,
 ) -> tuple[Instruction, ...]:
     instructions = []
     for anchor, (guard, operations) in enumerate(word):
@@ -167,6 +171,7 @@ def _decode_feedback(
                         opcode not in compiler.basis
                         or bit is not None
                         or len(angles) != int(opcode in {"rx", "rz"})
+                        or any(isinstance(angle, tuple) for angle in angles)
                         or len(wires) != (2 if opcode in {"cx", "cz"} else 1)
                         or (len(wires) == 2 and not compiler.coupling.has_edge(*wires))
                     ):
@@ -189,7 +194,17 @@ def _decode_feedback(
                             "upstream feedback emitted an invalid logical gate"
                         )
                     opcode = schema.opcode
-                    params = dict(zip(schema.parameters, angles, strict=True))
+                    params = {}
+                    for name, angle in zip(schema.parameters, angles, strict=True):
+                        if isinstance(angle, tuple):
+                            if deferred_angles is None:
+                                raise ArtifactCompilationError(
+                                    "unexpected deferred angle in feedback output"
+                                )
+                            (slot,) = angle
+                            params[name] = deferred_angles[slot]
+                        else:
+                            params[name] = angle
                 if guard is None:
                     instruction = Instruction(
                         opcode, tuple(wires), params=params, matrix=matrix

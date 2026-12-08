@@ -209,6 +209,22 @@ fn push_gate_parameters(
     Ok(())
 }
 
+fn deferred_angle(slot: u32) -> Param {
+    Param::ParameterExpression(Arc::new(ParameterExpression::from_symbol(
+        Symbol::standalone(slot.to_string(), None),
+    )))
+}
+
+fn deferred_slot(expression: &ParameterExpression) -> Result<u32> {
+    let symbol = expression
+        .try_to_symbol_ref()
+        .context("native optimization rewrote a deferred angle")?;
+    symbol
+        .name()
+        .parse()
+        .context("unexpected native angle symbol")
+}
+
 fn number(param: &Param) -> Result<f64> {
     match param {
         Param::Float(value) if value.is_finite() => Ok(*value),
@@ -312,6 +328,9 @@ impl PreparedTarget {
         self.validate_layout(logical_width, initial_layout.as_deref())?;
         (|| -> Result<_> {
             let input = feedback::pack(logical_width, classical_width, word)?;
+            if input.num_parameters() != 0 {
+                bail!("device feedback requires finite bound angles");
+            }
             let (output, layout, branches) =
                 self.resources
                     .transpile(&input, &self.target, seed, initial_layout.as_deref())?;
@@ -526,18 +545,12 @@ fn compile_targetless_circuit<'py>(
                 matrix_input::append_matrix(&mut word, &matrix, wires.len())?;
             } else {
                 for angle in instruction.params_view() {
-                    let payload =
-                        match angle {
-                            Param::ParameterExpression(expression) => {
-                                let symbol = expression.try_to_symbol_ref().context(
-                                    "target-independent optimization rewrote a deferred angle",
-                                )?;
-                                f64::from(symbol.name().parse::<u32>().context(
-                                    "unexpected symbol in target-independent optimization",
-                                )?)
-                            }
-                            _ => number(angle)?,
-                        };
+                    let payload = match angle {
+                        Param::ParameterExpression(expression) => {
+                            f64::from(deferred_slot(expression)?)
+                        }
+                        _ => number(angle)?,
+                    };
                     word.extend_from_slice(&payload.to_ne_bytes());
                 }
             }

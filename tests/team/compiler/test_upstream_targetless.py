@@ -171,3 +171,51 @@ def test_targetless_feedback_respects_classical_write_between_inverse_gates() ->
     result = fq.run(compiled, shots=8)
     assert result.samples.tolist() == [[0, 1]] * 8
     assert result.measurements[1].value.tolist() == [[1]] * 8
+
+
+def test_targetless_feedback_binds_named_angles_after_compilation() -> None:
+    from math import pi
+
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+        reset_instruction,
+    )
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    angle = fq.Parameter("theta")
+    branch_angle = 2 * angle
+    source = CircuitIR(
+        2,
+        (
+            Instruction("ry", (0,), params={"theta": angle}),
+            measurement_instruction(0, classical_bit=3),
+            conditional_instruction(
+                "ry", 1, params={"theta": branch_angle}, classical_bit=3
+            ),
+            reset_instruction(0),
+            measurement_instruction(1, classical_bit=0),
+        ),
+        dtype="complex128",
+    )
+    compiled = _compile_targetless(source)
+    assert any(op.params.get("theta") is angle for op in compiled)
+    assert any(op.params.get("theta") is branch_angle for op in compiled)
+
+    for value in (0.0, pi / 2, pi):
+        inputs = {"theta": value}
+        options = fq.ExecutionOptions(seed=17)
+        expected = fq.run(
+            fq.Circuit.from_ir(source).bind_parameters(inputs).to_ir(),
+            shots=64,
+            options=options,
+        )
+        actual = fq.run(
+            fq.Circuit.from_ir(compiled).bind_parameters(inputs).to_ir(),
+            shots=64,
+            options=options,
+        )
+        assert torch.equal(actual.samples, expected.samples)
+        assert torch.equal(actual.measurements[1].value, expected.measurements[1].value)
+        if value == pi / 2:
+            assert set(map(tuple, actual.samples.tolist())) == {(0, 0), (0, 1)}

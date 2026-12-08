@@ -1,4 +1,4 @@
-//! Compile bound operations and feedback using native control-flow blocks.
+//! Compile operations and feedback using native control-flow blocks.
 
 use anyhow::{Context, Result, bail, ensure};
 use indexmap::IndexSet;
@@ -15,9 +15,19 @@ use qiskit_circuit::{Clbit, Qubit};
 use qiskit_transpiler::target::Target;
 
 use crate::matrix_input::{MatrixValues, matrix_rows, push_matrix};
-use crate::{Gate, feedback_predicate, feedback_store, number, push_gate};
+use crate::{
+    deferred_angle, deferred_slot, feedback_predicate, feedback_store, number, push_gate_parameters,
+};
 
-type FeedbackGate = (Gate, Option<u32>);
+#[derive(FromPyObject, IntoPyObject)]
+pub enum FeedbackAngle {
+    #[pyo3(transparent)]
+    Number(f64),
+    #[pyo3(transparent)]
+    Symbol((u32,)),
+}
+
+type FeedbackGate = ((String, Vec<u32>, Vec<FeedbackAngle>), Option<u32>);
 #[derive(FromPyObject, IntoPyObject)]
 pub enum FeedbackOp {
     #[pyo3(transparent)]
@@ -62,6 +72,23 @@ fn empty_circuit(width: u32, clbits: Vec<ShareableClbit>) -> Result<CircuitData>
     )?)
 }
 
+fn push_gate(
+    circuit: &mut CircuitData,
+    opcode: &str,
+    wires: Vec<u32>,
+    angles: Vec<FeedbackAngle>,
+) -> Result<()> {
+    let qubits = wires.into_iter().map(Qubit).collect::<Vec<_>>();
+    let params = angles
+        .into_iter()
+        .map(|angle| match angle {
+            FeedbackAngle::Number(value) => Param::Float(value),
+            FeedbackAngle::Symbol((slot,)) => deferred_angle(slot),
+        })
+        .collect::<Vec<_>>();
+    push_gate_parameters(circuit, opcode, &qubits, &params)
+}
+
 fn push(circuit: &mut CircuitData, op: FeedbackOp) -> Result<()> {
     match op {
         FeedbackOp::Gate(((opcode, wires, angles), dest)) => match (opcode.as_str(), dest) {
@@ -90,7 +117,7 @@ fn push(circuit: &mut CircuitData, op: FeedbackOp) -> Result<()> {
                     &[],
                 )?;
             }
-            (_, None) => push_gate(circuit, (opcode, wires, angles))?,
+            (_, None) => push_gate(circuit, &opcode, wires, angles)?,
             _ => bail!("invalid classical destination in feedback circuit"),
         },
         FeedbackOp::Store(assignment) => {
@@ -147,7 +174,7 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
                 match operation {
                     FeedbackOp::Gate(((opcode, wires, angles), _)) => {
                         let local_wires = wires.into_iter().map(local_wire).collect();
-                        push_gate(&mut block, (opcode, local_wires, angles))?;
+                        push_gate(&mut block, &opcode, local_wires, angles)?;
                     }
                     FeedbackOp::Matrix((wires, values)) => {
                         let local_wires = wires
@@ -222,10 +249,12 @@ fn unpack_op(
         .copied()
         .map(wire)
         .collect();
-    if matches!(
-        instruction.op.view(),
-        OperationRef::Unitary(_) | OperationRef::StandardGate(StandardGate::R)
-    ) {
+    if matches!(instruction.op.view(), OperationRef::Unitary(_))
+        || (matches!(
+            instruction.op.view(),
+            OperationRef::StandardGate(StandardGate::R)
+        ) && !instruction.is_parameterized())
+    {
         ensure!(
             dest.is_none(),
             "unexpected classical operand on feedback matrix"
@@ -239,7 +268,12 @@ fn unpack_op(
     let angles = instruction
         .params_view()
         .iter()
-        .map(number)
+        .map(|angle| match angle {
+            Param::ParameterExpression(expression) => {
+                Ok(FeedbackAngle::Symbol((deferred_slot(expression)?,)))
+            }
+            _ => number(angle).map(FeedbackAngle::Number),
+        })
         .collect::<Result<_>>()?;
     Ok(FeedbackOp::Gate((
         (instruction.op.name().to_owned(), wires, angles),

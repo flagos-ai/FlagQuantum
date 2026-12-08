@@ -58,7 +58,10 @@ _UNITARY_PARAMETER_NAMES = {
     if schema.unitary
 }
 
-_FeedbackGate = tuple[tuple[str, tuple[int, ...], tuple[float, ...]], int | None]
+_FeedbackAngle = float | tuple[int]
+_FeedbackGate = tuple[
+    tuple[str, tuple[int, ...], tuple[_FeedbackAngle, ...]], int | None
+]
 _FeedbackAssignment = tuple[tuple[int, ...], int, bool]
 _FeedbackOperation = _FeedbackGate | _FeedbackAssignment
 _FeedbackPredicate = tuple[tuple[tuple[int, bool], ...], ...]
@@ -92,8 +95,9 @@ def _upstream_matrix_values(instruction: Instruction) -> _MatrixValues:
 
 def _upstream_gate_operands(
     instruction: Instruction,
-) -> tuple[str, tuple[int, ...], tuple[float, ...]]:
-    """Encode a bound unitary after its caller validates contextual metadata."""
+    remember_angle: Callable[[object], int] | None = None,
+) -> tuple[str, tuple[int, ...], tuple[_FeedbackAngle, ...]]:
+    """Encode a unitary after its caller validates contextual metadata."""
     schema = OPERATOR_SCHEMAS.get(instruction.name) or get_operator_schema(
         instruction.name
     )
@@ -107,10 +111,13 @@ def _upstream_gate_operands(
         raise ArtifactCompilationError(
             f"invalid operands for upstream instruction: {instruction.name}"
         )
-    angles = []
+    angles: list[_FeedbackAngle] = []
     for name in schema.parameters:
         value = instruction.params.get(name)
         angle = value if type(value) is float else _scalar_angle(value)
+        if angle is None and remember_angle is not None and value is not None:
+            angles.append((remember_angle(value),))
+            continue
         if angle is None or not isfinite(angle):
             raise ArtifactCompilationError(
                 "upstream compilation requires finite bound angles"

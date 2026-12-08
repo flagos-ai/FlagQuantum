@@ -5,12 +5,9 @@ use pyo3::types::{PyDict, PyFloat, PyString, PyTuple};
 use qiskit_circuit::Qubit;
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::operations::Param;
-use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
-use qiskit_circuit::parameter::symbol_expr::Symbol;
-use std::sync::Arc;
 
 use crate::matrix_input::push_matrix;
-use crate::{empty_circuit, push_gate_parameters};
+use crate::{deferred_angle, empty_circuit, push_gate_parameters};
 
 pub(crate) fn pack<'py>(
     source: &Bound<'py, PyAny>,
@@ -89,9 +86,7 @@ pub(crate) fn pack<'py>(
                     .context(
                         "upstream compilation requires a supported scalar or deferred angle",
                     )?;
-                Param::ParameterExpression(Arc::new(ParameterExpression::from_symbol(
-                    Symbol::standalone(index.to_string(), None),
-                )))
+                deferred_angle(index)
             };
         }
         push_gate_parameters(
