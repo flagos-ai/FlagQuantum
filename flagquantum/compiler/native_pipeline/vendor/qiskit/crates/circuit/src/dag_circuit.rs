@@ -10,6 +10,8 @@
 // copyright notice, and modified files need to carry a notice indicating
 // that they have been altered from the originals.
 
+// FlagQuantum modification: support prioritized topological serialization.
+
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -6290,6 +6292,35 @@ impl DAGCircuit {
         self.topological_nodes(reverse)
             .into_iter()
             .filter(|node: &NodeIndex| matches!(&self.dag[*node], NodeType::Operation(_)))
+    }
+
+    /// Order operations by caller-supplied priority while respecting DAG edges.
+    /// An operation inherits the earliest priority of any operation it enables.
+    pub(crate) fn topological_op_nodes_by_priority(
+        &self,
+        priority: impl Fn(&PackedInstruction) -> Option<usize>,
+    ) -> impl Iterator<Item = NodeIndex> + '_ {
+        let mut ranks = vec![usize::MAX; self.dag.node_bound()];
+        for node in self.topological_nodes(true) {
+            let own = match &self.dag[node] {
+                NodeType::Operation(inst) => priority(inst).unwrap_or(usize::MAX),
+                _ => usize::MAX,
+            };
+            ranks[node.index()] = self
+                .dag
+                .neighbors_directed(node, Outgoing)
+                .map(|successor| ranks[successor.index()])
+                .fold(own, usize::min);
+        }
+        let key = |node: NodeIndex| -> Result<_, Infallible> {
+            Ok((ranks[node.index()], self.sort_key(node)))
+        };
+        let Ok(nodes) =
+            rustworkx_core::dag_algo::lexicographical_topological_sort(&self.dag, key, false, None)
+                .map_err(|_| panic!("DAG should prevent itself from becoming cyclic"));
+        nodes
+            .into_iter()
+            .filter(|node| matches!(self.dag[*node], NodeType::Operation(_)))
     }
 
     // TODO: Move Python auxiliary method

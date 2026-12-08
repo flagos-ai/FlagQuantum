@@ -10,6 +10,8 @@
 // copyright notice, and modified files need to carry a notice indicating
 // that they have been altered from the originals.
 
+// FlagQuantum modification: retain input ordinals for prioritized DAG serialization.
+
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::ops::Deref;
@@ -642,6 +644,28 @@ impl CircuitData {
             out.push(dag[node].unwrap_operation().clone())?;
         }
         Ok(out)
+    }
+
+    /// Clone a DAG using the caller's priorities for the outer instruction stream.
+    pub fn from_dag_ref_with_priority(
+        dag: &DAGCircuit,
+        priority: impl Fn(&PackedInstruction) -> Option<usize>,
+    ) -> Result<Self, CircuitDataError> {
+        let mut out = Self::empty_like_from_dag(dag)?;
+        out.data.reserve(dag.num_ops());
+        for node in dag.topological_op_nodes_by_priority(priority) {
+            out.push(dag[node].unwrap_operation().clone())?;
+        }
+        Ok(out)
+    }
+
+    /// Label previously unlabelled instructions with an internal sequence ordinal.
+    pub fn label_instruction_order(&mut self) {
+        for (ordinal, instruction) in self.data.iter_mut().enumerate() {
+            if instruction.label.is_none() {
+                instruction.label = Some(Box::new(format!("order:{ordinal}")));
+            }
+        }
     }
 
     /// Clone a new [CircuitData] from a [DAGCircuit], but applying a Python deepcopy

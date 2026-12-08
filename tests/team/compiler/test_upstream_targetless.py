@@ -222,6 +222,36 @@ def test_targetless_pass_resources_can_be_reused_across_compilations() -> None:
     assert tuple(program.content_hash for program in actual) == expected * 4
 
 
+@pytest.mark.parametrize("level", [1, 2])
+def test_targetless_feedback_preserves_seeded_measurement_order(level: int) -> None:
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    source = CircuitIR(
+        3,
+        (
+            Instruction("h", (2,)),
+            Instruction("h", (0,)),
+            measurement_instruction(2, classical_bit=2),
+            measurement_instruction(0, classical_bit=0),
+            conditional_instruction("x", 1, classical_bit=2),
+        ),
+        dtype="complex128",
+    )
+    compiled = _compile_targetless(source, optimization_level=level)
+    assert [op.wires for op in compiled if op.name == "measure"] == [(2,), (0,)]
+    options = fq.ExecutionOptions(seed=19)
+    expected = fq.run(source, shots=64, options=options)
+    observed = fq.run(compiled, shots=64, options=options)
+    torch.testing.assert_close(observed.samples, expected.samples, rtol=0, atol=0)
+    torch.testing.assert_close(
+        observed.measurements[1].value, expected.measurements[1].value, rtol=0, atol=0
+    )
+
+
 def test_targetless_feedback_preserves_sparse_readout_and_reset() -> None:
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,

@@ -998,7 +998,8 @@ fn compile_targetless_feedback(
     synthesize_two_qubit: bool,
 ) -> PyResult<feedback::FeedbackWord> {
     let compile = || -> Result<_> {
-        let input = feedback::pack(width, classical_width, word)?;
+        let mut input = feedback::pack(width, classical_width, word)?;
+        input.label_instruction_order();
         let dag =
             pipeline::optimize_targetless(&input, level, synthesize_two_qubit, |left, right| {
                 merge_deferred_angles(merge_angles, left, right)
@@ -1006,7 +1007,14 @@ fn compile_targetless_feedback(
         if dag.num_qubits() != width as usize || dag.num_clbits() != classical_width as usize {
             bail!("target-independent feedback changed the register widths");
         }
-        let mut output = CircuitData::from_dag_ref(&dag)?;
+        let mut output = CircuitData::from_dag_ref_with_priority(&dag, |instruction| {
+            instruction
+                .label
+                .as_deref()?
+                .strip_prefix("order:")?
+                .parse()
+                .ok()
+        })?;
         if level == 1
             && classical_width == 0
             && !dag.has_control_flow()
