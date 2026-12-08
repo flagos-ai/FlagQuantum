@@ -335,3 +335,30 @@ def test_fq_run_jiuding_rejects_local_execution_plan():
 
     with pytest.raises(TypeError, match="not an ExecutionPlan"):
         fq.run(plan, target="jiuding:cpu")
+
+
+def test_fq_compile_reuses_only_the_matching_link_calibration() -> None:
+    import torch
+
+    from flagquantum.compiler.topology.coupling import CouplingMap
+    from flagquantum.compiler.topology.link_error_rates import LinkErrorRates
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    topology = CouplingMap(4, ((0, 1), (1, 2), (2, 3)))
+    source = fq.Circuit(2, dtype=torch.complex128).x(0).cx(0, 1)
+    left = LinkErrorRates(topology, {(0, 1): 0.01, (1, 2): 0.2, (2, 3): 0.08})
+    right = LinkErrorRates(topology, {(0, 1): 0.08, (1, 2): 0.2, (2, 3): 0.01})
+
+    for calibration, expected in ((left, {0, 1}), (right, {2, 3}), (left, {0, 1})):
+        compiled = fq.compile(
+            source,
+            target={"coupling_map": calibration, "basis_gates": ("rx", "rz", "cz")},
+        )
+        layout = compiled.metadata["native_topology_compilation"][
+            "routed_initial_layout"
+        ]
+        assert set(layout) == expected
+        result = fq.run(compiled).statevector()
+        expected_state = torch.zeros_like(result)
+        expected_state[0, 12] = 1
+        torch.testing.assert_close(result, expected_state, atol=1e-9, rtol=1e-9)

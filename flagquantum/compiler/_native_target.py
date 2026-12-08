@@ -16,6 +16,7 @@ from .artifacts.upstream_static_compilation import (
 from .registers.primitives.global_phase import scalar_phase_ir
 from .topology.coupling import CouplingMap
 from .topology.directed_topology import DirectedCouplingMap
+from .topology.link_error_rates import LinkErrorRates
 
 # PreparedTarget is bound to its creating thread. Retain just the current
 # target so large topology resources cannot accumulate across compilations.
@@ -31,8 +32,10 @@ def compile_native_target(
     if target.keys() != {"coupling_map", "basis_gates"}:
         raise ValueError("offline compilation accepts coupling_map and basis_gates")
     coupling = target["coupling_map"]
-    if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)):
-        raise TypeError("coupling_map must be a CouplingMap or DirectedCouplingMap")
+    if not isinstance(coupling, (CouplingMap, DirectedCouplingMap, LinkErrorRates)):
+        raise TypeError(
+            "coupling_map must be a CouplingMap, DirectedCouplingMap or LinkErrorRates"
+        )
     gates = target["basis_gates"]
     if (
         not isinstance(gates, Sequence)

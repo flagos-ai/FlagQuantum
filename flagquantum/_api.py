@@ -36,8 +36,9 @@ def compile(
 ) -> Any:
     """Compile a circuit with FlagQuantum or one named installed compiler.
 
-    For an offline FlagQuantum target, supply a mapping with an unweighted
-    ``coupling_map`` and ``basis_gates``. Optional ``target_qubits`` fixes the
+    For an offline FlagQuantum target, supply a mapping with a ``coupling_map``
+    and ``basis_gates``. A ``LinkErrorRates`` coupling map supplies calibrated
+    errors for native layout scoring. Optional ``target_qubits`` fixes the
     routing layout. The returned circuit restores the original logical wire
     order. If supplying an initial state, initialize any additional physical
     wires to zero.

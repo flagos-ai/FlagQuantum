@@ -37,6 +37,7 @@ from ..optimization.one_qubit_optimization import _scalar_angle
 from ..topology.coupling import CouplingMap
 from ..topology.directed_topology import DirectedCouplingMap
 from ..topology.layout_restore import restore_swaps
+from ..topology.link_error_rates import LinkErrorRates
 from .artifact_compilation import ArtifactCompilationError, _read_bound_circuit_artifact
 from .target_artifact import _build_verified_target_artifact
 from .target_conformance import (
@@ -704,14 +705,16 @@ def _prepare_upstream_compiler(
 
 
 def _prepare_native_topology(
-    coupling: CouplingMap | DirectedCouplingMap,
+    topology: CouplingMap | DirectedCouplingMap | LinkErrorRates,
     basis: tuple[str, ...],
     *,
     feedback: bool = False,
 ) -> _PreparedNativeTopology:
     """Prepare the same native chain for an explicitly specified offline target."""
+    rates = topology if isinstance(topology, LinkErrorRates) else None
+    coupling = rates.device if rates is not None else topology
     if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)):
-        raise TypeError("native topology requires an unweighted coupling map")
+        raise TypeError("native topology requires a coupling map or link error rates")
     names = set(basis)
     entanglers = names & {"cx", "cz"}
     rotations = names & {"rx", "sx"}
@@ -726,7 +729,10 @@ def _prepare_native_topology(
         raise ArtifactCompilationError("unsupported upstream compiler target basis")
     canonical = tuple(opcode for opcode in _DEVICE_OPCODE.values() if opcode in names)
     weak, native, slots = _native_topology_resources(
-        coupling, canonical, feedback=feedback
+        coupling,
+        canonical,
+        feedback=feedback,
+        link_errors=rates,
     )
     return _PreparedNativeTopology(coupling, weak, canonical, native, slots)
 
@@ -737,6 +743,7 @@ def _native_topology_resources(
     *,
     unavailable: tuple[int, ...] = (),
     feedback: bool = False,
+    link_errors: LinkErrorRates | None = None,
 ) -> tuple[CouplingMap, _NativePreparedTarget, tuple[int, ...] | None]:
     directed = isinstance(coupling, DirectedCouplingMap)
     try:
@@ -759,6 +766,12 @@ def _native_topology_resources(
             for direction in ((left, right), (right, left))
         )
     )
+    error_probabilities = None
+    if link_errors is not None:
+        rates = {(left, right): rate for left, right, rate in link_errors.link_errors}
+        error_probabilities = tuple(
+            rates[min(left, right), max(left, right)] for left, right in edges
+        )
     slots = None
     width = coupling.n_qubits
     if unavailable:
@@ -771,5 +784,11 @@ def _native_topology_resources(
             )
         edges = tuple((indices[left], indices[right]) for left, right in edges)
         width = len(slots)
-    native = extension.PreparedTarget(width, edges, basis, feedback)
+    native = (
+        extension.PreparedTarget(width, edges, basis, feedback)
+        if error_probabilities is None
+        else extension.PreparedTarget(
+            width, edges, basis, feedback, link_errors=error_probabilities
+        )
+    )
     return weak, native, slots

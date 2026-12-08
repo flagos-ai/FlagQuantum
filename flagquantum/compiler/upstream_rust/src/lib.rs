@@ -27,7 +27,7 @@ use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
 use qiskit_circuit::parameter::symbol_expr::Symbol;
 use qiskit_circuit::standard_gate::{STANDARD_GATE_SIZE, get_standard_gate_names};
 use qiskit_circuit::{PhysicalQubit, Qubit};
-use qiskit_transpiler::target::{Qargs, Target};
+use qiskit_transpiler::target::{InstructionProperties, Qargs, Target};
 use qiskit_transpiler::transpile_layout::TranspileLayout;
 use std::sync::Arc;
 
@@ -84,7 +84,12 @@ fn standard_gate(opcode: &str) -> Result<StandardGate> {
     }
 }
 
-fn target_for(width: u32, edges: &[(u32, u32)], basis: &[String]) -> Result<Target> {
+fn target_for(
+    width: u32,
+    edges: &[(u32, u32)],
+    basis: &[String],
+    link_errors: Option<&[f64]>,
+) -> Result<Target> {
     if width == 0
         || edges
             .iter()
@@ -92,16 +97,23 @@ fn target_for(width: u32, edges: &[(u32, u32)], basis: &[String]) -> Result<Targ
     {
         bail!("invalid static target connectivity");
     }
+    if let Some(rates) = link_errors {
+        if rates.len() != edges.len() || rates.iter().any(|rate| !(0.0..1.0).contains(rate)) {
+            bail!("link errors must specify a probability in [0, 1) for each target edge");
+        }
+    }
     let mut target = Target::new(None, Some(width), None, None, None, None, None, None, None)?;
     for opcode in basis {
         let gate = standard_gate(opcode)?;
         let properties = if gate.num_qubits() == 2 {
-            Some(IndexMap::from_iter(edges.iter().map(|&(a, b)| {
-                (
-                    Qargs::from([PhysicalQubit::new(a), PhysicalQubit::new(b)]),
-                    None,
-                )
-            })))
+            Some(IndexMap::from_iter(edges.iter().enumerate().map(
+                |(i, &(a, b))| {
+                    (
+                        Qargs::from([PhysicalQubit::new(a), PhysicalQubit::new(b)]),
+                        link_errors.map(|rates| InstructionProperties::new(None, Some(rates[i]))),
+                    )
+                },
+            )))
         } else {
             None
         };
@@ -211,14 +223,15 @@ struct PreparedTarget {
 #[pymethods]
 impl PreparedTarget {
     #[new]
-    #[pyo3(signature = (width, edges, basis, feedback=false))]
+    #[pyo3(signature = (width, edges, basis, feedback=false, *, link_errors=None))]
     fn new(
         width: u32,
         edges: Vec<(u32, u32)>,
         basis: Vec<String>,
         feedback: bool,
+        link_errors: Option<Vec<f64>>,
     ) -> PyResult<Self> {
-        let mut target = target_for(width, &edges, &basis)
+        let mut target = target_for(width, &edges, &basis, link_errors.as_deref())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         if feedback {
             target = feedback::enable_feedback(target)
