@@ -36,6 +36,12 @@ def compile(
 ) -> Any:
     """Compile a circuit with FlagQuantum or one named installed compiler.
 
+    For an offline FlagQuantum target, supply a mapping with an unweighted
+    ``coupling_map`` and ``basis_gates``. Optional ``target_qubits`` fixes the
+    routing layout. The returned circuit restores the original logical wire
+    order. If supplying an initial state, initialize any additional physical
+    wires to zero.
+
     Examples:
         >>> import flagquantum as fq
         >>> fq.compile(fq.Circuit(2).h(0).cx(0, 1)).n_wires
@@ -92,6 +98,13 @@ def compile(
             raise CapabilityError(
                 "compiled unitary circuit requires its qualified target"
             )
+        if (
+            isinstance(target, Mapping)
+            and {"coupling_map", "basis_gates"} <= target.keys()
+        ):
+            from .compiler._native_target import compile_native_target
+
+            return compile_native_target(ir, target, target_qubits)
         if target is not None or target_qubits is not None:
             raise ValueError(
                 "fq.compile target selection requires a named external compiler; "

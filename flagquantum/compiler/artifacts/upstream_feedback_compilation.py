@@ -18,7 +18,7 @@ from .upstream_static_compilation import (
     _FeedbackInputOperation,
     _FeedbackInputWord,
     _FeedbackWord,
-    _PreparedUpstreamCompiler,
+    _PreparedNativeTopology,
     _upstream_gate_operands,
     _upstream_matrix_values,
 )
@@ -103,7 +103,7 @@ def _encode_feedback(source: CircuitIR) -> _FeedbackInputWord:
 
 def _decode_feedback(
     word: _FeedbackWord,
-    compiler: _PreparedUpstreamCompiler,
+    compiler: _PreparedNativeTopology,
     *,
     active_slots: tuple[int, ...] | None = None,
 ) -> tuple[Instruction, ...]:
@@ -181,7 +181,7 @@ def _decode_feedback(
 
 def _compile_upstream_feedback(
     source: CircuitIR,
-    compiler: _PreparedUpstreamCompiler,
+    compiler: _PreparedNativeTopology,
     *,
     seed: int = 19,
     initial_layout: tuple[int, ...] | None = None,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
@@ -289,6 +289,18 @@ class _PreparedNativeTopology:
                 "a canonical unitary slot is unavailable on the physical target"
             )
         word, initial, final, phase = self._compile_word(source, seed, initial_layout)
+        physical, restore_phase = self._restore_layout_word(
+            source, word, initial, final
+        )
+        return physical, initial, final, phase, restore_phase
+
+    def _restore_layout_word(
+        self,
+        source: CircuitIR,
+        word: Iterable[Instruction],
+        initial: tuple[int, ...],
+        final: tuple[int, ...],
+    ) -> tuple[CircuitIR, float]:
         try:
             entry_layout = _complete_restorable_layout(initial, self.weak_coupling)
             exit_layout = _complete_restorable_layout(final, self.weak_coupling)
@@ -313,7 +325,7 @@ class _PreparedNativeTopology:
         physical = replace(
             source, n_wires=width, shape=shape, instructions=tuple(instructions)
         )
-        return physical, initial, final, phase, entry_phase + exit_phase
+        return physical, entry_phase + exit_phase
 
     def _source_circuit(self, source: CircuitIR | ProgramArtifactV2) -> CircuitIR:
         if isinstance(source, ProgramArtifactV2):
@@ -694,7 +706,10 @@ def _prepare_upstream_compiler(
 
 
 def _prepare_native_topology(
-    coupling: CouplingMap | DirectedCouplingMap, basis: tuple[str, ...]
+    coupling: CouplingMap | DirectedCouplingMap,
+    basis: tuple[str, ...],
+    *,
+    feedback: bool = False,
 ) -> _PreparedNativeTopology:
     """Prepare the same native chain for an explicitly specified offline target."""
     if not isinstance(coupling, (CouplingMap, DirectedCouplingMap)):
@@ -712,7 +727,9 @@ def _prepare_native_topology(
     ):
         raise ArtifactCompilationError("unsupported upstream compiler target basis")
     canonical = tuple(opcode for opcode in _DEVICE_OPCODE.values() if opcode in names)
-    weak, native, slots = _native_topology_resources(coupling, canonical)
+    weak, native, slots = _native_topology_resources(
+        coupling, canonical, feedback=feedback
+    )
     return _PreparedNativeTopology(coupling, weak, canonical, native, slots)
 
 
