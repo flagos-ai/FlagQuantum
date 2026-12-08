@@ -14,8 +14,8 @@ from .routing_cost import (
     _TopologyCostModel,
     emitted_link_faults,
 )
-from .routing_strategy import _plan_sabre_for_topology
-from .sabre import SabrePlan, plan_restore_swaps, plan_sabre_layout
+from .routing_strategy import _plan_sabre_candidate, _plan_sabre_for_topology
+from .sabre import SabrePlan, plan_restore_swaps
 
 
 def _swap_instruction(
@@ -309,12 +309,9 @@ def _route_sabre(
 
     coupling = topology.weak_coupling
     if plan is None:
-        initial_layout = (
-            plan_sabre_layout(ir, coupling)
-            if strategy == "sabre_layout"
-            else tuple(range(ir.n_wires))
+        plan = _plan_sabre_candidate(
+            ir, topology, strategy, planner=_plan_sabre_for_topology
         )
-        plan = _plan_sabre_for_topology(ir, topology, initial_layout)
     initial_layout = plan.initial_logical_to_physical
     routed: list[Instruction] = []
     # Counted against the source qubits rather than the placed ones, exactly as the

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -365,6 +365,24 @@ def _plan_sabre_for_topology(
     return _select_sabre_trials(ir, coupling, baseline, cost=cost)
 
 
+def _plan_sabre_candidate(
+    ir: CircuitIR,
+    topology: _TopologyCostModel,
+    strategy: str,
+    *,
+    planner: Callable[[CircuitIR, _TopologyCostModel, tuple[int, ...]], SabrePlan]
+    | None = None,
+) -> SabrePlan:
+    initial_layout = (
+        plan_sabre_layout(ir, topology.weak_coupling)
+        if strategy == "sabre_layout"
+        else tuple(range(ir.n_wires))
+    )
+    if planner is None:
+        planner = _plan_sabre_for_topology
+    return planner(ir, topology, initial_layout)
+
+
 def _estimate_routing_cost(
     ir: CircuitIR,
     topology: _TopologyCostModel,
@@ -389,12 +407,7 @@ def _estimate_routing_cost(
             LINK_ERROR_ROUTING_STRATEGIES,
         )
         coupling = topology.weak_coupling
-        initial_layout = (
-            plan_sabre_layout(ir, coupling)
-            if strategy == "sabre_layout"
-            else identity_layout
-        )
-        plan = _plan_sabre_for_topology(ir, topology, initial_layout)
+        plan = _plan_sabre_candidate(ir, topology, strategy)
         direction_swap_count = _count_sabre_orientation_swaps(
             ir,
             topology,

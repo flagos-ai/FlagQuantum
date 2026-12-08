@@ -462,6 +462,43 @@ impl StageResources {
         })
     }
 
+    pub fn route_operand_dag(
+        &mut self,
+        dag: &mut DAGCircuit,
+        target: &Target,
+        seed: u64,
+        initial_layout: Option<Vec<u32>>,
+    ) -> Result<(DAGCircuit, Vec<u32>, Vec<u32>)> {
+        if let Some(initial) = initial_layout {
+            let router = match self.fixed_router {
+                Some(ref router) => router,
+                None => self
+                    .fixed_router
+                    .insert(FixedRouter::new(target, &self.heuristic)?),
+            };
+            let permutation = router.run(dag, seed, 20)?;
+            let final_layout = initial.iter().map(|&q| permutation[q as usize].0).collect();
+            return Ok((std::mem::take(dag), initial, final_layout));
+        }
+        let (routed, initial, final_layout) = sabre_layout_and_routing(
+            dag,
+            target,
+            &self.heuristic,
+            2,
+            20,
+            20,
+            Some(seed),
+            Vec::new(),
+            false,
+        )?;
+        let read = |layout: &qiskit_circuit::nlayout::NLayout| {
+            (0..dag.num_qubits() as u32)
+                .map(|q| layout.virtual_to_physical(VirtualQubit(q)).0)
+                .collect()
+        };
+        Ok((routed, read(&initial), read(&final_layout)))
+    }
+
     pub fn transpile(
         &mut self,
         circuit: &CircuitData,
