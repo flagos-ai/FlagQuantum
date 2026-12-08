@@ -3462,7 +3462,7 @@ jobs:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       FQ_REFERENCE_SHARDS: "39"
     if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     concurrency:
       group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-coverage-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
@@ -4032,7 +4032,7 @@ jobs:
     needs: [prepare-source, coverage-plan, ftqc-reference-plan]
     runs-on: >-
       ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
-      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
+      && '["self-hosted","linux","x64","flagquantum-cpu"]'
       || '["ubuntu-latest"]') }}
     timeout-minutes: 30
     strategy:

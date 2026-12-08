@@ -692,7 +692,7 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         "ftqc-reference",
         "graphviz-render",
     ]
-    assert final["runs-on"] == A800_CPU_ROUTE
+    assert final["runs-on"] == FULL_CPU_ROUTE
     assert final["timeout-minutes"] == 20
     source_steps = final["steps"]
     full_source = next(
