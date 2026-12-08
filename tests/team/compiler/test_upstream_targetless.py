@@ -2,29 +2,41 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from unittest.mock import patch
 
 import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler import compile
+from flagquantum.compiler import compile, pipeline
 from flagquantum.compiler.pipeline import _compile_targetless
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("explicit", [False, True])
 def test_targetless_compilation_preserves_phase_and_wire_order(
     monkeypatch: pytest.MonkeyPatch,
+    explicit: bool,
 ) -> None:
     pytest.importorskip("flagquantum.compiler._upstream_compiler")
     source = fq.Circuit(3, dtype=torch.complex128).ry(2, 0.13).rx(2, -0.87).ry(2, 0.49)
     source.cx(2, 1).s(0).swap(0, 2)
     initial = torch.tensor([1, 0, 2j, 0, 0, 3 + 4j, 0, 0], dtype=torch.complex128)
     initial /= torch.linalg.vector_norm(initial)
-    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
-
-    compiled = fq.compile(source)
+    if explicit:
+        monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    else:
+        monkeypatch.delenv("FQ_RUST_STATIC_PIPELINE", raising=False)
+    with patch.object(
+        pipeline,
+        "_optimize_to_fixed_point",
+        side_effect=AssertionError(
+            "the installed compiler should use the native pipeline"
+        ),
+    ):
+        compiled = fq.compile(source)
 
     assert compiled.metadata["optimization"] == {"level": 2}
     assert compiled.n_wires == source.n_qubits

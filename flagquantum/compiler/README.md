@@ -127,8 +127,10 @@ and identity initial placement. The Rust call routes the circuit, lowers the
 routed operations to RX/RZ/CZ, compacts each source-local rotation recipe, and
 schedules the final instructions.
 
-Set `FQ_RUST_STATIC_PIPELINE=sabre` to exercise the staged migration through the
-same compiler entry. This mode routes a wire-dependency graph with the Qiskit
+A build containing `_upstream_compiler` uses native compilation by default
+through the existing compiler entry. Build the extension with
+`FQ_BUILD_UPSTREAM_COMPILER=1`. The native pipeline routes a wire-dependency
+graph with the Qiskit
 2.6.2 SABRE decay preset (seed 19, up to 20 trials). The private routing
 probe ranks forward SWAP count to reproduce the upstream trace. The device
 compiler compares the SABRE trials with a persistent-layout candidate and
@@ -144,7 +146,7 @@ the FlagQuantum basis. The pass emits forward SWAPs, physical operands, and
 the pre-restoration layout. The compiler separately restores the layout
 before creating target artifacts.
 
-The `sabre` setting also exercises the native optimizer through `fq.compile`
+The installed native backend also provides the optimizer through `fq.compile`
 and `flagquantum.compiler.compile` for calls without a target or topology.
 Optimization levels, custom passes, and the runtime configuration use the
 existing compile arguments. Calls with `optimize=False` retain source lowering.
@@ -152,7 +154,7 @@ Level 2 also folds known classical values and removes stores overwritten before
 any read. The logical feedback pass preserves measurements and the final
 classical register, including bits unused by later quantum gates.
 
-The same `sabre` setting exercises the upstream planner through the manual
+The native backend uses the upstream planner through the manual
 topology compiler and its routing estimates on connected, static circuits with
 one- and two-qubit unitary instructions and wire-scoped ordering barriers.
 Barriers retain their position relative to their operands and create no routing
@@ -2069,7 +2071,7 @@ measurements include slower controls and do not certify production performance.
 
 ### Native dynamic SABRE candidate
 
-`FQ_RUST_DYNAMIC_PIPELINE=sabre` selects the Rust routing candidate at the
+The installed native backend selects Rust feedback routing at the
 existing dynamic routing entry. The outer search tracks quantum dependencies
 and measurement writes and condition reads. Consecutive gates testing the
 same classical bit and value share one routed branch and restore the branch's

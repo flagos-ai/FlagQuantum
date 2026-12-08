@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from os import environ
 from typing import TYPE_CHECKING
 
 from flagquantum.core.classical.control import (
@@ -12,6 +11,7 @@ from flagquantum.core.classical.control import (
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
+from .._pipeline_selection import _rust_pipeline_setting
 from .routing_cost import (
     _is_routable_two_wire_gate,
     _source_routing_counts,
@@ -36,7 +36,7 @@ def _try_route_calibrated_feedback(
     ir: CircuitIR, topology: _TopologyCostModel, *, strategy: str
 ) -> CircuitIR | None:
     rates = topology.link_error_rates
-    if rates is None or environ.get("FQ_RUST_DYNAMIC_PIPELINE") != "sabre":
+    if rates is None or _rust_pipeline_setting("FQ_RUST_DYNAMIC_PIPELINE") != "sabre":
         return None
     if not any(
         op.name == "classical_xor"

@@ -8,12 +8,12 @@ Existing routing imports remain available as direct aliases here.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from typing import Any
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
+from .._pipeline_selection import _rust_pipeline_setting
 from ..optimization.ordering_barrier import is_ordering_barrier as is_ordering_barrier
 from .coupling import UNREACHABLE_DISTANCE as UNREACHABLE_DISTANCE
 from .coupling import CouplingMap as CouplingMap
@@ -167,7 +167,7 @@ def route_to_topology(
         strategy in {"restore_after_each_gate", "sabre"}
         and isinstance(coupling_map, (CouplingMap, DirectedCouplingMap))
         and (strategy == "sabre" or not topology.is_ordered)
-        and os.environ.get("FQ_RUST_DYNAMIC_PIPELINE") == "sabre"
+        and _rust_pipeline_setting("FQ_RUST_DYNAMIC_PIPELINE") == "sabre"
     ):
         if not topology.is_ordered:
             from .dynamic_sabre import _try_route_dynamic_sabre

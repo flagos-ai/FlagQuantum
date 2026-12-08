@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from os import environ
 from types import MappingProxyType
 from typing import Any
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
+from .._pipeline_selection import _rust_pipeline_setting
 from .routing_cost import (
     _count_sabre_orientation_swaps,
     _is_routable_two_wire_gate,
@@ -374,7 +374,7 @@ def _plan_sabre_candidate(
     planner: Callable[[CircuitIR, _TopologyCostModel, tuple[int, ...]], SabrePlan]
     | None = None,
 ) -> SabrePlan:
-    if environ.get("FQ_RUST_STATIC_PIPELINE") == "sabre":
+    if _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre":
         from .upstream_sabre import _plan_upstream_sabre_candidate
 
         native_plan = _plan_upstream_sabre_candidate(ir, topology, strategy)

@@ -6,12 +6,12 @@ from dataclasses import replace
 from datetime import datetime
 from importlib import import_module
 from math import isfinite
-from os import environ
 from typing import TYPE_CHECKING, Any
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...core.target_capabilities import TargetCapabilitySnapshot
+from .._pipeline_selection import _rust_pipeline_setting
 from ..optimization.one_qubit_optimization import _scalar_angle
 from ..optimization.one_qubit_synthesis import _as_complex_matrix
 from ..topology.coupling import CouplingMap
@@ -78,9 +78,9 @@ def try_rust_static_pipeline(
     tuple[TopologyLegalizationResult, NativeGateLegalizationResult, CircuitSchedule]
     | None
 ):
-    """Run the opt-in static pipeline on its supported, fully bound input."""
+    """Run the installed static pipeline on its supported, fully bound input."""
     if pipeline is None:
-        pipeline = environ.get("FQ_RUST_STATIC_PIPELINE")
+        pipeline = _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE")
     if (
         pipeline not in {"1", "sabre"}
         or not isinstance(coupling, CouplingMap)

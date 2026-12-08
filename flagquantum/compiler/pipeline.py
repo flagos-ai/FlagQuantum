@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from functools import partial
-from os import environ
 from typing import Any
 
 from flagquantum.compiler.optimization.pass_manager import (
@@ -43,6 +42,7 @@ from flagquantum.core.ir.circuit import ensure_circuit_ir as ensure_circuit_ir
 
 from ..core.runtime_config import RuntimeConfig
 from ..core.runtime_config import get_runtime_config as get_runtime_config
+from ._pipeline_selection import _rust_pipeline_setting
 from .lowering.pipeline import _lower_source
 from .lowering.pipeline import compile_circuit as _compile_circuit
 from .lowering.schedule_legalization import schedule_layers as schedule_layers
@@ -181,7 +181,9 @@ def compile(
     call asked for nothing to run.
     """
 
-    use_native = optimize and environ.get("FQ_RUST_STATIC_PIPELINE") == "sabre"
+    use_native = (
+        optimize and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
+    )
     if use_native and coupling_map is None:
         return _compile_targetless(
             circuit_or_ir,
