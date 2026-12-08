@@ -76,3 +76,48 @@ def test_upstream_manual_feedback_keeps_classical_writes_and_restores_branches(
     actual = fq.run(restored, options=options, shots=32)
     assert torch.equal(actual.samples, expected.samples)
     assert torch.equal(actual.measurements[1].value, expected.measurements[1].value)
+
+
+def test_upstream_manual_feedback_guards_direction_repairs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
+    coupling = DirectedCouplingMap(3, ((0, 1), (1, 2)))
+    guard = {0: 1}
+    source = CircuitIR(
+        3,
+        (
+            Instruction("x", (1,)),
+            Instruction("h", (2,)),
+            measurement_instruction(2, classical_bit=0),
+            conditional_instruction("cx", (1, 0), conditions=guard),
+            measurement_instruction(0, classical_bit=1),
+        ),
+        dtype="complex128",
+    )
+
+    routed = compile(
+        source, coupling_map=coupling, routing_strategy="sabre", optimize=False
+    )
+
+    info = routed.metadata["routing"]
+    assert info["direction_swap_count"] == 1
+    assert info["inserted_swap_count"] == 2
+    assert info["final_logical_to_physical"] == (0, 1, 2)
+    body = [op for op in routed if op.metadata.get("routing_branch_anchor") == 3]
+    assert [op.name for op in body] == ["swap", "cx", "swap"]
+    assert [op.metadata.get("routing_phase") for op in body] == [
+        "orientation",
+        None,
+        "orientation_restore",
+    ]
+    assert coupling.has_edge(*body[1].wires)
+    assert all(instruction_condition_clauses(op) == (((0, 1),),) for op in body)
+    options = ExecutionOptions(seed=19)
+    expected = fq.run(source, options=options, shots=64)
+    actual = fq.run(CircuitIR.from_json(routed.to_json()), options=options, shots=64)
+    assert torch.equal(expected.samples, actual.samples)
+    assert torch.equal(expected.measurements[1].value, actual.measurements[1].value)

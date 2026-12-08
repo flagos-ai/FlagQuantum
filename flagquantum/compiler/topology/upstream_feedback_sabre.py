@@ -24,12 +24,12 @@ _Predicate = tuple[tuple[tuple[int, bool], ...], ...]
 _Step = tuple[int | None, list[int]]
 _NativePredicate = list[list[tuple[int, bool]]]
 _InlineEffects = {"measure", "reset", "classical_xor"}
-_GuardFields = {
+_ConditionFields = {
     "conditions",
     "condition_clauses",
     "is_dynamic",
-    "routing_branch_anchor",
 }
+_GuardFields = _ConditionFields | {"routing_branch_anchor"}
 
 
 class _PreparedFeedbackSabre(_PreparedSabre, Protocol):
@@ -67,14 +67,33 @@ def _predicate(op: Instruction) -> _Predicate:
     )
 
 
+def _guard_swap(
+    swap: Instruction, source: Instruction, branch_anchor: int | None
+) -> Instruction:
+    if branch_anchor is None:
+        return swap
+    return replace(
+        swap,
+        metadata={
+            **swap.metadata,
+            **{
+                key: source.metadata[key]
+                for key in _ConditionFields
+                if key in source.metadata
+            },
+            "routing_branch_anchor": branch_anchor,
+        },
+    )
+
+
 def _try_route_upstream_feedback(
     ir: CircuitIR,
     topology: _TopologyCostModel,
     *,
     path_cache_before: dict[str, int],
 ) -> CircuitIR | None:
-    """Route feedback on an unweighted weak graph and restore every branch join."""
-    if topology.is_ordered or topology.link_error_rates is not None:
+    """Route unweighted feedback and restore the layout at each branch join."""
+    if topology.link_error_rates is not None:
         return None
     if not any(
         op.name == "classical_xor" or (op.metadata and _predicate(op))
@@ -109,6 +128,7 @@ def _try_route_upstream_feedback(
     forward: list[tuple[int, int, int]] = []
     pending: list[tuple[int, int]] = []
     branch_swaps = 0
+    direction_swaps = 0
 
     def apply_swap(placement: list[int], first: int, second: int) -> None:
         if not coupling.has_edge(first, second):
@@ -142,6 +162,7 @@ def _try_route_upstream_feedback(
             )
             forward.append((left, right, anchor))
         pending.clear()
+        branch_anchor = anchor if guard else None
         placement = physical.copy() if guard else physical
         remaining = iter(sources)
         next_source = next(remaining, None)
@@ -162,13 +183,9 @@ def _try_route_upstream_feedback(
                     source_instruction_index=origin,
                     phase="branch_restore" if next_source is None else "branch_forward",
                 )
-                metadata = {
-                    key: source.metadata[key]
-                    for key in ("conditions", "condition_clauses", "is_dynamic")
-                    if key in source.metadata
-                }
-                emitted = replace(emitted, metadata={**emitted.metadata, **metadata})
+                routed.append(_guard_swap(emitted, source, branch_anchor))
                 branch_swaps += 1
+                continue
             else:
                 source = ir.instructions[index]
                 if index in seen or _predicate(source) != guard:
@@ -187,15 +204,44 @@ def _try_route_upstream_feedback(
                     # Core validates this instruction's metadata exactly.
                     routed.append(source)
                     continue
-                emitted = _remap_instruction(
-                    source, expected, strategy="sabre", source_instruction_index=index
+                reversed_operands = (
+                    len(expected) == 2
+                    and topology.is_ordered
+                    and not topology.executes(source, expected)
                 )
-            if guard:
+                gate_wires = expected[::-1] if reversed_operands else expected
+                emitted = _remap_instruction(
+                    source, gate_wires, strategy="sabre", source_instruction_index=index
+                )
+            if branch_anchor is not None:
                 emitted = replace(
                     emitted,
-                    metadata={**emitted.metadata, "routing_branch_anchor": anchor},
+                    metadata={
+                        **emitted.metadata,
+                        "routing_branch_anchor": branch_anchor,
+                    },
                 )
-            routed.append(emitted)
+            if reversed_operands:
+                left, right = expected
+                before, after = (
+                    _guard_swap(
+                        _swap_instruction(
+                            left,
+                            right,
+                            source,
+                            strategy="sabre",
+                            phase=phase,
+                            source_instruction_index=index,
+                        ),
+                        source,
+                        branch_anchor,
+                    )
+                    for phase in ("orientation", "orientation_restore")
+                )
+                routed.extend((before, emitted, after))
+                direction_swaps += 1
+            else:
+                routed.append(emitted)
         if guard and placement != physical:
             raise RuntimeError("feedback SABRE failed to restore its branch layout")
 
@@ -229,8 +275,11 @@ def _try_route_upstream_feedback(
         topology_gate_count=total,
         routed_gate_count=forced,
         skipped_channel_count=skipped,
-        inserted_swap_count=len(forward) + branch_swaps + len(restore),
-        direction_swap_count=0,
+        inserted_swap_count=len(forward)
+        + branch_swaps
+        + 2 * direction_swaps
+        + len(restore),
+        direction_swap_count=direction_swaps,
         expected_link_faults=None,
         initial_layout=identity,
         pre_restore_layout=tuple(final_layout),

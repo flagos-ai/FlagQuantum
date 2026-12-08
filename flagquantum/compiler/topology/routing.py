@@ -17,6 +17,7 @@ from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 from ..optimization.ordering_barrier import is_ordering_barrier as is_ordering_barrier
 from .coupling import UNREACHABLE_DISTANCE as UNREACHABLE_DISTANCE
 from .coupling import CouplingMap as CouplingMap
+from .directed_topology import DirectedCouplingMap
 from .routing_cost import LinkErrorRates as LinkErrorRates
 from .routing_cost import (
     _PricedDevice,
@@ -158,16 +159,18 @@ def route_to_topology(
     path_cache_before = topology.path_cache_info()
     if (
         strategy in {"restore_after_each_gate", "sabre"}
-        and isinstance(coupling_map, CouplingMap)
+        and isinstance(coupling_map, (CouplingMap, DirectedCouplingMap))
+        and (strategy == "sabre" or not topology.is_ordered)
         and os.environ.get("FQ_RUST_DYNAMIC_PIPELINE") == "sabre"
     ):
-        from .dynamic_sabre import _try_route_dynamic_sabre
+        if not topology.is_ordered:
+            from .dynamic_sabre import _try_route_dynamic_sabre
 
-        routed = _try_route_dynamic_sabre(
-            ir, topology, path_cache_before=path_cache_before
-        )
-        if routed is not None:
-            return routed
+            routed = _try_route_dynamic_sabre(
+                ir, topology, path_cache_before=path_cache_before
+            )
+            if routed is not None:
+                return routed
         from .upstream_feedback_sabre import _try_route_upstream_feedback
 
         routed = _try_route_upstream_feedback(
