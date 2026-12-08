@@ -368,6 +368,5 @@ def test_graphviz_wheel_is_pinned_in_the_shared_reference_environment() -> None:
     )
     ftqc_reference = document["jobs"]["ftqc-reference"]
     assert all(
-        step.get("uses") != "actions/setup-node@v6"
-        for step in ftqc_reference["steps"]
+        step.get("uses") != "actions/setup-node@v6" for step in ftqc_reference["steps"]
     )
