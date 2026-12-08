@@ -460,9 +460,25 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     bootstrap = next(
         step
         for step in consumer
-        if step.get("uses", "").startswith("actions/setup-python@")
+        if step.get("name") == "Select the preinstalled Python 3.12 interpreter"
     )
     assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
+    assert "sys.version_info[:2] == (3, 12)" in bootstrap["run"]
+    assert not any(
+        step.get("uses", "").startswith("actions/")
+        for job_name in ("ftqc-reference", "graphviz-render")
+        for step in jobs[job_name]["steps"]
+    )
+    for job_name, artifact_name in (
+        ("ftqc-reference", "reference-plan-$GITHUB_SHA"),
+        ("graphviz-render", "graphviz-plan-$GITHUB_SHA"),
+    ):
+        plan = next(
+            step
+            for step in jobs[job_name]["steps"]
+            if step.get("name", "").endswith("test plan")
+        )
+        assert f'--artifact-name "{artifact_name}"' in plan["run"]
     isolation = next(
         step
         for step in consumer

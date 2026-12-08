@@ -6,18 +6,15 @@ import hashlib
 import io
 import json
 import stat
-import subprocess
 import sys
 import tarfile
 import threading
 import time
 import zipfile
-from email.message import Message
-from http.client import HTTPMessage
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.error import HTTPError
-from urllib.request import Request
+from urllib.error import URLError
 
 import pytest
 
@@ -32,76 +29,74 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
 
 
-@pytest.mark.parametrize("fault", ("none", "tls", "permanent", "unsafe"))
-def test_reference_transfer_resumes_without_exposing_credentials(
+@pytest.mark.parametrize("fault", ("none", "interrupted", "permanent"))
+def test_reference_transfer_uses_parallel_ranges_without_exposing_credentials(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fault: str,
 ) -> None:
-    calls = 0
+    block = environment._REFERENCE_ARTIFACT_BLOCK_BYTES
+    payload = b"x" * (2 * block + 123)
     output = tmp_path / "download.zip"
     signed_url = "https://blob.example/archive?secret=signed"
+    calls: list[tuple[str, str, int, int]] = []
+    failed_starts: set[int] = set()
+    lock = threading.Lock()
 
-    class Opener:
-        def open(self, request: Request, timeout: float) -> None:
-            assert request.get_header("Authorization") == "Bearer private-token"
-            headers = Message()
-            headers["Location"] = signed_url
-            raise HTTPError(request.full_url, 302, "Found", headers, None)
-
-    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        nonlocal calls
-        calls += 1
-        assert "private-token" not in str(arguments)
-        assert "signed" not in str(arguments)
-        assert kwargs["input"] == "url = " + json.dumps(signed_url)
-        assert arguments[arguments.index("--tls-max") + 1] == "1.2"
-        assert arguments[arguments.index("--continue-at") + 1] == "-"
-        if calls == 1:
-            output.write_bytes(b"first ")
-        else:
-            assert output.read_bytes() == b"first "
-            with output.open("ab") as stream:
-                stream.write(b"last")
-        status = 35 if fault == "tls" and calls == 1 else 0
-        if fault == "permanent":
-            status = 22
-        return subprocess.CompletedProcess(arguments, status, "", signed_url)
-
-    monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
-    monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(time, "sleep", lambda seconds: None)
-    if fault == "unsafe":
-        request = Request("https://api.example/archive")
-        with pytest.raises(ValueError, match="safe HTTPS"):
-            environment._ReferenceArtifactLocation().redirect_request(
-                request,
-                io.BytesIO(),
-                302,
-                "Found",
-                HTTPMessage(),
-                "http://unsafe.example",
+    def transfer_range(
+        url: str,
+        token: str,
+        deadline: float,
+        start: int,
+        end: int,
+        total: int,
+    ) -> tuple[bytes, str]:
+        assert total == len(payload)
+        with lock:
+            calls.append((url, token, start, end))
+            fail_start = (
+                fault == "interrupted" and start == block and start not in failed_starts
             )
-        assert calls == 0
-    elif fault == "permanent":
-        with pytest.raises(RuntimeError, match="exit 22") as error:
+            if fail_start:
+                failed_starts.add(start)
+            permanent = fault == "permanent" and start == block
+        if fail_start:
+            raise TimeoutError("single block interrupted")
+        if permanent:
+            raise URLError("permanent block failure")
+        return payload[start : end + 1], signed_url
+
+    monkeypatch.setattr(environment, "_source_artifact_range", transfer_range)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    if fault == "permanent":
+        with pytest.raises(URLError) as error:
             environment._download_archive(
                 "https://api.example/archive",
                 "private-token",
                 time.monotonic() + 60,
                 output,
+                len(payload),
             )
         assert signed_url not in str(error.value)
-        assert calls == 1
+        assert not output.exists()
     else:
         environment._download_archive(
             "https://api.example/archive",
             "private-token",
             time.monotonic() + 60,
             output,
+            len(payload),
         )
-        assert calls == (2 if fault == "tls" else 1)
-        assert output.read_bytes() == (b"first last" if fault == "tls" else b"first ")
+        assert output.read_bytes() == payload
+    assert (calls[0][0], calls[0][1], calls[0][2]) == (
+        "https://api.example/archive",
+        "private-token",
+        0,
+    )
+    assert all(url == signed_url and token == "" for url, token, start, _ in calls[1:])
+    if fault == "interrupted":
+        assert sum(start == block for _, _, start, _ in calls) == 2
+    assert not list(tmp_path.glob(".download.zip.*"))
 
 
 @pytest.mark.parametrize(
@@ -139,9 +134,10 @@ def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
     entered = threading.Event()
     release = threading.Event()
 
-    def fetch(url: str, token: str, deadline: float, output: Path) -> None:
+    def fetch(url: str, token: str, deadline: float, output: Path, size: int) -> None:
         nonlocal calls
         calls += 1
+        assert size == len(data)
         output.write_bytes(data)
         entered.set()
         assert release.wait(timeout=5)
@@ -275,9 +271,12 @@ def test_reference_download_checks_identity_and_archive_before_publication(
         assert token == "test-token"
         return json.dumps([] if fault == "metadata" else metadata).encode()
 
-    def read_archive(url: str, token: str, deadline: float, output: Path) -> None:
+    def read_archive(
+        url: str, token: str, deadline: float, output: Path, size: int
+    ) -> None:
         assert url.endswith("/actions/artifacts/7/zip")
         assert token == "test-token"
+        assert size == len(payload)
         if fault == "destination":
             destination.mkdir()
             (destination / "original").write_text("preserve")
@@ -297,6 +296,68 @@ def test_reference_download_checks_identity_and_archive_before_publication(
             assert not destination.exists()
         assert not (tmp_path / "escape").exists()
     assert not list(tmp_path.glob(".reference-download-*"))
+
+
+@pytest.mark.parametrize("fault", ("none", "escape", "name"))
+def test_plan_download_validates_current_run_and_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    sha = "a" * 40
+    for key, value in {
+        "GITHUB_SHA": sha,
+        "GITHUB_RUN_ID": "123",
+        "GITHUB_API_URL": "https://api.github.com",
+        "GITHUB_REPOSITORY": "flagos-ai/FlagQuantum",
+        "GH_TOKEN": "test-token",
+    }.items():
+        monkeypatch.setenv(key, value)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("../escape" if fault == "escape" else "plan.json", "{}")
+    payload = buffer.getvalue()
+    name = f"reference-plan-{'b' * 40}" if fault == "name" else f"reference-plan-{sha}"
+    metadata = {
+        "id": 11,
+        "name": name,
+        "expired": False,
+        "size_in_bytes": len(payload),
+        "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+        "workflow_run": {"id": 123, "head_sha": sha},
+    }
+
+    monkeypatch.setattr(
+        environment,
+        "_source_artifact_bytes",
+        lambda url, token, deadline, maximum: json.dumps(
+            {"total_count": 1, "artifacts": [metadata]}
+        ).encode(),
+    )
+
+    @contextmanager
+    def archive(
+        url: str,
+        token: str,
+        deadline: float,
+        output: Path,
+        size: int,
+        digest: str,
+    ):
+        assert url.endswith("/actions/artifacts/11/zip")
+        assert token == "test-token"
+        assert size == len(payload)
+        assert digest == metadata["digest"]
+        yield io.BytesIO(payload)
+
+    monkeypatch.setattr(environment, "_reference_archive", archive)
+    destination = tmp_path / "plan"
+    if fault == "none":
+        environment.download_plan(f"reference-plan-{sha}", destination)
+        assert (destination / "plan.json").read_text() == "{}"
+    else:
+        with pytest.raises(ValueError):
+            environment.download_plan(f"reference-plan-{sha}", destination)
+        assert not destination.exists()
+        assert not (tmp_path / "escape").exists()
 
 
 @pytest.mark.parametrize(

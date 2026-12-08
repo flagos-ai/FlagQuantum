@@ -104,7 +104,7 @@ def _steps(workflow: str) -> list[list[dict[str, Any]]]:
     ]
 
 
-@pytest.mark.parametrize("workflow,expected", [("ci.yml", 41), ("local-gpu.yml", 6)])
+@pytest.mark.parametrize("workflow,expected", [("ci.yml", 37), ("local-gpu.yml", 6)])
 def test_every_source_handoff_has_one_bounded_independent_retry(
     workflow: str, expected: int
 ) -> None:
