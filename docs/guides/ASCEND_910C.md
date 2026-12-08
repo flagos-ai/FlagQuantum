@@ -125,8 +125,33 @@ applies [the patch](../../docker/ascend/patches/flagcx-v0.14.1-flagos.patch) and
 limits compilation to four workers. It is intended for a fresh source checkout;
 reapplying a patch to an already modified tree fails explicitly.
 
+## Run your first circuit on one NPU
+
+After installing the runtime, select `device="flagos:0"` with the normal circuit
+API. This example uses native complex tensors and runs without the experimental
+FlagTree opt-in.
+
+```python
+import torch_fl
+import torch
+import flagquantum as fq
+
+torch.set_float32_matmul_precision("highest")
+theta = torch.tensor(0.25, dtype=torch.float64, device="flagos:0", requires_grad=True)
+optimizer = torch.optim.Adam([theta], lr=0.02)
+for _ in range(3):
+    optimizer.zero_grad()
+    circuit = fq.Circuit(2, device="flagos:0", dtype=torch.complex128)
+    circuit.ry(0, theta).cx(0, 1)
+    loss = circuit.expectation_z()[0, 0]
+    loss.backward()
+    assert theta.grad.device.type == "flagos"
+    optimizer.step()
+```
+
 ## Experimental FlagTree statevector kernel
 
+This optional test is for users evaluating experimental kernel acceleration.
 On a configured Ascend 910C environment, use FlagTree `0.7.0+ascend3.5` and
 a Torch-FL build containing the blocking-copy fix. The Torch-FL pin in the
 installation section above applies to the baseline workflows.
@@ -200,27 +225,7 @@ the upstream Torch-FL build before qualifying that stack.
 FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=fallback python -m pytest -q tests/integration/test_ascend_flagtree_statevector.py
 ```
 
-## Run and verify
-
-The normal circuit API uses native complex tensors:
-
-```python
-import torch_fl
-import torch
-import flagquantum as fq
-
-torch.set_float32_matmul_precision("highest")
-theta = torch.tensor(0.25, dtype=torch.float64, device="flagos:0", requires_grad=True)
-optimizer = torch.optim.Adam([theta], lr=0.02)
-for _ in range(3):
-    optimizer.zero_grad()
-    circuit = fq.Circuit(2, device="flagos:0", dtype=torch.complex128)
-    circuit.ry(0, theta).cx(0, 1)
-    loss = circuit.expectation_z()[0, 0]
-    loss.backward()
-    assert theta.grad.device.type == "flagos"
-    optimizer.step()
-```
+## Validate the hardware configuration
 
 Run the checked-in accelerator tests in a fresh process:
 
