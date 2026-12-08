@@ -9,6 +9,27 @@ use qiskit_circuit::operations::{ArrayType, UnitaryGate};
 
 pub(crate) type MatrixValues = Vec<Vec<Complex64>>;
 
+fn reverse_local_bits(index: usize, width: usize) -> usize {
+    index.reverse_bits() >> (usize::BITS as usize - width)
+}
+
+pub(crate) fn unpack_matrix(array: &Array2<Complex64>, width: usize) -> Result<MatrixValues> {
+    ensure!((1..=2).contains(&width), "unsupported matrix operand width");
+    let dimension = 1 << width;
+    ensure!(
+        array.dim() == (dimension, dimension),
+        "invalid upstream unitary shape"
+    );
+    let reverse = |index| reverse_local_bits(index, width);
+    Ok((0..dimension)
+        .map(|row| {
+            (0..dimension)
+                .map(|col| array[(reverse(row), reverse(col))])
+                .collect()
+        })
+        .collect())
+}
+
 pub(crate) fn push_matrix(
     circuit: &mut CircuitData,
     wires: &[Qubit],
@@ -43,7 +64,7 @@ pub(crate) fn push_matrix(
         }
     }
     // The first operand is the most significant local bit in CircuitIR.
-    let reverse = |index: usize| index.reverse_bits() >> (usize::BITS as usize - wires.len());
+    let reverse = |index| reverse_local_bits(index, wires.len());
     let array = Array2::from_shape_fn((dimension, dimension), |(row, col)| {
         rows[reverse(row)][reverse(col)]
     });

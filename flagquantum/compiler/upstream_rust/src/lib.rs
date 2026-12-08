@@ -22,7 +22,7 @@ use pyo3::types::{PyBytes, PyDict};
 use qiskit_circuit::bit::ShareableQubit;
 use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::instruction::Parameters;
-use qiskit_circuit::operations::{Operation, Param, StandardGate};
+use qiskit_circuit::operations::{Operation, OperationRef, Param, StandardGate};
 use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
 use qiskit_circuit::parameter::symbol_expr::Symbol;
 use qiskit_circuit::{PhysicalQubit, Qubit};
@@ -282,9 +282,7 @@ impl PreparedTarget {
         initial_layout: Option<Vec<u32>>,
     ) -> PyResult<FeedbackProgram> {
         if !self.feedback {
-            return Err(PyValueError::new_err(
-                "target does not support feedback",
-            ));
+            return Err(PyValueError::new_err("target does not support feedback"));
         }
         self.validate_layout(logical_width, initial_layout.as_deref())?;
         (|| -> Result<_> {
@@ -424,8 +422,63 @@ fn logical_placements(layout: &TranspileLayout, logical_width: usize) -> (Vec<us
     (initial, final_layout)
 }
 
+type TargetlessGate = (
+    String,
+    Vec<u32>,
+    Vec<f64>,
+    Option<matrix_input::MatrixValues>,
+);
+
+#[pyfunction]
+fn compile_targetless_circuit(
+    source: &Bound<'_, PyAny>,
+    schemas: &Bound<'_, PyDict>,
+    scalar_angle: &Bound<'_, PyAny>,
+    matrix_values: &Bound<'_, PyAny>,
+) -> PyResult<(Vec<TargetlessGate>, f64)> {
+    let result = || -> Result<_> {
+        let width = source
+            .getattr(pyo3::intern!(source.py(), "n_wires"))?
+            .extract()?;
+        let input = static_input::pack(source, width, schemas, scalar_angle, Some(matrix_values))?;
+        let output = pipeline::optimize_targetless(&input)?;
+        let mut gates = Vec::with_capacity(output.len());
+        for instruction in output.iter() {
+            let wires = output.get_qargs(instruction.qubits);
+            let opcode = instruction.op.name();
+            let mut angles = Vec::new();
+            let matrix = match instruction.op.view() {
+                OperationRef::StandardGate(gate) if gate != StandardGate::R => {
+                    angles = instruction
+                        .params_view()
+                        .iter()
+                        .map(number)
+                        .collect::<Result<_>>()?;
+                    None
+                }
+                OperationRef::Unitary(_) | OperationRef::StandardGate(StandardGate::R) => {
+                    let array = instruction
+                        .try_matrix()
+                        .context("missing upstream unitary matrix")?;
+                    Some(matrix_input::unpack_matrix(&array, wires.len())?)
+                }
+                _ => bail!("unsupported targetless output instruction: {opcode}"),
+            };
+            gates.push((
+                opcode.to_owned(),
+                wires.iter().map(|wire| wire.0).collect(),
+                angles,
+                matrix,
+            ));
+        }
+        Ok((gates, number(output.global_phase())?))
+    };
+    result().map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
+}
+
 #[pymodule]
 fn _upstream_compiler(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PreparedTarget>()?;
+    module.add_function(wrap_pyfunction!(compile_targetless_circuit, module)?)?;
     Ok(())
 }

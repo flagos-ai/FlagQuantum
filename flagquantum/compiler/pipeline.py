@@ -190,6 +190,22 @@ def compile(
     )
 
 
+def _compile_targetless(circuit_or_ir: Any) -> CircuitIR:
+    """Run the native default-level candidate through existing source lowering."""
+    from .optimization.upstream_targetless import optimize_targetless
+
+    def optimize_ir(
+        ir: CircuitIR, _level: int, _passes: Mapping[str, PassBinding] | None
+    ) -> CircuitIR:
+        return optimize_targetless(ir)
+
+    return _compile_circuit(
+        circuit_or_ir,
+        optimize_program=optimize_ir,
+        route_program=route_to_topology,
+    )
+
+
 __all__ = [
     "BUILTIN_PASSES",
     "CouplingMap",

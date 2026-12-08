@@ -131,18 +131,118 @@ fn improve_routed_layout(
     Ok(())
 }
 
+fn cancellation_checker() -> CommutationChecker {
+    let gates = [
+        "cx", "cy", "cz", "h", "y", "p", "z", "u1", "rz", "t", "s", "tdg", "sdg", "x", "rx", "sx",
+        "sxdg",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    CommutationChecker::new(Some(get_commutation_library()), Some(gates))
+}
+
+fn initialize_level_two(
+    dag: &mut DAGCircuit,
+    checker: &mut CommutationChecker,
+    approximation: Option<f64>,
+) -> Result<()> {
+    transform_blocks(dag, &mut |block| {
+        run_remove_diagonal_before_measure(block);
+        Ok(())
+    })?;
+    run_remove_identity_equiv(dag, approximation, None)?;
+    transform_blocks(dag, &mut |block| {
+        run_inverse_cancellation_standard_gates(block);
+        Ok(())
+    })?;
+    contract_idle_wires(dag)?;
+    transform_blocks(dag, &mut |block| {
+        cancel_commutations(block, checker, None, 1.0)?;
+        Ok(())
+    })?;
+    transform_blocks(dag, &mut |block| {
+        run_consolidate_blocks(block, false, approximation, None)?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+pub fn optimize_targetless(circuit: &CircuitData) -> Result<CircuitData> {
+    let approximation = Some(1.0);
+    let mut dag = DAGCircuit::from_circuit_data(circuit, false, None, None)?;
+    initialize_level_two(&mut dag, &mut cancellation_checker(), approximation)?;
+    // With routing disabled, the Python preset keeps explicit wire permutations.
+    if let Some((output, _)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, false)? {
+        dag = output;
+    }
+    let unconstrained = Target::default();
+    let one_qubit = Optimize1qGatesDecompositionState::new(0);
+    let mut checker = cancellation_checker();
+    optimize_level_two(
+        &mut dag,
+        &one_qubit,
+        &mut checker,
+        &unconstrained,
+        None,
+        approximation,
+        |_| Ok(()),
+    )?;
+    Ok(CircuitData::from_dag_ref(&dag)?)
+}
+
+fn optimize_level_two(
+    dag: &mut DAGCircuit,
+    one_qubit: &Optimize1qGatesDecompositionState,
+    checker: &mut CommutationChecker,
+    target: &Target,
+    basis_names: Option<&[String]>,
+    approximation: Option<f64>,
+    mut repair_basis: impl FnMut(&mut DAGCircuit) -> Result<()>,
+) -> Result<()> {
+    transform_blocks(dag, &mut |block| {
+        if let Some(output) = two_qubit_unitary_peephole_optimize(block, target, approximation)? {
+            *block = output;
+        }
+        Ok(())
+    })?;
+    let optimization_target = basis_names.map(|_| target);
+    let mut point = (dag.size(true)?, dag.depth(true)?);
+    loop {
+        run_remove_identity_equiv(dag, approximation, optimization_target)?;
+        transform_blocks(dag, &mut |block| {
+            run_optimize_1q_gates_decomposition(
+                block,
+                one_qubit,
+                optimization_target,
+                None,
+                optimization_target.is_none().then(|| {
+                    [
+                        "U3", "U321", "U", "PSX", "U1X", "RR", "ZYZ", "ZXZ", "XZX", "XYX", "ZSXX",
+                        "ZSX",
+                    ]
+                    .map(str::to_owned)
+                    .to_vec()
+                }),
+            )?;
+            Ok(())
+        })?;
+        transform_blocks(dag, &mut |block| {
+            cancel_commutations(block, checker, basis_names.map(<[String]>::to_vec), 1.0)?;
+            Ok(())
+        })?;
+        contract_idle_wires(dag)?;
+        repair_basis(dag)?;
+        let next = (dag.size(true)?, dag.depth(true)?);
+        if next == point {
+            return Ok(());
+        }
+        point = next;
+    }
+}
+
 impl StageResources {
     pub fn new(target: &Target) -> Result<Self> {
-        let cancellation_checker = || {
-            let gates = [
-                "cx", "cy", "cz", "h", "y", "p", "z", "u1", "rz", "t", "s", "tdg", "sdg", "x",
-                "rx", "sx", "sxdg",
-            ]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-            CommutationChecker::new(Some(get_commutation_library()), Some(gates))
-        };
         let mut basis_names = target
             .operation_names()
             .map(str::to_owned)
@@ -159,54 +259,6 @@ impl StageResources {
             basis_names,
             fixed_router: None,
         })
-    }
-
-    fn optimize_level_two(
-        &mut self,
-        dag: &mut DAGCircuit,
-        target: &Target,
-        approximation: Option<f64>,
-        synthesis: &mut UnitarySynthesisState,
-    ) -> Result<()> {
-        transform_blocks(dag, &mut |block| {
-            if let Some(output) = two_qubit_unitary_peephole_optimize(block, target, approximation)?
-            {
-                *block = output;
-            }
-            Ok(())
-        })?;
-        let mut point = (dag.size(true)?, dag.depth(true)?);
-        loop {
-            run_remove_identity_equiv(dag, approximation, Some(target))?;
-            transform_blocks(dag, &mut |block| {
-                run_optimize_1q_gates_decomposition(
-                    block,
-                    &self.one_qubit,
-                    Some(target),
-                    None,
-                    None,
-                )?;
-                Ok(())
-            })?;
-            transform_blocks(dag, &mut |block| {
-                cancel_commutations(
-                    block,
-                    &mut self.checker,
-                    Some(self.basis_names.clone()),
-                    1.0,
-                )?;
-                Ok(())
-            })?;
-            contract_idle_wires(dag)?;
-            if gates_missing_from_target(dag, target)? {
-                translation_stage(dag, target, synthesis, &mut self.library)?;
-            }
-            let next = (dag.size(true)?, dag.depth(true)?);
-            if next == point {
-                return Ok(());
-            }
-            point = next;
-        }
     }
 
     pub fn transpile(
@@ -261,24 +313,7 @@ impl StageResources {
             dag = output;
             layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
         }
-        transform_blocks(&mut dag, &mut |block| {
-            run_remove_diagonal_before_measure(block);
-            Ok(())
-        })?;
-        run_remove_identity_equiv(&mut dag, approximation, None)?;
-        transform_blocks(&mut dag, &mut |block| {
-            run_inverse_cancellation_standard_gates(block);
-            Ok(())
-        })?;
-        contract_idle_wires(&mut dag)?;
-        transform_blocks(&mut dag, &mut |block| {
-            cancel_commutations(block, &mut self.init_checker, None, 1.0)?;
-            Ok(())
-        })?;
-        transform_blocks(&mut dag, &mut |block| {
-            run_consolidate_blocks(block, false, approximation, None)?;
-            Ok(())
-        })?;
+        initialize_level_two(&mut dag, &mut self.init_checker, approximation)?;
         if let Some((output, order)) = run_split_2q_unitaries(&mut dag, 1.0 - f64::EPSILON, true)? {
             dag = output;
             layout.add_permutation_inside(|q| Qubit::new(order[q.index()]));
@@ -323,7 +358,20 @@ impl StageResources {
         let branches = verify_branch_joins(&dag)?;
         mark_branch_swaps(&mut dag, false)?;
         translation_stage(&mut dag, target, &mut synthesis, &mut self.library)?;
-        self.optimize_level_two(&mut dag, target, approximation, &mut synthesis)?;
+        optimize_level_two(
+            &mut dag,
+            &self.one_qubit,
+            &mut self.checker,
+            target,
+            Some(&self.basis_names),
+            approximation,
+            |dag| {
+                if gates_missing_from_target(dag, target)? {
+                    translation_stage(dag, target, &mut synthesis, &mut self.library)?;
+                }
+                Ok(())
+            },
+        )?;
         let circuit = CircuitData::from_dag_ref(&dag)?;
         Ok((circuit, layout, branches))
     }
