@@ -118,13 +118,16 @@ def run_ibm_executor_artifact(
             raise TypeError("feedback artifact already contains compilation evidence")
         from flagquantum.runtime.dynamic.deployment import deploy_dynamic_circuit
 
-        return deploy_dynamic_circuit(
-            source,
-            None,
-            backend=target,
-            shots=shots,
-            name=name or "flagquantum_dynamic_job",
-            compiled_artifact=artifact,
+        return cast(
+            "ExecutionResult",
+            deploy_dynamic_circuit(
+                source,
+                None,
+                backend=target,
+                shots=shots,
+                name=name or "flagquantum_dynamic_job",
+                compiled_artifact=artifact,
+            ),
         )
     if not isinstance(artifact, ProgramArtifactV3) or not isinstance(
         evidence, CompilationEvidenceBundleV5

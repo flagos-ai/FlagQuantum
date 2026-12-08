@@ -159,8 +159,9 @@ def _optimize_native_with_passes(
     *,
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
     registry_factory: Callable[[], PassRegistry] = default_pass_registry,
-    optimize_instructions: Callable[[CircuitIR, int], tuple[Instruction, ...]]
-    | None = None,
+    optimize_instructions: (
+        Callable[[CircuitIR, int], tuple[Instruction, ...]] | None
+    ) = None,
 ) -> CircuitIR:
     """Run one native optimization stage before the admitted passes each round."""
     from .upstream_targetless import _optimized_instructions

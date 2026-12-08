@@ -384,13 +384,17 @@ def test_projected_artifact_entry_replays_bound_samples_and_layout() -> None:
         snapshot,
         snapshot_id="",
         facts=tuple(
-            replace(fact, value=1)
-            if fact.name == "limits.maximum_program_operations"
-            else fact
+            (
+                replace(fact, value=1)
+                if fact.name == "limits.maximum_program_operations"
+                else fact
+            )
             for fact in snapshot.facts
         ),
     )
-    with pytest.raises(ArtifactCompilationError, match="limits.maximum_program_operations"):
+    with pytest.raises(
+        ArtifactCompilationError, match="limits.maximum_program_operations"
+    ):
         compile_projected(binding, snapshot=limited)
     with pytest.raises(ArtifactCompilationError, match="full-width sample"):
         source = ProgramArtifactV2.from_circuit_ir(
@@ -761,7 +765,9 @@ def test_reverse_cx_replays_without_native_h(
         replace(imported.to_circuit().to_ir(), measurements=())
     )
     options = fq.ExecutionOptions(precision="complex128")
-    expected = fq.run(expected_source, options=options, initial_state=state).statevector()
+    expected = fq.run(
+        expected_source, options=options, initial_state=state
+    ).statevector()
     actual = fq.run(restored, options=options, initial_state=state).statevector()
     torch.testing.assert_close(actual, expected, atol=1e-12, rtol=0)
 

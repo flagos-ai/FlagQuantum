@@ -298,9 +298,8 @@ def test_sabre_layout_on_a_wider_device_matches_its_induced_subgraph() -> None:
     wider = route_to_topology(program, device, strategy="sabre_layout")
     subgraph = route_to_topology(program, induced, strategy="sabre_layout")
 
-    assert (
-        wider.metadata["routing"]["initial_logical_to_physical"]
-        == (subgraph.metadata["routing"]["initial_logical_to_physical"])
+    assert wider.metadata["routing"]["initial_logical_to_physical"] == (
+        subgraph.metadata["routing"]["initial_logical_to_physical"]
     )
     assert tuple((item.name, item.wires) for item in wider) == tuple(
         (item.name, item.wires) for item in subgraph

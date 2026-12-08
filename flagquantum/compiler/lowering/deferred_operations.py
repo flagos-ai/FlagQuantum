@@ -27,9 +27,11 @@ def lower_deferred_operations(
             return (
                 *instructions[:index],
                 *(
-                    _LOWERINGS[op.name](op)
-                    if op.matrix is None and op.name in _LOWERINGS
-                    else op
+                    (
+                        _LOWERINGS[op.name](op)
+                        if op.matrix is None and op.name in _LOWERINGS
+                        else op
+                    )
                     for op in instructions[index:]
                 ),
             )

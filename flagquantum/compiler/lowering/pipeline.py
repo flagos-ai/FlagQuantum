@@ -48,16 +48,18 @@ def compile_circuit(
     passes: Mapping[str, PassBinding] | None = None,
     optimize_program: Callable[[Any, int, Mapping[str, PassBinding] | None], CircuitIR],
     route_program: Callable[..., CircuitIR],
-    optimize_routed_program: Callable[
-        [
+    optimize_routed_program: (
+        Callable[
+            [
+                CircuitIR,
+                CouplingMap | DirectedCouplingMap | LinkErrorRates,
+                int,
+                Mapping[str, PassBinding] | None,
+            ],
             CircuitIR,
-            CouplingMap | DirectedCouplingMap | LinkErrorRates,
-            int,
-            Mapping[str, PassBinding] | None,
-        ],
-        CircuitIR,
-    ]
-    | None = None,
+        ]
+        | None
+    ) = None,
 ) -> CircuitIR:
     """Lower a circuit and compose the supplied optimization and routing stages."""
 

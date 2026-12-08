@@ -371,8 +371,9 @@ def _plan_sabre_candidate(
     topology: _TopologyCostModel,
     strategy: str,
     *,
-    planner: Callable[[CircuitIR, _TopologyCostModel, tuple[int, ...]], SabrePlan]
-    | None = None,
+    planner: (
+        Callable[[CircuitIR, _TopologyCostModel, tuple[int, ...]], SabrePlan] | None
+    ) = None,
 ) -> SabrePlan:
     if _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre":
         from .upstream_sabre import _plan_upstream_sabre_candidate

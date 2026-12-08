@@ -194,10 +194,9 @@ def _validate_deployment_builder(circuit: DynamicCircuit) -> None:
 
 
 def create_dynamic_deployment_package(
-    circuit: DynamicCircuit
-    | CircuitIR
-    | ProgramArtifactV2
-    | CircuitArtifactBindingResult,
+    circuit: (
+        DynamicCircuit | CircuitIR | ProgramArtifactV2 | CircuitArtifactBindingResult
+    ),
     *,
     backend: Any,
     name: str = "flagquantum_dynamic_job",
@@ -323,10 +322,9 @@ def create_dynamic_deployment_package(
 
 
 def deploy_dynamic_circuit(
-    circuit: DynamicCircuit
-    | CircuitIR
-    | ProgramArtifactV2
-    | CircuitArtifactBindingResult,
+    circuit: (
+        DynamicCircuit | CircuitIR | ProgramArtifactV2 | CircuitArtifactBindingResult
+    ),
     provider: Any,
     *,
     backend: Any,

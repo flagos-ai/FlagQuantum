@@ -100,9 +100,11 @@ def _decode_word(
             wires, angles = values[: schema.arity], values[schema.arity :]
             if symbolic:
                 params = {
-                    name: deferred_angles[int(angle)]
-                    if symbolic & (1 << index)
-                    else angle
+                    name: (
+                        deferred_angles[int(angle)]
+                        if symbolic & (1 << index)
+                        else angle
+                    )
                     for index, (name, angle) in enumerate(
                         zip(schema.parameters, angles, strict=True)
                     )

@@ -138,7 +138,7 @@ def _try_route_upstream_feedback(
 
     for raw_guard, steps in groups:
         guard: _Predicate = tuple(
-            tuple(map(tuple, clause)) for clause in raw_guard or ()
+            tuple((bit, value) for bit, value in clause) for clause in raw_guard or ()
         )
         if not guard and len(steps) == 1 and steps[0][0] is None:
             left, right = steps[0][1]

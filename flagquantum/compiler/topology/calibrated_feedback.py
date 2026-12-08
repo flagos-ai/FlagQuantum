@@ -79,8 +79,10 @@ def _try_route_calibrated_feedback(
                 source, tuple(wires), strategy=strategy, source_instruction_index=index
             )
         else:
+            left, right = wires
             output = _swap_instruction(
-                *wires,
+                left,
+                right,
                 source,
                 strategy=strategy,
                 phase=_PHASES[phase],

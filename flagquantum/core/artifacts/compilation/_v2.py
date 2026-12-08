@@ -249,6 +249,7 @@ def _validate_direction_groups(
                 raise ValueError("unchanged direction group must contain one record")
             continue
         opcodes = tuple(item.opcode for item in group)
+        hadamard: tuple[str, ...]
         if opcodes == ("h", "h", "cx", "h", "h"):
             hadamard = ("h",)
         elif len(opcodes) == 13 and opcodes[1] in {"sx", "rx"}:

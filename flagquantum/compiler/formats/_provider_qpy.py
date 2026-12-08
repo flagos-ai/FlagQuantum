@@ -209,15 +209,16 @@ def _instruction(
                 _value(b"x", _chain(_XOR, terms)),
             ),
         )
-    if not isinstance(operation[1], (int, type(None))):
-        raise ValueError("physical provider QPY does not allow matrix instructions")
-    (opcode, wires, values), bit = operation
+    (opcode, wires, values), bit = _provider_gate(operation)
     if opcode not in _GATES:
         raise ValueError(f"unsupported provider QPY gate {opcode!r}")
-    if len(values) != (opcode in {"rx", "rz"}) or not all(
-        isfinite(angle) for angle in values
-    ):
+    if len(values) != (opcode in {"rx", "rz"}):
         raise ValueError("invalid provider QPY angles")
+    params = []
+    for angle in values:
+        if isinstance(angle, tuple) or not isfinite(angle):
+            raise ValueError("invalid provider QPY angles")
+        params.append(_value(b"f", pack("<d", angle)))
     if len(wires) != (2 if opcode in {"cx", "cz"} else 1) or len(set(wires)) != len(
         wires
     ):
@@ -228,7 +229,7 @@ def _instruction(
         _GATES[opcode],
         tuple(map(quantum, wires)),
         () if bit is None else (classical(bit),),
-        tuple(_value(b"f", pack("<d", angle)) for angle in values),
+        tuple(params),
         controls=int(opcode in {"cx", "cz"}),
     )
 

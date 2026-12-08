@@ -18,6 +18,7 @@ from ..construction.dynamic import (
 from ..optimization.ordering_barrier import is_ordering_barrier
 from .artifact_compilation import ArtifactCompilationError
 from .upstream_static_compilation import (
+    _FeedbackAngle,
     _FeedbackInputOperation,
     _FeedbackInputWord,
     _FeedbackWord,
@@ -171,6 +172,7 @@ def _decode_feedback(
                     )
                 instructions.append(instruction)
                 continue
+            angles: tuple[_FeedbackAngle, ...]
             matrix = None
             if isinstance(operation[1], list):
                 if compiler is not None:
@@ -200,6 +202,7 @@ def _decode_feedback(
             ):
                 instruction = reset_instruction(wires[0])
             else:
+                params: dict[str, object]
                 if compiler is not None:
                     if (
                         opcode not in compiler.basis

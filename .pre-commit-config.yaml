@@ -8,7 +8,8 @@ repos:
       - id: trailing-whitespace
         # LPPL requires distributing its license text verbatim. Its original
         # bytes are verified by the drawer resource integrity test.
-        exclude: ^(artifacts/benchmarks/|docs/assets/readme/.*\.svg$|flagquantum/drawer/tex/licenses/yquant\.txt$|\.github/actions/upload-artifact/vendor/(action\.yml|LICENSE|dist/upload/index\.js)$)
+        # Keep the two pinned Qiskit sources that contain upstream whitespace.
+        exclude: ^(artifacts/benchmarks/|docs/assets/readme/.*\.svg$|flagquantum/drawer/tex/licenses/yquant\.txt$|\.github/actions/upload-artifact/vendor/(action\.yml|LICENSE|dist/upload/index\.js)$|flagquantum/compiler/upstream_rust/vendor/qiskit/crates/(transpiler/src/passes/synthesize_rz_rotations|synthesis/src/evolution/chunks)\.rs$)
       - id: end-of-file-fixer
         # Preserve pinned upstream bytes, including absent final newlines.
         exclude: >-

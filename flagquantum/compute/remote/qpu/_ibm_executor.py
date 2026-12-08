@@ -94,7 +94,7 @@ class _IbmDeviceBinding:
             _UNAVAILABLE_WIRES,
         )
 
-        updates = {}
+        updates: dict[str, tuple[int, ...] | tuple[tuple[int, int, float], ...]] = {}
         unavailable = tuple(sorted(self.unavailable_qubits))
         recorded = snapshot.extensions.get(_UNAVAILABLE_WIRES)
         if recorded is not None and recorded != unavailable:
@@ -240,7 +240,7 @@ class _IbmDeviceBinding:
             value = values[0] if len(values) == 1 else None
             probability = (
                 float(value)
-                if type(value) in (int, float) and 0 <= value <= 1
+                if (type(value) is int or type(value) is float) and 0 <= value <= 1
                 else None
             )
             errors.setdefault(link, set()).add(probability)
@@ -252,13 +252,13 @@ class _IbmDeviceBinding:
             raise CapabilityError(
                 "IBM device returned no operational calibrated CZ edges"
             )
-        rates = []
+        rates: list[tuple[int, int, float]] = []
         for left, right in sorted(cz_edges):
-            values = errors[left, right]
-            if len(values) != 1 or None in values:
+            edge_errors = errors[left, right]
+            if len(edge_errors) != 1 or None in edge_errors:
                 rates = []
                 break
-            rate = next(iter(values))
+            rate = next(iter(edge_errors))
             assert rate is not None
             rates.append((left, right, rate))
         configuration_digest, properties_digest, status_digest = (

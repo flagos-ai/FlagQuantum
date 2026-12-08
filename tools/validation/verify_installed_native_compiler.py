@@ -49,7 +49,9 @@ def main() -> None:
     torch.testing.assert_close(
         actual.measurements[1].value, expected.measurements[1].value
     )
-    print("Installed native compiler routed, serialized, and executed SDK-free feedback.")
+    print(
+        "Installed native compiler routed, serialized, and executed SDK-free feedback."
+    )
 
 
 if __name__ == "__main__":

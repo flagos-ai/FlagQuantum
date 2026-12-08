@@ -399,10 +399,9 @@ def _resolve_projected_feedback(
 
 
 def _create_projected_dynamic_deployment_package(
-    circuit: DynamicCircuit
-    | CircuitIR
-    | ProgramArtifactV2
-    | CircuitArtifactBindingResult,
+    circuit: (
+        DynamicCircuit | CircuitIR | ProgramArtifactV2 | CircuitArtifactBindingResult
+    ),
     target: _ProjectedDynamicTarget,
     *,
     name: str,
@@ -425,9 +424,9 @@ def _create_projected_dynamic_deployment_package(
             target.snapshot,
             coupling,
             evaluated_at=target.evaluated_at,
-            expected_initial_layout=None
-            if target_qubits is None
-            else tuple(target_qubits),
+            expected_initial_layout=(
+                None if target_qubits is None else tuple(target_qubits)
+            ),
         )
     else:
         if isinstance(circuit, (ProgramArtifactV2, CircuitArtifactBindingResult)):
@@ -495,10 +494,9 @@ def _create_projected_dynamic_deployment_package(
 
 
 def _run_projected_dynamic_deployment(
-    circuit: DynamicCircuit
-    | CircuitIR
-    | ProgramArtifactV2
-    | CircuitArtifactBindingResult,
+    circuit: (
+        DynamicCircuit | CircuitIR | ProgramArtifactV2 | CircuitArtifactBindingResult
+    ),
     target: _ProjectedDynamicTarget,
     *,
     name: str,

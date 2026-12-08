@@ -48,6 +48,26 @@ def offline_manifest(path: Path) -> dict[str, object]:
     # They do not change the dependency environment cached in the image.
     setuptools = tools.get("setuptools", {})
     setuptools.pop("package-data", None)
+    setuptools.pop("exclude-package-data", None)
+    # Ignore the build-only source namespaces. Keep everything
+    # else in package discovery compared against the locked image.
+    native_build_trees = (
+        "flagquantum.compiler.rust",
+        "flagquantum.compiler.upstream_rust",
+        "flagquantum.qec.decoders.csrc",
+        "flagquantum.simulation.kernels.native_cpu.csrc",
+        "flagquantum.simulation.stabilizer.csrc",
+    )
+    native_excludes = {
+        name for root in native_build_trees for name in (root, f"{root}.*")
+    }
+    discovery = setuptools.get("packages", {})
+    if isinstance(discovery, dict):
+        find = discovery.get("find", {})
+        if "exclude" in find:
+            find["exclude"] = [
+                name for name in find["exclude"] if name not in native_excludes
+            ]
     if "setuptools" in tools and not setuptools:
         tools.pop("setuptools")
     if not tools:

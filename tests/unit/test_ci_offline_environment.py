@@ -620,18 +620,29 @@ def test_docker_identity_consumes_complete_security_query_before_selection(
         assert result.stdout == expected
 
 
-@pytest.mark.parametrize("fault", [False, True])
+@pytest.mark.parametrize("fault", [None, "dependency", "package"])
 def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
-    tmp_path: Path, fault: bool
+    tmp_path: Path, fault: str | None
 ) -> None:
     original = '[project]\nlicense = "Apache-2.0"\ndependencies = ["torch>=2.13"]\n'
+    original += '[tool.setuptools.packages.find]\nexclude = ["tests*"]\n'
     image = tmp_path / "image.toml"
     image.write_text(original)
     checkout = tmp_path / "checkout.toml"
     updated = original.replace('"Apache-2.0"', '"Apache-2.0 AND CDDL-1.0"')
     updated += '[tool.setuptools.package-data]\nflagquantum = ["drawer/_assets/*.pl"]\n'
-    if fault:
+    updated += (
+        "[tool.setuptools.exclude-package-data]\n"
+        '"flagquantum.compiler" = ["upstream_rust/*"]\n'
+    )
+    updated = updated.replace(
+        '"tests*"',
+        '"tests*", "flagquantum.compiler.upstream_rust", "flagquantum.compiler.upstream_rust.*"',
+    )
+    if fault == "dependency":
         updated = updated.replace("torch>=2.13", "torch>=2.14")
+    elif fault == "package":
+        updated = updated.replace('"tests*"', '"tests*", "flagquantum.runtime"')
     checkout.write_text(updated)
     result = subprocess.run(
         [
@@ -644,7 +655,7 @@ def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
         text=True,
         timeout=10,
     )
-    assert result.returncode == int(fault), result.stderr
+    assert result.returncode == int(fault is not None), result.stderr
 
 
 @pytest.mark.parametrize("runtime_change", [False, True])
