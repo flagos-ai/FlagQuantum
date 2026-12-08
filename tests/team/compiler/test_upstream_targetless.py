@@ -974,3 +974,49 @@ def test_device_level_zero_routes_without_cancelling_adjacent_gates() -> None:
         atol=1e-9,
         rtol=1e-9,
     )
+
+
+@pytest.mark.parametrize("placed", [False, True])
+@pytest.mark.parametrize("level", [1, 2])
+def test_guarded_measurement_rechecks_feedback_after_overwriting_its_guard(
+    placed: bool, level: int
+) -> None:
+    from flagquantum.compiler._native_target import compile_native_target
+    from flagquantum.compiler.construction.dynamic import (
+        conditional_instruction,
+        measurement_instruction,
+    )
+    from flagquantum.compiler.topology.coupling import CouplingMap
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    guard = {"is_dynamic": True, "guarded_effect": True, "conditions": ((2, 1),)}
+    source = CircuitIR(
+        3,
+        (
+            Instruction("h", (0,)),
+            Instruction("x", (2,)),
+            measurement_instruction(0, classical_bit=2),
+            Instruction("measure", (1,), metadata={**guard, "classical_bit": 2}),
+            conditional_instruction("x", 1, classical_bit=2),
+            Instruction("reset", (2,), metadata={**guard, "conditions": ((2, 0),)}),
+        ),
+        dtype="complex128",
+    )
+    if placed:
+        compiled = compile_native_target(
+            source,
+            {"coupling_map": CouplingMap.line(3), "basis_gates": ("rx", "rz", "cz")},
+            (2, 0, 1),
+            optimization_level=level,
+        )
+    else:
+        compiled = _compile_targetless(source, optimization_level=level)
+    assert {
+        op.name for op in compiled if op.metadata.get("guarded_effect")
+    } == {"measure", "reset"}
+    options = fq.ExecutionOptions(seed=19)
+    expected = fq.run(source, shots=64, options=options)
+    actual = fq.run(compiled, shots=64, options=options)
+    assert set(map(tuple, expected.samples.tolist())) == {(0, 0, 0), (1, 0, 0)}
+    assert torch.equal(actual.samples, expected.samples)
+    assert torch.equal(actual.measurements[1].value, expected.measurements[1].value)

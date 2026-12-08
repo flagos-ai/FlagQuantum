@@ -154,6 +154,12 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
                     FeedbackOp::Gate(((_, wires, _), None)) | FeedbackOp::Matrix((wires, _)) => {
                         operands.extend(wires.iter().copied());
                     }
+                    FeedbackOp::Gate(((opcode, wires, _), Some(dest)))
+                        if opcode == "measure" && operations.len() == 1 =>
+                    {
+                        operands.extend(wires.iter().copied());
+                        reads.push(*dest);
+                    }
                     FeedbackOp::Store((sources, target, _)) if operations.len() == 1 => {
                         reads.extend(sources.iter().copied());
                         reads.push(*target);
@@ -175,12 +181,20 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
             let mut block = empty_circuit(operands.len() as u32, body_bits)?;
             let local_wire =
                 |wire: u32| operands.get_index_of(&wire).expect("collected branch wire") as u32;
+            let local_bit =
+                |slot| reads.binary_search(&slot).expect("collected branch bit") as u32;
             for operation in operations {
                 match operation {
                     FeedbackOp::Passthrough(_) => bail!("conditional passthrough is unsupported"),
-                    FeedbackOp::Gate(((opcode, wires, angles), _)) => {
+                    FeedbackOp::Gate(((opcode, wires, angles), dest)) => {
                         let local_wires = wires.into_iter().map(local_wire).collect();
-                        push_gate(&mut block, &opcode, local_wires, angles)?;
+                        push(
+                            &mut block,
+                            FeedbackOp::Gate((
+                                (opcode, local_wires, angles),
+                                dest.map(local_bit),
+                            )),
+                        )?;
                     }
                     FeedbackOp::Matrix((wires, values)) => {
                         let local_wires = wires
@@ -191,13 +205,11 @@ pub fn pack(width: u32, classical_width: u32, word: FeedbackWord) -> Result<Circ
                         push_matrix(&mut block, &local_wires, values)?;
                     }
                     FeedbackOp::Store((sources, target, constant)) => {
-                        let local =
-                            |slot| reads.binary_search(&slot).expect("collected branch bit") as u32;
                         push(
                             &mut block,
                             FeedbackOp::Store((
-                                sources.into_iter().map(local).collect(),
-                                local(target),
+                                sources.into_iter().map(local_bit).collect(),
+                                local_bit(target),
                                 constant,
                             )),
                         )?;

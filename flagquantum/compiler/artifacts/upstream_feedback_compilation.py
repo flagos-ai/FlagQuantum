@@ -81,6 +81,8 @@ def _encode_feedback(
                 if instruction.name == "measure"
                 else {"is_dynamic"}
             )
+            if instruction.metadata.get("guarded_effect") is True:
+                allowed.update(("conditions", "guarded_effect"))
             if (
                 set(instruction.metadata) - allowed
                 or instruction.params
@@ -94,7 +96,11 @@ def _encode_feedback(
                 (instruction.name, instruction.wires, ()),
                 bit,
             )
-            guard = None
+            if guard is not None:
+                # An effect can change the predicate for the next instruction.
+                word.append((guard, [operation]))
+                previous_gate = False
+                continue
         else:
             allowed = {"is_dynamic", "conditions", "condition_clauses"}
             if preserve_branch_anchors and guard is not None:
@@ -187,7 +193,24 @@ def _decode_feedback(
                 (opcode, wires, angles), bit = operation
             if active_slots is not None:
                 wires = tuple(active_slots[wire] for wire in wires)
-            if (
+            if opcode in {"measure", "reset"} and guard is not None:
+                if (
+                    len(operations) != 1
+                    or len(predicate) != 1
+                    or len(wires) != 1
+                    or angles
+                    or (bit is not None) != (opcode == "measure")
+                ):
+                    raise ArtifactCompilationError("invalid compiled guarded effect")
+                effect_metadata: dict[str, object] = {
+                    "is_dynamic": True,
+                    "guarded_effect": True,
+                    "conditions": tuple(sorted(predicate[0].items())),
+                }
+                if bit is not None:
+                    effect_metadata["classical_bit"] = bit
+                instruction = Instruction(opcode, tuple(wires), metadata=effect_metadata)
+            elif (
                 opcode == "measure"
                 and guard is None
                 and bit is not None
