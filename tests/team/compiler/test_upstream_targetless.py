@@ -1178,3 +1178,17 @@ def test_native_feedback_rejects_read_from_marker_without_destination() -> None:
         ValidationError, match="classical bit 0 was read before measurement"
     ):
         _compile_targetless(source)
+
+@pytest.mark.parametrize("level", [1, 2])
+def test_targetless_preserves_extra_parameters_on_a_registered_gate(level: int) -> None:
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    gate = Instruction("t", (0,), params={"theta": 0.0})
+    source = CircuitIR(
+        1,
+        (Instruction("h", (0,)), gate, Instruction("x", (0,)), Instruction("x", (0,))),
+        dtype="complex128",
+    )
+    compiled = _compile_targetless(source, optimization_level=level)
+    assert [op.name for op in compiled] == ["h", "t"]
+    assert compiled.instructions[1] is gate
+    torch.testing.assert_close(fq.run(compiled).statevector(), fq.run(source).statevector())

@@ -105,6 +105,17 @@ pub(crate) fn pack<'py>(
             bail!("unsupported upstream source instruction: {opcode}");
         };
         let keys = keys.cast_into::<PyTuple>().map_err(PyErr::from)?;
+        // CircuitIR accepts extra parameter keys. Preserve the original operand
+        // record when the native gate cannot represent all of it.
+        if preserve_opaque && params.len() > keys.len() {
+            for key in keys.iter() {
+                if !params.contains(key)? {
+                    bail!("invalid operands for upstream instruction: {opcode}");
+                }
+            }
+            passthrough(&mut circuit)?;
+            continue;
+        }
         let mut qubits = [Qubit::new(0); 3];
         let mut angles = std::array::from_fn::<_, 3, _>(|_| Param::Float(0.0));
         if wires.len() > qubits.len() || keys.len() > angles.len() || keys.len() != params.len() {
