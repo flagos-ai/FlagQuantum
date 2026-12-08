@@ -557,7 +557,11 @@ def _draws_in_as_leading_member(
 
     if len(instruction.wires) != 1 or instruction.wires[0] not in pair:
         return False
-    return _lifted_matrix(instruction, pair) is not None
+    from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
+
+    # Membership only needs a readable factor. Build its Kronecker product
+    # when composing the admitted block, using the pair's operand order.
+    return _one_qubit_matrix(instruction) is not None
 
 
 def _joins_pair(instruction: Instruction, pair: tuple[int, ...]) -> bool:
