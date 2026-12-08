@@ -3822,7 +3822,7 @@ jobs:
     needs: [prepare-source, coverage-plan, ftqc-reference-plan]
     runs-on: >-
       ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
-      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+      && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -4230,10 +4230,11 @@ jobs:
       - graphviz-render
     # Required checks must reject cancelled/skipped dependencies, never skip.
     if: ${{ always() }}
+    permissions: {}
     timeout-minutes: 2
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]') }}
     concurrency:
-      group: flagquantum-gh-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-ci-complete-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     steps:
       - name: Require every CI job to succeed before merging

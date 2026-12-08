@@ -25,6 +25,7 @@ BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
 TRUSTED_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 BW_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
 A800_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
+FULL_CPU_ROUTE = A800_CPU_ROUTE.replace(',"flagquantum-a800-cpu"', "")
 BOUNDED_PYTEST_ADDOPTS = "-n 16 --dist=worksteal --durations=50"
 
 _MATRIX_REFERENCE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
@@ -340,7 +341,7 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(32))
     assert "max-parallel" not in job["strategy"]
-    assert _normalized_route(job["runs-on"]) == _normalized_route(A800_CPU_ROUTE)
+    assert _normalized_route(job["runs-on"]) == _normalized_route(FULL_CPU_ROUTE)
     assert all(
         row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
@@ -833,7 +834,7 @@ def test_container_builds_share_capacity_only_with_reference_shards() -> None:
     build_groups = _groups(publish)
     assert len(build_groups) == publish["strategy"]["max-parallel"] == 2
     reference = _document("ci.yml")["jobs"]["ftqc-reference"]
-    assert _normalized_route(A800_CPU_ROUTE) == _normalized_route(reference["runs-on"])
+    assert _normalized_route(FULL_CPU_ROUTE) == _normalized_route(reference["runs-on"])
     assert _groups(reference) & build_groups == build_groups
     for name, job in _github_hosted_jobs("ci.yml").items():
         if name == "ftqc-reference":
@@ -1102,6 +1103,7 @@ def test_merge_gate_waits_for_every_ci_job_including_source_hygiene(
     assert complete["name"] == "CI complete"
     assert complete["if"] == "${{ always() }}"
     assert complete["timeout-minutes"] == 2
+    assert _groups(complete) == {"flagquantum-gh-4"}
     assert set(complete["needs"]) == set(jobs) - {"ci-complete"}
     step = complete["steps"][0]
     assert step["env"]["NEEDS_JSON"] == "${{ toJSON(needs) }}"
