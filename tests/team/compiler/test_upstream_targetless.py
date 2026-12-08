@@ -817,6 +817,27 @@ def test_native_level_one_keeps_diagonal_gates_before_readout(
     assert fq.run(adjacent, shots=8).samples.tolist() == [[0, 0]] * 8
 
 
+@pytest.mark.parametrize("middle", ["diagonal", "cancelling"])
+def test_targetless_rechecks_diagonal_gates_after_rewrites(middle: str) -> None:
+    from flagquantum.compiler.construction.dynamic import measurement_instruction
+
+    pytest.importorskip("flagquantum.compiler._native_compiler")
+    gates = (Instruction("z", (0,)),) if middle == "diagonal" else (
+        Instruction("x", (0,)), Instruction("x", (0,))
+    )
+    source = CircuitIR(
+        2,
+        (
+            Instruction("cz", (0, 1)),
+            *gates,
+            measurement_instruction(0, classical_bit=0),
+            measurement_instruction(1, classical_bit=1),
+        ),
+    )
+    compiled = _compile_targetless(source, optimization_level=2)
+    assert compiled.instructions == source.instructions[-2:]
+
+
 def test_native_level_one_preserves_rotations_separated_by_entanglers() -> None:
     pytest.importorskip("flagquantum.compiler._native_compiler")
     source = (

@@ -367,7 +367,18 @@ pub fn optimize_targetless(
             approximation,
             false,
             synthesize_two_qubit,
-            |_| Ok(()),
+            |dag| {
+                transform_blocks(dag, &mut |block| {
+                    // Repeat after cancellation and synthesis expose new readout edges.
+                    loop {
+                        let count = block.num_ops();
+                        run_remove_diagonal_before_measure(block);
+                        if block.num_ops() == count {
+                            return Ok(());
+                        }
+                    }
+                })
+            },
         )?;
         Ok(dag)
     })
