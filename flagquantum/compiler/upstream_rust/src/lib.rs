@@ -9,6 +9,7 @@ mod feedback;
 mod feedback_predicate;
 mod feedback_store;
 mod fixed_layout;
+mod manual_sabre;
 mod matrix_input;
 mod pipeline;
 mod static_input;
@@ -25,7 +26,6 @@ use qiskit_circuit::circuit_data::CircuitData;
 use qiskit_circuit::dag_circuit::DAGCircuit;
 use qiskit_circuit::instruction::Parameters;
 use qiskit_circuit::operations::{Operation, OperationRef, Param, StandardGate};
-use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_circuit::parameter::parameter_expression::ParameterExpression;
 use qiskit_circuit::parameter::symbol_expr::Symbol;
 use qiskit_circuit::standard_gate::{STANDARD_GATE_SIZE, get_standard_gate_names};
@@ -274,66 +274,21 @@ impl PreparedTarget {
 
     // Route an operand DAG without translating or synthesizing the source gates.
     #[pyo3(signature = (operands, seed, initial_layout=None))]
-    fn route_static_indices(
+    fn route_static_plan(
         &mut self,
         operands: Vec<Vec<u32>>,
         seed: u64,
         initial_layout: Option<Vec<u32>>,
-    ) -> PyResult<(Vec<(Option<usize>, Vec<u32>)>, Vec<u32>, Vec<u32>)> {
-        let run = || -> Result<_> {
-            let mut circuit = empty_circuit(self.width)?;
-            if let Some(layout) = &initial_layout {
-                let mut sorted = layout.clone();
-                sorted.sort_unstable();
-                anyhow::ensure!(
-                    sorted.into_iter().eq(0..self.width),
-                    "invalid manual SABRE layout"
-                );
-            }
-            for (position, operands) in operands.iter().enumerate() {
-                anyhow::ensure!(
-                    operands.iter().all(|&wire| wire < self.width),
-                    "invalid manual SABRE operands"
-                );
-                let gate = match operands.as_slice() {
-                    [_] => StandardGate::I,
-                    [left, right] if left != right => StandardGate::CX,
-                    _ => bail!("manual SABRE requires one or two distinct operands"),
-                };
-                let wire = |&index: &u32| {
-                    Qubit(
-                        initial_layout
-                            .as_ref()
-                            .map_or(index, |layout| layout[index as usize]),
-                    )
-                };
-                let qubits = circuit.add_qargs(&operands.iter().map(wire).collect::<Vec<_>>());
-                let mut inst = PackedInstruction::from_standard_gate(gate, None, qubits);
-                inst.label = Some(Box::new(position.to_string()));
-                circuit.push(inst)?;
-            }
-            let mut dag = DAGCircuit::from_circuit_data(&circuit, false, None, None)?;
-            let (routed, initial, final_layout) =
-                self.resources
-                    .route_operand_dag(&mut dag, &self.target, seed, initial_layout)?;
-            let mut events = Vec::with_capacity(routed.num_ops());
-            // Rust SABRE rebuilds an empty DAG by appending in routing order.
-            for (_, inst) in routed.op_nodes(false) {
-                let source = if let Some(label) = inst.label.as_deref() {
-                    Some(label.parse::<usize>()?)
-                } else {
-                    anyhow::ensure!(
-                        inst.op.try_standard_gate() == Some(StandardGate::Swap),
-                        "manual SABRE emitted an untracked instruction"
-                    );
-                    None
-                };
-                let wires = routed.get_qargs(inst.qubits).iter().map(|q| q.0).collect();
-                events.push((source, wires));
-            }
-            Ok((events, initial, final_layout))
-        };
-        run().map_err(|error| PyValueError::new_err(format!("{error:#}")))
+    ) -> PyResult<manual_sabre::RoutePlan> {
+        manual_sabre::plan(
+            &mut self.resources,
+            &self.target,
+            self.width,
+            &operands,
+            seed,
+            initial_layout,
+        )
+        .map_err(|error| PyValueError::new_err(format!("{error:#}")))
     }
 
     #[pyo3(signature = (operations, seed, logical_width=None, initial_layout=None))]

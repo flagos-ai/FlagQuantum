@@ -15,20 +15,26 @@ from .coupling import CouplingMap
 from .routing_cost import _count_sabre_orientation_swaps, _TopologyCostModel
 from .sabre import (
     SabrePlan,
-    _build_sabre_dependencies,
     _planning_coupling,
     _validated_layout,
     plan_restore_swaps,
 )
 
+_Operands = list[tuple[int, ...]]
+
 
 class _PreparedSabre(Protocol):
-    def route_static_indices(
-        self,
-        operands: list[tuple[int, ...]],
-        seed: int,
-        initial_layout: tuple[int, ...] | None,
-    ) -> tuple[list[tuple[int | None, list[int]]], list[int], list[int]]: ...
+    def route_static_plan(
+        self, operands: _Operands, seed: int, initial_layout: tuple[int, ...] | None
+    ) -> tuple[
+        list[int],
+        list[list[int]],
+        list[tuple[int, int]],
+        list[int],
+        list[int],
+        list[int],
+        list[int],
+    ]: ...
 
 
 _prepared_sabre = local()
@@ -56,12 +62,9 @@ def _upstream_sabre_target(coupling: CouplingMap) -> _PreparedSabre | None:
     return cast(_PreparedSabre | None, _prepared_sabre.target)
 
 
-def _plan_upstream_static_sabre(
-    program: CircuitIR,
-    coupling: CouplingMap,
-    initial_layout: tuple[int, ...] | None,
-) -> SabrePlan | None:
-    """Build a provenance-preserving route for a static one/two-wire program."""
+def _prepare_static_sabre(
+    program: CircuitIR, coupling: CouplingMap
+) -> tuple[_PreparedSabre, _Operands] | None:
     instructions = program.instructions
     if not instructions or any(
         len(op.wires) not in (1, 2)
@@ -76,79 +79,23 @@ def _plan_upstream_static_sabre(
     planning = _planning_coupling(coupling, program.n_wires)
     if not planning.edges:
         return None
-    initial_layout = (
-        None
-        if initial_layout is None
-        else _validated_layout(initial_layout, program.n_wires)
-    )
     target = _upstream_sabre_target(planning)
     if target is None:
         return None
-    events, initial, final = target.route_static_indices(
-        [op.wires for op in instructions], 19, initial_layout
+    return target, [op.wires for op in instructions]
+
+
+def _plan_prepared_static_sabre(
+    target: _PreparedSabre,
+    operands: _Operands,
+    initial_layout: tuple[int, ...] | None,
+) -> SabrePlan:
+    sequence, placements, swaps, offsets, anchors, initial, final = (
+        target.route_static_plan(operands, 19, initial_layout)
     )
-    placements = [()] * len(instructions)
-    sequence: list[int] = []
-    swaps: list[tuple[int, int]] = []
-    offsets: list[int] = []
-    anchors: list[int] = []
-    successors, indegrees = _build_sabre_dependencies(instructions)
-    pending = list(indegrees)
-    front = {index for index, degree in enumerate(pending) if degree == 0}
-    physical = list(initial)
-    logical = [0] * len(initial)
-    for wire, slot in enumerate(initial):
-        logical[slot] = wire
-    for source, wires in events:
-        if source is None:
-            left, right = wires
-            if not planning.has_edge(left, right):
-                raise RuntimeError("native SABRE emitted a SWAP outside the topology")
-            if offsets and offsets[-1] == len(sequence):
-                anchor = anchors[-1]
-            else:
-                anchor = min(
-                    (
-                        index
-                        for index in front
-                        if len(instructions[index].wires) == 2
-                        and not planning.has_edge(
-                            *(physical[q] for q in instructions[index].wires)
-                        )
-                    ),
-                    default=None,
-                )
-                if anchor is None:
-                    raise RuntimeError(
-                        "native SABRE emitted a SWAP without a blocked operation"
-                    )
-            swaps.append((left, right))
-            offsets.append(len(sequence))
-            anchors.append(anchor)
-            physical[logical[left]], physical[logical[right]] = right, left
-            logical[left], logical[right] = logical[right], logical[left]
-            continue
-        expected = tuple(physical[q] for q in instructions[source].wires)
-        if source not in front or tuple(wires) != expected:
-            raise RuntimeError(
-                "native SABRE changed instruction dependencies or placement"
-            )
-        if len(expected) == 2 and not planning.has_edge(*expected):
-            raise RuntimeError(
-                "native SABRE emitted an interaction outside the topology"
-            )
-        front.remove(source)
-        for successor in successors[source]:
-            pending[successor] -= 1
-            if pending[successor] == 0:
-                front.add(successor)
-        sequence.append(source)
-        placements[source] = expected
-    if len(sequence) != len(instructions) or physical != final:
-        raise RuntimeError("native SABRE changed instruction count or final layout")
     return SabrePlan(
         tuple(sequence),
-        tuple(placements),
+        tuple(map(tuple, placements)),
         tuple(swaps),
         tuple(offsets),
         tuple(anchors),
@@ -157,14 +104,31 @@ def _plan_upstream_static_sabre(
     )
 
 
+def _plan_upstream_static_sabre(
+    program: CircuitIR,
+    coupling: CouplingMap,
+    initial_layout: tuple[int, ...] | None,
+) -> SabrePlan | None:
+    """Build a provenance-preserving route for a static one/two-wire program."""
+    prepared = _prepare_static_sabre(program, coupling)
+    if prepared is None:
+        return None
+    if initial_layout is not None:
+        initial_layout = _validated_layout(initial_layout, program.n_wires)
+    return _plan_prepared_static_sabre(*prepared, initial_layout)
+
+
 def _plan_upstream_sabre_candidate(
     program: CircuitIR, topology: _TopologyCostModel, strategy: str
 ) -> SabrePlan | None:
     """Rank native layouts by the emitted SWAPs, including output restoration."""
     coupling = topology.weak_coupling
     identity = tuple(range(program.n_wires))
-    fixed = _plan_upstream_static_sabre(program, coupling, identity)
-    if fixed is None or strategy != "sabre_layout":
+    prepared = _prepare_static_sabre(program, coupling)
+    if prepared is None:
+        return None
+    fixed = _plan_prepared_static_sabre(*prepared, identity)
+    if strategy != "sabre_layout":
         return fixed
 
     # Identity keeps an already legal program unchanged and is the incumbent
@@ -179,6 +143,5 @@ def _plan_upstream_sabre_candidate(
     fixed_cost = cost(fixed)
     if fixed_cost == 0:
         return fixed
-    searched = _plan_upstream_static_sabre(program, coupling, None)
-    assert searched is not None
+    searched = _plan_prepared_static_sabre(*prepared, None)
     return searched if cost(searched) < fixed_cost else fixed

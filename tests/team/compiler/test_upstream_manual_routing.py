@@ -118,4 +118,4 @@ def test_manual_layout_search_rejects_disconnected_graph_before_native_search() 
 
     target = PreparedTarget(4, ((0, 1), (1, 0), (2, 3), (3, 2)), ("cx",))
     with pytest.raises(ValueError, match="requires a connected topology"):
-        target.route_static_indices([(0, 3)], 19)
+        target.route_static_plan([(0, 3)], 19)
