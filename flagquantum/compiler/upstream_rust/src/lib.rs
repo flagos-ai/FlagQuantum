@@ -277,7 +277,8 @@ impl PreparedTarget {
     }
 
     // Route an operand DAG without translating or synthesizing the source gates.
-    #[pyo3(signature = (operands, seed, initial_layout=None, *, restore_cost=false, orientation=None))]
+    #[pyo3(signature = (operands, seed, initial_layout=None, *, restore_cost=false, orientation=None, barriers=vec![]))]
+    #[allow(clippy::too_many_arguments)]
     fn route_static_plan(
         &mut self,
         operands: Vec<Vec<u32>>,
@@ -285,6 +286,7 @@ impl PreparedTarget {
         initial_layout: Option<Vec<u32>>,
         restore_cost: bool,
         orientation: Option<manual_sabre_cost::Orientation>,
+        barriers: Vec<usize>,
     ) -> PyResult<manual_sabre::RoutePlan> {
         manual_sabre::plan(
             &mut self.resources,
@@ -295,6 +297,7 @@ impl PreparedTarget {
             initial_layout,
             restore_cost,
             orientation,
+            &barriers,
         )
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))
     }

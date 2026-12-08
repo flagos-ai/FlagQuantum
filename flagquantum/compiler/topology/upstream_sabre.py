@@ -6,8 +6,11 @@ from os import getpid
 from threading import local
 from typing import Protocol, cast
 
-from flagquantum.core.classical.control import is_classical_control_instruction
-from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.classical.control import (
+    CLASSICAL_CONTROL_KEYS,
+    is_classical_control_instruction,
+)
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
 
 from ..lowering.operand_semantics import _operand_symmetry
@@ -35,6 +38,7 @@ class _PreparedSabre(Protocol):
         *,
         restore_cost: bool = False,
         orientation: _Orientation | None = None,
+        barriers: tuple[int, ...] = (),
     ) -> tuple[
         list[int],
         list[list[int]],
@@ -78,19 +82,30 @@ def _upstream_sabre_target(coupling: CouplingMap) -> _PreparedSabre | None:
     return cast(_PreparedSabre | None, _prepared_sabre.target)
 
 
+def _supports_static_operand(op: Instruction) -> bool:
+    if is_ordering_barrier(op):
+        # The IR's dynamic marker admits an ordering directive. Actual classical
+        # reads or writes still require the control-flow planner.
+        return bool(op.wires) and all(
+            key not in op.metadata
+            for key in CLASSICAL_CONTROL_KEYS
+            if key != "is_dynamic"
+        )
+    if (
+        len(op.wires) not in (1, 2)
+        or op.metadata.get("is_channel")
+        or (op.metadata and is_classical_control_instruction(op))
+    ):
+        return False
+    schema = get_operator_schema(op.name)
+    return schema is not None and schema.unitary
+
+
 def _prepare_static_sabre(
     program: CircuitIR, coupling: CouplingMap
 ) -> tuple[_PreparedSabre, _Operands] | None:
     instructions = program.instructions
-    if not instructions or any(
-        len(op.wires) not in (1, 2)
-        or op.metadata.get("is_channel")
-        or is_ordering_barrier(op)
-        or (op.metadata and is_classical_control_instruction(op))
-        or (schema := get_operator_schema(op.name)) is None
-        or not schema.unitary
-        for op in instructions
-    ):
+    if not instructions or not all(map(_supports_static_operand, instructions)):
         return None
     planning = _planning_coupling(coupling, program.n_wires)
     if not planning.edges:
@@ -108,6 +123,7 @@ def _plan_prepared_static_sabre(
     *,
     restore_on: CouplingMap | None = None,
     orientation: _Orientation | None = None,
+    barriers: tuple[int, ...] = (),
 ) -> SabrePlan:
     sequence, placements, swaps, offsets, anchors, initial, final = (
         target.route_static_plan(
@@ -116,6 +132,7 @@ def _plan_prepared_static_sabre(
             initial_layout,
             restore_cost=restore_on is not None,
             orientation=orientation,
+            barriers=barriers,
         )
     )
     fields = (
@@ -156,7 +173,13 @@ def _plan_upstream_static_sabre(
         return None
     if initial_layout is not None:
         initial_layout = _validated_layout(initial_layout, program.n_wires)
-    return _plan_prepared_static_sabre(*prepared, initial_layout)
+    return _plan_prepared_static_sabre(
+        *prepared, initial_layout, barriers=_ordering_barriers(program)
+    )
+
+
+def _ordering_barriers(program: CircuitIR) -> tuple[int, ...]:
+    return tuple(index for index, op in enumerate(program) if is_ordering_barrier(op))
 
 
 def _plan_upstream_sabre_candidate(
@@ -178,8 +201,13 @@ def _plan_upstream_sabre_candidate(
         if topology.is_ordered
         else None
     )
+    barriers = _ordering_barriers(program)
     fixed = _plan_prepared_static_sabre(
-        *prepared, identity, restore_on=coupling, orientation=orientation
+        *prepared,
+        identity,
+        restore_on=coupling,
+        orientation=orientation,
+        barriers=barriers,
     )
     if strategy != "sabre_layout" or not fixed.swaps:
         # A locally executable program retains its initial assignment, even
@@ -194,6 +222,6 @@ def _plan_upstream_sabre_candidate(
         )
 
     searched = _plan_prepared_static_sabre(
-        *prepared, None, restore_on=coupling, orientation=orientation
+        *prepared, None, restore_on=coupling, orientation=orientation, barriers=barriers
     )
     return searched if cost(searched) < cost(fixed) else fixed

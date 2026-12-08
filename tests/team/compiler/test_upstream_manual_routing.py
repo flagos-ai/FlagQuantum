@@ -158,6 +158,58 @@ def test_native_trial_tie_is_decided_by_actual_output_restore(
         torch.testing.assert_close(actual, expected)
 
 
+@pytest.mark.parametrize("ordered", [False, True])
+@pytest.mark.parametrize("strategy", ["sabre", "sabre_layout"])
+def test_native_sabre_keeps_barrier_dependencies_without_routing_the_barrier(
+    monkeypatch: pytest.MonkeyPatch, ordered: bool, strategy: str
+) -> None:
+    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
+    edges = ((0, 1), (1, 2), (2, 3))
+    topology = DirectedCouplingMap(4, edges) if ordered else CouplingMap(4, edges)
+    source = CircuitIR(
+        4,
+        (
+            Instruction("h", (0,)),
+            Instruction("barrier", (0, 3), metadata={"is_dynamic": True}),
+            Instruction("cx", (0, 3)),
+            Instruction("barrier", (0, 1, 2, 3), metadata={"is_dynamic": True}),
+            Instruction("x", (2,)),
+            Instruction("cx", (2, 0)),
+        ),
+        dtype="complex128",
+    )
+    with patch.object(
+        upstream_sabre,
+        "_plan_upstream_sabre_candidate",
+        wraps=_plan_upstream_sabre_candidate,
+    ) as planner:
+        compiled = compile(
+            source, coupling_map=topology, routing_strategy=strategy, optimize=False
+        )
+    assert planner.call_count == 1
+    model = routing_strategy._topology_cost_model(topology, source.n_wires, "test")
+    assert _plan_upstream_sabre_candidate(source, model, strategy) is not None
+    placed = tuple(op for op in compiled if "routing_phase" not in op.metadata)
+    assert tuple(op.metadata["source_instruction_index"] for op in placed) == tuple(
+        range(6)
+    )
+    assert [op.metadata["logical_wires"] for op in placed if op.name == "barrier"] == [
+        (0, 3),
+        (0, 1, 2, 3),
+    ]
+    assert all(op.metadata.get("routed_from") != "barrier" for op in compiled)
+    assert all(topology.has_edge(*op.wires) for op in placed if op.name == "cx")
+
+    def no_barriers(ir: CircuitIR) -> CircuitIR:
+        return replace(ir, instructions=tuple(op for op in ir if op.name != "barrier"))
+
+    torch.testing.assert_close(
+        fq.run(no_barriers(compiled)).statevector(),
+        fq.run(no_barriers(source)).statevector(),
+    )
+
+
 def test_static_operand_planner_defers_classical_control() -> None:
     from flagquantum.compiler.construction.dynamic import (
         conditional_instruction,

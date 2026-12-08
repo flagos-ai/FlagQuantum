@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use qiskit_circuit::dag_circuit::DAGCircuit;
-use qiskit_circuit::operations::StandardGate;
+use qiskit_circuit::operations::{StandardGate, StandardInstruction};
 use qiskit_circuit::packed_instruction::PackedInstruction;
 use qiskit_circuit::{PhysicalQubit, Qubit};
 use qiskit_transpiler::target::Target;
@@ -21,6 +21,7 @@ pub type RoutePlan = (
     Vec<u32>,
 );
 
+#[allow(clippy::too_many_arguments)]
 pub fn plan(
     resources: &mut StageResources,
     target: &Target,
@@ -30,6 +31,7 @@ pub fn plan(
     initial_layout: Option<Vec<u32>>,
     restore_cost: bool,
     orientation: Option<Orientation>,
+    barrier_positions: &[usize],
 ) -> Result<RoutePlan> {
     let mut circuit = empty_circuit(width)?;
     if let Some(layout) = &initial_layout {
@@ -40,16 +42,21 @@ pub fn plan(
             "invalid manual SABRE layout"
         );
     }
+    let mut barriers = vec![false; operands.len()];
+    for &index in barrier_positions {
+        let barrier = barriers
+            .get_mut(index)
+            .context("invalid manual SABRE barrier index")?;
+        ensure!(
+            !std::mem::replace(barrier, true),
+            "repeated manual SABRE barrier index"
+        );
+    }
     for (position, operands) in operands.iter().enumerate() {
         ensure!(
             operands.iter().all(|&wire| wire < width),
             "invalid manual SABRE operands"
         );
-        let gate = match operands.as_slice() {
-            [_] => StandardGate::I,
-            [left, right] if left != right => StandardGate::CX,
-            _ => bail!("manual SABRE requires one or two distinct operands"),
-        };
         let wire = |&index: &u32| {
             Qubit(
                 initial_layout
@@ -58,7 +65,29 @@ pub fn plan(
             )
         };
         let qubits = circuit.add_qargs(&operands.iter().map(wire).collect::<Vec<_>>());
-        let mut inst = PackedInstruction::from_standard_gate(gate, None, qubits);
+        let mut inst = if barriers[position] {
+            let mut distinct = operands.clone();
+            distinct.sort_unstable();
+            distinct.dedup();
+            ensure!(
+                !distinct.is_empty() && distinct.len() == operands.len(),
+                "invalid manual SABRE barrier operands"
+            );
+            PackedInstruction {
+                op: StandardInstruction::Barrier(u32::try_from(operands.len())?).into(),
+                qubits,
+                clbits: Default::default(),
+                params: None,
+                label: None,
+            }
+        } else {
+            let gate = match operands.as_slice() {
+                [_] => StandardGate::I,
+                [left, right] if left != right => StandardGate::CX,
+                _ => bail!("manual SABRE requires one or two distinct operands"),
+            };
+            PackedInstruction::from_standard_gate(gate, None, qubits)
+        };
         inst.label = Some(Box::new(position.to_string()));
         circuit.push(inst)?;
     }
@@ -81,21 +110,30 @@ pub fn plan(
     } else {
         resources.route_operand_dag(&mut dag, target, seed, initial_layout)?
     };
-    validate(operands, target, &routed, initial, final_layout)
+    validate(operands, &barriers, target, &routed, initial, final_layout)
 }
 
 fn validate(
     operands: &[Vec<u32>],
+    barriers: &[bool],
     target: &Target,
     routed: &DAGCircuit,
     initial: Vec<u32>,
     final_layout: Vec<u32>,
 ) -> Result<RoutePlan> {
     let mut wire_heads = vec![None; initial.len()];
-    let mut successors = vec![[None; 2]; operands.len()];
+    let mut starts = Vec::with_capacity(operands.len() + 1);
+    starts.push(0);
+    for wires in operands {
+        starts.push(starts.last().unwrap() + wires.len());
+    }
+    let mut successors = vec![None; *starts.last().unwrap()];
     for (index, wires) in operands.iter().enumerate().rev() {
-        for (wire, successor) in wires.iter().zip(&mut successors[index]) {
-            *successor = wire_heads[*wire as usize].replace(index);
+        for (&wire, successor) in wires
+            .iter()
+            .zip(&mut successors[starts[index]..starts[index + 1]])
+        {
+            *successor = wire_heads[wire as usize].replace(index);
         }
     }
     let ready = |index: usize, wire_heads: &[Option<usize>]| {
@@ -118,7 +156,7 @@ fn validate(
     let mut offsets = Vec::new();
     let mut anchors = Vec::new();
     // SABRE rebuilds an empty DAG by appending operations in routing order.
-    for (_, inst) in routed.op_nodes(false) {
+    for (_, inst) in routed.op_nodes(true) {
         let wires = routed.get_qargs(inst.qubits);
         if let Some(label) = inst.label.as_deref() {
             let source = label.parse::<usize>()?;
@@ -134,13 +172,18 @@ fn validate(
                         .all(|(&q, placed)| physical[q as usize] == placed.0),
                 "native SABRE changed instruction dependencies or placement"
             );
-            if let [left, right] = wires {
+            if !barriers[source]
+                && let [left, right] = wires
+            {
                 ensure!(
                     connected(left.0, right.0),
                     "native SABRE emitted an interaction outside the topology"
                 );
             }
-            for (&wire, &next) in original.iter().zip(&successors[source]) {
+            for (&wire, &next) in original
+                .iter()
+                .zip(&successors[starts[source]..starts[source + 1]])
+            {
                 wire_heads[wire as usize] = next;
             }
             sequence.push(source);
@@ -168,7 +211,8 @@ fn validate(
                     let [left, right] = operands[source].as_slice() else {
                         return false;
                     };
-                    ready(source, &wire_heads)
+                    !barriers[source]
+                        && ready(source, &wire_heads)
                         && !connected(physical[*left as usize], physical[*right as usize])
                 })
                 .min()
