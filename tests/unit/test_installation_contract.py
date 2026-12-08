@@ -332,6 +332,10 @@ def test_build_backend_supports_spdx_license_metadata() -> None:
         "third_party/openfermion/LICENSE",
         "third_party/openfermion/NOTICE",
         "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE",
+        "flagquantum/compiler/upstream_rust/LICENSE",
+        "flagquantum/compiler/upstream_rust/LICENSE-mimalloc.txt",
+        "flagquantum/compiler/upstream_rust/vendor/qiskit/LICENSE.txt",
+        "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE",
     ]
     package_data = project["tool"]["setuptools"]["package-data"]["flagquantum"]
     assert "drawer/_assets/*.pl" in package_data

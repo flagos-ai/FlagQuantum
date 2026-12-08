@@ -475,7 +475,13 @@ def test_incremental_build_removes_retired_python_modules(
         for node in tree.body
         if isinstance(node, ast.ClassDef) and node.name == "_BuildPython"
     )
-    namespace = {"build_py": build_py, "Path": Path, "_BUILD_EMBEDDED_STIM": False}
+    namespace = {
+        "build_py": build_py,
+        "Path": Path,
+        "_BUILD_EMBEDDED_STIM": False,
+        "_BUILD_RUST_COMPILER": False,
+        "_BUILD_UPSTREAM_COMPILER": False,
+    }
     exec(
         compile(ast.Module(body=[command], type_ignores=[]), "setup.py", "exec"),
         namespace,
