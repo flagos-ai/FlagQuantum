@@ -80,7 +80,7 @@ if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
         if _BUILD_UPSTREAM_COMPILER:
             rust_extensions.append(
                 RustExtension(
-                    "flagquantum.compiler._upstream_compiler",
+                    "flagquantum.compiler._native_compiler",
                     path="flagquantum/compiler/native_pipeline/Cargo.toml",
                     cargo_manifest_args=["--locked"],
                     features=["wheel-mimalloc"],
@@ -102,7 +102,7 @@ class _BuildPython(build_py):
         compiler = Path(self.build_lib) / "flagquantum/compiler"
         for enabled, name in (
             (_BUILD_RUST_COMPILER, "_rust"),
-            (_BUILD_UPSTREAM_COMPILER, "_upstream_compiler"),
+            (_BUILD_UPSTREAM_COMPILER, "_native_compiler"),
         ):
             if not enabled:
                 for extension in compiler.glob(f"{name}.*"):

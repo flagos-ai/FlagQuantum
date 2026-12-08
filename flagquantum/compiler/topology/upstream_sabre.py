@@ -68,7 +68,7 @@ def _upstream_sabre_target(coupling: CouplingMap) -> _PreparedSabre | None:
     key = (getpid(), coupling)
     if getattr(_prepared_sabre, "key", None) != key:
         try:
-            from .._upstream_compiler import PreparedTarget
+            from .._native_compiler import PreparedTarget
         except ImportError:
             return None
 

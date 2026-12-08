@@ -35,7 +35,7 @@ pytestmark = pytest.mark.unit
 def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
     monkeypatch: pytest.MonkeyPatch, strategy: str, ordered: bool
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     topology = (
         DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3)))
         if ordered
@@ -110,7 +110,7 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
 def test_post_routing_native_synthesis_keeps_predicates_and_swap_trace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     source = CircuitIR(
@@ -164,7 +164,7 @@ def test_post_routing_native_synthesis_keeps_predicates_and_swap_trace(
 def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     topology = DirectedCouplingMap(2, ((0, 1),))
     source = fq.Circuit(2, dtype=torch.complex128).h(1).cx(1, 0).to_ir()
@@ -193,7 +193,7 @@ def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(
 def test_reverse_native_route_preserves_all_input_basis_states(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     topology = CouplingMap.line(4)
     source = CircuitIR(
@@ -239,7 +239,7 @@ def test_reverse_native_route_preserves_all_input_basis_states(
 def test_native_trial_tie_is_decided_by_actual_output_restore(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     topology = CouplingMap(4, ((0, 1), (0, 3), (1, 2), (2, 3)))
     source = fq.Circuit(4, dtype=torch.complex128).cz(2, 0).cx(0, 3).cz(1, 0).to_ir()
@@ -317,7 +317,7 @@ def test_native_refinement_preserves_fixed_output_and_terminal_restore(
     interactions: tuple[tuple[int, int], ...],
     expected: int,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     width = topology.n_qubits
     identity = tuple(range(width))
@@ -361,7 +361,7 @@ def test_native_refinement_preserves_fixed_output_and_terminal_restore(
 def test_native_sabre_keeps_barrier_dependencies_without_routing_the_barrier(
     monkeypatch: pytest.MonkeyPatch, ordered: bool, strategy: str
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     edges = ((0, 1), (1, 2), (2, 3))
     topology = DirectedCouplingMap(4, edges) if ordered else CouplingMap(4, edges)
@@ -425,11 +425,11 @@ def test_static_operand_planner_defers_classical_control() -> None:
 
 
 def test_manual_layout_search_rejects_disconnected_graph_before_native_search() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     coupling = CouplingMap(4, ((0, 1), (2, 3)))
     source = fq.Circuit(4).cx(0, 3).to_ir()
     assert _plan_upstream_static_sabre(source, coupling, None) is None
-    from flagquantum.compiler._upstream_compiler import PreparedTarget
+    from flagquantum.compiler._native_compiler import PreparedTarget
 
     target = PreparedTarget(4, ((0, 1), (1, 0), (2, 3), (3, 2)), ("cx",))
     with pytest.raises(ValueError, match="requires a connected topology"):
@@ -445,7 +445,7 @@ def test_native_restore_cost_and_emission_use_the_same_shortest_swap(
         _prepare_static_sabre,
     )
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     topology = CouplingMap(4, ((0, 1), (0, 3), (1, 2), (2, 3)))
     source = fq.Circuit(4, dtype=torch.complex128).h(2).to_ir()
     layout = (0, 1, 3, 2)

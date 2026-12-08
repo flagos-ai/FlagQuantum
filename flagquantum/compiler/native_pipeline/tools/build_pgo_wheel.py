@@ -19,7 +19,7 @@ CHECKOUT = CRATE.parents[2]
 
 
 def _train(binary: Path) -> None:
-    spec = spec_from_file_location("_upstream_compiler", binary)
+    spec = spec_from_file_location("_native_compiler", binary)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load the instrumented compiler at {binary}")
     native = module_from_spec(spec)
@@ -108,18 +108,18 @@ def _build_wheel(output: Path, profdata: Path, scratch: Path | None) -> None:
             [*flags, f"-Cprofile-generate={profiles}"]
         )
         if sys.platform == "darwin":
-            library = "lib_upstream_compiler.dylib"
+            library = "lib_native_compiler.dylib"
             link_flags = (
                 "--",
                 "-Clink-arg=-undefined",
                 "-Clink-arg=dynamic_lookup",
-                "-Clink-arg=-Wl,-install_name,@rpath/_upstream_compiler.abi3.so",
+                "-Clink-arg=-Wl,-install_name,@rpath/_native_compiler.abi3.so",
             )
         elif sys.platform == "win32":
-            library = "_upstream_compiler.dll"
+            library = "_native_compiler.dll"
             link_flags = ()
         else:
-            library = "lib_upstream_compiler.so"
+            library = "lib_native_compiler.so"
             link_flags = ()
         print("Building the instrumented Rust compiler", flush=True)
         subprocess.run(
@@ -141,9 +141,9 @@ def _build_wheel(output: Path, profdata: Path, scratch: Path | None) -> None:
             timeout=1200,
         )
         binary = work / (
-            "_upstream_compiler.pyd"
+            "_native_compiler.pyd"
             if sys.platform == "win32"
-            else "_upstream_compiler.abi3.so"
+            else "_native_compiler.abi3.so"
         )
         shutil.copy2(cargo_target / "release" / library, binary)
         print("Training on deterministic static and feedback circuits", flush=True)

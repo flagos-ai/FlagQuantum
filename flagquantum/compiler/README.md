@@ -118,6 +118,16 @@ observes the Rust kernel through the standalone optimizer and checks the
 statevectors from both the optimizer and the public compile entry in an
 environment without Qiskit or Cirq.
 
+## Native compiler source layout
+
+FlagQuantum owns the compiler entry points, CircuitIR integration, wire and
+readout semantics, and artifact contracts. The Rust pipeline and its binding
+live in `native_pipeline/src/` and build into the private `_native_compiler`
+extension. Selected Rust sources from Qiskit 2.6.2 are bundled under
+`native_pipeline/vendor/qiskit/` with their license and pinned source revision.
+The native compiler uses those sources at build time and runs without the
+Qiskit or Cirq Python SDK. See the repository NOTICE for attribution.
+
 ## Static Rust target pipeline
 
 Set `FQ_RUST_STATIC_PIPELINE=1` with a mixed wheel to exercise the static
@@ -128,7 +138,7 @@ and identity initial placement. The Rust call routes the circuit, lowers the
 routed operations to RX/RZ/CZ, compacts each source-local rotation recipe, and
 schedules the final instructions.
 
-A build containing `_upstream_compiler` uses native compilation by default
+A build containing `_native_compiler` uses native compilation by default
 through the existing compiler entry. Published wheels and source distributions include
 the extension by default. A development checkout uses the existing Rust build
 flags to include it. The native pipeline routes a wire-dependency

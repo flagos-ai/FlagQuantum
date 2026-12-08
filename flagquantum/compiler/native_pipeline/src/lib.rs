@@ -242,7 +242,7 @@ fn number(param: &Param) -> Result<f64> {
     }
 }
 
-#[pyclass(module = "flagquantum.compiler._upstream_compiler", unsendable)]
+#[pyclass(module = "flagquantum.compiler._native_compiler", unsendable)]
 struct PreparedTarget {
     target: Target,
     resources: StageResources,
@@ -934,7 +934,7 @@ fn compile_targetless_feedback(
 }
 
 #[pymodule]
-fn _upstream_compiler(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _native_compiler(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
         calibrated_routing::route_calibrated_operands,
         module

@@ -48,7 +48,7 @@ _MATRIX_WIRES = {254: struct.Struct("=I"), 255: struct.Struct("=II")}
 @cache
 def _native_targetless_backend() -> tuple[_CompileWord, _GateRecords]:
     try:
-        extension = import_module("flagquantum.compiler._upstream_compiler")
+        extension = import_module("flagquantum.compiler._native_compiler")
     except ImportError as error:
         raise CompilationError(
             "the native optimizer extension is unavailable"
@@ -160,7 +160,7 @@ def _optimize_feedback(
     width = source.n_wires
     classical_width = validate_classical_control(source.instructions, n_qubits=width)
     try:
-        extension = import_module("flagquantum.compiler._upstream_compiler")
+        extension = import_module("flagquantum.compiler._native_compiler")
     except ImportError as error:
         raise CompilationError(
             "the native optimizer extension is unavailable"

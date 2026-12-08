@@ -808,7 +808,7 @@ def _native_topology_resources(
 ) -> tuple[CouplingMap, _NativePreparedTarget, tuple[int, ...] | None]:
     directed = isinstance(coupling, DirectedCouplingMap)
     try:
-        extension = import_module("flagquantum.compiler._upstream_compiler")
+        extension = import_module("flagquantum.compiler._native_compiler")
     except ImportError as error:
         raise ArtifactCompilationError(
             "the upstream compiler extension is unavailable"

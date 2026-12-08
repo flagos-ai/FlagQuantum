@@ -7,7 +7,7 @@ from os import getenv
 
 @cache
 def _has_upstream_compiler() -> bool:
-    return find_spec("flagquantum.compiler._upstream_compiler") is not None
+    return find_spec("flagquantum.compiler._native_compiler") is not None
 
 
 def _rust_pipeline_setting(variable: str) -> str | None:

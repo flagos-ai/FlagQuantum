@@ -25,7 +25,7 @@ def test_fq_compile_offline_directed_target_preserves_an_asymmetric_state(
 
     from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     topology = DirectedCouplingMap(
         physical_width, ((wire, wire - 1) for wire in range(1, physical_width))
     )
@@ -66,7 +66,7 @@ def test_fq_compile_offline_target_preserves_measurement_and_feedforward() -> No
     from flagquantum.compiler.topology.coupling import CouplingMap
     from flagquantum.core.ir.circuit import Instruction
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     topology = CouplingMap(3, ((0, 1), (1, 2)))
     source = fq.CircuitIR(
         3,
@@ -343,7 +343,7 @@ def test_fq_compile_reuses_only_the_matching_link_calibration() -> None:
     from flagquantum.compiler.topology.coupling import CouplingMap
     from flagquantum.compiler.topology.link_error_rates import LinkErrorRates
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     topology = CouplingMap(4, ((0, 1), (1, 2), (2, 3)))
     source = fq.Circuit(2, dtype=torch.complex128).x(0).cx(0, 1)
     left = LinkErrorRates(topology, {(0, 1): 0.01, (1, 2): 0.2, (2, 3): 0.08})

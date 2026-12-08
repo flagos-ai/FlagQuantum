@@ -49,7 +49,7 @@ def _try_route_calibrated_feedback(
     ):
         return None
     try:
-        from .._upstream_compiler import route_calibrated_operands
+        from .._native_compiler import route_calibrated_operands
     except ImportError:
         return None
     validate_classical_control(ir.instructions, n_qubits=ir.n_wires)

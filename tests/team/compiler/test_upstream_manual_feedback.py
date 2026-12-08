@@ -23,7 +23,7 @@ pytestmark = pytest.mark.unit
 def test_upstream_manual_feedback_keeps_classical_writes_and_restores_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     store = ClassicalXor((0, 1), 2).instruction()
     guarded_store = ClassicalXor((2,), 2, True).instruction()
@@ -83,7 +83,7 @@ def test_upstream_manual_feedback_guards_direction_repairs(
 ) -> None:
     from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     coupling = DirectedCouplingMap(3, ((0, 1), (1, 2)))
     guard = {0: 1}

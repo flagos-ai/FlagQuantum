@@ -19,7 +19,7 @@ from flagquantum.runtime.options import ExecutionOptions
 def main() -> None:
     assert find_spec("qiskit") is None and find_spec("cirq") is None
     assert find_spec("flagquantum.compiler._rust") is not None
-    assert find_spec("flagquantum.compiler._upstream_compiler") is not None
+    assert find_spec("flagquantum.compiler._native_compiler") is not None
 
     topology = CouplingMap.line(3)
     target = {"coupling_map": topology, "basis_gates": ("rx", "rz", "cz")}

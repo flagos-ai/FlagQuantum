@@ -41,7 +41,7 @@ from flagquantum.errors import CapabilityError, ExecutionError
 pytestmark = pytest.mark.unit
 
 _requires_native_compiler = pytest.mark.skipif(
-    find_spec("flagquantum.compiler._upstream_compiler") is None,
+    find_spec("flagquantum.compiler._native_compiler") is None,
     reason="requires the native compiler extension",
 )
 

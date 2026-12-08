@@ -20,7 +20,7 @@ def test_targetless_compilation_preserves_phase_and_wire_order(
     monkeypatch: pytest.MonkeyPatch,
     explicit: bool,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = fq.Circuit(3, dtype=torch.complex128).ry(2, 0.13).rx(2, -0.87).ry(2, 0.49)
     source.cx(2, 1).s(0).swap(0, 2)
     initial = torch.tensor([1, 0, 2j, 0, 0, 3 + 4j, 0, 0], dtype=torch.complex128)
@@ -46,7 +46,7 @@ def test_targetless_compilation_preserves_phase_and_wire_order(
 
 
 def test_targetless_compilation_preserves_asymmetric_custom_matrix() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     matrix = torch.tensor(
         [[1, 0, 0, 0], [0, 0, 0, -1j], [0, 0, 1, 0], [0, 1, 0, 0]],
         dtype=torch.complex128,
@@ -69,7 +69,7 @@ def test_targetless_compilation_preserves_asymmetric_custom_matrix() -> None:
 
 
 def test_targetless_preserves_named_expressions_and_gradients() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     angle = fq.Parameter("θ")
     offset = fq.Parameter("offset")
     expression = 0.2 + angle * offset
@@ -89,7 +89,7 @@ def test_targetless_preserves_named_expressions_and_gradients() -> None:
 
 
 def test_targetless_keeps_a_batched_trainable_angle() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     angle = torch.tensor([0.3, -0.4], dtype=torch.float64, requires_grad=True)
     source = CircuitIR(
         2,
@@ -117,7 +117,7 @@ def test_targetless_keeps_a_batched_trainable_angle() -> None:
 
 
 def test_targetless_pass_resources_can_be_reused_across_compilations() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     circuits = (
         fq.Circuit(3).h(0).cx(0, 2).rz(2, 0.13).cx(0, 2),
         fq.Circuit(2).x(1).ry(1, -0.4).cz(0, 1).rz(1, 0.97),
@@ -138,7 +138,7 @@ def test_targetless_feedback_preserves_sparse_readout_and_reset() -> None:
         reset_instruction,
     )
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     controlled_x = torch.tensor(
         [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]],
         dtype=torch.complex128,
@@ -171,7 +171,7 @@ def test_targetless_feedback_respects_classical_write_between_inverse_gates() ->
     )
     from flagquantum.core.classical.dataflow import ClassicalXor
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     flip_if_zero = conditional_instruction("x", 1, classical_bit=0, equals=0)
     source = CircuitIR(
         2,
@@ -198,7 +198,7 @@ def test_public_feedback_folds_guarded_classical_overwrite_and_reloads_measureme
     )
     from flagquantum.core.classical.dataflow import ClassicalXor
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     clear_if_one = ClassicalXor((1,), 1, True).instruction()
     clear_if_one = replace(
@@ -241,7 +241,7 @@ def test_public_feedback_folds_redundant_disjunctive_clauses(
     from flagquantum.core.classical.control import instruction_condition_clauses
     from flagquantum.core.classical.dataflow import ClassicalXor
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     source = CircuitIR(
         2,
@@ -271,7 +271,7 @@ def test_targetless_feedback_binds_named_angles_after_compilation() -> None:
         reset_instruction,
     )
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     angle = fq.Parameter("theta")
     branch_angle = 2 * angle
     source = CircuitIR(
@@ -311,7 +311,7 @@ def test_targetless_feedback_binds_named_angles_after_compilation() -> None:
 
 
 def test_targetless_keeps_wide_matrix_at_its_original_execution_boundary() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     matrix = torch.eye(8, dtype=torch.complex128)
     matrix[[4, 7]] = matrix[[7, 4]]
     opaque = Instruction("unitary", (2, 0, 1), matrix=matrix)
@@ -345,7 +345,7 @@ def test_targetless_keeps_wide_matrix_at_its_original_execution_boundary() -> No
 
 
 def test_targetless_preserves_custom_matrix_autograd() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     angle = torch.tensor(0.37, dtype=torch.float64, requires_grad=True)
     c, s = torch.cos(angle), torch.sin(angle)
     matrix = torch.stack((c, -s, s, c)).reshape(2, 2).to(torch.complex128)
@@ -370,7 +370,7 @@ def test_targetless_preserves_custom_matrix_autograd() -> None:
 
 
 def test_targetless_preserves_phase_with_one_extra_standard_gate() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = fq.Circuit(3, dtype=torch.complex128)
     source.rx(0, 0.1).rx(0, 0.2).rz(1, 0.0).x(2).x(2).h(0).h(2)
 
@@ -396,7 +396,7 @@ def test_targetless_preserves_phase_with_one_extra_standard_gate() -> None:
 def test_targetless_reuses_an_exact_compact_rotation_word(
     axis: str, separate_phase: bool
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = fq.Circuit(2, dtype=torch.complex128)
     rotation = getattr(source, axis)
     rotation(0, 0.1)
@@ -419,7 +419,7 @@ def test_targetless_reuses_an_exact_compact_rotation_word(
 
 
 def test_targetless_preserves_scalar_phase_without_a_bound_carrier() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     angle = fq.Parameter("angle")
     source = fq.Circuit(2, dtype=torch.complex128)
     source.x(0).z(0).x(0).z(0).ry(1, angle)
@@ -436,7 +436,7 @@ def test_targetless_preserves_scalar_phase_without_a_bound_carrier() -> None:
 
 
 def test_targetless_phase_uses_a_gate_off_the_critical_path() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = fq.Circuit(4, dtype=torch.complex128)
     source.rx(0, 0.3).h(0).ccx(0, 1, 2).ccx(2, 1, 0).h(3)
     compiled = _compile_targetless(source)
@@ -465,7 +465,7 @@ def test_targetless_records_active_runtime_config_without_mutating_source(
     from flagquantum.compiler.construction.dynamic import measurement_instruction
     from flagquantum.core.runtime_config import runtime_config
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     operations = (Instruction("h", (0,)),)
     if feedback:
         operations += (measurement_instruction(0, classical_bit=1),)
@@ -483,7 +483,7 @@ def test_targetless_records_active_runtime_config_without_mutating_source(
 def test_native_compilation_interleaves_custom_passes_until_stable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = fq.Circuit(2).x(0).x(0).h(1).to_ir()
     observed: list[tuple[str, tuple[str, ...]]] = []
 
@@ -533,7 +533,7 @@ def test_public_targetless_keeps_barrier_between_original_operations(
     )
     from flagquantum.runtime.options import ExecutionOptions
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     barrier = Instruction(
         "barrier", (0, 2), metadata={"is_dynamic": True, "owner": "caller"}
@@ -577,7 +577,7 @@ def test_native_feedback_recompiles_branches_changed_by_custom_pass() -> None:
         measurement_instruction,
     )
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = CircuitIR(
         2,
         (
@@ -614,7 +614,7 @@ def test_native_custom_passes_admit_matrix_results_and_refuse_nonconvergence() -
     from flagquantum.compiler.optimization.pass_manager import PassRegistryError
     from flagquantum.errors import CompilationError
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     matrix = torch.eye(4, dtype=torch.complex128)
     matrix[[2, 3]] = matrix[[3, 2]]
     source = CircuitIR(
@@ -648,7 +648,7 @@ def test_device_compilation_relegalizes_custom_pass_with_fixed_layout(
     from flagquantum.compiler._native_target import compile_native_target
     from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     device = DirectedCouplingMap(4, ((0, 1), (1, 2), (2, 3)))
     basis = ("sx", "x", "rz", "cx")
     source = fq.Circuit(3, dtype=torch.complex128).h(0).cx(0, 2).to_ir()
@@ -715,7 +715,7 @@ def test_device_compilation_relegalizes_custom_feedback_pass(
     )
     from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     device = DirectedCouplingMap(3, ((0, 1), (1, 2)))
     basis = ("sx", "x", "rz", "cx")
     source = CircuitIR(
@@ -772,7 +772,7 @@ def test_device_compilation_relegalizes_custom_feedback_pass(
 def test_native_level_one_cancels_adjacent_gates_and_leading_reset() -> None:
     from flagquantum.compiler.construction.dynamic import reset_instruction
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = CircuitIR(
         1,
         (
@@ -797,7 +797,7 @@ def test_native_level_one_keeps_diagonal_gates_before_readout(
 ) -> None:
     from flagquantum.compiler.construction.dynamic import measurement_instruction
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = CircuitIR(
         2,
         (
@@ -818,7 +818,7 @@ def test_native_level_one_keeps_diagonal_gates_before_readout(
 
 
 def test_native_level_one_preserves_rotations_separated_by_entanglers() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = (
         fq.Circuit(2, dtype=torch.complex128).rz(0, 0.3).cz(0, 1).rz(0, 0.4).to_ir()
     )
@@ -839,7 +839,7 @@ def test_native_level_one_preserves_rotations_separated_by_entanglers() -> None:
 def test_native_level_one_keeps_phase_after_last_reset_is_removed() -> None:
     from flagquantum.compiler.construction.dynamic import reset_instruction
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     unitary = fq.Circuit(2, dtype=torch.complex128).h(0).x(1).z(1).x(1).z(1).to_ir()
     source = replace(
         unitary, instructions=(reset_instruction(0), *unitary.instructions)
@@ -858,7 +858,7 @@ def test_native_level_one_keeps_phase_after_last_reset_is_removed() -> None:
 
 @pytest.mark.parametrize(("level", "count"), [(0, 4), (1, 2)])
 def test_native_custom_passes_use_the_requested_level(level: int, count: int) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     source = fq.Circuit(2).h(1).z(0).to_ir()
 
     def add_pair_once(program: CircuitIR) -> CircuitIR:
@@ -884,7 +884,7 @@ def test_device_level_one_keeps_a_legal_trivial_layout() -> None:
     from flagquantum.compiler.topology.coupling import CouplingMap
     from flagquantum.compiler.topology.link_error_rates import LinkErrorRates
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     coupling = CouplingMap.line(4)
     calibration = LinkErrorRates(coupling, {(0, 1): 0.25, (1, 2): 0.25, (2, 3): 0.002})
     target = {"coupling_map": calibration, "basis_gates": ("rx", "rz", "cz")}
@@ -918,7 +918,7 @@ def test_device_compilation_routes_interactions_inside_feedback_blocks(
     )
     from flagquantum.compiler.topology.coupling import CouplingMap
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     coupling = CouplingMap.line(3)
     source = CircuitIR(
         3,
@@ -950,7 +950,7 @@ def test_device_level_zero_routes_without_cancelling_adjacent_gates() -> None:
     from flagquantum.compiler._native_target import compile_native_target
     from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     device = DirectedCouplingMap(3, ((0, 1), (1, 2)))
     basis = ("sx", "x", "rz", "cx")
     source = fq.Circuit(3, dtype=torch.complex128).x(1).x(1).h(0).cx(0, 2).to_ir()

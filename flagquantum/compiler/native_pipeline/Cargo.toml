@@ -1,5 +1,5 @@
 [package]
-name = "flagquantum-upstream-compiler"
+name = "flagquantum-native-compiler"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 [lib]
-name = "_upstream_compiler"
+name = "_native_compiler"
 crate-type = ["cdylib"]
 
 [features]

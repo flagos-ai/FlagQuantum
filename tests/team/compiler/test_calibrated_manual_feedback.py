@@ -24,7 +24,7 @@ pytestmark = pytest.mark.unit
 def test_calibrated_feedback_routes_both_branch_outcomes_and_prices_the_emission(
     strategy: str, optimize: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     errors = {
         (0, 1): 0.16,

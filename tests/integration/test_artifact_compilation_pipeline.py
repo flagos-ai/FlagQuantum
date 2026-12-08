@@ -305,7 +305,7 @@ def test_artifact_compilation_rejects_symbolic_and_embedded_shots() -> None:
 
 
 def test_projected_artifact_entry_replays_bound_samples_and_layout() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.projected_handoff import (
         PROJECTED_TOPOLOGY,
         _handoff_state,
@@ -1298,7 +1298,7 @@ def test_native_pipeline_compiler_restores_both_placements(
     directed: bool,
     initial_layout: tuple[int, ...] | None,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.target_conformance import (
         TargetConformanceError,
         verify_target_emission,
@@ -1416,7 +1416,7 @@ def test_upstream_sample_layout_on_wider_device(
     directed: bool,
     initial_layout: tuple[int, ...] | None,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
@@ -1493,7 +1493,7 @@ def test_upstream_sample_layout_on_wider_device(
 
 
 def test_upstream_sample_receipt_replays_wider_projected_readout() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_sample_artifact import (
         _compile_upstream_sample_device,
         _replay_upstream_sample_device,
@@ -1658,7 +1658,7 @@ from datetime import datetime
 sys.path[:] = json.loads(sys.argv[1])
 class BlockOptionalCompilers(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split(".")[0] in {"qiskit", "cirq"} or fullname.endswith("._upstream_compiler"):
+        if fullname.split(".")[0] in {"qiskit", "cirq"} or fullname.endswith("._native_compiler"):
             raise ModuleNotFoundError(fullname)
 
 sys.meta_path.insert(0, BlockOptionalCompilers())
@@ -1733,7 +1733,7 @@ print(result.legalization.schedule.schedule_identity)
 def test_upstream_sample_execution_retains_binding_and_logical_order(
     physical_width: int,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.target_conformance import (
         TargetConformanceError,
         verify_target_emission,
@@ -1911,7 +1911,7 @@ def test_upstream_sample_execution_retains_binding_and_logical_order(
 def test_upstream_standard_unitary_registry_preserves_full_operators(
     target_basis: str,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
@@ -2021,7 +2021,7 @@ def test_symmetric_pulse_restores_layout_with_absolute_phase() -> None:
 def test_upstream_custom_unitaries_preserve_operand_order_and_phase(
     directed: bool,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_sample_artifact import (
         _compile_upstream_sample_device,
         _verify_upstream_sample_recompilation,
@@ -2130,7 +2130,7 @@ def test_native_target_basis_is_selected_from_snapshot(
     declared: tuple[str, ...],
     basis: tuple[str, ...],
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
@@ -2206,7 +2206,7 @@ def test_upstream_feedback_synthesizes_a_conditional_matrix_on_native_target(
     coupling: CouplingMap | DirectedCouplingMap,
     initial_layout: tuple[int, ...] | None,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
         _compile_upstream_feedback_device,
         _replay_upstream_feedback_device,
@@ -2259,7 +2259,7 @@ def test_upstream_feedback_synthesizes_a_conditional_matrix_on_native_target(
 
 
 def test_upstream_static_input_preserves_bound_scalar_rules() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
@@ -2288,7 +2288,7 @@ def test_upstream_static_input_preserves_bound_scalar_rules() -> None:
 
 
 def test_projected_executable_verification_uses_the_exact_expected_digest() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.projected_handoff import (
         _executable,
         _verify_executable,
@@ -2332,7 +2332,7 @@ def test_projected_executable_verification_uses_the_exact_expected_digest() -> N
 @pytest.mark.parametrize("qiskit_first", [False, True])
 def test_upstream_compiler_coexists_with_qiskit(qiskit_first: bool) -> None:
     if (
-        find_spec("flagquantum.compiler._upstream_compiler") is None
+        find_spec("flagquantum.compiler._native_compiler") is None
         or find_spec("qiskit") is None
     ):
         pytest.skip("requires the upstream compiler extension and optional Qiskit")
@@ -2343,15 +2343,15 @@ import sys
 sys.path[:] = json.loads(sys.argv[1])
 if sys.argv[2] == "True":
     import qiskit
-    from flagquantum.compiler import _upstream_compiler
+    from flagquantum.compiler import _native_compiler
 else:
-    from flagquantum.compiler import _upstream_compiler
+    from flagquantum.compiler import _native_compiler
     import qiskit
 from qiskit.transpiler import CouplingMap, generate_preset_pass_manager
 
 edges = [(0, 1), (1, 0), (1, 2), (2, 1)]
 basis = ["rx", "rz", "cz"]
-native = _upstream_compiler.PreparedTarget(3, edges, basis)
+native = _native_compiler.PreparedTarget(3, edges, basis)
 preset = generate_preset_pass_manager(
     2, basis_gates=basis, coupling_map=CouplingMap(edges), seed_transpiler=19,
 )
@@ -2383,7 +2383,7 @@ for _ in range(4):
 
 @pytest.mark.parametrize("opcode", ["ccx", "cswap"])
 def test_upstream_feedback_unrolls_conditional_three_qubit_gate(opcode: str) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
@@ -2416,7 +2416,7 @@ def test_upstream_feedback_unrolls_conditional_three_qubit_gate(opcode: str) -> 
 
 
 def test_upstream_fixed_layout_rejects_invalid_physical_assignments() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_static_compilation import (
         _prepare_upstream_compiler,
     )
@@ -2449,7 +2449,7 @@ def test_native_pipeline_feedback_preserves_measurements_and_samples(
     directed: bool,
     physical_width: int,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
@@ -2505,7 +2505,7 @@ def test_native_pipeline_feedback_preserves_measurements_and_samples(
 def test_upstream_feedback_multiple_bits_and_measurement_overwrite(
     values: tuple[int, int],
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
@@ -2569,7 +2569,7 @@ def test_upstream_feedback_multiple_bits_and_measurement_overwrite(
 def test_upstream_feedback_classical_assignments_use_old_values(
     values: tuple[int, int],
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
@@ -2635,7 +2635,7 @@ def test_upstream_feedback_classical_assignments_use_old_values(
 
 
 def test_upstream_feedback_drops_idle_quantum_operands_after_cancellation() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
     )
@@ -2679,7 +2679,7 @@ def test_upstream_feedback_drops_idle_quantum_operands_after_cancellation() -> N
 def test_upstream_feedback_preserves_branch_operand_order_for_directed_synthesis() -> (
     None
 ):
-    native = pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    native = pytest.importorskip("flagquantum.compiler._native_compiler")
     compiler = native.PreparedTarget(2, [(0, 1)], ("rz", "sx", "x", "cx"), True)
     condition = [[(0, True)]]
     word = [
@@ -2713,7 +2713,7 @@ def test_upstream_feedback_preserves_branch_operand_order_for_directed_synthesis
 def test_upstream_feedback_keeps_algorithmic_swaps_inside_routed_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
@@ -2938,7 +2938,7 @@ def test_projected_sampling_local_gate_reuse_checks_output_order(
 def test_upstream_feedback_device_replays_layout_and_classical_writes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts import upstream_feedback_artifact as device
     from flagquantum.compiler.artifacts.upstream_feedback_compilation import (
         _compile_upstream_feedback,
@@ -3062,7 +3062,7 @@ def test_upstream_feedback_device_replays_layout_and_classical_writes(
 
 
 def test_feedback_artifact_round_trip_to_dynamic_deployment() -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.projected_feedback_handoff import (
         FeedbackCompilationArtifact,
     )
@@ -3220,7 +3220,7 @@ def test_feedback_artifact_round_trip_to_dynamic_deployment() -> None:
 def test_projected_dynamic_admission_rematches_compiled_branch_and_readout(
     tmp_path: Path,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.upstream_feedback_artifact import (
         _compile_upstream_feedback_device,
         _replay_upstream_feedback_device,
@@ -3581,7 +3581,7 @@ def test_serialized_static_route_replays_without_searching(
 def test_qualified_static_entry_preserves_terminal_measurement(
     kind: str, entangler: str
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._upstream_compiler")
+    pytest.importorskip("flagquantum.compiler._native_compiler")
     from flagquantum.compiler.artifacts.projected_handoff import PROJECTED_TOPOLOGY
     from flagquantum.compute.remote.validation import (
         _prepare_attested_projected_deployment,
