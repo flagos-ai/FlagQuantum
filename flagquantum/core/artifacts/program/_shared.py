@@ -289,6 +289,8 @@ def _strict_fields(
 
 
 def _thaw_v2(value: Any) -> Any:
+    if type(value) in (str, int, float, bool, type(None)):
+        return value
     if isinstance(value, Mapping):
         return {key: _thaw_v2(item) for key, item in value.items()}
     if isinstance(value, tuple):
