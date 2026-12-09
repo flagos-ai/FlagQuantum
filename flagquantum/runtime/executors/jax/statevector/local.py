@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 import torch
 from torch.autograd.function import once_differentiable
@@ -92,12 +93,12 @@ def execute_local_jax(
         evaluate = jax.jit(
             partial(
                 evolve_matrix_program,
-                wires=tuple(tuple(item.wires) for item in program.instructions),
+                qubits=tuple(tuple(item.wires) for item in program.instructions),
                 n_qubits=program.n_wires,
                 dtype=getattr(jnp, precision),
             )
         )
-        parts = _MatrixProgram.apply(
+        parts = cast(Callable[..., torch.Tensor], _MatrixProgram.apply)(
             evaluate, selected, *(torch.view_as_real(m.contiguous()) for m in matrices)
         )
     return torch.view_as_complex(parts.contiguous()).reshape(1, -1).to(device)

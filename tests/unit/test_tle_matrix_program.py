@@ -49,7 +49,7 @@ def test_multiple_gate_parameter_gradients(monkeypatch):
         for a in angles
     )
     state = tle_program.evolve_matrix_program(
-        matrices, wires=((2,), (0,)), n_qubits=3, device="cpu"
+        matrices, qubits=((2,), (0,)), n_qubits=3, device="cpu"
     )
     loss = state[0, 5].abs().square()
     gradient = torch.autograd.grad(loss, angles)[0]

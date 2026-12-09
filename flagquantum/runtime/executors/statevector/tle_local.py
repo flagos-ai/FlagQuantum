@@ -20,7 +20,7 @@ def execute_local_tle(
     )
     return evolve_matrix_program(
         matrices,
-        wires=tuple(tuple(item.wires) for item in program.instructions),
+        qubits=tuple(tuple(item.wires) for item in program.instructions),
         n_qubits=program.n_wires,
         device=device,
     )

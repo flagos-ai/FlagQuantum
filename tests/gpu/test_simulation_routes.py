@@ -14,7 +14,7 @@ import flagquantum as fq
 from flagquantum.errors import CapabilityError
 from flagquantum.runtime.execution_plan_contract import ExecutionPlanContractError
 
-pytestmark = pytest.mark.gpu
+pytestmark = [pytest.mark.gpu, pytest.mark.integration]
 ROUTES = [("torch", "cuda"), ("jax", "cuda"), ("torch", "flagos"), ("triton", "flagos")]
 
 

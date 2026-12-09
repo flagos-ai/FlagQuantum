@@ -1,4 +1,4 @@
-"""TLE matrix application with arbitrary ordered gate wires."""
+"""TLE matrix application with arbitrary ordered gate qubits."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def _apply_matrix(
 
 
 def launch_matrix(
-    state: torch.Tensor, matrix: torch.Tensor, wires: tuple[int, ...]
+    state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
 ) -> torch.Tensor:
     output = torch.empty_like(state)
     n_qubits = state.numel().bit_length() - 1
@@ -61,7 +61,7 @@ def launch_matrix(
         torch.view_as_real(matrix),
         torch.view_as_real(output),
         n=state.numel(),
-        bits=tuple(n_qubits - wire - 1 for wire in wires),
+        bits=tuple(n_qubits - wire - 1 for wire in qubits),
         dim=matrix.shape[0],
         block=128,
     )

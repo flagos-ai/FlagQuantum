@@ -515,9 +515,11 @@ def execute_plan(
             result,
             runtime={
                 **dict(result.runtime),
-                "simulation_engine": "jax_statevector"
-                if decision["backend"] == "jax"
-                else "triton_tle_statevector",
+                "simulation_engine": (
+                    "jax_statevector"
+                    if decision["backend"] == "jax"
+                    else "triton_tle_statevector"
+                ),
                 **provider_metadata,
                 "backend": str(decision["backend"]),
                 "device": str(state.device),
