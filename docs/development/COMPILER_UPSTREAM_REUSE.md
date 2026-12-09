@@ -9,6 +9,44 @@ Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
 ### December 9 local qualification
 
+The follow-up at `50ec4b58e` passes verified canonical sampling payloads directly
+to Rust, avoiding reconstruction of the full Python instruction sequence. The
+snapshot remains detached and hash-checked. Noncanonical inputs use the existing
+validated CircuitIR reader. Directed placements, wider devices, and tampered
+source identities have regression coverage.
+
+Diagnostic stage snapshots across all 15 cases match initialization resource
+counts and depth. Before the route selection adjustment, 13 final outputs also
+match those resource metrics. QFT ladder's two extra gates originate in the
+depth-ranked route choice. Requiring a finalist to preserve total gate count
+alongside CZ count and depth restores 78 gates and depth 47. QAOA ladder retains
+52 CZ gates versus Qiskit's 54. Every static case now has total gates, CZ count,
+total depth, and two-qubit depth at or below Qiskit's values. Resource snapshots
+alone do not prove gate-word equality.
+
+The complete macOS arm64 wheel is 10,018,667 bytes and contains both Rust
+extensions and the C/C++ extensions. Its RECORD hashes were verified. The
+extracted wheel passed 1,168 SDK-free regression tests with two skips, including
+compilation, simulation, dynamic feedback, and device artifact readback.
+
+| Native / Qiskit, wheel run | Static | Dynamic feedback |
+| --- | ---: | ---: |
+| Median compilation time | 0.813 | 0.718 |
+| Median end-to-end time | 0.906 | 0.959 |
+| End-to-end wins or ties | 13/15 | 14/15 |
+| Maximum end-to-end ratio | 1.043 | 1.031 |
+
+An earlier independent static repeat measured a 0.935 median end-to-end ratio
+and 1.082 maximum. Per-case timing parity and Linux/Windows qualification
+remain open. The table uses an uncontended static wheel confirmation following
+the regression and dynamic runs. Main still fails classical XOR admission in the dynamic
+harness. Evidence includes the diagnostic snapshots, source-overlay repeats,
+and final wheel runs.
+[Follow-up evidence](../../artifacts/validation/native-compiler-20261209/direct-payload-summary.json)
+
+The previous qualification below used a rebuilt Rust extension and existing
+C/C++ extensions. Its historical measurements remain available for comparison.
+
 The candidate includes main at `e6d0b07b25dafd680d658362de6d47f4430f42e0`.
 The fixed 15-case cohort was rerun against that source and Qiskit 2.6.2 using
 RX/RZ/CZ, seed 19, independent verification, and FlagQuantum simulation.
