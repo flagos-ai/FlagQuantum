@@ -1,5 +1,9 @@
 # Unified simulation hardware acceptance
 
+TLE/FlagTree implementers should start with the
+[implementation handoff](../../docs/development/TLE_FLAGTREE_HANDOFF.md) for
+code locations, ownership, device interoperability gaps and completion criteria.
+
 The CPU route conformance tests live in `tests/api_contract/test_simulation_routes.py`.
 The four accelerator routes use `tests/gpu/test_simulation_routes.py` on real
 hardware. Each selected lane fails if its prerequisites are missing. Running

@@ -18,6 +18,12 @@ is never universally mapped to CUDA. Hardware certification remains pending
 until the dedicated lanes execute on real devices. Public signatures and schema
 versions stay unchanged.
 
+The user subsequently assigned further TLE/FlagTree completion to colleagues.
+This PR preserves the experimental starting implementation and prepares its
+[implementation handoff](../development/TLE_FLAGTREE_HANDOFF.md). Vendor device
+interoperability, kernel compilation and hardware acceptance remain explicit
+receiving-owner work; the six-route interface does not imply equal maturity.
+
 | Backend | Device family | Route |
 | --- | --- | --- |
 | `torch` | `cpu` | Torch CPU with eligible FQ C++ optimizations |
