@@ -425,7 +425,7 @@ def test_pull_requests_only_reach_provisioned_or_guarded_jobs() -> None:
     }
     allowed = {
         ("local-gpu.yml", "one-gpu-local"): "a800-171",
-        ("local-gpu.yml", "two-gpu-distributed-required"): "a800-172",
+        ("local-gpu.yml", "two-gpu-distributed-required"): "a800-171",
     }
     found = set()
     for name, (path, reaching) in sorted(_untrusted_workflow_jobs().items()):
@@ -665,7 +665,17 @@ def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
 
 def test_one_gpu_gate_inherits_selection_and_preserves_frozen_campaigns() -> None:
     job = _jobs(WORKFLOWS / "local-gpu.yml")["one-gpu-local"]
-    assert job["runs-on"] == ONE_GPU_ROUTE
+    assert job["runs-on"] == [
+        "self-hosted",
+        "linux",
+        "gpu",
+        "flagquantum-local",
+        "a800-171",
+    ]
+    assert (
+        _jobs(WORKFLOWS / "local-gpu.yml")["two-gpu-distributed-required"]["runs-on"]
+        == job["runs-on"]
+    )
     assert job["concurrency"] == {"group": ACCELERATOR_GROUP, "queue": "max"}
     assert (
         _jobs(WORKFLOWS / "local-gpu.yml")["two-gpu-distributed-required"][
