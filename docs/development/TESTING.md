@@ -587,14 +587,22 @@ preflight must not be presented as runtime or scalability certification.
 
 ## CI Policy
 
-Pull requests run the full existing CI graph once. Its `CI complete` aggregate
-also waits for source hygiene, so one required GitHub Actions context represents
-all existing acceptance checks. Strict base freshness remains enabled. Main
-pushes run the installed-wheel acceptance job instead of another full matrix;
-manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
+Pull requests use a changed-file plan. Ordinary code PRs run source preparation, all
+quality checks, the Python 3.12 core suite, and package acceptance. Shared
+runtime or boundary changes add the relevant integration, distributed, optional
+SDK, reference, rendering, and QEC checks. Documentation-only PRs run source
+preparation and style validation. Unknown, incomplete, and non-PR scopes select
+the full graph. `CI complete` requires every selected job to pass and every
+unselected job to be skipped intentionally. Live branch protection is unchanged.
+A full nightly run and manual dispatch cover the complete matrix. See
+[the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-eight jobs:
+The checked-in `ci.yml` defines thirty-nine jobs (before matrix expansion):
+
+- `plan`: reads the complete pull-request file list and publishes the selected
+  job categories. It falls back to the full graph when scope cannot be proven;
+  scheduled and manual runs always select the full graph;
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -617,15 +625,15 @@ The checked-in `ci.yml` defines thirty-eight jobs:
   3.12, testing the native fermion workflow without optional science packages
   before installing PySCF and requiring three real RHF cases to pass;
 - `cpu-core`: Python 3.10 and 3.11 compile, import, dependency-isolation, and
-  smoke compatibility on all events;
+  smoke compatibility in full validation;
 - `cpu-core-integration-tests`: the complete smoke/unit selection on Python
-  3.10 and 3.11, partitioned into four jobs per interpreter on qualified BW
-  registrations. Every partition is required by CI complete;
+  3.10 and 3.11, partitioned into 32 jobs per interpreter on qualified BW
+  registrations. Every selected partition is required by CI complete;
 - `cpu-core-3-12-tests`: the complete smoke/unit suite on the newest supported
   interpreter;
 - `cpu-runtime`: the Python 3.12 integration tier and launched CPU-distributed
   proofs, running in parallel with the complete unit suite. The full integration
-  selection is partitioned deterministically across eight jobs; the two launcher
+  selection is partitioned deterministically across 128 jobs; the two launcher
   proofs run only in shard zero. Available self-hosted runners determine
   concurrency, without a matrix parallelism limit. Each job retains the
   60-minute limit;
@@ -709,10 +717,9 @@ The checked-in `ci.yml` defines thirty-eight jobs:
   before enforcing the floors in `contracts/coverage-policy.toml` with
   `tools/ci/check_coverage.py`;
 - `supply-chain`: `pip-audit`, `bandit`, and a validated CycloneDX SBOM;
-- `ci-complete`: the single required CI complete gate, which requires every other
-  CI job to succeed, including source hygiene, optional SDK matrices, wheel builds
-  and supply-chain checks. No failed, cancelled, missing or skipped dependency
-  counts as success.
+- `ci-complete`: the single required CI complete gate, which requires every selected
+  CI job to succeed, including source hygiene. Unselected jobs must be skipped.
+  Failed, cancelled, missing, or unexpectedly skipped selected jobs fail the gate.
 
 Each two-version ecosystem compatibility job reuses one runner for its minimum
 and latest SDK checks. The versions still execute in separate Python and pytest
@@ -774,8 +781,8 @@ can use several runners instead of creating one long tail. The plan's union is t
 coverage is written outside the source tree, then combined before the unchanged
 coverage policy runs. Unmeasured tests receive the same positive default weight.
 Pull requests run complete smoke/unit coverage once on
-Python 3.12 while Python 3.10 and 3.11 run the compatibility smoke; manual
-full CI retains complete smoke/unit coverage on all supported interpreters. The
+Python 3.12. Full validation adds Python 3.10 and 3.11 compatibility smoke
+and complete smoke/unit coverage on all supported interpreters. The
 integration tier runs once on Python 3.12, in parallel with its unit suite,
 because it proves repository runtime behavior rather than interpreter
 compatibility.
@@ -1193,7 +1200,8 @@ instead of scheduling `always()` aggregators after cancellation. Step-level
 resource reports remain available on failure.
 
 The required `CI complete` gate is the exception: it always runs with a
-two-minute limit and rejects failed, skipped, or cancelled dependencies. It must
+two-minute limit and rejects failed, skipped, or cancelled selected dependencies.
+It accepts only planned skips and has no shared hosted concurrency bucket. It must
 never become a skipped required check when a run is cancelled.
 
 Network-dependent SDK jobs share hosted groups 1, 2, 4, and 7. Fork PR runtime,
