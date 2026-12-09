@@ -125,6 +125,9 @@ def _download_archive(url: str, token: str, deadline: float, output: Path) -> No
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Reference artifact transport deadline exceeded")
+        # Refresh expiring blob URLs between bounded, resumable attempts.
+        # A single stalled request must leave time for the remaining retries.
+        attempt_timeout = min(120.0, remaining)
         result = subprocess.run(
             [
                 "curl",
@@ -140,7 +143,7 @@ def _download_archive(url: str, token: str, deadline: float, output: Path) -> No
                 "--connect-timeout",
                 "10",
                 "--max-time",
-                str(max(1, int(remaining))),
+                str(max(1, int(attempt_timeout))),
                 "--speed-limit",
                 "1024",
                 "--speed-time",
@@ -155,7 +158,7 @@ def _download_archive(url: str, token: str, deadline: float, output: Path) -> No
             input="url = " + json.dumps(location),
             text=True,
             capture_output=True,
-            timeout=remaining + 1,
+            timeout=attempt_timeout + 1,
         )
         if result.returncode == 0:
             return

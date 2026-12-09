@@ -1,0 +1,84 @@
+{
+  "source_commit": "7fc158bbf02a7d1fb8fe4815bf1a45d95316abeb",
+  "main_commit": "e6d0b07b25dafd680d658362de6d47f4430f42e0",
+  "qiskit": "2.6.2",
+  "replacement_qualified": false,
+  "reports": {
+    "head-current-main-static": {
+      "sha256": "1b91558a98437792b6b50a621b2bd422a8f91fb5f7c6add8ce6b75315832f0d7",
+      "complete": true,
+      "case_count": 15,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 0.9348502771937067,
+          "wins_or_ties": 11,
+          "maximum_native_over_qiskit": 1.1694623253924508
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9798261843958861,
+          "wins_or_ties": 10,
+          "maximum_native_over_qiskit": 1.0723575885244259
+        }
+      }
+    },
+    "head-current-main-dynamic": {
+      "sha256": "94cc018a91955b6d46f9d645f5cf55686bb298a56185af20c1354cb6adbb4bcf",
+      "complete": true,
+      "case_count": 15,
+      "timings": {
+        "compilation_ms": {
+          "median_native_over_qiskit": 0.7232659295512059,
+          "wins_or_ties": 14,
+          "maximum_native_over_qiskit": 1.003209803484063
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9683213482419433,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.027284029284779
+        }
+      }
+    },
+    "route-portfolio-current-static": {
+      "sha256": "5f7cf14177abd63be42e89b3673e029d9fc332d3bd497ab9f25bd25d297f3fd2",
+      "complete": true,
+      "case_count": 15,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 1.3549603307846543,
+          "wins_or_ties": 6,
+          "maximum_native_over_qiskit": 2.2363126222911363
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 1.137637122958708,
+          "wins_or_ties": 6,
+          "maximum_native_over_qiskit": 1.51287226802149
+        }
+      }
+    },
+    "route-portfolio-current-dynamic": {
+      "sha256": "bc431462a56fc30ad5e56e21b373f6461e32119d93183c25e13fc687f63f6782",
+      "complete": true,
+      "case_count": 15,
+      "timings": {
+        "compilation_ms": {
+          "median_native_over_qiskit": 0.6799734093541911,
+          "wins_or_ties": 14,
+          "maximum_native_over_qiskit": 1.0910407719201838
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9456177091075565,
+          "wins_or_ties": 12,
+          "maximum_native_over_qiskit": 1.0051053870126858
+        }
+      }
+    }
+  },
+  "sdk_free_regression": {
+    "passed": 1168,
+    "skipped": 2
+  },
+  "ci_reference_tests": {
+    "passed": 40
+  },
+  "scope": "Local macOS arm64 extension rebuild with release opt-level=s and wheel-mimalloc. Python source snapshot plus existing C/C++ extensions. No newly built wheel is qualified by this run. Experimental portfolio reports use a10f0b4 as main. Final head reports use e6d0b07. The two main revisions have identical compiler and runtime source."
+}

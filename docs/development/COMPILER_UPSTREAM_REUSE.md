@@ -7,6 +7,48 @@ Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
 ## Native compiler integration in PR #1400
 
+### December 9 local qualification
+
+The candidate includes main at `e6d0b07b25dafd680d658362de6d47f4430f42e0`.
+The fixed 15-case cohort was rerun against that source and Qiskit 2.6.2 using
+RX/RZ/CZ, seed 19, independent verification, and FlagQuantum simulation.
+Static trials use one warmup and five interleaved measurements. Dynamic
+feedback uses six interleaved measurements and 128 shots.
+
+| Native / Qiskit | Static | Dynamic feedback |
+| --- | ---: | ---: |
+| Median compilation time | 0.935 | 0.723 |
+| Median end-to-end time | 0.980 | 0.968 |
+| End-to-end wins or ties | 10/15 | 13/15 |
+| Maximum end-to-end ratio | 1.072 | 1.027 |
+
+Static CZ counts and depth never exceed Qiskit's results in this cohort.
+QAOA ladder uses 52 CZ gates versus 54. QFT ladder uses 80 total gates versus
+78, with equal CZ count and depth 37 versus 47. Main produces no verified
+dynamic result in this harness because its classical XOR admission fails.
+The replacement gate remains open.
+
+A bounded multi-route experiment increased the static median end-to-end ratio
+to 1.138, with six wins or ties and a maximum ratio of 1.513. Its source changes
+were removed after evaluation. The existing two-finalist route strategy remains
+in use.
+
+The current SDK-free source snapshot and rebuilt Rust extension passed 1,168
+regression tests with two skips. These runs use macOS arm64, release
+optimization level `s`, wheel mimalloc, and existing C/C++ extensions. A complete
+wheel rebuild and Linux/Windows qualification remain pending. Compressed raw
+reports and source identities are retained in
+[the local qualification evidence](../../artifacts/validation/native-compiler-20261209/summary.json).
+
+PR CI reference jobs failed during a 746,713,350-byte artifact transfer before
+test execution. A transfer attempt previously consumed the entire shared
+540-second deadline, preventing a useful resume. Each curl attempt now has a
+120-second bound while preserving the overall deadline, resumable bytes,
+redirect refresh, and SHA-256 verification. All 40 reference-environment tests
+pass, including a new timeout-resume case. Hosted packaging jobs failed before
+runner assignment and have no build logs, so platform packaging remains
+unverified.
+
 FlagQuantum owns CircuitIR semantics, wire order, layout, and readout mapping.
 The code in native_pipeline/src orchestrates the Rust compilation stages and
 converts circuit data internally. Applications use the FlagQuantum compiler API

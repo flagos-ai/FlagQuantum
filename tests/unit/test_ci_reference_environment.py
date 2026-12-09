@@ -32,7 +32,7 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
 
 
-@pytest.mark.parametrize("fault", ("none", "tls", "permanent", "unsafe"))
+@pytest.mark.parametrize("fault", ("none", "tls", "timeout", "permanent", "unsafe"))
 def test_reference_transfer_resumes_without_exposing_credentials(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -57,6 +57,8 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         assert kwargs["input"] == "url = " + json.dumps(signed_url)
         assert arguments[arguments.index("--tls-max") + 1] == "1.2"
         assert arguments[arguments.index("--continue-at") + 1] == "-"
+        assert float(arguments[arguments.index("--max-time") + 1]) <= 120
+        assert float(kwargs["timeout"]) <= 121
         if calls == 1:
             output.write_bytes(b"first ")
         else:
@@ -64,6 +66,8 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             with output.open("ab") as stream:
                 stream.write(b"last")
         status = 35 if fault == "tls" and calls == 1 else 0
+        if fault == "timeout" and calls == 1:
+            status = 28
         if fault == "permanent":
             status = 22
         return subprocess.CompletedProcess(arguments, status, "", signed_url)
@@ -97,11 +101,12 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         environment._download_archive(
             "https://api.example/archive",
             "private-token",
-            time.monotonic() + 60,
+            time.monotonic() + 540,
             output,
         )
-        assert calls == (2 if fault == "tls" else 1)
-        assert output.read_bytes() == (b"first last" if fault == "tls" else b"first ")
+        resumed = fault in {"tls", "timeout"}
+        assert calls == (2 if resumed else 1)
+        assert output.read_bytes() == (b"first last" if resumed else b"first ")
 
 
 @pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))
