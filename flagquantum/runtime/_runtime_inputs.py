@@ -82,23 +82,38 @@ def validate_runtime_decision(
     program: CircuitIR, decision: Mapping[str, object], resolved: Mapping[str, object]
 ) -> None:
     validate_runtime_program(program)
-    if (decision["backend"] == "jax") != (resolved["backend"] == "jax"):
+    backend = str(decision["backend"])
+    device = str(decision["device"])
+    allowed = {
+        "torch": {"cpu", "cuda", "flagos"},
+        "pytorch": {"cpu", "cuda", "flagos"},
+        "jax": {"cpu", "cuda"},
+        "triton": {"flagos"},
+    }
+    if backend not in allowed or device.split(":", 1)[0] not in allowed[backend]:
+        raise CapabilityError(
+            "runtime input plan has an unsupported backend/device route"
+        )
+    requested_backend = resolved["backend"]
+    if requested_backend not in ("auto", backend) and not (
+        backend in {"torch", "pytorch"} and requested_backend in {"torch", "pytorch"}
+    ):
         raise ValidationError(
             "runtime input backend decision disagrees with resolved backend"
+        )
+    if resolved["device"] not in ("auto", device):
+        raise ValidationError(
+            "runtime input device decision disagrees with resolved device"
         )
     try:
         validate_input_decision(
             program,
-            {**decision, "backend": "pytorch"}
-            if decision["backend"] in {"torch", "jax"}
-            else decision,
-            {**resolved, "backend": "pytorch"}
-            if resolved["backend"] in {"torch", "jax"}
-            else resolved,
+            {**decision, "backend": "pytorch", "device": "cpu"},
+            {**resolved, "backend": "pytorch", "device": "cpu"},
         )
     except CapabilityError as error:
         raise CapabilityError(
-            "runtime inputs require exact unbatched CPU Torch or JAX statevector execution"
+            "runtime inputs require exact unbatched Torch, JAX or Triton statevector execution"
         ) from error
     limit = decision["memory_limit_bytes"]
     state_bytes = decision["state_bytes"]
@@ -204,8 +219,8 @@ def plan_runtime_inputs(
     )
     if (
         resolved.mode not in ("auto", "statevector")
-        or resolved.backend not in ("auto", "pytorch", "torch", "jax")
-        or resolved.device not in ("auto", "cpu")
+        or resolved.backend not in ("auto", "pytorch", "torch", "jax", "triton")
+        or resolved.device.split(":", 1)[0] not in ("auto", "cpu", "cuda", "flagos")
         or resolved.target not in ("auto", "state")
         or resolved.batch_size != 1
         or resolved.shots is not None
@@ -214,12 +229,17 @@ def plan_runtime_inputs(
         or resolve_distributed_backend_policy().effective_world_size != 1
     ):
         raise CapabilityError(
-            "runtime inputs require exact unbatched CPU Torch or JAX statevector execution"
+            "runtime inputs require exact unbatched Torch, JAX or Triton statevector execution"
         )
-    if resolved.backend == "jax":
-        from .executors.jax.statevector.local import require_jax_device
+    from .simulation_routes import validate_simulation_route
 
-        require_jax_device(resolved.device)
+    validate_simulation_route(
+        resolved.backend,
+        resolved.device,
+        program=source,
+        options=resolved,
+        world_size=1,
+    )
     checked = _checked_inputs(
         source,
         values,

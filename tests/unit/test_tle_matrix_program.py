@@ -1,0 +1,63 @@
+"""Numerical conformance of the TLE autograd boundary using a CPU substitute."""
+
+import pytest
+import torch
+
+from flagquantum.simulation.statevector import tle_program
+
+pytestmark = pytest.mark.unit
+
+
+def reference(state, matrix, wires):
+    n = state.numel().bit_length() - 1
+    order = (*wires, *(w for w in range(n) if w not in wires))
+    inverse = tuple(order.index(w) for w in range(n))
+    columns = state.reshape((2,) * n).permute(order).reshape(matrix.shape[0], -1)
+    return (matrix @ columns).reshape((2,) * n).permute(inverse).reshape_as(state)
+
+
+@pytest.mark.parametrize("wires", [(0,), (2,), (2, 0), (0, 2), (2, 1, 0)])
+def test_complex_state_and_matrix_vjp(monkeypatch, wires):
+    """Exercise the custom backward independently of a Triton compiler."""
+    monkeypatch.setattr(tle_program, "_launch", reference)
+    generator = torch.Generator().manual_seed(71)
+    state = torch.randn(
+        1, 8, dtype=torch.complex64, generator=generator
+    ).requires_grad_()
+    matrix = torch.randn(
+        2 ** len(wires), 2 ** len(wires), dtype=torch.complex64, generator=generator
+    ).requires_grad_()
+    weight = torch.randn(1, 8, dtype=torch.complex64, generator=generator)
+    actual = tle_program._ApplyMatrix.apply(state, matrix, wires)
+    expected = reference(state, matrix, wires)
+    torch.testing.assert_close(actual, expected)
+    actual_grads = torch.autograd.grad((actual * weight).real.sum(), (state, matrix))
+    expected_grads = torch.autograd.grad(
+        (expected * weight).real.sum(), (state, matrix)
+    )
+    for actual_grad, expected_grad in zip(actual_grads, expected_grads, strict=True):
+        torch.testing.assert_close(actual_grad, expected_grad)
+
+
+def test_multiple_gate_parameter_gradients(monkeypatch):
+    monkeypatch.setattr(tle_program, "_launch", reference)
+    angles = torch.tensor([0.37, -0.62], requires_grad=True)
+    matrices = tuple(
+        torch.stack(
+            (torch.stack((a.cos(), -a.sin())), torch.stack((a.sin(), a.cos())))
+        ).to(torch.complex64)
+        for a in angles
+    )
+    state = tle_program.evolve_matrix_program(
+        matrices, wires=((2,), (0,)), n_qubits=3, device="cpu"
+    )
+    loss = state[0, 5].abs().square()
+    gradient = torch.autograd.grad(loss, angles)[0]
+    a, b = angles.detach()
+    expected = torch.stack(
+        (
+            2 * a.sin() * a.cos() * b.sin().square(),
+            2 * b.sin() * b.cos() * a.sin().square(),
+        )
+    )
+    torch.testing.assert_close(gradient, expected)

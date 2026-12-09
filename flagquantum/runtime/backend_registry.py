@@ -240,6 +240,18 @@ def refresh_backend_registry() -> dict[str, BackendCapabilities]:
         supports_density_matrix=False,
         supports_mps=False,
     )
+    registry["triton"] = BackendCapabilities(
+        name="triton",
+        tensor_backend="torch",
+        devices=("flagos",),
+        dtypes=("complex64",),
+        supports_autograd=True,
+        supports_distributed=False,
+        supports_statevector=True,
+        supports_density_matrix=False,
+        supports_mps=False,
+        preferred_device="flagos",
+    )
     for name, capabilities in _BACKENDS.get().items():
         if capabilities.executor is not None:
             registry[name] = capabilities

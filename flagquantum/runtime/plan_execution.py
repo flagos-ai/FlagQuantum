@@ -473,18 +473,36 @@ def execute_plan(
         real_dtype="float64" if precision == "complex128" else "float32",
         jax_enable_x64=precision == "complex128",
     )
-    if decision["backend"] == "jax":
+    if decision["backend"] in {"jax", "triton"}:
         if owned_input is not None or noise_model is not None:
             raise CapabilityError(
-                "unified JAX execution does not accept runtime inputs, external states or noise"
+                "unified JAX/TLE execution does not accept external states or noise"
             )
         from .executors.jax.statevector.local import execute_local_jax
+        from .executors.statevector.tle_local import execute_local_tle
 
-        state = execute_local_jax(
+        execute_local = (
+            execute_local_jax if decision["backend"] == "jax" else execute_local_tle
+        )
+        state = execute_local(
             execution_ir,
             device=str(decision["device"]),
             precision=precision,
         )
+        provider_metadata: dict[str, object] = {}
+        if decision["backend"] == "triton":
+            from flagquantum.simulation.kernels.flagtree import require_flagos_tle
+
+            provider_metadata["compiler_distribution"] = "flagtree"
+            provider_metadata["compiler_target"] = require_flagos_tle(
+                str(decision["device"])
+            )
+        else:
+            from .executors.jax.statevector.local import require_jax_device
+
+            selected = require_jax_device(str(decision["device"]))
+            provider_metadata["jax_platform"] = str(selected.platform)
+            provider_metadata["jax_device_id"] = int(selected.id)
         result = _normalize_execution_output(
             state,
             execution_plan,
@@ -497,8 +515,11 @@ def execute_plan(
             result,
             runtime={
                 **dict(result.runtime),
-                "simulation_engine": "jax_statevector",
-                "backend": "jax",
+                "simulation_engine": "jax_statevector"
+                if decision["backend"] == "jax"
+                else "triton_tle_statevector",
+                **provider_metadata,
+                "backend": str(decision["backend"]),
                 "device": str(state.device),
                 "distribution_semantics": "single_device_fast_path",
                 "scalability_claim_allowed": False,

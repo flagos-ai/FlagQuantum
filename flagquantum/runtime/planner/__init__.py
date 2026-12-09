@@ -995,13 +995,13 @@ def plan(
         world_size=world_size,
         has_noise=noise_model is not None,
     )
-    if resolved.backend == "jax":
+    if resolved.backend in {"jax", "triton"}:
         resolved = replace(resolved, mode="statevector")
     if resolved.backend == "auto":
         backend_name = "pytorch"
     else:
         backend_name = resolved.backend
-    if backend_name != "jax":
+    if backend_name not in {"jax", "triton"}:
         _require_executable_backend(
             backend_name,
             mode=resolved.mode,

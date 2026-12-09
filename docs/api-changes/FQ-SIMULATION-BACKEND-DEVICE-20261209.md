@@ -8,8 +8,15 @@ requested a PR, then explicitly requested implementation in the same PR. This
 authorizes the design and bounded implementation, not hardware certification
 or API-owner merge approval. This PR adds route validation, unified local JAX
 statevector execution, real-valued VJP bridging, CPU named-input training and
-plan replay tests. TLE/FlagOS remains unavailable because current TLE wrappers
-only accept CUDA tensors. Public signatures and schema versions stay unchanged.
+plan replay tests. The user subsequently required all six routes with hardware
+tests and accepted device routing verification in dedicated hardware lanes.
+TLE/FlagOS now has a complex64 matrix executor: forward and reverse state
+application use TLE; matrix construction and matrix VJPs use Torch. It supports
+static unitary gates on one device without batching, noise or shots. Admission
+queries the active FlagTree target and requires its TLE load primitive. FlagOS
+is never universally mapped to CUDA. Hardware certification remains pending
+until the dedicated lanes execute on real devices. Public signatures and schema
+versions stay unchanged.
 
 | Backend | Device family | Route |
 | --- | --- | --- |
@@ -128,13 +135,13 @@ assert result.statevector().shape == (1, 4)
 
 ## Delivery and acceptance
 
-1. This PR contains the design, route admission, local JAX implementation and
-   consumer replacement test together, as explicitly requested by the user.
-2. Connect existing executors, beginning with CPU. Extend to hardware routes
-   with explicit representation, operation, precision and gradient support.
-   Reject unsupported TLE workloads; do not duplicate a generic simulator.
-3. Migrate examples and documentation to executable calls, then remove
-   superseded private selection branches after parity verification.
+1. This PR contains route admission, JAX and Triton-TLE local executors,
+   first-order training and serialized replay, as requested by the user.
+2. Torch routes reuse existing CPU/CUDA/FlagOS execution. Unsupported TLE
+   precision, representation, batching, noise and shots fail before execution.
+3. Dedicated hardware route tests and commands are recorded in
+   tests/gpu/SIMULATION_ROUTES.md. A selected lane fails if prerequisites are
+   missing. CPU substitute tests prove the numerical autograd boundary only.
 
 Runtime acceptance includes public plan/run execution, automatic/explicit plan
 equivalence, replay, forward and gradient parity, one optimizer update for

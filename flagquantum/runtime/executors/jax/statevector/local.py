@@ -49,9 +49,9 @@ class _MatrixProgram(torch.autograd.Function):
         ctx.devices = tuple(p.device for p in parts)
         ctx.jax_device = device
         ctx.enable_x64 = value.dtype == jnp.float64
-        return torch.utils.dlpack.from_dlpack(value).to(
-            parts[0].device if parts else "cpu"
-        )
+        output_device = parts[0].device if parts else torch.device("cpu")
+        output = torch.utils.dlpack.from_dlpack(value)
+        return output if output.device == output_device else output.to(output_device)
 
     @staticmethod
     @once_differentiable

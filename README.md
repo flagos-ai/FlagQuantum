@@ -181,9 +181,12 @@ are a separate choice; their availability depends on the selected route.
 > JAX route currently admits noiseless, single-device, unbatched statevector
 > execution, with CPU scalar runtime inputs and first-order gradients. Existing
 > JAX expert interfaces remain available for other representations.
-> `triton`/`flagos` is reserved but rejected with a capability error: current TLE
-> wrappers accept CUDA tensors only. CUDA and FlagOS require their corresponding
-> installed runtimes and hardware; CPU tests do not certify accelerator support.
+> The unified `triton`/`flagos` route runs complex64 matrix state evolution
+> through FlagTree TLE loads, including reverse state evolution for first-order
+> gradients. It supports noiseless, single-device, unbatched statevector execution
+> without shots; gate-matrix construction and matrix VJPs use Torch.
+> CUDA and FlagOS require their corresponding installed runtimes and hardware.
+> CPU tests do not certify accelerator execution.
 
 | `backend` | `device` | Execution route |
 | --- | --- | --- |
@@ -201,7 +204,7 @@ assert result.statevector().shape == (1, 4)
 ```
 
 The convention has three backend names (`torch`, `triton`, `jax`) and three
-device names (`cpu`, `cuda`, `flagos`), with six target combinations above.
+device names (`cpu`, `cuda`, `flagos`), with six implemented combinations above.
 Unsupported new built-in combinations fail explicitly; existing vendor routes,
 `pytorch` aliases and third-party backend registrations remain compatible. In particular,
 `jax` with `flagos` requires a separately implemented and validated JAX device
@@ -217,6 +220,14 @@ allow developers to inspect and compare the implementations.
 resolves the actual hardware and runtime. The `triton`/`flagos` route specifically
 means a TLE implementation. Compiling ordinary Triton source with FlagTree alone
 does not establish TLE execution.
+
+The FlagOS adapter activates Torch-FL and preserves the requested device index.
+TLE admission queries the active FlagTree compiler target and checks its `load`
+primitive; it never maps every FlagOS device to CUDA. Missing vendor support
+raises a capability error before execution. Runtime evidence records the compiler
+distribution and target. JAX evidence records its platform and device ID.
+See [hardware route acceptance](tests/gpu/SIMULATION_ROUTES.md) for dedicated
+lanes covering forward execution, gradients, optimizer updates and plan replay.
 
 JAX remains an optional numerical backend behind the shared circuit and model
 interfaces. Existing PyTorch/JAX data and gradient bridges allow supported JAX

@@ -22,9 +22,12 @@ Benchmark claims require audited artifacts and are not inferred from this file.
   and internal C++ CPU optimizations. `jax` with `cpu` or `cuda` now executes
   noiseless single-device unbatched statevectors through `fq.run`; scalar CPU
   runtime inputs support first-order training and plan replay. JAX MPS/TN retain
-  their existing expert entry points. `triton`/`flagos` reports unavailable TLE
-  kernel support instead of silently running Torch. Accelerator combinations
-  require hardware validation; this change makes no performance claims.
+  their existing expert entry points. Triton FlagOS executes complex64 matrix
+  state evolution and its adjoint with FlagTree TLE loads; matrix construction
+  and matrix VJPs use Torch. It checks the concrete compiler target behind
+  FlagOS without assuming CUDA. Dedicated hardware tests cover all four
+  accelerator routes and fail on missing prerequisites when selected explicitly.
+  Hardware certification remains pending; this change makes no performance claims.
 
 - The package layout now uses the domain-owned modules directly. Imports from
   the old top-level deployment, Lindblad, noise, observables, operators,
