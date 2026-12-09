@@ -9,6 +9,24 @@ Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
 ### December 9 local qualification
 
+The source distribution was subsequently built into a macOS arm64 wheel and
+installed in a separate virtual environment. Existing local PyTorch dependencies
+were linked individually, and Cargo reused its target cache. SDK-free static
+routing, feedback, serialization, and execution passed from outside the checkout.
+The source-built wheel passed 1,168 regression tests with two skips in 25.19
+seconds. Both distribution content checks and wheel RECORD verification passed.
+The wheel is 10,018,534 bytes and the source distribution is 5,705,497 bytes.
+
+Sequential 15-trial interleaved measurements on the full cohort gave static
+median compilation and end-to-end ratios of 0.811 and 0.908 against Qiskit.
+Dynamic ratios were 0.725 and 0.967. Static end-to-end wins remain 13/15,
+with a maximum ratio of 1.037. Dynamic wins remain 14/15, with a maximum ratio
+of 1.014. Static quality metrics remain at or below Qiskit throughout. The
+dynamic slow case changed from adder ladder to DNN line across runs, while
+native compilation was faster in all 15 dynamic cases. Per-case timing
+qualification and platform CI remain pending.
+[Source-build qualification](../../artifacts/validation/native-compiler-20261209/source-wheel-qualification.json)
+
 The follow-up at `50ec4b58e37a93ca9d92fc593bc615ffb36631fb` passes verified canonical sampling payloads directly
 to Rust, avoiding reconstruction of the full Python instruction sequence. The
 snapshot remains detached and hash-checked. Noncanonical inputs use the existing
