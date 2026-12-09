@@ -9,6 +9,37 @@ Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
 ### December 9 local qualification
 
+The call-chain follow-up at `670c68f6223a8c9185fe83017cf4ee1ba6494217`
+adds exact scalar dispatch to the existing immutable-artifact snapshot codec.
+Alternating paired measurements on frozen instruction trees from all 15 cases
+give a median snapshot-time ratio of 0.844 and a maximum of 0.866. These isolated
+codec results do not establish an end-to-end speedup. The serialization regression
+covers detached nested scalar metadata and stable artifact identity. The complete
+SDK-free regression passes 1,169 tests with two skips in 23.17 seconds.
+
+The 15-trial static three-way repeat gives median compilation and end-to-end
+ratios of 0.809 and 0.909 against Qiskit 2.6.2, with 14/15 end-to-end wins or ties
+and a maximum ratio of 1.035. All native output identities match the preceding
+source-wheel run, and gate counts and depths remain at or below Qiskit. Two dynamic
+repeats give median compilation ratios of 0.875 and 0.882, and end-to-end ratios
+of 0.982 and 0.975. Each dynamic repeat has 13/15 end-to-end wins or ties, with
+maximum ratios of 1.025 and 1.010. These dynamic measurements are slower relative
+to Qiskit than the preceding source-wheel run. Per-case timing qualification
+remains open. Main continues to fail XOR admission in the dynamic harness.
+
+Diagnostic Rust timers cover DAG construction, initialization, routing,
+translation, optimization, alternate-route selection, input parsing, and output
+packing across 120 executions. Input parsing and output packing have cross-case
+median times of 0.040 ms and 0.003 ms. The pipeline median is 1.903 ms. Instrumented
+timings include timer and stderr overhead, and nested stages overlap. All temporary
+Rust probes were removed before performance qualification.
+
+The updated macOS arm64 wheel is 10,018,681 bytes and includes both Rust and
+C/C++ extensions. Its installed SDK-free smoke covers static routing, dynamic
+feedback, serialization, and simulation. Existing local PyTorch dependencies and
+Cargo caches were reused. Linux and Windows qualification remains pending in CI.
+[Snapshot and call-chain evidence](../../artifacts/validation/native-compiler-20261209/scalar-snapshot-summary.json)
+
 The source distribution was subsequently built into a macOS arm64 wheel and
 installed in a separate virtual environment. Existing local PyTorch dependencies
 were linked individually, and Cargo reused its target cache. SDK-free static
