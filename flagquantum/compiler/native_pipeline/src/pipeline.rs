@@ -908,5 +908,6 @@ fn improves_entangling_depth(preferred: &DAGCircuit, baseline: &DAGCircuit) -> R
     Ok(preferred_count <= baseline_count
         && preferred_depth <= baseline_depth
         && (preferred_count, preferred_depth) < (baseline_count, baseline_depth)
+        && preferred.size(false)? <= baseline.size(false)?
         && preferred.depth(false)? <= baseline.depth(false)?)
 }

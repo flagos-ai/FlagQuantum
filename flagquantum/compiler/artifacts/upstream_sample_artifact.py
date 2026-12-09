@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from math import isfinite
@@ -66,6 +67,18 @@ def _layout(slots: object, logical_width: int, physical_width: int) -> tuple[int
 
 def _sample_replay_source(artifact: ProgramArtifactV2) -> tuple[CircuitIR, str]:
     """Read the source header and verify its binding to the full canonical word."""
+    canonical = _canonical_sample_source(artifact)
+    if canonical is not None:
+        header, source_hash, _ = canonical
+        return header, source_hash
+    logical = _read_bound_circuit_artifact(artifact)
+    return logical, logical.content_hash
+
+
+def _canonical_sample_source(
+    artifact: ProgramArtifactV2,
+) -> tuple[CircuitIR, str, Sequence[Mapping[str, object]]] | None:
+    """Snapshot and verify canonical source bytes before native ingestion."""
     if type(artifact) is ProgramArtifactV2:
         payload = _thaw_v2(_validate_bound_circuit_artifact(artifact))
         if _canonical_plain_sampling_payload(payload):
@@ -74,9 +87,12 @@ def _sample_replay_source(artifact: ProgramArtifactV2) -> tuple[CircuitIR, str]:
                 raise ArtifactCompilationError(
                     "circuit artifact content does not match circuit_content_hash"
                 )
-            return CircuitIR.from_dict({**payload, "instructions": []}), source_hash
-    logical = _read_bound_circuit_artifact(artifact)
-    return logical, logical.content_hash
+            return (
+                CircuitIR.from_dict({**payload, "instructions": []}),
+                source_hash,
+                payload["instructions"],
+            )
+    return None
 
 
 def _encode_sample_receipt(

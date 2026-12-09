@@ -1388,6 +1388,11 @@ def test_native_pipeline_compiler_restores_both_placements(
         rtol=0,
     )
     sampled = prepared.compile_samples(artifact, initial_layout=initial_layout)
+    from_source = prepared.compile_samples(source, initial_layout=initial_layout)
+    assert sampled == from_source
+    object.__setattr__(artifact, "circuit_content_hash", "0" * 64)
+    with pytest.raises(ArtifactCompilationError, match="content does not match"):
+        prepared.compile_samples(artifact, initial_layout=initial_layout)
     replay = sampled.verify(sampled.openqasm)
     assert sampled.initial_layout == compiled.initial_layout
     assert sampled.final_layout == compiled.final_layout == replay.measurements[0].wires
@@ -1451,6 +1456,8 @@ def test_upstream_sample_layout_on_wider_device(
     with pytest.raises(ArtifactCompilationError, match="requires equal widths"):
         compiler.compile(source, producer="upstream-test")
     result = compiler.compile_samples(source, initial_layout=initial_layout)
+    artifact = ProgramArtifactV2.from_circuit_ir(source, producer="upstream-test")
+    assert compiler.compile_samples(artifact, initial_layout=initial_layout) == result
     if initial_layout is not None:
         assert result.initial_layout == initial_layout
     device = result.verify(result.openqasm)

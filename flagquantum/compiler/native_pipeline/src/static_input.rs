@@ -26,6 +26,46 @@ pub(crate) fn push_passthrough(circuit: &mut CircuitData, position: u32) -> Resu
     Ok(())
 }
 
+pub(crate) fn pack_payload(
+    rows: &Bound<'_, PyAny>,
+    width: u32,
+    schemas: &Bound<'_, PyDict>,
+) -> Result<CircuitData> {
+    let mut circuit = empty_circuit(width)?;
+    for row in rows.try_iter()? {
+        let row = row?;
+        let opcode: String = row.get_item("opcode")?.extract()?;
+        let wires: Vec<u32> = row.get_item("wires")?.extract()?;
+        if wires.iter().any(|wire| *wire >= width) {
+            bail!("source operand is outside the logical register");
+        }
+        if !row.get_item("matrix")?.is_none() || row.get_item("metadata")?.is_truthy()? {
+            bail!("unsupported canonical source instruction: {opcode}");
+        }
+        let params = row.get_item("params")?;
+        let keys = schemas
+            .get_item(&opcode)?
+            .context("unsupported source opcode")?;
+        let keys = keys.cast_into::<PyTuple>().map_err(PyErr::from)?;
+        if params.len()? != keys.len() {
+            bail!("invalid source parameters: {opcode}");
+        }
+        let angles = keys
+            .iter()
+            .map(|key| {
+                let angle: f64 = params.get_item(key)?.extract()?;
+                if !angle.is_finite() {
+                    bail!("source angles must be finite");
+                }
+                Ok(Param::Float(angle))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let qubits = wires.into_iter().map(Qubit).collect::<Vec<_>>();
+        push_gate_parameters(&mut circuit, &opcode, &qubits, &angles, false)?;
+    }
+    Ok(circuit)
+}
+
 pub(crate) fn pack<'py>(
     source: &Bound<'py, PyAny>,
     width: u32,

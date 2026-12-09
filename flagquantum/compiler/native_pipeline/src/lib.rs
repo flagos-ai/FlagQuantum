@@ -465,7 +465,7 @@ impl PreparedTarget {
             .map_err(|error| PyRuntimeError::new_err(format!("{error:#}")))
     }
 
-    #[pyo3(signature = (source, schemas, scalar_angle, seed, initial_layout, matrix_values=None, *, prefer_entangling_depth=false, verify_entangling_depth=true))]
+    #[pyo3(signature = (source, schemas, scalar_angle, seed, initial_layout, matrix_values=None, *, prefer_entangling_depth=false, verify_entangling_depth=true, canonical_instructions=None))]
     fn compile_device_circuit<'py>(
         &mut self,
         py: Python<'py>,
@@ -477,18 +477,24 @@ impl PreparedTarget {
         matrix_values: Option<&Bound<'py, PyAny>>,
         prefer_entangling_depth: bool,
         verify_entangling_depth: bool,
+        canonical_instructions: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<PackedProgram<'py>> {
         let logical_width = source.getattr(pyo3::intern!(py, "n_wires"))?.extract()?;
         self.validate_layout(logical_width, initial_layout.as_deref())?;
-        let (input, _) = static_input::pack(
-            source,
-            logical_width,
-            schemas,
-            scalar_angle,
-            matrix_values,
-            None,
-            false,
-        )
+        let input = if let Some(rows) = canonical_instructions {
+            static_input::pack_payload(rows, logical_width, schemas)
+        } else {
+            static_input::pack(
+                source,
+                logical_width,
+                schemas,
+                scalar_angle,
+                matrix_values,
+                None,
+                false,
+            )
+            .map(|(circuit, _)| circuit)
+        }
         .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
         let ranking = match (prefer_entangling_depth, verify_entangling_depth) {
             (false, _) => SampleRouteRanking::SwapCount,

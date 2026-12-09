@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
@@ -153,6 +153,7 @@ class _NativePreparedTarget(Protocol):
         *,
         prefer_entangling_depth: bool = False,
         verify_entangling_depth: bool = True,
+        canonical_instructions: Sequence[Mapping[str, object]] | None = None,
     ) -> tuple[bytes, list[int], list[int], float]: ...
 
 
@@ -392,6 +393,7 @@ class _PreparedNativeTopology:
         *,
         prefer_entangling_depth: bool = False,
         verify_entangling_depth: bool = True,
+        canonical_instructions: Sequence[Mapping[str, object]] | None = None,
     ) -> tuple[list[Instruction], tuple[int, ...], tuple[int, ...], float]:
         if type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("compiler seed must be an unsigned 64-bit integer")
@@ -408,6 +410,7 @@ class _PreparedNativeTopology:
                     _upstream_matrix_values,
                     prefer_entangling_depth=prefer_entangling_depth,
                     verify_entangling_depth=verify_entangling_depth,
+                    canonical_instructions=canonical_instructions,
                 )
             )
             initial = (
@@ -555,15 +558,25 @@ class _PreparedUpstreamCompiler(_PreparedNativeTopology):
         verify_entangling_depth: bool = True,
     ) -> _UpstreamSampleCompilation:
         """Compile terminal samples for a device initialized to the all-zero state."""
+        canonical_instructions = None
+        if type(source) is ProgramArtifactV2:
+            from .upstream_sample_artifact import _canonical_sample_source
+
+            canonical = _canonical_sample_source(source)
+            if canonical is not None:
+                header, source_hash, canonical_instructions = canonical
+                source = header
         source = self._source_circuit(source)
         _validate_upstream_sample_source(source)
-        source_hash = source.content_hash
+        if canonical_instructions is None:
+            source_hash = source.content_hash
         instructions, initial, final, phase = self._compile_word(
             source,
             seed,
             initial_layout,
             prefer_entangling_depth=prefer_entangling_depth,
             verify_entangling_depth=verify_entangling_depth,
+            canonical_instructions=canonical_instructions,
         )
         physical = _upstream_sample_program(
             source,
@@ -578,7 +591,7 @@ class _PreparedUpstreamCompiler(_PreparedNativeTopology):
         )
         # The device record and the sample receipt share the same strict parse.
         _ = result.device_evidence
-        if source.content_hash != source_hash:
+        if canonical_instructions is None and source.content_hash != source_hash:
             raise ArtifactCompilationError("upstream compilation source changed")
         return result
 

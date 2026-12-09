@@ -30,7 +30,6 @@ from ..topology.coupling import CouplingMap
 from ..topology.directed_topology import DirectedCouplingMap
 from .artifact_compilation import (
     ArtifactCompilationError,
-    _read_bound_circuit_artifact,
     _resolve_circuit_artifact_lineage,
     _validate_bound_circuit_artifact,
 )
@@ -268,8 +267,9 @@ def _compile_projected_handoff(
     _check_topology(snapshot, coupling)
     compiler = _prepared_target(snapshot, coupling, evaluated_at)
     circuit_artifact, _, _ = _resolve_circuit_artifact_lineage(source)
+    program: ProgramArtifactV2 | CircuitIR
     if type(local_program) is not CircuitIR:
-        program = _read_bound_circuit_artifact(circuit_artifact)
+        program = circuit_artifact
     else:
         _validate_bound_circuit_artifact(circuit_artifact)
         # Sealing still verifies that the compiled source digest matches the
