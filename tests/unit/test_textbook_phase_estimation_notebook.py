@@ -18,7 +18,11 @@ import numpy as np
 from tests.unit.test_addition_file_audit import execute
 from tests.unit.test_first_quantization_resource_model import assert_source_model
 
-pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.ftqc_reference,
+    pytest.mark.graphviz_render,
+]
 
 
 def test_complete_source_notebook_and_native_execution(
