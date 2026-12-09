@@ -84,7 +84,7 @@ PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
     '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
 )
 
-HEAVY_COVERAGE_CPU_ROUTE = '${{ fromJSON(\n  (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository)\n  && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)\n    || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\'\n    || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\'\n) }}'
+HEAVY_COVERAGE_CPU_ROUTE = '${{ fromJSON(\n  (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository)\n  && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)\n    || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\'\n) }}'
 
 TRUSTED_CPU_ROUTE = (
     "${{ (github.event_name != 'pull_request' || "

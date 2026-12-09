@@ -55,7 +55,7 @@ def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
                 'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
             ),
-            '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\') }}',
+            '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\') }}',
             FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
             ),
@@ -252,10 +252,7 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         job = jobs[name]
         labels = '["self-hosted","linux","x64","flagquantum-cpu"]'
         if name == "distributed-cpu-shard":
-            labels = (
-                '["self-hosted","linux","x64","flagquantum-cpu",'
-                '"flagquantum-a800-cpu"]'
-            )
+            labels = '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
         if name == "triton-optional":
             # The generic CPU label also exists on legacy A800 hosts without
             # the provisioned MC550 wheel directories and network path.
@@ -485,7 +482,9 @@ def test_core_routes_verify_their_actual_qualified_recipient_before_image_attach
     assert all(row["runner"].startswith(("fq-bw1100-", "fq-mc550-")) for row in slots)
 
 
-def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
+def test_runtime_partitions_share_qualified_capacity_and_retain_validated_recipients() -> (
+    None
+):
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
@@ -502,7 +501,7 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     bw17_overflow = {38, 46, 54, 62, 70, 78, 86, 94, 102, 110, 118, 126}
     pooled = set(range(30)) | {47, 68, 69, 85, 96, 124} | bw17_overflow
     assert {
-        row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
+        row["shard"] for row in rows if row["runner"] == "flagquantum-core-qualified"
     } == pooled
     recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
     assert len(set(recipients)) == len(recipients) == 80

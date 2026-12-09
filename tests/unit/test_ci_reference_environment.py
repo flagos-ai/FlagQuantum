@@ -298,7 +298,7 @@ def test_reference_download_checks_identity_and_archive_before_publication(
     assert not list(tmp_path.glob(".reference-download-*"))
 
 
-@pytest.mark.parametrize("fault", ("none", "escape", "name"))
+@pytest.mark.parametrize("fault", ("none", "pr_merge", "escape", "name", "run"))
 def test_plan_download_validates_current_run_and_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -322,7 +322,10 @@ def test_plan_download_validates_current_run_and_paths(
         "expired": False,
         "size_in_bytes": len(payload),
         "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
-        "workflow_run": {"id": 123, "head_sha": sha},
+        "workflow_run": {
+            "id": 124 if fault == "run" else 123,
+            "head_sha": "b" * 40 if fault == "pr_merge" else sha,
+        },
     }
 
     monkeypatch.setattr(
@@ -350,7 +353,7 @@ def test_plan_download_validates_current_run_and_paths(
 
     monkeypatch.setattr(environment, "_reference_archive", archive)
     destination = tmp_path / "plan"
-    if fault == "none":
+    if fault in ("none", "pr_merge"):
         environment.download_plan(f"reference-plan-{sha}", destination)
         assert (destination / "plan.json").read_text() == "{}"
     else:

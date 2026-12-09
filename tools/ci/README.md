@@ -135,13 +135,23 @@ private and only verified read-only files are published atomically. Consumers
 retain independent job-local wheel installation and source restoration. Each
 account removes only its own archives older than 24 hours.
 
-The FTQC and Graphviz reference consumers use the existing A800 CPU runner pool
-for trusted jobs. Current-run measurements on the generic pool showed proxy
-failures before actions started and first-writer reference downloads exceeding
-540 seconds. Prior A800 measurements restored the same producer artifact in
-157.72 seconds for one consumer and 219.60 seconds for 32 consumers sharing one
-network transfer. The full and Graphviz artifacts now occupy 746,694,677 and
-556,064,302 bytes, so their transport budgets are 1,725 and 1,361 seconds.
-These measurements cover verified download and extraction. Independent offline
-installation and reference tests remain required for each job. Fork pull
+Trusted FTQC and Graphviz reference consumers use the general Linux x64 CPU
+pool. Each job selects a complete Python 3.12 toolchain with setup-python before
+creating its isolated environment; a system interpreter without ensurepip is
+insufficient. Reference plans are selected by the exact run and merge-SHA name
+and verified by SHA-256. GitHub artifact metadata reports the PR branch head,
+which need not equal the tested merge SHA.
+
+Runtime partitions formerly pinned to A800 and distributed CPU shards use
+flagquantum-core-qualified, the shared pool with validated locked images.
+Previously validated runtime recipients retain their individual routes. Heavy
+coverage partitions use the same shared pool instead of an A800-specific
+matrix flag. The wide full-state oracle retains A800 affinity for its larger
+memory budget. Ordinary coverage retains the BW pool because MC550 artifact
+uploads have not yet demonstrated reliable completion. Machine families must
+qualify the required profiles before joining cache-dependent pools; changing
+labels alone does not provision Python, Docker or locked images.
+
+Reference transport uses size-aware deadlines capped at 30 minutes. Independent
+offline installation and reference tests remain required for each job. Fork
 requests retain the GitHub-hosted fallback and its existing capacity buckets.

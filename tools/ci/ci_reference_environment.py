@@ -468,6 +468,9 @@ def download_plan(name: str, output: Path) -> None:
     digest = artifact.get("digest")
     size = artifact.get("size_in_bytes")
     workflow = artifact.get("workflow_run")
+    # PR artifacts report the branch head here, whereas GITHUB_SHA identifies
+    # the tested merge commit. The exact run and merge-SHA artifact name bind
+    # this handoff; the archive digest independently verifies its contents.
     if (
         artifact.get("name") != name
         or type(identifier) is not int
@@ -479,7 +482,6 @@ def download_plan(name: str, output: Path) -> None:
         or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
         or not isinstance(workflow, dict)
         or workflow.get("id") != run_id
-        or workflow.get("head_sha", sha) != sha
     ):
         raise ValueError("CI plan artifact identity or integrity metadata differs")
     output.parent.mkdir(parents=True, exist_ok=True)

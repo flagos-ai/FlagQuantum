@@ -273,7 +273,9 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
     assert "torch.version.cuda is None" in commands
     assert "jax.default_backend() == 'cpu'" in commands
     if job == "distributed-cpu-shard":
-        assert definition["runs-on"] == A800_CPU_ROUTE
+        assert definition["runs-on"] == A800_CPU_ROUTE.replace(
+            "flagquantum-a800-cpu", "flagquantum-core-qualified"
+        )
         assert definition["timeout-minutes"] == 60
         assert any(
             step.get("uses") == "./.github/actions/offline-cpu"
@@ -287,7 +289,7 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
         )
     if job == "coverage-shard":
         assert " ".join(definition["runs-on"].split()) == (
-            '${{ fromJSON( (needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\' ) }}'
+            '${{ fromJSON( (needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\' ) }}'
         )
         assert any(
             step.get("uses") == "./.github/actions/offline-cpu"
@@ -460,33 +462,18 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     assert 'if [ "$FQ_REFERENCE_PROFILE" = full ]' in download["run"]
     assert 'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]' in download["run"]
     assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
-    bootstrap = next(
-        step
-        for step in jobs["ftqc-reference"]["steps"]
-        if step.get("name") == "Select the preinstalled Python 3.12 interpreter"
-    )
-    assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
     for job_name in ("ftqc-reference", "graphviz-render"):
+        steps = jobs[job_name]["steps"]
         bootstrap = next(
-            step
-            for step in jobs[job_name]["steps"]
-            if step.get("name") == "Select the preinstalled Python 3.12 interpreter"
+            step for step in steps if step.get("uses") == "actions/setup-python@v6"
         )
+        assert bootstrap["with"] == {"python-version": "3.12"}
         assert jobs[job_name]["runs-on"] == GENERAL_CPU_ROUTE
-        assert 'python_bin="$(command -v python3.12 || true)"' in bootstrap["run"]
-        assert 'test -n "$python_bin"' in bootstrap["run"]
-        assert "sys.version_info[:2] == (3, 12)" in bootstrap["run"]
-        assert '"$python_bin_dir/python"' in bootstrap["run"]
-        assert '"$python_bin_dir/python3"' in bootstrap["run"]
-        assert '"$python_bin_dir/python3.12"' in bootstrap["run"]
-        assert (
-            'printf \'%s\\n\' "$python_bin_dir" >> "$GITHUB_PATH"' in bootstrap["run"]
+        assert steps.index(bootstrap) < next(
+            i
+            for i, step in enumerate(steps)
+            if step.get("uses") == "./.github/actions/isolated-python"
         )
-    assert not any(
-        step.get("uses", "").startswith("actions/")
-        for job_name in ("ftqc-reference", "graphviz-render")
-        for step in jobs[job_name]["steps"]
-    )
     for job_name, artifact_name in (
         ("ftqc-reference", "reference-plan-$GITHUB_SHA"),
         ("graphviz-render", "graphviz-plan-$GITHUB_SHA"),
@@ -592,11 +579,11 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
         for row in rows
     )
-    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
+    assert all(row["runner"] == "flagquantum-core-qualified" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
     assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
     recipients = [
-        row["runner"] for row in rows if row["runner"] != "flagquantum-a800-cpu"
+        row["runner"] for row in rows if row["runner"] != "flagquantum-core-qualified"
     ]
     assert len(recipients) == len(set(recipients)) == 80
     record = json.loads(
