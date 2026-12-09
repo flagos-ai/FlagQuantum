@@ -82,11 +82,23 @@ def validate_runtime_decision(
     program: CircuitIR, decision: Mapping[str, object], resolved: Mapping[str, object]
 ) -> None:
     validate_runtime_program(program)
+    if (decision["backend"] == "jax") != (resolved["backend"] == "jax"):
+        raise ValidationError(
+            "runtime input backend decision disagrees with resolved backend"
+        )
     try:
-        validate_input_decision(program, decision, resolved)
+        validate_input_decision(
+            program,
+            {**decision, "backend": "pytorch"}
+            if decision["backend"] in {"torch", "jax"}
+            else decision,
+            {**resolved, "backend": "pytorch"}
+            if resolved["backend"] in {"torch", "jax"}
+            else resolved,
+        )
     except CapabilityError as error:
         raise CapabilityError(
-            "runtime inputs require exact unbatched CPU PyTorch statevector execution"
+            "runtime inputs require exact unbatched CPU Torch or JAX statevector execution"
         ) from error
     limit = decision["memory_limit_bytes"]
     state_bytes = decision["state_bytes"]
@@ -192,7 +204,7 @@ def plan_runtime_inputs(
     )
     if (
         resolved.mode not in ("auto", "statevector")
-        or resolved.backend not in ("auto", "pytorch")
+        or resolved.backend not in ("auto", "pytorch", "torch", "jax")
         or resolved.device not in ("auto", "cpu")
         or resolved.target not in ("auto", "state")
         or resolved.batch_size != 1
@@ -202,8 +214,12 @@ def plan_runtime_inputs(
         or resolve_distributed_backend_policy().effective_world_size != 1
     ):
         raise CapabilityError(
-            "runtime inputs require exact unbatched CPU PyTorch statevector execution"
+            "runtime inputs require exact unbatched CPU Torch or JAX statevector execution"
         )
+    if resolved.backend == "jax":
+        from .executors.jax.statevector.local import require_jax_device
+
+        require_jax_device(resolved.device)
     checked = _checked_inputs(
         source,
         values,

@@ -985,16 +985,29 @@ def plan(
             noise_model=noise_model,
             world_size=world_size,
         )
+    from ..simulation_routes import validate_simulation_route
+
+    validate_simulation_route(
+        resolved.backend,
+        resolved.device,
+        program=source_ir,
+        options=resolved,
+        world_size=world_size,
+        has_noise=noise_model is not None,
+    )
+    if resolved.backend == "jax":
+        resolved = replace(resolved, mode="statevector")
     if resolved.backend == "auto":
         backend_name = "pytorch"
     else:
         backend_name = resolved.backend
-    _require_executable_backend(
-        backend_name,
-        mode=resolved.mode,
-        world_size=world_size,
-        require_gradients=bool(resolved.require_gradients),
-    )
+    if backend_name != "jax":
+        _require_executable_backend(
+            backend_name,
+            mode=resolved.mode,
+            world_size=world_size,
+            require_gradients=bool(resolved.require_gradients),
+        )
     # The model is one of two ways channel instructions reach the program; the
     # other is a channel the caller wrote with `Circuit`. Everything below is a
     # statement about the instructions, so it reads the program rather than the

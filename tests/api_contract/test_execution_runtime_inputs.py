@@ -262,7 +262,7 @@ def test_unmarked_and_conflicting_plans_fail_before_planning(
         fq.ExecutionOptions(mode="mps"),
         fq.ExecutionOptions(mode="tensor_network"),
         fq.ExecutionOptions(mode="stabilizer"),
-        fq.ExecutionOptions(backend="jax"),
+        fq.ExecutionOptions(backend="jax", device="flagos"),
         fq.ExecutionOptions(device="cuda"),
         fq.ExecutionOptions(batch_size=2),
         fq.ExecutionOptions(shots=10),

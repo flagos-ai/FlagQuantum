@@ -17,6 +17,15 @@ Benchmark claims require audited artifacts and are not inferred from this file.
 
 ## Unreleased
 
+- Unified simulation route selection uses existing `ExecutionOptions.backend`
+  and `device` fields. Torch routes retain existing CPU/CUDA/FlagOS integration
+  and internal C++ CPU optimizations. `jax` with `cpu` or `cuda` now executes
+  noiseless single-device unbatched statevectors through `fq.run`; scalar CPU
+  runtime inputs support first-order training and plan replay. JAX MPS/TN retain
+  their existing expert entry points. `triton`/`flagos` reports unavailable TLE
+  kernel support instead of silently running Torch. Accelerator combinations
+  require hardware validation; this change makes no performance claims.
+
 - The package layout now uses the domain-owned modules directly. Imports from
   the old top-level deployment, Lindblad, noise, observables, operators,
   realtime, remote, services, and testing packages must be updated. Python

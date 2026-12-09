@@ -176,11 +176,14 @@ environment. Simulation methods such as statevector, MPS, and tensor network
 are a separate choice; their availability depends on the selected route.
 
 > [!NOTE]
-> This table defines the agreed backend/device convention. The unified selection
-> interface is not yet implemented across these routes; these names are not
-> additional keyword arguments accepted by the current `fq.run` API. The table
-> does not certify every route, operation, or device. Follow the current
-> route-specific guides and validation records until implementation is complete.
+> Pass `backend` and `device` through `fq.ExecutionOptions`, not as additional
+> `fq.run` keywords. Torch routes use existing device integrations. The unified
+> JAX route currently admits noiseless, single-device, unbatched statevector
+> execution, with CPU scalar runtime inputs and first-order gradients. Existing
+> JAX expert interfaces remain available for other representations.
+> `triton`/`flagos` is reserved but rejected with a capability error: current TLE
+> wrappers accept CUDA tensors only. CUDA and FlagOS require their corresponding
+> installed runtimes and hardware; CPU tests do not certify accelerator support.
 
 | `backend` | `device` | Execution route |
 | --- | --- | --- |
@@ -191,9 +194,16 @@ are a separate choice; their availability depends on the selected route.
 | `jax` | `cpu` | JAX CPU |
 | `jax` | `cuda` | JAX CUDA, with a compatible JAX installation and GPU |
 
+```python
+options = fq.ExecutionOptions(backend="jax", device="cpu", mode="statevector")
+result = fq.run(fq.Circuit(2).h(0).cx(0, 1), options=options)
+assert result.statevector().shape == (1, 4)
+```
+
 The convention has three backend names (`torch`, `triton`, `jax`) and three
-device names (`cpu`, `cuda`, `flagos`), with only the six combinations above
-admitted by this design. Other combinations must fail explicitly. In particular,
+device names (`cpu`, `cuda`, `flagos`), with six target combinations above.
+Unsupported new built-in combinations fail explicitly; existing vendor routes,
+`pytorch` aliases and third-party backend registrations remain compatible. In particular,
 `jax` with `flagos` requires a separately implemented and validated JAX device
 integration before it can be added.
 

@@ -473,6 +473,37 @@ def execute_plan(
         real_dtype="float64" if precision == "complex128" else "float32",
         jax_enable_x64=precision == "complex128",
     )
+    if decision["backend"] == "jax":
+        if owned_input is not None or noise_model is not None:
+            raise CapabilityError(
+                "unified JAX execution does not accept runtime inputs, external states or noise"
+            )
+        from .executors.jax.statevector.local import execute_local_jax
+
+        state = execute_local_jax(
+            execution_ir,
+            device=str(decision["device"]),
+            precision=precision,
+        )
+        result = _normalize_execution_output(
+            state,
+            execution_plan,
+            source_ir=source_ir,
+            requests=requests,
+            mode=mode,
+            stamp_local_engine=False,
+        )
+        return replace(
+            result,
+            runtime={
+                **dict(result.runtime),
+                "simulation_engine": "jax_statevector",
+                "backend": "jax",
+                "device": str(state.device),
+                "distribution_semantics": "single_device_fast_path",
+                "scalability_claim_allowed": False,
+            },
+        )
     executor = _admitted_executor(str(decision["backend"]))
     if executor is not None:
         if noise_model is not None:

@@ -4,9 +4,12 @@
 
 On 2026-12-09 the human user agreed to the backend/device matrix below,
 including JAX and keeping FQ C++ CPU kernels inside the Torch CPU route, and
-requested a PR. This authorizes the design direction, not hardware certification
-or API-owner merge approval. This PR changes documentation only. Runtime
-integration and executable contract/replacement tests follow separately.
+requested a PR, then explicitly requested implementation in the same PR. This
+authorizes the design and bounded implementation, not hardware certification
+or API-owner merge approval. This PR adds route validation, unified local JAX
+statevector execution, real-valued VJP bridging, CPU named-input training and
+plan replay tests. TLE/FlagOS remains unavailable because current TLE wrappers
+only accept CUDA tensors. Public signatures and schema versions stay unchanged.
 
 | Backend | Device family | Route |
 | --- | --- | --- |
@@ -115,18 +118,18 @@ state = fq.Circuit(2).h(0).cx(0, 1).state()
 assert state.shape[-1] == 4
 ```
 
-Target configuration after integration, not an availability claim today:
+Implemented configuration for the admitted local JAX statevector scope:
 
 ```python
 options = fq.ExecutionOptions(mode="statevector", backend="jax", device="cpu")
-result = fq.run(circuit, options=options)
+result = fq.run(fq.Circuit(2).h(0).cx(0, 1), options=options)
+assert result.statevector().shape == (1, 4)
 ```
 
 ## Delivery and acceptance
 
-1. Merge this design and README scope disclosure. Inventory current consumers;
-   land an executable contract fake and consumer replacement test before
-   Runtime implementations proceed.
+1. This PR contains the design, route admission, local JAX implementation and
+   consumer replacement test together, as explicitly requested by the user.
 2. Connect existing executors, beginning with CPU. Extend to hardware routes
    with explicit representation, operation, precision and gradient support.
    Reject unsupported TLE workloads; do not duplicate a generic simulator.
