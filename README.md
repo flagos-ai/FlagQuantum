@@ -4,7 +4,7 @@
 <p><strong>Quantum computing, built for learning.</strong></p>
 <p>A PyTorch-first framework for differentiable quantum computing and quantum AI.</p>
 
-[Qubit ordering](#qubit-ordering-qubit-0-is-the-most-significant-bit) · [Quick start](#install-and-train-your-first-quantum-model) · [Documentation](docs/README.md) · [Wiki](https://github.com/flagos-ai/FlagQuantum/wiki) · [Examples](examples/README.md)
+[Qubit ordering](#qubit-ordering-qubit-0-is-the-most-significant-bit) · [Quick start](#install-and-train-your-first-quantum-model) · [Backends and devices](#simulation-backends-and-devices) · [Documentation](docs/README.md) · [Wiki](https://github.com/flagos-ai/FlagQuantum/wiki) · [Examples](examples/README.md)
 
 </div>
 
@@ -166,6 +166,54 @@ For a complete classical–quantum model, follow the
 the `flagquantum` package only, so `examples/` comes from a clone of this
 repository: `git clone https://github.com/flagos-ai/FlagQuantum.git` and run the
 examples from that working copy.
+
+## Simulation backends and devices
+
+The [agreed interface design](docs/api-changes/FQ-SIMULATION-BACKEND-DEVICE-20261209.md)
+separates two choices: `backend` selects
+the numerical execution implementation, and `device` selects the execution
+environment. Simulation methods such as statevector, MPS, and tensor network
+are a separate choice; their availability depends on the selected route.
+
+> [!NOTE]
+> This table defines the agreed backend/device convention. The unified selection
+> interface is not yet implemented across these routes; these names are not
+> additional keyword arguments accepted by the current `fq.run` API. The table
+> does not certify every route, operation, or device. Follow the current
+> route-specific guides and validation records until implementation is complete.
+
+| `backend` | `device` | Execution route |
+| --- | --- | --- |
+| `torch` | `cpu` | PyTorch CPU, including eligible FlagQuantum C++ kernel optimizations |
+| `torch` | `cuda` | PyTorch CUDA |
+| `torch` | `flagos` | Torch-FL |
+| `triton` | `flagos` | Triton-TLE |
+| `jax` | `cpu` | JAX CPU |
+| `jax` | `cuda` | JAX CUDA, with a compatible JAX installation and GPU |
+
+The convention has three backend names (`torch`, `triton`, `jax`) and three
+device names (`cpu`, `cuda`, `flagos`), with only the six combinations above
+admitted by this design. Other combinations must fail explicitly. In particular,
+`jax` with `flagos` requires a separately implemented and validated JAX device
+integration before it can be added.
+
+FlagQuantum's C++ CPU extension remains part of the `torch`/`cpu` route, rather
+than a separate `cpp` backend. It uses PyTorch tensors and the PyTorch gradient
+integration. Eligible operations use validated C++ kernels; other operations
+use general PyTorch CPU operators. Internal diagnostic and disable controls
+allow developers to inspect and compare the implementations.
+
+`flagos` is the logical device entry for the FlagOS integration; device adaptation
+resolves the actual hardware and runtime. The `triton`/`flagos` route specifically
+means a TLE implementation. Compiling ordinary Triton source with FlagTree alone
+does not establish TLE execution.
+
+JAX remains an optional numerical backend behind the shared circuit and model
+interfaces. Existing PyTorch/JAX data and gradient bridges allow supported JAX
+workloads to participate in PyTorch training. Each route must declare its
+supported simulation methods, operations, precision, and gradient capabilities.
+An explicit route request must report missing capabilities; switching to another
+route requires explicit permission through execution policy and must be recorded.
 
 ## Same circuit. Different execution targets.
 
