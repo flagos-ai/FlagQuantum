@@ -9,7 +9,7 @@ Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
 ### December 9 local qualification
 
-The follow-up at `50ec4b58e` passes verified canonical sampling payloads directly
+The follow-up at `50ec4b58e37a93ca9d92fc593bc615ffb36631fb` passes verified canonical sampling payloads directly
 to Rust, avoiding reconstruction of the full Python instruction sequence. The
 snapshot remains detached and hash-checked. Noncanonical inputs use the existing
 validated CircuitIR reader. Directed placements, wider devices, and tampered
