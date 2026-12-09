@@ -280,9 +280,11 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         for step in jobs["quality"]["steps"]
     ), "Evidence provenance still needs full Git history"
 
-    for name in ("distributed-cpu", "qiskit-optional", "ci-complete"):
+    for name in ("distributed-cpu", "qiskit-optional"):
         assert jobs[name]["runs-on"] == "ubuntu-latest"
         assert jobs[name]["concurrency"]["group"] == "flagquantum-gh-4"
+    assert jobs["ci-complete"]["runs-on"] == "ubuntu-latest"
+    assert "concurrency" not in jobs["ci-complete"]
 
     assert jobs["supply-chain"]["runs-on"] == "ubuntu-latest"
     assert jobs["supply-chain"]["concurrency"] == {
@@ -531,7 +533,11 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_pool
         '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
     )
     assert "cpu-core-integration-tests" in jobs["ci-complete"]["needs"]
-    assert "if" not in job
+    assert "if" in job
+    assert (
+        "contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-core-integration-tests')"
+        in job["if"]
+    )
     attach = next(
         step
         for step in job["steps"]
