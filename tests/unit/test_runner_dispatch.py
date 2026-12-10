@@ -39,3 +39,21 @@ def test_assertion_step_is_terminal() -> None:
     assert not dispatch.numerical_failure(
         [{"steps": [{"name": "Set up job", "conclusion": "failure"}]}]
     )
+
+
+def test_queue_deadline_resets_when_runner_starts() -> None:
+    from datetime import datetime, timezone
+
+    from tools.ci.runner_queue_guard import stalled_jobs
+
+    job = {
+        "id": 1,
+        "name": "gpu",
+        "status": "queued",
+        "labels": ["self-hosted", "gpu"],
+        "created_at": "2026-12-10T00:00:00Z",
+    }
+    now = datetime(2026, 12, 10, 0, 16, tzinfo=timezone.utc)
+    assert stalled_jobs([job], now, 900) == ["gpu"]
+    job["status"] = "in_progress"
+    assert stalled_jobs([job], now, 900) == []

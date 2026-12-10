@@ -82,21 +82,34 @@ def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
             for job in jobs
             for step in job.get("steps", [])
         )
+        preparation_started = any(
+            step.get("name")
+            in {"Clear stale sparse checkout settings", "Execute scientific tests"}
+            and step.get("status") in {"in_progress", "completed"}
+            for job in jobs
+            for step in job.get("steps", [])
+        )
         elapsed = time.monotonic() - started
         print(
             f"{pool}: {run['html_url']} status={run['status']} elapsed={elapsed:.0f}s",
             flush=True,
         )
         if run["status"] == "completed":
-            success = run["conclusion"] == "success" and scientific_started
+            success = run["conclusion"] == "success" and any(
+                step.get("name") == "Execute scientific tests"
+                and step.get("conclusion") == "success"
+                for job in jobs
+                for step in job.get("steps", [])
+            )
             return {
                 "pool": pool,
                 "url": run["html_url"],
                 "success": success,
-                "terminal": numerical_failure(jobs),
+                "terminal": numerical_failure(jobs)
+                or (scientific_started and run["conclusion"] != "success"),
                 "conclusion": run["conclusion"],
             }
-        if (not scientific_started and elapsed > 420) or elapsed > 2400:
+        if (not preparation_started and elapsed > 420) or elapsed > 2400:
             request(f"{base}/cancel", {})
             for _ in range(12):
                 if request(base)["status"] == "completed":

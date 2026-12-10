@@ -1608,3 +1608,52 @@ new revision, and retain the previous lock for rollback. If qualification fails,
 retain current routing and the failing evidence instead of widening the pool or
 skipping scientific checks. Review failed scheduled runs and requalify whenever
 the runner image, driver, framework, resource specification or image lock changes.
+
+### Bounded parallel FlagCICD campaigns
+
+The provisioned inventory now also includes these minimum-zero, maximum-one
+K8s scale sets (maximums are ceilings, not reserved capacity):
+
+| Capability | Primary | Alternate | Allocation per instance |
+| --- | --- | --- | --- |
+| Single CUDA GPU | flagquantum-cuda-1gpu | flagquantum-cuda-1gpu-b | A100, 16 CPU cores, 64 GB host RAM |
+| Two CUDA GPUs | flagquantum-cuda-2gpu | flagquantum-cuda-2gpu-b | 2 A100, 32 CPU cores, 128 GB host RAM |
+| CPU build | flagquantum-cpu-build-a | flagquantum-cpu-build-b | R300 zero-card 16-core/64-GB; NVIDIA zero-card 8-core/32-GB |
+
+The settings UI does not expose node affinity, zones or cluster placement.
+Separate names therefore do not certify independent physical failure domains.
+
+Run the branch campaign with:
+
+```bash
+gh workflow run flagcicd-qualification.yml --ref BRANCH -f mode=campaign
+```
+
+A hosted controller dispatches eight CPU partitions to cpu01 through cpu08,
+with cpu09 through cpu16 as their respective alternates. Single-card and
+two-card CUDA functional lanes run independently, giving ten concurrent work
+requests without sharing the existing A800 performance reservation. Each lane
+allows two attempts. An attempt that has not entered scientific testing after
+seven minutes is cancelled; the controller confirms cancellation before
+submitting its alternate. A scientific failure is terminal. Completed run links
+and outcomes are retained in runner-attempts artifacts. Every attempt uses the
+controller's exact source revision, even if its branch advances later.
+
+Campaign 48508271142 actually dispatched ten workers, cancelled all ten after
+the admission deadline, and submitted ten alternate attempts. The primary
+container attempts did not reach scientific execution. R300 job 149020237985
+again reported the custom container hook failure and null jobPod cleanup error.
+The native CPU route reuses prepare-r300-cpu, isolated-python and
+install-cpu-torch to avoid depending on that broken container hook. This route
+resolves the existing dependency policy at runtime and must not be described
+as a locked or offline environment. GPU allocation continues to require the
+platform container mechanism and remains unqualified until its actual tests pass.
+
+The independent runner-queue-guard workflow scans ordinary CI and Local GPU
+Gate for ready self-hosted jobs queued longer than fifteen minutes and cancels
+the affected run with diagnostics. It does not mark tests as passed or replay
+numerical failures. The five-minute GitHub schedule is a backstop and can itself
+be delayed; it only becomes scheduled after merging to the default branch.
+Use the bounded campaign controller when a precise admission deadline and
+automatic alternate dispatch are required. Existing required routes remain
+unpromoted until workload qualification passes.

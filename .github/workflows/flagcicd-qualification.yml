@@ -106,8 +106,51 @@ jobs:
               print(f'image={image}', file=output)
           PY
 
+  worker-cpu:
+    needs: plan
+    if: inputs.lane == 'cpu'
+    runs-on: ${{ inputs.pool }}
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      SHARD: ${{ inputs.shard }}
+      COUNT: ${{ inputs.count }}
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - name: Clear stale sparse checkout settings
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-r300-cpu
+        timeout-minutes: 6
+      - uses: ./.github/actions/isolated-python
+      - uses: ./.github/actions/install-cpu-torch
+        timeout-minutes: 8
+      - name: Build exact source with the existing Core dependency profile
+        timeout-minutes: 8
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          python -m pip install --no-build-isolation -e '.[dev]'
+          python -m pip check
+      - name: Execute scientific tests
+        run: |
+          python -c "import torch; assert torch.version.cuda is None"
+          python tools/ci/ci_cpu_budget.py
+          python tools/ci/ci_tier.py pr-default --shard-count "$COUNT" --shard-index "$SHARD"
+
   worker:
     needs: plan
+    if: inputs.lane != 'cpu'
     runs-on: ${{ inputs.pool }}
     timeout-minutes: 35
     container:
