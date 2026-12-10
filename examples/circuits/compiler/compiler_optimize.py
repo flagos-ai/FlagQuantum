@@ -30,7 +30,7 @@ from flagquantum.errors import CompilationError
 #: The CPU statevector path. `complex128` with no fallback makes the comparison
 #: below exact for every opcode this example emits.
 OPTIONS = fq.ExecutionOptions(
-    mode="statevector",
+    method="statevector",
     backend="pytorch",
     device="cpu",
     precision="complex128",

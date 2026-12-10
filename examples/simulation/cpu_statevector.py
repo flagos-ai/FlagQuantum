@@ -10,7 +10,7 @@ import flagquantum as fq
 def main() -> None:
     circuit = fq.Circuit(n_qubits=2).h(0).cx(0, 1)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="cpu",
         precision="complex128",
@@ -20,9 +20,7 @@ def main() -> None:
     plan = fq.plan(circuit, options=options)
     result = fq.run(plan)
 
-    expected = torch.tensor(
-        [[2**-0.5, 0.0, 0.0, 2**-0.5]], dtype=torch.complex128
-    )
+    expected = torch.tensor([[2**-0.5, 0.0, 0.0, 2**-0.5]], dtype=torch.complex128)
     torch.testing.assert_close(result.state, expected, atol=1e-12, rtol=0)
 
     summary = plan.summary()

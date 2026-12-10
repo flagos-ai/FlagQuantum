@@ -129,7 +129,7 @@ bound = circuit.bind_parameters({theta: math.pi})
 compiled = fq.compile(bound)
 layout = Layout((2, 0, 1))
 placed = apply_layout(compiled, layout)
-options = fq.ExecutionOptions(mode="auto", device="cpu", allow_approximate=False)
+options = fq.ExecutionOptions(method="auto", device="cpu", allow_approximate=False)
 
 def probabilities(program):
     return fq.run(program, options=options, outputs=fq.probabilities()).probabilities

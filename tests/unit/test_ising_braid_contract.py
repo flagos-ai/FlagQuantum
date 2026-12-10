@@ -354,7 +354,11 @@ def test_old_execution_and_native_rydberg_plans_keep_captured_bytes(
     # archived 0.3.1 environment without rewriting the captured plan bytes.
     monkeypatch.setattr(plan_contract, "__version__", "0.3.1")
     for name, plan in _legacy_plans().items():
-        assert plan.to_json() == canonical_json(captures[name])
+        if name == "native_rydberg":
+            assert plan.to_json() == canonical_json(captures[name])
+        else:
+            with pytest.raises(plan_contract.ExecutionPlanContractError):
+                fq.ExecutionPlan.from_json(canonical_json(captures[name]))
         reader = (
             fql.LindbladPlan.from_json
             if name == "native_rydberg"
@@ -368,8 +372,7 @@ def test_old_execution_and_native_rydberg_plans_keep_captured_bytes(
 def test_archived_circuit_plans_reject_a_different_compiler_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    path = Path(__file__).parents[1] / "fixtures/ising_braid_legacy_plans.json"
-    captures = json.loads(path.read_text())["plans"]
+    captures = {name: plan.to_dict() for name, plan in _legacy_plans().items()}
     monkeypatch.setattr(plan_contract, "__version__", "different-producer-release")
     for name in ("circuit_h", "circuit_bell"):
         with pytest.raises(plan_contract.ExecutionPlanContractError) as caught:

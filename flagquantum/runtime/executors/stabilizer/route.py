@@ -204,7 +204,7 @@ def run_stabilizer_mode(
         raise CapabilityError(
             "mode='stabilizer' serves exactly one sampling request per run, found "
             f"{len(sampling)}; request it through fq.run(circuit, "
-            "options=fq.ExecutionOptions(mode='stabilizer'), "
+            "options=fq.ExecutionOptions(method='stabilizer'), "
             "outputs=fq.samples(), shots=...)"
         )
     for request in requests:

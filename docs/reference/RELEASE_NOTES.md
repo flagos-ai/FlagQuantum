@@ -1,5 +1,21 @@
 # FlagQuantum Release Notes
 
+## RuntimePolicy options rename
+
+Use `fq.RuntimePolicy(options=options)` and `policy.options`. The previous
+`execution_options` constructor parameter, attribute and serialized policy key
+are removed without aliases. Recreate policies/checkpoints using that key.
+See [the authorized change](../api-changes/FQ-RUNTIME-POLICY-OPTIONS-20261210.md).
+
+
+## Simulation selector rename
+
+ExecutionOptions.method replaces mode; ExecutionPlan.method and
+RuntimePolicy.method use the same name. The old keyword/property and serialized
+selector are removed without aliases. Recreate old saved plans from source.
+Backend, device, defaults and numerical behavior remain unchanged. See
+[the authorized change](../api-changes/FQ-SIMULATION-METHOD-20261210.md).
+
 Release notes describe user-visible behavior and support-boundary changes.
 Benchmark claims require audited artifacts and are not inferred from this file.
 
@@ -392,7 +408,7 @@ are otherwise unchanged.
   tensor whose index order is the order the caller named, and `Tr(O rho)` read off
   the matrix agrees with `fq.expectation(O)` on the same qubits. Every execution mode
   answers the same matrix; a statevector route refuses above ten qubits and names
-  `options=fq.ExecutionOptions(mode='density_matrix')` as the cheaper route, and a
+  `options=fq.ExecutionOptions(method='density_matrix')` as the cheaper route, and a
   noise model carrying a readout rule is refused by name because readout confusion is
   applied to outcomes after the state. `Circuit.noisy_density_matrix` now reads the
   circuit's dtype the way `Circuit.density_matrix` already did, so the two no longer

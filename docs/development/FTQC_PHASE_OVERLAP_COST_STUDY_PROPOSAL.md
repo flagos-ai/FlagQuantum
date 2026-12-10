@@ -200,7 +200,7 @@ for mode in ("statevector", "mps", "tensor_network"):
         circuit,
         outputs=fq.probabilities([0, 1]),
         options=fq.ExecutionOptions(
-            mode=mode, device="cpu", precision="complex128",
+            method=mode, device="cpu", precision="complex128",
             allow_approximate=False, allow_backend_fallback=False,
         ),
     ).probabilities

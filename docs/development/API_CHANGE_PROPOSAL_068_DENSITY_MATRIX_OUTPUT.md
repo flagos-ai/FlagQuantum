@@ -255,7 +255,7 @@ that is not bounded:
 ```text
 a 12-qubit density-matrix output built from a statevector writes 16777216 entries,
 which exceeds the supported limit of 10 qubits; run the program with
-options=fq.ExecutionOptions(mode='density_matrix') to ask for the smaller reduction
+options=fq.ExecutionOptions(method='density_matrix') to ask for the smaller reduction
 instead
 ```
 

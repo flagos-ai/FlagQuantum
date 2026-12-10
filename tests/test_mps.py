@@ -958,7 +958,7 @@ def test_stable_run_selects_cpu_noisy_mps_when_density_exceeds_budget():
     first = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="auto",
+            method="auto",
             device="cpu",
             shots=32,
             seed=37,

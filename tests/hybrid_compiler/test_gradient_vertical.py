@@ -73,7 +73,7 @@ def _compiled_forward(weights: torch.Tensor, data: torch.Tensor) -> float:
     result = fq.run(
         _bound(weights, data),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             precision="complex128",
             require_gradients=False,

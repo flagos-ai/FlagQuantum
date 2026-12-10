@@ -6,6 +6,10 @@ Circuit construction, training, simulation and deployment.
 
 ## Examples by capability
 
+For backend/device selection, start with the
+[six runnable simulation routes](simulation/routes/README.md): Torch CPU/CUDA/FlagOS,
+JAX CPU/CUDA and Triton FlagOS, each with training and plan replay.
+
 | Goal | Directory |
 | --- | --- |
 | Build and compile circuits | [circuits/](circuits/README.md) |

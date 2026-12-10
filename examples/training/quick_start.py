@@ -85,9 +85,7 @@ def main() -> None:
                 init="uniform",
                 seed=42,
                 policy=fq.RuntimePolicy(
-                    execution_options=fq.ExecutionOptions(
-                        mode=SIMULATION_MODES[args.mode]
-                    ),
+                    options=fq.ExecutionOptions(method=SIMULATION_MODES[args.mode]),
                     observable="z_sum",
                     observable_qubits=tuple(range(args.n_qubits)),
                 ),
