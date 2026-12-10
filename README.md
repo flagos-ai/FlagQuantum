@@ -231,6 +231,8 @@ lanes covering forward execution, gradients, optimizer updates and plan replay.
 TLE/FlagTree completion follows the [implementation handoff](docs/development/TLE_FLAGTREE_HANDOFF.md),
 which maps the existing code boundaries, remaining device work and acceptance
 criteria. The TLE route remains experimental pending real hardware validation.
+See [route scope and maintenance](docs/development/SIMULATION_ROUTE_MAINTENANCE.md)
+for the six-route verification baseline, ownership and contributor checks.
 
 JAX remains an optional numerical backend behind the shared circuit and model
 interfaces. Existing PyTorch/JAX data and gradient bridges allow supported JAX

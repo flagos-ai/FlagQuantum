@@ -30,6 +30,15 @@ def route(request):
     if device.split(":", 1)[0] != family:
         pytest.fail("FQ_SIMULATION_DEVICE must match the selected route")
     try:
+        from flagquantum.compute.local import resolve_platform_device
+
+        physical_device = resolve_platform_device(device)
+        if physical_device.type == "cpu":
+            pytest.fail("accelerator route resolved to CPU")
+        if physical_device.index is None:
+            physical_device = torch.empty(0, device=physical_device).device
+        if ":" in device:
+            assert physical_device.index == int(device.split(":", 1)[1])
         fq.plan(
             fq.Circuit(1), options=fq.ExecutionOptions(backend=backend, device=device)
         )
@@ -42,11 +51,11 @@ def route(request):
         if required:
             pytest.fail(f"Required hardware route is unavailable: {error}")
         pytest.skip(str(error))
-    return backend, device
+    return backend, device, physical_device
 
 
 def test_bell_state_and_replay(route):
-    backend, device = route
+    backend, device, physical_device = route
     options = fq.ExecutionOptions(backend=backend, device=device)
     first = fq.run(fq.Circuit(3).h(2).cx(2, 0), options=options)
     restored = fq.ExecutionPlan.from_dict(first.plan.to_dict())
@@ -54,10 +63,11 @@ def test_bell_state_and_replay(route):
     expected = torch.tensor([[1, 0, 0, 0, 0, 1, 0, 0]], dtype=torch.complex64) / 2**0.5
     for result in (first, second):
         state = result.statevector()
-        assert state.device.type == device.split(":", 1)[0]
-        if ":" in device:
-            assert state.device.index == int(device.split(":")[1])
+        assert state.device == physical_device
         torch.testing.assert_close(state.cpu(), expected, atol=2e-5, rtol=2e-5)
+    if backend == "jax":
+        assert first.runtime["simulation_engine"] == "jax_statevector"
+        assert first.runtime["jax_platform"] == "gpu"
     if backend == "triton":
         assert first.runtime["simulation_engine"] == "triton_tle_statevector"
         from flagquantum.simulation.kernels.flagtree import require_flagos_tle
@@ -69,13 +79,14 @@ def test_bell_state_and_replay(route):
 
 
 def test_training_and_optimizer_update(route):
-    backend, device = route
+    backend, device, physical_device = route
     angle = torch.nn.Parameter(torch.tensor(0.7))
     circuit = fq.Circuit(3).ry(2, fq.Parameter("theta")).cx(2, 0).rz(0, 0.41)
     options = fq.ExecutionOptions(
         backend=backend, device=device, require_gradients=True
     )
     first = fq.run(circuit, options=options, inputs={"theta": angle})
+    assert first.statevector().device == physical_device
     plan = fq.ExecutionPlan.from_dict(first.plan.to_dict())
     optimizer = torch.optim.SGD([angle], lr=0.2)
     initial = first.statevector()[0, 5].abs().square()
@@ -94,12 +105,12 @@ def test_training_and_optimizer_update(route):
 
 
 def test_empty_circuit_stays_on_requested_device(route):
-    backend, device = route
+    backend, device, physical_device = route
     result = fq.run(
         fq.Circuit(2), options=fq.ExecutionOptions(backend=backend, device=device)
     )
     state = result.statevector()
-    assert state.device.type == device.split(":", 1)[0]
+    assert state.device == physical_device
     torch.testing.assert_close(
         state.cpu(), torch.tensor([[1, 0, 0, 0]], dtype=torch.complex64)
     )

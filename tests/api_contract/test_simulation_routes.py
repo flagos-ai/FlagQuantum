@@ -68,7 +68,15 @@ def test_invalid_builtin_combinations_fail_before_device_discovery(backend, devi
 
 
 @pytest.mark.parametrize("fallback", [False, True])
-def test_tle_flagos_does_not_silently_run_torch(fallback):
+def test_tle_flagos_does_not_silently_run_torch(fallback, monkeypatch):
+    from flagquantum.compute.local.contracts import PlatformUnavailableError
+
+    def unavailable(device):
+        raise PlatformUnavailableError("test platform is unavailable")
+
+    monkeypatch.setattr(
+        "flagquantum.compute.local.resolve_platform_device", unavailable
+    )
     with pytest.raises(CapabilityError, match="FlagOS TLE kernels"):
         fq.run(
             fq.Circuit(1).h(0),
@@ -124,3 +132,73 @@ def test_jax_dependency_failure_is_actionable(monkeypatch):
     monkeypatch.setitem(sys.modules, "jax", None)
     with pytest.raises(CapabilityError, match="JAX device.*unavailable"):
         fq.plan(fq.Circuit(1), options=fq.ExecutionOptions(backend="jax", device="cpu"))
+
+
+@pytest.mark.parametrize("backend", ["jax", "triton"])
+@pytest.mark.parametrize(
+    "option_changes,message",
+    [
+        ({"batch_size": 2}, "batch_size=1"),
+        ({"mode": "mps"}, "noiseless statevector"),
+        ({"shots": 10}, "without shots"),
+    ],
+)
+def test_unsupported_workload_fails_before_device_discovery(
+    backend, option_changes, message, monkeypatch
+):
+    def unexpected_discovery(*args, **kwargs):
+        pytest.fail("unsupported workload reached device discovery")
+
+    monkeypatch.setattr(
+        "flagquantum.compute.local.resolve_platform_device", unexpected_discovery
+    )
+    monkeypatch.setattr(
+        "flagquantum.runtime.executors.jax.statevector.local.require_jax_device",
+        unexpected_discovery,
+    )
+    device = "cpu" if backend == "jax" else "flagos"
+    with pytest.raises(CapabilityError, match=message):
+        fq.plan(
+            fq.Circuit(2, bsz=option_changes.get("batch_size", 1)),
+            options=fq.ExecutionOptions(
+                backend=backend, device=device, **option_changes
+            ),
+        )
+
+
+def test_tle_rejects_complex128_before_device_discovery(monkeypatch):
+    def unexpected_discovery(*args, **kwargs):
+        pytest.fail("unsupported precision reached device discovery")
+
+    monkeypatch.setattr(
+        "flagquantum.compute.local.resolve_platform_device", unexpected_discovery
+    )
+    with pytest.raises(CapabilityError, match="complex64 only"):
+        fq.plan(
+            fq.Circuit(1, dtype=torch.complex128),
+            options=fq.ExecutionOptions(backend="triton", device="flagos"),
+        )
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_jax_cuda_does_not_silently_select_cpu(fallback, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    requested_platforms = []
+
+    def devices(platform):
+        requested_platforms.append(platform)
+        if platform == "gpu":
+            raise RuntimeError("test CUDA runtime is unavailable")
+        pytest.fail("explicit CUDA request attempted CPU discovery")
+
+    monkeypatch.setitem(sys.modules, "jax", SimpleNamespace(devices=devices))
+    with pytest.raises(CapabilityError, match="JAX device.*unavailable"):
+        fq.plan(
+            fq.Circuit(1),
+            options=fq.ExecutionOptions(
+                backend="jax", device="cuda", allow_backend_fallback=fallback
+            ),
+        )
+    assert requested_platforms == ["gpu"]

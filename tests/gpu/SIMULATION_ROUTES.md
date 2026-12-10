@@ -32,6 +32,13 @@ requires real FlagTree provenance and a supported concrete compiler target.
 The CPU substitute test validates the autograd boundary but does not validate
 TLE compilation or hardware execution.
 
+Device assertions compare against Compute's resolved physical device, including
+its index, and reject CPU resolution. Preserve the logical FlagOS request when
+adding vendor forwarding; physical device spelling is adapter-owned. JAX lanes
+also require JAX engine and GPU platform evidence. See the
+[route maintenance guide](../../docs/development/SIMULATION_ROUTE_MAINTENANCE.md)
+for implementation scope and the verification baseline.
+
 Record the repository commit, command, complete pytest output, hardware model,
 vendor runtime, Torch/Torch-FL/JAX/FlagTree versions and selected device. Inspect
 result runtime metadata for the actual simulation engine, device, JAX platform
