@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: flagquantum-gh-2
+      group: flagquantum-gpu-plan-${{ github.run_id }}
       queue: max
     permissions:
       contents: read
@@ -86,7 +86,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: ${{ inputs.ticket && format('flagquantum-gpu-source-{0}', inputs.ticket) || 'flagquantum-gh-5' }}
+      group: flagquantum-gpu-source-${{ github.run_id }}
       queue: max
     steps:
       - name: Restore verified source through the GitHub API
