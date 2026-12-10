@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +40,18 @@ def numerical_failure(jobs: list[dict[str, object]]) -> bool:
 
 
 def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
+    cpu = {f"flagcicd-r300-cpu{i:02d}" for i in range(1, 17)} | {
+        "flagquantum-cpu-build-a",
+        "flagquantum-cpu-build-b",
+    }
+    gpu = {
+        "cuda": {"flagquantum-cuda-1gpu", "flagquantum-cuda-1gpu-b"},
+        "cuda-pair": {"flagquantum-cuda-2gpu", "flagquantum-cuda-2gpu-b"},
+    }
+    if pool not in (cpu if lane == "cpu" else gpu[lane]):
+        raise ValueError(f"Pool is not approved for {lane}: {pool}")
+    if not re.fullmatch(r"[a-f0-9]{40}", os.environ["GITHUB_SHA"]):
+        raise ValueError("Expected an exact source commit")
     ticket = str(uuid.uuid4())
     workflow = "actions/workflows/flagcicd-qualification.yml"
     started = time.monotonic()

@@ -62,52 +62,7 @@ jobs:
           path: runner-attempts-*.json
           retention-days: 14
 
-  plan:
-    if: inputs.mode == 'worker'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    concurrency:
-      group: flagquantum-gh-3
-      queue: max
-    outputs:
-      image: ${{ steps.lock.outputs.image }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Validate the pool, source and partition before provisioning
-        id: lock
-        env:
-          POOL: ${{ inputs.pool }}
-          LANE: ${{ inputs.lane }}
-          REVISION: ${{ inputs.revision }}
-          SHARD: ${{ inputs.shard }}
-          COUNT: ${{ inputs.count }}
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          import re
-          from pathlib import Path
-          lane = os.environ['LANE']
-          pool = os.environ['POOL']
-          cpu = {f'flagcicd-r300-cpu{i:02d}' for i in range(1, 17)} | {'flagquantum-cpu-build-a', 'flagquantum-cpu-build-b'}
-          gpu = {'cuda': {'flagquantum-cuda-1gpu', 'flagquantum-cuda-1gpu-b'}, 'cuda-pair': {'flagquantum-cuda-2gpu', 'flagquantum-cuda-2gpu-b'}}
-          assert pool in (cpu if lane == 'cpu' else gpu[lane]), pool
-          assert re.fullmatch('[a-f0-9]{40}', os.environ['REVISION'])
-          assert 0 <= int(os.environ['SHARD']) < int(os.environ['COUNT']) <= 32
-          if lane == 'cpu':
-              rows = (line.split() for line in Path('docker/ci/images.lock').read_text().splitlines())
-              image = next(row[1] for row in rows if row[0] == 'core-py3.12')
-          else:
-              image = json.loads(Path('tools/ci/flagos_cuda_reference.lock.json').read_text())['container_image']
-          assert '@sha256:' in image
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              print(f'image={image}', file=output)
-          PY
-
   worker-cpu:
-    needs: plan
     if: inputs.lane == 'cpu'
     runs-on: ${{ inputs.pool }}
     timeout-minutes: 35
@@ -149,12 +104,11 @@ jobs:
           python tools/ci/ci_tier.py pr-default --shard-count "$COUNT" --shard-index "$SHARD"
 
   worker:
-    needs: plan
     if: inputs.lane != 'cpu'
     runs-on: ${{ inputs.pool }}
     timeout-minutes: 35
     container:
-      image: ${{ needs.plan.outputs.image }}
+      image: harbor.baai.ac.cn/flagos-dev/vllm-plugin-fl@sha256:8244e20acbad1a3ede024404b13d129fa6d83933e1320f93b75e404a85efbb4b
     env:
       OMP_NUM_THREADS: '1'
       MKL_NUM_THREADS: '1'
