@@ -21,6 +21,7 @@ def summarize(pages: list[dict[str, object]]) -> dict[str, object]:
         jobs.extend(entries)
     counts: Counter[str] = Counter()
     durations: list[tuple[float, str]] = []
+    invalid_timestamps: list[str] = []
     for job in jobs:
         counts[str(job.get("conclusion") or job.get("status"))] += 1
         start, end = job.get("started_at"), job.get("completed_at")
@@ -30,10 +31,12 @@ def summarize(pages: list[dict[str, object]]) -> dict[str, object]:
                 - datetime.fromisoformat(start.replace("Z", "+00:00"))
             ).total_seconds()
             if seconds < 0:
-                raise ValueError("Job completion precedes its start")
+                invalid_timestamps.append(str(job["name"]))
+                continue
             durations.append((seconds, str(job["name"])))
     return {
         "jobs": len(jobs),
+        "invalid_timestamps": invalid_timestamps,
         "conclusions": dict(counts),
         "completed_job_seconds": sum(seconds for seconds, _ in durations),
         "slowest_jobs": [

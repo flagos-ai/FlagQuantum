@@ -41,18 +41,19 @@ def test_pages_preserve_failures_and_missing_queue_measurements() -> None:
     assert result["queue_seconds"] is None
 
 
-def test_inverted_timestamps_are_rejected() -> None:
-    with pytest.raises(ValueError, match="precedes"):
-        summarize(
-            [
-                {
-                    "jobs": [
-                        {
-                            "name": "test",
-                            "started_at": "2026-12-10T00:01:00Z",
-                            "completed_at": "2026-12-10T00:00:00Z",
-                        }
-                    ]
-                }
-            ]
-        )
+def test_inverted_timestamps_are_reported_without_negative_durations() -> None:
+    result = summarize(
+        [
+            {
+                "jobs": [
+                    {
+                        "name": "test",
+                        "started_at": "2026-12-10T00:01:00Z",
+                        "completed_at": "2026-12-10T00:00:00Z",
+                    }
+                ]
+            }
+        ]
+    )
+    assert result["invalid_timestamps"] == ["test"]
+    assert result["completed_job_seconds"] == 0
