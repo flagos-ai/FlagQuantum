@@ -86,7 +86,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: flagquantum-gh-5
+      group: ${{ inputs.ticket && format('flagquantum-gpu-source-{0}', inputs.ticket) || 'flagquantum-gh-5' }}
       queue: max
     steps:
       - name: Restore verified source through the GitHub API
