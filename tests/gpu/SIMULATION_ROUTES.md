@@ -31,6 +31,8 @@ gradients, SGD updates, serialized plan replay and empty programs. TLE additiona
 requires real FlagTree provenance and a supported concrete compiler target.
 The CPU substitute test validates the autograd boundary but does not validate
 TLE compilation or hardware execution.
+The suite also runs the matching [copyable route example](../../examples/simulation/routes/README.md)
+through its CLI entry, including its analytic state/gradient checks and SGD step.
 
 Device assertions compare against Compute's resolved physical device, including
 its index, and reject CPU resolution. Preserve the logical FlagOS request when

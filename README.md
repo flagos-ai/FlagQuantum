@@ -197,6 +197,10 @@ are a separate choice; their availability depends on the selected route.
 | `jax` | `cpu` | JAX CPU |
 | `jax` | `cuda` | JAX CUDA, with a compatible JAX installation and GPU |
 
+Run a complete example for each combination in
+[six simulation route examples](examples/simulation/routes/README.md). Each
+checks forward values, gradients, an SGD update and serialized plan replay.
+
 ```python
 options = fq.ExecutionOptions(backend="jax", device="cpu", mode="statevector")
 result = fq.run(fq.Circuit(2).h(0).cx(0, 1), options=options)

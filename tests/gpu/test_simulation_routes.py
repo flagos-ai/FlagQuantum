@@ -114,3 +114,14 @@ def test_empty_circuit_stays_on_requested_device(route):
     torch.testing.assert_close(
         state.cpu(), torch.tensor([[1, 0, 0, 0]], dtype=torch.complex64)
     )
+
+
+def test_copyable_route_example(route, monkeypatch):
+    import importlib
+    import sys
+
+    backend, device, _ = route
+    family = device.split(":", 1)[0]
+    example = importlib.import_module(f"examples.simulation.routes.{backend}_{family}")
+    monkeypatch.setattr(sys, "argv", [example.__file__, "--device", device])
+    example.main()
