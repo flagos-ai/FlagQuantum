@@ -323,7 +323,7 @@ def test_accelerator_jobs_serialize_only_with_their_shared_hosts() -> None:
             # while holding only the A800 lock, defeating device exclusion.
             assert "a800-172" in labels or "multinode" in labels
         if path.name == "local-gpu.yml" and "inputs.pool" in str(job.get("runs-on")):
-            expected = "${{ contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}"
+            expected = "${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}"
         if concurrency.get("group") != expected:
             offenders.append(
                 f"{key} joins group {concurrency.get('group')!r} "
@@ -586,12 +586,15 @@ def test_cpu_image_qualification_rejects_forks_and_unprovisioned_hardware() -> N
         ("0, 0, 10\n1, 0, 0\n", None),
     ],
 )
+@pytest.mark.parametrize("assigned", ("", "2,3", "4,5"))
 def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
     occupancy: str,
     expected: str | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    assigned: str,
 ) -> None:
+    monkeypatch.setenv("FQ_GPU_ASSIGNED_DEVICES", assigned)
     document = yaml.safe_load((WORKFLOWS / "local-gpu.yml").read_text())
     steps = document["jobs"]["two-gpu-distributed-required"]["steps"]
     selector = next(
@@ -617,6 +620,8 @@ def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
             args[0], 0, stdout=occupancy
         ),
     )
+    if assigned == "4,5":
+        expected = None
     if expected is None:
         with pytest.raises(SystemExit, match="Two idle GPUs are required"):
             exec(compile(code, "<gpu-selection>", "exec"), {})
@@ -643,12 +648,15 @@ def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
         ("0, 33143, 63\n1, 2048, 0\n", None),
     ],
 )
+@pytest.mark.parametrize("assigned", ("", "0,1", "6,7"))
 def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
     occupancy: str,
     expected: str | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    assigned: str,
 ) -> None:
+    monkeypatch.setenv("FQ_GPU_ASSIGNED_DEVICES", assigned)
     job = _jobs(WORKFLOWS / "local-gpu.yml")["one-gpu-local"]
     selector = next(
         step["run"]
@@ -673,6 +681,8 @@ def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
             args[0], 0, stdout=occupancy
         ),
     )
+    if assigned == "6,7":
+        expected = None
     if expected is None:
         with pytest.raises(SystemExit, match="One idle GPU is required"):
             exec(compile(code, "<one-gpu-selection>", "exec"), {})
@@ -724,7 +734,7 @@ def test_one_gpu_gate_inherits_selection_and_preserves_frozen_campaigns() -> Non
     job = _jobs(WORKFLOWS / "local-gpu.yml")["one-gpu-local"]
     assert job["runs-on"] == ONE_GPU_ROUTE
     assert job["concurrency"] == {
-        "group": "${{ contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}",
+        "group": "${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}",
         "queue": "max",
     }
     assert (

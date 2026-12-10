@@ -67,7 +67,7 @@ def attempt(
         "cuda": {"flagquantum-cuda-1gpu", "flagquantum-cuda-1gpu-b"},
         "cuda-pair": {"flagquantum-cuda-2gpu", "flagquantum-cuda-2gpu-b"},
     }
-    gate_pools = {"flagquantum-a100", "a800-171", "a800-172"}
+    gate_pools = {"flagquantum-a100-pair", "a800-171", "a800-172"}
     allowed = gate_pools if gpu_gate else (cpu if lane == "cpu" else gpu[lane])
     if pool not in allowed:
         raise ValueError(f"Pool is not approved for {lane}: {pool}")
@@ -207,11 +207,7 @@ def main() -> int:
     parser.add_argument("--count", type=int, default=1)
     args = parser.parse_args()
     if args.gpu_gate:
-        pools = ["flagquantum-a100", "a800-171", "a800-172"]
-        # Use the independent A100 first for single-device work and the A800
-        # pair first for distributed work, allowing both gates to progress.
-        if args.gpu_gate == "cuda-pair":
-            pools = ["a800-171", "flagquantum-a100", "a800-172"]
+        pools = ["flagquantum-a100-pair", "a800-171", "a800-172"]
         return run_lane(pools, args.gpu_gate, 0, 1, gpu_gate=True)
     if args.campaign:
         jobs = [

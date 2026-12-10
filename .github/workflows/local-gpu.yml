@@ -257,7 +257,7 @@ jobs:
     # The multi-node lane uses both A800 hosts. Keep their local and scheduled
     # jobs in one group until that lane can reserve both hosts independently.
     concurrency:
-      group: ${{ contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}
+      group: ${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}
       queue: max
     timeout-minutes: 20
     steps:
@@ -511,7 +511,9 @@ jobs:
                   check=True, capture_output=True, text=True, timeout=30,
               )
               devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
-              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
+              assigned = os.environ.get("FQ_GPU_ASSIGNED_DEVICES", "")
+              allowed = {int(value) for value in assigned.split(",") if value}
+              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0 and (not allowed or index in allowed)]
               remaining = deadline - time.monotonic()
               if remaining > 0 and len(set(idle)) >= 1:
                   break
@@ -558,7 +560,7 @@ jobs:
     needs: prepare-source
     runs-on: ${{ fromJSON(inputs.pool || '["self-hosted","linux","gpu","flagquantum-local","a800-171"]') }}
     concurrency:
-      group: ${{ contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}
+      group: ${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}
       queue: max
     timeout-minutes: 30
     env:
@@ -644,7 +646,9 @@ jobs:
                   check=True, capture_output=True, text=True, timeout=30,
               )
               devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
-              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
+              assigned = os.environ.get("FQ_GPU_ASSIGNED_DEVICES", "")
+              allowed = {int(value) for value in assigned.split(",") if value}
+              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0 and (not allowed or index in allowed)]
               remaining = deadline - time.monotonic()
               if remaining > 0 and len(set(idle)) >= 2:
                   break
