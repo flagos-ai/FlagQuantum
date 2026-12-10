@@ -1521,3 +1521,69 @@ Run the transport and admission checks locally without GPU hardware or downloads
 python -m pytest tests/unit/test_ci_reference_environment.py \
   tests/unit/test_hardware_lane_policy.py -q
 ```
+
+### FlagCICD pool qualification and efficiency measurements
+
+The 2026-12-10 platform inventory contains sixteen R300 CPU scale sets,
+
+given by `flagcicd-r300-cpu01` through `flagcicd-r300-cpu16`. Each has
+minimum zero and maximum two runners, with a 4-core/16-GB CPU allocation.
+Registration count is not physical host count or guaranteed available capacity.
+The obsolete `flagcicd-r300-cpu115` route is not in that inventory.
+
+Run the locked-container canary against a branch before promoting its routing:
+
+```bash
+gh workflow run flagcicd-qualification.yml --ref BRANCH
+gh run list --workflow flagcicd-qualification.yml --branch BRANCH
+```
+
+This manual workflow tests three existing pools with at most two simultaneous
+jobs. It resolves Core Python 3.12 from `docker/ci/images.lock`, uses the job
+`container:` mechanism, installs the checkout without dependency resolution,
+requires the native CPU extension, and executes circuit, backend and smoke
+regressions. It retains the dependency lock, cgroup budget and JUnit report.
+Registry pull, container startup or compiler failures are qualification failures;
+none qualifies a pool merely because its runner is online. Existing required
+PR routes remain unchanged until this real workload passes. The broader
+`r300-validation.yml` diagnostic remains manual and limits inventory concurrency
+to four jobs.
+
+A new `flagquantum-cuda-1gpu` pool was created with the platform's K8s-specific
+A100 single-card/16-core/64-GB specification, minimum zero and maximum one.
+The platform reported `error` immediately after creation and supplied no
+instance history. This pool is not qualified and is not a required PR route.
+Resolve the platform provisioning error before dispatching workloads to it.
+K8s mode requires job `container:` for accelerator allocation; the existing
+nested Docker CPU action must not be reused as a GPU allocation mechanism.
+
+Promote accelerator pools only after a vendor-matched immutable image passes
+exact device-count checks, native complex arithmetic and gradients, FlagQuantum
+circuit execution and, for multi-card lanes, the actual collective/sharded tests.
+A100 CUDA evidence does not qualify MXC550, DCU, Ascend, MThreads, Kunlun,
+Enflame or Iluvatar. Ascend 910C evidence does not qualify the offered 910B.
+Keep unqualified vendor tests manual and outside required checks. Do not add
+nightly matrices for unavailable devices or claim support based on catalog entries.
+
+Compare the same workload tier, interpreter and hardware when assessing speed:
+
+```bash
+gh api repos/flagos-ai/FlagQuantum/actions/runs/RUN_ID/jobs --paginate --slurp > jobs.json
+python tools/ci/ci_run_metrics.py jobs.json
+```
+
+The report retains failures, counts incomplete jobs, and ranks completed job
+runtime. Summed job seconds describe aggregate execution cost, not PR wall time.
+The API lacks job enqueue timestamps: subtracting workflow creation from job
+start includes dependency and concurrency waits and must not be presented as
+runner queue time. Use step timings and platform instance history to distinguish
+image/source/dependency transfer from execution. Keep cold and warm runs separate.
+A full infrastructure PR intentionally runs more checks than a normal path-selected
+PR; comparing their totals is not an efficiency benchmark.
+
+Integration owns image refresh, pool qualification and routing changes. Update
+immutable image locks through the existing image publication workflow, canary the
+new revision, and retain the previous lock for rollback. If qualification fails,
+retain current routing and the failing evidence instead of widening the pool or
+skipping scientific checks. Review failed scheduled runs and requalify whenever
+the runner image, driver, framework, resource specification or image lock changes.

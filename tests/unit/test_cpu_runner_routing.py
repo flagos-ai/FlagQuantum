@@ -376,8 +376,10 @@ def test_sdk_jobs_retain_native_preflight_before_certification() -> None:
 
 def test_r300_manual_diagnostics_remain_available() -> None:
     workflow = yaml.safe_load((WORKFLOWS / "r300-validation.yml").read_text())
-    assert len(_inventoried_r300_labels()) == 17
-    assert workflow["jobs"]["resources"]["strategy"]["max-parallel"] == 17
+    assert _inventoried_r300_labels() == {
+        f"flagcicd-r300-cpu{i:02}" for i in range(1, 17)
+    }
+    assert workflow["jobs"]["resources"]["strategy"]["max-parallel"] == 4
     assert workflow["jobs"]["resources"]["timeout-minutes"] == 5
 
 

@@ -285,7 +285,7 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
         assert not any("pip install" in step.get("run", "") for step in steps)
     else:
         assert definition["timeout-minutes"] == (
-            "${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}"
+            "${{ github.event_name == 'pull_request' && needs.plan.outputs.full != 'true' && 60 || matrix.timeout-minutes }}"
         )
     if job == "coverage-shard":
         assert " ".join(definition["runs-on"].split()) == (
@@ -674,11 +674,21 @@ def test_pull_request_coverage_deduplicates_full_slow_conformance() -> None:
         if "python -m pytest" in str(step.get("run", ""))
     }
     assert set(steps) == {
-        "github.event_name == 'pull_request'",
-        "github.event_name != 'pull_request'",
+        "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'",
+        "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'",
     }
-    assert "and not slow" in steps["github.event_name == 'pull_request'"]
-    assert "and not slow" not in steps["github.event_name != 'pull_request'"]
+    assert (
+        "and not slow"
+        in steps[
+            "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'"
+        ]
+    )
+    assert (
+        "and not slow"
+        not in steps[
+            "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'"
+        ]
+    )
 
 
 def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
@@ -915,14 +925,28 @@ def test_the_release_matrix_leaves_capacity_for_other_repositories() -> None:
 def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
     ci = _document("ci.yml")
     events = ci.get("on", ci.get(True))
-    assert set(events) == {"pull_request", "workflow_dispatch", "schedule"}
+    assert set(events) == {"pull_request", "push", "workflow_dispatch", "schedule"}
+    assert events["push"] == {"branches": ["main"]}
     assert events["schedule"] == [{"cron": "0 18 * * *"}]
     # Stacked PRs can target fix/performance branches as well as main.
-    assert events["pull_request"] is None
+    assert events["pull_request"] == {
+        "types": [
+            "opened",
+            "synchronize",
+            "reopened",
+            "ready_for_review",
+            "labeled",
+            "unlabeled",
+        ]
+    }
     manual = _document("pre-commit.yaml")
     assert set(manual.get("on", manual.get(True))) == {"workflow_dispatch"}
     gpu = _document("local-gpu.yml")
-    assert set(gpu.get("on", gpu.get(True))) == {"pull_request", "workflow_dispatch"}
+    assert set(gpu.get("on", gpu.get(True))) == {
+        "pull_request",
+        "workflow_dispatch",
+        "schedule",
+    }
     assert _document("main-smoke.yml").get(True)["push"] == {"branches": ["main"]}
 
 
@@ -1028,7 +1052,8 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
-        if s.get("if") == "github.event_name != 'pull_request'"
+        if s.get("if")
+        == "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'"
     )
     assert "and not slow" not in coverage["run"]
     contexts = {job.get("name", key) for key, job in jobs.items()}

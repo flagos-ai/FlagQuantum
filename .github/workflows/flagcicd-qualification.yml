@@ -1,0 +1,92 @@
+name: FlagCICD locked CPU qualification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/flagcicd-qualification.yml
+      - docker/ci/images.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flagquantum-flagcicd-qualification
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: flagquantum-gh-2
+      queue: max
+    outputs:
+      image: ${{ steps.lock.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve the existing immutable Core environment
+        id: lock
+        shell: bash
+        run: |
+          image="$(awk '$1 == "core-py3.12" {print $2}' docker/ci/images.lock)"
+          [[ "$image" =~ ^ghcr\.io/flagos-ai/flagquantum-ci@sha256:[a-f0-9]{64}$ ]]
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+  native-cpu:
+    needs: plan
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.pool }}
+    timeout-minutes: 20
+    container:
+      image: ${{ needs.plan.outputs.image }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        pool: [flagcicd-r300-cpu01, flagcicd-r300-cpu08, flagcicd-r300-cpu16]
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      MAX_JOBS: '2'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source identity and immutable environment
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip check
+          python -c "import torch; assert torch.version.cuda is None"
+          mkdir -p qualification
+          cp /opt/flagquantum/requirements.lock qualification/requirements.lock
+          cp docker/ci/images.lock qualification/images.lock
+      - name: Measure the allocated cgroup budget
+        run: python -I tools/ci/ci_cpu_budget.py
+      - name: Build this revision without resolving external packages
+        run: python -m pip install --no-deps --no-build-isolation -e .
+      - name: Require the native CPU extension
+        run: |
+          python - <<'PY'
+          from flagquantum.simulation.kernels.native_cpu import adjoint
+          assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)
+          PY
+      - name: Execute native circuit and backend regressions
+        run: >-
+          python -m pytest tests/test_native_circuit.py tests/test_backends.py
+          tests/smoke/test_smoke_baseline.py -q --durations=25
+          --junitxml=qualification/pytest.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flagcicd-${{ matrix.pool }}-${{ github.run_attempt }}
+          path: |
+            qualification/
+            ${{ env.FQ_CI_REPORT_DIR }}
+          retention-days: 14

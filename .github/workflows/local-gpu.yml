@@ -35,6 +35,9 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: flagquantum-gh-2
+      queue: max
     permissions:
       contents: read
       pull-requests: read

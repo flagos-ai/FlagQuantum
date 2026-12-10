@@ -171,9 +171,9 @@ def main() -> int:
     trigger = gpu.split("jobs:", 1)[0]
     events = yaml.safe_load(trigger)
     declared = events.get("on", events.get(True, {}))
-    if set(declared) != {"pull_request", "workflow_dispatch"}:
+    if set(declared) != {"pull_request", "workflow_dispatch", "schedule"}:
         raise SystemExit(
-            "GPU workflow must run once per pull request or manual dispatch"
+            "GPU workflow must support pull requests, manual dispatch and scheduled regression"
         )
     print(
         f"validated {len(checks)} externally configured required checks "
