@@ -2,28 +2,9 @@ name: Local GPU Gate
 
 on:
   pull_request:
-    paths:
-      - flagquantum/core/**
-      - flagquantum/compiler/**
-      - flagquantum/runtime/**
-      - flagquantum/simulation/**
-      - flagquantum/compute/**
-      - flagquantum/circuit.py
-      - flagquantum/gradients.py
-      - flagquantum/training.py
-      - flagquantum/dynamic.py
-      - flagquantum/__init__.py
-      - flagquantum/_api.py
-      - tests/**
-      - tools/**
-      - config/**
-      - contracts/**
-      - docker/ci/**
-      - pyproject.toml
-      - setup.py
-      - .github/actions/**
-      - .github/workflows/local-gpu.yml
-      - .github/workflows/ci.yml
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  schedule:
+    - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
       precision_frontier:
@@ -51,7 +32,27 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      gpu: ${{ steps.select.outputs.gpu }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Select hardware validation from changed paths and labels
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/pr_ci_plan.py --gpu
+
   prepare-source:
+    needs: plan
+    if: needs.plan.outputs.gpu == 'true'
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
     runs-on: ubuntu-latest

@@ -1457,7 +1457,45 @@ The default native selection is
 
 Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer browser integration tests.
 
-### Reference transport and local GPU contention
+### PR, full-suite and scheduled validation
+
+Ordinary pull requests use the complete changed-path list to select native core,
+runtime, distributed CPU and affected optional integrations. Runtime and simulator
+implementation changes retain native execution regressions; they no longer select
+every provider SDK, FTQC oracle and renderer solely because they are execution
+code. Core IR, compiler and public API changes still select downstream consumers.
+Explicit FTQC, synthesis, drawer, notebook and SDK changes retain their matching
+checks. Unknown paths, infrastructure changes and incomplete diff discovery
+select the complete CI graph. Selected failures still fail `CI complete`.
+
+Apply `ci:run-full-test-suite` to a PR to select every CI job category, including
+coverage, dependency bounds, platform wheels and full slow coverage acceptances.
+Adding or removing the label replans the current revision. Pushes to `main`, the
+daily CI schedule and manual dispatch use the complete graph. The full graph
+reuses the existing isolated environments, locked CPU images, exact reference
+artifacts and duration-balanced partitions. No package manager migration is
+required to reuse those caches.
+
+The Local GPU Gate uses its own lightweight hosted planner. Execution contracts,
+accelerator implementations and hardware tests automatically select the existing
+one- and two-GPU regressions. Unrelated prose and ordinary unit-test changes do
+not allocate GPU runners. Either `gpu` or `ci:run-full-test-suite` requests GPU
+validation explicitly. Daily scheduled and manual runs also select both gates.
+The existing accelerator concurrency group serializes hardware use; no label
+permits a test failure to pass. Large frozen hardware campaigns remain manual.
+
+The complete CPU nightly tier runs every day, including slow tests, with pip
+download caching keyed by dependency policy and frozen source inventory. It
+retains private environments and dependency consistency checks. Existing weekly
+hardware work remains in `scheduled-hardware.yml`.
+
+For example, change `flagquantum/runtime/executors/local.py`: the default PR
+selects core/runtime/distributed regressions and GPU validation, while unrelated
+cloud SDK and renderer suites wait for the complete graph. To request those
+before merging, apply `ci:run-full-test-suite` in the PR labels menu. A docs-only
+PR skips GPU allocation; applying `gpu` explicitly exercises the hardware gate.
+
+### Bounded recovery during selected jobs
 
 Reference artifact downloads retain the nine-minute total deadline and at most
 two retries. Each curl attempt uses HTTP/1.1 and at most three minutes so a stalled
