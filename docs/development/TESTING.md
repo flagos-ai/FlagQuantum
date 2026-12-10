@@ -1553,9 +1553,30 @@ A new `flagquantum-cuda-1gpu` pool was created with the platform's K8s-specific
 A100 single-card/16-core/64-GB specification, minimum zero and maximum one.
 The platform reported `error` immediately after creation and supplied no
 instance history. This pool is not qualified and is not a required PR route.
-Resolve the platform provisioning error before dispatching workloads to it.
+After revisiting the settings page on the same day, its status changed to
+online without a configuration change. The earlier error's cause remains unknown.
+An online scale set does not prove successful GPU allocation or computation.
 K8s mode requires job `container:` for accelerator allocation; the existing
 nested Docker CPU action must not be reused as a GPU allocation mechanism.
+The R300 canary run 48501729898 failed in the platform custom container hook
+before checkout, followed by a null `jobPod` error during artifact cleanup.
+Pod events and controller logs are needed to identify the underlying startup
+failure; the job log alone cannot establish a registry or quota cause.
+
+Runner redundancy requires qualified capacity and explicit routing. Prefer two
+instances on separate hosts or clusters; two scale-set names do not establish
+separate failure domains. A pool maximum is a concurrency ceiling, not reserved
+capacity. GitHub `runs-on` label arrays are conjunctions, not fallback lists.
+Use a supported common capability label or an explicit dispatch route only after
+both destinations pass the same functional workload. Keep performance baselines
+tied to their declared hardware.
+
+Bound queue admission separately from running-job timeouts. A job timeout does
+not provide a runner queue deadline. A platform controller or independently
+running watchdog must detect stalled admission and route a bounded infrastructure
+retry to a qualified alternate. Retain both attempts and never retry numerical
+assertions into a passing result. Required checks must confirm actual successful
+test execution; unavailable hardware is not a passing test.
 
 Promote accelerator pools only after a vendor-matched immutable image passes
 exact device-count checks, native complex arithmetic and gradients, FlagQuantum
