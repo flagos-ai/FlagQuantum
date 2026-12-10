@@ -39,7 +39,9 @@ def numerical_failure(jobs: list[dict[str, object]]) -> bool:
     )
 
 
-def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
+def attempt(
+    pool: str, lane: str, shard: int, count: int, *, gpu_gate: bool = False
+) -> dict[str, object]:
     cpu = (
         {f"flagcicd-r300-cpu{i:02d}" for i in range(1, 17)}
         | {
@@ -52,33 +54,57 @@ def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
         "cuda": {"flagquantum-cuda-1gpu", "flagquantum-cuda-1gpu-b"},
         "cuda-pair": {"flagquantum-cuda-2gpu", "flagquantum-cuda-2gpu-b"},
     }
-    if pool not in (cpu if lane == "cpu" else gpu[lane]):
+    gate_pools = {"flagquantum-a100", "a800-171", "a800-172"}
+    allowed = gate_pools if gpu_gate else (cpu if lane == "cpu" else gpu[lane])
+    if pool not in allowed:
         raise ValueError(f"Pool is not approved for {lane}: {pool}")
     if not re.fullmatch(r"[a-f0-9]{40}", os.environ["GITHUB_SHA"]):
         raise ValueError("Expected an exact source commit")
     ticket = str(uuid.uuid4())
-    workflow = "actions/workflows/flagcicd-qualification.yml"
+    workflow = (
+        "actions/workflows/local-gpu.yml"
+        if gpu_gate
+        else "actions/workflows/flagcicd-qualification.yml"
+    )
+    inputs = (
+        {
+            "worker": lane,
+            "pool": json.dumps(
+                ["self-hosted", "linux", "gpu", "flagquantum-local", pool]
+            ),
+            "ticket": ticket,
+            "revision": os.environ["GITHUB_SHA"],
+        }
+        if gpu_gate
+        else {
+            "mode": "worker",
+            "pool": pool,
+            "lane": lane,
+            "ticket": ticket,
+            "shard": str(shard),
+            "count": str(count),
+            "revision": os.environ["GITHUB_SHA"],
+        }
+    )
+    title = f"GPU {lane} {ticket}" if gpu_gate else f"FlagCICD worker {ticket}"
+    scientific_names = (
+        {"One-GPU local behavior", "Required two-GPU correctness and lifecycle gate"}
+        if gpu_gate
+        else {"Execute scientific tests"}
+    )
     started = time.monotonic()
     request(
         f"{workflow}/dispatches",
         {
-            "ref": os.environ["GITHUB_REF_NAME"],
-            "inputs": {
-                "mode": "worker",
-                "pool": pool,
-                "lane": lane,
-                "ticket": ticket,
-                "shard": str(shard),
-                "count": str(count),
-                "revision": os.environ["GITHUB_SHA"],
-            },
+            "ref": os.environ.get("FQ_DISPATCH_REF", os.environ["GITHUB_REF_NAME"]),
+            "inputs": inputs,
         },
     )
     run_id = None
     while time.monotonic() - started < 120:
         runs = request(f"{workflow}/runs?event=workflow_dispatch&per_page=100")
         for run in runs["workflow_runs"]:
-            if run["display_title"] == f"FlagCICD worker {ticket}":
+            if run["display_title"] == title:
                 run_id = run["id"]
                 break
         if run_id is not None:
@@ -94,14 +120,18 @@ def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
         run = request(base)
         jobs = request(f"{base}/jobs?per_page=100")["jobs"]
         scientific_started = any(
-            step.get("name") == "Execute scientific tests"
+            step.get("name") in scientific_names
             and step.get("status") in {"in_progress", "completed"}
             for job in jobs
             for step in job.get("steps", [])
         )
         preparation_started = any(
             step.get("name")
-            in {"Clear stale sparse checkout settings", "Execute scientific tests"}
+            in {
+                "Clear stale sparse checkout settings",
+                "Allocate an isolated source area for this job",
+                *scientific_names,
+            }
             and step.get("status") in {"in_progress", "completed"}
             for job in jobs
             for step in job.get("steps", [])
@@ -113,7 +143,7 @@ def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
         )
         if run["status"] == "completed":
             success = run["conclusion"] == "success" and any(
-                step.get("name") == "Execute scientific tests"
+                step.get("name") in scientific_names
                 and step.get("conclusion") == "success"
                 for job in jobs
                 for step in job.get("steps", [])
@@ -126,7 +156,8 @@ def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
                 or (scientific_started and run["conclusion"] != "success"),
                 "conclusion": run["conclusion"],
             }
-        if (not preparation_started and elapsed > 420) or elapsed > 2400:
+        admission_deadline = 180 if gpu_gate else 420
+        if (not preparation_started and elapsed > admission_deadline) or elapsed > 2400:
             request(f"{base}/cancel", {})
             for _ in range(12):
                 if request(base)["status"] == "completed":
@@ -150,11 +181,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--campaign", action="store_true")
     parser.add_argument("--cpu-only", action="store_true")
+    parser.add_argument("--gpu-gate", choices=("cuda", "cuda-pair"))
     parser.add_argument("--pools", nargs="+", default=[])
     parser.add_argument("--lane", choices=("cpu", "cuda", "cuda-pair"), default="cpu")
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--count", type=int, default=1)
     args = parser.parse_args()
+    if args.gpu_gate:
+        pools = ["flagquantum-a100", "a800-171", "a800-172"]
+        # Use the independent A100 first for single-device work and the A800
+        # pair first for distributed work, allowing both gates to progress.
+        if args.gpu_gate == "cuda-pair":
+            pools = ["a800-171", "flagquantum-a100", "a800-172"]
+        return run_lane(pools, args.gpu_gate, 0, 1, gpu_gate=True)
     if args.campaign:
         jobs = [
             (
@@ -194,11 +233,17 @@ def main() -> int:
     return run_lane(args.pools, args.lane, args.shard, args.count)
 
 
-def run_lane(pools: list[str], lane: str, shard: int, count: int) -> int:
+def run_lane(
+    pools: list[str], lane: str, shard: int, count: int, *, gpu_gate: bool = False
+) -> int:
     results = []
     try:
         for pool in pools:
-            result = attempt(pool, lane, shard, count)
+            result = (
+                attempt(pool, lane, shard, count, gpu_gate=True)
+                if gpu_gate
+                else attempt(pool, lane, shard, count)
+            )
             results.append(result)
             if result["success"]:
                 return 0

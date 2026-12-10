@@ -187,9 +187,15 @@ runs the existing native circuit and backend regressions. GPU validation exercis
 existing eight-rank NCCL sharded forward and gradient differentials against dense
 references. These are correctness checks, not a scalability performance claim.
 
-Without `validate_pool=true`, the workflow retains its existing one- and two-GPU
-gates. A100 validation uses `flagquantum-accelerator-a100` and can run alongside
-A800 GPU work. A800 local and scheduled jobs retain `flagquantum-accelerator`
+The ordinary one- and two-GPU gates now use hosted bounded controllers. Single
+device work tries the existing A100 host, A800-171 and A800-172; two-device work
+tries A800-171, A100 and A800-172. Each attempt runs the full existing gate on
+the exact source revision. Admission is bounded to three minutes, and an
+assigned host waits at most one minute for idle physical devices. Infrastructure
+failures can switch hosts only after the previous run completes or cancellation
+is confirmed; scientific failures are terminal. Artifacts identify actual
+hardware, and CUDA/NCCL requirements remain in force. A100 attempts use
+`flagquantum-accelerator-a100` and can run alongside A800 GPU work. A800 local and scheduled jobs retain `flagquantum-accelerator`
 because the multi-node lane occupies both A800 hosts. Scheduled single-host jobs
 are pinned to A800-172 so they cannot use the A100 host under the A800 lock.
 

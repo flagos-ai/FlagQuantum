@@ -63,6 +63,33 @@ def test_assertion_step_is_terminal() -> None:
     )
 
 
+def test_gpu_gate_switches_hosts_only_before_scientific_execution(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    attempted = []
+
+    def attempt(pool, lane, shard, count, *, gpu_gate=False):
+        assert gpu_gate
+        attempted.append(pool)
+        return {
+            "pool": pool,
+            "url": "https://example.test/run",
+            "success": pool == "a800-171",
+            "terminal": False,
+            "conclusion": "success" if pool == "a800-171" else "failure",
+        }
+
+    monkeypatch.setattr(dispatch, "attempt", attempt)
+    assert (
+        dispatch.run_lane(
+            ["flagquantum-a100", "a800-171", "a800-172"], "cuda", 0, 1, gpu_gate=True
+        )
+        == 0
+    )
+    assert attempted == ["flagquantum-a100", "a800-171"]
+
+
 def test_queue_deadline_resets_when_runner_starts() -> None:
     from datetime import datetime, timezone
 

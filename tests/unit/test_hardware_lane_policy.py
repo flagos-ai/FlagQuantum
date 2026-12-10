@@ -33,7 +33,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 # The A100 validation host is independent and must not wait for the A800 pair.
 ACCELERATOR_GROUP = "flagquantum-accelerator"
 
-ONE_GPU_ROUTE = '${{ fromJSON((inputs.qng_ablation || inputs.precision_frontier) && \'["self-hosted","linux","gpu","flagquantum-local","a800-171"]\' || \'["self-hosted","linux","gpu","flagquantum-local","a800-172"]\') }}'
+ONE_GPU_ROUTE = '${{ fromJSON(inputs.pool || \'["self-hosted","linux","gpu","flagquantum-local","a800-171"]\') }}'
 
 A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
 
@@ -322,6 +322,8 @@ def test_accelerator_jobs_serialize_only_with_their_shared_hosts() -> None:
             # A generic GPU selector could choose the independent A100 host
             # while holding only the A800 lock, defeating device exclusion.
             assert "a800-172" in labels or "multinode" in labels
+        if path.name == "local-gpu.yml" and "inputs.pool" in str(job.get("runs-on")):
+            expected = "${{ contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}"
         if concurrency.get("group") != expected:
             offenders.append(
                 f"{key} joins group {concurrency.get('group')!r} "
@@ -426,7 +428,7 @@ def test_pull_requests_only_reach_provisioned_or_guarded_jobs() -> None:
     }
     allowed = {
         ("local-gpu.yml", "one-gpu-local"): "a800-171",
-        ("local-gpu.yml", "two-gpu-distributed-required"): "a800-172",
+        ("local-gpu.yml", "two-gpu-distributed-required"): "a800-171",
     }
     found = set()
     for name, (path, reaching) in sorted(_untrusted_workflow_jobs().items()):
@@ -721,7 +723,10 @@ def test_gpu_gate_waits_for_busy_devices_to_become_available(
 def test_one_gpu_gate_inherits_selection_and_preserves_frozen_campaigns() -> None:
     job = _jobs(WORKFLOWS / "local-gpu.yml")["one-gpu-local"]
     assert job["runs-on"] == ONE_GPU_ROUTE
-    assert job["concurrency"] == {"group": ACCELERATOR_GROUP, "queue": "max"}
+    assert job["concurrency"] == {
+        "group": "${{ contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}",
+        "queue": "max",
+    }
     assert (
         _jobs(WORKFLOWS / "local-gpu.yml")["two-gpu-distributed-required"][
             "concurrency"
