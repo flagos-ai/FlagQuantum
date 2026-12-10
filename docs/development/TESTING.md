@@ -1657,3 +1657,19 @@ be delayed; it only becomes scheduled after merging to the default branch.
 Use the bounded campaign controller when a precise admission deadline and
 automatic alternate dispatch are required. Existing required routes remain
 unpromoted until workload qualification passes.
+
+Campaign 48508271142 subsequently completed with failure after both bounded
+attempts for every lane. Its artifact 16387225082 retains ten lane histories.
+No lane reached scientific execution in that container campaign. The native
+CPU runs 48510311738 (new build-a pool) and 48510958157 (existing cpu01 pool)
+both acquired runners and passed checkout, signed system package setup and
+isolated Python creation, then entered CPU PyTorch installation. This evidence
+supersedes UI-only error labels as proof of whether those CPU pools can acquire
+a runner, but does not yet qualify their scientific workload.
+
+Worker dispatch now goes directly to its scale set; no serialized hosted
+planning job runs ahead of every worker. The controller validates its selected
+pool inventory. Workers run only for explicit worker dispatches. Seven minutes
+limits runner/container admission up to the first source-preparation step;
+checkout, package setup and scientific execution have separate bounded budgets.
+The independent queue backstop also scans manual qualification runs.

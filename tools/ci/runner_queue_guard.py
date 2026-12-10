@@ -46,7 +46,7 @@ def request(path: str, cancel: bool = False) -> object:
 def main() -> int:
     # A separate scheduled job cannot be held behind the affected run's job graph.
     # GitHub schedules can be delayed; this is a backstop, not a precise timer.
-    for workflow in ("ci.yml", "local-gpu.yml"):
+    for workflow in ("ci.yml", "local-gpu.yml", "flagcicd-qualification.yml"):
         runs = request(
             f"actions/workflows/{workflow}/runs?status=in_progress&per_page=20"
         )["workflow_runs"]
