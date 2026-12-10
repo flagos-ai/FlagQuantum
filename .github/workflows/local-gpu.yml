@@ -429,6 +429,7 @@ jobs:
           fi
           mv "$retry" "$FQ_CI_SOURCE_DIR"
       - name: Restore and verify this run's exact source commit
+        timeout-minutes: 3
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$FQ_GPU_SOURCE_SHA"
@@ -605,6 +606,7 @@ jobs:
       - *source_transport_5
       - *source_transport_6
       - name: Restore and verify this run's exact source commit
+        timeout-minutes: 3
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$FQ_GPU_SOURCE_SHA"

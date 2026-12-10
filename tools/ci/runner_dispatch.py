@@ -145,8 +145,15 @@ def attempt(
             for step in job.get("steps", [])
         )
         elapsed = time.monotonic() - started
+        active_steps = [
+            str(step.get("name"))
+            for job in jobs
+            for step in job.get("steps", [])
+            if step.get("status") == "in_progress"
+        ]
         print(
-            f"{pool}: {run['html_url']} status={run['status']} elapsed={elapsed:.0f}s",
+            f"{pool}: {run['html_url']} status={run['status']} "
+            f"attempt_elapsed={elapsed:.0f}s phase={', '.join(active_steps) or 'queued'}",
             flush=True,
         )
         if run["status"] == "completed":
@@ -165,7 +172,11 @@ def attempt(
                 "conclusion": run["conclusion"],
             }
         admission_deadline = 180 if gpu_gate else 420
-        if (not preparation_started and elapsed > admission_deadline) or elapsed > 2400:
+        if (
+            (not preparation_started and elapsed > admission_deadline)
+            or (gpu_gate and not scientific_started and elapsed > 600)
+            or elapsed > 2400
+        ):
             request(f"{base}/cancel", {})
             for _ in range(12):
                 if request(base)["status"] == "completed":
