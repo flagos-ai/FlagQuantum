@@ -18,6 +18,7 @@ import ast
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -597,6 +598,14 @@ def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
         if step.get("name") == "Select two idle physical GPUs"
     )
     code = selector.split("python - <<'PYTHON'\n", 1)[1].rsplit("PYTHON", 1)[0]
+    elapsed = 0.0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(time, "sleep", advance)
     environment = tmp_path / "environment"
     monkeypatch.setenv("GITHUB_ENV", str(environment))
     monkeypatch.setattr(
@@ -645,6 +654,14 @@ def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
         if step.get("name") == "Select one idle physical GPU"
     )
     code = selector.split("python - <<'PYTHON'\n", 1)[1].rsplit("PYTHON", 1)[0]
+    elapsed = 0.0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(time, "sleep", advance)
     environment = tmp_path / "environment"
     monkeypatch.setenv("GITHUB_ENV", str(environment))
     monkeypatch.setattr(
@@ -661,6 +678,44 @@ def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
     else:
         exec(compile(code, "<one-gpu-selection>", "exec"), {})
         assert environment.read_text() == f"CUDA_VISIBLE_DEVICES={expected}\n"
+
+
+@pytest.mark.parametrize("count", (1, 2))
+def test_gpu_gate_waits_for_busy_devices_to_become_available(
+    count: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_name = "one-gpu-local" if count == 1 else "two-gpu-distributed-required"
+    job = _jobs(WORKFLOWS / "local-gpu.yml")[job_name]
+    selector = next(
+        step["run"]
+        for step in job["steps"]
+        if step.get("name", "").startswith("Select ")
+    )
+    code = selector.split("python - <<'PYTHON'\n", 1)[1].rsplit("PYTHON", 1)[0]
+    elapsed = 0.0
+    calls = 0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    def query(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        occupancy = "0, 2000, 70\n1, 2000, 70\n" if calls == 1 else "0, 4, 0\n1, 4, 0\n"
+        return subprocess.CompletedProcess("nvidia-smi", 0, stdout=occupancy)
+
+    target = tmp_path / "environment"
+    monkeypatch.setenv("GITHUB_ENV", str(target))
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(time, "sleep", advance)
+    monkeypatch.setattr(subprocess, "run", query)
+    exec(compile(code, "<gpu-selection>", "exec"), {})
+    assert calls == 2
+    assert elapsed == 15
+    assert (
+        target.read_text() == f"CUDA_VISIBLE_DEVICES={'0' if count == 1 else '0,1'}\n"
+    )
 
 
 def test_one_gpu_gate_inherits_selection_and_preserves_frozen_campaigns() -> None:

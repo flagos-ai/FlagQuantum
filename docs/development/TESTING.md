@@ -1456,3 +1456,30 @@ The default native selection is
 `python -m pytest -m "(smoke or unit) and not ftqc_reference and not graphviz_render" -q`.
 
 Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer browser integration tests.
+
+### Reference transport and local GPU contention
+
+Reference artifact downloads retain the nine-minute total deadline and at most
+two retries. Each curl attempt uses HTTP/1.1 and at most three minutes so a stalled
+connection cannot consume the entire retry budget. Subsequent attempts refresh
+the signed location and resume the staged bytes. Transient location lookup errors
+also retry within the same deadline. The existing run identity, archive digest,
+host cache locking, private installation and complete test selections still apply.
+
+The local one- and two-GPU gates poll occupancy every fifteen seconds for up to
+five minutes before failing resource admission. They retain the shared accelerator
+concurrency group and the existing job limits; waiting consumes that job budget.
+Device queries and malformed responses still fail immediately. This wait does
+not reserve devices against workloads launched outside the CI concurrency group;
+the existing performance occupancy checks remain required.
+
+Contributor workflow: update a runtime PR and inspect its Local GPU Gate and
+reference jobs. A briefly occupied GPU can become available without rerunning the
+job, and a transient artifact connection can resume without restarting tests.
+Persistent contention, failed downloads and failed tests still block the gate.
+Run the transport and admission checks locally without GPU hardware or downloads:
+
+```sh
+python -m pytest tests/unit/test_ci_reference_environment.py \
+  tests/unit/test_hardware_lane_policy.py -q
+```

@@ -421,20 +421,29 @@ jobs:
           if [ -d "$output-watchdog" ]; then cp -a "$output-watchdog" hardware-run/qng-watchdog; fi
       - name: Select one idle physical GPU
         if: ${{ !inputs.qng_ablation && !inputs.precision_frontier }}
+        timeout-minutes: 6
         run: |
           python - <<'PYTHON'
           import os
           import subprocess
+          import time
           from pathlib import Path
 
-          result = subprocess.run(
-              ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
-              check=True, capture_output=True, text=True, timeout=30,
-          )
-          devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
-          idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
-          if len(set(idle)) < 1:
-              raise SystemExit("One idle GPU is required; other workloads must finish first")
+          deadline = time.monotonic() + 300
+          while True:
+              result = subprocess.run(
+                  ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
+                  check=True, capture_output=True, text=True, timeout=30,
+              )
+              devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
+              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
+              remaining = deadline - time.monotonic()
+              if remaining > 0 and len(set(idle)) >= 1:
+                  break
+              if remaining <= 0:
+                  raise SystemExit("One idle GPU is required; resource wait exceeded 300 seconds")
+              print(f"Waiting for one idle GPU; available={len(set(idle))}, remaining={remaining:.0f}s", flush=True)
+              time.sleep(min(15, remaining))
           selected = str(idle[0])
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
               output.write(f"CUDA_VISIBLE_DEVICES={selected}\n")
@@ -543,20 +552,29 @@ jobs:
           python -c "import pytest, torch"
           python -m pip install --no-deps --no-build-isolation -e .
       - name: Select two idle physical GPUs
+        timeout-minutes: 6
         run: |
           python - <<'PYTHON'
           import os
           import subprocess
+          import time
           from pathlib import Path
 
-          result = subprocess.run(
-              ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
-              check=True, capture_output=True, text=True, timeout=30,
-          )
-          devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
-          idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
-          if len(set(idle)) < 2:
-              raise SystemExit("Two idle GPUs are required; other workloads must finish first")
+          deadline = time.monotonic() + 300
+          while True:
+              result = subprocess.run(
+                  ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
+                  check=True, capture_output=True, text=True, timeout=30,
+              )
+              devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
+              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
+              remaining = deadline - time.monotonic()
+              if remaining > 0 and len(set(idle)) >= 2:
+                  break
+              if remaining <= 0:
+                  raise SystemExit("Two idle GPUs are required; resource wait exceeded 300 seconds")
+              print(f"Waiting for two idle GPUs; available={len(set(idle))}, remaining={remaining:.0f}s", flush=True)
+              time.sleep(min(15, remaining))
           selected = ",".join(map(str, idle[:2]))
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
               output.write(f"CUDA_VISIBLE_DEVICES={selected}\n")
