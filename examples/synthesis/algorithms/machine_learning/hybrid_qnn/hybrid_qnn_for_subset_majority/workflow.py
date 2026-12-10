@@ -64,7 +64,7 @@ class SubsetMajorityNetwork(nn.Module):
             init=torch.zeros(3, dtype=torch.float64),
             policy=fq.RuntimePolicy(
                 execution_options=fq.ExecutionOptions(
-                    mode="statevector",
+                    method="statevector",
                     backend="pytorch",
                     device="cpu",
                     precision="complex128",

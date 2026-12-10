@@ -14,7 +14,7 @@ ObservableKind = Literal["z", "z_sum", "hamiltonian"]
 
 
 def _module_execution_defaults() -> ExecutionOptions:
-    return ExecutionOptions(mode="statevector", backend="pytorch")
+    return ExecutionOptions(method="statevector", backend="pytorch")
 
 
 @dataclass(frozen=True, init=False)
@@ -77,8 +77,8 @@ class RuntimePolicy:
             raise TypeError("correctness_debug must be a bool")
 
     @property
-    def mode(self) -> str:
-        return self.execution_options.mode or "statevector"
+    def method(self) -> str:
+        return self.execution_options.method or "statevector"
 
     @property
     def backend(self) -> str:

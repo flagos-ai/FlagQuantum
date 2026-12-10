@@ -203,7 +203,7 @@ def test_coherent_reference_matches_direct_and_unexpanded_public_execution(
         circuit,
         outputs=fq.probabilities(list(range(case.n))),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             precision="complex128",
             allow_approximate=False,

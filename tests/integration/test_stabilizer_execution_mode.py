@@ -103,7 +103,7 @@ def test_the_requested_wire_order_is_the_output_column_order() -> None:
     all_wires = _run(circuit)
     subset = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="stabilizer", shots=64, seed=7),
+        options=fq.ExecutionOptions(method="stabilizer", shots=64, seed=7),
         outputs=fq.samples(qubits=[2, 0]),
     )
 
@@ -117,7 +117,7 @@ def test_counts_answer_the_same_request_as_samples() -> None:
     samples = _run(circuit)
     counts = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="stabilizer", shots=64, seed=7),
+        options=fq.ExecutionOptions(method="stabilizer", shots=64, seed=7),
         outputs=fq.counts(),
     )
 
@@ -136,7 +136,7 @@ def test_a_width_no_amplitude_store_can_hold_is_planned_and_run() -> None:
 
     result = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="stabilizer", shots=4, seed=1),
+        options=fq.ExecutionOptions(method="stabilizer", shots=4, seed=1),
         outputs=fq.samples(),
     )
 
@@ -204,7 +204,7 @@ def test_an_expectation_runs_without_a_shot_count() -> None:
 
     result = fq.run(
         _bell(),
-        options=fq.ExecutionOptions(mode="stabilizer"),
+        options=fq.ExecutionOptions(method="stabilizer"),
         outputs=fq.expectation(fq.Z(0) @ fq.Z(1), name="zz"),
     )
 
@@ -225,12 +225,12 @@ def test_the_exact_expectation_agrees_with_the_amplitude_path() -> None:
     for index, term in enumerate(terms):
         tableau = fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode="stabilizer"),
+            options=fq.ExecutionOptions(method="stabilizer"),
             outputs=fq.expectation(term, name=f"t{index}"),
         ).expectation(f"t{index}")
         dense = fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             outputs=fq.expectation(term, name=f"t{index}"),
         ).expectation(f"t{index}")
 
@@ -248,7 +248,7 @@ def test_a_signed_observable_gets_the_tableau_sign() -> None:
 
     result = fq.run(
         _bell(),
-        options=fq.ExecutionOptions(mode="stabilizer"),
+        options=fq.ExecutionOptions(method="stabilizer"),
         outputs=fq.expectation(fq.Y(0) @ fq.Y(1), name="yy"),
     )
 
@@ -260,7 +260,7 @@ def test_a_weighted_observable_is_summed_over_its_terms() -> None:
 
     result = fq.run(
         _bell(),
-        options=fq.ExecutionOptions(mode="stabilizer"),
+        options=fq.ExecutionOptions(method="stabilizer"),
         outputs=fq.expectation(
             0.5 * (fq.X(0) @ fq.X(1)) - fq.Z(0) + 2 * fq.I(),
         ),
@@ -274,7 +274,7 @@ def test_an_expectation_and_a_sample_share_one_run() -> None:
 
     result = fq.run(
         _bell(),
-        options=fq.ExecutionOptions(mode="stabilizer", shots=32, seed=4),
+        options=fq.ExecutionOptions(method="stabilizer", shots=32, seed=4),
         outputs=(fq.expectation(fq.Z(0) @ fq.Z(1), name="zz"), fq.samples()),
     )
 
@@ -388,12 +388,12 @@ def test_a_channel_in_the_program_reaches_the_tableau_route() -> None:
 
     inline = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED),
+        options=fq.ExecutionOptions(method="stabilizer", shots=_SHOTS, seed=_SEED),
         outputs=fq.samples(),
     )
     modelled = fq.run(
         _ghz(3),
-        options=fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED),
+        options=fq.ExecutionOptions(method="stabilizer", shots=_SHOTS, seed=_SEED),
         outputs=fq.samples(),
         noise_model=model,
     )
@@ -426,7 +426,7 @@ def test_a_channel_breaks_the_correlation_the_noiseless_circuit_keeps() -> None:
 
     model = noise_noise.NoiseModel()
     model.add(("cx",), noise_channels.depolarizing_channel(_CHANNEL_PROBABILITY))
-    options = fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED)
+    options = fq.ExecutionOptions(method="stabilizer", shots=_SHOTS, seed=_SEED)
 
     clean = fq.run(_ghz(3), options=options, outputs=fq.samples())
     inline = fq.run(_noisy_ghz(), options=options, outputs=fq.samples())
@@ -460,14 +460,14 @@ def test_a_model_route_is_lowered_once_rather_than_twice() -> None:
     model.add(("cx",), noise_channels.depolarizing_channel(_CHANNEL_PROBABILITY))
     routed = fq.run(
         _ghz(3),
-        options=fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED),
+        options=fq.ExecutionOptions(method="stabilizer", shots=_SHOTS, seed=_SEED),
         outputs=fq.samples(),
         noise_model=model,
     )
     reference = fq.run(
         _ghz(3),
         options=fq.ExecutionOptions(
-            mode="density_matrix", shots=_REFERENCE_SHOTS, seed=_SEED
+            method="density_matrix", shots=_REFERENCE_SHOTS, seed=_SEED
         ),
         outputs=fq.samples(),
         noise_model=model,
@@ -486,7 +486,7 @@ def test_a_noisy_run_reports_counts_rather_than_only_samples() -> None:
 
     result = fq.run(
         _noisy_ghz(),
-        options=fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED),
+        options=fq.ExecutionOptions(method="stabilizer", shots=_SHOTS, seed=_SEED),
         outputs=fq.counts(),
     )
 
@@ -497,7 +497,7 @@ def test_a_noisy_run_reports_counts_rather_than_only_samples() -> None:
 
 
 def test_a_noisy_run_is_reproducible_from_its_seed() -> None:
-    options = fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED)
+    options = fq.ExecutionOptions(method="stabilizer", shots=_SHOTS, seed=_SEED)
     first = fq.run(_noisy_ghz(), options=options, outputs=fq.samples())
     second = fq.run(_noisy_ghz(), options=options, outputs=fq.samples())
 
@@ -513,7 +513,7 @@ def test_a_noisy_run_reports_the_plan_it_executed() -> None:
 
     plan = fq.plan(
         _noisy_ghz(),
-        options=fq.ExecutionOptions(mode="stabilizer", shots=_SHOTS, seed=_SEED),
+        options=fq.ExecutionOptions(method="stabilizer", shots=_SHOTS, seed=_SEED),
         outputs=fq.samples(),
     )
     first = execute_plan(plan)
@@ -528,7 +528,7 @@ def test_a_noisy_run_refuses_an_exact_value_request() -> None:
     with pytest.raises(CapabilityError, match="has no exact value for one"):
         fq.run(
             _noisy_ghz(),
-            options=fq.ExecutionOptions(mode="stabilizer"),
+            options=fq.ExecutionOptions(method="stabilizer"),
             outputs=[fq.expectation(fq.Z(0))],
         )
 
@@ -540,7 +540,7 @@ def test_a_noisy_run_refuses_a_gate_outside_the_clifford_set() -> None:
     with pytest.raises(CapabilityError, match="outside that set: instruction 4 't'"):
         fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode="stabilizer", shots=16, seed=_SEED),
+            options=fq.ExecutionOptions(method="stabilizer", shots=16, seed=_SEED),
             outputs=fq.samples(),
         )
 
@@ -552,6 +552,6 @@ def test_a_noisy_run_still_refuses_the_representations_that_hold_amplitudes() ->
     ):
         fq.run(
             _noisy_ghz(),
-            options=fq.ExecutionOptions(mode="mps", shots=16),
+            options=fq.ExecutionOptions(method="mps", shots=16),
             outputs=fq.samples(),
         )

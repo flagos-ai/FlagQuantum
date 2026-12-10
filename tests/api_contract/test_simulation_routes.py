@@ -17,7 +17,7 @@ def test_cpu_bell_state_and_serialized_replay(backend, precision):
     if backend == "jax":
         pytest.importorskip("jax")
     circuit = fq.Circuit(2, dtype=getattr(torch, precision)).h(0).cx(0, 1)
-    options = fq.ExecutionOptions(backend=backend, device="cpu", mode="statevector")
+    options = fq.ExecutionOptions(backend=backend, device="cpu", method="statevector")
     direct = fq.run(circuit, options=options)
     restored = fq.ExecutionPlan.from_dict(direct.plan.to_dict())
     replay = fq.run(restored)
@@ -112,7 +112,7 @@ def test_jax_rejects_unified_mps_instead_of_changing_representation():
     with pytest.raises(CapabilityError, match="noiseless statevector"):
         fq.plan(
             fq.Circuit(2),
-            options=fq.ExecutionOptions(backend="jax", device="cpu", mode="mps"),
+            options=fq.ExecutionOptions(backend="jax", device="cpu", method="mps"),
         )
 
 
@@ -139,7 +139,7 @@ def test_jax_dependency_failure_is_actionable(monkeypatch):
     "option_changes,message",
     [
         ({"batch_size": 2}, "batch_size=1"),
-        ({"mode": "mps"}, "noiseless statevector"),
+        ({"method": "mps"}, "noiseless statevector"),
         ({"shots": 10}, "without shots"),
     ],
 )

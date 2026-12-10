@@ -29,7 +29,7 @@ noise = (
 exact = fq.run(
     circuit,
     noise_model=noise,
-    options=fq.ExecutionOptions(mode="density_matrix"),
+    options=fq.ExecutionOptions(method="density_matrix"),
     outputs=fq.expectation(fq.Z(0) + fq.Z(1)),
 )
 exact_z = exact.expectation()
@@ -77,7 +77,7 @@ noise = (
 result = fq.run(
     circuit,
     options=fq.ExecutionOptions(
-        mode="auto",
+        method="auto",
         device="cpu",
         shots=1_000,
         seed=42,

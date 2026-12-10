@@ -331,7 +331,7 @@ def _run_circuit(
 ) -> float:
     import flagquantum as fq
 
-    options = None if mode is None else fq.ExecutionOptions(mode=mode)
+    options = None if mode is None else fq.ExecutionOptions(method=mode)
     result = fq.run(
         _build(row),
         outputs=_selection(list(qubits), log_base=log_base),
@@ -593,12 +593,12 @@ def _refusal_errors(contract: dict[str, Any]) -> list[str]:
         ),
         "a sampling mode is refused by name": lambda: fq.run(
             bell,
-            options=fq.ExecutionOptions(mode="stabilizer"),
+            options=fq.ExecutionOptions(method="stabilizer"),
             outputs=fq.vn_entropy([0]),
         ),
         "a noisy program refuses every mode that cannot hold a mixed state": lambda: fq.run(
             _damped_program(),
-            options=fq.ExecutionOptions(mode="mps"),
+            options=fq.ExecutionOptions(method="mps"),
             outputs=fq.vn_entropy([0]),
             noise_model=_damped_model(),
         ),
@@ -702,7 +702,7 @@ def measure() -> dict[str, Any]:
                 fq.run(
                     circuit,
                     outputs=_selection(list(qubits)),
-                    options=fq.ExecutionOptions(mode=str(mode)),
+                    options=fq.ExecutionOptions(method=str(mode)),
                 ).vn_entropy[0]
             )
         rows.append(

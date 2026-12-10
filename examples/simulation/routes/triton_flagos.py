@@ -38,7 +38,7 @@ def main() -> None:
     options = fq.ExecutionOptions(
         backend="triton",
         device=args.device,
-        mode="statevector",
+        method="statevector",
         precision="complex64",
         require_gradients=True,
         allow_backend_fallback=False,

@@ -117,7 +117,7 @@ def worker(width: int, batch: int, depth: int, rotation: int = 0) -> dict[str, A
                     fq.ExecutionOptions()
                     if route == "fq_default"
                     else fq.ExecutionOptions(
-                        backend="jax", mode=route.removeprefix("fq_jax_")
+                        backend="jax", method=route.removeprefix("fq_jax_")
                     )
                 )
                 model = fq.Module(

@@ -96,7 +96,7 @@ def test_core_runtime_plan_characterizes_nested_strictness_and_hashing() -> None
 
 def test_execution_options_characterizes_versioned_strict_round_trip() -> None:
     options = ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         precision="complex128",
         require_gradients=True,
     )

@@ -33,7 +33,7 @@ def _check(selection: Selection, expected: Mapping[tuple[int, ...], complex]) ->
     row = selection.selected
     assert row is not None and row.target is not None and row.arithmetic is not None
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

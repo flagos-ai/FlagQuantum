@@ -218,7 +218,7 @@ def plan_runtime_inputs(
         program_constraints=circuit_execution_constraints(circuit),
     )
     if (
-        resolved.mode not in ("auto", "statevector")
+        resolved.method not in ("auto", "statevector")
         or resolved.backend not in ("auto", "pytorch", "torch", "jax", "triton")
         or resolved.device.split(":", 1)[0] not in ("auto", "cpu", "cuda", "flagos")
         or resolved.target not in ("auto", "state")

@@ -60,7 +60,7 @@ def candidate(function, strategy):
 def test_all_16_basis_inputs_and_both_xor_targets_on_real_cpu(strategy, function):
     lowered = candidate(function, strategy)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

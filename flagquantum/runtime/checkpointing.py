@@ -211,7 +211,7 @@ def _topology(module: torch.nn.Module) -> dict[str, Any]:
     backend = str(dist.get_backend()) if initialized else "single_process"
     state_group = getattr(owner, "_state_process_group", None)
     distributed_state = (
-        getattr(getattr(owner, "policy", None), "mode", None) == "statevector"
+        getattr(getattr(owner, "policy", None), "method", None) == "statevector"
         and actual_world_size > 1
     )
     if initialized and (state_group is not None or distributed_state):

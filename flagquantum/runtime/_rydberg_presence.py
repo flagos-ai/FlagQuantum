@@ -366,7 +366,7 @@ def execute_presence_plan(plan: LindbladPlan) -> ExecutionResult:
         plan=plan,
         measurements=tuple(records),
         runtime={
-            "mode": "density_matrix",
+            "method": "density_matrix",
             "backend": "pytorch",
             "device": str(trajectory.device),
             "precision": "complex128",

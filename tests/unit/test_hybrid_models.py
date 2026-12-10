@@ -263,15 +263,15 @@ def test_energy_model_rejects_non_tensor_quantum_output() -> None:
 
 def test_classifier_policy_switch_does_not_change_model_class() -> None:
     model = HybridQuantumClassifier()
-    assert model.quantum.policy.mode == "statevector"
+    assert model.quantum.policy.method == "statevector"
     model.set_runtime_policy(
         fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode="statevector"),
+            execution_options=fq.ExecutionOptions(method="statevector"),
             observable_qubits=(1,),
         )
     )
     assert isinstance(model, HybridQuantumClassifier)
-    assert model.quantum.policy.mode == "statevector"
+    assert model.quantum.policy.method == "statevector"
 
 
 def test_hybrid_policy_switch_synchronizes_jax_cache_and_debug_hook() -> None:

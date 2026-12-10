@@ -23,7 +23,7 @@ def _model(mode: str = "statevector") -> fq.Module:
         parameters={"encoder": (), "readout": ()},
         init={"encoder": 0.4, "readout": 0.7},
         dtype=torch.float64,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(mode=mode)),
+        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(method=mode)),
     )
 
 

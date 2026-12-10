@@ -177,7 +177,7 @@ def test_same_arithmetic_consumer_accepts_an_independent_frontend_producer(
     circuit = fq.Circuit(18, dtype=torch.complex128)
     circuit.h(0).h(1).s(0).x(4).x(5).compose(lowered)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

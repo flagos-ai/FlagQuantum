@@ -79,7 +79,7 @@ def main() -> None:
         policy=fq.RuntimePolicy(
             execution_options=fq.ExecutionOptions(
                 backend="jax",
-                mode=args.mode,
+                method=args.mode,
                 allow_backend_fallback=False,
             ),
             observable="hamiltonian",

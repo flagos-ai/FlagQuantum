@@ -172,8 +172,10 @@ examples from that working copy.
 The [agreed interface design](docs/api-changes/FQ-SIMULATION-BACKEND-DEVICE-20261209.md)
 separates two choices: `backend` selects
 the numerical execution implementation, and `device` selects the execution
-environment. Simulation methods such as statevector, MPS, and tensor network
-are a separate choice; their availability depends on the selected route.
+environment. `method` selects the simulation algorithm, such as `statevector`,
+`mps`, or `tensor_network`; its availability depends on the selected route.
+Use `method` in options and serialized plans. The previous `mode` selector
+is no longer accepted; recreate saved plans that use the old field.
 
 > [!NOTE]
 > Pass `backend` and `device` through `fq.ExecutionOptions`, not as additional
@@ -202,7 +204,7 @@ Run a complete example for each combination in
 checks forward values, gradients, an SGD update and serialized plan replay.
 
 ```python
-options = fq.ExecutionOptions(backend="jax", device="cpu", mode="statevector")
+options = fq.ExecutionOptions(backend="jax", device="cpu", method="statevector")
 result = fq.run(fq.Circuit(2).h(0).cx(0, 1), options=options)
 assert result.statevector().shape == (1, 4)
 ```

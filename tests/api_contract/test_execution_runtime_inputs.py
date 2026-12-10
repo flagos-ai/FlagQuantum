@@ -258,10 +258,10 @@ def test_unmarked_and_conflicting_plans_fail_before_planning(
 @pytest.mark.parametrize(
     "options",
     [
-        fq.ExecutionOptions(mode="density_matrix"),
-        fq.ExecutionOptions(mode="mps"),
-        fq.ExecutionOptions(mode="tensor_network"),
-        fq.ExecutionOptions(mode="stabilizer"),
+        fq.ExecutionOptions(method="density_matrix"),
+        fq.ExecutionOptions(method="mps"),
+        fq.ExecutionOptions(method="tensor_network"),
+        fq.ExecutionOptions(method="stabilizer"),
         fq.ExecutionOptions(backend="jax", device="flagos"),
         fq.ExecutionOptions(batch_size=2),
         fq.ExecutionOptions(shots=10),
@@ -332,7 +332,7 @@ def test_plan_and_extension_tampering_fail_before_execution(
         elif change == "version":
             changed["extensions"][0]["version"] = "unsupported"
         elif change == "mode":
-            changed["decision"]["mode"] = "mps"
+            changed["decision"]["method"] = "mps"
         elif change == "memory":
             changed["decision"]["memory_limit_bytes"] = 1
             changed["resolved_options"]["memory_limit_bytes"] = 1

@@ -54,7 +54,7 @@ def _fill(module: fq.Module, value: float) -> None:
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
 def test_a_bound_non_finite_angle_is_refused(mode: str, value: float) -> None:
-    module = _module(mode=mode)
+    module = _module(method=mode)
     module()
     _fill(module, value)
 
@@ -242,7 +242,7 @@ def test_the_jax_backend_refuses_the_same_way(mode: str, value: float) -> None:
         init=torch.tensor([0.2], dtype=torch.float64),
         dtype=torch.float64,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend="jax", mode=mode)
+            execution_options=fq.ExecutionOptions(backend="jax", method=mode)
         ),
     )
     module()

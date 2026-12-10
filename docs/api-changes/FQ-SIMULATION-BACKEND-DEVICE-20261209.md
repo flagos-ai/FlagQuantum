@@ -38,11 +38,11 @@ These are target built-in combinations, not operation-coverage claims.
 
 ## Public configuration
 
-Reuse `ExecutionOptions.backend` and `ExecutionOptions.device`, passed through
-the existing `fq.plan` and `fq.run` options parameter. Keep `mode` as the
-representation selector; do not add a competing `method` field or parallel
-backend/device keywords on `fq.run`. Public signatures, schema versions,
-defaults and protected snapshots are unchanged by this PR.
+Use ExecutionOptions.backend, ExecutionOptions.device and ExecutionOptions.method
+through the existing fq.plan/fq.run options parameter. The later
+[authorized breaking rename](FQ-SIMULATION-METHOD-20261210.md) replaces the original
+mode selector without an alias or compatibility reader. This supersedes the
+original decision to preserve selector spelling in #1407.
 
 Preserve `None` inheritance, field precedence, `auto` defaults and device-index
 forms such as `cuda:0`. An explicit backend overrides automatic engine
@@ -134,7 +134,7 @@ assert state.shape[-1] == 4
 Implemented configuration for the admitted local JAX statevector scope:
 
 ```python
-options = fq.ExecutionOptions(mode="statevector", backend="jax", device="cpu")
+options = fq.ExecutionOptions(method="statevector", backend="jax", device="cpu")
 result = fq.run(fq.Circuit(2).h(0).cx(0, 1), options=options)
 assert result.statevector().shape == (1, 4)
 ```

@@ -71,7 +71,7 @@ def module(mode: str, *, builder=build) -> fq.Module:
         hamiltonian=mixed_pauli_sum(),
         policy=fq.RuntimePolicy(
             execution_options=fq.ExecutionOptions(
-                mode=mode,
+                method=mode,
                 precision="complex128",
                 allow_backend_fallback=False,
             ),
@@ -165,7 +165,7 @@ def test_tensor_network_hamiltonian_reports_the_observed_contraction_peak() -> N
         hamiltonian=hamiltonian,
         policy=fq.RuntimePolicy(
             execution_options=fq.ExecutionOptions(
-                mode="tensor_network",
+                method="tensor_network",
                 precision="complex128",
                 allow_backend_fallback=False,
             ),
@@ -224,7 +224,7 @@ def test_tensor_network_hamiltonian_contracts_one_network_for_the_whole_sum(
             hamiltonian=many_term_hamiltonian(width),
             policy=fq.RuntimePolicy(
                 execution_options=fq.ExecutionOptions(
-                    mode="tensor_network",
+                    method="tensor_network",
                     precision="complex128",
                     allow_backend_fallback=False,
                 ),
@@ -251,7 +251,7 @@ def test_tensor_network_hamiltonian_agrees_with_statevector_on_many_terms() -> N
             hamiltonian=many_term_hamiltonian(width),
             policy=fq.RuntimePolicy(
                 execution_options=fq.ExecutionOptions(
-                    mode=mode,
+                    method=mode,
                     precision="complex128",
                     allow_backend_fallback=False,
                 ),
@@ -296,7 +296,7 @@ def test_tensor_network_hamiltonian_refuses_a_qubit_outside_the_circuit() -> Non
         hamiltonian=hamiltonian,
         policy=fq.RuntimePolicy(
             execution_options=fq.ExecutionOptions(
-                mode="tensor_network",
+                method="tensor_network",
                 precision="complex128",
                 allow_backend_fallback=False,
             ),
@@ -325,7 +325,7 @@ def test_tensor_network_hamiltonian_includes_a_constant_term() -> None:
         ),
         policy=fq.RuntimePolicy(
             execution_options=fq.ExecutionOptions(
-                mode="tensor_network",
+                method="tensor_network",
                 precision="complex128",
                 allow_backend_fallback=False,
             ),
@@ -343,7 +343,7 @@ def test_tensor_network_hamiltonian_includes_a_constant_term() -> None:
         ),
         policy=fq.RuntimePolicy(
             execution_options=fq.ExecutionOptions(
-                mode="tensor_network",
+                method="tensor_network",
                 precision="complex128",
                 allow_backend_fallback=False,
             ),

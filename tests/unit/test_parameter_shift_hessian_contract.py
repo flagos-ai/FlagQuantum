@@ -106,7 +106,7 @@ def _loss(opcode: str, mode: str, counter: list[int] | None = None):
             counter.append(1)
         result = fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=fq.expectation(fq.Z(0)),
         )
         return result.expectations[0].reshape(()).to(torch.float64)

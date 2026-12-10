@@ -28,7 +28,7 @@ def model(mode: str) -> fq.Module:
         init=torch.tensor([0.23, -0.31]),
         dtype=torch.float64,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode=mode),
+            execution_options=fq.ExecutionOptions(method=mode),
             observable="z_sum",
             observable_qubits=(0, 1),
         ),

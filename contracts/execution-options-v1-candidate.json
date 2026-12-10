@@ -22,7 +22,7 @@
     "serialization_version": "1.0",
     "fields": [
       {
-        "name": "mode",
+        "name": "method",
         "type": "str | None",
         "default": null
       },
@@ -83,7 +83,7 @@
       }
     ],
     "allowed_values": {
-      "mode": [
+      "method": [
         "auto",
         "statevector",
         "mps",
@@ -111,7 +111,7 @@
     }
   },
   "framework_defaults": {
-    "mode": "auto",
+    "method": "auto",
     "backend": "auto",
     "device": "auto",
     "target": "auto",
@@ -159,5 +159,12 @@
     "bool_is_not_an_integer": true,
     "candidate_is_frozen_contract": true
   },
-  "qubit_naming_migration": "docs/api-changes/FQ-QUBIT-NAMING-20260913.md"
+  "qubit_naming_migration": "docs/api-changes/FQ-QUBIT-NAMING-20260913.md",
+  "simulation_method_rename": {
+    "proposal": "docs/api-changes/FQ-SIMULATION-METHOD-20261210.md",
+    "authorized": true,
+    "old_field": "mode",
+    "new_field": "method",
+    "compatibility": false
+  }
 }

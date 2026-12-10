@@ -89,7 +89,7 @@ def _review_plan(
         program_constraints=circuit_execution_constraints(circuit),
     )
     if (
-        resolved.mode not in ("auto", "statevector")
+        resolved.method not in ("auto", "statevector")
         or resolved.backend not in ("auto", "pytorch")
         or resolved.device not in ("auto", "cpu")
         or resolved.target not in ("auto", "state")
@@ -341,7 +341,7 @@ def test_identity_and_extension_tampering_fail_closed() -> None:
 )
 def test_other_representations_remain_explicitly_unsupported(mode: str) -> None:
     with pytest.raises(CapabilityError, match="exact CPU statevector"):
-        _review_plan(fq.Circuit(1), options=fq.ExecutionOptions(mode=mode))
+        _review_plan(fq.Circuit(1), options=fq.ExecutionOptions(method=mode))
 
 
 def test_reset_is_rejected_before_zero_state_optimization(

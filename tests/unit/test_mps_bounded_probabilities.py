@@ -200,7 +200,7 @@ def test_public_exact_mps_probabilities_preserve_phase_sensitive_analytic_weight
         fq.Circuit(1).h(0).t(0).h(0),
         outputs=fq.probabilities((0,)),
         options=fq.ExecutionOptions(
-            mode="mps",
+            method="mps",
             device="cpu",
             precision="complex128",
             allow_approximate=False,

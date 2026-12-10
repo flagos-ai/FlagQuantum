@@ -71,7 +71,7 @@ def candidate(request: pytest.FixtureRequest) -> ArithmeticCandidate:
 
 def _options() -> fq.ExecutionOptions:
     return fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

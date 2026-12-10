@@ -346,7 +346,7 @@ def test_sampled_and_unread_observations_are_mutually_exclusive(
         {"allow_backend_fallback": True},
         {"allow_approximate": True},
         {"batch_size": 2},
-        {"mode": "statevector"},
+        {"method": "statevector"},
         {"target": "samples"},
     ],
 )

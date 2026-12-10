@@ -304,7 +304,7 @@ def test_spsa_is_not_exact_and_converges_with_the_direction_count() -> None:
 
 @pytest.mark.parametrize("mode", ["statevector", "mps", "tensor_network"])
 def test_auto_is_autograd_in_every_differentiable_execution_mode(mode: str) -> None:
-    options = fq.ExecutionOptions(mode=mode)
+    options = fq.ExecutionOptions(method=mode)
 
     def value(parameters: torch.Tensor) -> torch.Tensor:
         result = fq.run(
@@ -322,7 +322,7 @@ def test_auto_is_autograd_in_every_differentiable_execution_mode(mode: str) -> N
 
 
 def test_a_sampling_only_mode_fails_closed_through_the_same_call() -> None:
-    options = fq.ExecutionOptions(mode="stabilizer")
+    options = fq.ExecutionOptions(method="stabilizer")
 
     def value(parameters: torch.Tensor) -> torch.Tensor:
         result = fq.run(

@@ -42,7 +42,7 @@ already resolved runtime configuration:
 
 ```python
 options = fq.ExecutionOptions(
-    mode="mps",
+    method="mps",
     device="cuda:0",
     precision="complex64",
     target="expectation",

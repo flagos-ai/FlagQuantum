@@ -74,7 +74,7 @@ def build_expectation(engine: Engine, task: Task) -> Expectation:
                 policy=fq.RuntimePolicy(
                     execution_options=fq.ExecutionOptions(
                         backend="jax" if engine == "flagquantum_jax_module" else None,
-                        mode="statevector",
+                        method="statevector",
                         precision="complex128",
                         allow_backend_fallback=False,
                     ),

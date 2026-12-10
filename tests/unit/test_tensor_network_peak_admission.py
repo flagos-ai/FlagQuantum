@@ -110,9 +110,9 @@ def _measured_peak_bytes(circuit: Any, **kwargs: Any) -> int:
 
 def _run_probabilities(circuit: fq.Circuit, limit: int | None) -> Any:
     options = (
-        ExecutionOptions(mode="tensor_network")
+        ExecutionOptions(method="tensor_network")
         if limit is None
-        else ExecutionOptions(mode="tensor_network", memory_limit_bytes=limit)
+        else ExecutionOptions(method="tensor_network", memory_limit_bytes=limit)
     )
     return fq.run(circuit, options=options, outputs=fq.probabilities())
 

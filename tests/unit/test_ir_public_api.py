@@ -118,7 +118,7 @@ def test_compiled_batched_ir_executes_with_its_declared_batch_size(mode):
         fq.run(
             program,
             outputs=fq.expectation(fq.Z(0)),
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
         )
         .expectation()
         .reshape(-1)

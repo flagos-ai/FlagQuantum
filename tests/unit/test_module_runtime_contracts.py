@@ -113,7 +113,7 @@ def test_quantum_module_mps_hamiltonian_uses_policy_and_reports_bonds() -> None:
         init=torch.linspace(0.1, 0.4, 4),
         hamiltonian=hamiltonian,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode="mps"),
+            execution_options=fq.ExecutionOptions(method="mps"),
             observable="hamiltonian",
         ),
     )
@@ -251,7 +251,7 @@ def test_missing_jax_respects_explicit_module_fallback(
 
 def test_circuit_run_matches_uniform_execution_entry_point() -> None:
     circuit = fq.Circuit(2).h(0).cx(0, 1)
-    options = fq.ExecutionOptions(mode="statevector")
+    options = fq.ExecutionOptions(method="statevector")
     result = circuit.run(options=options)
     assert isinstance(result, fq.ExecutionResult)
     assert result.plan is not None
@@ -270,7 +270,7 @@ def test_fq_run_executes_ordered_measurement_requests() -> None:
     circuit = fq.Circuit(2).x(0)
     result = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="statevector"),
+        options=fq.ExecutionOptions(method="statevector"),
         outputs=(
             fq.expectation(fq.Z(0) + fq.Z(1)),
             fq.samples((1,)),
@@ -342,7 +342,7 @@ def test_compiled_builder_runs_once_and_rebinds_dynamic_tensor_slots(
         counted_builder,
         parameters={"angle": ()},
         init={"angle": 0.2},
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(mode=mode)),
+        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(method=mode)),
     )
     first_inputs = torch.tensor([0.1, 0.3], requires_grad=True)
     first = module.execute(first_inputs)
@@ -387,7 +387,7 @@ def test_compiled_builder_rejects_tensor_dependent_topology() -> None:
 def test_fq_run_normalizes_local_backend_result_types(mode: str) -> None:
     result = fq.run(
         fq.Circuit(2).h(0).cx(0, 1),
-        options=fq.ExecutionOptions(mode=mode),
+        options=fq.ExecutionOptions(method=mode),
     )
 
     assert isinstance(result, fq.ExecutionResult)
@@ -620,7 +620,7 @@ def test_structured_modes_execute_the_selected_backend(mode, executor) -> None:
     module = fq.Module(
         build_circuit,
         2,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(mode=mode)),
+        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(method=mode)),
     )
     result = module.execute()
     reference = build_circuit(module.parameters_tensor).expectation_z((0,))[..., 0]
@@ -630,8 +630,8 @@ def test_structured_modes_execute_the_selected_backend(mode, executor) -> None:
 
 
 def test_policy_rejects_unknown_modes() -> None:
-    with pytest.raises(ValueError, match="mode must be one of"):
-        fq.RuntimePolicy(execution_options=fq.ExecutionOptions(mode="bogus"))
+    with pytest.raises(ValueError, match="method must be one of"):
+        fq.RuntimePolicy(execution_options=fq.ExecutionOptions(method="bogus"))
 
 
 @pytest.mark.parametrize("mode", ("statevector", "mps", "tensor_network"))
@@ -642,7 +642,7 @@ def test_module_returns_multiple_z_observables_in_one_execution(mode) -> None:
         2,
         init=parameters,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode=mode),
+            execution_options=fq.ExecutionOptions(method=mode),
             observable="z",
             observable_qubits=(0, 1),
         ),
@@ -709,7 +709,7 @@ def test_single_rank_policy_reports_local_parallel_semantics() -> None:
         build_circuit,
         2,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode="statevector")
+            execution_options=fq.ExecutionOptions(method="statevector")
         ),
     )
     result = module.execute()
@@ -760,7 +760,7 @@ def test_jax_forward_matches_execute_through_optimizer_updates(debug: bool) -> N
     policy = fq.RuntimePolicy(
         execution_options=fq.ExecutionOptions(
             backend="jax",
-            mode="statevector",
+            method="statevector",
             allow_backend_fallback=False,
             precision="complex128",
         ),
