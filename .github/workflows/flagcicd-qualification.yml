@@ -63,7 +63,7 @@ jobs:
           retention-days: 14
 
   worker-cpu:
-    if: inputs.lane == 'cpu'
+    if: inputs.mode == 'worker' && inputs.lane == 'cpu'
     runs-on: ${{ inputs.pool }}
     timeout-minutes: 35
     env:
@@ -104,7 +104,7 @@ jobs:
           python tools/ci/ci_tier.py pr-default --shard-count "$COUNT" --shard-index "$SHARD"
 
   worker:
-    if: inputs.lane != 'cpu'
+    if: inputs.mode == 'worker' && inputs.lane != 'cpu'
     runs-on: ${{ inputs.pool }}
     timeout-minutes: 35
     container:
