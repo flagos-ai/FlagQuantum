@@ -1,5 +1,34 @@
 # Runner capacity and qualification follow-up
 
+## FlagCICD expansion on 2026-12-10
+
+Eight additional CPU scale sets, `flagquantum-cpu-pr-a` through
+`flagquantum-cpu-pr-h`, were saved with min=0 and max=3. The platform clamps
+larger requested maxima to three. The odd letters use R300 zero-card 8-core
+32-GiB resources; the even letters use NVIDIA A100 zero-card 8-core 32-GiB
+Kubernetes resources. These are CPU allocations, not GPU allocations.
+
+This adds 24 configured elastic CPU slots. Together with the sixteen existing
+two-slot CPU sets and two one-slot build sets, the configured CPU ceiling is
+58. This ceiling is neither reserved physical capacity nor demonstrated
+throughput. Different scale-set names do not prove separate failure domains.
+
+The bounded validation campaign now partitions the complete `pr-default` tier
+into 24 shards, three attempts per new primary pool. Each shard has a distinct
+old CPU pool as its spare, with at most two assignments per spare pool. Only
+infrastructure failures before scientific execution may switch pools, after
+cancellation is confirmed. Admission is bounded to 420 seconds and each
+attempt to 2400 seconds. Source checkout has a three-minute step timeout.
+The CPU-only campaign is the default; optional CUDA validation cannot prevent
+the CPU capacity validation from completing.
+
+Normal PR jobs that require qualified offline images remain on their existing
+routes until the new recipients pass the corresponding profiles. A saved or
+online scale set is not sufficient evidence to promote those jobs. Native
+validation runs 48510958157 and 48510311738 have completed environment and
+source build steps and were executing scientific tests at this observation.
+No end-to-end speedup is claimed from that intermediate state.
+
 Owner: Integration. Observations on 2026-11-30 are snapshots, not utilization
 averages or a count of independent physical hosts.
 

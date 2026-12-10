@@ -3,6 +3,9 @@ name: CI
 on:
   pull_request:
     # Check every PR target, including stacked fix and performance branches.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  push:
+    branches: [main]
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
@@ -14,7 +17,7 @@ on:
 # Hosted slot 5 is reserved for source publication and pre-commit entry checks.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
-# Main pushes use Main smoke. PR pushes cancel superseded runs of the same PR.
+# Main pushes run the complete graph. PR pushes cancel superseded runs of the same PR.
 concurrency:
   group: flagquantum-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -3205,7 +3208,7 @@ jobs:
         id: plan
         run: |
           marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ needs.plan.outputs.full }}" != true ]; then
             marker="$marker and not slow"
           fi
           plan_root="$(mktemp -d "$RUNNER_TEMP/fq-coverage-plan.XXXXXXXX")"
@@ -3247,9 +3250,8 @@ jobs:
       actions: read
       contents: read
       packages: read
-    # PRs always retain the 60-minute limit and exclude slow acceptance tests.
-    # Manual full acceptance gives only its long-test shards more time.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}
+    # Explicit full runs retain the existing long-test shard budgets.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && needs.plan.outputs.full != 'true' && 60 || matrix.timeout-minutes }}
     env:
       # Python 3.12 line coverage: retain the same measured lines without
       # tracing every repeated optimizer instruction through CTracer.
@@ -3378,7 +3380,7 @@ jobs:
           python -c "import jax; assert jax.default_backend() == 'cpu'"
           python -c "from pyscf import ao2mo, gto, scf"
       - name: Run this exact coverage partition (pull requests)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
@@ -3390,7 +3392,7 @@ jobs:
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - name: Run this exact coverage partition (integration revisions)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |

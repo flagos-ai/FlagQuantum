@@ -1,5 +1,28 @@
 # A100 runner pool
 
+## Four GPU pairs deployed on 2026-12-10
+
+The eight A100-SXM4 40-GiB devices now have four independent runner entries:
+`fq-a100-gpu-pair-01` through `fq-a100-gpu-pair-04`, assigned physical devices
+0/1, 2/3, 4/5 and 6/7 respectively. All carry `flagquantum-a100-pair`; each has
+its own UID, credentials, home, log and local shared-memory workspace. The old
+`gpu08` service is stopped with autostart disabled to prevent overlapping use.
+The existing preparation script restores pair configuration on restart.
+
+Both complete GPU controllers prefer this capability pool, with A800-171 and
+A800-172 as alternatives. GitHub admits one job per runner, allowing four
+independent jobs. Selection filters physical devices by `FQ_GPU_ASSIGNED_DEVICES`
+before setting CUDA visibility. Pair attempts have independent workflow locks;
+A800 whole-host locks remain shared with their scheduled lanes. This is
+cooperative scheduling isolation, not a hostile-code device security boundary.
+All four pairs share one physical-host failure domain.
+
+Host scripts `configure-gpu-pairs.py`, `fix-pair-runtime.py` and
+`register-gpu-pairs.py` are installed under the existing runner bin directory.
+Registration accepts a short-lived token over stdin and retains credentials
+on persistent storage. Local application and job directories avoid the shared
+filesystem metadata latency observed during Git source recovery.
+
 The dedicated A100 node serves this repository with sixteen CPU runners named
 `fq-a100-cpu01` through `fq-a100-cpu16`, and one GPU runner named
 `fq-a100-gpu08`. Fourteen ordinary CPU registrations have the `flagquantum-a100-cpu` label.
@@ -187,9 +210,17 @@ runs the existing native circuit and backend regressions. GPU validation exercis
 existing eight-rank NCCL sharded forward and gradient differentials against dense
 references. These are correctness checks, not a scalability performance claim.
 
-Without `validate_pool=true`, the workflow retains its existing one- and two-GPU
-gates. A100 validation uses `flagquantum-accelerator-a100` and can run alongside
-A800 GPU work. A800 local and scheduled jobs retain `flagquantum-accelerator`
+The ordinary one- and two-GPU gates now use hosted bounded controllers. Both
+first use the four-pair A100 capability label, then try A800-171 and A800-172.
+GitHub assigns each A100 job to an available pair. Each attempt runs the full existing gate on
+the exact source revision. Admission is bounded to three minutes, and an
+assigned host waits at most one minute for idle physical devices. Infrastructure
+failures can switch hosts only after the previous run completes or cancellation
+is confirmed; scientific failures are terminal. Artifacts identify actual
+hardware, and CUDA/NCCL requirements remain in force. A100 pair attempts use
+independent per-ticket concurrency groups and can run alongside each other
+and A800 GPU work. The whole-host A100 runner stays stopped to prevent
+overlapping device assignments. A800 local and scheduled jobs retain `flagquantum-accelerator`
 because the multi-node lane occupies both A800 hosts. Scheduled single-host jobs
 are pinned to A800-172 so they cannot use the A100 host under the A800 lock.
 
