@@ -22,6 +22,15 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 CEILING = 8
 BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
+# Dispatch controllers must not hold a bulk bucket while waiting for children.
+CONTROL_GROUPS = {
+    "flagcicd-qualification.yml:controller": "flagquantum-capacity-validation",
+    "local-gpu.yml:plan": "flagquantum-gpu-plan-${{ github.run_id }}",
+    "local-gpu.yml:prepare-source": "flagquantum-gpu-source-${{ github.run_id }}",
+}
+GPU_CONTROLLERS = frozenset(
+    {"local-gpu.yml:dispatch-single", "local-gpu.yml:dispatch-pair"}
+)
 TRUSTED_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 BW_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
 A800_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
@@ -136,6 +145,18 @@ def test_the_scan_finds_the_github_hosted_jobs_it_is_meant_to_police() -> None:
 def test_every_github_hosted_job_joins_a_bucket() -> None:
     offenders: list[str] = []
     for key, job in sorted(_bucketed_jobs().items()):
+        if key in CONTROL_GROUPS:
+            assert job["concurrency"] == {
+                "group": CONTROL_GROUPS[key],
+                "queue": "max",
+            }
+            assert job["timeout-minutes"] <= 95
+            continue
+        if key in GPU_CONTROLLERS:
+            assert "concurrency" not in job
+            assert job["timeout-minutes"] == 95
+            assert job["needs"] == "prepare-source"
+            continue
         if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
             assert "concurrency" not in job
             assert job["timeout-minutes"] <= 5
@@ -154,6 +175,8 @@ def test_every_github_hosted_job_joins_a_bucket() -> None:
 def test_a_bucket_delays_a_waiting_job_instead_of_dropping_it() -> None:
     offenders: list[str] = []
     for key, job in sorted(_bucketed_jobs().items()):
+        if key in GPU_CONTROLLERS:
+            continue
         if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
             continue
         concurrency = job.get("concurrency")
@@ -168,7 +191,9 @@ def test_a_bucket_delays_a_waiting_job_instead_of_dropping_it() -> None:
 
 def test_the_buckets_in_use_are_exactly_the_declared_ceiling() -> None:
     used: set[str] = set()
-    for job in _bucketed_jobs().values():
+    for key, job in _bucketed_jobs().items():
+        if key in CONTROL_GROUPS or key in GPU_CONTROLLERS:
+            continue
         used |= _groups(job)
 
     assert len(BUCKETS) == CEILING, (
@@ -1271,6 +1296,9 @@ def test_source_and_fast_checks_have_capacity_outside_bulk_matrices() -> None:
     assert entries <= found.keys()
     for key, job in found.items():
         groups = _groups(job)
+        if key in CONTROL_GROUPS:
+            assert groups == {CONTROL_GROUPS[key]}, key
+            continue
         if key in entries:
             assert groups == {"flagquantum-gh-5"}, key
         else:

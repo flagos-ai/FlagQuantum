@@ -214,7 +214,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
         run: python tools/ci/runner_dispatch.py --gpu-gate cuda
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
         if: always()
         with:
           name: gpu-attempts-cuda
@@ -239,7 +240,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
         run: python tools/ci/runner_dispatch.py --gpu-gate cuda-pair
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
         if: always()
         with:
           name: gpu-attempts-cuda-pair

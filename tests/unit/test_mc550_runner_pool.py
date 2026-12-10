@@ -58,9 +58,9 @@ def test_mc550_validation_targets_every_exact_slot_only_when_requested() -> None
         for step in job["steps"]
         if step.get("name") == "Restore and verify this run's exact source commit"
     )
-    assert 'test "$sha" = "$GITHUB_SHA"' in restore
+    assert 'test "$sha" = "$FQ_GPU_SOURCE_SHA"' in restore
     assert (
-        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"'
         in restore
     )
     assert 'echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"' in restore

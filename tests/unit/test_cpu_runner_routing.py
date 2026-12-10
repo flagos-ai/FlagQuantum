@@ -576,7 +576,12 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     job = document["jobs"][name]
     if name == "prepare-source":
         assert job["runs-on"] == "ubuntu-latest"
-        assert job["concurrency"]["group"] == "flagquantum-gh-5"
+        expected_group = (
+            "flagquantum-gpu-source-${{ github.run_id }}"
+            if workflow == "local-gpu.yml"
+            else "flagquantum-gh-5"
+        )
+        assert job["concurrency"]["group"] == expected_group
         assert job["env"]["GIT_CONFIG_COUNT"] == "1"
         assert job["env"]["GIT_CONFIG_KEY_0"] == "http.version"
         assert job["env"]["GIT_CONFIG_VALUE_0"] == "HTTP/1.1"
