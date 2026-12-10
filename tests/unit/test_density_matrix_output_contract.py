@@ -187,7 +187,7 @@ def test_a_route_that_disagrees_with_the_default_one_is_reported() -> None:
     def run(program: Any, **kwargs: Any) -> Any:
         result = original_run(program, **kwargs)
         options = kwargs.get("options")
-        if getattr(options, "mode", None) == "mps":
+        if getattr(options, "method", None) == "mps":
             return _Disagreeing(0.5 * result.density_matrix)
         return result
 

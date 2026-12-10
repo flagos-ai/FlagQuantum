@@ -35,7 +35,7 @@ def _ghz(n_wires: int) -> fq.Circuit:
 
 
 def _run(circuit: fq.Circuit, **overrides: object) -> fq.ExecutionResult:
-    values = {"mode": "stabilizer", "shots": 64, "seed": 7}
+    values = {"method": "stabilizer", "shots": 64, "seed": 7}
     values.update(overrides)
     return fq.run(
         circuit,
