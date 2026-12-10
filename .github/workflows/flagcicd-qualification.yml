@@ -13,6 +13,11 @@ on:
         description: Worker scale set (validated against the repository inventory)
         type: string
         default: flagcicd-r300-cpu01
+      campaign-scope:
+        description: Validate CPU capacity independently of GPU availability
+        type: choice
+        options: [cpu, all]
+        default: cpu
       lane:
         description: Worker workload
         type: choice
@@ -51,10 +56,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run eight CPU partitions and independent CUDA lanes with bounded failover
+      - name: Run 24 CPU partitions with bounded failover
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/ci/runner_dispatch.py --campaign
+          CAMPAIGN_SCOPE: ${{ inputs.campaign-scope }}
+        run: |
+          args=(--campaign)
+          if [ "$CAMPAIGN_SCOPE" = cpu ]; then args+=(--cpu-only); fi
+          python tools/ci/runner_dispatch.py "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -83,6 +92,7 @@ jobs:
             git config --local --unset core.sparseCheckout || true
           fi
       - uses: actions/checkout@v4
+        timeout-minutes: 3
         with:
           ref: ${{ inputs.revision }}
           persist-credentials: false
@@ -127,6 +137,7 @@ jobs:
             git config --local --unset core.sparseCheckout || true
           fi
       - uses: actions/checkout@v4
+        timeout-minutes: 3
         with:
           ref: ${{ inputs.revision }}
           persist-credentials: false

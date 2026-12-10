@@ -40,10 +40,14 @@ def numerical_failure(jobs: list[dict[str, object]]) -> bool:
 
 
 def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
-    cpu = {f"flagcicd-r300-cpu{i:02d}" for i in range(1, 17)} | {
-        "flagquantum-cpu-build-a",
-        "flagquantum-cpu-build-b",
-    }
+    cpu = (
+        {f"flagcicd-r300-cpu{i:02d}" for i in range(1, 17)}
+        | {
+            "flagquantum-cpu-build-a",
+            "flagquantum-cpu-build-b",
+        }
+        | {f"flagquantum-cpu-pr-{letter}" for letter in "abcdefgh"}
+    )
     gpu = {
         "cuda": {"flagquantum-cuda-1gpu", "flagquantum-cuda-1gpu-b"},
         "cuda-pair": {"flagquantum-cuda-2gpu", "flagquantum-cuda-2gpu-b"},
@@ -145,6 +149,7 @@ def attempt(pool: str, lane: str, shard: int, count: int) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--campaign", action="store_true")
+    parser.add_argument("--cpu-only", action="store_true")
     parser.add_argument("--pools", nargs="+", default=[])
     parser.add_argument("--lane", choices=("cpu", "cuda", "cuda-pair"), default="cpu")
     parser.add_argument("--shard", type=int, default=0)
@@ -153,17 +158,34 @@ def main() -> int:
     if args.campaign:
         jobs = [
             (
-                [f"flagcicd-r300-cpu{i + 1:02d}", f"flagcicd-r300-cpu{i + 9:02d}"],
+                [
+                    f"flagquantum-cpu-pr-{'abcdefgh'[i % 8]}",
+                    f"flagcicd-r300-cpu{i % 16 + 1:02d}",
+                ],
                 "cpu",
                 i,
-                8,
+                24,
             )
-            for i in range(8)
-        ] + [
-            (["flagquantum-cuda-1gpu", "flagquantum-cuda-1gpu-b"], "cuda", 0, 1),
-            (["flagquantum-cuda-2gpu", "flagquantum-cuda-2gpu-b"], "cuda-pair", 0, 1),
+            for i in range(24)
         ]
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        if not args.cpu_only:
+            jobs.extend(
+                [
+                    (
+                        ["flagquantum-cuda-1gpu", "flagquantum-cuda-1gpu-b"],
+                        "cuda",
+                        0,
+                        1,
+                    ),
+                    (
+                        ["flagquantum-cuda-2gpu", "flagquantum-cuda-2gpu-b"],
+                        "cuda-pair",
+                        0,
+                        1,
+                    ),
+                ]
+            )
+        with ThreadPoolExecutor(max_workers=len(jobs)) as executor:
             futures = [executor.submit(run_lane, *job) for job in jobs]
             codes = [future.result() for future in futures]
         return int(any(codes))

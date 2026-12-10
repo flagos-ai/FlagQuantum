@@ -1,5 +1,7 @@
 """A spare pool must not turn a numerical regression into a passing run."""
 
+import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,26 @@ import pytest
 from tools.ci import runner_dispatch as dispatch
 
 pytestmark = pytest.mark.unit
+
+
+def test_cpu_campaign_fills_new_pools_without_exceeding_capacity(monkeypatch) -> None:
+    scheduled = []
+
+    def run_lane(pools: list[str], lane: str, shard: int, count: int) -> int:
+        scheduled.append((pools, lane, shard, count))
+        return 0
+
+    monkeypatch.setattr(dispatch, "run_lane", run_lane)
+    monkeypatch.setattr(sys, "argv", ["runner_dispatch", "--campaign", "--cpu-only"])
+    assert dispatch.main() == 0
+    assert sorted(shard for _, _, shard, _ in scheduled) == list(range(24))
+    assert {count for _, _, _, count in scheduled} == {24}
+    assert {lane for _, lane, _, _ in scheduled} == {"cpu"}
+    primary = Counter(pools[0] for pools, _, _, _ in scheduled)
+    spare = Counter(pools[1] for pools, _, _, _ in scheduled)
+    assert len(primary) == 8 and max(primary.values()) == 3
+    assert len(spare) == 16 and max(spare.values()) == 2
+    assert all(pools[0] != pools[1] for pools, _, _, _ in scheduled)
 
 
 @pytest.mark.parametrize("terminal,expected,calls", [(False, 0, 2), (True, 1, 1)])
