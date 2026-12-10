@@ -376,8 +376,10 @@ def test_sdk_jobs_retain_native_preflight_before_certification() -> None:
 
 def test_r300_manual_diagnostics_remain_available() -> None:
     workflow = yaml.safe_load((WORKFLOWS / "r300-validation.yml").read_text())
-    assert len(_inventoried_r300_labels()) == 17
-    assert workflow["jobs"]["resources"]["strategy"]["max-parallel"] == 17
+    assert _inventoried_r300_labels() == {
+        f"flagcicd-r300-cpu{i:02}" for i in range(1, 17)
+    }
+    assert workflow["jobs"]["resources"]["strategy"]["max-parallel"] == 4
     assert workflow["jobs"]["resources"]["timeout-minutes"] == 5
 
 
@@ -574,7 +576,12 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     job = document["jobs"][name]
     if name == "prepare-source":
         assert job["runs-on"] == "ubuntu-latest"
-        assert job["concurrency"]["group"] == "flagquantum-gh-5"
+        expected_group = (
+            "flagquantum-gpu-source-${{ github.run_id }}"
+            if workflow == "local-gpu.yml"
+            else "flagquantum-gh-5"
+        )
+        assert job["concurrency"]["group"] == expected_group
         assert job["env"]["GIT_CONFIG_COUNT"] == "1"
         assert job["env"]["GIT_CONFIG_KEY_0"] == "http.version"
         assert job["env"]["GIT_CONFIG_VALUE_0"] == "HTTP/1.1"

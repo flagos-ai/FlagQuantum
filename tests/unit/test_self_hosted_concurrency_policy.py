@@ -112,4 +112,9 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
             "prepare-source"
         ]
         assert publisher["runs-on"] == "ubuntu-latest"
-        assert publisher["concurrency"] == {"group": "flagquantum-gh-5", "queue": "max"}
+        group = (
+            "flagquantum-gpu-source-${{ github.run_id }}"
+            if workflow == "local-gpu.yml"
+            else "flagquantum-gh-5"
+        )
+        assert publisher["concurrency"] == {"group": group, "queue": "max"}
