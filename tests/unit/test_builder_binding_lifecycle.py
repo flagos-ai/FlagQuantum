@@ -23,7 +23,7 @@ def test_constant_builder_executes_and_reuses_its_compiled_circuit(mode: str) ->
         fixed_circuit,
         1,
         init=torch.tensor([0.2]),
-        policy=RuntimePolicy(execution_options=ExecutionOptions(method=mode)),
+        policy=RuntimePolicy(options=ExecutionOptions(method=mode)),
     )
     first = module.execute()
     second = module.execute()

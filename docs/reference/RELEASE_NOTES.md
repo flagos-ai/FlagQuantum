@@ -1,5 +1,12 @@
 # FlagQuantum Release Notes
 
+## RuntimePolicy options rename
+
+Use `fq.RuntimePolicy(options=options)` and `policy.options`. The previous
+`execution_options` constructor parameter, attribute and serialized policy key
+are removed without aliases. Recreate policies/checkpoints using that key.
+See [the authorized change](../api-changes/FQ-RUNTIME-POLICY-OPTIONS-20261210.md).
+
 
 ## Simulation selector rename
 

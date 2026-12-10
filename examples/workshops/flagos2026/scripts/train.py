@@ -21,7 +21,7 @@ def main(steps=80):
         init="uniform",
         seed=42,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(device="cpu", method="statevector"),
+            options=fq.ExecutionOptions(device="cpu", method="statevector"),
             observable="z_sum",
             observable_qubits=(0,),
         ),

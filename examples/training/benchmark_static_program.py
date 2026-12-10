@@ -95,7 +95,7 @@ def main() -> None:
         init=initial,
         device=device,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(method=MODES[args.mode]),
+            options=fq.ExecutionOptions(method=MODES[args.mode]),
             observable="z_sum",
             observable_qubits=wires,
         ),
@@ -113,7 +113,7 @@ def main() -> None:
         init=initial,
         device=device,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(method=MODES[args.mode]),
+            options=fq.ExecutionOptions(method=MODES[args.mode]),
             observable="z_sum",
             observable_qubits=wires,
         ),

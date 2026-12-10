@@ -19,7 +19,7 @@ def test_forward_and_execute_have_distinct_stable_return_types(mode: str) -> Non
         _build,
         2,
         init=torch.tensor([0.2, -0.3]),
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(method=mode)),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(method=mode)),
     )
 
     value = module.forward()

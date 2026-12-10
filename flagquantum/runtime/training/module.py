@@ -238,7 +238,7 @@ class Module(torch.nn.Module):
 
     @staticmethod
     def _require_policy_precision(policy: RuntimePolicy, complex_dtype: str) -> None:
-        requested = policy.execution_options.precision
+        requested = policy.options.precision
         if requested is not None and requested != complex_dtype:
             from ..checkpointing import PrecisionPolicyError
 

@@ -125,7 +125,7 @@ def worker(width: int, batch: int, depth: int, rotation: int = 0) -> dict[str, A
                     initial.numel(),
                     dtype=torch.float64,
                     policy=fq.RuntimePolicy(
-                        execution_options=options,
+                        options=options,
                         observable="z_sum",
                         observable_qubits=tuple(range(width)),
                     ),

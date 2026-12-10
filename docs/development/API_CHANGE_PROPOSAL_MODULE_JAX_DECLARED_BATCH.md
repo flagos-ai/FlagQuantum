@@ -35,7 +35,7 @@ def build(theta, x):
 model = fq.Module(
     build, 2,
     policy=fq.RuntimePolicy(
-        execution_options=fq.ExecutionOptions(backend="jax")),
+        options=fq.ExecutionOptions(backend="jax")),
 )
 x = torch.tensor([[0.1], [0.3], [-0.2]], requires_grad=True)
 prediction = model(x)

@@ -12,7 +12,7 @@
     "run": "(program_or_plan: 'Circuit | CircuitIR | ExecutionPlan', *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None, compiler: 'str | None' = None, target: 'str | None' = None, target_qubits: 'Sequence[int] | None' = None, shots: 'int | None' = None, name: 'str | None' = None) -> 'ExecutionResult'",
     "Circuit.plan": "(self, *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None) -> 'ExecutionPlan'",
     "Circuit.run": "(self, *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None) -> 'ExecutionResult'",
-    "RuntimePolicy": "(execution_options: 'ExecutionOptions | Omitted' = OMITTED, observable: 'ObservableKind' = 'z', observable_qubits: 'tuple[int, ...] | Omitted' = OMITTED, correctness_debug: 'bool' = False, *, observable_wires: 'tuple[int, ...] | Omitted' = OMITTED) -> 'None'"
+    "RuntimePolicy": "(options: 'ExecutionOptions | Omitted' = OMITTED, observable: 'ObservableKind' = 'z', observable_qubits: 'tuple[int, ...] | Omitted' = OMITTED, correctness_debug: 'bool' = False, *, observable_wires: 'tuple[int, ...] | Omitted' = OMITTED) -> 'None'"
   },
   "contract": {
     "kind": "dataclass",
@@ -126,7 +126,7 @@
   },
   "precedence_high_to_low": [
     "call_execution_options",
-    "module_runtime_policy_execution_options",
+    "module_runtime_policy_options",
     "circuit_program_constraints",
     "task_or_process_runtime_config_adapter",
     "framework_defaults"

@@ -76,9 +76,7 @@ def test_classifier_local_training_evaluation_checkpoint_and_deployment(
     if backend == "jax":
         pytest.importorskip("jax", reason="JAX is an optional backend")
     policy = fq.RuntimePolicy(
-        execution_options=fq.ExecutionOptions(
-            backend=backend, allow_backend_fallback=False
-        ),
+        options=fq.ExecutionOptions(backend=backend, allow_backend_fallback=False),
         observable_qubits=(1,),
     )
     seed = fqt.seed_everything(48)
@@ -221,9 +219,7 @@ def test_variational_energy_same_model_switches_native_and_jax_policy() -> None:
 
     jax = VariationalEnergyModel(
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
-                backend="jax", allow_backend_fallback=False
-            ),
+            options=fq.ExecutionOptions(backend="jax", allow_backend_fallback=False),
             observable="hamiltonian",
             observable_qubits=(0, 1),
         )
@@ -266,7 +262,7 @@ def test_classifier_policy_switch_does_not_change_model_class() -> None:
     assert model.quantum.policy.method == "statevector"
     model.set_runtime_policy(
         fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(method="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             observable_qubits=(1,),
         )
     )

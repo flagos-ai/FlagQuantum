@@ -123,7 +123,7 @@ def build_module(
         dtype=dtype,
         hamiltonian=hamiltonian,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
+            options=fq.ExecutionOptions(
                 method=mode,
                 precision="complex128" if dtype == torch.float64 else "complex64",
                 allow_backend_fallback=False,
@@ -227,7 +227,7 @@ def closed_form_check() -> dict[str, Any]:
             ]
         ),
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
+            options=fq.ExecutionOptions(
                 method="tensor_network",
                 precision="complex128",
                 allow_backend_fallback=False,

@@ -169,14 +169,14 @@ def test_resolver_requires_typed_options_instead_of_kwargs_escape_hatch() -> Non
 
 def test_runtime_policy_has_one_execution_source_and_round_trips() -> None:
     policy = RuntimePolicy(
-        execution_options=ExecutionOptions(method="mps", require_gradients=True),
+        options=ExecutionOptions(method="mps", require_gradients=True),
         observable="z_sum",
         observable_qubits=(0, 1),
         correctness_debug=True,
     )
 
     assert [field.name for field in fields(policy)] == [
-        "execution_options",
+        "options",
         "observable",
         "observable_qubits",
         "correctness_debug",
@@ -185,6 +185,19 @@ def test_runtime_policy_has_one_execution_source_and_round_trips() -> None:
     assert policy.backend == "pytorch"
     assert policy.allow_backend_fallback is False
     assert RuntimePolicy.from_dict(policy.to_dict()) == policy
+
+
+def test_runtime_policy_uses_options_without_the_old_alias() -> None:
+    options = ExecutionOptions(method="statevector")
+    policy = RuntimePolicy(options=options)
+    assert policy.options is options
+    assert not hasattr(policy, "execution_options")
+    with pytest.raises(TypeError, match="execution_options"):
+        RuntimePolicy(**{"execution_options": options})
+    payload = policy.to_dict()
+    payload["execution_options"] = payload.pop("options")
+    with pytest.raises(ValueError, match="execution_options"):
+        RuntimePolicy.from_dict(payload)
 
 
 @pytest.mark.parametrize("source", ("options", "policy_options", "program_constraints"))

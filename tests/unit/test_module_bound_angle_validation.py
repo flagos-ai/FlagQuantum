@@ -42,7 +42,7 @@ def _module(**options: object) -> fq.Module:
         1,
         init=torch.tensor([0.2], dtype=torch.float64),
         dtype=torch.float64,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(**options)),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(**options)),
     )
 
 
@@ -242,7 +242,7 @@ def test_the_jax_backend_refuses_the_same_way(mode: str, value: float) -> None:
         init=torch.tensor([0.2], dtype=torch.float64),
         dtype=torch.float64,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend="jax", method=mode)
+            options=fq.ExecutionOptions(backend="jax", method=mode)
         ),
     )
     module()
@@ -301,7 +301,7 @@ def test_the_issue_reproduction_refuses_on_the_jax_backend() -> None:
         dtype=torch.float64,
         hamiltonian=Hamiltonian([pauli_term(0.0, "Z", (0,))]),
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend="jax"),
+            options=fq.ExecutionOptions(backend="jax"),
             observable="hamiltonian",
         ),
     )

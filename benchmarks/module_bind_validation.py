@@ -63,7 +63,7 @@ def build_module(width: int, depth: int, mode: str) -> Module:
         count,
         init=torch.linspace(-0.3, 0.3, count),
         dtype=torch.float64,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(method=mode)),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(method=mode)),
     )
 
 
