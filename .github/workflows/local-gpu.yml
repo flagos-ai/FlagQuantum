@@ -2,6 +2,28 @@ name: Local GPU Gate
 
 on:
   pull_request:
+    paths:
+      - flagquantum/core/**
+      - flagquantum/compiler/**
+      - flagquantum/runtime/**
+      - flagquantum/simulation/**
+      - flagquantum/compute/**
+      - flagquantum/circuit.py
+      - flagquantum/gradients.py
+      - flagquantum/training.py
+      - flagquantum/dynamic.py
+      - flagquantum/__init__.py
+      - flagquantum/_api.py
+      - tests/**
+      - tools/**
+      - config/**
+      - contracts/**
+      - docker/ci/**
+      - pyproject.toml
+      - setup.py
+      - .github/actions/**
+      - .github/workflows/local-gpu.yml
+      - .github/workflows/ci.yml
   workflow_dispatch:
     inputs:
       precision_frontier:

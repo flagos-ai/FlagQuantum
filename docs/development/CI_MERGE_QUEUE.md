@@ -2,31 +2,36 @@
 
 ## Current policy
 
-Pull requests targeting `main` or a `refactor/qec-restructure-*` stack base run
-the existing complete CI job graph once. QEC stack targets receive the same
-automatic checks as main-target PRs; manual runs remain supplementary evidence.
-`CI complete` depends on every CI job, including source hygiene (`pre-commit`),
-compatibility matrices, packaging, coverage, optional SDKs and distributed proofs.
-A failed, cancelled or skipped dependency fails the aggregate. Required jobs are
-never filtered out by changed-file paths.
+Pull requests targeting `main` or a `refactor/qec-restructure-*` stack base use a
+changed-file plan. Ordinary code PRs run source preparation, quality checks, the
+Python 3.12 core suite, and package acceptance. Shared runtime and boundary
+changes add the relevant integration, distributed, SDK, reference, rendering,
+and QEC checks. Documentation-only PRs keep only source preparation and style
+validation. Unknown, incomplete, or non-PR scopes conservatively select the full
+graph. `CI complete` verifies that every selected job succeeds and every
+unselected job is intentionally skipped; a failed, cancelled, missing, or
+unexpectedly running dependency fails the aggregate.
 
-Main protection requires the GitHub Actions `CI complete` check and an up-to-date
-base, including for administrators. Review approval count remains zero for the
+Main protection requires the GitHub Actions `CI complete` check, including for
+administrators. This change does not modify live branch protection; the current
+required-check configuration does not enforce a fresh base. Review approval count remains zero for the
 current administrator-driven workflow. Force pushes and branch deletion remain
 prohibited. The merge queue is not required. When ordinary auto-merge is enabled,
 a specifically authorized PR merges after its required checks succeed.
 
 If another PR advances `main`, update the branch and validate that new integration
-before merging. A single administrator can still have concurrent PRs; strict
-checks retain this protection. New pushes to one PR cancel its obsolete run.
+before merging. A single administrator can still have concurrent PRs. New
+pushes to one PR cancel its obsolete run.
 
 ## Workflow ownership
 
-- `ci.yml`: full main/QEC-stack pull-request CI and manual full validation. It has no `push` or
-  `merge_group` trigger. Test selections and thresholds are unchanged.
+- `ci.yml`: selective main/QEC-stack pull-request CI, a full nightly run, and
+  manual full validation. It has no `push` or `merge_group` trigger. Test
+  selections and thresholds are unchanged for every job that runs.
 - `pre-commit.yaml`: manual source-hygiene diagnostics. Both it and the CI job use
   `.github/actions/source-hygiene`, so there is one implementation of the hooks.
-- `local-gpu.yml`: one automatic GPU workflow per PR, plus manual dispatch.
+- `local-gpu.yml`: an automatic GPU workflow for code, tests, CI, and environment
+  changes, plus manual dispatch. Prose-only changes do not allocate GPU jobs.
   Branch pushes and queue refs do not create duplicate hardware workflows.
 - `main-smoke.yml`: a small acceptance job for every main push. It builds and
   inspects a CPU wheel, installs it into a private environment, verifies that the
@@ -41,7 +46,7 @@ bounded by provisioned runners rather than a workflow parallelism cap. Device
 locks protect shared hardware measurements. A runner may be idle after all
 eligible jobs have started or completed; tasks are not automatically subdivided.
 
-## Safe settings migration
+## Historical settings migration
 
 1. Validate the workflow diff and aggregate failure cases. Run full PR CI and the
    new installed-wheel smoke job on the candidate revision.
@@ -76,14 +81,17 @@ HEAD=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
 gh pr merge "$PR" --auto --merge --match-head-commit "$HEAD"
 ```
 
-Expected: required checks and strict base freshness remain enforced. A failing
-check blocks the merge; a stale branch must be updated and checked again.
+Expected: required checks remain enforced. A failing check blocks the merge.
+Update stale branches before integration; freshness enforcement depends on the
+repository protection settings.
 
-For an explicit full validation of the current default branch:
+For an explicit full validation of the current default branch or a release
+candidate:
 
 ```bash
 gh workflow run ci.yml --repo flagos-ai/FlagQuantum --ref main
 ```
 
-Expected: the complete non-PR matrix runs independently of the short main smoke.
+Expected: the complete matrix runs independently of the selective PR plan. The
+nightly schedule provides the same full graph automatically.
 The FlagQuantum SDK workflow and public APIs are unchanged.

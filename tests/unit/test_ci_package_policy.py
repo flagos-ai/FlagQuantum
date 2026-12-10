@@ -120,7 +120,11 @@ def test_qec_real_installation_acceptance_is_a_required_package_step() -> None:
     consumer = jobs["package-qec-installed"]
     steps = consumer["steps"]
     assert "package" in consumer["needs"]
-    assert "if" not in consumer and not consumer.get("continue-on-error", False)
+    assert consumer["if"] == (
+        "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), "
+        "'package-qec-installed') }}"
+    )
+    assert not consumer.get("continue-on-error", False)
     gate = next(step for step in steps if step.get("id") == "qec-installed")
     assert "if" not in gate and not gate.get("continue-on-error", False)
     assert "tools/release/check_qec_installed_profiles.py" in gate["run"]

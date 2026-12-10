@@ -548,6 +548,21 @@ def _validate_plan_environment_payload(payload: Mapping[str, Any]) -> None:
 
     decision = payload["decision"]
     backend = str(decision["backend"])
+    if backend in {"jax", "triton"}:
+        from .options_resolver import ResolvedExecutionOptions
+        from .simulation_routes import validate_simulation_route
+
+        resolved = dict(payload["resolved_options"])
+        resolved.pop("sources", None)
+        resolved.pop("schema", None)
+        resolved.pop("version", None)
+        validate_simulation_route(
+            backend,
+            str(decision["device"]),
+            program=CircuitIR.from_dict(payload["program"]),
+            options=ResolvedExecutionOptions(**resolved, sources=()),
+            world_size=int(decision["world_size"]),
+        )
 
     from .backend_registry import get_backend_capabilities
 

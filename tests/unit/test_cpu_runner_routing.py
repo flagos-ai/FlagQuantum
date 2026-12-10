@@ -532,7 +532,11 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_pool
         '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
     )
     assert "cpu-core-integration-tests" in jobs["ci-complete"]["needs"]
-    assert "if" not in job
+    assert "if" in job
+    assert (
+        "contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-core-integration-tests')"
+        in job["if"]
+    )
     attach = next(
         step
         for step in job["steps"]
