@@ -14,7 +14,7 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -29,7 +29,7 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
 
 
-@pytest.mark.parametrize("fault", ("none", "interrupted", "permanent"))
+@pytest.mark.parametrize("fault", ("none", "interrupted", "permanent", "expired"))
 def test_reference_transfer_uses_parallel_ranges_without_exposing_credentials(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -64,6 +64,8 @@ def test_reference_transfer_uses_parallel_ranges_without_exposing_credentials(
             raise TimeoutError("single block interrupted")
         if permanent:
             raise URLError("permanent block failure")
+        if fault == "expired" and url == signed_url:
+            raise HTTPError(url, 403, "Signed URL expired", {}, None)
         return payload[start : end + 1], signed_url
 
     monkeypatch.setattr(environment, "_source_artifact_range", transfer_range)
@@ -93,7 +95,15 @@ def test_reference_transfer_uses_parallel_ranges_without_exposing_credentials(
         "private-token",
         0,
     )
-    assert all(url == signed_url and token == "" for url, token, start, _ in calls[1:])
+    for url, token, start, _ in calls[1:]:
+        if url == signed_url:
+            assert token == ""
+        else:
+            assert fault == "expired"
+            assert url == "https://api.example/archive"
+            assert token == "private-token"
+    if fault == "expired":
+        assert sum(url == "https://api.example/archive" for url, _, _, _ in calls) == 3
     if fault == "interrupted":
         assert sum(start == block for _, _, start, _ in calls) == 2
     assert not list(tmp_path.glob(".download.zip.*"))

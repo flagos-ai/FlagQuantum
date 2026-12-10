@@ -172,7 +172,16 @@ def _download_archive(
 
     def fetch(bounds: tuple[int, int]) -> tuple[int, bytes]:
         start, end = bounds
-        data, _ = _reference_artifact_range(location, "", deadline, start, end, size)
+        try:
+            data, _ = _reference_artifact_range(
+                location, "", deadline, start, end, size
+            )
+        except HTTPError as error:
+            if error.code != 403 or location == url:
+                raise
+            # Signed blob URLs can expire while earlier ranges are downloading.
+            # Only the original API receives credentials when renewing the URL.
+            data, _ = _reference_artifact_range(url, token, deadline, start, end, size)
         return start, data
 
     staged_path: Path | None = None
