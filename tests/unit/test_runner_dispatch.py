@@ -11,6 +11,35 @@ from tools.ci import runner_dispatch as dispatch
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize(
+    "status,conclusion,expected",
+    [
+        ("completed", "skipped", False),
+        ("completed", "failure", True),
+        ("in_progress", None, True),
+        ("pending", None, False),
+    ],
+)
+def test_skipped_science_after_resource_failure_can_switch_pool(
+    status, conclusion, expected
+):
+    jobs = [
+        {
+            "steps": [
+                {
+                    "name": "One-GPU local behavior",
+                    "status": status,
+                    "conclusion": conclusion,
+                }
+            ]
+        }
+    ]
+    assert (
+        dispatch.scientific_execution_started(jobs, {"One-GPU local behavior"})
+        is expected
+    )
+
+
 def test_cpu_campaign_fills_new_pools_without_exceeding_capacity(monkeypatch) -> None:
     scheduled = []
 

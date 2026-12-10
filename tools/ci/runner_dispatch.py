@@ -39,6 +39,19 @@ def numerical_failure(jobs: list[dict[str, object]]) -> bool:
     )
 
 
+def scientific_execution_started(
+    jobs: list[dict[str, object]], names: set[str]
+) -> bool:
+    """A skipped step after failed device admission never executed science."""
+    return any(
+        step.get("name") in names
+        and step.get("status") in {"in_progress", "completed"}
+        and step.get("conclusion") != "skipped"
+        for job in jobs
+        for step in job.get("steps", [])
+    )
+
+
 def attempt(
     pool: str, lane: str, shard: int, count: int, *, gpu_gate: bool = False
 ) -> dict[str, object]:
@@ -119,12 +132,7 @@ def attempt(
     while True:
         run = request(base)
         jobs = request(f"{base}/jobs?per_page=100")["jobs"]
-        scientific_started = any(
-            step.get("name") in scientific_names
-            and step.get("status") in {"in_progress", "completed"}
-            for job in jobs
-            for step in job.get("steps", [])
-        )
+        scientific_started = scientific_execution_started(jobs, scientific_names)
         preparation_started = any(
             step.get("name")
             in {
