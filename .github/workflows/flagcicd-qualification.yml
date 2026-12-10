@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 95
     concurrency:
-      group: flagquantum-gh-2
+      group: flagquantum-capacity-validation
       queue: max
     permissions:
       contents: read
