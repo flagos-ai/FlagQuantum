@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from importlib import metadata
+from importlib import import_module, metadata
 
 
 @lru_cache(maxsize=1)
@@ -32,4 +32,11 @@ def triton_compiler_provenance() -> tuple[str | None, str | None, str, str]:
     return distribution, version, "unknown", "unsupported_distribution"
 
 
-__all__ = ("triton_compiler_provenance",)
+def require_nvidia_triton_target() -> None:
+    """Check that the active Triton compiler supports the NVIDIA CUDA family."""
+    runtime = import_module("triton.runtime")
+    if runtime.driver.active.get_current_target().backend != "cuda":
+        raise RuntimeError("the active Triton target is not NVIDIA CUDA")
+
+
+__all__ = ("require_nvidia_triton_target", "triton_compiler_provenance")

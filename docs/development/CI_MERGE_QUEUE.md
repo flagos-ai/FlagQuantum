@@ -2,15 +2,15 @@
 
 ## Current policy
 
-Pull requests targeting `main` or a `refactor/qec-restructure-*` stack base use a
-changed-file plan. Ordinary code PRs run source preparation, quality checks, the
-Python 3.12 core suite, and package acceptance. Shared runtime and boundary
-changes add the relevant integration, distributed, SDK, reference, rendering,
-and QEC checks. Documentation-only PRs keep only source preparation and style
-validation. Unknown, incomplete, or non-PR scopes conservatively select the full
-graph. `CI complete` verifies that every selected job succeeds and every
-unselected job is intentionally skipped; a failed, cancelled, missing, or
-unexpectedly running dependency fails the aggregate.
+Pull requests targeting any branch use the complete changed-file list.
+Ordinary code PRs run source hygiene, smoke and package acceptance, changed CPU
+test files, and affected domain contracts. The 50-job budget includes the main
+CI workflow and its companion checks. Relevant changes select SDK, distributed,
+rendering, QEC, or GPU checks. Prose-only PRs run source hygiene and style
+checks. Shared IR and public entry points, infrastructure, unresolvable scope,
+and plans that need the full matrix use expanded validation. `CI complete`
+checks every selected dependency and rejects failures, cancellations, missing
+results, and unexpected jobs.
 
 Main protection requires the GitHub Actions `CI complete` check, including for
 administrators. This change does not modify live branch protection; the current
@@ -25,23 +25,23 @@ pushes to one PR cancel its obsolete run.
 
 ## Workflow ownership
 
-- `ci.yml`: selective main/QEC-stack pull-request CI, a full nightly run, and
-  manual full validation. It has no `push` or `merge_group` trigger. Test
-  selections and thresholds are unchanged for every job that runs.
+- `ci.yml`: selective pull-request CI, daily CPU regressions, and the weekly
+  compatibility matrix. Manual dispatch and `ci:run-full-test-suite` select the
+  full CI graph. `cpu-nightly.yml` runs the complete CPU-safe tier daily.
 - `pre-commit.yaml`: manual source-hygiene diagnostics. Both it and the CI job use
   `.github/actions/source-hygiene`, so there is one implementation of the hooks.
 - `local-gpu.yml`: an automatic GPU workflow for code, tests, CI, and environment
-  changes, plus manual dispatch. Prose-only changes do not allocate GPU jobs.
-  Branch pushes and queue refs do not create duplicate hardware workflows.
+  changes, plus weekly and manual runs. Prose-only PRs do not allocate GPU jobs.
 - `main-smoke.yml`: a small acceptance job for every main push. It builds and
   inspects a CPU wheel, installs it into a private environment, verifies that the
   import comes from that environment and the native extension loads, then runs
   the existing minimal circuit and autograd smoke tests outside the source tree.
   Changes to this workflow or its smoke tests also validate the job on the PR.
-- Existing scheduled hardware and release workflows keep their validation.
-  Manual full CI retains the non-PR interpreter and slow-coverage selections.
+- Weekly hardware workflows exercise provisioned accelerator and multi-node
+  tracks. Dedicated release and hardware campaigns retain manual entry points.
 
-Hosted jobs retain their capacity buckets. Self-hosted CPU capacity remains
+Ordinary PR quality checks have four dedicated hosted concurrency groups.
+The other hosted jobs share the eight existing groups. Self-hosted CPU capacity remains
 bounded by provisioned runners rather than a workflow parallelism cap. Device
 locks protect shared hardware measurements. A runner may be idle after all
 eligible jobs have started or completed; tasks are not automatically subdivided.
@@ -92,6 +92,5 @@ candidate:
 gh workflow run ci.yml --repo flagos-ai/FlagQuantum --ref main
 ```
 
-Expected: the complete matrix runs independently of the selective PR plan. The
-nightly schedule provides the same full graph automatically.
-The FlagQuantum SDK workflow and public APIs are unchanged.
+Expected: the complete CI matrix runs independently of the selective PR plan.
+Weekly CI also starts that matrix automatically.

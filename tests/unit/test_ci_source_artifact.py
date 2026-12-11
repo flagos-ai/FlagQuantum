@@ -174,7 +174,11 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
     environment["FQ_GPU_SOURCE_SHA"] = sha
     output = temporary / "outputs"
     environment.update(
-        GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1", GITHUB_OUTPUT=str(output)
+        GITHUB_RUN_ID="123",
+        GITHUB_RUN_ATTEMPT="1",
+        GITHUB_OUTPUT=str(output),
+        FQ_SOURCE_ARTIFACT_KEY="123-1",
+        FQ_SOURCE_HEAD_SHA=sha,
     )
     # A previous consumer or producer may have left these shared paths behind.
     for name in ("ci-source", "ci-source-incremental"):
@@ -207,14 +211,16 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
     environment["GITHUB_RUN_ATTEMPT"] = "2"
     artifact_key = jobs["prepare-source"]["outputs"]["artifact-key"]
     assert artifact_key == "${{ steps.pack-source.outputs.artifact-key }}"
+    download_key = (
+        "${{ steps.source-stage.outputs.artifact-key }}"
+        if workflow == "local-gpu.yml"
+        else "${{ needs.prepare-source.outputs.artifact-key }}"
+    )
     for step in jobs[job]["steps"]:
         if step.get("uses", "").startswith("actions/download-artifact@") and step.get(
             "with", {}
         ).get("name", "").startswith("ci-source"):
-            assert (
-                "${{ needs.prepare-source.outputs.artifact-key }}"
-                in step["with"]["name"]
-            )
+            assert download_key in step["with"]["name"]
     full_pack = (consumer_source / "source.pack").read_bytes()
     shutil.copyfile(
         consumer_incremental / "source.pack",

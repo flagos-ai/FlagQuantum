@@ -163,7 +163,7 @@ def _responses(bundle: dict[str, Any], name: str, raw: bytes) -> dict[str, bytes
 
 
 def _reply(url: str, replies: dict[str, bytes]) -> bytes:
-    if url.endswith("/runs/17"):
+    if url.endswith("/runs/17/attempts/2"):
         return replies["run"]
     if "/runs/17/artifacts?" in url:
         return replies["listing"]

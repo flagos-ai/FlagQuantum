@@ -23,8 +23,15 @@ def require_jax_device(device: str) -> Any:
         family, _, index = device.partition(":")
         if family not in {"auto", "cpu", "cuda"} or (index and (not index.isdecimal())):
             raise ValueError("expected cpu, cuda, or a nonnegative device index")
-        devices = jax.devices("gpu" if family == "cuda" else "cpu")
-        selected = devices[int(index or 0)]
+        devices = (
+            jax.devices("gpu") if family == "cuda" else jax.local_devices(backend="cpu")
+        )
+        ordinal = int(index or 0)
+        if ordinal >= len(devices):
+            raise ValueError(
+                f"device index {ordinal} is outside the {len(devices)} visible devices"
+            )
+        selected = devices[ordinal]
         if (
             family == "cuda"
             and "cuda" not in str(selected.client.platform_version).lower()
@@ -47,6 +54,10 @@ class _MatrixProgram(torch.autograd.Function):
             jax.device_put(jax.dlpack.from_dlpack(p.detach()), device) for p in parts
         )
         value, ctx.pullback = jax.vjp(evaluate, values)
+        if value.device != device:
+            raise CapabilityError(
+                f"JAX statevector returned data on {value.device} instead of {device}"
+            )
         ctx.devices = tuple(p.device for p in parts)
         ctx.jax_device = device
         ctx.enable_x64 = value.dtype == jnp.float64
@@ -82,14 +93,15 @@ def execute_local_jax(
     import jax.numpy as jnp
 
     selected = require_jax_device(device)
+    tensor_device = "cpu" if selected.platform == "cpu" else device
     dtype = getattr(torch, precision)
     matrices = tuple(
-        gate_matrix(item, bsz=1, device=device, dtype=dtype).reshape(
+        gate_matrix(item, bsz=1, device=tensor_device, dtype=dtype).reshape(
             2 ** len(item.wires), -1
         )
         for item in program.instructions
     )
-    with jax.enable_x64(precision == "complex128"):
+    with jax.enable_x64(precision == "complex128"), jax.default_device(selected):
         evaluate = jax.jit(
             partial(
                 evolve_matrix_program,
@@ -101,4 +113,4 @@ def execute_local_jax(
         parts = cast(Callable[..., torch.Tensor], _MatrixProgram.apply)(
             evaluate, selected, *(torch.view_as_real(m.contiguous()) for m in matrices)
         )
-    return torch.view_as_complex(parts.contiguous()).reshape(1, -1).to(device)
+    return torch.view_as_complex(parts.contiguous()).reshape(1, -1).to(tensor_device)
