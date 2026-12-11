@@ -538,6 +538,8 @@ def test_dedicated_cpu_lanes_require_the_approved_source_route() -> None:
         "cpu-runtime": QUALIFIED_RUNTIME_CPU_ROUTE,
         "coverage-shard": HEAVY_COVERAGE_CPU_ROUTE,
         "triton-optional": MC550_CPU_ROUTE,
+        "distributed-cpu-shard": QUALIFIED_CORE_CPU_ROUTE,
+        "jax-optional": QUALIFIED_CORE_CPU_ROUTE,
     }
     reaching = frozenset({"pull_request"})
     for name, route in routes.items():
