@@ -4005,6 +4005,21 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
     steps:
       - *source_job_stage
+      - &reference_git_cache
+        name: Reuse a provisioned read-only Git object cache
+        if: runner.environment == 'self-hosted'
+        run: |
+          objects=/opt/flagquantum-runners/tools/source-git/objects
+          if [[ -d "$objects" && ! -w "$objects" && "$(stat -c %u "$objects")" == 0 ]]; then
+            if ! git rev-parse --git-dir >/dev/null 2>&1; then
+              git init --quiet .
+            fi
+            alternates="$(git rev-parse --git-path objects/info/alternates)"
+            mkdir -p "$(dirname "$alternates")"
+            if ! grep -Fxq "$objects" "$alternates" 2>/dev/null; then
+              printf '%s\n' "$objects" >> "$alternates"
+            fi
+          fi
       - name: Recover incremental source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         timeout-minutes: 7
@@ -4189,6 +4204,7 @@ jobs:
       JAX_PLATFORMS: cpu
     steps:
       - *source_job_stage
+      - *reference_git_cache
       - name: Recover incremental source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         timeout-minutes: 7

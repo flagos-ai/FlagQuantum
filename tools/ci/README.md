@@ -146,7 +146,10 @@ creating an isolated environment. Administrators can provision the shared
 read-only cache under /opt/flagquantum-runners/tools/python-toolcache. The hosted
 source producer publishes the verified artifact ID, byte size, and digest so
 reference jobs can recover source without querying the run and listing its
-artifacts again. Reference plans are selected by the exact run and merge-SHA name
+artifacts again. Reference jobs also reuse a provisioned root-owned Git object
+store at /opt/flagquantum-runners/tools/source-git/objects when available. The
+incremental pack and the shared baseline must still yield every object in the
+exact workflow commit before checkout. Reference plans are selected by the exact run and merge-SHA name
 and verified by SHA-256. GitHub artifact metadata reports the PR branch head,
 which need not equal the tested merge SHA.
 

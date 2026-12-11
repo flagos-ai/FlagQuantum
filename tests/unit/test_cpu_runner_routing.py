@@ -486,7 +486,21 @@ def test_core_routes_verify_their_actual_qualified_recipient_before_image_attach
     assert len({row["runner"] for row in slots}) == len(slots)
     assert sum(row["runner"].startswith("fq-bw1100-") for row in slots) == 126
     assert any(row["runner"].startswith("fq-mc550-") for row in slots)
-    assert all(row["runner"].startswith(("fq-bw1100-", "fq-mc550-")) for row in slots)
+    pilots = {
+        "fq-h100-2-1-cpu03": 149778542791,
+        "fq-h800-27-1-cpu01": 149778542539,
+    }
+    other_slots = [
+        row
+        for row in slots
+        if not row["runner"].startswith(("fq-bw1100-", "fq-mc550-"))
+    ]
+    assert {row["runner"]: row["job"] for row in other_slots} == pilots
+    assert all(
+        row["run"] == 48724473156
+        and row["selector"] == f'{row["runner"]}-cache-validation'
+        for row in other_slots
+    )
 
 
 def test_runtime_partitions_share_qualified_capacity_and_retain_validated_recipients() -> (
