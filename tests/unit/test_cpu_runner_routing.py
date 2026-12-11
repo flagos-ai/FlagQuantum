@@ -653,7 +653,10 @@ def test_api_source_bootstrap_preserves_checkout_fallback(
     assert 'len(code) != metadata["byteSize"]' in commands
     assert "GITHUB_GRAPHQL_URL" in commands
     assert 'metadata["isBinary"] or metadata["isTruncated"]' in commands
-    assert jobs[name]["permissions"] == {"contents": "read"}
+    expected_permissions = {"contents": "read"}
+    if workflow == "ci.yml":
+        expected_permissions["actions"] = "read"
+    assert jobs[name]["permissions"] == expected_permissions
     assert commands.index("digest.hexdigest()") < commands.index("runpy.run_path")
 
 

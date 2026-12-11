@@ -351,10 +351,21 @@ def test_partial_source_caches_get_bounded_verified_api_repair_before_full_trans
             continue
         consumers.append(name)
         repair = next(step for step in steps if step.get("id") == "source-repair")
-        assert (
-            repair["if"]
-            == "runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'"
-        )
+        repair_conditions = ["runner.environment == 'self-hosted'"]
+        if name in {"ftqc-reference", "graphviz-render"}:
+            incremental_guard = "steps.source-incremental-retry.outcome == 'success'"
+            repair_conditions.append(incremental_guard)
+            cache = next(step for step in steps if step.get("id") == "source-cache")
+            assert cache["if"] == incremental_guard
+            incremental = next(
+                step for step in steps if step.get("id") == "source-incremental-retry"
+            )
+            assert incremental["continue-on-error"] is True
+            assert incremental["env"]["FQ_CI_PUBLISHED_SOURCE"] == (
+                "${{ needs.prepare-source.outputs.incremental-source }}"
+            )
+        repair_conditions.append("steps.source-cache.outputs.complete != 'true'")
+        assert repair["if"] == " && ".join(repair_conditions)
         assert 'git show "$sha:tools/ci/ci_source_archive.py"' in repair["run"]
         assert 'test "$sha" = "$GITHUB_SHA"' in repair["run"]
         assert "timeout --kill-after=15s 120s python3" in repair["run"]
@@ -378,6 +389,10 @@ def test_partial_source_caches_get_bounded_verified_api_repair_before_full_trans
                 step for step in steps if step.get("id") == "source-full-retry"
             )
             assert full_retry["if"] == full_if
+            if name in {"ftqc-reference", "graphviz-render"}:
+                assert full_retry["env"]["FQ_CI_PUBLISHED_SOURCE"] == (
+                    "${{ needs.prepare-source.outputs.full-source }}"
+                )
             assert (
                 full_retry["env"]["FQ_CI_SOURCE_ARTIFACT"]
                 == "ci-source-${{ needs.prepare-source.outputs.artifact-key }}"

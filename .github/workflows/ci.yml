@@ -74,6 +74,8 @@ jobs:
     needs: plan
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
+      incremental-source: ${{ steps.source-metadata.outputs.incremental }}
+      full-source: ${{ steps.source-metadata.outputs.full }}
       cpu-runner: ${{ steps.cpu-runner.outputs.route }}
     runs-on: ubuntu-latest
     # Source publication needs GitHub networking, not scientific CPU resources.
@@ -85,6 +87,7 @@ jobs:
       GIT_CONFIG_VALUE_0: HTTP/1.1
     permissions:
       contents: read
+      actions: read
     concurrency:
       group: flagquantum-gh-5
       queue: max
@@ -258,6 +261,7 @@ jobs:
             git rev-parse 'HEAD^{tree}' 'HEAD:tools' 'HEAD:tools/ci' 'HEAD:tools/ci/ci_source_archive.py'
           } | git pack-objects --stdout > "$staging/incremental/source.pack"
       - uses: ./.github/actions/upload-artifact
+        id: upload-incremental-source
         timeout-minutes: 6
         with:
           name: ci-source-incremental-${{ github.run_id }}-${{ github.run_attempt }}
@@ -265,12 +269,39 @@ jobs:
           retention-days: 1
           compression-level: 0
       - uses: ./.github/actions/upload-artifact
+        id: upload-full-source
         timeout-minutes: 6
         with:
           name: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.pack-source.outputs.full-path }}
           retention-days: 1
           compression-level: 0
+
+      - name: Publish verified source artifact identities
+        id: source-metadata
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INCREMENTAL_ID: ${{ steps.upload-incremental-source.outputs.artifact-id }}
+          FULL_ID: ${{ steps.upload-full-source.outputs.artifact-id }}
+        run: |
+          source_identity() {
+            local id="$1" name="$2" attempt identity
+            [[ "$id" =~ ^[1-9][0-9]*$ ]] || return 1
+            for attempt in 1 2 3; do
+              if identity="$(timeout --kill-after=5s 20s gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" \
+                --jq "select(.id == $id and .name == \"$name\" and .workflow_run.id == $GITHUB_RUN_ID and .expired == false) | [.id,.size_in_bytes,.digest] | @json")" &&
+                [ -n "$identity" ]; then
+                printf '%s\n' "$identity"
+                return 0
+              fi
+              sleep "$attempt"
+            done
+            return 1
+          }
+          incremental="$(source_identity "$INCREMENTAL_ID" "ci-source-incremental-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")"
+          full="$(source_identity "$FULL_ID" "ci-source-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")"
+          printf 'incremental=%s\nfull=%s\n' "$incremental" "$full" >> "$GITHUB_OUTPUT"
 
       - name: Remove this producer's temporary source packs
         if: ${{ always() && steps.pack-source.outputs.staging-root != '' }}
@@ -3968,15 +3999,18 @@ jobs:
       - name: Recover incremental source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         timeout-minutes: 7
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.incremental-source }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: *source_artifact_retry_loader
       - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
+        if: steps.source-incremental-retry.outcome == 'success'
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
@@ -3997,7 +4031,7 @@ jobs:
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - name: Repair missing cached source objects through the GitHub API
         id: source-repair
-        if: runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'
+        if: runner.environment == 'self-hosted' && steps.source-incremental-retry.outcome == 'success' && steps.source-cache.outputs.complete != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -4017,6 +4051,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.full-source }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
         run: *source_artifact_retry_loader
       - *source_transport_6
@@ -4038,11 +4073,12 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
+      - name: Select the preinstalled Python 3.12 toolchain
+        id: reference-python
+        run: bash tools/ci/select_reference_python.sh
       - uses: ./.github/actions/isolated-python
         with:
+          python-executable: ${{ steps.reference-python.outputs.executable }}
           inherit-installed-dependencies: "false"
       - uses: ./.github/actions/restore-ftqc-reference-environment
         timeout-minutes: 35
@@ -4147,15 +4183,18 @@ jobs:
       - name: Recover incremental source artifact using verified HTTP/1 transport
         id: source-incremental-retry
         timeout-minutes: 7
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.incremental-source }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: *source_artifact_retry_loader
       - *source_transport_3
       - name: Check whether cached Git objects complete the source tree
         id: source-cache
+        if: steps.source-incremental-retry.outcome == 'success'
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
@@ -4176,7 +4215,7 @@ jobs:
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - name: Repair missing cached source objects through the GitHub API
         id: source-repair
-        if: runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'
+        if: runner.environment == 'self-hosted' && steps.source-incremental-retry.outcome == 'success' && steps.source-cache.outputs.complete != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -4196,6 +4235,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.full-source }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
         run: *source_artifact_retry_loader
       - *source_transport_6
@@ -4217,11 +4257,12 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
+      - name: Select the preinstalled Python 3.12 toolchain
+        id: reference-python
+        run: bash tools/ci/select_reference_python.sh
       - uses: ./.github/actions/isolated-python
         with:
+          python-executable: ${{ steps.reference-python.outputs.executable }}
           inherit-installed-dependencies: "false"
       - uses: ./.github/actions/restore-ftqc-reference-environment
         timeout-minutes: 35

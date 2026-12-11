@@ -675,6 +675,8 @@ def download_source_artifact(
     name: str,
     output: Path,
     token: str,
+    *,
+    published_source: tuple[int, int, str] | None = None,
 ) -> None:
     """Recover the exact source bundle atomically after a stalled first transfer."""
     address = urlsplit(api)
@@ -714,54 +716,65 @@ def download_source_artifact(
         400 if os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" else 220
     )
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
-    print("Verifying source artifact workflow identity", flush=True)
-    run = json.loads(
-        _source_artifact_bytes(f"{base}/runs/{run_id}", token, deadline, 1048576)
-    )
-    if (
-        not isinstance(run, dict)
-        or run.get("id") != run_id
-        or run.get("head_sha") != head_sha
-        or run.get("run_attempt") != attempt
-    ):
-        raise ValueError("Source artifact workflow identity differs")
-    print("Selecting exact source artifact metadata", flush=True)
-    listing = json.loads(
-        _source_artifact_bytes(
-            f"{base}/runs/{run_id}/artifacts?per_page=2&name={quote(name, safe='')}",
-            token,
-            deadline,
-            1048576,
+    if published_source is None:
+        print("Verifying source artifact workflow identity", flush=True)
+        run = json.loads(
+            _source_artifact_bytes(f"{base}/runs/{run_id}", token, deadline, 1048576)
         )
-    )
+        if (
+            not isinstance(run, dict)
+            or run.get("id") != run_id
+            or run.get("head_sha") != head_sha
+            or run.get("run_attempt") != attempt
+        ):
+            raise ValueError("Source artifact workflow identity differs")
+        print("Selecting exact source artifact metadata", flush=True)
+        listing = json.loads(
+            _source_artifact_bytes(
+                f"{base}/runs/{run_id}/artifacts?per_page=2&name={quote(name, safe='')}",
+                token,
+                deadline,
+                1048576,
+            )
+        )
+        if (
+            not isinstance(listing, dict)
+            or listing.get("total_count") != 1
+            or not isinstance(listing.get("artifacts"), list)
+            or len(listing["artifacts"]) != 1
+        ):
+            raise ValueError("Source artifact selector is missing or ambiguous")
+        artifact = listing["artifacts"][0]
+        if not isinstance(artifact, dict):
+            raise ValueError("Invalid source artifact metadata")
+        workflow = artifact.get("workflow_run")
+        identifier, digest, size = (
+            artifact.get("id"),
+            artifact.get("digest"),
+            artifact.get("size_in_bytes"),
+        )
+        if (
+            artifact.get("name") != name
+            or artifact.get("expired") is not False
+            or not isinstance(workflow, dict)
+            or workflow.get("id") != run_id
+            or workflow.get("head_sha") != head_sha
+        ):
+            raise ValueError("Source artifact identity or integrity metadata differs")
+    else:
+        # The verified prepare-source job published the identity of this run's upload.
+        if not matching_source:
+            raise ValueError(
+                "Published source identity is only valid for source bundles"
+            )
+        identifier, size, digest = published_source
     if (
-        not isinstance(listing, dict)
-        or listing.get("total_count") != 1
-        or not isinstance(listing.get("artifacts"), list)
-        or len(listing["artifacts"]) != 1
-    ):
-        raise ValueError("Source artifact selector is missing or ambiguous")
-    artifact = listing["artifacts"][0]
-    if not isinstance(artifact, dict):
-        raise ValueError("Invalid source artifact metadata")
-    workflow = artifact.get("workflow_run")
-    identifier, digest, size = (
-        artifact.get("id"),
-        artifact.get("digest"),
-        artifact.get("size_in_bytes"),
-    )
-    if (
-        artifact.get("name") != name
-        or type(identifier) is not int
+        type(identifier) is not int
         or identifier <= 0
-        or artifact.get("expired") is not False
         or type(size) is not int
         or not 0 < size <= maximum
         or not isinstance(digest, str)
         or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
-        or not isinstance(workflow, dict)
-        or workflow.get("id") != run_id
-        or workflow.get("head_sha") != head_sha
     ):
         raise ValueError("Source artifact identity or integrity metadata differs")
     print("Recovering verified source artifact byte ranges", flush=True)
@@ -833,6 +846,11 @@ def download_source_artifact(
 
 def _download_artifact_main(name: str, output: Path) -> None:
     try:
+        published = os.environ.get("FQ_CI_PUBLISHED_SOURCE")
+        published_source = None
+        if published:
+            identifier, size, digest = json.loads(published)
+            published_source = (identifier, size, digest)
         download_source_artifact(
             os.environ["GITHUB_API_URL"],
             os.environ["GITHUB_REPOSITORY"],
@@ -843,6 +861,7 @@ def _download_artifact_main(name: str, output: Path) -> None:
             name,
             output,
             os.environ["GH_TOKEN"],
+            published_source=published_source,
         )
     except (
         HTTPError,

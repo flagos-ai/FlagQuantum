@@ -498,9 +498,13 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     for job_name in ("ftqc-reference", "graphviz-render"):
         steps = jobs[job_name]["steps"]
         bootstrap = next(
-            step for step in steps if step.get("uses") == "actions/setup-python@v6"
+            step
+            for step in steps
+            if step.get("run") == "bash tools/ci/select_reference_python.sh"
         )
-        assert bootstrap["with"] == {"python-version": "3.12"}
+        assert all(
+            not step.get("uses") or step["uses"].startswith("./") for step in steps
+        )
         assert jobs[job_name]["runs-on"] == GENERAL_CPU_ROUTE
         assert steps.index(bootstrap) < next(
             i

@@ -141,9 +141,12 @@ pool. GitHub-hosted jobs publish source and run SDK checks that need a stable
 external download path. The dependency-bound matrix uses the BW pool, where
 cold Python and dependency downloads have been validated.
 
-Each reference job selects a complete Python 3.12 toolchain with setup-python before
-creating its isolated environment; a system interpreter without ensurepip is
-insufficient. Reference plans are selected by the exact run and merge-SHA name
+Reference jobs select a complete preinstalled Python 3.12 toolchain before
+creating an isolated environment. Administrators can provision the shared
+read-only cache under /opt/flagquantum-runners/tools/python-toolcache. The hosted
+source producer publishes the verified artifact ID, byte size, and digest so
+reference jobs can recover source without querying the run and listing its
+artifacts again. Reference plans are selected by the exact run and merge-SHA name
 and verified by SHA-256. GitHub artifact metadata reports the PR branch head,
 which need not equal the tested merge SHA.
 
