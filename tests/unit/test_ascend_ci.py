@@ -57,7 +57,9 @@ def test_ascend_dispatch_preserves_cuda_default_and_requires_its_own_runner() ->
         (ROOT / ".github/workflows/flagos-reference.yml").read_text()
     )
     events = document.get("on", document.get(True))
-    assert set(events) == {"workflow_dispatch"}
+    assert set(events) == {"schedule", "workflow_dispatch"}
+    assert len(events["schedule"]) == 1
+    assert events["schedule"][0]["cron"].split()[-1] == "1"
     choice = events["workflow_dispatch"]["inputs"]["platform"]
     assert choice["default"] == "cuda"
     assert set(choice["options"]) == {"cuda", "ascend-910c"}
@@ -65,7 +67,11 @@ def test_ascend_dispatch_preserves_cuda_default_and_requires_its_own_runner() ->
     assert cuda["if"] == "${{ inputs.platform != 'ascend-910c' }}"
     native = document["jobs"]["ascend-910c-native"]
     assert native["needs"] == "prepare-ascend-source"
-    assert native["if"] == "${{ inputs.platform == 'ascend-910c' }}"
+    scheduled_or_ascend = (
+        "${{ github.event_name == 'schedule' || inputs.platform == 'ascend-910c' }}"
+    )
+    assert native["if"] == scheduled_or_ascend
+    assert document["jobs"][native["needs"]]["if"] == scheduled_or_ascend
     assert "ascend-910c" in native["runs-on"]
     assert native["concurrency"]["group"] == "flagquantum-ascend-910c"
     transfer = next(

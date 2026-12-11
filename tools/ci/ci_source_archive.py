@@ -716,7 +716,9 @@ def download_source_artifact(
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
     print("Verifying source artifact workflow identity", flush=True)
     run = json.loads(
-        _source_artifact_bytes(f"{base}/runs/{run_id}", token, deadline, 1048576)
+        _source_artifact_bytes(
+            f"{base}/runs/{run_id}/attempts/{attempt}", token, deadline, 1048576
+        )
     )
     if (
         not isinstance(run, dict)

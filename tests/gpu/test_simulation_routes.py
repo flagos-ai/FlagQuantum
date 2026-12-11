@@ -1,6 +1,6 @@
 """Real hardware route conformance; explicit lane selection fails closed.
 
-FQ_SIMULATION_ROUTE=torch:cuda|jax:cuda|torch:flagos|triton:flagos selects
+FQ_SIMULATION_ROUTE=torch:cuda|jax:cuda|torch:flagos|triton:cuda|triton:flagos selects
 one required route. FQ_SIMULATION_DEVICE may select an indexed device.
 These tests never substitute an executor or copy execution to CPU.
 """
@@ -15,7 +15,13 @@ from flagquantum.errors import CapabilityError
 from flagquantum.runtime.execution_plan_contract import ExecutionPlanContractError
 
 pytestmark = [pytest.mark.gpu, pytest.mark.integration]
-ROUTES = [("torch", "cuda"), ("jax", "cuda"), ("torch", "flagos"), ("triton", "flagos")]
+ROUTES = [
+    ("torch", "cuda"),
+    ("jax", "cuda"),
+    ("torch", "flagos"),
+    ("triton", "cuda"),
+    ("triton", "flagos"),
+]
 
 
 @pytest.fixture(params=ROUTES, ids=lambda r: ":".join(r))
@@ -68,7 +74,10 @@ def test_bell_state_and_replay(route):
     if backend == "jax":
         assert first.runtime["simulation_engine"] == "jax_statevector"
         assert first.runtime["jax_platform"] == "gpu"
-    if backend == "triton":
+    if backend == "triton" and device.split(":", 1)[0] == "cuda":
+        assert first.runtime["simulation_engine"] == "triton_cuda_statevector"
+        assert first.runtime["compiler_target"] == "cuda"
+    if backend == "triton" and device.split(":", 1)[0] == "flagos":
         assert first.runtime["simulation_engine"] == "triton_tle_statevector"
         from flagquantum.simulation.kernels.flagtree import require_flagos_tle
 
@@ -76,6 +85,43 @@ def test_bell_state_and_replay(route):
         from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
 
         assert triton_compiler_provenance()[0] == "flagtree"
+
+
+@pytest.mark.parametrize("rz_qubit,control,target", [(4, 4, 0), (4, 0, 4)])
+def test_statevector_gate_fusion(route, monkeypatch, rz_qubit, control, target):
+    backend, device, physical_device = route
+    if backend != "triton":
+        pytest.skip("requires the Triton fusion path")
+
+    from flagquantum.simulation.statevector import triton_program
+
+    launches = []
+    launch = triton_program._launch_rz_cx_ry_cx
+
+    def record_launch(state, rz, ry, phase_qubit, control_qubit, target_qubit):
+        launches.append((phase_qubit, control_qubit, target_qubit))
+        return launch(state, rz, ry, phase_qubit, control_qubit, target_qubit)
+
+    monkeypatch.setattr(triton_program, "_launch_rz_cx_ry_cx", record_launch)
+    circuit = (
+        fq.Circuit(5, dtype=torch.complex64)
+        .h(control)
+        .h(target)
+        .rz(rz_qubit, 0.31)
+        .cx(control, target)
+        .ry(target, 0.72)
+        .cx(control, target)
+    )
+    with torch.no_grad():
+        expected = fq.run(circuit, options=fq.ExecutionOptions(device="cpu"))
+        actual = fq.run(
+            circuit, options=fq.ExecutionOptions(backend=backend, device=device)
+        )
+    assert launches == [(rz_qubit, control, target)]
+    assert actual.statevector().device == physical_device
+    torch.testing.assert_close(
+        actual.statevector().cpu(), expected.statevector(), atol=2e-5, rtol=2e-5
+    )
 
 
 def test_training_and_optimizer_update(route):
@@ -122,6 +168,8 @@ def test_copyable_route_example(route, monkeypatch):
 
     backend, device, _ = route
     family = device.split(":", 1)[0]
-    example = importlib.import_module(f"examples.simulation.routes.{backend}_{family}")
+    example = importlib.import_module(
+        f"examples.simulation.routes.{backend}_{family}_statevector"
+    )
     monkeypatch.setattr(sys, "argv", [example.__file__, "--device", device])
     example.main()

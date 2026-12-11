@@ -1064,13 +1064,11 @@ def test_the_workflow_runs_the_lane_this_module_drives() -> None:
     assert any("rm -rf" in run and "STAGING" in run for run in runs), runs
 
 
-def test_the_multinode_job_is_manual_only() -> None:
-    job = _multinode_job()
-
-    # The pair holds a device on each of two shared hosts. A schedule would
-    # take them whether or not anyone is watching.
-    assert "workflow_dispatch" in str(job["if"])
-    assert "schedule" not in str(job["if"])
+def test_the_multinode_job_runs_weekly_or_by_manual_request() -> None:
+    condition = str(_multinode_job()["if"])
+    assert "github.event_name == 'schedule' || inputs.run_multinode" in condition
+    assert "!inputs.run_capacity_series" in condition
+    assert "!inputs.run_mps_training_series" in condition
 
 
 def test_the_multinode_job_is_pinned_to_the_host_that_can_reach_the_peer() -> None:
