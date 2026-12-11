@@ -4,10 +4,9 @@ on:
   pull_request:
     # Check every PR target, including stacked fix and performance branches.
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-  push:
-    branches: [main]
   schedule:
-    - cron: "0 18 * * *"
+    - cron: "23 18 * * 0,2-6"
+    - cron: "23 18 * * 1"
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
@@ -17,7 +16,7 @@ on:
 # Hosted slot 5 is reserved for source publication and pre-commit entry checks.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
-# Main pushes run the complete graph. PR pushes cancel superseded runs of the same PR.
+# Main pushes use Main smoke. PR pushes cancel superseded runs of the same PR.
 concurrency:
   group: flagquantum-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -32,6 +31,7 @@ jobs:
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
       full: ${{ steps.select.outputs.full }}
+      focused-matrix: ${{ steps.select.outputs.focused-matrix }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -1402,6 +1402,89 @@ jobs:
           name: cpu-report-${{ github.job }}-${{ strategy.job-index || '0' }}
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
+
+  pr-focused-tests:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'pr-focused-tests') }}
+    name: Affected CPU tests
+    needs: plan
+    runs-on: ubuntu-latest
+    # The ten-minute objective includes setup. Keep a separate failure deadline.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    concurrency:
+      group: flagquantum-gh-${{ matrix.hosted-bucket }}
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.focused-matrix) }}
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+      MAX_JOBS: "2"
+      MPLBACKEND: Agg
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            config/dependency-policy.toml
+      - uses: ./.github/actions/isolated-python
+      - uses: ./.github/actions/install-cpu-torch
+        timeout-minutes: 8
+      - name: Install focused CPU test dependencies
+        env:
+          FQ_TEST_FILES: ${{ toJSON(matrix.files) }}
+          JAX_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'jax-optional') }}
+          OPENFERMION_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'native-fermion') }}
+          QEC_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'package-qec-installed') }}
+        run: |
+          extras=dev,viz,examples
+          if [ "$JAX_SELECTED" = true ]; then
+            extras="$extras,jax"
+          fi
+          if [ "$OPENFERMION_SELECTED" = true ]; then
+            extras="$extras,openfermion,chemistry-hdf5,chemistry-pyscf"
+          fi
+          if [ "$QEC_SELECTED" = true ]; then
+            extras="$extras,stim,pymatching"
+          fi
+          # Explicitly selected SDK tests can import their dependencies at collection.
+          for sdk in azure braket cirq cudaq pennylane qiskit quafu; do
+            case "$FQ_TEST_FILES" in
+              *"$sdk"*) extras="$extras,$sdk" ;;
+            esac
+          done
+          case "$FQ_TEST_FILES" in
+            *triton*) extras="$extras,cuda" ;;
+          esac
+          python -m pip install --no-build-isolation -e ".[$extras]"
+          python -m pip check
+      - name: Run affected tests
+        env:
+          FQ_TEST_FILES: ${{ toJSON(matrix.files) }}
+        run: |
+          python - <<'PYTHON'
+          import json
+          import os
+          import sys
+
+          files = json.loads(os.environ["FQ_TEST_FILES"])
+          markers = (
+              "not (gpu or distributed_accel or distributed_multinode or "
+              "distributed_launch or scalability or ftqc_reference or graphviz_render)"
+          )
+          args = ["-m", "pytest", "-q", "-m", markers, "--durations=20", "--", *files]
+          os.execv(sys.executable, [sys.executable, *args])
+          PYTHON
 
   cpu-runtime:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-runtime') }}
@@ -4261,6 +4344,7 @@ jobs:
       - cpu-core-integration-tests
       - cpu-core-3-12-tests
       - cpu-runtime
+      - pr-focused-tests
       - cpu-core-3-12
       - jax-optional
       - azure-optional
@@ -4292,7 +4376,7 @@ jobs:
     timeout-minutes: 2
     runs-on: ubuntu-latest
     steps:
-      - name: Require every CI job to succeed before merging
+      - name: Require every selected CI job to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           SELECTED_JOBS: ${{ needs.plan.outputs.jobs }}

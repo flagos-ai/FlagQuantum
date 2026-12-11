@@ -6,10 +6,133 @@ import argparse
 import json
 import os
 import re
+from collections import defaultdict
 from pathlib import Path
+from typing import TypedDict
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
+DAILY_CPU_SCHEDULE = "23 18 * * 0,2-6"
+WEEKLY_SCHEDULE = "23 18 * * 1"
+FOCUSED_JOB = "pr-focused-tests"
+FOCUSED_SHARDS = 5
+
+# Reserve 22 jobs for GPU dispatch including all six attempts, two for
+# OpenFermion and one for the installed-wheel smoke workflow.
+PR_TOTAL_JOB_LIMIT = 50
+PR_CI_JOB_LIMIT = PR_TOTAL_JOB_LIMIT - 25
+PR_MATRIX_SIZES = {
+    "distributed-cpu-shard": 8,
+    "graphviz-render": 6,
+    "native-fermion": 2,
+    "qiskit-compat": 2,
+    FOCUSED_JOB: FOCUSED_SHARDS,
+}
+DAILY_CPU_JOBS = {
+    "prepare-source",
+    "quality",
+    "quality-style",
+    "quality-provenance",
+    "quality-evidence-origins",
+    "cpu-core-3-12-tests",
+    "cpu-runtime",
+    "cpu-core-3-12",
+    "distributed-cpu-shard",
+    "distributed-cpu",
+    "native-fermion",
+    "package",
+    "package-installed",
+    "package-qec-installed",
+}
+EXECUTION_TESTS = (
+    "tests/api_contract/test_execution_plan_semantics.py",
+    "tests/api_contract/test_simulation_routes.py",
+    "tests/integration/test_simulation_route_examples.py",
+)
+DOMAIN_TESTS = {
+    "algorithms": ("tests/test_algorithms.py", "tests/test_algorithm_examples.py"),
+    "compiler": (
+        "tests/test_openqasm_compiler.py",
+        "tests/integration/test_compiler_optimize_golden_path.py",
+        "tests/integration/test_target_aware_compilation_golden_path.py",
+    ),
+    "compute": (*EXECUTION_TESTS, "tests/unit/test_platform_runtime.py"),
+    "core": ("tests/test_native_circuit.py", *EXECUTION_TESTS),
+    "drawer": ("tests/test_drawer_ir.py",),
+    "ecosystem": ("tests/test_third_party_target.py",),
+    "experimental": ("tests/unit/test_experimental_capability_docs.py",),
+    "qec": ("tests/qec/test_decoder_registry.py", "tests/qec/test_memory_circuit.py"),
+    "runtime": (*EXECUTION_TESTS, "tests/test_local_fast_path.py"),
+    "simulation": (
+        *EXECUTION_TESTS,
+        "tests/test_gradient_api.py",
+        "tests/test_noise.py",
+    ),
+    "synth": ("tests/integration/test_compiler_synthesis_golden_path.py",),
+    "twin": ("tests/test_twin.py", "tests/test_twin_candidate.py"),
+}
+
+
+FocusedShard = TypedDict(
+    "FocusedShard", {"shard": int, "hosted-bucket": int, "files": list[str]}
+)
+
+
+def expanded_jobs() -> set[str]:
+    """Keep the existing regression matrix for full validation."""
+    return workflow_jobs() - {FOCUSED_JOB}
+
+
+def is_test_file(path: str) -> bool:
+    """Match concrete pytest files, including deleted and renamed inputs."""
+    name = Path(path).name
+    return (
+        path.startswith("tests/") and name.startswith("test_") and name.endswith(".py")
+    )
+
+
+def focused_matrix(paths: list[str]) -> dict[str, list[FocusedShard]]:
+    """Balance affected CPU test files by the committed pytest duration hints."""
+    files = {"tests/smoke/test_smoke_baseline.py"}
+    for path in paths:
+        if is_test_file(path) and not path.startswith(
+            ("tests/gpu/", "tests/distributed/", "tests/reference/")
+        ):
+            if (ROOT / path).is_file():
+                files.add(path)
+        if path.startswith(("benchmarks/", "tests/benchmark_contract/")):
+            files.update(EXECUTION_TESTS)
+        parts = path.split("/")
+        if len(parts) >= 3 and parts[0] in {"flagquantum", "examples"}:
+            files.update(DOMAIN_TESTS.get(parts[1], ()))
+            source = Path(path)
+            if parts[0] == "flagquantum" and source.suffix == ".py":
+                for directory in (
+                    "tests",
+                    "tests/unit",
+                    "tests/integration",
+                    "tests/api_contract",
+                ):
+                    candidate = f"{directory}/test_{source.stem}.py"
+                    if (ROOT / candidate).is_file():
+                        files.add(candidate)
+
+    timing = json.loads((ROOT / "contracts/pytest-duration-hints.json").read_text())
+    weights: defaultdict[str, float] = defaultdict(float)
+    for node, seconds in timing["durations"].items():
+        weights[node.split("::", 1)[0]] += seconds
+    shards: list[list[str]] = [[] for _ in range(min(len(files), FOCUSED_SHARDS))]
+    loads = [0.0] * len(shards)
+    for path in sorted(files, key=lambda name: (-max(weights[name], 30), name)):
+        index = min(range(len(shards)), key=loads.__getitem__)
+        shards[index].append(path)
+        loads[index] += max(weights[path], 30)
+    return {
+        "include": [
+            {"shard": index + 1, "hosted-bucket": index, "files": files}
+            for index, files in enumerate(shards)
+        ]
+    }
 
 
 def workflow_jobs() -> set[str]:
@@ -22,7 +145,7 @@ def workflow_jobs() -> set[str]:
 
 def select_jobs(paths: list[str], *, full: bool = False) -> set[str]:
     """Keep core tests and add checks for changed consumers and shared boundaries."""
-    all_jobs = workflow_jobs()
+    all_jobs = expanded_jobs()
     if full or not paths:
         return all_jobs
 
@@ -42,44 +165,35 @@ def select_jobs(paths: list[str], *, full: bool = False) -> set[str]:
         for p in code
     ):
         return all_jobs
+    # These boundaries affect unrelated domains and retain the complete graph.
+    if any(
+        p.startswith(("flagquantum/core/ir/", "tests/reference/"))
+        or p == "flagquantum/compiler/__init__.py"
+        or (p.startswith("flagquantum/") and p.split("/")[1] not in DOMAIN_TESTS)
+        or p == "tests/conftest.py"
+        or p.startswith("tests/")
+        and not is_test_file(p)
+        for p in code
+    ):
+        return all_jobs
     jobs = {
         "prepare-source",
         "quality",
         "quality-style",
         "quality-provenance",
         "quality-evidence-origins",
-        "cpu-core-3-12-tests",
         "package",
         "package-installed",
     }
-    shared = any(
-        p.startswith(
-            (
-                "flagquantum/core/",
-                "flagquantum/compiler/",
-                "flagquantum/runtime/",
-                "flagquantum/simulation/",
-            )
-        )
-        or p in {"flagquantum/__init__.py", "flagquantum/_api.py", "tests/conftest.py"}
+    jobs.add(FOCUSED_JOB)
+    if any(
+        "distributed" in p
+        or p == "flagquantum/runtime/execution_plan_contract.py"
+        or p.startswith(("benchmarks/", "tests/benchmark_contract/"))
         for p in code
-    )
-    runtime = shared or any(
-        p.startswith(("flagquantum/", "tests/integration/", "examples/", "benchmarks/"))
-        for p in code
-    )
-    if runtime:
-        jobs |= {"cpu-runtime", "cpu-core-3-12"}
-    if shared or any("distributed" in p or p.startswith("benchmarks/") for p in code):
+    ):
         jobs |= {"distributed-cpu-shard", "distributed-cpu"}
-    ecosystem_boundary = any(
-        p.startswith(
-            ("flagquantum/core/", "flagquantum/compiler/", "flagquantum/ecosystem/")
-        )
-        or p in {"flagquantum/__init__.py", "flagquantum/_api.py", "tests/conftest.py"}
-        for p in code
-    )
-    for sdk in (
+    sdk_names = (
         "jax",
         "azure",
         "triton",
@@ -88,54 +202,29 @@ def select_jobs(paths: list[str], *, full: bool = False) -> set[str]:
         "braket",
         "cudaq",
         "pennylane",
-    ):
+    )
+    ecosystem_boundary = any(
+        p.startswith("flagquantum/ecosystem/")
+        and not any(sdk in p.lower() for sdk in sdk_names)
+        for p in code
+    )
+    for sdk in sdk_names:
         if ecosystem_boundary or any(sdk in p.lower() for p in code):
             jobs.add(sdk + "-optional")
             if sdk == "qiskit":
                 jobs.add("qiskit-compat")
-    if shared or any("fermion" in p or "chemistry" in p for p in code):
+    if any("fermion" in p or "chemistry" in p for p in code):
         jobs.add("native-fermion")
-    if shared or any("qec" in p for p in code):
+    if any("qec" in p for p in code):
         jobs.add("package-qec-installed")
-    reference_boundary = any(
-        p.startswith(("flagquantum/core/", "flagquantum/compiler/"))
-        or p in {"flagquantum/__init__.py", "flagquantum/_api.py", "tests/conftest.py"}
-        for p in code
-    )
-    if reference_boundary or any(
-        any(word in p for word in ("ftqc", "qualtran", "synth")) for p in code
-    ):
+    if any(any(word in p for word in ("ftqc", "qualtran", "synth")) for p in code):
         jobs |= {"ftqc-reference-plan", "ftqc-reference"}
-    if reference_boundary or any("drawer" in p or p.endswith(".ipynb") for p in code):
+    if any("drawer" in p or p.endswith(".ipynb") for p in code):
         jobs |= {"ftqc-reference-plan", "graphviz-render", "browser-tests"}
-    # Unclassified tests can exercise any consumer; do not guess their ownership.
-    if any(
-        p.startswith("tests/")
-        and not any(
-            word in p
-            for word in (
-                "unit/",
-                "smoke/",
-                "integration/",
-                "distributed",
-                "jax",
-                "azure",
-                "triton",
-                "qiskit",
-                "cirq",
-                "braket",
-                "cudaq",
-                "pennylane",
-                "fermion",
-                "qec",
-                "ftqc",
-                "drawer",
-                "qualtran",
-                "synth",
-            )
-        )
-        for p in code
-    ):
+    # Reference jobs fan out across the full frozen corpus. Promote a plan
+    # that needs that corpus or otherwise exceeds the ordinary budget.
+    count = 3 + sum(PR_MATRIX_SIZES.get(job, 1) for job in jobs)
+    if "ftqc-reference" in jobs or count > PR_CI_JOB_LIMIT:
         return all_jobs
     return jobs
 
@@ -223,7 +312,16 @@ def select_gpu(paths: list[str]) -> bool:
         or (
             p.startswith(("flagquantum/", "tests/", "benchmarks/"))
             and any(
-                word in p.lower() for word in ("cuda", "gpu", "triton", "distributed")
+                word in p.lower()
+                for word in (
+                    "cuda",
+                    "gpu",
+                    "triton",
+                    "distributed",
+                    "flagos",
+                    "ascend",
+                    "accelerator",
+                )
             )
         )
         for p in paths
@@ -256,10 +354,30 @@ def main() -> None:
             output.write(f"gpu={str(selected).lower()}\n")
         print(f"GPU validation selected: {selected}")
         return
-    jobs = select_jobs(paths, full=full)
-    full = jobs == workflow_jobs()
+    schedule = None
+    if os.environ["GITHUB_EVENT_NAME"] == "schedule":
+        schedule = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())[
+            "schedule"
+        ]
+        if schedule not in {DAILY_CPU_SCHEDULE, WEEKLY_SCHEDULE}:
+            raise ValueError(f"Unrecognized CI schedule: {schedule}")
+    daily = schedule == DAILY_CPU_SCHEDULE
+    jobs = DAILY_CPU_JOBS if daily else select_jobs(paths, full=full)
+    full = jobs == expanded_jobs()
+    matrix = focused_matrix(paths) if FOCUSED_JOB in jobs else {"include": []}
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         output.write(f"jobs={json.dumps(sorted(jobs))}\nfull={str(full).lower()}\n")
+        output.write(f"focused-matrix={json.dumps(matrix)}\n")
+    if not full and not daily:
+        count = 3 + sum(
+            (
+                len(matrix["include"])
+                if job == FOCUSED_JOB
+                else PR_MATRIX_SIZES.get(job, 1)
+            )
+            for job in jobs
+        )
+        print(f"Planned CI jobs: {count}/{PR_CI_JOB_LIMIT} before companion workflows")
     print(f"Selected {len(jobs)} job categories (full={full}): {sorted(jobs)}")
 
 

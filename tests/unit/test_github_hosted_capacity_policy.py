@@ -93,6 +93,10 @@ def _groups(job: dict[str, object]) -> set[str]:
                 for i in range(256)
             ]
         }
+    if matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
+        from tools.ci.pr_ci_plan import FOCUSED_SHARDS
+
+        matrix = {"include": [{"hosted-bucket": i} for i in range(FOCUSED_SHARDS)]}
     assert isinstance(matrix, dict), f"{group}: job declares no matrix"
     values = matrix.get(reference.group(1))
     if values is None and isinstance(matrix.get("include"), list):
@@ -950,9 +954,12 @@ def test_the_release_matrix_leaves_capacity_for_other_repositories() -> None:
 def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
     ci = _document("ci.yml")
     events = ci.get("on", ci.get(True))
-    assert set(events) == {"pull_request", "push", "workflow_dispatch", "schedule"}
-    assert events["push"] == {"branches": ["main"]}
-    assert events["schedule"] == [{"cron": "0 18 * * *"}]
+    assert set(events) == {"pull_request", "workflow_dispatch", "schedule"}
+    assert events["schedule"] == [{"cron": "23 18 * * 0,2-6"}, {"cron": "23 18 * * 1"}]
+    assert "push" not in _document("publish-dev-container.yml").get(True, {})
+    assert _document("cpu-nightly.yml").get(True)["schedule"] == [
+        {"cron": "0 11 * * *"}
+    ]
     # Stacked PRs can target fix/performance branches as well as main.
     assert events["pull_request"] == {
         "types": [

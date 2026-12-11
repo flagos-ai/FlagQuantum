@@ -142,7 +142,7 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
     assert "workflow_dispatch:" in trigger
     events = yaml.safe_load(trigger)[True]
     assert set(events) == {"pull_request", "workflow_dispatch", "schedule"}
-    assert events["schedule"] == [{"cron": "30 19 * * *"}]
+    assert events["schedule"] == [{"cron": "30 19 * * 1"}]
     assert local.count("run_with_watchdog.py") >= 10
     assert scheduled.count("run_with_watchdog.py") >= 8
     scale_lane = scheduled.split("local-scale-scheduled:", 1)[1]
