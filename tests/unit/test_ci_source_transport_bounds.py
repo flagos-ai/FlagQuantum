@@ -412,6 +412,8 @@ def test_fresh_job_stages_preserve_stale_shared_state_and_promote_only_their_ret
                 "RUNNER_TEMP": str(temporary),
                 "GITHUB_OUTPUT": str(outputs),
                 "GITHUB_ENV": str(exports),
+                "FQ_SOURCE_ARTIFACT_KEY": "123-1",
+                "FQ_SOURCE_HEAD_SHA": "a" * 40,
             },
             capture_output=True,
             text=True,
