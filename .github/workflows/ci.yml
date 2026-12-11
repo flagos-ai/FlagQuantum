@@ -1410,12 +1410,16 @@ jobs:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'pr-focused-tests') }}
     name: Affected CPU tests
     needs: [plan, prepare-source]
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && (matrix.locked && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
+      || '["self-hosted","linux","x64","flagquantum-cpu-general"]') || '["ubuntu-latest"]') }}
     # The ten-minute objective includes setup. Keep a separate failure deadline.
     timeout-minutes: 25
     permissions:
       actions: read
       contents: read
+      packages: read
     concurrency:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
@@ -1441,22 +1445,34 @@ jobs:
       - *source_transport_5
       - *source_transport_6
       - *cpu_source_restore
+      - uses: ./.github/actions/offline-cpu
+        if: runner.environment == 'self-hosted' && matrix.locked
+        with:
+          profile: coverage-py3.12
+          registry-token: ${{ github.token }}
       - uses: actions/setup-python@v6
+        if: runner.environment != 'self-hosted' || !matrix.locked
         with:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
+        if: runner.environment != 'self-hosted' || !matrix.locked
         with:
           self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/install-cpu-torch
+        if: runner.environment != 'self-hosted' || !matrix.locked
         timeout-minutes: 8
       - name: Install focused CPU test dependencies
+        if: runner.environment != 'self-hosted' || !matrix.locked
         env:
           FQ_TEST_FILES: ${{ toJSON(matrix.files) }}
           JAX_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'jax-optional') }}
           OPENFERMION_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'native-fermion') }}
           QEC_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'package-qec-installed') }}
         run: |
-          extras=dev,viz,examples
+          extras=dev,viz
+          case "$FQ_TEST_FILES" in
+            *test_algorithm_examples.py*) extras="$extras,examples" ;;
+          esac
           if [ "$JAX_SELECTED" = true ]; then
             extras="$extras,jax"
           fi
@@ -1475,7 +1491,12 @@ jobs:
           case "$FQ_TEST_FILES" in
             *triton*) extras="$extras,cuda" ;;
           esac
-          python -m pip install --no-build-isolation -e ".[$extras]"
+          if ! python -m pip install --no-build-isolation -e ".[$extras]"; then
+            if [[ "${PIP_INDEX_URL:-https://pypi.org/simple}" == https://pypi.org/simple ]]; then
+              exit 1
+            fi
+            PIP_INDEX_URL=https://pypi.org/simple python -m pip install --no-build-isolation -e ".[$extras]"
+          fi
           python -m pip check
       - name: Run affected tests
         env:

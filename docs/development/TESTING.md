@@ -1478,10 +1478,10 @@ validation matrix select the complete CI graph. Selected failures still fail
 `CI complete`. Label a PR `ci:run-full-test-suite` for explicit full validation
 or `gpu` to request the GPU gate. Label changes replan the current revision.
 
-Trusted same-repository PRs use the shared `flagquantum-cpu-general` pool
-for affected CPU tests and the two result aggregators. The JAX and distributed
-CPU regression jobs use the qualified shared pool with the pinned coverage
-image. Hosted jobs still provide fork isolation and the existing Ubuntu package
+Trusted same-repository PRs use the qualified shared pool and pinned coverage
+image for affected CPU tests supported by that environment, JAX and distributed
+CPU regressions. The broader `flagquantum-cpu-general` pool serves affected test
+files that need extra SDKs and both result aggregators. Hosted jobs still provide fork isolation and the existing Ubuntu package
 build baseline. The planner and source publisher retain hosted network access.
 
 The ordinary-job performance target is a 10-minute P95 from job start to

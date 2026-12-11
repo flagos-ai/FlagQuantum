@@ -351,6 +351,14 @@ def test_jax_route_fix_keeps_scope_and_exact_changed_api_contract() -> None:
     assert set(pr_ci_plan.EXECUTION_TESTS) <= set(files)
     assert "tests/unit/test_platform_runtime.py" in files
     assert len(rows) <= pr_ci_plan.FOCUSED_SHARDS
+    assert all(row["locked"] for row in rows)
+
+
+def test_focused_qiskit_file_uses_a_shard_with_online_sdk_installation() -> None:
+    changed = "tests/test_qiskit_interop.py"
+    rows = pr_ci_plan.focused_matrix([changed])["include"]
+    assert any(changed in row["files"] and not row["locked"] for row in rows)
+    assert any(row["locked"] for row in rows)
 
 
 def test_ordinary_budget_counts_matrix_children() -> None:
