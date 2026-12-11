@@ -1,4 +1,4 @@
-"""Single-device Triton-TLE execution on the FlagOS platform."""
+"""Single-device Triton execution on CUDA and FlagOS."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ import torch
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.operators.schema import canonical_opcode
 from flagquantum.simulation.gate_matrix import gate_matrix
-from flagquantum.simulation.statevector.tle_program import evolve_matrix_program
+from flagquantum.simulation.statevector.triton_program import evolve_matrix_program
 
 
-def execute_local_tle(
+def execute_local_triton(
     program: CircuitIR, *, device: str, precision: str
 ) -> torch.Tensor:
     matrices = tuple(

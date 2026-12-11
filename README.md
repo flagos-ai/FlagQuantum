@@ -183,7 +183,8 @@ is no longer accepted; recreate saved plans that use the old field.
 > JAX route currently admits noiseless, single-device, unbatched statevector
 > execution, with CPU scalar runtime inputs and first-order gradients. Existing
 > JAX expert interfaces remain available for other representations.
-> The unified `triton`/`flagos` route runs complex64 matrix state evolution
+> The `triton`/`cuda` route uses CUDA PyTorch and upstream Triton. It can run without
+> Torch-FL or FlagTree. The `triton`/`flagos` route runs complex64 matrix state evolution
 > through FlagTree TLE loads, including reverse state evolution for first-order
 > gradients. It supports noiseless, single-device, unbatched statevector execution
 > without shots; gate-matrix construction and matrix VJPs use Torch.
@@ -195,12 +196,13 @@ is no longer accepted; recreate saved plans that use the old field.
 | `torch` | `cpu` | PyTorch CPU, including eligible FlagQuantum C++ kernel optimizations |
 | `torch` | `cuda` | PyTorch CUDA |
 | `torch` | `flagos` | Torch-FL |
+| `triton` | `cuda` | Native Triton on NVIDIA CUDA |
 | `triton` | `flagos` | Triton-TLE |
 | `jax` | `cpu` | JAX CPU |
 | `jax` | `cuda` | JAX CUDA, with a compatible JAX installation and GPU |
 
 Run a complete example for each combination in
-[six simulation route examples](examples/simulation/routes/README.md). Each
+[simulation route examples](examples/simulation/routes/README.md). Each
 checks forward values, gradients, an SGD update and serialized plan replay.
 
 ```python
@@ -210,7 +212,7 @@ assert result.statevector().shape == (1, 4)
 ```
 
 The convention has three backend names (`torch`, `triton`, `jax`) and three
-device names (`cpu`, `cuda`, `flagos`), with six implemented combinations above.
+device names (`cpu`, `cuda`, `flagos`), with the implemented combinations above.
 Unsupported new built-in combinations fail explicitly; existing vendor routes,
 `pytorch` aliases and third-party backend registrations remain compatible. In particular,
 `jax` with `flagos` requires a separately implemented and validated JAX device
@@ -238,7 +240,7 @@ TLE/FlagTree completion follows the [implementation handoff](docs/development/TL
 which maps the existing code boundaries, remaining device work and acceptance
 criteria. The TLE route remains experimental pending real hardware validation.
 See [route scope and maintenance](docs/development/SIMULATION_ROUTE_MAINTENANCE.md)
-for the six-route verification baseline, ownership and contributor checks.
+for the verification baseline, ownership and contributor checks.
 
 JAX remains an optional numerical backend behind the shared circuit and model
 interfaces. Existing PyTorch/JAX data and gradient bridges allow supported JAX

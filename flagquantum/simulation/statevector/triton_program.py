@@ -1,4 +1,4 @@
-"""Differentiable matrix evolution with FlagTree TLE kernels."""
+"""Differentiable matrix evolution with Triton kernels."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def _launch(
     state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
 ) -> torch.Tensor:
     kernel: Any = import_module(
-        "flagquantum.simulation.kernels.triton.extensions.tle.statevector.program"
+        "flagquantum.simulation.kernels.triton.statevector.program"
     )
     module: Any = getattr(torch, state.device.type)
     with module.device(state.device):
@@ -33,7 +33,7 @@ def _launch_rz_cx_ry_cx(
     target: int,
 ) -> torch.Tensor:
     kernel: Any = import_module(
-        "flagquantum.simulation.kernels.triton.extensions.tle.statevector.program"
+        "flagquantum.simulation.kernels.triton.statevector.program"
     )
     module: Any = getattr(torch, state.device.type)
     with module.device(state.device):
@@ -64,7 +64,7 @@ class _ApplyMatrix(torch.autograd.Function):
         if ctx.needs_input_grad[1]:
             n_qubits = state.numel().bit_length() - 1
             order = (*ctx.qubits, *(w for w in range(n_qubits) if w not in ctx.qubits))
-            # The gate-matrix VJP uses Torch; reverse state evolution uses TLE.
+            # The gate-matrix VJP uses Torch; reverse state evolution uses Triton.
             before = (
                 state.reshape((2,) * n_qubits)
                 .permute(order)

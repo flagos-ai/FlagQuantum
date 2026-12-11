@@ -14,12 +14,12 @@ import torch
 import flagquantum as fq
 
 
-def main() -> None:
+def main(device_family: str = "flagos") -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", default="flagos")
+    parser.add_argument("--device", default=device_family)
     args = parser.parse_args()
-    if args.device.split(":", 1)[0] != "flagos":
-        parser.error("--device must select the flagos device family")
+    if args.device.split(":", 1)[0] != device_family:
+        parser.error(f"--device must select the {device_family} device family")
 
     # Resolve the physical device through the same platform adapter as Runtime.
     from flagquantum.compute.local import resolve_platform_device
@@ -45,9 +45,13 @@ def main() -> None:
     )
     first = fq.run(circuit, options=options, inputs={"theta": theta})
     assert first.statevector().device == physical_device
-    assert first.runtime["simulation_engine"] == "triton_tle_statevector"
-    assert first.runtime["compiler_distribution"] == "flagtree"
-    assert first.runtime["compiler_target"]
+    if device_family == "cuda":
+        assert first.runtime["simulation_engine"] == "triton_cuda_statevector"
+        assert first.runtime["compiler_target"] == "cuda"
+    else:
+        assert first.runtime["simulation_engine"] == "triton_tle_statevector"
+        assert first.runtime["compiler_distribution"] == "flagtree"
+        assert first.runtime["compiler_target"]
     # Independent reference: cos(theta/2)|00> + sin(theta/2)|11>.
     expected = torch.zeros(1, 4, dtype=torch.complex64)
     expected[0, 0] = (theta.detach() / 2).cos()

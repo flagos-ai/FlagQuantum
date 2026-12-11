@@ -1,7 +1,7 @@
 # Maintaining simulation routes
 
-The six combinations in the [README](../../README.md#simulation-backends-and-devices)
-use existing ExecutionOptions. They are not six independent simulators. This
+The combinations in the [README](../../README.md#simulation-backends-and-devices)
+share ExecutionOptions and representation implementations. This
 document describes the unified single-device run/plan path, not every expert
 Module, distributed or vendor interface. It adds no public capability API.
 
@@ -20,11 +20,12 @@ never been tested. Promote a route only with evidence for that route and target.
 | torch / flagos | Existing Torch execution with optional Torch-FL platform activation | Vendor-specific hardware lane pending |
 | jax / cpu | Static unitary statevector, batch 1, one device, complex64/complex128, first-order gradients | CPU numerical, training and replay tests |
 | jax / cuda | Same numerical scope as JAX CPU; requires CUDA JAX and CUDA Torch | Unified route hardware lane pending |
+| triton / cuda | Static unitary statevector, batch 1, one device, complex64, first-order gradients | CUDA PyTorch and upstream Triton; dedicated hardware lane |
 | triton / flagos | Experimental static unitary statevector, batch 1, one device, complex64, first-order gradients | CPU launch substitutes only; real TLE compilation and vendor interoperability pending |
 
-Unified JAX and TLE reject shots, noise, classical control and other
+Unified JAX and Triton reject shots, noise, classical control and other
 representations. Named runtime angle tensors are CPU scalars. External initial
-states and higher derivatives are outside these two routes' current scope.
+states and higher derivatives are outside the scope of these routes.
 The authoritative admission behavior lives in
 `flagquantum/runtime/simulation_routes.py` and the existing input admission
 modules. Do not introduce a second capability registry to maintain this table.

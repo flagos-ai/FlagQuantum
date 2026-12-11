@@ -1,11 +1,9 @@
-"""TLE matrix application with arbitrary ordered gate qubits."""
+"""FlagTree load primitive for the shared Triton statevector kernels."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import torch
-import triton
 import triton.experimental.tle.language as tle
 import triton.language as tl
 
@@ -16,123 +14,5 @@ else:
 
 
 @jit
-def _apply_matrix(
-    state: tl.tensor,
-    matrix: tl.tensor,
-    output: tl.tensor,
-    n: tl.constexpr,
-    bits: tl.constexpr,
-    dim: tl.constexpr,
-    block: tl.constexpr,
-) -> None:
-    index = tl.program_id(0) * block + tl.arange(0, block)
-    valid = index < n
-    base = index
-    row = tl.full((block,), 0, tl.int32)
-    for position in tl.static_range(len(bits)):
-        bit = bits[position]
-        row = row | (((index >> bit) & 1) << (len(bits) - position - 1))
-        base = base & ~(1 << bit)
-    real = tl.full((block,), 0, tl.float32)
-    imag = tl.full((block,), 0, tl.float32)
-    for column in range(dim):
-        source = base
-        for position in tl.static_range(len(bits)):
-            source = source | (
-                ((column >> (len(bits) - position - 1)) & 1) << bits[position]
-            )
-        ar = tle.load(state + 2 * source, mask=valid, other=0.0, is_async=True)
-        ai = tle.load(state + 2 * source + 1, mask=valid, other=0.0, is_async=True)
-        mr = tl.load(matrix + 2 * (row * dim + column), mask=valid, other=0.0)
-        mi = tl.load(matrix + 2 * (row * dim + column) + 1, mask=valid, other=0.0)
-        real += mr * ar - mi * ai
-        imag += mr * ai + mi * ar
-    tl.store(output + 2 * index, real, mask=valid)
-    tl.store(output + 2 * index + 1, imag, mask=valid)
-
-
-@jit
-def _apply_rz_cx_ry_cx(
-    state: tl.tensor,
-    rz: tl.tensor,
-    ry: tl.tensor,
-    output: tl.tensor,
-    pairs: tl.constexpr,
-    rz_bit: tl.constexpr,
-    control_bit: tl.constexpr,
-    target_bit: tl.constexpr,
-    block: tl.constexpr,
-    use_int64: tl.constexpr,
-) -> None:
-    program = tl.program_id(0)
-    if use_int64:
-        program = program.to(tl.int64)
-    pair = program * block + tl.arange(0, block)
-    valid = pair < pairs
-    low_mask = (1 << target_bit) - 1
-    index0 = (pair & low_mask) | ((pair & ~low_mask) << 1)
-    index1 = index0 | (1 << target_bit)
-
-    r0 = tle.load(state + 2 * index0, mask=valid, other=0.0, is_async=True)
-    i0 = tle.load(state + 2 * index0 + 1, mask=valid, other=0.0, is_async=True)
-    r1 = tle.load(state + 2 * index1, mask=valid, other=0.0, is_async=True)
-    i1 = tle.load(state + 2 * index1 + 1, mask=valid, other=0.0, is_async=True)
-    phase0 = ((index0 >> rz_bit) & 1) * 6
-    phase1 = ((index1 >> rz_bit) & 1) * 6
-    pr0, pi0 = tl.load(rz + phase0), tl.load(rz + phase0 + 1)
-    pr1, pi1 = tl.load(rz + phase1), tl.load(rz + phase1 + 1)
-    zr0, zi0 = r0 * pr0 - i0 * pi0, r0 * pi0 + i0 * pr0
-    zr1, zi1 = r1 * pr1 - i1 * pi1, r1 * pi1 + i1 * pr1
-
-    # X RY(theta) X equals RY(-theta) on the active control branch.
-    cosine = tl.load(ry)
-    sine = tl.load(ry + 4)
-    sine = tl.where(((index0 >> control_bit) & 1) != 0, -sine, sine)
-    tl.store(output + 2 * index0, cosine * zr0 - sine * zr1, mask=valid)
-    tl.store(output + 2 * index0 + 1, cosine * zi0 - sine * zi1, mask=valid)
-    tl.store(output + 2 * index1, sine * zr0 + cosine * zr1, mask=valid)
-    tl.store(output + 2 * index1 + 1, sine * zi0 + cosine * zi1, mask=valid)
-
-
-def launch_rz_cx_ry_cx(
-    state: torch.Tensor,
-    rz: torch.Tensor,
-    ry: torch.Tensor,
-    rz_wire: int,
-    control: int,
-    target: int,
-) -> torch.Tensor:
-    output = torch.empty_like(state)
-    n_qubits = state.numel().bit_length() - 1
-    pairs = state.numel() // 2
-    block = 128
-    _apply_rz_cx_ry_cx[(triton.cdiv(pairs, block),)](
-        torch.view_as_real(state),
-        torch.view_as_real(rz),
-        torch.view_as_real(ry),
-        torch.view_as_real(output),
-        pairs=pairs,
-        rz_bit=n_qubits - rz_wire - 1,
-        control_bit=n_qubits - control - 1,
-        target_bit=n_qubits - target - 1,
-        block=block,
-        use_int64=state.numel() > 2**30,
-    )
-    return output
-
-
-def launch_matrix(
-    state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
-) -> torch.Tensor:
-    output = torch.empty_like(state)
-    n_qubits = state.numel().bit_length() - 1
-    _apply_matrix[(triton.cdiv(state.numel(), 128),)](
-        torch.view_as_real(state),
-        torch.view_as_real(matrix),
-        torch.view_as_real(output),
-        n=state.numel(),
-        bits=tuple(n_qubits - wire - 1 for wire in qubits),
-        dim=matrix.shape[0],
-        block=128,
-    )
-    return output
+def load_state(pointer: tl.tensor, valid: tl.tensor) -> tl.tensor:
+    return tle.load(pointer, mask=valid, other=0.0, is_async=True)
