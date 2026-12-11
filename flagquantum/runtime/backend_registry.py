@@ -243,7 +243,7 @@ def refresh_backend_registry() -> dict[str, BackendCapabilities]:
     registry["triton"] = BackendCapabilities(
         name="triton",
         tensor_backend="torch",
-        devices=("flagos",),
+        devices=("cuda", "flagos"),
         dtypes=("complex64",),
         supports_autograd=True,
         supports_distributed=False,

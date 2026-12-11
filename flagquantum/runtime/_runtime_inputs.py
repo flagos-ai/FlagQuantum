@@ -88,7 +88,7 @@ def validate_runtime_decision(
         "torch": {"cpu", "cuda", "flagos"},
         "pytorch": {"cpu", "cuda", "flagos"},
         "jax": {"cpu", "cuda"},
-        "triton": {"flagos"},
+        "triton": {"cuda", "flagos"},
     }
     if backend not in allowed or device.split(":", 1)[0] not in allowed[backend]:
         raise CapabilityError(
