@@ -156,6 +156,12 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
             assert (
                 "!cancelled() && needs.prepare-source.result == 'success'" in job["if"]
             )
+    for controller in ("dispatch-single", "dispatch-pair"):
+        checkout = jobs[controller]["steps"][0]
+        assert set(checkout["with"]["sparse-checkout"].split()) == {
+            ".github/actions/upload-artifact",
+            "tools/ci",
+        }
     assert local.count("run_with_watchdog.py") >= 10
     assert scheduled.count("run_with_watchdog.py") >= 8
     scale_lane = scheduled.split("local-scale-scheduled:", 1)[1]
