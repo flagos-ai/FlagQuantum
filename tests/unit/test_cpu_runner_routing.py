@@ -21,7 +21,10 @@ PORTABLE_SAME_REPO_ROUTE = (
     "github.event.pull_request.head.repo.full_name == github.repository) "
     "&& 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 )
-FOCUSED_SAME_REPO_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.locked && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["self-hosted","linux","x64","flagquantum-cpu-general"]\') || \'["ubuntu-latest"]\') }}'
+ENTRY_SAME_REPO_ROUTE = PORTABLE_SAME_REPO_ROUTE.replace(
+    "flagquantum-cpu-general", "flagquantum-a100-cpu-entry"
+)
+FOCUSED_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.locked && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["self-hosted","linux","x64","flagquantum-cpu-general"]\') || \'["ubuntu-latest"]\') }}'
 
 
 def _inventoried_r300_labels() -> set[str]:
@@ -61,7 +64,8 @@ def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
             expected,
             FULL_CPU_ROUTE,
             PORTABLE_SAME_REPO_ROUTE,
-            FOCUSED_SAME_REPO_ROUTE,
+            ENTRY_SAME_REPO_ROUTE,
+            FOCUSED_CPU_ROUTE,
             QUALIFIED_CPU_ROUTE,
             FULL_CPU_ROUTE.replace(
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
@@ -137,7 +141,7 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                 )
             ):
                 continue
-            if name == "ci-complete":
+            if name in {"plan", "ci-complete"}:
                 assert "concurrency" not in job
                 continue
             prefix = (
@@ -359,7 +363,7 @@ def test_network_dependent_sdks_do_not_wait_for_the_preinstalled_pool() -> None:
 def test_focused_cpu_uses_the_portable_pool_and_verified_source() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     focused = jobs["pr-focused-tests"]
-    assert focused["runs-on"] == FOCUSED_SAME_REPO_ROUTE
+    assert focused["runs-on"] == FOCUSED_CPU_ROUTE
     assert focused["needs"] == ["plan", "prepare-source"]
     assert focused["permissions"] == {
         "contents": "read",
@@ -615,8 +619,10 @@ def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_pool
 @pytest.mark.parametrize(
     "workflow,name",
     [
+        ("ci.yml", "plan"),
         ("ci.yml", "pre-commit"),
         ("ci.yml", "prepare-source"),
+        ("local-gpu.yml", "plan"),
         ("local-gpu.yml", "prepare-source"),
         ("pre-commit.yaml", "pre-commit"),
         ("main-smoke.yml", "installed-wheel-smoke"),
@@ -627,25 +633,29 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
 ) -> None:
     document = yaml.safe_load((WORKFLOWS / workflow).read_text())
     job = document["jobs"][name]
+    uses_entry_pool = workflow in {"ci.yml", "local-gpu.yml"}
+    if uses_entry_pool:
+        assert job["runs-on"] == ENTRY_SAME_REPO_ROUTE
     if name == "prepare-source":
-        assert job["runs-on"] == "ubuntu-latest"
-        expected_group = (
-            "flagquantum-gpu-source-${{ github.run_id }}"
-            if workflow == "local-gpu.yml"
-            else "flagquantum-gh-5"
-        )
-        assert job["concurrency"]["group"] == expected_group
+        if workflow == "local-gpu.yml":
+            assert (
+                job["concurrency"]["group"]
+                == "flagquantum-gpu-source-${{ github.run_id }}"
+            )
+        else:
+            assert job["concurrency"]["group"].endswith("|| 'gh' }}-5")
         assert job["env"]["GIT_CONFIG_COUNT"] == "1"
         assert job["env"]["GIT_CONFIG_KEY_0"] == "http.version"
         assert job["env"]["GIT_CONFIG_VALUE_0"] == "HTTP/1.1"
     elif workflow == "main-smoke.yml":
         assert job["runs-on"] == "ubuntu-22.04"
-    else:
+    elif not uses_entry_pool:
         assert job["runs-on"] == "ubuntu-latest"
         if name == "pre-commit":
             assert job["concurrency"]["group"] == "flagquantum-gh-5"
     assert "pull_request_target" not in document.get("on", document.get(True, {}))
-    assert job["concurrency"]["queue"] == "max"
+    if name != "plan" or workflow == "local-gpu.yml":
+        assert job["concurrency"]["queue"] == "max"
     assert not job.get("continue-on-error", False)
     if name == "prepare-source":
         assert job["timeout-minutes"] == 30
@@ -658,7 +668,7 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
         if str(step.get("uses", "")).startswith("actions/checkout@")
     )
     assert steps[checkout]["with"]["persist-credentials"] is False
-    if workflow == "ci.yml":
+    if workflow == "ci.yml" and name != "plan":
         assert steps[checkout]["with"]["fetch-depth"] == 16
     clearing = "\n".join(step.get("run", "") for step in steps[:checkout])
     assert "git sparse-checkout disable" in clearing
@@ -689,6 +699,8 @@ def test_api_source_bootstrap_preserves_checkout_fallback(
     steps = jobs[name]["steps"]
     bootstrap = next(step for step in steps if step.get("id") == "archive-source")
     expected_guard = "runner.environment == 'self-hosted'"
+    if workflow == "local-gpu.yml":
+        expected_guard += " && (!inputs.revision || inputs.revision == github.sha)"
     assert bootstrap["if"] == expected_guard
     assert bootstrap["continue-on-error"] is True
     assert bootstrap["timeout-minutes"] == 20

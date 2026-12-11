@@ -63,7 +63,7 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 ):
                     assert "concurrency" not in job, (workflow, name)
                 continue
-            if name == "ci-complete":
+            if name in {"plan", "ci-complete"}:
                 assert "concurrency" not in job
                 continue
             if name in {"distributed-cpu", "pr-focused-tests"}:
@@ -114,14 +114,8 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
         "dependency-bounds",
         "distributed-cpu-shard",
     } <= set(found)
-    for workflow in ("ci.yml", "local-gpu.yml"):
-        publisher = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"][
-            "prepare-source"
-        ]
-        assert publisher["runs-on"] == "ubuntu-latest"
-        group = (
-            "flagquantum-gpu-source-${{ github.run_id }}"
-            if workflow == "local-gpu.yml"
-            else "flagquantum-gh-5"
-        )
-        assert publisher["concurrency"] == {"group": group, "queue": "max"}
+    gpu = yaml.safe_load((WORKFLOWS / "local-gpu.yml").read_text())
+    assert gpu["jobs"]["prepare-source"]["concurrency"] == {
+        "group": "flagquantum-gpu-source-${{ github.run_id }}",
+        "queue": "max",
+    }
