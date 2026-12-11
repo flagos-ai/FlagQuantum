@@ -1,7 +1,7 @@
 # Simulation route examples
 
-Each file is a complete, copyable two-qubit training example. Run these module
-commands from the repository root after installing FlagQuantum. Each checks an
+Each command runs a two-qubit training example. Run these modules from the
+repository root after installing FlagQuantum. Each checks an
 analytic state and gradient, takes one SGD step, and replays a serialized plan.
 
 | Route | Example | Command | Required environment |
