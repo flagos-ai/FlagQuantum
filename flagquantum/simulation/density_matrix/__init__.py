@@ -1,5 +1,7 @@
 """Published density-matrix entry points backed by Torch numerics."""
 
+from flagquantum.simulation.kernels.catalog import KERNEL_DEVICES as KERNEL_DEVICES
+
 from .torch.evolution import (
     apply_kraus_density as apply_kraus_density,
 )
