@@ -84,7 +84,7 @@ def test_original_width_and_public_native_program(
         fq.run(
             selected.target.submitted,
             options=fq.ExecutionOptions(
-                mode="mps",
+                method="mps",
                 precision="complex128",
                 allow_approximate=False,
                 memory_limit_bytes=2048,
@@ -128,7 +128,7 @@ def test_complete_product_state_and_all_scratch_zero(
         fq.run(
             reference.to_ir(),
             options=fq.ExecutionOptions(
-                mode="mps",
+                method="mps",
                 backend="torch",
                 device="cpu",
                 precision="complex128",
@@ -160,7 +160,7 @@ def test_absolute_negative_sign_is_retained(monkeypatch: pytest.MonkeyPatch) -> 
         fq.run(
             circuit,
             options=fq.ExecutionOptions(
-                mode="mps",
+                method="mps",
                 precision="complex128",
                 allow_approximate=False,
                 memory_limit_bytes=2048,
@@ -236,7 +236,7 @@ def test_basis_proof_does_not_certify_custom_initial_state_or_coherent_sequence(
     plan = fq.plan(
         circuit.to_ir() if coherent else circuit,
         options=fq.ExecutionOptions(
-            mode="mps", allow_approximate=False, memory_limit_bytes=2048
+            method="mps", allow_approximate=False, memory_limit_bytes=2048
         ),
     )
     assert plan.state_bytes > 2048

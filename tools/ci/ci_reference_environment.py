@@ -18,18 +18,18 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from http.client import IncompleteRead, RemoteDisconnected
+from http.client import HTTPMessage, IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from typing import IO, Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
+from urllib.request import Request, build_opener
 
 from tools.ci.ci_source_archive import (
     _artifact_cache_lock,
     _source_artifact_bytes,
-    _source_artifact_range,
+    _SourceArtifactRedirect,
 )
 from tools.ci.ftqc_source_inputs import read_inventory
 
@@ -91,8 +91,6 @@ _REFERENCE_ARTIFACT_METADATA_SECONDS = 60
 _REFERENCE_ARTIFACT_RESTORE_GRACE_SECONDS = 300
 _REFERENCE_ARTIFACT_MINIMUM_BYTES_PER_SECOND = 512 * 1024
 _REFERENCE_ARTIFACT_MAX_SECONDS = 1800
-_REFERENCE_ARTIFACT_BLOCK_BYTES = 4 * 1024 * 1024
-_REFERENCE_ARTIFACT_DOWNLOAD_WORKERS = 8
 
 
 def _reference_artifact_timeout_seconds(size: int) -> int:
@@ -108,103 +106,111 @@ def _reference_artifact_timeout_seconds(size: int) -> int:
     )
 
 
-def _reference_artifact_range(
-    url: str,
-    token: str,
-    deadline: float,
-    start: int,
-    end: int,
-    total: int,
-) -> tuple[bytes, str]:
-    """Retry one independent block after its bounded range retry loop."""
+class _ReferenceArtifactLocation(_SourceArtifactRedirect):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> Request | None:
+        super().redirect_request(req, fp, code, msg, headers, newurl)
+        return None
+
+
+def _download_archive(
+    url: str, token: str, deadline: float, output: Path, size: int
+) -> None:
+    """Resume bounded curl transfers without exposing signed URLs or credentials."""
+    transfer_budget = max(
+        180,
+        _reference_artifact_timeout_seconds(size)
+        - _REFERENCE_ARTIFACT_RESTORE_GRACE_SECONDS,
+    )
     for attempt in range(3):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Reference artifact transport deadline exceeded")
+        request = Request(url, headers={"Authorization": f"Bearer {token}"})
         try:
-            data, location = _source_artifact_range(
-                url, token, deadline, start, end, total
-            )
-            if len(data) != end - start + 1:
-                raise ValueError("Reference artifact range size differs")
-            return data, location
-        except (
-            HTTPError,
-            URLError,
-            RemoteDisconnected,
-            IncompleteRead,
-            TimeoutError,
-        ):
+            with build_opener(_ReferenceArtifactLocation()).open(
+                request, timeout=min(10.0, remaining)
+            ):
+                raise ValueError("Reference artifact API did not redirect")
+        except HTTPError as error:
+            try:
+                if error.code != 302:
+                    if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                        raise
+                    print(
+                        f"Retrying reference artifact location ({attempt + 1}/2)",
+                        flush=True,
+                    )
+                    continue
+                location = error.headers["Location"]
+            finally:
+                error.close()
+        except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
             if attempt == 2:
                 raise
-        print(
-            f"Resuming reference artifact bytes {start}-{end} ({attempt + 1}/2)",
-            flush=True,
-        )
-        time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
-    raise RuntimeError("Reference artifact range retry loop ended unexpectedly")
-
-
-def _download_archive(
-    url: str,
-    token: str,
-    deadline: float,
-    output: Path,
-    size: int,
-) -> None:
-    """Download independent byte ranges and publish only a complete archive."""
-    if type(size) is not int or size <= 0:
-        raise ValueError("Reference artifact size must be a positive integer")
-    if output.exists() or output.is_symlink():
-        raise ValueError("Reference artifact download output already exists")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    first_end = min(_REFERENCE_ARTIFACT_BLOCK_BYTES, size) - 1
-    first, location = _reference_artifact_range(
-        url, token, deadline, 0, first_end, size
-    )
-    ranges = [
-        (
-            start,
-            min(start + _REFERENCE_ARTIFACT_BLOCK_BYTES, size) - 1,
-        )
-        for start in range(first_end + 1, size, _REFERENCE_ARTIFACT_BLOCK_BYTES)
-    ]
-
-    def fetch(bounds: tuple[int, int]) -> tuple[int, bytes]:
-        start, end = bounds
-        try:
-            data, _ = _reference_artifact_range(
-                location, "", deadline, start, end, size
+            print(
+                f"Retrying reference artifact location ({attempt + 1}/2)",
+                flush=True,
             )
-        except HTTPError as error:
-            if error.code != 403 or location == url:
-                raise
-            # Signed blob URLs can expire while earlier ranges are downloading.
-            # Only the original API receives credentials when renewing the URL.
-            data, _ = _reference_artifact_range(url, token, deadline, start, end, size)
-        return start, data
-
-    staged_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            prefix=f".{output.name}.", dir=output.parent, delete=False
-        ) as staged:
-            staged_path = Path(staged.name)
-            staged.write(first)
-            if ranges:
-                with ThreadPoolExecutor(
-                    max_workers=min(_REFERENCE_ARTIFACT_DOWNLOAD_WORKERS, len(ranges))
-                ) as executor:
-                    for start, data in executor.map(fetch, ranges):
-                        staged.seek(start)
-                        staged.write(data)
-            staged.truncate(size)
-            staged.flush()
-            os.fsync(staged.fileno())
-        staged_path.replace(output)
-    finally:
-        if staged_path is not None:
-            staged_path.unlink(missing_ok=True)
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Reference artifact transport deadline exceeded")
+        attempt_budget = min(remaining, transfer_budget)
+        result = subprocess.run(
+            [
+                "curl",
+                "--config",
+                "-",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--http1.1",
+                "--proto",
+                "=https",
+                "--tls-max",
+                "1.2",
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                # Leave time for fresh signed URLs and resumed transfers.
+                str(max(1, int(attempt_budget))),
+                "--speed-limit",
+                "1024",
+                "--speed-time",
+                "20",
+                "--continue-at",
+                "-",
+                "--max-filesize",
+                str(size),
+                "--output",
+                str(output),
+            ],
+            input="url = " + json.dumps(location),
+            text=True,
+            capture_output=True,
+            timeout=attempt_budget + 1,
+        )
+        if result.returncode == 0:
+            if output.stat().st_size != size:
+                raise ValueError("Reference artifact download size differs")
+            return
+        if (
+            result.returncode not in {5, 6, 7, 18, 28, 35, 52, 55, 56, 92}
+            or attempt == 2
+        ):
+            raise RuntimeError(
+                f"Reference artifact curl transfer failed (exit {result.returncode})"
+            )
+        print(f"Resuming reference artifact transport ({attempt + 1}/2)", flush=True)
+        time.sleep(min(attempt + 1, max(0.0, deadline - time.monotonic())))
 
 
 def _run(*arguments: str) -> str:

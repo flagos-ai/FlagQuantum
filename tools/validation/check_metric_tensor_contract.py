@@ -277,7 +277,7 @@ def _delivered_state(
 
     result = fq.run(
         _witness_circuit(witness, parameters, dtype),
-        options=fq.ExecutionOptions(mode="statevector"),
+        options=fq.ExecutionOptions(method="statevector"),
     )
     return result.to_statevector()
 
@@ -447,7 +447,7 @@ def _declared_rule_state_deviation(
             circuit.h(0)
         getattr(circuit, opcode)(0, theta=values[0])
         return (
-            fq.run(circuit, options=fq.ExecutionOptions(mode="statevector"))
+            fq.run(circuit, options=fq.ExecutionOptions(method="statevector"))
             .to_statevector()
             .reshape(-1)
         )
@@ -476,7 +476,7 @@ def _declared_rule_metric(witness: Mapping[str, Any]) -> torch.Tensor:
     base = (
         fq.run(
             _witness_circuit(witness, point),
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
         )
         .to_statevector()
         .reshape(-1)
@@ -491,7 +491,7 @@ def _declared_rule_metric(witness: Mapping[str, Any]) -> torch.Tensor:
             total = total + coefficient * (
                 fq.run(
                     _witness_circuit(witness, displaced),
-                    options=fq.ExecutionOptions(mode="statevector"),
+                    options=fq.ExecutionOptions(method="statevector"),
                 )
                 .to_statevector()
                 .reshape(-1)
@@ -944,18 +944,18 @@ def _mode_refusals() -> dict[str, tuple[str, Callable[[], None]]]:
     out["density_matrix"] = (
         "metric_tensor",
         lambda: gradients.metric_tensor(
-            noisy, point, options=fq.ExecutionOptions(mode="density_matrix")
+            noisy, point, options=fq.ExecutionOptions(method="density_matrix")
         ),
     )
     out["stabilizer"] = (
         "fq.run",
-        lambda: fq.run(plain(point), options=fq.ExecutionOptions(mode="stabilizer")),
+        lambda: fq.run(plain(point), options=fq.ExecutionOptions(method="stabilizer")),
     )
     for mode in ("statevector", "mps", "tensor_network"):
         out[mode] = (
             "fq.run",
             lambda mode=mode: fq.run(
-                noisy(point), options=fq.ExecutionOptions(mode=mode)
+                noisy(point), options=fq.ExecutionOptions(method=mode)
             ),
         )
     return out
@@ -1160,7 +1160,7 @@ def _rule_errors(contract: Mapping[str, Any]) -> list[str]:
                 lambda mode=mode: gradients.metric_tensor(
                     noisy,
                     torch.tensor([0.4], dtype=torch.float64),
-                    options=fq.ExecutionOptions(mode=mode),
+                    options=fq.ExecutionOptions(method=mode),
                 )
             )[0]
         )

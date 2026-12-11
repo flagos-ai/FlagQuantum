@@ -135,8 +135,12 @@ private and only verified read-only files are published atomically. Consumers
 retain independent job-local wheel installation and source restoration. Each
 account removes only its own archives older than 24 hours.
 
-Trusted FTQC and Graphviz reference consumers use the general Linux x64 CPU
-pool. Each job selects a complete Python 3.12 toolchain with setup-python before
+Use the general Linux x64 CPU pool for portable jobs on trusted sources.
+The dependency-bound matrix, FTQC and Graphviz reference consumers, and
+lightweight final checks share this pool. GitHub-hosted jobs publish source
+and run SDK checks that need a stable external download path.
+
+Each reference job selects a complete Python 3.12 toolchain with setup-python before
 creating its isolated environment; a system interpreter without ensurepip is
 insufficient. Reference plans are selected by the exact run and merge-SHA name
 and verified by SHA-256. GitHub artifact metadata reports the PR branch head,
@@ -146,12 +150,13 @@ Runtime partitions formerly pinned to A800 and distributed CPU shards use
 flagquantum-core-qualified, the shared pool with validated locked images.
 Previously validated runtime recipients retain their individual routes. Heavy
 coverage partitions use the same shared pool instead of an A800-specific
-matrix flag. The wide full-state oracle retains A800 affinity for its larger
-memory budget. Ordinary coverage retains the BW pool because MC550 artifact
+matrix flag. The final coverage job also uses the qualified pool because it
+attaches the locked coverage image. The wide full-state oracle retains A800
+affinity for its larger memory budget. Ordinary coverage retains the BW pool because MC550 artifact
 uploads have not yet demonstrated reliable completion. Machine families must
 qualify the required profiles before joining cache-dependent pools; changing
 labels alone does not provision Python, Docker or locked images.
 
-Reference transport uses size-aware deadlines capped at 30 minutes. Independent
-offline installation and reference tests remain required for each job. Fork
+Reference transport uses bounded HTTPS resume with size-aware deadlines capped
+at 30 minutes. Independent offline installation and reference tests remain required for each job. Fork
 requests retain the GitHub-hosted fallback and its existing capacity buckets.

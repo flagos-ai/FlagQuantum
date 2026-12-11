@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from tools.ci import pr_ci_plan
-from tools.ci.pr_ci_plan import select_jobs, workflow_jobs
+from tools.ci.pr_ci_plan import select_gpu, select_jobs, workflow_jobs
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,6 +61,66 @@ def test_shared_core_expands_to_downstream_consumers() -> None:
         "graphviz-render",
         "cpu-runtime",
     } <= selected
+
+
+def test_runtime_change_keeps_native_regressions_without_unrelated_references() -> None:
+    selected = select_jobs(["flagquantum/runtime/executors/local.py"])
+    assert {"cpu-runtime", "distributed-cpu", "cpu-core-3-12-tests"} <= selected
+    assert (
+        not {"qiskit-compat", "azure-optional", "ftqc-reference", "graphviz-render"}
+        & selected
+    )
+
+
+@pytest.mark.parametrize("gpu", [False, True])
+def test_full_suite_label_expands_without_fetching_changed_paths(
+    gpu: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    event = tmp_path / "event.json"
+    event.write_text(
+        json.dumps({"pull_request": {"labels": [{"name": "ci:run-full-test-suite"}]}})
+    )
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(sys, "argv", ["pr_ci_plan.py", *(["--gpu"] if gpu else [])])
+    pr_ci_plan.main()
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    if gpu:
+        assert values == {"gpu": "true"}
+    else:
+        assert values["full"] == "true"
+        assert set(json.loads(values["jobs"])) == workflow_jobs()
+
+
+@pytest.mark.parametrize("event_name", ["push", "schedule", "workflow_dispatch"])
+def test_main_schedule_and_manual_events_select_complete_graph(
+    event_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event_name)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(sys, "argv", ["pr_ci_plan.py"])
+    pr_ci_plan.main()
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert set(json.loads(values["jobs"])) == workflow_jobs()
+
+
+@pytest.mark.parametrize("label,expected", [("gpu", True), ("unrelated", False)])
+def test_gpu_label_and_docs_scope_control_hardware_admission(
+    label: str, expected: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {"labels": [{"name": label}]}}))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(sys, "argv", ["pr_ci_plan.py", "--gpu"])
+    monkeypatch.setattr(pr_ci_plan, "changed_paths", lambda event: ["README.md"])
+    pr_ci_plan.main()
+    assert output.read_text() == f"gpu={str(expected).lower()}\n"
 
 
 @pytest.mark.parametrize(
@@ -137,6 +197,27 @@ def test_gate_accepts_only_intentionally_skipped_checks() -> None:
 def test_manual_and_scheduled_validation_keep_every_job() -> None:
     assert select_jobs(["README.md"], full=True) == workflow_jobs()
     assert set(JOBS["ci-complete"]["needs"]) == set(JOBS) - {"ci-complete"}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "flagquantum/simulation/statevector/torch/engine.py",
+        "flagquantum/runtime/executors/cuda_executor.py",
+        "tests/distributed/test_mps_reverse.py",
+        "tests/benchmark_contract/test_module_ir_cuda.py",
+        "pyproject.toml",
+    ],
+)
+def test_accelerator_changes_select_hardware_regressions(path: str) -> None:
+    assert select_gpu([path])
+
+
+@pytest.mark.parametrize(
+    "path", ["README.md", "docs/guides/quickstart.md", "tests/unit/test_pauli.py"]
+)
+def test_non_accelerator_changes_skip_hardware_regressions(path: str) -> None:
+    assert not select_gpu([path])
 
 
 def test_changed_paths_reads_all_pages_and_checks_revision(monkeypatch) -> None:

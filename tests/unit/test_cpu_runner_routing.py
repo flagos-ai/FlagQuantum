@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 FULL_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
 
+GENERAL_CPU_ROUTE = FULL_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu-general"]'
+)
+
 
 def _inventoried_r300_labels() -> set[str]:
     validation = yaml.safe_load((WORKFLOWS / "r300-validation.yml").read_text())
@@ -214,10 +218,7 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
     for name in portable:
         job = jobs[name]
         if name == "dependency-bounds":
-            assert job["runs-on"] == (
-                "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') "
-                "&& 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
-            )
+            assert job["runs-on"] == GENERAL_CPU_ROUTE
             isolated = next(
                 step
                 for step in job["steps"]
@@ -278,10 +279,11 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         for step in jobs["quality"]["steps"]
     ), "Evidence provenance still needs full Git history"
 
-    assert jobs["ci-complete"]["runs-on"] == FULL_CPU_ROUTE
-    for name in ("distributed-cpu", "qiskit-optional"):
-        assert jobs[name]["runs-on"] == "ubuntu-latest"
-        assert jobs[name]["concurrency"]["group"] == "flagquantum-gh-4"
+    for name in ("ci-complete", "distributed-cpu"):
+        assert jobs[name]["runs-on"] == GENERAL_CPU_ROUTE
+        assert jobs[name]["permissions"] == {}
+    assert jobs["qiskit-optional"]["runs-on"] == "ubuntu-latest"
+    assert jobs["qiskit-optional"]["concurrency"]["group"] == "flagquantum-gh-4"
 
     assert jobs["supply-chain"]["runs-on"] == "ubuntu-latest"
     assert jobs["supply-chain"]["concurrency"] == {
@@ -373,8 +375,10 @@ def test_sdk_jobs_retain_native_preflight_before_certification() -> None:
 
 def test_r300_manual_diagnostics_remain_available() -> None:
     workflow = yaml.safe_load((WORKFLOWS / "r300-validation.yml").read_text())
-    assert len(_inventoried_r300_labels()) == 17
-    assert workflow["jobs"]["resources"]["strategy"]["max-parallel"] == 17
+    assert _inventoried_r300_labels() == {
+        f"flagcicd-r300-cpu{i:02}" for i in range(1, 17)
+    }
+    assert workflow["jobs"]["resources"]["strategy"]["max-parallel"] == 4
     assert workflow["jobs"]["resources"]["timeout-minutes"] == 5
 
 
@@ -573,7 +577,12 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     job = document["jobs"][name]
     if name == "prepare-source":
         assert job["runs-on"] == "ubuntu-latest"
-        assert job["concurrency"]["group"] == "flagquantum-gh-5"
+        expected_group = (
+            "flagquantum-gpu-source-${{ github.run_id }}"
+            if workflow == "local-gpu.yml"
+            else "flagquantum-gh-5"
+        )
+        assert job["concurrency"]["group"] == expected_group
         assert job["env"]["GIT_CONFIG_COUNT"] == "1"
         assert job["env"]["GIT_CONFIG_KEY_0"] == "http.version"
         assert job["env"]["GIT_CONFIG_VALUE_0"] == "HTTP/1.1"

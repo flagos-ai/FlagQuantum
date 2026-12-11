@@ -850,7 +850,7 @@ class TestBatchingAndTheFacade:
             "00",
             TWO_WIRE_TIMES,
             _final_population,
-            options=ExecutionOptions(mode="density_matrix", precision="complex128"),
+            options=ExecutionOptions(method="density_matrix", precision="complex128"),
         )
         assert gradient.shape == (4, 4)
         assert gradient.dtype == DTYPE
@@ -868,7 +868,9 @@ class TestWhatTheRouteRefuses:
                 _state(),
                 TWO_WIRE_TIMES,
                 _final_population,
-                options=ExecutionOptions(mode="density_matrix", require_gradients=True),
+                options=ExecutionOptions(
+                    method="density_matrix", require_gradients=True
+                ),
             )
         assert error.value.code == "adjoint_requires_no_graph"
         assert error.value.field == "require_gradients"

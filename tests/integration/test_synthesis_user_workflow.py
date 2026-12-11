@@ -176,7 +176,7 @@ def test_changed_options_same_size_program_and_logical_bindings_are_refused() ->
         instructions=(*program.circuit.instructions, Instruction("x", (0,))),
     )
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

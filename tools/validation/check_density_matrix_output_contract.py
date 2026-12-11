@@ -412,7 +412,7 @@ def _route_errors(contract: dict[str, Any]) -> list[str]:
             value = fq.run(
                 circuit,
                 outputs=_selection(list(qubits)),
-                options=fq.ExecutionOptions(mode=mode),
+                options=fq.ExecutionOptions(method=mode),
             ).density_matrix
             difference = float(torch.max(torch.abs(value - reference)))
             if difference > tolerance:

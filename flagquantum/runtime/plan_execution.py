@@ -434,7 +434,7 @@ def execute_plan(
     noise_model = _noise_model_from_payload(payload)
     requests = tuple(source_ir.measurements)
     validate_measurements(requests, n_qubits=source_ir.n_wires)
-    mode = str(decision["mode"])
+    mode = str(decision["method"])
     if (
         mode == "density_matrix"
         and noise_model is None

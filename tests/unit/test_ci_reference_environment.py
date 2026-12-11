@@ -6,15 +6,19 @@ import hashlib
 import io
 import json
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
 import time
 import zipfile
 from contextlib import contextmanager
+from email.message import Message
+from http.client import HTTPMessage
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 
@@ -29,84 +33,91 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
 
 
-@pytest.mark.parametrize("fault", ("none", "interrupted", "permanent", "expired"))
-def test_reference_transfer_uses_parallel_ranges_without_exposing_credentials(
+@pytest.mark.parametrize(
+    "fault", ("none", "tls", "slow", "location", "permanent", "unsafe")
+)
+def test_reference_transfer_resumes_without_exposing_credentials(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fault: str,
 ) -> None:
-    block = environment._REFERENCE_ARTIFACT_BLOCK_BYTES
-    payload = b"x" * (2 * block + 123)
+    calls = 0
+    location_calls = 0
     output = tmp_path / "download.zip"
     signed_url = "https://blob.example/archive?secret=signed"
-    calls: list[tuple[str, str, int, int]] = []
-    failed_starts: set[int] = set()
-    lock = threading.Lock()
 
-    def transfer_range(
-        url: str,
-        token: str,
-        deadline: float,
-        start: int,
-        end: int,
-        total: int,
-    ) -> tuple[bytes, str]:
-        assert total == len(payload)
-        with lock:
-            calls.append((url, token, start, end))
-            fail_start = (
-                fault == "interrupted" and start == block and start not in failed_starts
-            )
-            if fail_start:
-                failed_starts.add(start)
-            permanent = fault == "permanent" and start == block
-        if fail_start:
-            raise TimeoutError("single block interrupted")
-        if permanent:
-            raise URLError("permanent block failure")
-        if fault == "expired" and url == signed_url:
-            raise HTTPError(url, 403, "Signed URL expired", {}, None)
-        return payload[start : end + 1], signed_url
+    class Opener:
+        def open(self, request: Request, timeout: float) -> None:
+            nonlocal location_calls
+            location_calls += 1
+            if fault == "location" and location_calls == 1:
+                raise TimeoutError("temporary location timeout")
+            assert request.get_header("Authorization") == "Bearer private-token"
+            headers = Message()
+            headers["Location"] = signed_url
+            raise HTTPError(request.full_url, 302, "Found", headers, None)
 
-    monkeypatch.setattr(environment, "_source_artifact_range", transfer_range)
+    def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        assert "private-token" not in str(arguments)
+        assert "signed" not in str(arguments)
+        assert kwargs["input"] == "url = " + json.dumps(signed_url)
+        assert arguments[arguments.index("--tls-max") + 1] == "1.2"
+        assert arguments[arguments.index("--continue-at") + 1] == "-"
+        assert "--http1.1" in arguments
+        assert float(arguments[arguments.index("--max-time") + 1]) <= 180
+        if calls == 1:
+            output.write_bytes(b"first ")
+        else:
+            assert output.read_bytes() == b"first "
+            with output.open("ab") as stream:
+                stream.write(b"last")
+        status = 35 if fault == "tls" and calls == 1 else 0
+        if fault == "slow" and calls == 1:
+            status = 28
+        if fault == "permanent":
+            status = 22
+        return subprocess.CompletedProcess(arguments, status, "", signed_url)
+
+    monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
+    monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
-    if fault == "permanent":
-        with pytest.raises(URLError) as error:
+    if fault == "unsafe":
+        request = Request("https://api.example/archive")
+        with pytest.raises(ValueError, match="safe HTTPS"):
+            environment._ReferenceArtifactLocation().redirect_request(
+                request,
+                io.BytesIO(),
+                302,
+                "Found",
+                HTTPMessage(),
+                "http://unsafe.example",
+            )
+        assert calls == 0
+    elif fault == "permanent":
+        with pytest.raises(RuntimeError, match="exit 22") as error:
             environment._download_archive(
                 "https://api.example/archive",
                 "private-token",
                 time.monotonic() + 60,
                 output,
-                len(payload),
+                len(b"first last" if fault in {"tls", "slow"} else b"first "),
             )
         assert signed_url not in str(error.value)
-        assert not output.exists()
+        assert calls == 1
     else:
         environment._download_archive(
             "https://api.example/archive",
             "private-token",
-            time.monotonic() + 60,
+            time.monotonic() + 540,
             output,
-            len(payload),
+            len(b"first last" if fault in {"tls", "slow"} else b"first "),
         )
-        assert output.read_bytes() == payload
-    assert (calls[0][0], calls[0][1], calls[0][2]) == (
-        "https://api.example/archive",
-        "private-token",
-        0,
-    )
-    for url, token, start, _ in calls[1:]:
-        if url == signed_url:
-            assert token == ""
-        else:
-            assert fault == "expired"
-            assert url == "https://api.example/archive"
-            assert token == "private-token"
-    if fault == "expired":
-        assert sum(url == "https://api.example/archive" for url, _, _, _ in calls) == 3
-    if fault == "interrupted":
-        assert sum(start == block for _, _, start, _ in calls) == 2
-    assert not list(tmp_path.glob(".download.zip.*"))
+        resumed = fault in {"tls", "slow"}
+        assert calls == (2 if resumed else 1)
+        assert output.read_bytes() == (b"first last" if resumed else b"first ")
+        assert location_calls == (2 if resumed or fault == "location" else 1)
 
 
 @pytest.mark.parametrize(

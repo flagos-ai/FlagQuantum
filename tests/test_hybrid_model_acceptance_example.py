@@ -40,7 +40,7 @@ def test_maintained_hybrid_acceptance_source_script(backend: str) -> None:
     assert payload["model"] == "HybridQuantumClassifier"
     assert payload["accuracy_is_performance_claim"] is False
     assert set(payload) >= {"correctness", "accuracy", "performance", "deployment"}
-    assert payload["policy"]["execution_options"]["backend"] == backend
+    assert payload["policy"]["options"]["backend"] == backend
     assert payload["deployment"]["runtime_backend"] == backend
     assert payload["deployment"]["fallback_used"] is False
     assert payload["correctness"]["finite"] is True

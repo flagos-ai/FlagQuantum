@@ -73,7 +73,7 @@ def main() -> None:
         plan = fq.plan(
             row.target.submitted,
             options=fq.ExecutionOptions(
-                mode="statevector",
+                method="statevector",
                 backend="torch",
                 device="cpu",
                 precision="complex128",

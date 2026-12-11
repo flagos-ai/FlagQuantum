@@ -171,6 +171,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
     git("commit", "-m", "current")
     sha = git("rev-parse", "HEAD")
     environment["GITHUB_SHA"] = sha
+    environment["FQ_GPU_SOURCE_SHA"] = sha
     output = temporary / "outputs"
     environment.update(
         GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1", GITHUB_OUTPUT=str(output)
@@ -274,6 +275,7 @@ def test_source_artifact_restores_the_exact_tree_and_rejects_another_commit(
     assert "always()" in cleanup["if"]
     # A failed producer still publishes its private root for final cleanup.
     environment["GITHUB_SHA"] = parent
+    environment["FQ_GPU_SOURCE_SHA"] = parent
     assert shell(pack, source, check=False).returncode != 0
     failed = dict(line.split("=", 1) for line in output.read_text().splitlines())
     for root in (str(producer), repeated["staging-root"], failed["staging-root"]):

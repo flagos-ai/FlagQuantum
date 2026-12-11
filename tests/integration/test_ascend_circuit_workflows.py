@@ -58,7 +58,7 @@ def activate_ascend() -> Iterator[None]:
 
 def _options(mode: str, device: str, dtype: torch.dtype) -> fq.ExecutionOptions:
     return fq.ExecutionOptions(
-        mode=mode,
+        method=mode,
         device=device,
         precision=str(dtype).split(".")[-1],
         allow_backend_fallback=False,
@@ -108,7 +108,7 @@ def test_autograd(mode: str, dtype: torch.dtype) -> None:
 def test_seeded_samples(mode: str, dtype: torch.dtype) -> None:
     circuit = fq.Circuit(3, dtype=dtype).h(0).cx(0, 1).cx(1, 2)
     options = fq.ExecutionOptions(
-        mode=mode,
+        method=mode,
         device="flagos:0",
         precision=str(dtype).split(".")[-1],
         shots=64,

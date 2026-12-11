@@ -214,7 +214,7 @@ def test_an_inline_channel_is_planned_as_a_noisy_program() -> None:
 
     assert plan.analysis.channel_count == 1
     assert plan.analysis.has_noise is True
-    assert plan.to_dict()["decision"]["mode"] == "density_matrix"
+    assert plan.to_dict()["decision"]["method"] == "density_matrix"
     assert plan.to_dict()["decision"]["recommended_mode"] == "density"
 
 
@@ -234,7 +234,7 @@ def test_a_representation_that_holds_amplitudes_refuses_a_channel(mode: str) -> 
     ):
         fq.run(
             fq.Circuit(1).h(0).depolarizing(0, 0.1),
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=[fq.probabilities()],
         )
 
@@ -256,7 +256,7 @@ def test_an_inline_channel_reaches_the_approximate_mps_route() -> None:
 
     circuit = _ghz(6).depolarizing(0, 1.0)
     options = fq.ExecutionOptions(
-        mode="auto",
+        method="auto",
         memory_limit_bytes=16384,
         allow_approximate=True,
         seed=7,
@@ -266,7 +266,7 @@ def test_an_inline_channel_reaches_the_approximate_mps_route() -> None:
     plan = fq.plan(circuit, options=options)
     noisy = plan.noisy_execution_plan
 
-    assert plan.to_dict()["decision"]["mode"] == "mps"
+    assert plan.to_dict()["decision"]["method"] == "mps"
     assert noisy is not None
     assert noisy.representation == "mps"
     assert noisy.evolution == "quantum_trajectory"
@@ -291,7 +291,7 @@ def test_an_inline_channel_survives_a_saved_and_restored_plan() -> None:
 
     circuit = _ghz(6).depolarizing(0, 0.4)
     options = fq.ExecutionOptions(
-        mode="auto",
+        method="auto",
         memory_limit_bytes=16384,
         allow_approximate=True,
         seed=7,

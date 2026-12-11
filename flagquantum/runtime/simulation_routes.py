@@ -34,7 +34,7 @@ def validate_simulation_route(
             "unified JAX execution currently requires one device and batch_size=1"
         )
     if (
-        options.mode not in {"auto", "statevector"}
+        options.method not in {"auto", "statevector"}
         or has_noise
         or options.shots is not None
     ):
@@ -80,7 +80,7 @@ def _validate_triton_flagos(
             "unified Triton-TLE execution currently supports complex64 only"
         )
     if (
-        options.mode not in {"auto", "statevector"}
+        options.method not in {"auto", "statevector"}
         or has_noise
         or options.shots is not None
     ):

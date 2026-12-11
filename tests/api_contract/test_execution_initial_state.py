@@ -300,7 +300,7 @@ def test_other_engines_fail_before_compilation(
         fq.run(
             fq.Circuit(1),
             initial_state=torch.tensor([0, 1], dtype=torch.complex64),
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
         )
 
 
@@ -375,7 +375,7 @@ def test_fqx_round_trip_retains_requirement_and_never_executes_on_load(
 
 
 @pytest.mark.parametrize(
-    "change", ["mode", "device", "world_size", "state_bytes", "target"]
+    "change", ["method", "device", "world_size", "state_bytes", "target"]
 )
 def test_rehashed_incompatible_decisions_are_rejected(change: str) -> None:
     state = torch.tensor([0, 1], dtype=torch.complex128)
@@ -383,7 +383,7 @@ def test_rehashed_incompatible_decisions_are_rejected(change: str) -> None:
     assert isinstance(plan, fq.ExecutionPlan)
     payload = plan.to_dict()
     payload["decision"][change] = {
-        "mode": "density_matrix",
+        "method": "density_matrix",
         "device": "cuda",
         "world_size": 2,
         "state_bytes": 1,

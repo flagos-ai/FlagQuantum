@@ -65,7 +65,7 @@ def test_runtime_accepts_a_replacement_compiler_without_consumer_changes(
     monkeypatch.setattr(runtime_planner, "compile_program", replacement_compile)
 
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="cpu",
         precision="complex128",

@@ -46,7 +46,7 @@ def _run_once() -> _Observation:
     start = time.perf_counter()
     circuit = fq.Circuit(1).h(0).t(0).h(0)
     options = fq.ExecutionOptions(
-        mode="statevector", device="cpu", precision="complex128"
+        method="statevector", device="cpu", precision="complex128"
     )
     constructed = time.perf_counter()
     plan = fq.plan(circuit, outputs=fq.probabilities([0]), options=options)

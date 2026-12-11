@@ -94,7 +94,7 @@ def execute_trial(
         )
     state_error = verify_program(program, gates)
     options = fq.ExecutionOptions(
-        mode=mode,
+        method=mode,
         backend="torch",
         device="cpu",
         precision="complex128",
@@ -122,7 +122,7 @@ def execute_trial(
     result = fq.run(
         program.circuit,
         options=fq.ExecutionOptions(
-            mode=mode,
+            method=mode,
             backend="torch",
             device="cpu",
             precision="complex128",
@@ -157,7 +157,7 @@ async def execute_batches(
     programs: tuple[synth.Program, ...],
     sequences: tuple[Sequence, ...],
     *,
-    shots: int = 1024
+    shots: int = 1024,
 ) -> tuple[tuple[Trial, ...], tuple[int, ...]]:
     if len(programs) != len(sequences) or tuple(map(len, sequences)) != LENGTHS:
         raise ValueError("retain one program for each original sequence")

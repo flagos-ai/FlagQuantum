@@ -203,7 +203,7 @@ def test_allocated_artifact_preserves_permuted_logical_sample_order() -> None:
     assert imported.n_qubits == 3
     assert imported.measurement_qubits == (2, 0)
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     circuit = imported.to_circuit()
     samples = fq.run(
@@ -338,7 +338,7 @@ def test_routed_artifact_restores_permuted_results_and_workspace() -> None:
             )
 
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     physical = (
         fq.run(imported.to_circuit(), options=options).statevector().reshape(2, 2, 2)

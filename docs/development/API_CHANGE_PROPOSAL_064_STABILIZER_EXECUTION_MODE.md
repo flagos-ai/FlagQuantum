@@ -114,7 +114,7 @@ carries that fact.
 
 ### 1. Add `stabilizer` to the execution mode vocabulary
 
-`ExecutionOptions.mode` gains one value, `"stabilizer"`, alongside `auto`,
+`ExecutionOptions.method` gains one value, `"stabilizer"`, alongside `auto`,
 `statevector`, `mps`, `tensor_network`, and `density_matrix`. The candidate
 contract `contracts/execution-options-v1-candidate.json` records it in
 `allowed_values.mode`, and `_MODES` in `runtime/options.py` gains it in the same
@@ -131,7 +131,7 @@ term exists, and "stabilizer" is the domain's own term for this state.
 `"auto"` does not begin selecting `stabilizer`. Choosing it requires stating it:
 
 ```python
-fq.plan(circuit, options=fq.ExecutionOptions(mode="stabilizer", shots=1024))
+fq.plan(circuit, options=fq.ExecutionOptions(method="stabilizer", shots=1024))
 ```
 
 The reason is fail-closed behaviour, not conservatism. Automated selection would

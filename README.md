@@ -172,8 +172,10 @@ examples from that working copy.
 The [agreed interface design](docs/api-changes/FQ-SIMULATION-BACKEND-DEVICE-20261209.md)
 separates two choices: `backend` selects
 the numerical execution implementation, and `device` selects the execution
-environment. Simulation methods such as statevector, MPS, and tensor network
-are a separate choice; their availability depends on the selected route.
+environment. `method` selects the simulation algorithm, such as `statevector`,
+`mps`, or `tensor_network`; its availability depends on the selected route.
+Use `method` in options and serialized plans. The previous `mode` selector
+is no longer accepted; recreate saved plans that use the old field.
 
 > [!NOTE]
 > Pass `backend` and `device` through `fq.ExecutionOptions`, not as additional
@@ -197,8 +199,12 @@ are a separate choice; their availability depends on the selected route.
 | `jax` | `cpu` | JAX CPU |
 | `jax` | `cuda` | JAX CUDA, with a compatible JAX installation and GPU |
 
+Run a complete example for each combination in
+[six simulation route examples](examples/simulation/routes/README.md). Each
+checks forward values, gradients, an SGD update and serialized plan replay.
+
 ```python
-options = fq.ExecutionOptions(backend="jax", device="cpu", mode="statevector")
+options = fq.ExecutionOptions(backend="jax", device="cpu", method="statevector")
 result = fq.run(fq.Circuit(2).h(0).cx(0, 1), options=options)
 assert result.statevector().shape == (1, 4)
 ```
@@ -231,6 +237,8 @@ lanes covering forward execution, gradients, optimizer updates and plan replay.
 TLE/FlagTree completion follows the [implementation handoff](docs/development/TLE_FLAGTREE_HANDOFF.md),
 which maps the existing code boundaries, remaining device work and acceptance
 criteria. The TLE route remains experimental pending real hardware validation.
+See [route scope and maintenance](docs/development/SIMULATION_ROUTE_MAINTENANCE.md)
+for the six-route verification baseline, ownership and contributor checks.
 
 JAX remains an optional numerical backend behind the shared circuit and model
 interfaces. Existing PyTorch/JAX data and gradient bridges allow supported JAX

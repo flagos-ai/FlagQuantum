@@ -3,6 +3,9 @@ name: CI
 on:
   pull_request:
     # Check every PR target, including stacked fix and performance branches.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  push:
+    branches: [main]
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
@@ -10,11 +13,11 @@ on:
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
 # Development image builds and reference tests share slots 6 and 7.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
-# Core suites use qualified A800 caches; SDK downloads stay hosted.
+# Portable jobs use the general CPU pool. Locked profiles use qualified CPU caches.
 # Hosted slot 5 is reserved for source publication and pre-commit entry checks.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
-# Main pushes use Main smoke. PR pushes cancel superseded runs of the same PR.
+# Main pushes run the complete graph. PR pushes cancel superseded runs of the same PR.
 concurrency:
   group: flagquantum-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -2592,7 +2595,7 @@ jobs:
       packages: read
       actions: read
     needs: [plan, prepare-source]
-    runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu-general"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 60
     env:
       OMP_NUM_THREADS: "1"
@@ -3083,11 +3086,12 @@ jobs:
 
   distributed-cpu:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'distributed-cpu') }}
-    needs: [plan, distributed-cpu-shard]
-    runs-on: ubuntu-latest
+    needs: [plan, prepare-source, distributed-cpu-shard]
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu-general"]' || '["ubuntu-latest"]') }}
+    permissions: {}
     timeout-minutes: 5
     concurrency:
-      group: flagquantum-gh-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-distributed-cpu-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     steps:
       - name: Require every partition and the two-rank probe to pass
@@ -3205,7 +3209,7 @@ jobs:
         id: plan
         run: |
           marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ needs.plan.outputs.full }}" != true ]; then
             marker="$marker and not slow"
           fi
           plan_root="$(mktemp -d "$RUNNER_TEMP/fq-coverage-plan.XXXXXXXX")"
@@ -3246,9 +3250,8 @@ jobs:
       actions: read
       contents: read
       packages: read
-    # PRs always retain the 60-minute limit and exclude slow acceptance tests.
-    # Manual full acceptance gives only its long-test shards more time.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}
+    # Explicit full runs retain the existing long-test shard budgets.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && needs.plan.outputs.full != 'true' && 60 || matrix.timeout-minutes }}
     env:
       # Python 3.12 line coverage: retain the same measured lines without
       # tracing every repeated optimizer instruction through CTracer.
@@ -3377,7 +3380,7 @@ jobs:
           python -c "import jax; assert jax.default_backend() == 'cpu'"
           python -c "from pyscf import ao2mo, gto, scf"
       - name: Run this exact coverage partition (pull requests)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
@@ -3389,7 +3392,7 @@ jobs:
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - name: Run this exact coverage partition (integration revisions)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
@@ -3513,7 +3516,7 @@ jobs:
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       FQ_REFERENCE_SHARDS: "39"
-    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     concurrency:
       group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-coverage-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-0
@@ -4317,7 +4320,7 @@ jobs:
     if: ${{ always() }}
     permissions: {}
     timeout-minutes: 2
-    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu-general"]' || '["ubuntu-latest"]') }}
     concurrency:
       group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-ci-complete-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
