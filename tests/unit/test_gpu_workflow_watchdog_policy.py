@@ -150,6 +150,12 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
         "${{ !cancelled() && (github.event_name != 'pull_request' || "
         "needs.plan.outputs.gpu == 'true') }}"
     )
+    # A skipped planner otherwise propagates through the successful publisher.
+    for job in jobs.values():
+        if job.get("needs") == "prepare-source":
+            assert (
+                "!cancelled() && needs.prepare-source.result == 'success'" in job["if"]
+            )
     assert local.count("run_with_watchdog.py") >= 10
     assert scheduled.count("run_with_watchdog.py") >= 8
     scale_lane = scheduled.split("local-scale-scheduled:", 1)[1]

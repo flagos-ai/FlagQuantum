@@ -443,7 +443,15 @@ def test_pull_requests_only_reach_provisioned_or_guarded_jobs() -> None:
                     continue
                 if name == "local-gpu.yml" and job in manual_pool_inputs:
                     pool_input = manual_pool_inputs[job]
-                    assert definition.get("if") == "${{ inputs." + pool_input + " }}"
+                    source_guard = (
+                        "!cancelled() && needs.prepare-source.result == 'success' && "
+                        if job == "validate-mc550-pool"
+                        else ""
+                    )
+                    assert (
+                        definition.get("if")
+                        == "${{ " + source_guard + f"inputs.{pool_input}" + " }}"
+                    )
                     inputs = yaml.safe_load(path.read_text())[True][
                         "workflow_dispatch"
                     ]["inputs"]
