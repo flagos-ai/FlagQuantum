@@ -40,7 +40,8 @@ pushes to one PR cancel its obsolete run.
 - Weekly hardware workflows exercise provisioned accelerator and multi-node
   tracks. Dedicated release and hardware campaigns retain manual entry points.
 
-Hosted jobs retain their capacity buckets. Self-hosted CPU capacity remains
+Ordinary PR quality checks have four dedicated hosted concurrency groups.
+The other hosted jobs share the eight existing groups. Self-hosted CPU capacity remains
 bounded by provisioned runners rather than a workflow parallelism cap. Device
 locks protect shared hardware measurements. A runner may be idle after all
 eligible jobs have started or completed; tasks are not automatically subdivided.

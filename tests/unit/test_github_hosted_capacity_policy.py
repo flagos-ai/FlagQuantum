@@ -20,8 +20,16 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
-CEILING = 8
-BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
+SHARED_BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(8))
+PR_QUALITY_SLOTS = {
+    "ci.yml:quality": 0,
+    "ci.yml:quality-style": 1,
+    "ci.yml:quality-provenance": 2,
+    "ci.yml:quality-evidence-origins": 3,
+}
+PR_QUALITY_BUCKETS = frozenset(
+    f"flagquantum-gh-pr-quality-{slot}" for slot in PR_QUALITY_SLOTS.values()
+)
 # Dispatch controllers must not hold a bulk bucket while waiting for children.
 CONTROL_GROUPS = {
     "flagcicd-qualification.yml:controller": "flagquantum-capacity-validation",
@@ -75,6 +83,13 @@ def _groups(job: dict[str, object]) -> set[str]:
         == "${{ (github.event_name == 'pull_request' && needs.plan.outputs.full != 'true') && 'flagquantum-gh-5' || 'flagquantum-gh-4' }}"
     ):
         return {"flagquantum-gh-4", "flagquantum-gh-5"}
+    quality = re.fullmatch(
+        r"\$\{\{ \(github\.event_name == 'pull_request' && needs\.plan\.outputs\.full"
+        r" == 'false'\) && '(flagquantum-gh-pr-quality-[0-3])' \|\| '(flagquantum-gh-[0-3])' \}\}",
+        group,
+    )
+    if quality:
+        return set(quality.groups())
     # Evaluate the hosted fallback of both trusted-pool selectors. Their CPU
     # arms have independent groups and do not consume hosted capacity.
     group = re.sub(
@@ -173,11 +188,18 @@ def test_every_github_hosted_job_joins_a_bucket() -> None:
         groups = _groups(job)
         if not groups:
             offenders.append(f"{key} declares no concurrency group")
-        for group in sorted(groups - BUCKETS):
+        if key in PR_QUALITY_SLOTS:
+            slot = PR_QUALITY_SLOTS[key]
+            assert groups == {
+                f"flagquantum-gh-pr-quality-{slot}",
+                f"flagquantum-gh-{slot}",
+            }, key
+            continue
+        for group in sorted(groups - SHARED_BUCKETS):
             offenders.append(f"{key} joins {group!r}")
     assert not offenders, (
-        "every GitHub-hosted job must join one of the shared buckets, so that "
-        "the repository stays within eight hosted runners:\n" + "\n".join(offenders)
+        "GitHub-hosted jobs outside ordinary PR quality must use the shared buckets:\n"
+        + "\n".join(offenders)
     )
 
 
@@ -198,20 +220,17 @@ def test_a_bucket_delays_a_waiting_job_instead_of_dropping_it() -> None:
     )
 
 
-def test_the_buckets_in_use_are_exactly_the_declared_ceiling() -> None:
+def test_the_buckets_in_use_are_exactly_the_declared_capacity() -> None:
     used: set[str] = set()
     for key, job in _bucketed_jobs().items():
         if key in CONTROL_GROUPS or key in GPU_CONTROLLERS:
             continue
         used |= _groups(job)
 
-    assert len(BUCKETS) == CEILING, (
-        f"the declared buckets are {len(BUCKETS)}, not the {CEILING} the "
-        "capacity note in ci.yml states"
-    )
-    assert used == BUCKETS, (
-        f"unused buckets {sorted(BUCKETS - used)}; "
-        f"undeclared buckets {sorted(used - BUCKETS)}"
+    declared = SHARED_BUCKETS | PR_QUALITY_BUCKETS
+    assert used == declared, (
+        f"unused buckets {sorted(declared - used)}; "
+        f"undeclared buckets {sorted(used - declared)}"
     )
 
 

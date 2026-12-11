@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
+# Ordinary PR quality checks use four dedicated groups so bulk CI cannot block them.
 # Development image builds and reference tests share slots 6 and 7.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
 # Core suites use qualified A800 caches; SDK downloads stay hosted.
@@ -284,7 +285,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-0
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-0' || 'flagquantum-gh-0' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
@@ -508,7 +509,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-1
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-1' || 'flagquantum-gh-1' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
@@ -563,7 +564,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-2
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-2' || 'flagquantum-gh-2' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
@@ -620,7 +621,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-3
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-3' || 'flagquantum-gh-3' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
