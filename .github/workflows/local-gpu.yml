@@ -51,6 +51,7 @@ env:
 
 jobs:
   plan:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -73,7 +74,7 @@ jobs:
 
   prepare-source:
     needs: plan
-    if: needs.plan.outputs.gpu == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.plan.outputs.gpu == 'true') }}
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
     runs-on: ubuntu-latest

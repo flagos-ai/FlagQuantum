@@ -1496,6 +1496,12 @@ with queue time and total PR feedback time measured separately. Failure
 timeouts remain separate from this performance objective. Manual dispatch still
 supports full compatibility validation and dedicated hardware campaigns.
 
+The local GPU workflow evaluates changed paths for PRs. Explicit worker
+dispatches proceed directly to verified source publication. The GPU dispatcher
+allows up to ten minutes for source preparation and starts the three-minute
+hardware admission window when the GPU job appears. Exhausting the source
+deadline does not trigger another attempt on a different GPU pool.
+
 ### Bounded recovery during selected jobs
 
 Reference artifact downloads retain the nine-minute total deadline and at most
