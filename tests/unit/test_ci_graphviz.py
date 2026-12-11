@@ -262,18 +262,20 @@ def test_composite_action_timeouts_live_on_workflow_calls() -> None:
     import yaml
 
     root = Path(__file__).resolve().parents[2]
-    names = ("prepare-graphviz", "restore-ftqc-reference-environment")
-    for name in names:
-        action = yaml.safe_load(
-            (root / ".github/actions" / name / "action.yml").read_text()
-        )
+    limits = {
+        "./.github/actions/prepare-graphviz": 10,
+        "./.github/actions/restore-ftqc-reference-environment": 35,
+    }
+    for action_path in limits:
+        action = yaml.safe_load((root / action_path / "action.yml").read_text())
         assert all("timeout-minutes" not in step for step in action["runs"]["steps"])
     for workflow in ("ci.yml", "cpu-nightly.yml"):
         document = yaml.safe_load((root / ".github/workflows" / workflow).read_text())
         for job in document["jobs"].values():
             for step in job.get("steps", []):
-                if step.get("uses") in {f"./.github/actions/{n}" for n in names}:
-                    assert 0 < step["timeout-minutes"] <= 10
+                action_path = step.get("uses")
+                if action_path in limits:
+                    assert 0 < step["timeout-minutes"] <= limits[action_path]
 
 
 def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
@@ -282,7 +284,7 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     root = Path(__file__).resolve().parents[2]
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     job = document["jobs"]["graphviz-render"]
-    assert job["timeout-minutes"] == 30
+    assert job["timeout-minutes"] == 60
     assert all(
         label in job["runs-on"]
         for label in (
@@ -303,6 +305,7 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
         "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}"
     )
     assert restore["with"]["profile"] == "graphviz"
+    assert restore["timeout-minutes"] == 35
     assert all(
         step.get("uses") != "./.github/actions/prepare-graphviz"
         for step in job["steps"]
@@ -344,6 +347,7 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     assert "--plan-shard --shard-count 6" in command
     assert "--shard-index ${{ matrix.shard }}" in command
     plan = next(step for step in job["steps"] if step.get("id") == "graphviz-tests")
+    assert plan["timeout-minutes"] == 9
     assert plan["env"]["FQ_PYTEST_SHARD_PLAN"] == "${{ runner.temp }}/fq-graphviz-plan"
     assert "FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}" in command
 
