@@ -97,8 +97,9 @@ fork job reads that Git ref with its read-only token.
    `ci-approved-fork/<PR number>/<fork owner>/<fork repository>/<full head SHA>`
    pointing to that exact head commit.
 2. Start or approve a new `pull_request` run for that revision. The source
-   preparation job logs the selected route. Jobs assigned exclusively to
-   GitHub-hosted runners and the separate GPU workflow keep their usual routing.
+   preparation job logs the selected route. Affected CPU shards and other
+   dual-route CPU jobs use that decision. Fork entry jobs, hosted-only
+   acceptance checks, and the GPU workflow keep their own routing.
 3. Delete the approval tag after validation. A new fork commit needs a new
    review and a matching tag.
 
@@ -755,10 +756,9 @@ Trusted manual CI runs use the same qualified CPU pool and 128-partition coverag
 plan as same-repository pull requests. Fork pull requests retain hosted runners
 and 16 partitions. Manual runs continue to include slow tests; the runner choice
 does not change the collected selection, time limits, or coverage thresholds.
-Source preparation uses the generic CPU pool. Source hygiene runs on a hosted
-runner to download its pre-commit hooks.
-Dependency-bound and supply-chain checks retain the general CPU pool.
-Fork PRs use hosted runners.
+Same-repository source planning, publication, and source hygiene use the A100
+CPU entry pool. The GPU dispatch controllers use the ordinary A100 CPU pool.
+Fork entry jobs use hosted runners.
 
 The generic CPU pool includes isolated MC550, BW1100, and A800 services.
 MC550 services use four CPU time units and 16 GiB per slot, with a 64-CPU parent
@@ -1481,8 +1481,10 @@ or `gpu` to request the GPU gate. Label changes replan the current revision.
 Trusted same-repository PRs use the qualified shared pool and pinned coverage
 image for affected CPU tests supported by that environment, JAX and distributed
 CPU regressions. The broader `flagquantum-cpu-general` pool serves affected test
-files that need extra SDKs and both result aggregators. Hosted jobs still provide fork isolation and the existing Ubuntu package
-build baseline. The planner and source publisher retain hosted network access.
+files that need extra SDKs and both result aggregators. Fork source planning
+and publication use hosted runners, and approved fork revisions can use the
+self-hosted affected CPU pools. The Ubuntu package build retains its hosted
+baseline.
 
 Ordinary PRs build the Linux wheel and run its clean-environment smoke test on
 the same Ubuntu 22.04 job, in the source and fast-check concurrency group. This

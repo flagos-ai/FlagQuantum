@@ -82,10 +82,10 @@ A800 dedicated labels: those jobs depend on their original host environments.
 
 ## Linux prerequisites without hosted capacity
 
-For same-repository pull requests and trusted push/manual runs, the CI source
-producer, GPU source producer and source-hygiene checks use
-`flagquantum-a100-cpu-entry`. Installed-wheel main smoke, quality and coverage
-aggregation continue to use the fourteen ordinary `flagquantum-a100-cpu` slots. This pool already supplies private Unix
+For same-repository pull requests and trusted scheduled or manual runs, CI and
+GPU planning, source publication, and the CI source-hygiene job use
+`flagquantum-a100-cpu-entry`. GPU dispatch controllers use
+`flagquantum-a100-cpu`. The entry pool supplies private Unix
 accounts, workspaces, temporary directories and tool caches, and the Git
 transport needed for checkout. The general pool includes hosts whose HTTPS Git
 route is unreliable, so source checkout is not routed to that broader pool.

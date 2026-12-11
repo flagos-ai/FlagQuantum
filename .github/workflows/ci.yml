@@ -24,8 +24,12 @@ concurrency:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
     timeout-minutes: 5
+    env: &ci_entry_git
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
     permissions:
       contents: read
       pull-requests: read
@@ -34,6 +38,15 @@ jobs:
       full: ${{ steps.select.outputs.full }}
       focused-matrix: ${{ steps.select.outputs.focused-matrix }}
     steps:
+      - &ci_entry_clear_checkout
+        name: Clear sparse checkout state from a previous job
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+            git config --local remote.origin.url "https://github.com/${{ github.repository }}"
+          fi
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -45,20 +58,14 @@ jobs:
         run: python3 tools/ci/pr_ci_plan.py
 
   pre-commit:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
     timeout-minutes: 15
+    env: *ci_entry_git
     concurrency:
-      group: flagquantum-gh-5
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-pre-commit-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-5
       queue: max
     steps:
-      - name: Clear sparse checkout state from a previous job
-        run: |
-          if [ -d .git ]; then
-            git sparse-checkout disable
-            rm -f .git/info/sparse-checkout
-            git config --local --unset core.sparseCheckout || true
-            git config --local remote.origin.url "https://github.com/${{ github.repository }}"
-          fi
+      - *ci_entry_clear_checkout
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -67,6 +74,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
+        with:
+          self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/source-hygiene
 
   # Publish the verified source tree for jobs on all runner pools.
@@ -76,8 +85,7 @@ jobs:
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
       cpu-runner: ${{ steps.cpu-runner.outputs.route }}
-    runs-on: ubuntu-latest
-    # Source publication needs GitHub networking, not scientific CPU resources.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
       # Self-hosted GitHub connections can reset HTTP/2 streams.
@@ -87,7 +95,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: flagquantum-gh-5
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-prepare-source-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-5
       queue: max
     steps:
       - name: Select the CPU runner route
@@ -1412,7 +1420,7 @@ jobs:
     name: Affected CPU tests
     needs: [plan, prepare-source]
     runs-on: >-
-      ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
       && (matrix.locked && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
       || '["self-hosted","linux","x64","flagquantum-cpu-general"]') || '["ubuntu-latest"]') }}
     # The ten-minute objective includes setup. Keep a separate failure deadline.
@@ -1422,7 +1430,7 @@ jobs:
       contents: read
       packages: read
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     strategy:
       fail-fast: false

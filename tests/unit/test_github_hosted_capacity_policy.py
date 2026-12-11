@@ -180,6 +180,11 @@ def test_every_github_hosted_job_joins_a_bucket() -> None:
             assert "concurrency" not in job
             assert job["timeout-minutes"] == 95
             assert job["needs"] == "prepare-source"
+            assert job["runs-on"] == (
+                "${{ (github.event_name != 'pull_request' || "
+                "github.event.pull_request.head.repo.full_name == github.repository) "
+                "&& 'flagquantum-a100-cpu' || 'ubuntu-latest' }}"
+            )
             continue
         if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
             assert "concurrency" not in job
