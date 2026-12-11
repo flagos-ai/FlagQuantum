@@ -451,6 +451,13 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     )
     assert pack.count("python -m tools.ci.ci_reference_environment pack") == 1
     assert "--profile full" in pack
+    assert '--plan "$RUNNER_TEMP/fq-reference-plan"' in pack
+    graphviz_pack = next(
+        step["run"]
+        for step in producer["steps"]
+        if "--profile graphviz" in step.get("run", "")
+    )
+    assert '--plan "$RUNNER_TEMP/fq-graphviz-plan"' in graphviz_pack
     consumer = jobs["ftqc-reference"]["steps"]
     assert not any("pip install" in step.get("run", "") for step in consumer)
     actions = [step.get("uses") for step in consumer]
@@ -495,6 +502,8 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     assert 'if [ "$FQ_REFERENCE_PROFILE" = full ]' in download["run"]
     assert 'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]' in download["run"]
     assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
+    assert '"$bundle_root/verified/plan/plan.json"' in download["run"]
+    assert "FQ_PYTEST_SHARD_PLAN=$plan_root/plan" in download["run"]
     for job_name in ("ftqc-reference", "graphviz-render"):
         steps = jobs[job_name]["steps"]
         bootstrap = next(
@@ -511,16 +520,15 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
             for i, step in enumerate(steps)
             if step.get("uses") == "./.github/actions/isolated-python"
         )
-    for job_name, artifact_name in (
-        ("ftqc-reference", "reference-plan-$GITHUB_SHA"),
-        ("graphviz-render", "graphviz-plan-$GITHUB_SHA"),
-    ):
-        plan = next(
-            step
-            for step in jobs[job_name]["steps"]
-            if step.get("name", "").endswith("test plan")
-        )
-        assert f'--artifact-name "{artifact_name}"' in plan["run"]
+        assert all("download-plan" not in step.get("run", "") for step in steps)
+    node_bootstrap = next(
+        step["run"]
+        for step in consumer
+        if step.get("name") == "Verify JavaScript and notebook prerequisites"
+    )
+    assert "externals/node24/bin" in node_bootstrap
+    assert "node --version" in node_bootstrap
+    assert '"$GITHUB_PATH"' in node_bootstrap
     isolation = next(
         step
         for step in consumer

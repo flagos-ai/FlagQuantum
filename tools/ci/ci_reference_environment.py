@@ -636,9 +636,15 @@ def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
     print("Reference artifact SHA-256 verified and restored", flush=True)
 
 
-def pack(source: Path, output: Path, profile: ArtifactProfile) -> None:
+def pack(
+    source: Path, output: Path, profile: ArtifactProfile, *, plan: Path | None = None
+) -> None:
     """Seal the already installed versions and sources for one consumer profile."""
     output.mkdir(parents=True, exist_ok=False)
+    if plan is not None:
+        if not (plan / "plan.json").is_file():
+            raise ValueError("The reference test plan is missing its manifest")
+        shutil.copytree(plan, output / "plan")
     requirements = output / "requirements.txt"
     requirements.write_text(_profile_requirements(profile))
     wheels = output / "wheels"
@@ -800,6 +806,7 @@ def main() -> None:
     )
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--sources", type=Path)
+    parser.add_argument("--plan", type=Path)
     parser.add_argument("--artifact-id", type=int)
     parser.add_argument("--artifact-name")
     parser.add_argument(
@@ -823,7 +830,7 @@ def main() -> None:
     elif args.profile is None:
         parser.error("pack and restore require --profile")
     elif args.operation == "pack":
-        pack(args.sources, args.bundle, args.profile)
+        pack(args.sources, args.bundle, args.profile, plan=args.plan)
     else:
         restore(args.bundle, args.sources, args.profile)
 

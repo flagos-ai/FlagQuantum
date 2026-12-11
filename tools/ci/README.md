@@ -144,14 +144,15 @@ cold Python and dependency downloads have been validated.
 Reference jobs select a complete preinstalled Python 3.12 toolchain before
 creating an isolated environment. Administrators can provision the shared
 read-only cache under /opt/flagquantum-runners/tools/python-toolcache. The hosted
-source producer publishes the verified artifact ID, byte size, and digest so
-reference jobs can recover source without querying the run and listing its
-artifacts again. Reference jobs also reuse a provisioned root-owned Git object
+source producer publishes the verified artifact ID, byte size, digest and
+Git blob for the recovery script. Reference jobs verify the recovery script
+and recover source without a separate query for the script or artifact
+listing. Reference jobs also reuse a provisioned root-owned Git object
 store at /opt/flagquantum-runners/tools/source-git/objects when available. The
 incremental pack and the shared baseline must still yield every object in the
-exact workflow commit before checkout. Reference plans are selected by the exact run and merge-SHA name
-and verified by SHA-256. GitHub artifact metadata reports the PR branch head,
-which need not equal the tested merge SHA.
+exact workflow commit before checkout. Each reference environment includes
+its frozen test plan in the same verified bundle. The matcher tests use the
+runner's bundled Node.js if it is not already available on PATH.
 
 Runtime partitions formerly pinned to A800 and distributed CPU shards use
 flagquantum-core-qualified, the shared pool with validated locked images.

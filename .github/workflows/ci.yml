@@ -76,6 +76,7 @@ jobs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
       incremental-source: ${{ steps.source-metadata.outputs.incremental }}
       full-source: ${{ steps.source-metadata.outputs.full }}
+      source-helper: ${{ steps.pack-source.outputs.source-helper }}
       cpu-runner: ${{ steps.cpu-runner.outputs.route }}
     runs-on: ubuntu-latest
     # Source publication needs GitHub networking, not scientific CPU resources.
@@ -234,6 +235,10 @@ jobs:
           echo "incremental-path=$staging/incremental" >> "$GITHUB_OUTPUT"
           mkdir "$staging/full" "$staging/incremental"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          helper_oid="$(git rev-parse HEAD:tools/ci/ci_source_archive.py)"
+          helper="$(git cat-file blob "$helper_oid" | gzip -n | base64 -w 0)"
+          test "${#helper}" -lt 65536
+          printf 'source-helper=%s.%s\n' "$helper_oid" "$helper" >> "$GITHUB_OUTPUT"
           git rev-parse HEAD > "$staging/full/source.sha"
           git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$staging/full/source.pack"
           cp "$staging/full/source.sha" "$staging/incremental/source.sha"
@@ -758,7 +763,10 @@ jobs:
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: &source_artifact_retry_loader |
           timeout --kill-after=5s 415s python3 - <<'PYTHON'
+          import base64
+          import gzip
           import hashlib
+          import io
           import json
           import os
           import runpy
@@ -769,11 +777,7 @@ jobs:
           from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
 
-          output = Path(os.environ["FQ_CI_SOURCE_OUTPUT"])
-          helper = output.parent / ("ci-source-helper-" + os.environ["GITHUB_SHA"] + ".py")
-          if helper.is_symlink():
-              raise ValueError("The job-local source helper must not be a symlink")
-          if not helper.is_file():
+          def fetch_helper():
               owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
               query = """query($owner:String!,$name:String!,$expression:String!){
                 repository(owner:$owner,name:$name){object(expression:$expression){
@@ -808,8 +812,27 @@ jobs:
               if metadata["isBinary"] or metadata["isTruncated"]:
                   raise ValueError("The source retry helper text is incomplete")
               code = metadata["text"].encode()
+              if len(code) != metadata["byteSize"]:
+                  raise ValueError("The source retry helper does not match its Git blob size")
+              return metadata["oid"], code
+
+          output = Path(os.environ["FQ_CI_SOURCE_OUTPUT"])
+          helper = output.parent / ("ci-source-helper-" + os.environ["GITHUB_SHA"] + ".py")
+          if helper.is_symlink():
+              raise ValueError("The job-local source helper must not be a symlink")
+          if not helper.is_file():
+              published = os.environ.get("FQ_CI_PUBLISHED_SOURCE_HELPER")
+              if published:
+                  oid, encoded = published.split(".", 1)
+                  compressed = base64.b64decode(encoded, validate=True)
+                  with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+                      code = stream.read(131073)
+                  if len(code) > 131072:
+                      raise ValueError("The published source helper exceeds its size limit")
+              else:
+                  oid, code = fetch_helper()
               digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
-              if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+              if digest.hexdigest() != oid:
                   raise ValueError("The source retry helper does not match its Git blob SHA")
               with tempfile.NamedTemporaryFile(dir=output.parent) as staged:
                   staged.write(code)
@@ -3858,43 +3881,6 @@ jobs:
           python -m pip check
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7
-      - name: Seal the shared reference environment
-        run: |
-          python -m tools.ci.ci_reference_environment pack \
-            --profile full \
-            --bundle "$RUNNER_TEMP/fq-reference-environment" \
-            --sources ../ftqc-reference-env
-      - uses: ./.github/actions/upload-artifact
-        id: reference-environment
-        timeout-minutes: 10
-        with:
-          name: reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fq-reference-environment/
-          compression-level: 1
-          if-no-files-found: error
-      - name: Seal the Graphviz reference environment and select the render tests
-        run: |
-          python -m tools.ci.ci_reference_environment pack \
-            --profile graphviz \
-            --bundle "$RUNNER_TEMP/fq-graphviz-environment" \
-            --sources ../ftqc-reference-env
-          python -m pytest --collect-only -n 0 -q -m graphviz_render \
-            -p tools.ci.pytest_shard --fq-shard-count 6 \
-            --fq-write-shard-plan "$RUNNER_TEMP/fq-graphviz-plan"
-      - uses: ./.github/actions/upload-artifact
-        id: graphviz-environment
-        timeout-minutes: 10
-        with:
-          name: reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fq-graphviz-environment/
-          compression-level: 1
-          if-no-files-found: error
-      - uses: ./.github/actions/upload-artifact
-        timeout-minutes: 6
-        with:
-          name: graphviz-plan-${{ github.sha }}
-          path: ${{ runner.temp }}/fq-graphviz-plan/
-          if-no-files-found: error
       - name: Collect and bind all reference partitions once
         run: |
           python -m pytest --collect-only -n 0 -q -m "ftqc_reference and not graphviz_render" \
@@ -3908,11 +3894,38 @@ jobs:
             --ignore=tests/integration/test_drawer_score_loading.py \
             --ignore=tests/integration/test_drawer_flame_graph_browser.py \
             --ignore=tests/integration/test_drawer_register_score_browser.py
+      - name: Seal the shared reference environment
+        run: |
+          python -m tools.ci.ci_reference_environment pack \
+            --profile full \
+            --bundle "$RUNNER_TEMP/fq-reference-environment" \
+            --sources ../ftqc-reference-env \
+            --plan "$RUNNER_TEMP/fq-reference-plan"
       - uses: ./.github/actions/upload-artifact
-        timeout-minutes: 6
+        id: reference-environment
+        timeout-minutes: 10
         with:
-          name: reference-plan-${{ github.sha }}
-          path: ${{ runner.temp }}/fq-reference-plan/
+          name: reference-environment-full-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fq-reference-environment/
+          compression-level: 1
+          if-no-files-found: error
+      - name: Select the render tests and seal the Graphviz reference environment
+        run: |
+          python -m pytest --collect-only -n 0 -q -m graphviz_render \
+            -p tools.ci.pytest_shard --fq-shard-count 6 \
+            --fq-write-shard-plan "$RUNNER_TEMP/fq-graphviz-plan"
+          python -m tools.ci.ci_reference_environment pack \
+            --profile graphviz \
+            --bundle "$RUNNER_TEMP/fq-graphviz-environment" \
+            --sources ../ftqc-reference-env \
+            --plan "$RUNNER_TEMP/fq-graphviz-plan"
+      - uses: ./.github/actions/upload-artifact
+        id: graphviz-environment
+        timeout-minutes: 10
+        with:
+          name: reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fq-graphviz-environment/
+          compression-level: 1
           if-no-files-found: error
 
   ftqc-reference:
@@ -4029,6 +4042,7 @@ jobs:
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
           FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.incremental-source }}
+          FQ_CI_PUBLISHED_SOURCE_HELPER: ${{ needs.prepare-source.outputs.source-helper }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: *source_artifact_retry_loader
       - *source_transport_3
@@ -4076,6 +4090,7 @@ jobs:
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
           FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.full-source }}
+          FQ_CI_PUBLISHED_SOURCE_HELPER: ${{ needs.prepare-source.outputs.source-helper }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
         run: *source_artifact_retry_loader
       - *source_transport_6
@@ -4110,24 +4125,22 @@ jobs:
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
           profile: full
           token: ${{ github.token }}
-      - name: Verify notebook prerequisites
+      - name: Verify JavaScript and notebook prerequisites
         run: |
+          if ! command -v node >/dev/null; then
+            node_bin="$(realpath "$RUNNER_TEMP/../../externals/node24/bin")"
+            test -x "$node_bin/node"
+            printf '%s\n' "$node_bin" >> "$GITHUB_PATH"
+            export PATH="$node_bin:$PATH"
+          fi
+          node --version
           python -m ipykernel install --user --name python3
       - name: Diagnose complete distillation arithmetic before parallel references
         if: matrix.shard == 3
         run: python -m pytest tests/unit/test_fifteen_to_one_file.py -q --tb=long --maxfail=1
-      - name: Download and verify the frozen reference test plan
-        timeout-minutes: 6
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python -m tools.ci.ci_reference_environment download-plan \
-            --artifact-name "reference-plan-$GITHUB_SHA" \
-            --bundle "$RUNNER_TEMP/fq-reference-plan"
       - name: Compare compiler behavior with the pinned references
         id: reference-tests
         env:
-          FQ_PYTEST_SHARD_PLAN: ${{ runner.temp }}/fq-reference-plan
           PYTEST_ADDOPTS: --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           workers="${FQ_PYTEST_WORKERS:?Missing FTQC CPU admission}"
@@ -4214,6 +4227,7 @@ jobs:
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
           FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.incremental-source }}
+          FQ_CI_PUBLISHED_SOURCE_HELPER: ${{ needs.prepare-source.outputs.source-helper }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: *source_artifact_retry_loader
       - *source_transport_3
@@ -4261,6 +4275,7 @@ jobs:
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
           FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.full-source }}
+          FQ_CI_PUBLISHED_SOURCE_HELPER: ${{ needs.prepare-source.outputs.source-helper }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
         run: *source_artifact_retry_loader
       - *source_transport_6
@@ -4306,19 +4321,10 @@ jobs:
         run: |
           dot -V
           python -m ipykernel install --user --name python3
-      - name: Download and verify the frozen Graphviz test plan
-        timeout-minutes: 6
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python -m tools.ci.ci_reference_environment download-plan \
-            --artifact-name "graphviz-plan-$GITHUB_SHA" \
-            --bundle "$RUNNER_TEMP/fq-graphviz-plan"
       - name: Run SVG rendering and notebook render references
         id: graphviz-tests
         timeout-minutes: 9
         env:
-          FQ_PYTEST_SHARD_PLAN: ${{ runner.temp }}/fq-graphviz-plan
           PYTEST_ADDOPTS: -n 2 --dist=worksteal --durations=50 -ra --tb=short --maxfail=1 --cov=flagquantum --cov-report=
         run: |
           mkdir -p "$RUNNER_TEMP/fq-graphviz-coverage"

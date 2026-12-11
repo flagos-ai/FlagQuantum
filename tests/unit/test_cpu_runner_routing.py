@@ -1,6 +1,10 @@
 """Self-hosted CPU CI requires a trusted source or an approved fork revision."""
 
+import base64
+import gzip
+import hashlib
 import json
+import runpy
 from itertools import product
 from pathlib import Path
 
@@ -22,6 +26,40 @@ GENERAL_CPU_ROUTE = FULL_CPU_ROUTE.replace(
 def _inventoried_r300_labels() -> set[str]:
     validation = yaml.safe_load((WORKFLOWS / "r300-validation.yml").read_text())
     return set(validation["jobs"]["resources"]["strategy"]["matrix"]["scale_set"])
+
+
+def test_reference_source_recovery_uses_the_published_git_blob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())
+    publish = workflow["jobs"]["prepare-source"]["outputs"]["source-helper"]
+    assert publish == "${{ steps.pack-source.outputs.source-helper }}"
+    steps = workflow["jobs"]["ftqc-reference"]["steps"]
+    step = next(step for step in steps if step.get("id") == "source-incremental-retry")
+    assert step["env"]["FQ_CI_PUBLISHED_SOURCE_HELPER"] == (
+        "${{ needs.prepare-source.outputs.source-helper }}"
+    )
+    code = b"print('source recovery stub')\n"
+    digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code).hexdigest()
+    encoded = base64.b64encode(gzip.compress(code)).decode()
+    sha = "a" * 40
+    monkeypatch.setenv("GITHUB_SHA", sha)
+    monkeypatch.setenv("FQ_CI_SOURCE_OUTPUT", str(tmp_path / "checkout"))
+    monkeypatch.setenv("FQ_CI_SOURCE_ARTIFACT", "source-fixture")
+    monkeypatch.setenv("FQ_CI_PUBLISHED_SOURCE_HELPER", f"{digest}.{encoded}")
+    monkeypatch.delenv("GITHUB_GRAPHQL_URL", raising=False)
+    monkeypatch.setattr(runpy, "run_path", lambda path, **_: None)
+    recovery = step["run"].split("\n", 1)[1].removesuffix("PYTHON\n")
+    monkeypatch.setattr("sys.argv", [])
+    exec(compile(recovery, "source-recovery", "exec"), {})
+    helper = tmp_path / f"ci-source-helper-{sha}.py"
+    assert helper.read_bytes() == code
+    helper.unlink()
+
+    monkeypatch.setenv("FQ_CI_PUBLISHED_SOURCE_HELPER", f"{'b' * 40}.{encoded}")
+    with pytest.raises(ValueError, match="Git blob SHA"):
+        exec(compile(recovery, "source-recovery", "exec"), {})
+    assert not helper.exists()
 
 
 def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:

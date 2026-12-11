@@ -471,6 +471,36 @@ def test_verified_bundle_replaces_previous_job_sources(
     assert not (destination / "stale.py").exists()
 
 
+def test_packed_plan_is_covered_by_the_reference_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setenv("GITHUB_RUN_ID", "123")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    source = tmp_path / "source"
+    source.mkdir()
+    reference_file = source / "reference.py"
+    reference_file.write_text("reference = True\n")
+    plan = tmp_path / "frozen-plan"
+    plan.mkdir()
+    (plan / "plan.json").write_text("{}")
+    (plan / "shard-0.txt").write_text("test_original\n")
+    monkeypatch.setattr(
+        environment, "_profile_source_paths", lambda *args: [reference_file]
+    )
+    monkeypatch.setattr(environment, "_profile_requirements", lambda profile: "")
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+
+    bundle = tmp_path / "bundle"
+    environment.pack(source, bundle, "full", plan=plan)
+    packed_shard = bundle / "plan/shard-0.txt"
+    assert packed_shard.read_text() == "test_original\n"
+    environment.restore(bundle, tmp_path / "restored", "full", install=False)
+    packed_shard.write_text("test_replacement\n")
+    with pytest.raises(ValueError, match="SHA-256"):
+        environment.restore(bundle, tmp_path / "restored", "full", install=False)
+
+
 def test_graphviz_sources_are_limited_to_the_frozen_inventory_and_assets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
