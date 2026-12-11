@@ -351,7 +351,10 @@ def test_dependency_bounds_retain_the_full_matrix_on_isolated_cpu_runners() -> N
     assert "python -m pytest tests/smoke tests/test_native_circuit.py -q" in commands
     assert "--print-floor" in commands
     assert "mypy --strict" in commands
-    assert definition["runs-on"] == GENERAL_CPU_ROUTE
+    assert definition["runs-on"] == (
+        "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') "
+        "&& 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
+    )
     assert "max-parallel" not in definition["strategy"]
     isolated = next(
         step

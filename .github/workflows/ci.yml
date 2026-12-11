@@ -2595,7 +2595,8 @@ jobs:
       packages: read
       actions: read
     needs: [plan, prepare-source]
-    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu-general"]' || '["ubuntu-latest"]') }}
+    # The cold Python and dependency downloads are validated on the BW pool.
+    runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
       OMP_NUM_THREADS: "1"

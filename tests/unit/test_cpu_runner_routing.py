@@ -218,7 +218,10 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
     for name in portable:
         job = jobs[name]
         if name == "dependency-bounds":
-            assert job["runs-on"] == GENERAL_CPU_ROUTE
+            assert job["runs-on"] == (
+                "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') "
+                "&& 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
+            )
             isolated = next(
                 step
                 for step in job["steps"]

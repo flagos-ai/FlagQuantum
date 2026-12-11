@@ -136,9 +136,10 @@ retain independent job-local wheel installation and source restoration. Each
 account removes only its own archives older than 24 hours.
 
 Use the general Linux x64 CPU pool for portable jobs on trusted sources.
-The dependency-bound matrix, FTQC and Graphviz reference consumers, and
-lightweight final checks share this pool. GitHub-hosted jobs publish source
-and run SDK checks that need a stable external download path.
+FTQC and Graphviz reference consumers and lightweight final checks share this
+pool. GitHub-hosted jobs publish source and run SDK checks that need a stable
+external download path. The dependency-bound matrix uses the BW pool, where
+cold Python and dependency downloads have been validated.
 
 Each reference job selects a complete Python 3.12 toolchain with setup-python before
 creating its isolated environment; a system interpreter without ensurepip is
@@ -152,11 +153,12 @@ Previously validated runtime recipients retain their individual routes. Heavy
 coverage partitions use the same shared pool instead of an A800-specific
 matrix flag. The final coverage job also uses the qualified pool because it
 attaches the locked coverage image. The wide full-state oracle retains A800
-affinity for its larger memory budget. Ordinary coverage retains the BW pool because MC550 artifact
-uploads have not yet demonstrated reliable completion. Machine families must
+affinity for its larger memory budget. Ordinary coverage retains the BW pool
+because MC550 artifact uploads have not yet demonstrated reliable completion. Machine families must
 qualify the required profiles before joining cache-dependent pools; changing
 labels alone does not provision Python, Docker or locked images.
 
-Reference transport uses bounded HTTPS resume with size-aware deadlines capped
-at 30 minutes. Independent offline installation and reference tests remain required for each job. Fork
-requests retain the GitHub-hosted fallback and its existing capacity buckets.
+Reference transport refreshes rejected signed URLs and resumes HTTPS downloads
+within size-aware deadlines capped at 30 minutes. Each job installs its own
+offline environment before testing. Fork requests retain the GitHub-hosted
+fallback and its existing capacity buckets.

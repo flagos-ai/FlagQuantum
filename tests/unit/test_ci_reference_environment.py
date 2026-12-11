@@ -34,7 +34,7 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "fault", ("none", "tls", "slow", "location", "permanent", "unsafe")
+    "fault", ("none", "tls", "slow", "location", "expired", "permanent", "unsafe")
 )
 def test_reference_transfer_resumes_without_exposing_credentials(
     tmp_path: Path,
@@ -45,6 +45,8 @@ def test_reference_transfer_resumes_without_exposing_credentials(
     location_calls = 0
     output = tmp_path / "download.zip"
     signed_url = "https://blob.example/archive?secret=signed"
+    resumed = fault in {"tls", "slow", "expired"}
+    payload = b"first last" if resumed else b"first "
 
     class Opener:
         def open(self, request: Request, timeout: float) -> None:
@@ -53,8 +55,9 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             if fault == "location" and location_calls == 1:
                 raise TimeoutError("temporary location timeout")
             assert request.get_header("Authorization") == "Bearer private-token"
+            assert request.get_header("Cache-control") == "no-cache"
             headers = Message()
-            headers["Location"] = signed_url
+            headers["Location"] = signed_url + str(location_calls)
             raise HTTPError(request.full_url, 302, "Found", headers, None)
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -62,7 +65,9 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         calls += 1
         assert "private-token" not in str(arguments)
         assert "signed" not in str(arguments)
-        assert kwargs["input"] == "url = " + json.dumps(signed_url)
+        assert kwargs["input"] == "url = " + json.dumps(
+            signed_url + str(location_calls)
+        )
         assert arguments[arguments.index("--tls-max") + 1] == "1.2"
         assert arguments[arguments.index("--continue-at") + 1] == "-"
         assert "--http1.1" in arguments
@@ -76,9 +81,12 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         status = 35 if fault == "tls" and calls == 1 else 0
         if fault == "slow" and calls == 1:
             status = 28
+        code = "206"
+        if fault == "expired" and calls == 1:
+            status, code = 22, "403"
         if fault == "permanent":
-            status = 22
-        return subprocess.CompletedProcess(arguments, status, "", signed_url)
+            status, code = 22, "404"
+        return subprocess.CompletedProcess(arguments, status, code, signed_url)
 
     monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
     monkeypatch.setattr(subprocess, "run", run)
@@ -102,7 +110,7 @@ def test_reference_transfer_resumes_without_exposing_credentials(
                 "private-token",
                 time.monotonic() + 60,
                 output,
-                len(b"first last" if fault in {"tls", "slow"} else b"first "),
+                len(payload),
             )
         assert signed_url not in str(error.value)
         assert calls == 1
@@ -112,11 +120,10 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             "private-token",
             time.monotonic() + 540,
             output,
-            len(b"first last" if fault in {"tls", "slow"} else b"first "),
+            len(payload),
         )
-        resumed = fault in {"tls", "slow"}
         assert calls == (2 if resumed else 1)
-        assert output.read_bytes() == (b"first last" if resumed else b"first ")
+        assert output.read_bytes() == payload
         assert location_calls == (2 if resumed or fault == "location" else 1)
 
 

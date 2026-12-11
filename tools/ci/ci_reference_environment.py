@@ -133,7 +133,10 @@ def _download_archive(
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Reference artifact transport deadline exceeded")
-        request = Request(url, headers={"Authorization": f"Bearer {token}"})
+        request = Request(
+            url,
+            headers={"Authorization": f"Bearer {token}", "Cache-Control": "no-cache"},
+        )
         try:
             with build_opener(_ReferenceArtifactLocation()).open(
                 request, timeout=min(10.0, remaining)
@@ -190,6 +193,8 @@ def _download_archive(
                 "-",
                 "--max-filesize",
                 str(size),
+                "--write-out",
+                "%{http_code}",
                 "--output",
                 str(output),
             ],
@@ -202,10 +207,9 @@ def _download_archive(
             if output.stat().st_size != size:
                 raise ValueError("Reference artifact download size differs")
             return
-        if (
-            result.returncode not in {5, 6, 7, 18, 28, 35, 52, 55, 56, 92}
-            or attempt == 2
-        ):
+        signed_url_rejected = result.returncode == 22 and result.stdout == "403"
+        reset_or_timeout = result.returncode in {5, 6, 7, 18, 28, 35, 52, 55, 56, 92}
+        if attempt == 2 or not (signed_url_rejected or reset_or_timeout):
             raise RuntimeError(
                 f"Reference artifact curl transfer failed (exit {result.returncode})"
             )
