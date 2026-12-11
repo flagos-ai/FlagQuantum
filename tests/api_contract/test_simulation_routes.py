@@ -13,17 +13,23 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("backend", ["torch", "pytorch", "jax"])
 @pytest.mark.parametrize("precision", ["complex64", "complex128"])
-def test_cpu_bell_state_and_serialized_replay(backend, precision):
+@pytest.mark.parametrize("device", ["cpu", "cpu:0"])
+def test_cpu_bell_state_and_serialized_replay(backend, precision, device):
     if backend == "jax":
         pytest.importorskip("jax")
     circuit = fq.Circuit(2, dtype=getattr(torch, precision)).h(0).cx(0, 1)
-    options = fq.ExecutionOptions(backend=backend, device="cpu", method="statevector")
+    options = fq.ExecutionOptions(backend=backend, device=device, method="statevector")
     direct = fq.run(circuit, options=options)
-    restored = fq.ExecutionPlan.from_dict(direct.plan.to_dict())
+    payload = direct.plan.to_dict()
+    assert payload["requested_options"]["device"] == device
+    assert payload["decision"]["device"] == (device if backend == "jax" else "cpu")
+    restored = fq.ExecutionPlan.from_dict(payload)
     replay = fq.run(restored)
     expected = torch.tensor([[1, 0, 0, 1]], dtype=getattr(torch, precision)) / 2**0.5
     torch.testing.assert_close(direct.statevector(), expected)
     torch.testing.assert_close(replay.statevector(), expected)
+    assert direct.statevector().device == torch.device("cpu")
+    assert replay.statevector().device == torch.device("cpu")
     assert restored.identity == direct.plan.identity
     if backend == "jax":
         assert direct.runtime["simulation_engine"] == "jax_statevector"
