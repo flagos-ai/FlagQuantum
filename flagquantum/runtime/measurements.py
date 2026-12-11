@@ -606,7 +606,7 @@ def _density_matrix_output(
     matrix means.
     """
 
-    from flagquantum.simulation.density_matrix import (
+    from flagquantum.simulation.density_matrix.torch.evolution import (
         density_matrix,
         reduced_density_matrix,
     )
@@ -704,7 +704,7 @@ def _vn_entropy_output(
             )
 
     if isinstance(output, torch.Tensor):
-        from flagquantum.simulation.density_matrix import (
+        from flagquantum.simulation.density_matrix.torch.evolution import (
             density_matrix,
             reduced_density_matrix,
         )
@@ -724,7 +724,7 @@ def _vn_entropy_output(
         )
 
     if callable(getattr(output, "state", None)):
-        from flagquantum.simulation.density_matrix import (
+        from flagquantum.simulation.density_matrix.torch.evolution import (
             density_matrix,
             reduced_density_matrix,
         )

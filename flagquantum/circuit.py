@@ -834,7 +834,9 @@ class Circuit(_BuiltinGateMethods):
     probability = probabilities
 
     def density_matrix(self) -> torch.Tensor:
-        from flagquantum.simulation.density_matrix import density_matrix
+        from flagquantum.simulation.density_matrix.torch.evolution import (
+            density_matrix,
+        )
 
         return density_matrix(self)
 

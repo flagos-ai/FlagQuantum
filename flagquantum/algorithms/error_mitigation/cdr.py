@@ -90,7 +90,9 @@ from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
 from flagquantum.compiler.lowering.noise import lower_noise_model
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.core.noise import NoiseModel
-from flagquantum.simulation.density_matrix import density_matrix_from_ir
+from flagquantum.simulation.density_matrix.torch.evolution import (
+    density_matrix_from_ir,
+)
 from flagquantum.simulation.stabilizer import require_clifford_program
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle guard for typing only
