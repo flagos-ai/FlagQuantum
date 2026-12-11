@@ -73,9 +73,7 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.superoperator import SuperOperator
-from flagquantum.simulation.density_matrix.torch.evolution import (
-    density_matrix_from_ir,
-)
+from flagquantum.simulation.density_matrix import density_matrix_from_ir
 from flagquantum.simulation.pauli import (
     normalized_pauli_basis,
     pauli_product_operator,

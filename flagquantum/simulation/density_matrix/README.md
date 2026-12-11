@@ -10,8 +10,10 @@ The package entry points are retained as the published numerical replacement
 boundary. The reduction.py and repeated_reset.py import adapters are owned by
 Simulation for this layout migration; Their target removal is the next approved breaking release.
 Removal requires downstream import usage to be checked and the release migration
-policy to permit it; until that release is approved they remain in place. Internal
-production consumers use the defining modules under torch/.
+policy to permit it; until that release is approved they remain in place.
+Consumers outside this package retain method-level imports. The Torch
+implementation remains an internal owner; moving files does not change the
+published numerical replacement boundary.
 
 Run tests/test_noise.py, tests/unit/test_dynamic_density_matrix.py,
 tests/unit/test_terminal_instruments.py and

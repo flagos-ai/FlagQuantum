@@ -13,7 +13,7 @@ from math import ceil, pi, sqrt
 import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.simulation.density_matrix.torch.reduction import (
+from flagquantum.simulation.density_matrix.reduction import (
     _complex_projection_product,
     _pairwise_complex_trace,
 )
@@ -21,7 +21,7 @@ from flagquantum.simulation.density_matrix.torch.reduction import (
 from ...compiler.resource_analysis.gate_budget import GateCategories, t_and_ccz_budget
 from ...compiler.resource_analysis.resource_model import GateCost
 from ...core.value_math import SymbolicReal
-from ...simulation.density_matrix.torch.evolution import density_matrix_from_ir
+from ...simulation.density_matrix import density_matrix_from_ir
 from .distillation_channels import noisy_pauli_rotation, storage_error
 from .error_model import LogicalErrorModel, SurfaceCodeScheme
 from .magic_state_factory import MagicStateFactory
