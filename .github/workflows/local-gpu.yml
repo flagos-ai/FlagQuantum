@@ -67,21 +67,15 @@ jobs:
     outputs:
       gpu: ${{ steps.select.outputs.gpu }}
     steps:
-      - &gpu_entry_clear_checkout
-        name: Clear sparse checkout state from a previous job
-        run: |
-          if [ -d .git ]; then
-            git sparse-checkout disable
-            rm -f .git/info/sparse-checkout
-            git config --local --unset core.sparseCheckout || true
-            git config --local remote.origin.url "https://github.com/${{ github.repository }}"
-          fi
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
           fetch-depth: 1
+          path: fq-ci-plan
+          sparse-checkout: tools/ci
       - name: Select hardware validation from changed paths and labels
         id: select
+        working-directory: fq-ci-plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/pr_ci_plan.py --gpu
@@ -219,11 +213,13 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *gpu_entry_clear_checkout
       - uses: actions/checkout@v4
         timeout-minutes: 3
         with:
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions/upload-artifact
+            tools/ci
       - name: Run complete GPU gate with bounded hardware failover
         env:
           GH_TOKEN: ${{ github.token }}
@@ -247,11 +243,13 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *gpu_entry_clear_checkout
       - uses: actions/checkout@v4
         timeout-minutes: 3
         with:
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions/upload-artifact
+            tools/ci
       - name: Run complete GPU gate with bounded hardware failover
         env:
           GH_TOKEN: ${{ github.token }}

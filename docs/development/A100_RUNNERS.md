@@ -140,7 +140,13 @@ claims additionally require exact-head CI, real source-artifact round trips,
 installed-wheel smoke and required GPU validation; the example alone does not
 certify runner isolation or performance.
 
-## Two reserved entry registrations
+## Shared entry registrations
+
+All sixteen A100 CPU registrations now carry `flagquantum-a100-cpu-entry`.
+The entry pool and existing CPU jobs share these physical slots. Adding
+the entry label preserves each registration's existing selectors.
+
+### Historical two-slot reservation
 
 The reservation partitions existing registrations; it creates no runner, Unix
 account, host, CPU affinity, memory quota, GPU access, or additional capacity.

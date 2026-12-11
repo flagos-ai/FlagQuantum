@@ -38,21 +38,19 @@ jobs:
       full: ${{ steps.select.outputs.full }}
       focused-matrix: ${{ steps.select.outputs.focused-matrix }}
     steps:
-      - &ci_entry_clear_checkout
-        name: Clear sparse checkout state from a previous job
-        run: |
-          if [ -d .git ]; then
-            git sparse-checkout disable
-            rm -f .git/info/sparse-checkout
-            git config --local --unset core.sparseCheckout || true
-            git config --local remote.origin.url "https://github.com/${{ github.repository }}"
-          fi
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
           fetch-depth: 1
+          path: fq-ci-plan
+          sparse-checkout: |
+            .github/workflows
+            contracts
+            tests
+            tools/ci
       - name: Select checks from the complete base-to-head change list
         id: select
+        working-directory: fq-ci-plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/pr_ci_plan.py
@@ -65,7 +63,14 @@ jobs:
       group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-pre-commit-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-5
       queue: max
     steps:
-      - *ci_entry_clear_checkout
+      - name: Clear sparse checkout state from a previous job
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+            git config --local remote.origin.url "https://github.com/${{ github.repository }}"
+          fi
       - uses: actions/checkout@v5
         with:
           persist-credentials: false

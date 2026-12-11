@@ -668,7 +668,18 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
         if str(step.get("uses", "")).startswith("actions/checkout@")
     )
     assert steps[checkout]["with"]["persist-credentials"] is False
-    if workflow == "ci.yml" and name != "plan":
+    if name == "plan":
+        assert steps[checkout]["with"]["path"] == "fq-ci-plan"
+        assert steps[checkout]["with"]["fetch-depth"] == 1
+        expected_paths = (
+            {".github/workflows", "contracts", "tests", "tools/ci"}
+            if workflow == "ci.yml"
+            else {"tools/ci"}
+        )
+        assert set(steps[checkout]["with"]["sparse-checkout"].split()) == expected_paths
+        assert steps[checkout + 1]["working-directory"] == "fq-ci-plan"
+        return
+    if workflow == "ci.yml":
         assert steps[checkout]["with"]["fetch-depth"] == 16
     clearing = "\n".join(step.get("run", "") for step in steps[:checkout])
     assert "git sparse-checkout disable" in clearing
