@@ -15,7 +15,7 @@ opt-in selector so users can request a decision and inspect its evidence.
 
 ```python
 policy = fq.RuntimePolicy(
-    execution_options=fq.ExecutionOptions(backend="auto"),
+    options=fq.ExecutionOptions(backend="auto"),
 )
 model = fq.Module(build, n_parameters=2, policy=policy)
 result = model.execute(features)

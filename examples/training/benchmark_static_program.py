@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import flagquantum as fq  # noqa: E402, I001
+import flagquantum as fq  # noqa: E402
 
 MODES = {
     "sv": "statevector",
@@ -95,7 +95,7 @@ def main() -> None:
         init=initial,
         device=device,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode=MODES[args.mode]),
+            options=fq.ExecutionOptions(method=MODES[args.mode]),
             observable="z_sum",
             observable_qubits=wires,
         ),
@@ -113,7 +113,7 @@ def main() -> None:
         init=initial,
         device=device,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode=MODES[args.mode]),
+            options=fq.ExecutionOptions(method=MODES[args.mode]),
             observable="z_sum",
             observable_qubits=wires,
         ),

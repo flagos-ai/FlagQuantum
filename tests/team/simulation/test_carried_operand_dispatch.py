@@ -151,7 +151,7 @@ def test_the_other_run_modes_apply_a_carried_matrix(name: str, mode: str) -> Non
 
     result = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode=mode, shots=None),
+        options=fq.ExecutionOptions(method=mode, shots=None),
         outputs=[fq.probabilities()],
     )
 

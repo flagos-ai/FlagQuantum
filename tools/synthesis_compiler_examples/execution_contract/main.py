@@ -30,7 +30,7 @@ def main() -> None:
     )
     program = remove_layout_restore(routed)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

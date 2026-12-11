@@ -189,7 +189,9 @@ def test_the_declared_entry_point_serves_fq_run_and_agrees_with_the_builtin() ->
         )
         result = fq.run(
             circuit,
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
         reference = fq.run(circuit)
         assert result.runtime["execution_path"] == "admitted_extension_backend"

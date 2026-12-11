@@ -124,7 +124,7 @@ import flagquantum as fq
 circuit = fq.Circuit(2).h(0).cx(0, 1).t(0).h(0).h(1)
 for mode in ("statevector", "mps", "tensor_network"):
     options = fq.ExecutionOptions(
-        mode=mode, device="cpu", precision="complex128",
+        method=mode, device="cpu", precision="complex128",
         allow_approximate=False, allow_backend_fallback=False,
     )
     probabilities = fq.run(

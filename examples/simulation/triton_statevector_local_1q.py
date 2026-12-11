@@ -9,7 +9,6 @@ import torch
 import flagquantum as fq
 from flagquantum.runtime import run_distributed
 
-
 _TRUTHY = {"1", "true", "on", "yes"}
 
 
@@ -25,7 +24,7 @@ def main() -> None:
     reference = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             backend="pytorch",
             device="cpu",
             precision="complex64",
@@ -48,8 +47,7 @@ def main() -> None:
     )
     if local_1q["selected"] != "triton":
         raise RuntimeError(
-            "local-1q Triton dispatch was not selected: "
-            f"{local_1q['reason']}"
+            "local-1q Triton dispatch was not selected: " f"{local_1q['reason']}"
         )
 
     compiler = local_1q["kernel_compiler"]

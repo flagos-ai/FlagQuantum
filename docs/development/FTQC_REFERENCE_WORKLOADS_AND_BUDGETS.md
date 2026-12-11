@@ -65,7 +65,7 @@ source checkout with the core dependencies installed, run
 ```python
 import flagquantum as fq
 
-options = fq.ExecutionOptions(mode="statevector", device="cpu", precision="complex128")
+options = fq.ExecutionOptions(method="statevector", device="cpu", precision="complex128")
 for label, circuit, wires in (
     ("Bell", fq.Circuit(2).h(0).cx(0, 1), [0, 1]),
     ("GHZ", fq.Circuit(3).h(0).cx(0, 1).cx(1, 2), [0, 1, 2]),
@@ -141,7 +141,7 @@ from flagquantum.dynamic import DynamicCircuit
 
 program = fq.Circuit(1).h(0).t(0).h(0)
 options = fq.ExecutionOptions(
-    mode="statevector", device="cpu", precision="complex128"
+    method="statevector", device="cpu", precision="complex128"
 )
 probabilities = fq.run(
     program, outputs=fq.probabilities([0]), options=options
@@ -287,7 +287,7 @@ Runnable public-user example (core CPU installation; source checkout for the wat
 import flagquantum as fq
 
 circuit = fq.Circuit(1).h(0).t(0).h(0)
-options = fq.ExecutionOptions(mode="statevector", device="cpu", precision="complex128")
+options = fq.ExecutionOptions(method="statevector", device="cpu", precision="complex128")
 plan = fq.plan(circuit, outputs=fq.probabilities([0]), options=options)
 probabilities = fq.run(plan).probabilities
 print("HTH probabilities:", *[f"{float(p):.8f}" for p in probabilities[0]])

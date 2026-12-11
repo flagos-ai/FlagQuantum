@@ -41,7 +41,7 @@ Core installation only, CPU; no Stim, PyMatching, hardware account or credential
 import flagquantum as fq
 
 circuit = fq.Circuit(1).h(0).t(0).h(0)
-options = fq.ExecutionOptions(mode="statevector", device="cpu", precision="complex128")
+options = fq.ExecutionOptions(method="statevector", device="cpu", precision="complex128")
 plan = fq.plan(circuit, outputs=fq.probabilities([0]), options=options)
 probabilities = fq.run(plan).probabilities
 print("HTH probabilities:", *[f"{float(p):.8f}" for p in probabilities[0]])

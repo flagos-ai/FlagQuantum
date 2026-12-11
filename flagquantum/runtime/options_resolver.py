@@ -16,7 +16,7 @@ _OptionValue = TypeVar("_OptionValue")
 class ResolvedExecutionOptions:
     """Internal concrete options plus field-level provenance."""
 
-    mode: str
+    method: str
     backend: str
     device: str
     target: str
@@ -77,7 +77,7 @@ def resolve_execution_options(
         return default
 
     resolved = ResolvedExecutionOptions(
-        mode=resolve_field("mode", lambda item: item.mode, "auto"),
+        method=resolve_field("method", lambda item: item.method, "auto"),
         backend=resolve_field("backend", lambda item: item.backend, "auto"),
         device=resolve_field("device", lambda item: item.device, "auto"),
         target=resolve_field("target", lambda item: item.target, "auto"),

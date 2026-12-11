@@ -96,9 +96,9 @@ def _execution_settings(
         return "cpu", torch.complex128, None, False
     if not isinstance(options, ExecutionOptions):
         raise TypeError("options must be an fq.ExecutionOptions instance or None")
-    if options.mode not in {None, "density_matrix"}:
+    if options.method not in {None, "density_matrix"}:
         raise CapabilityError(
-            "Lindblad evolution requires options.mode='density_matrix'"
+            "Lindblad evolution requires options.method='density_matrix'"
         )
     unsupported = {
         name: value

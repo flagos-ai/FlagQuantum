@@ -1,9 +1,27 @@
 name: Local GPU Gate
+run-name: GPU ${{ inputs.worker || 'gate' }} ${{ inputs.ticket || github.run_id }}
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  schedule:
+    - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
+      worker:
+        description: Isolated controller-dispatched attempt
+        type: choice
+        options: [none, cuda, cuda-pair]
+        default: none
+      pool:
+        description: JSON runner selector supplied by the controller
+        type: string
+      ticket:
+        description: Unique attempt correlation ID
+        type: string
+      revision:
+        description: Exact source revision
+        type: string
       precision_frontier:
         description: Measure the frozen complete-circuit precision frontier on one GPU
         type: boolean
@@ -22,14 +40,40 @@ on:
         default: false
 
 concurrency:
-  group: flagquantum-gpu-${{ github.event.pull_request.number || github.run_id }}
+  group: flagquantum-gpu-${{ inputs.ticket || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  FQ_GPU_SOURCE_SHA: ${{ inputs.revision || github.sha }}
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: flagquantum-gpu-plan-${{ github.run_id }}
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      gpu: ${{ steps.select.outputs.gpu }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Select hardware validation from changed paths and labels
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/pr_ci_plan.py --gpu
+
   prepare-source:
+    needs: plan
+    if: needs.plan.outputs.gpu == 'true'
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
     runs-on: ubuntu-latest
@@ -42,7 +86,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: flagquantum-gh-5
+      group: flagquantum-gpu-source-${{ github.run_id }}
       queue: max
     steps:
       - name: Restore verified source through the GitHub API
@@ -109,6 +153,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 16
+          ref: ${{ inputs.revision || github.sha }}
       - name: Pack the exact commit and its complete tree for the A800 runners
         id: pack-source
         run: |
@@ -119,7 +164,7 @@ jobs:
           echo "full-path=$staging/full" >> "$GITHUB_OUTPUT"
           echo "incremental-path=$staging/incremental" >> "$GITHUB_OUTPUT"
           mkdir "$staging/full" "$staging/incremental"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"
           git rev-parse HEAD > "$staging/full/source.sha"
           git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$staging/full/source.pack"
           cp "$staging/full/source.sha" "$staging/incremental/source.sha"
@@ -150,18 +195,71 @@ jobs:
           FQ_SOURCE_STAGING: ${{ steps.pack-source.outputs.staging-root }}
         run: rm -rf -- "$FQ_SOURCE_STAGING"
 
+  dispatch-single:
+    name: one-gpu-local
+    needs: prepare-source
+    if: ${{ (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: Run complete GPU gate with bounded hardware failover
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
+        run: python tools/ci/runner_dispatch.py --gpu-gate cuda
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        if: always()
+        with:
+          name: gpu-attempts-cuda
+          path: runner-attempts-*.json
+
+  dispatch-pair:
+    name: two-gpu-distributed-required
+    needs: prepare-source
+    if: ${{ (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: Run complete GPU gate with bounded hardware failover
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
+        run: python tools/ci/runner_dispatch.py --gpu-gate cuda-pair
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 6
+        if: always()
+        with:
+          name: gpu-attempts-cuda-pair
+          path: runner-attempts-*.json
+
   one-gpu-local:
+    name: Single-GPU execution attempt
     permissions:
       contents: read
       actions: read
-    if: ${{ !inputs.validate_pool && !inputs.validate_mc550_pool }}
+    if: ${{ inputs.worker == 'cuda' || inputs.qng_ablation || inputs.precision_frontier }}
     needs: prepare-source
-    runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-171]
-    # Keep local gates on the available A800 host.
+    runs-on: ${{ fromJSON(inputs.pool || '["self-hosted","linux","gpu","flagquantum-local","a800-171"]') }}
+    # The controller selects a CUDA-capable host; frozen manual campaigns keep 171.
     # The multi-node lane uses both A800 hosts. Keep their local and scheduled
     # jobs in one group until that lane can reserve both hosts independently.
     concurrency:
-      group: flagquantum-accelerator
+      group: ${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}
       queue: max
     timeout-minutes: 20
     steps:
@@ -267,7 +365,7 @@ jobs:
         id: source-cache
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
@@ -290,7 +388,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
           if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
@@ -333,9 +431,10 @@ jobs:
           fi
           mv "$retry" "$FQ_CI_SOURCE_DIR"
       - name: Restore and verify this run's exact source commit
+        timeout-minutes: 3
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
@@ -348,11 +447,11 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
-          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - name: Install FlagQuantum without replacing the runner's framework stack
         run: |
-          python -c "import pytest, torch, numpy"
+          python -c "import pytest, torch, numpy, jax, triton"
           python -m pip install --no-deps --no-build-isolation -e .
       - name: Reject conflicting manual campaigns
         if: ${{ inputs.qng_ablation && inputs.precision_frontier }}
@@ -399,20 +498,31 @@ jobs:
           if [ -d "$output-watchdog" ]; then cp -a "$output-watchdog" hardware-run/qng-watchdog; fi
       - name: Select one idle physical GPU
         if: ${{ !inputs.qng_ablation && !inputs.precision_frontier }}
+        timeout-minutes: 6
         run: |
           python - <<'PYTHON'
           import os
           import subprocess
+          import time
           from pathlib import Path
 
-          result = subprocess.run(
-              ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
-              check=True, capture_output=True, text=True, timeout=30,
-          )
-          devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
-          idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
-          if len(set(idle)) < 1:
-              raise SystemExit("One idle GPU is required; other workloads must finish first")
+          deadline = time.monotonic() + 60
+          while True:
+              result = subprocess.run(
+                  ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
+                  check=True, capture_output=True, text=True, timeout=30,
+              )
+              devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
+              assigned = os.environ.get("FQ_GPU_ASSIGNED_DEVICES", "")
+              allowed = {int(value) for value in assigned.split(",") if value}
+              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0 and (not allowed or index in allowed)]
+              remaining = deadline - time.monotonic()
+              if remaining > 0 and len(set(idle)) >= 1:
+                  break
+              if remaining <= 0:
+                  raise SystemExit("One idle GPU is required; resource wait exceeded 60 seconds")
+              print(f"Waiting for one idle GPU; available={len(set(idle))}, remaining={remaining:.0f}s", flush=True)
+              time.sleep(min(15, remaining))
           selected = str(idle[0])
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
               output.write(f"CUDA_VISIBLE_DEVICES={selected}\n")
@@ -444,14 +554,15 @@ jobs:
           path: hardware-run/
 
   two-gpu-distributed-required:
+    name: Two-GPU execution attempt
     permissions:
       contents: read
       actions: read
-    if: ${{ !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
+    if: inputs.worker == 'cuda-pair'
     needs: prepare-source
-    runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-171]
+    runs-on: ${{ fromJSON(inputs.pool || '["self-hosted","linux","gpu","flagquantum-local","a800-171"]') }}
     concurrency:
-      group: flagquantum-accelerator
+      group: ${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}
       queue: max
     timeout-minutes: 30
     env:
@@ -465,7 +576,7 @@ jobs:
         id: source-cache
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
@@ -488,7 +599,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
           if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
@@ -499,9 +610,10 @@ jobs:
       - *source_transport_5
       - *source_transport_6
       - name: Restore and verify this run's exact source commit
+        timeout-minutes: 3
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
@@ -514,27 +626,38 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
-          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - name: Install FlagQuantum without replacing the runner's framework stack
         run: |
           python -c "import pytest, torch"
           python -m pip install --no-deps --no-build-isolation -e .
       - name: Select two idle physical GPUs
+        timeout-minutes: 6
         run: |
           python - <<'PYTHON'
           import os
           import subprocess
+          import time
           from pathlib import Path
 
-          result = subprocess.run(
-              ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
-              check=True, capture_output=True, text=True, timeout=30,
-          )
-          devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
-          idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0]
-          if len(set(idle)) < 2:
-              raise SystemExit("Two idle GPUs are required; other workloads must finish first")
+          deadline = time.monotonic() + 60
+          while True:
+              result = subprocess.run(
+                  ["nvidia-smi", "--query-gpu=index,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
+                  check=True, capture_output=True, text=True, timeout=30,
+              )
+              devices = [tuple(map(int, row.split(","))) for row in result.stdout.splitlines()]
+              assigned = os.environ.get("FQ_GPU_ASSIGNED_DEVICES", "")
+              allowed = {int(value) for value in assigned.split(",") if value}
+              idle = [index for index, memory, utilization in devices if memory < 1024 and utilization == 0 and (not allowed or index in allowed)]
+              remaining = deadline - time.monotonic()
+              if remaining > 0 and len(set(idle)) >= 2:
+                  break
+              if remaining <= 0:
+                  raise SystemExit("Two idle GPUs are required; resource wait exceeded 60 seconds")
+              print(f"Waiting for two idle GPUs; available={len(set(idle))}, remaining={remaining:.0f}s", flush=True)
+              time.sleep(min(15, remaining))
           selected = ",".join(map(str, idle[:2]))
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
               output.write(f"CUDA_VISIBLE_DEVICES={selected}\n")
@@ -704,7 +827,7 @@ jobs:
         id: source-cache
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
@@ -727,7 +850,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
           if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
@@ -740,7 +863,7 @@ jobs:
       - name: Restore and verify this run's exact source commit
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
-          test "$sha" = "$GITHUB_SHA"
+          test "$sha" = "$FQ_GPU_SOURCE_SHA"
           if [ ! -d .git ]; then
             git init .
           fi
@@ -753,7 +876,7 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git read-tree --empty
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git checkout --force --detach "$sha"
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
-          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
@@ -769,7 +892,7 @@ jobs:
         run: python -m pip install --no-build-isolation -e ".[dev]"
       - name: Verify CPU-only PyTorch and exact source identity
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"
           python -c "import torch; assert torch.version.cuda is None; assert torch.cuda.device_count() == 0"
       - name: Run CPU circuit and backend regressions on this exact slot
         run: python -m pytest tests/test_native_circuit.py tests/test_backends.py -q

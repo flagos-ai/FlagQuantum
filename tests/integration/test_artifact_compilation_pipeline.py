@@ -241,7 +241,7 @@ def test_binding_lineage_is_preserved_through_target_compilation() -> None:
         evaluated_at=_NOW,
     )
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     handoffs = []
     for angle, expected in ((0.0, (1, 0)), (math.pi, (0, -1j))):
@@ -512,7 +512,7 @@ def test_synthesized_bell_reaches_verified_offline_preflight() -> None:
     assert imported.version == 3.0
     assert imported.measurement_qubits == (0, 1)
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     amplitude = 1 / math.sqrt(2)
@@ -607,7 +607,7 @@ def test_synthesized_bell_routes_on_line_with_native_gates() -> None:
     )
 
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     expected = torch.zeros(8, dtype=torch.complex128)
@@ -676,7 +676,7 @@ def test_synthesized_bell_legalizes_reverse_cx_for_offline_preflight() -> None:
     )
     assert emitted_cx_wires == ((1, 0),)
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     amplitude = 1 / math.sqrt(2)
@@ -818,7 +818,7 @@ def test_qmod_bell_reaches_verified_offline_preflight() -> None:
     assert imported.version == 3.0
     assert imported.measurement_qubits == (0, 1)
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     amplitude = 1 / math.sqrt(2)

@@ -32,18 +32,25 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
 
 
-@pytest.mark.parametrize("fault", ("none", "tls", "timeout", "permanent", "unsafe"))
+@pytest.mark.parametrize(
+    "fault", ("none", "tls", "slow", "location", "permanent", "unsafe")
+)
 def test_reference_transfer_resumes_without_exposing_credentials(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fault: str,
 ) -> None:
     calls = 0
+    location_calls = 0
     output = tmp_path / "download.zip"
     signed_url = "https://blob.example/archive?secret=signed"
 
     class Opener:
         def open(self, request: Request, timeout: float) -> None:
+            nonlocal location_calls
+            location_calls += 1
+            if fault == "location" and location_calls == 1:
+                raise TimeoutError("temporary location timeout")
             assert request.get_header("Authorization") == "Bearer private-token"
             headers = Message()
             headers["Location"] = signed_url
@@ -57,6 +64,7 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         assert kwargs["input"] == "url = " + json.dumps(signed_url)
         assert arguments[arguments.index("--tls-max") + 1] == "1.2"
         assert arguments[arguments.index("--continue-at") + 1] == "-"
+        assert "--http1.1" in arguments
         assert float(arguments[arguments.index("--max-time") + 1]) <= 120
         assert float(kwargs["timeout"]) <= 121
         if calls == 1:
@@ -66,7 +74,7 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             with output.open("ab") as stream:
                 stream.write(b"last")
         status = 35 if fault == "tls" and calls == 1 else 0
-        if fault == "timeout" and calls == 1:
+        if fault == "slow" and calls == 1:
             status = 28
         if fault == "permanent":
             status = 22
@@ -104,9 +112,10 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             time.monotonic() + 540,
             output,
         )
-        resumed = fault in {"tls", "timeout"}
+        resumed = fault in {"tls", "slow"}
         assert calls == (2 if resumed else 1)
         assert output.read_bytes() == (b"first last" if resumed else b"first ")
+        assert location_calls == (2 if resumed or fault == "location" else 1)
 
 
 @pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))

@@ -37,7 +37,7 @@ def _loss_in(mode: str) -> Callable[[fq.Circuit], torch.Tensor]:
     def loss(circuit: fq.Circuit) -> torch.Tensor:
         result = fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=fq.expectation(fq.Z(0)),
         )
         return result.expectations[0]
@@ -163,7 +163,7 @@ def _vector_output_in(mode: str) -> Callable[[torch.Tensor], torch.Tensor]:
     def program(parameters: torch.Tensor) -> torch.Tensor:
         result = fq.run(
             _precise_circuit(parameters),
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=[fq.expectation(fq.Z(0)), fq.expectation(fq.Z(1))],
         )
         return torch.stack(list(result.expectations))

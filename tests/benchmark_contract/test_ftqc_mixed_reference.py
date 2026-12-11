@@ -151,7 +151,7 @@ def test_analytic_bell_t_anchor_matches_current_public_execution() -> None:
         fq.Circuit(2).h(0).cx(0, 1).t(0).h(0).h(1),
         outputs=fq.probabilities([0, 1]),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             precision="complex128",
             allow_approximate=False,

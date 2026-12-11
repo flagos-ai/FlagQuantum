@@ -533,6 +533,7 @@ def test_coverage_aggregation_uses_the_producers_locked_environment() -> None:
         assert not any("pip install" in step.get("run", "") for step in steps)
     aggregate = jobs["coverage"]
     assert aggregate["needs"] == [
+        "plan",
         "prepare-source",
         "coverage-plan",
         "coverage-shard",

@@ -587,7 +587,7 @@ def _execute(
     result = run_program(
         program,
         options=ExecutionOptions(
-            mode="auto",
+            method="auto",
             device="cpu",
             precision=precision,
             shots=shots,

@@ -411,7 +411,7 @@ print([f for f in fq.ExecutionOptions.__dataclass_fields__][:3])"
 ['mode', 'backend', 'device']
 ```
 
-Both rows now read `options=fq.ExecutionOptions(mode='stabilizer')`, and the
+Both rows now read `options=fq.ExecutionOptions(method='stabilizer')`, and the
 regenerated scoreboard says so in both of its renderings.
 
 ### The caller a rename leaves behind

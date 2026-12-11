@@ -46,7 +46,7 @@ def _shipped(circuit: fq.Circuit, wires: tuple[int, ...]) -> torch.Tensor:
     return (
         fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             outputs=fq.probabilities(wires),
         )
         .measurements[0]
@@ -118,7 +118,7 @@ def test_both_dense_results_reduce_to_the_same_marginal(mode: str) -> None:
     value = (
         fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=fq.probabilities((2, 0)),
         )
         .measurements[0]
@@ -143,7 +143,7 @@ def test_a_noisy_density_matrix_marginal_applies_readout_confusion() -> None:
         fqn_noise.ReadoutError(((0.75, 0.25), (0.25, 0.75))),
     )
     circuit = fq.Circuit(2).x(0).h(1)
-    options = fq.ExecutionOptions(mode="density_matrix")
+    options = fq.ExecutionOptions(method="density_matrix")
     observed = (
         fq.run(
             circuit,
@@ -314,7 +314,7 @@ def test_an_all_z_pauli_sample_reads_the_dense_distribution() -> None:
     )
     result = run_internal(
         circuit,
-        options=fq.ExecutionOptions(mode="statevector"),
+        options=fq.ExecutionOptions(method="statevector"),
         measurements=(node,),
     )
 
@@ -360,7 +360,7 @@ def test_a_mixed_basis_pauli_sample_keeps_the_parity_reconstruction(
     )
     run_internal(
         circuit,
-        options=fq.ExecutionOptions(mode="statevector"),
+        options=fq.ExecutionOptions(method="statevector"),
         measurements=(node,),
     )
 
@@ -389,7 +389,7 @@ def test_an_mps_marginal_keeps_the_parity_path(monkeypatch: pytest.MonkeyPatch) 
     value = (
         fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode="mps"),
+            options=fq.ExecutionOptions(method="mps"),
             outputs=fq.probabilities((1, 2)),
         )
         .measurements[0]
@@ -455,7 +455,7 @@ def test_the_retained_width_limit_still_refuses_a_wider_marginal() -> None:
     with pytest.raises(ValueError, match="increase max_marginal_wires"):
         run_internal(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             measurements=(MeasurementNode("probabilities", tuple(range(9))),),
         )
     with pytest.raises(ValueError, match="exceed the supported limit of 8"):

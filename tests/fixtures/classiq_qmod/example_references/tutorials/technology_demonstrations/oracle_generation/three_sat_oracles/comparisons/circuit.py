@@ -116,7 +116,7 @@ def compare() -> None:
         fq.run(
             reference_circuit().to_ir(),
             options=fq.ExecutionOptions(
-                mode="mps",
+                method="mps",
                 backend="torch",
                 device="cpu",
                 precision="complex128",

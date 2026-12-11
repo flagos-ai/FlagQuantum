@@ -22,6 +22,15 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 CEILING = 8
 BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
+# Dispatch controllers must not hold a bulk bucket while waiting for children.
+CONTROL_GROUPS = {
+    "flagcicd-qualification.yml:controller": "flagquantum-capacity-validation",
+    "local-gpu.yml:plan": "flagquantum-gpu-plan-${{ github.run_id }}",
+    "local-gpu.yml:prepare-source": "flagquantum-gpu-source-${{ github.run_id }}",
+}
+GPU_CONTROLLERS = frozenset(
+    {"local-gpu.yml:dispatch-single", "local-gpu.yml:dispatch-pair"}
+)
 TRUSTED_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 BW_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
 A800_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
@@ -136,6 +145,22 @@ def test_the_scan_finds_the_github_hosted_jobs_it_is_meant_to_police() -> None:
 def test_every_github_hosted_job_joins_a_bucket() -> None:
     offenders: list[str] = []
     for key, job in sorted(_bucketed_jobs().items()):
+        if key in CONTROL_GROUPS:
+            assert job["concurrency"] == {
+                "group": CONTROL_GROUPS[key],
+                "queue": "max",
+            }
+            assert job["timeout-minutes"] <= 95
+            continue
+        if key in GPU_CONTROLLERS:
+            assert "concurrency" not in job
+            assert job["timeout-minutes"] == 95
+            assert job["needs"] == "prepare-source"
+            continue
+        if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
+            assert "concurrency" not in job
+            assert job["timeout-minutes"] <= 5
+            continue
         groups = _groups(job)
         if not groups:
             offenders.append(f"{key} declares no concurrency group")
@@ -150,6 +175,10 @@ def test_every_github_hosted_job_joins_a_bucket() -> None:
 def test_a_bucket_delays_a_waiting_job_instead_of_dropping_it() -> None:
     offenders: list[str] = []
     for key, job in sorted(_bucketed_jobs().items()):
+        if key in GPU_CONTROLLERS:
+            continue
+        if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
+            continue
         concurrency = job.get("concurrency")
         if not isinstance(concurrency, dict) or concurrency.get("queue") != "max":
             offenders.append(key)
@@ -162,7 +191,9 @@ def test_a_bucket_delays_a_waiting_job_instead_of_dropping_it() -> None:
 
 def test_the_buckets_in_use_are_exactly_the_declared_ceiling() -> None:
     used: set[str] = set()
-    for job in _bucketed_jobs().values():
+    for key, job in _bucketed_jobs().items():
+        if key in CONTROL_GROUPS or key in GPU_CONTROLLERS:
+            continue
         used |= _groups(job)
 
     assert len(BUCKETS) == CEILING, (
@@ -193,7 +224,7 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         name
         for name, definition in _document("ci.yml")["jobs"].items()
         if not definition.get("needs")
-    ] == ["pre-commit", "prepare-source"]
+    ] == ["plan", "pre-commit"]
     tier_steps = []
     for job in (
         "cpu-core",
@@ -203,7 +234,7 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
     ):
         definition = _document("ci.yml")["jobs"][job]
         assert definition["timeout-minutes"] == (60 if job == "cpu-runtime" else 30)
-        assert definition["needs"] == "prepare-source"
+        assert definition["needs"] == ["plan", "prepare-source"]
         download = next(
             step
             for step in _steps("ci.yml", job)
@@ -256,9 +287,9 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
 def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> None:
     definition = _document("ci.yml")["jobs"][job]
     assert definition["needs"] == (
-        ["prepare-source", "coverage-plan"]
+        ["plan", "prepare-source", "coverage-plan"]
         if job == "coverage-shard"
-        else "prepare-source"
+        else ["plan", "prepare-source"]
     )
     assert definition["env"]["CUDA_VISIBLE_DEVICES"] == ""
     for variable in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
@@ -279,7 +310,7 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
         assert not any("pip install" in step.get("run", "") for step in steps)
     else:
         assert definition["timeout-minutes"] == (
-            "${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}"
+            "${{ github.event_name == 'pull_request' && needs.plan.outputs.full != 'true' && 60 || matrix.timeout-minutes }}"
         )
     if job == "coverage-shard":
         assert " ".join(definition["runs-on"].split()) == (
@@ -472,7 +503,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
 
 def test_browser_tests_fetch_only_their_frozen_assets() -> None:
     job = _document("ci.yml")["jobs"]["browser-tests"]
-    assert job["needs"] == ["prepare-source", "coverage-plan"]
+    assert job["needs"] == ["plan", "prepare-source"]
     steps = _steps("ci.yml", "browser-tests")
     actions = [step.get("uses") for step in steps]
     assert "./.github/actions/prepare-browser-test-inputs" in actions
@@ -537,6 +568,7 @@ def test_python_312_required_check_aggregates_parallel_suites() -> None:
     assert isinstance(final, dict)
     assert final.get("name") == "cpu-core (3.12)"
     assert set(final.get("needs", ())) == {
+        "plan",
         "prepare-source",
         "cpu-core-3-12-tests",
         "cpu-runtime",
@@ -667,11 +699,21 @@ def test_pull_request_coverage_deduplicates_full_slow_conformance() -> None:
         if "python -m pytest" in str(step.get("run", ""))
     }
     assert set(steps) == {
-        "github.event_name == 'pull_request'",
-        "github.event_name != 'pull_request'",
+        "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'",
+        "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'",
     }
-    assert "and not slow" in steps["github.event_name == 'pull_request'"]
-    assert "and not slow" not in steps["github.event_name != 'pull_request'"]
+    assert (
+        "and not slow"
+        in steps[
+            "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'"
+        ]
+    )
+    assert (
+        "and not slow"
+        not in steps[
+            "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'"
+        ]
+    )
 
 
 def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
@@ -684,6 +726,7 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
 
     final = _github_hosted_jobs("ci.yml")["coverage"]
     assert final.get("needs") == [
+        "plan",
         "prepare-source",
         "coverage-plan",
         "coverage-shard",
@@ -907,13 +950,28 @@ def test_the_release_matrix_leaves_capacity_for_other_repositories() -> None:
 def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
     ci = _document("ci.yml")
     events = ci.get("on", ci.get(True))
-    assert set(events) == {"pull_request", "workflow_dispatch"}
+    assert set(events) == {"pull_request", "push", "workflow_dispatch", "schedule"}
+    assert events["push"] == {"branches": ["main"]}
+    assert events["schedule"] == [{"cron": "0 18 * * *"}]
     # Stacked PRs can target fix/performance branches as well as main.
-    assert events["pull_request"] is None
+    assert events["pull_request"] == {
+        "types": [
+            "opened",
+            "synchronize",
+            "reopened",
+            "ready_for_review",
+            "labeled",
+            "unlabeled",
+        ]
+    }
     manual = _document("pre-commit.yaml")
     assert set(manual.get("on", manual.get(True))) == {"workflow_dispatch"}
     gpu = _document("local-gpu.yml")
-    assert set(gpu.get("on", gpu.get(True))) == {"pull_request", "workflow_dispatch"}
+    assert set(gpu.get("on", gpu.get(True))) == {
+        "pull_request",
+        "workflow_dispatch",
+        "schedule",
+    }
     assert _document("main-smoke.yml").get(True)["push"] == {"branches": ["main"]}
 
 
@@ -988,8 +1046,16 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
 ):
     jobs = _document("ci.yml")["jobs"]
     for name, job in jobs.items():
-        expected = "${{ always() }}" if name == "ci-complete" else "${{ !cancelled() }}"
-        assert job.get("if") in (None, expected)
+        if name in {"plan", "pre-commit"}:
+            assert "if" not in job
+        elif name == "ci-complete":
+            assert job["if"] == "${{ always() }}"
+        else:
+            assert job["if"] == (
+                "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), "
+                + repr(name)
+                + ") }}"
+            )
     full = next(
         step
         for step in _steps("ci.yml", "cpu-core-integration-tests")
@@ -1011,7 +1077,8 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
-        if s.get("if") == "github.event_name != 'pull_request'"
+        if s.get("if")
+        == "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'"
     )
     assert "and not slow" not in coverage["run"]
     contexts = {job.get("name", key) for key, job in jobs.items()}
@@ -1112,7 +1179,17 @@ def test_merge_gate_waits_for_every_ci_job_including_source_hygiene(
         outcomes[changed]["result"] = result
         completed = subprocess.run(
             ["/bin/bash", "-eu", "-c", step["run"]],
-            env={**os.environ, "NEEDS_JSON": json.dumps(outcomes)},
+            env={
+                **os.environ,
+                "NEEDS_JSON": json.dumps(outcomes),
+                "SELECTED_JOBS": json.dumps(
+                    [
+                        name
+                        for name in complete["needs"]
+                        if name not in {"plan", "pre-commit"}
+                    ]
+                ),
+            },
             capture_output=True,
             timeout=10,
             check=False,
@@ -1120,7 +1197,7 @@ def test_merge_gate_waits_for_every_ci_job_including_source_hygiene(
         assert (completed.returncode == 0) == (result == "success"), changed
     completed = subprocess.run(
         ["/bin/bash", "-eu", "-c", step["run"]],
-        env={**os.environ, "NEEDS_JSON": "{}"},
+        env={**os.environ, "NEEDS_JSON": "{}", "SELECTED_JOBS": "[]"},
         capture_output=True,
         timeout=10,
         check=False,
@@ -1153,8 +1230,11 @@ def test_distributed_cpu_retains_its_stable_check_and_rejects_a_failed_partition
     None
 ):
     job = _document("ci.yml")["jobs"]["distributed-cpu"]
-    assert job["if"] == "${{ !cancelled() }}"
-    assert job["needs"] == "distributed-cpu-shard"
+    assert job["if"] == (
+        "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), "
+        "'distributed-cpu') }}"
+    )
+    assert job["needs"] == ["plan", "distributed-cpu-shard"]
     assert job["steps"] == [
         {
             "name": "Require every partition and the two-rank probe to pass",
@@ -1216,6 +1296,9 @@ def test_source_and_fast_checks_have_capacity_outside_bulk_matrices() -> None:
     assert entries <= found.keys()
     for key, job in found.items():
         groups = _groups(job)
+        if key in CONTROL_GROUPS:
+            assert groups == {CONTROL_GROUPS[key]}, key
+            continue
         if key in entries:
             assert groups == {"flagquantum-gh-5"}, key
         else:

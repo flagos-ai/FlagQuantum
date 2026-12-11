@@ -587,14 +587,22 @@ preflight must not be presented as runtime or scalability certification.
 
 ## CI Policy
 
-Pull requests run the full existing CI graph once. Its `CI complete` aggregate
-also waits for source hygiene, so one required GitHub Actions context represents
-all existing acceptance checks. Strict base freshness remains enabled. Main
-pushes run the installed-wheel acceptance job instead of another full matrix;
-manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
+Pull requests use a changed-file plan. Ordinary code PRs run source preparation, all
+quality checks, the Python 3.12 core suite, and package acceptance. Shared
+runtime or boundary changes add the relevant integration, distributed, optional
+SDK, reference, rendering, and QEC checks. Documentation-only PRs run source
+preparation and style validation. Unknown, incomplete, and non-PR scopes select
+the full graph. `CI complete` requires every selected job to pass and every
+unselected job to be skipped intentionally. Live branch protection is unchanged.
+A full nightly run and manual dispatch cover the complete matrix. See
+[the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-eight jobs:
+The checked-in `ci.yml` defines thirty-nine jobs (before matrix expansion):
+
+- `plan`: reads the complete pull-request file list and publishes the selected
+  job categories. It falls back to the full graph when scope cannot be proven;
+  scheduled and manual runs always select the full graph;
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -617,15 +625,15 @@ The checked-in `ci.yml` defines thirty-eight jobs:
   3.12, testing the native fermion workflow without optional science packages
   before installing PySCF and requiring three real RHF cases to pass;
 - `cpu-core`: Python 3.10 and 3.11 compile, import, dependency-isolation, and
-  smoke compatibility on all events;
+  smoke compatibility in full validation;
 - `cpu-core-integration-tests`: the complete smoke/unit selection on Python
-  3.10 and 3.11, partitioned into four jobs per interpreter on qualified BW
-  registrations. Every partition is required by CI complete;
+  3.10 and 3.11, partitioned into 32 jobs per interpreter on qualified BW
+  registrations. Every selected partition is required by CI complete;
 - `cpu-core-3-12-tests`: the complete smoke/unit suite on the newest supported
   interpreter;
 - `cpu-runtime`: the Python 3.12 integration tier and launched CPU-distributed
   proofs, running in parallel with the complete unit suite. The full integration
-  selection is partitioned deterministically across eight jobs; the two launcher
+  selection is partitioned deterministically across 128 jobs; the two launcher
   proofs run only in shard zero. Available self-hosted runners determine
   concurrency, without a matrix parallelism limit. Each job retains the
   60-minute limit;
@@ -709,10 +717,9 @@ The checked-in `ci.yml` defines thirty-eight jobs:
   before enforcing the floors in `contracts/coverage-policy.toml` with
   `tools/ci/check_coverage.py`;
 - `supply-chain`: `pip-audit`, `bandit`, and a validated CycloneDX SBOM;
-- `ci-complete`: the single required CI complete gate, which requires every other
-  CI job to succeed, including source hygiene, optional SDK matrices, wheel builds
-  and supply-chain checks. No failed, cancelled, missing or skipped dependency
-  counts as success.
+- `ci-complete`: the single required CI complete gate, which requires every selected
+  CI job to succeed, including source hygiene. Unselected jobs must be skipped.
+  Failed, cancelled, missing, or unexpectedly skipped selected jobs fail the gate.
 
 Each two-version ecosystem compatibility job reuses one runner for its minimum
 and latest SDK checks. The versions still execute in separate Python and pytest
@@ -774,8 +781,8 @@ can use several runners instead of creating one long tail. The plan's union is t
 coverage is written outside the source tree, then combined before the unchanged
 coverage policy runs. Unmeasured tests receive the same positive default weight.
 Pull requests run complete smoke/unit coverage once on
-Python 3.12 while Python 3.10 and 3.11 run the compatibility smoke; manual
-full CI retains complete smoke/unit coverage on all supported interpreters. The
+Python 3.12. Full validation adds Python 3.10 and 3.11 compatibility smoke
+and complete smoke/unit coverage on all supported interpreters. The
 integration tier runs once on Python 3.12, in parallel with its unit suite,
 because it proves repository runtime behavior rather than interpreter
 compatibility.
@@ -1193,7 +1200,8 @@ instead of scheduling `always()` aggregators after cancellation. Step-level
 resource reports remain available on failure.
 
 The required `CI complete` gate is the exception: it always runs with a
-two-minute limit and rejects failed, skipped, or cancelled dependencies. It must
+two-minute limit and rejects failed, skipped, or cancelled selected dependencies.
+It accepts only planned skips and has no shared hosted concurrency bucket. It must
 never become a skipped required check when a run is cancelled.
 
 Network-dependent SDK jobs share hosted groups 1, 2, 4, and 7. Fork PR runtime,
@@ -1448,3 +1456,220 @@ The default native selection is
 `python -m pytest -m "(smoke or unit) and not ftqc_reference and not graphviz_render" -q`.
 
 Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer browser integration tests.
+
+### PR, full-suite and scheduled validation
+
+Ordinary pull requests use the complete changed-path list to select native core,
+runtime, distributed CPU and affected optional integrations. Runtime and simulator
+implementation changes retain native execution regressions; they no longer select
+every provider SDK, FTQC oracle and renderer solely because they are execution
+code. Core IR, compiler and public API changes still select downstream consumers.
+Explicit FTQC, synthesis, drawer, notebook and SDK changes retain their matching
+checks. Unknown paths, infrastructure changes and incomplete diff discovery
+select the complete CI graph. Selected failures still fail `CI complete`.
+
+Apply `ci:run-full-test-suite` to a PR to select every CI job category, including
+coverage, dependency bounds, platform wheels and full slow coverage acceptances.
+Adding or removing the label replans the current revision. Pushes to `main`, the
+daily CI schedule and manual dispatch use the complete graph. The full graph
+reuses the existing isolated environments, locked CPU images, exact reference
+artifacts and duration-balanced partitions. No package manager migration is
+required to reuse those caches.
+
+The Local GPU Gate uses its own lightweight hosted planner. Execution contracts,
+accelerator implementations and hardware tests automatically select the existing
+one- and two-GPU regressions. Unrelated prose and ordinary unit-test changes do
+not allocate GPU runners. Either `gpu` or `ci:run-full-test-suite` requests GPU
+validation explicitly. Daily scheduled and manual runs also select both gates.
+The existing accelerator concurrency group serializes hardware use; no label
+permits a test failure to pass. Large frozen hardware campaigns remain manual.
+
+The complete CPU nightly tier runs every day, including slow tests, with pip
+download caching keyed by dependency policy and frozen source inventory. It
+retains private environments and dependency consistency checks. Existing weekly
+hardware work remains in `scheduled-hardware.yml`.
+
+For example, change `flagquantum/runtime/executors/local.py`: the default PR
+selects core/runtime/distributed regressions and GPU validation, while unrelated
+cloud SDK and renderer suites wait for the complete graph. To request those
+before merging, apply `ci:run-full-test-suite` in the PR labels menu. A docs-only
+PR skips GPU allocation; applying `gpu` explicitly exercises the hardware gate.
+
+### Bounded recovery during selected jobs
+
+Reference artifact downloads retain the nine-minute total deadline and at most
+two retries. Each curl attempt uses HTTP/1.1 and at most three minutes so a stalled
+connection cannot consume the entire retry budget. Subsequent attempts refresh
+the signed location and resume the staged bytes. Transient location lookup errors
+also retry within the same deadline. The existing run identity, archive digest,
+host cache locking, private installation and complete test selections still apply.
+
+The local one- and two-GPU gates poll occupancy every fifteen seconds for up to
+five minutes before failing resource admission. They retain the shared accelerator
+concurrency group and the existing job limits; waiting consumes that job budget.
+Device queries and malformed responses still fail immediately. This wait does
+not reserve devices against workloads launched outside the CI concurrency group;
+the existing performance occupancy checks remain required.
+
+Contributor workflow: update a runtime PR and inspect its Local GPU Gate and
+reference jobs. A briefly occupied GPU can become available without rerunning the
+job, and a transient artifact connection can resume without restarting tests.
+Persistent contention, failed downloads and failed tests still block the gate.
+Run the transport and admission checks locally without GPU hardware or downloads:
+
+```sh
+python -m pytest tests/unit/test_ci_reference_environment.py \
+  tests/unit/test_hardware_lane_policy.py -q
+```
+
+### FlagCICD pool qualification and efficiency measurements
+
+The 2026-12-10 platform inventory contains sixteen R300 CPU scale sets,
+
+given by `flagcicd-r300-cpu01` through `flagcicd-r300-cpu16`. Each has
+minimum zero and maximum two runners, with a 4-core/16-GB CPU allocation.
+Registration count is not physical host count or guaranteed available capacity.
+The obsolete `flagcicd-r300-cpu115` route is not in that inventory.
+
+Run the locked-container canary against a branch before promoting its routing:
+
+```bash
+gh workflow run flagcicd-qualification.yml --ref BRANCH
+gh run list --workflow flagcicd-qualification.yml --branch BRANCH
+```
+
+This manual workflow tests three existing pools with at most two simultaneous
+jobs. It resolves Core Python 3.12 from `docker/ci/images.lock`, uses the job
+`container:` mechanism, installs the checkout without dependency resolution,
+requires the native CPU extension, and executes circuit, backend and smoke
+regressions. It retains the dependency lock, cgroup budget and JUnit report.
+Registry pull, container startup or compiler failures are qualification failures;
+none qualifies a pool merely because its runner is online. Existing required
+PR routes remain unchanged until this real workload passes. The broader
+`r300-validation.yml` diagnostic remains manual and limits inventory concurrency
+to four jobs.
+
+A new `flagquantum-cuda-1gpu` pool was created with the platform's K8s-specific
+A100 single-card/16-core/64-GB specification, minimum zero and maximum one.
+The platform reported `error` immediately after creation and supplied no
+instance history. This pool is not qualified and is not a required PR route.
+After revisiting the settings page on the same day, its status changed to
+online without a configuration change. The earlier error's cause remains unknown.
+An online scale set does not prove successful GPU allocation or computation.
+K8s mode requires job `container:` for accelerator allocation; the existing
+nested Docker CPU action must not be reused as a GPU allocation mechanism.
+The R300 canary run 48501729898 failed in the platform custom container hook
+before checkout, followed by a null `jobPod` error during artifact cleanup.
+Pod events and controller logs are needed to identify the underlying startup
+failure; the job log alone cannot establish a registry or quota cause.
+
+Runner redundancy requires qualified capacity and explicit routing. Prefer two
+instances on separate hosts or clusters; two scale-set names do not establish
+separate failure domains. A pool maximum is a concurrency ceiling, not reserved
+capacity. GitHub `runs-on` label arrays are conjunctions, not fallback lists.
+Use a supported common capability label or an explicit dispatch route only after
+both destinations pass the same functional workload. Keep performance baselines
+tied to their declared hardware.
+
+Bound queue admission separately from running-job timeouts. A job timeout does
+not provide a runner queue deadline. A platform controller or independently
+running watchdog must detect stalled admission and route a bounded infrastructure
+retry to a qualified alternate. Retain both attempts and never retry numerical
+assertions into a passing result. Required checks must confirm actual successful
+test execution; unavailable hardware is not a passing test.
+
+Promote accelerator pools only after a vendor-matched immutable image passes
+exact device-count checks, native complex arithmetic and gradients, FlagQuantum
+circuit execution and, for multi-card lanes, the actual collective/sharded tests.
+A100 CUDA evidence does not qualify MXC550, DCU, Ascend, MThreads, Kunlun,
+Enflame or Iluvatar. Ascend 910C evidence does not qualify the offered 910B.
+Keep unqualified vendor tests manual and outside required checks. Do not add
+nightly matrices for unavailable devices or claim support based on catalog entries.
+
+Compare the same workload tier, interpreter and hardware when assessing speed:
+
+```bash
+gh api repos/flagos-ai/FlagQuantum/actions/runs/RUN_ID/jobs --paginate --slurp > jobs.json
+python tools/ci/ci_run_metrics.py jobs.json
+```
+
+The report retains failures, counts incomplete jobs, and ranks completed job
+runtime. Summed job seconds describe aggregate execution cost, not PR wall time.
+The API lacks job enqueue timestamps: subtracting workflow creation from job
+start includes dependency and concurrency waits and must not be presented as
+runner queue time. Use step timings and platform instance history to distinguish
+image/source/dependency transfer from execution. Keep cold and warm runs separate.
+A full infrastructure PR intentionally runs more checks than a normal path-selected
+PR; comparing their totals is not an efficiency benchmark.
+
+Integration owns image refresh, pool qualification and routing changes. Update
+immutable image locks through the existing image publication workflow, canary the
+new revision, and retain the previous lock for rollback. If qualification fails,
+retain current routing and the failing evidence instead of widening the pool or
+skipping scientific checks. Review failed scheduled runs and requalify whenever
+the runner image, driver, framework, resource specification or image lock changes.
+
+### Bounded parallel FlagCICD campaigns
+
+The provisioned inventory now also includes these minimum-zero, maximum-one
+K8s scale sets (maximums are ceilings, not reserved capacity):
+
+| Capability | Primary | Alternate | Allocation per instance |
+| --- | --- | --- | --- |
+| Single CUDA GPU | flagquantum-cuda-1gpu | flagquantum-cuda-1gpu-b | A100, 16 CPU cores, 64 GB host RAM |
+| Two CUDA GPUs | flagquantum-cuda-2gpu | flagquantum-cuda-2gpu-b | 2 A100, 32 CPU cores, 128 GB host RAM |
+| CPU build | flagquantum-cpu-build-a | flagquantum-cpu-build-b | R300 zero-card 16-core/64-GB; NVIDIA zero-card 8-core/32-GB |
+
+The settings UI does not expose node affinity, zones or cluster placement.
+Separate names therefore do not certify independent physical failure domains.
+
+Run the branch campaign with:
+
+```bash
+gh workflow run flagcicd-qualification.yml --ref BRANCH -f mode=campaign
+```
+
+A hosted controller dispatches eight CPU partitions to cpu01 through cpu08,
+with cpu09 through cpu16 as their respective alternates. Single-card and
+two-card CUDA functional lanes run independently, giving ten concurrent work
+requests without sharing the existing A800 performance reservation. Each lane
+allows two attempts. An attempt that has not entered scientific testing after
+seven minutes is cancelled; the controller confirms cancellation before
+submitting its alternate. A scientific failure is terminal. Completed run links
+and outcomes are retained in runner-attempts artifacts. Every attempt uses the
+controller's exact source revision, even if its branch advances later.
+
+Campaign 48508271142 actually dispatched ten workers, cancelled all ten after
+the admission deadline, and submitted ten alternate attempts. The primary
+container attempts did not reach scientific execution. R300 job 149020237985
+again reported the custom container hook failure and null jobPod cleanup error.
+The native CPU route reuses prepare-r300-cpu, isolated-python and
+install-cpu-torch to avoid depending on that broken container hook. This route
+resolves the existing dependency policy at runtime and must not be described
+as a locked or offline environment. GPU allocation continues to require the
+platform container mechanism and remains unqualified until its actual tests pass.
+
+The independent runner-queue-guard workflow scans ordinary CI and Local GPU
+Gate for ready self-hosted jobs queued longer than fifteen minutes and cancels
+the affected run with diagnostics. It does not mark tests as passed or replay
+numerical failures. The five-minute GitHub schedule is a backstop and can itself
+be delayed; it only becomes scheduled after merging to the default branch.
+Use the bounded campaign controller when a precise admission deadline and
+automatic alternate dispatch are required. Existing required routes remain
+unpromoted until workload qualification passes.
+
+Campaign 48508271142 subsequently completed with failure after both bounded
+attempts for every lane. Its artifact 16387225082 retains ten lane histories.
+No lane reached scientific execution in that container campaign. The native
+CPU runs 48510311738 (new build-a pool) and 48510958157 (existing cpu01 pool)
+both acquired runners and passed checkout, signed system package setup and
+isolated Python creation, then entered CPU PyTorch installation. This evidence
+supersedes UI-only error labels as proof of whether those CPU pools can acquire
+a runner, but does not yet qualify their scientific workload.
+
+Worker dispatch now goes directly to its scale set; no serialized hosted
+planning job runs ahead of every worker. The controller validates its selected
+pool inventory. Workers run only for explicit worker dispatches. Seven minutes
+limits runner/container admission up to the first source-preparation step;
+checkout, package setup and scientific execution have separate bounded budgets.
+The independent queue backstop also scans manual qualification runs.

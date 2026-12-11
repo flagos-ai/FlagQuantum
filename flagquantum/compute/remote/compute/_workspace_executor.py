@@ -224,7 +224,7 @@ def execute(request: dict[str, Any], *, target: str, device: str) -> dict[str, A
     result = run(
         program,
         options=ExecutionOptions(
-            mode="statevector", device=device, precision=program.dtype
+            method="statevector", device=device, precision=program.dtype
         ),
     )
     state = result.to_statevector()

@@ -83,7 +83,7 @@ block = lower_arithmetic(
 # Prepare x=3, y=1; output and workspace start at zero.
 circuit = fq.Circuit(13).x(0).x(1).x(3).compose(block)
 options = fq.ExecutionOptions(
-    mode="statevector", backend="torch", device="cpu", precision="complex128",
+    method="statevector", backend="torch", device="cpu", precision="complex128",
     require_gradients=False, allow_approximate=False, allow_backend_fallback=False,
 )
 result = fq.run(circuit, options=options)

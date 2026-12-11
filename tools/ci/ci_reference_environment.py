@@ -19,10 +19,10 @@ import time
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from http.client import HTTPMessage
+from http.client import HTTPMessage, IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from typing import IO, Literal
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
@@ -118,10 +118,24 @@ def _download_archive(url: str, token: str, deadline: float, output: Path) -> No
         except HTTPError as error:
             try:
                 if error.code != 302:
-                    raise
+                    if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                        raise
+                    print(
+                        f"Retrying reference artifact location ({attempt + 1}/2)",
+                        flush=True,
+                    )
+                    continue
                 location = error.headers["Location"]
             finally:
                 error.close()
+        except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+            if attempt == 2:
+                raise
+            print(
+                f"Retrying reference artifact location ({attempt + 1}/2)",
+                flush=True,
+            )
+            continue
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Reference artifact transport deadline exceeded")
@@ -136,6 +150,7 @@ def _download_archive(url: str, token: str, deadline: float, output: Path) -> No
                 "--fail",
                 "--silent",
                 "--show-error",
+                "--http1.1",
                 "--proto",
                 "=https",
                 "--tls-max",

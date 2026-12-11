@@ -33,7 +33,7 @@ from flagquantum.core.ir import CircuitIR
 #: The CPU statevector path. `complex128` with no fallback makes the comparison
 #: below exact, so the state check cannot pass by taking a different backend.
 OPTIONS = fq.ExecutionOptions(
-    mode="statevector",
+    method="statevector",
     backend="pytorch",
     device="cpu",
     precision="complex128",

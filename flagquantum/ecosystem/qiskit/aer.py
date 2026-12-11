@@ -277,7 +277,7 @@ def _validate_options(options: ExecutionOptions | None, ir: CircuitIR) -> None:
         raise QiskitAerExecutionError("options.backend must be 'qiskit_aer'")
     if options.device not in {None, "cpu"}:
         raise QiskitAerExecutionError("Qiskit Aer execution requires device='cpu'")
-    if options.mode not in {None, "auto", "statevector"}:
+    if options.method not in {None, "auto", "statevector"}:
         raise QiskitAerExecutionError(
             "Qiskit Aer execution supports mode='auto' or 'statevector'"
         )
@@ -643,7 +643,7 @@ class QiskitAerBackend:
         planned = ExecutionOptions(
             backend="qiskit_aer",
             device="cpu",
-            mode="statevector",
+            method="statevector",
             precision=cast("str | None", facts.get("dtype")),
             batch_size=1,
         )

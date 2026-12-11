@@ -77,7 +77,7 @@ except CapabilityError as error:
 # The same numerical boundary serves the public execution workflow.
 routed = fq.run(
     fq.Circuit(3).x(1),
-    options=fq.ExecutionOptions(mode="stabilizer", shots=8, seed=7),
+    options=fq.ExecutionOptions(method="stabilizer", shots=8, seed=7),
     outputs=fq.samples(),
 )
 assert routed.samples is not None

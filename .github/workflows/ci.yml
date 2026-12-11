@@ -3,6 +3,11 @@ name: CI
 on:
   pull_request:
     # Check every PR target, including stacked fix and performance branches.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 18 * * *"
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
@@ -12,12 +17,32 @@ on:
 # Hosted slot 5 is reserved for source publication and pre-commit entry checks.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
-# Main pushes use Main smoke. PR pushes cancel superseded runs of the same PR.
+# Main pushes run the complete graph. PR pushes cancel superseded runs of the same PR.
 concurrency:
   group: flagquantum-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+      full: ${{ steps.select.outputs.full }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Select checks from the complete base-to-head change list
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/pr_ci_plan.py
+
   pre-commit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -45,6 +70,8 @@ jobs:
 
   # Publish the verified source tree for jobs on all runner pools.
   prepare-source:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'prepare-source') }}
+    needs: plan
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
       cpu-runner: ${{ steps.cpu-runner.outputs.route }}
@@ -252,7 +279,8 @@ jobs:
         run: rm -rf -- "$FQ_SOURCE_STAGING"
 
   quality:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'quality') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -475,7 +503,8 @@ jobs:
 
 
   quality-style:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'quality-style') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -529,7 +558,8 @@ jobs:
 
 
   quality-provenance:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'quality-provenance') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -585,7 +615,8 @@ jobs:
 
 
   quality-evidence-origins:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'quality-evidence-origins') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -642,7 +673,8 @@ jobs:
           retention-days: 7
 
   native-fermion:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'native-fermion') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     # Fresh science wheels use hosted networking, not an offline CPU cache.
     timeout-minutes: 45
@@ -895,7 +927,8 @@ jobs:
           python -m pytest tests/integration/test_native_chemistry_driver.py tests/integration/test_molecular_hdf5_pyscf.py tests/integration/test_fcidump_pyscf.py -q
 
   cpu-core:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-core') }}
+    needs: [plan, prepare-source]
     runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
@@ -1041,7 +1074,8 @@ jobs:
           retention-days: 7
 
   cpu-core-integration-tests:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-core-integration-tests') }}
+    needs: [plan, prepare-source]
     runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
@@ -1251,7 +1285,8 @@ jobs:
           retention-days: 7
 
   cpu-core-3-12-tests:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-core-3-12-tests') }}
+    needs: [plan, prepare-source]
     runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     permissions:
       actions: read
@@ -1369,7 +1404,8 @@ jobs:
           retention-days: 7
 
   cpu-runtime:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-runtime') }}
+    needs: [plan, prepare-source]
     runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('["self-hosted","linux","x64","flagquantum-cpu","{0}"]', matrix.runner) || '["ubuntu-latest"]') }}
     permissions:
       actions: read
@@ -1616,9 +1652,9 @@ jobs:
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
   cpu-core-3-12:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-core-3-12') }}
     name: cpu-core (3.12)
-    needs: [prepare-source, cpu-core-3-12-tests, cpu-runtime]
-    if: ${{ !cancelled() }}
+    needs: [plan, prepare-source, cpu-core-3-12-tests, cpu-runtime]
     runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
     concurrency:
       group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('a100-cpu-{0}-cpu-core-3-12-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
@@ -1630,11 +1666,12 @@ jobs:
           && test '${{ needs.cpu-runtime.result }}' = success
 
   jax-optional:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'jax-optional') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -1740,11 +1777,12 @@ jobs:
           retention-days: 7
 
   azure-optional:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'azure-optional') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -1843,11 +1881,12 @@ jobs:
           retention-days: 7
 
   triton-optional:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'triton-optional') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     runs-on: >-
       ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-mc550-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 15
@@ -1953,7 +1992,8 @@ jobs:
           retention-days: 7
 
   qiskit-compat:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'qiskit-compat') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2107,8 +2147,8 @@ jobs:
           retention-days: 7
 
   qiskit-optional:
-    if: ${{ !cancelled() }}
-    needs: qiskit-compat
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'qiskit-optional') }}
+    needs: [plan, qiskit-compat]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -2119,11 +2159,12 @@ jobs:
         run: test '${{ needs.qiskit-compat.result }}' = success
 
   cirq-optional:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cirq-optional') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -2240,11 +2281,12 @@ jobs:
           retention-days: 7
 
   braket-optional:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'braket-optional') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -2346,11 +2388,12 @@ jobs:
           retention-days: 7
 
   cudaq-optional:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cudaq-optional') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     # Cold SDK downloads are network-bound on the self-hosted CPU pool.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -2446,11 +2489,12 @@ jobs:
           retention-days: 7
 
   pennylane-optional:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'pennylane-optional') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -2545,11 +2589,12 @@ jobs:
           retention-days: 7
 
   dependency-bounds:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'dependency-bounds') }}
     permissions:
       contents: read
       packages: read
       actions: read
-    needs: prepare-source
+    needs: [plan, prepare-source]
     runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
@@ -2700,7 +2745,8 @@ jobs:
           retention-days: 7
 
   package:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'package') }}
+    needs: [plan, prepare-source]
     # Ubuntu 22.04 keeps the distributable native extension honest on GCC 11,
     # which is still the default compiler on a maintained Linux LTS release.
     runs-on: ubuntu-22.04
@@ -2741,7 +2787,8 @@ jobs:
 
 
   package-manylinux:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'package-manylinux') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency:
@@ -2768,7 +2815,8 @@ jobs:
         run: python tools/release/verify_distribution_artifacts.py wheelhouse
 
   package-installed:
-    needs: [prepare-source, package]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'package-installed') }}
+    needs: [plan, prepare-source, package]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency:
@@ -2840,7 +2888,8 @@ jobs:
           popd
 
   package-qec-installed:
-    needs: [prepare-source, package]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'package-qec-installed') }}
+    needs: [plan, prepare-source, package]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency:
@@ -2877,7 +2926,8 @@ jobs:
           path: ${{ runner.temp }}/qec-installed-reports/
           retention-days: 7
   release-wheel-platform:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'release-wheel-platform') }}
+    needs: [plan, prepare-source]
     # Linux is exercised by `package`; these are the two native toolchains that
     # cannot be represented by an Ubuntu source build.  Keeping the exact
     # cibuildwheel route in pull-request CI prevents a release tag from being
@@ -2920,7 +2970,8 @@ jobs:
           path: wheelhouse/
 
   distributed-cpu-shard:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'distributed-cpu-shard') }}
+    needs: [plan, prepare-source]
     runs-on: >-
       ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 60
@@ -3043,8 +3094,8 @@ jobs:
 
 
   distributed-cpu:
-    if: ${{ !cancelled() }}
-    needs: distributed-cpu-shard
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'distributed-cpu') }}
+    needs: [plan, distributed-cpu-shard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -3055,7 +3106,8 @@ jobs:
         run: test '${{ needs.distributed-cpu-shard.result }}' = success
 
   coverage-plan:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage-plan') }}
+    needs: [plan, prepare-source]
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       count: ${{ steps.plan.outputs.count }}
@@ -3165,7 +3217,7 @@ jobs:
         id: plan
         run: |
           marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ needs.plan.outputs.full }}" != true ]; then
             marker="$marker and not slow"
           fi
           plan_root="$(mktemp -d "$RUNNER_TEMP/fq-coverage-plan.XXXXXXXX")"
@@ -3194,7 +3246,8 @@ jobs:
           if-no-files-found: error
 
   coverage-shard:
-    needs: [prepare-source, coverage-plan]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage-shard') }}
+    needs: [plan, prepare-source, coverage-plan]
     runs-on: >-
       ${{ fromJSON(
         (needs.prepare-source.outputs.cpu-runner == 'self-hosted')
@@ -3206,9 +3259,8 @@ jobs:
       actions: read
       contents: read
       packages: read
-    # PRs always retain the 60-minute limit and exclude slow acceptance tests.
-    # Manual full acceptance gives only its long-test shards more time.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}
+    # Explicit full runs retain the existing long-test shard budgets.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && needs.plan.outputs.full != 'true' && 60 || matrix.timeout-minutes }}
     env:
       # Python 3.12 line coverage: retain the same measured lines without
       # tracing every repeated optimizer instruction through CTracer.
@@ -3337,7 +3389,7 @@ jobs:
           python -c "import jax; assert jax.default_backend() == 'cpu'"
           python -c "from pyscf import ao2mo, gto, scf"
       - name: Run this exact coverage partition (pull requests)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
@@ -3349,7 +3401,7 @@ jobs:
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - name: Run this exact coverage partition (integration revisions)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
@@ -3376,7 +3428,8 @@ jobs:
           retention-days: 7
 
   browser-tests:
-    needs: [prepare-source, coverage-plan]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'browser-tests') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -3386,7 +3439,7 @@ jobs:
       group: flagquantum-gh-1
       queue: max
     env:
-      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      FQ_COVERAGE_SHARDS: "128"
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -3454,8 +3507,10 @@ jobs:
           retention-days: 7
 
   coverage:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage') }}
     needs:
       [
+        plan,
         prepare-source,
         coverage-plan,
         coverage-shard,
@@ -3470,7 +3525,6 @@ jobs:
     env:
       FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
       FQ_REFERENCE_SHARDS: "39"
-    if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     concurrency:
@@ -3615,7 +3669,8 @@ jobs:
           retention-days: 7
 
   supply-chain:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'supply-chain') }}
+    needs: [plan, prepare-source]
     timeout-minutes: 20
     runs-on: ubuntu-latest
     concurrency:
@@ -3729,7 +3784,8 @@ jobs:
           retention-days: 7
 
   ftqc-reference-plan:
-    needs: prepare-source
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'ftqc-reference-plan') }}
+    needs: [plan, prepare-source]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -3828,7 +3884,8 @@ jobs:
           if-no-files-found: error
 
   ftqc-reference:
-    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'ftqc-reference') }}
+    needs: [plan, prepare-source, ftqc-reference-plan]
     runs-on: >-
       ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
       && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
@@ -3908,7 +3965,7 @@ jobs:
       group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-ftqc-reference-{1}', github.run_id, matrix.shard) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     env:
-      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      FQ_COVERAGE_SHARDS: "128"
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -4038,7 +4095,8 @@ jobs:
           retention-days: 7
 
   graphviz-render:
-    needs: [prepare-source, coverage-plan, ftqc-reference-plan]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'graphviz-render') }}
+    needs: [plan, prepare-source, ftqc-reference-plan]
     runs-on: >-
       ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
       && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]'
@@ -4073,7 +4131,7 @@ jobs:
       group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('a100-cpu-{0}-graphviz-render-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     env:
-      FQ_COVERAGE_SHARDS: ${{ needs.coverage-plan.outputs.count }}
+      FQ_COVERAGE_SHARDS: "128"
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -4200,6 +4258,7 @@ jobs:
   ci-complete:
     name: CI complete
     needs:
+      - plan
       - pre-commit
       - prepare-source
       - quality
@@ -4241,13 +4300,11 @@ jobs:
     if: ${{ always() }}
     timeout-minutes: 2
     runs-on: ubuntu-latest
-    concurrency:
-      group: flagquantum-gh-4
-      queue: max
     steps:
       - name: Require every CI job to succeed before merging
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          SELECTED_JOBS: ${{ needs.plan.outputs.jobs }}
         run: |
           python3 - <<'PYTHON'
           import json
@@ -4255,9 +4312,19 @@ jobs:
           import sys
 
           results = json.loads(os.environ["NEEDS_JSON"])
-          failed = {name: job["result"] for name, job in results.items() if job["result"] != "success"}
-          if not results or failed:
-              print("CI did not complete successfully:", failed or "no job results", file=sys.stderr)
+          selected = set(json.loads(os.environ["SELECTED_JOBS"] or "[]"))
+          expected = selected | {"plan", "pre-commit"}
+          failed = {
+              name: results.get(name, {}).get("result", "missing")
+              for name in expected
+              if results.get(name, {}).get("result") != "success"
+          }
+          unexpected = {
+              name: job["result"] for name, job in results.items()
+              if name not in expected and job["result"] != "skipped"
+          }
+          if not selected or failed or unexpected:
+              print("CI selection failed:", failed, unexpected, file=sys.stderr)
               sys.exit(1)
-          print("All", len(results), "CI jobs succeeded")
+          print("All", len(expected), "selected CI jobs succeeded")
           PYTHON
