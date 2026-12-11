@@ -1655,7 +1655,7 @@ jobs:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-core-3-12') }}
     name: cpu-core (3.12)
     needs: [plan, prepare-source, cpu-core-3-12-tests, cpu-runtime]
-    runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    runs-on: ${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-shared' || 'ubuntu-latest' }}
     concurrency:
       group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('a100-cpu-{0}-cpu-core-3-12-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
