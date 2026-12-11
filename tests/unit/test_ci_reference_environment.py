@@ -33,7 +33,7 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "fault", ("none", "tls", "slow", "location", "permanent", "unsafe")
+    "fault", ("none", "tls", "slow", "expired", "location", "permanent", "unsafe")
 )
 def test_reference_transfer_resumes_without_exposing_credentials(
     tmp_path: Path,
@@ -43,6 +43,8 @@ def test_reference_transfer_resumes_without_exposing_credentials(
     calls = 0
     location_calls = 0
     output = tmp_path / "download.zip"
+    resumed = fault in {"tls", "slow", "expired"}
+    size = len(b"first last" if resumed else b"first ")
     signed_url = "https://blob.example/archive?secret=signed"
 
     class Opener:
@@ -52,6 +54,7 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             if fault == "location" and location_calls == 1:
                 raise TimeoutError("temporary location timeout")
             assert request.get_header("Authorization") == "Bearer private-token"
+            assert request.get_header("Cache-control") == "no-cache"
             headers = Message()
             headers["Location"] = signed_url
             raise HTTPError(request.full_url, 302, "Found", headers, None)
@@ -65,8 +68,9 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         assert arguments[arguments.index("--tls-max") + 1] == "1.2"
         assert arguments[arguments.index("--continue-at") + 1] == "-"
         assert "--http1.1" in arguments
-        assert float(arguments[arguments.index("--max-time") + 1]) <= 120
-        assert float(kwargs["timeout"]) <= 121
+        assert 1 <= float(arguments[arguments.index("--max-time") + 1]) <= 180
+        assert float(kwargs["timeout"]) <= 181
+        assert arguments[arguments.index("--max-filesize") + 1] == str(size)
         if calls == 1:
             output.write_bytes(b"first ")
         else:
@@ -76,9 +80,11 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         status = 35 if fault == "tls" and calls == 1 else 0
         if fault == "slow" and calls == 1:
             status = 28
+        if fault == "expired" and calls == 1:
+            return subprocess.CompletedProcess(arguments, 22, "403", signed_url)
         if fault == "permanent":
-            status = 22
-        return subprocess.CompletedProcess(arguments, status, "", signed_url)
+            return subprocess.CompletedProcess(arguments, 22, "404", signed_url)
+        return subprocess.CompletedProcess(arguments, status, "200", signed_url)
 
     monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
     monkeypatch.setattr(subprocess, "run", run)
@@ -102,6 +108,7 @@ def test_reference_transfer_resumes_without_exposing_credentials(
                 "private-token",
                 time.monotonic() + 60,
                 output,
+                size,
             )
         assert signed_url not in str(error.value)
         assert calls == 1
@@ -111,11 +118,25 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             "private-token",
             time.monotonic() + 540,
             output,
+            size,
         )
-        resumed = fault in {"tls", "slow"}
         assert calls == (2 if resumed else 1)
         assert output.read_bytes() == (b"first last" if resumed else b"first ")
         assert location_calls == (2 if resumed or fault == "location" else 1)
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    (
+        (556_073_451, 1361),
+        (746_759_304, 1725),
+        (1024**3, 1800),
+    ),
+)
+def test_reference_artifact_timeout_covers_large_archives(
+    size: int, expected: int
+) -> None:
+    assert environment._reference_artifact_timeout_seconds(size) == expected
 
 
 @pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))
@@ -133,8 +154,9 @@ def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
     entered = threading.Event()
     release = threading.Event()
 
-    def fetch(url: str, token: str, deadline: float, output: Path) -> None:
+    def fetch(url: str, token: str, deadline: float, output: Path, size: int) -> None:
         nonlocal calls
+        assert size == len(data)
         calls += 1
         output.write_bytes(data)
         entered.set()
@@ -269,7 +291,10 @@ def test_reference_download_checks_identity_and_archive_before_publication(
         assert token == "test-token"
         return json.dumps([] if fault == "metadata" else metadata).encode()
 
-    def read_archive(url: str, token: str, deadline: float, output: Path) -> None:
+    def read_archive(
+        url: str, token: str, deadline: float, output: Path, size: int
+    ) -> None:
+        assert size == len(payload)
         assert url.endswith("/actions/artifacts/7/zip")
         assert token == "test-token"
         if fault == "destination":
