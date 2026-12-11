@@ -23,6 +23,7 @@ from urllib.request import Request
 import pytest
 
 from tools.ci import ci_reference_environment as environment
+from tools.ci.pytest_shard import _write_shard_plan
 
 pytestmark = pytest.mark.unit
 
@@ -482,9 +483,7 @@ def test_packed_plan_is_covered_by_the_reference_manifest(
     reference_file = source / "reference.py"
     reference_file.write_text("reference = True\n")
     plan = tmp_path / "frozen-plan"
-    plan.mkdir()
-    (plan / "plan.json").write_text("{}")
-    (plan / "shard-0.txt").write_text("test_original\n")
+    _write_shard_plan(plan, ("tests/test_reference.py::test_original",), count=1)
     monkeypatch.setattr(
         environment, "_profile_source_paths", lambda *args: [reference_file]
     )
@@ -493,8 +492,8 @@ def test_packed_plan_is_covered_by_the_reference_manifest(
 
     bundle = tmp_path / "bundle"
     environment.pack(source, bundle, "full", plan=plan)
-    packed_shard = bundle / "plan/shard-0.txt"
-    assert packed_shard.read_text() == "test_original\n"
+    packed_shard = bundle / "plan/shard-0/nodes.txt"
+    assert packed_shard.read_text() == "tests/test_reference.py::test_original\n"
     environment.restore(bundle, tmp_path / "restored", "full", install=False)
     packed_shard.write_text("test_replacement\n")
     with pytest.raises(ValueError, match="SHA-256"):

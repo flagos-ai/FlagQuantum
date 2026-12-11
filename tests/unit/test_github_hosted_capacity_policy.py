@@ -502,7 +502,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     assert 'if [ "$FQ_REFERENCE_PROFILE" = full ]' in download["run"]
     assert 'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]' in download["run"]
     assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
-    assert '"$bundle_root/verified/plan/plan.json"' in download["run"]
+    assert '"$bundle_root/verified/plan/shard-0/selection.json"' in download["run"]
     assert "FQ_PYTEST_SHARD_PLAN=$plan_root/plan" in download["run"]
     for job_name in ("ftqc-reference", "graphviz-render"):
         steps = jobs[job_name]["steps"]

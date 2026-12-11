@@ -642,7 +642,7 @@ def pack(
     """Seal the already installed versions and sources for one consumer profile."""
     output.mkdir(parents=True, exist_ok=False)
     if plan is not None:
-        if not (plan / "plan.json").is_file():
+        if not (plan / "shard-0/selection.json").is_file():
             raise ValueError("The reference test plan is missing its manifest")
         shutil.copytree(plan, output / "plan")
     requirements = output / "requirements.txt"

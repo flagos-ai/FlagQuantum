@@ -813,7 +813,7 @@ jobs:
                   raise ValueError("The source retry helper text is incomplete")
               code = metadata["text"].encode()
               if len(code) != metadata["byteSize"]:
-                  raise ValueError("The source retry helper does not match its Git blob size")
+                  raise ValueError("The source retry helper does not match its Git blob SHA")
               return metadata["oid"], code
 
           output = Path(os.environ["FQ_CI_SOURCE_OUTPUT"])

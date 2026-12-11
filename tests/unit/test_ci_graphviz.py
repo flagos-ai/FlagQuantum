@@ -349,8 +349,12 @@ def test_render_tests_are_parallel_shards_with_a_bounded_restore_budget() -> Non
     )
     assert "--plan-shard --shard-count 6" in command
     assert "--shard-index ${{ matrix.shard }}" in command
-    plan = next(step for step in job["steps"] if step.get("id") == "graphviz-tests")
-    assert plan["env"]["FQ_PYTEST_SHARD_PLAN"] == "${{ runner.temp }}/fq-graphviz-plan"
+    action = yaml.safe_load(
+        (
+            root / ".github/actions/restore-ftqc-reference-environment/action.yml"
+        ).read_text()
+    )
+    assert "FQ_PYTEST_SHARD_PLAN=$plan_root/plan" in action["runs"]["steps"][0]["run"]
     assert "FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}" in command
 
     coverage = document["jobs"]["coverage"]
