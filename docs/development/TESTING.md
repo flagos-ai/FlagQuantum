@@ -1484,6 +1484,12 @@ CPU regressions. The broader `flagquantum-cpu-general` pool serves affected test
 files that need extra SDKs and both result aggregators. Hosted jobs still provide fork isolation and the existing Ubuntu package
 build baseline. The planner and source publisher retain hosted network access.
 
+Ordinary PRs build the Linux wheel and run its clean-environment smoke test on
+the same Ubuntu 22.04 job, in the source and fast-check concurrency group. This
+keeps the wheel smoke out of the bulk manylinux and compatibility queue. Daily
+and weekly validation retain the separate installed-wheel ABI matrix and sdist
+cold-install checks.
+
 The ordinary-job performance target is a 10-minute P95 from job start to
 completion, including setup and report upload. Check that target in Actions,
 with queue time and total PR feedback time measured separately. Failure

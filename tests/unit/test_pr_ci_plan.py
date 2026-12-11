@@ -23,7 +23,7 @@ def test_prose_does_not_allocate_computational_tests(paths: list[str]) -> None:
 
 def test_local_change_keeps_core_validation_without_full_matrices() -> None:
     selected = select_jobs(["flagquantum/algorithms/example.py"])
-    assert {"pr-focused-tests", "package-installed"} <= selected
+    assert {"pr-focused-tests", "package"} <= selected
     assert (
         not {
             "coverage",
@@ -65,7 +65,7 @@ def test_shared_core_expands_to_downstream_consumers() -> None:
 
 def test_runtime_change_keeps_native_regressions_without_unrelated_references() -> None:
     selected = select_jobs(["flagquantum/runtime/executors/local.py"])
-    assert {"pr-focused-tests", "package-installed"} <= selected
+    assert {"pr-focused-tests", "package"} <= selected
     assert "cpu-runtime" not in selected
     assert (
         not {"qiskit-compat", "azure-optional", "ftqc-reference", "graphviz-render"}
@@ -343,7 +343,7 @@ def test_jax_route_fix_keeps_scope_and_exact_changed_api_contract() -> None:
     ]
     jobs = select_jobs(paths)
     assert {"pr-focused-tests", "jax-optional", "distributed-cpu"} <= jobs
-    assert not {"azure-optional", "cpu-runtime", "coverage"} & jobs
+    assert not {"azure-optional", "cpu-runtime", "coverage", "package-installed"} & jobs
     assert select_gpu(paths)
     rows = pr_ci_plan.focused_matrix(paths)["include"]
     files = [file for row in rows for file in row["files"]]

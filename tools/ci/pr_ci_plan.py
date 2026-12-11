@@ -205,7 +205,6 @@ def select_jobs(paths: list[str], *, full: bool = False) -> set[str]:
         "quality-provenance",
         "quality-evidence-origins",
         "package",
-        "package-installed",
     }
     jobs.add(FOCUSED_JOB)
     if any(
