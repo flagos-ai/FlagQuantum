@@ -211,11 +211,11 @@ def test_gpu_queue_and_setup_get_full_budgets_after_slow_source(
         lane,
         [
             (188, [{"name": "prepare-source", "status": "queued", "steps": []}], None),
-            (540, [source_ready], None),
-            (710, [source_ready], None),
-            (715, [source_ready, runner_assigned], None),
-            (1290, [source_ready, runner_assigned], None),
-            (1300, [source_ready, science_completed], "success"),
+            (900, [source_ready], None),
+            (1070, [source_ready], None),
+            (1075, [source_ready, runner_assigned], None),
+            (1650, [source_ready, runner_assigned], None),
+            (1660, [source_ready, science_completed], "success"),
         ],
     )
     assert result["success"]
@@ -250,8 +250,8 @@ def test_missing_gpu_runner_times_out_after_source_is_ready(monkeypatch):
 
 def test_blocked_source_preparation_has_its_own_deadline(monkeypatch):
     result, cancelled = _gpu_attempt(
-        monkeypatch, "cuda", [(188, [], None), (601, [], None)]
+        monkeypatch, "cuda", [(188, [], None), (1201, [], None)]
     )
-    assert cancelled == [601]
+    assert cancelled == [1201]
     assert result["conclusion"] == "source-preparation-deadline"
     assert result["terminal"] is False

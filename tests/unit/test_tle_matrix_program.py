@@ -47,9 +47,9 @@ def test_rz_cx_ry_cx_fusion_dispatch(monkeypatch, rotation_wire):
         calls.append(wires)
         return reference(state, matrix, wires)
 
-    def fused_launch(state, rz, ry, rz_wire, control, target):
+    def fused_launch(state, rz, ry, rz_qubit, control, target):
         calls.append("fused")
-        state = reference(state, rz, (rz_wire,))
+        state = reference(state, rz, (rz_qubit,))
         state = reference(state, cx, (control, target))
         state = reference(state, ry, (target,))
         return reference(state, cx, (control, target))

@@ -28,7 +28,7 @@ def _launch_rz_cx_ry_cx(
     state: torch.Tensor,
     rz: torch.Tensor,
     ry: torch.Tensor,
-    rz_wire: int,
+    rz_qubit: int,
     control: int,
     target: int,
 ) -> torch.Tensor:
@@ -39,7 +39,7 @@ def _launch_rz_cx_ry_cx(
     with module.device(state.device):
         return cast(
             torch.Tensor,
-            kernel.launch_rz_cx_ry_cx(state, rz, ry, rz_wire, control, target),
+            kernel.launch_rz_cx_ry_cx(state, rz, ry, rz_qubit, control, target),
         )
 
 
@@ -96,18 +96,18 @@ def evolve_matrix_program(
     offset = 0
     while offset < len(gates):
         if fuse and gate_names[offset : offset + 4] == ("rz", "cx", "ry", "cx"):
-            rz_wires, cx_wires, ry_wires, closing_wires = qubits[offset : offset + 4]
+            rz_qubits, cx_wires, ry_wires, closing_wires = qubits[offset : offset + 4]
             control, target = cx_wires
             if (
                 cx_wires == closing_wires
                 and ry_wires == (target,)
-                and rz_wires in ((control,), (target,))
+                and rz_qubits in ((control,), (target,))
             ):
                 state = _launch_rz_cx_ry_cx(
                     state,
                     matrices[offset],
                     matrices[offset + 2],
-                    rz_wires[0],
+                    rz_qubits[0],
                     control,
                     target,
                 )

@@ -87,8 +87,8 @@ def test_bell_state_and_replay(route):
         assert triton_compiler_provenance()[0] == "flagtree"
 
 
-@pytest.mark.parametrize("rz_wire,control,target", [(4, 4, 0), (4, 0, 4)])
-def test_statevector_gate_fusion(route, monkeypatch, rz_wire, control, target):
+@pytest.mark.parametrize("rz_qubit,control,target", [(4, 4, 0), (4, 0, 4)])
+def test_statevector_gate_fusion(route, monkeypatch, rz_qubit, control, target):
     backend, device, physical_device = route
     if backend != "triton":
         pytest.skip("requires the Triton fusion path")
@@ -98,16 +98,16 @@ def test_statevector_gate_fusion(route, monkeypatch, rz_wire, control, target):
     launches = []
     launch = triton_program._launch_rz_cx_ry_cx
 
-    def record_launch(state, rz, ry, phase_wire, control_wire, target_wire):
-        launches.append((phase_wire, control_wire, target_wire))
-        return launch(state, rz, ry, phase_wire, control_wire, target_wire)
+    def record_launch(state, rz, ry, phase_qubit, control_qubit, target_qubit):
+        launches.append((phase_qubit, control_qubit, target_qubit))
+        return launch(state, rz, ry, phase_qubit, control_qubit, target_qubit)
 
     monkeypatch.setattr(triton_program, "_launch_rz_cx_ry_cx", record_launch)
     circuit = (
         fq.Circuit(5, dtype=torch.complex64)
         .h(control)
         .h(target)
-        .rz(rz_wire, 0.31)
+        .rz(rz_qubit, 0.31)
         .cx(control, target)
         .ry(target, 0.72)
         .cx(control, target)
@@ -117,7 +117,7 @@ def test_statevector_gate_fusion(route, monkeypatch, rz_wire, control, target):
         actual = fq.run(
             circuit, options=fq.ExecutionOptions(backend=backend, device=device)
         )
-    assert launches == [(rz_wire, control, target)]
+    assert launches == [(rz_qubit, control, target)]
     assert actual.statevector().device == physical_device
     torch.testing.assert_close(
         actual.statevector().cpu(), expected.statevector(), atol=2e-5, rtol=2e-5

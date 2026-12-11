@@ -20,7 +20,7 @@ _GPU_WORKER_JOBS = {
 # These budgets start when the preceding stage has finished. In particular the
 # CPU source producer's queue and artifact upload cannot consume GPU queue time.
 _GPU_GATE_TIMEOUTS = {
-    "source-preparation": 600,
+    "source-preparation": 1200,
     "gpu-runner-queue": 180,
     "gpu-setup": 600,
     "scientific-execution": 2400,

@@ -112,7 +112,7 @@ def launch_rz_cx_ry_cx(
     state: torch.Tensor,
     rz: torch.Tensor,
     ry: torch.Tensor,
-    rz_wire: int,
+    rz_qubit: int,
     control: int,
     target: int,
 ) -> torch.Tensor:
@@ -126,7 +126,7 @@ def launch_rz_cx_ry_cx(
         torch.view_as_real(ry),
         torch.view_as_real(output),
         pairs=pairs,
-        rz_bit=n_qubits - rz_wire - 1,
+        rz_bit=n_qubits - rz_qubit - 1,
         control_bit=n_qubits - control - 1,
         target_bit=n_qubits - target - 1,
         block=block,
