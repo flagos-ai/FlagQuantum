@@ -167,11 +167,10 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
                         )
                         assert step["with"]["digest-mismatch"] == "error"
     for controller in ("dispatch-single", "dispatch-pair"):
-        checkout = jobs[controller]["steps"][0]
-        assert set(checkout["with"]["sparse-checkout"].split()) == {
-            ".github/actions/upload-artifact",
-            "tools/ci",
-        }
+        checkout, dispatch, receipt = jobs[controller]["steps"]
+        assert checkout["with"]["path"] == dispatch["working-directory"]
+        assert checkout["with"]["sparse-checkout"] == "tools/ci"
+        assert receipt["with"]["path"] == "fq-gpu-dispatch/runner-attempts-*.json"
     assert local.count("run_with_watchdog.py") >= 10
     assert scheduled.count("run_with_watchdog.py") >= 8
     scale_lane = scheduled.split("local-scale-scheduled:", 1)[1]

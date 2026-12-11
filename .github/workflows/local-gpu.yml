@@ -223,22 +223,22 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
-          sparse-checkout: |
-            .github/actions/upload-artifact
-            tools/ci
+          path: fq-gpu-dispatch
+          sparse-checkout: tools/ci
       - name: Run complete GPU gate with bounded hardware failover
+        working-directory: fq-gpu-dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
           FQ_DISPATCH_SOURCE_ARTIFACT_KEY: ${{ needs.prepare-source.outputs.artifact-key }}
           FQ_DISPATCH_SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python tools/ci/runner_dispatch.py --gpu-gate cuda
-      - uses: ./.github/actions/upload-artifact
+      - uses: actions/upload-artifact@v7
         timeout-minutes: 6
         if: always()
         with:
           name: gpu-attempts-cuda
-          path: runner-attempts-*.json
+          path: fq-gpu-dispatch/runner-attempts-*.json
 
   dispatch-pair:
     name: two-gpu-distributed-required
@@ -255,22 +255,22 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
-          sparse-checkout: |
-            .github/actions/upload-artifact
-            tools/ci
+          path: fq-gpu-dispatch
+          sparse-checkout: tools/ci
       - name: Run complete GPU gate with bounded hardware failover
+        working-directory: fq-gpu-dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
           FQ_DISPATCH_SOURCE_ARTIFACT_KEY: ${{ needs.prepare-source.outputs.artifact-key }}
           FQ_DISPATCH_SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python tools/ci/runner_dispatch.py --gpu-gate cuda-pair
-      - uses: ./.github/actions/upload-artifact
+      - uses: actions/upload-artifact@v7
         timeout-minutes: 6
         if: always()
         with:
           name: gpu-attempts-cuda-pair
-          path: runner-attempts-*.json
+          path: fq-gpu-dispatch/runner-attempts-*.json
 
   one-gpu-local:
     name: Single-GPU execution attempt
