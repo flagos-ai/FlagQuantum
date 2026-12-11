@@ -199,7 +199,7 @@ jobs:
   dispatch-single:
     name: one-gpu-local
     needs: prepare-source
-    if: ${{ (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     permissions:
@@ -225,7 +225,7 @@ jobs:
   dispatch-pair:
     name: two-gpu-distributed-required
     needs: prepare-source
-    if: ${{ (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
     runs-on: ubuntu-latest
     timeout-minutes: 95
     permissions:
@@ -253,7 +253,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    if: ${{ inputs.worker == 'cuda' || inputs.qng_ablation || inputs.precision_frontier }}
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && (inputs.worker == 'cuda' || inputs.qng_ablation || inputs.precision_frontier) }}
     needs: prepare-source
     runs-on: ${{ fromJSON(inputs.pool || '["self-hosted","linux","gpu","flagquantum-local","a800-171"]') }}
     # The controller selects a CUDA-capable host; frozen manual campaigns keep 171.
@@ -559,7 +559,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    if: inputs.worker == 'cuda-pair'
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && inputs.worker == 'cuda-pair' }}
     needs: prepare-source
     runs-on: ${{ fromJSON(inputs.pool || '["self-hosted","linux","gpu","flagquantum-local","a800-171"]') }}
     concurrency:
@@ -807,7 +807,7 @@ jobs:
           path: hardware-run/
 
   validate-mc550-pool:
-    if: ${{ inputs.validate_mc550_pool }}
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && inputs.validate_mc550_pool }}
     needs: prepare-source
     runs-on: [self-hosted, linux, x64, flagquantum-mc550-cpu, "${{ matrix.host }}", "${{ matrix.slot }}"]
     timeout-minutes: 25
