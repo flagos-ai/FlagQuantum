@@ -1,7 +1,7 @@
-"""Train and replay a two-qubit circuit with torch on cuda.
+"""Train and replay a two-qubit circuit with jax on cpu.
 
 Run from the repository root:
-    python -m examples.simulation.routes.torch_cuda
+    python -m examples.simulation.routes.jax_cpu_statevector
 """
 
 from __future__ import annotations
@@ -16,27 +16,16 @@ import flagquantum as fq
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", default="cuda")
+    parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
-    if args.device.split(":", 1)[0] != "cuda":
-        parser.error("--device must select the cuda device family")
-
-    # Resolve the physical device through the same platform adapter as Runtime.
-    from flagquantum.compute.local import resolve_platform_device
-
-    physical_device = resolve_platform_device(args.device)
-    if physical_device.type == "cpu":
-        raise RuntimeError("The accelerator route resolved to CPU")
-    if physical_device.index is None:
-        physical_device = torch.empty(0, device=physical_device).device
-    if ":" in args.device:
-        assert physical_device.index == int(args.device.split(":", 1)[1])
+    if args.device.split(":", 1)[0] != "cpu":
+        parser.error("--device must select the cpu device family")
 
     # CPU scalar inputs retain gradients through device transfers.
     theta = torch.nn.Parameter(torch.tensor(0.7))
     circuit = fq.Circuit(2).ry(0, fq.Parameter("theta")).cx(0, 1)
     options = fq.ExecutionOptions(
-        backend="torch",
+        backend="jax",
         device=args.device,
         method="statevector",
         precision="complex64",
@@ -44,7 +33,9 @@ def main() -> None:
         allow_backend_fallback=False,
     )
     first = fq.run(circuit, options=options, inputs={"theta": theta})
-    assert first.statevector().device == physical_device
+    assert first.statevector().device.type == "cpu"
+    assert first.runtime["simulation_engine"] == "jax_statevector"
+    assert first.runtime["jax_platform"] == "cpu"
     # Independent reference: cos(theta/2)|00> + sin(theta/2)|11>.
     expected = torch.zeros(1, 4, dtype=torch.complex64)
     expected[0, 0] = (theta.detach() / 2).cos()
@@ -76,7 +67,7 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "backend": "torch",
+                "backend": "jax",
                 "requested_device": args.device,
                 "actual_device": str(first.statevector().device),
                 "initial_loss": float(loss.detach().cpu()),

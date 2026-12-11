@@ -168,9 +168,8 @@ def test_copyable_route_example(route, monkeypatch):
 
     backend, device, _ = route
     family = device.split(":", 1)[0]
-    example_name = f"{backend}_{family}"
-    if backend == "triton":
-        example_name += "_statevector"
-    example = importlib.import_module(f"examples.simulation.routes.{example_name}")
+    example = importlib.import_module(
+        f"examples.simulation.routes.{backend}_{family}_statevector"
+    )
     monkeypatch.setattr(sys, "argv", [example.__file__, "--device", device])
     example.main()

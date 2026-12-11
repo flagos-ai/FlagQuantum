@@ -7,13 +7,13 @@ execution route. The method selects the simulation representation.
 
 | Route | Example | Command | Required environment |
 | --- | --- | --- | --- |
-| Torch CPU | [torch_cpu.py](torch_cpu.py) | `python -m examples.simulation.routes.torch_cpu` | CPU PyTorch; optional C++ acceleration |
-| Torch CUDA | [torch_cuda.py](torch_cuda.py) | `python -m examples.simulation.routes.torch_cuda` | CUDA PyTorch and GPU |
-| Torch FlagOS | [torch_flagos.py](torch_flagos.py) | `python -m examples.simulation.routes.torch_flagos` | Torch-FL and supported vendor runtime/device |
+| Torch CPU statevector | [torch_cpu_statevector.py](torch_cpu_statevector.py) | `python -m examples.simulation.routes.torch_cpu_statevector` | CPU PyTorch; optional C++ acceleration |
+| Torch CUDA statevector | [torch_cuda_statevector.py](torch_cuda_statevector.py) | `python -m examples.simulation.routes.torch_cuda_statevector` | CUDA PyTorch and GPU |
+| Torch FlagOS statevector | [torch_flagos_statevector.py](torch_flagos_statevector.py) | `python -m examples.simulation.routes.torch_flagos_statevector` | Torch-FL and supported vendor runtime/device |
 | Triton CUDA statevector | [triton_cuda_statevector.py](triton_cuda_statevector.py) | `python -m examples.simulation.routes.triton_cuda_statevector` | CUDA PyTorch, upstream Triton and GPU |
 | Triton FlagOS statevector | [triton_flagos_statevector.py](triton_flagos_statevector.py) | `python -m examples.simulation.routes.triton_flagos_statevector` | Torch-FL, FlagTree, TLE load support and compatible hardware |
-| JAX CPU | [jax_cpu.py](jax_cpu.py) | `python -m examples.simulation.routes.jax_cpu` | CPU PyTorch and JAX |
-| JAX CUDA | [jax_cuda.py](jax_cuda.py) | `python -m examples.simulation.routes.jax_cuda` | CUDA PyTorch, CUDA JAX and GPU |
+| JAX CPU statevector | [jax_cpu_statevector.py](jax_cpu_statevector.py) | `python -m examples.simulation.routes.jax_cpu_statevector` | CPU PyTorch and JAX |
+| JAX CUDA statevector | [jax_cuda_statevector.py](jax_cuda_statevector.py) | `python -m examples.simulation.routes.jax_cuda_statevector` | CUDA PyTorch, CUDA JAX and GPU |
 
 For CPU JAX, install the repository extra with `pip install -e '.[jax]'`.
 CUDA requires JAX's CUDA distribution matching the host driver/runtime.
