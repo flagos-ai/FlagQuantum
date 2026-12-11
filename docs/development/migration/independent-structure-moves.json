@@ -39972,6 +39972,14 @@
       "new": "flagquantum/algorithms/optimization/classical/spsa.py",
       "symbols": [],
       "compatibility": "none"
+    },
+    {
+      "group": "density-matrix-published-package",
+      "old": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "symbols": [],
+      "same_import_path": true,
+      "compatibility": "published package namespace retained; numerical definitions live under torch"
     }
   ],
   "retired_namespace_parents": [
