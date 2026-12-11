@@ -51,6 +51,38 @@ vendor adaptation, keep changes in Compute unless a demonstrated compiler or
 kernel incompatibility belongs to Simulation. Public schema or signature
 changes follow the existing API approval process.
 
+## Method implementation migrations
+
+Moving numerics into a method's torch/, jax/ or triton/ directory changes its
+implementation owner. Preserve method-level imports used by Circuit, Runtime,
+algorithms and QEC consumers. A file move must not hard-code a framework in those
+callers or bypass an existing numerical replacement boundary. Framework-specific
+helpers remain inside their implementation package. Retained import adapters
+must document their owner and removal conditions.
+
+Runtime admission in simulation_routes.py remains authoritative for the unified
+backend/device/method combination. Method-local dispatch selects eligible
+cataloged operators within an admitted implementation; it does not select a
+different simulation method, authorize a fallback or activate a device. Reserved
+directories do not register capabilities. Existing JAX statevector support does
+not imply JAX density-matrix or dynamics support.
+
+Before adding another framework implementation, verify its supported operations,
+precision, batching, device placement, gradients and derivative order, noise,
+shots and classical control against existing admission and execution contracts.
+Keep unsupported combinations rejected, preserve explicit backend requests and
+record the actual route through the existing plan/result evidence. Any support
+expansion needs execution and rejection tests, including bridge ownership and
+gradient behavior when Torch invokes JAX. Reuse the existing route and autograd
+mechanisms rather than introducing another registry.
+
+Review a migration as a whole before pushing: public signatures and exports;
+old imports and serialization; replacement behavior through all consumers;
+optional-dependency import isolation; numerical values and gradients; dtype,
+device and RNG behavior; catalog rejection and route evidence; relocation
+records; and accurate implementation documentation. The migration passes only
+when these boundaries and its relevant scientific tests pass together.
+
 ## Verification workflow
 
 Start with the public CPU workflow:

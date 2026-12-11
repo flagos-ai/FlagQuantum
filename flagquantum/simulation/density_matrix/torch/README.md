@@ -13,8 +13,9 @@ Catalog authorization remains in `../dispatch.py`; kernel definitions and launch
 implementations remain in `simulation/kernels/`. These modules consume Core
 semantics and do not select resources or organize Runtime execution.
 
-The density-matrix package retains its published entry points. Runtime's noise
-registry deliberately calls that package seam so replacing the numerical
-implementation continues to work. Other numerical consumers import the owner.
+The density-matrix package retains its published entry points. Runtime, Circuit
+and algorithm consumers retain that package seam so replacing the numerical
+implementation continues to work. Framework-specific imports remain inside the
+implementation package.
 JAX and Triton directories retain their documented reserved status; this move
 adds no supported framework/device combinations.
