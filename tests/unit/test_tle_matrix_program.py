@@ -39,6 +39,53 @@ def test_complex_state_and_matrix_vjp(monkeypatch, wires):
         torch.testing.assert_close(actual_grad, expected_grad)
 
 
+@pytest.mark.parametrize("rotation_wire", [0, 2])
+def test_rz_cx_ry_cx_fusion_dispatch(monkeypatch, rotation_wire):
+    calls = []
+
+    def launch(state, matrix, wires):
+        calls.append(wires)
+        return reference(state, matrix, wires)
+
+    def fused_launch(state, rz, ry, rz_wire, control, target):
+        calls.append("fused")
+        state = reference(state, rz, (rz_wire,))
+        state = reference(state, cx, (control, target))
+        state = reference(state, ry, (target,))
+        return reference(state, cx, (control, target))
+
+    monkeypatch.setattr(tle_program, "_launch", launch)
+    monkeypatch.setattr(tle_program, "_launch_rz_cx_ry_cx", fused_launch)
+    from flagquantum.simulation.matrices import GATE_MAT_DICT
+
+    control, target = 2, 0
+    rz = GATE_MAT_DICT["rz"](torch.tensor([0.31])).to(torch.complex64).reshape(2, 2)
+    ry = GATE_MAT_DICT["ry"](torch.tensor([0.72])).to(torch.complex64).reshape(2, 2)
+    cx = GATE_MAT_DICT["cx"].to(torch.complex64)
+    matrices = (ry, rz, cx, ry, cx, ry)
+    wires = (
+        (control,),
+        (rotation_wire,),
+        (control, target),
+        (target,),
+        (control, target),
+        (control,),
+    )
+    names = ("ry", "rz", "cx", "ry", "cx", "ry")
+    options = {"qubits": wires, "n_qubits": 3, "device": "cpu"}
+    expected = tle_program.evolve_matrix_program(matrices, **options)
+    calls.clear()
+    actual = tle_program.evolve_matrix_program(matrices, gate_names=names, **options)
+    assert calls == [(control,), "fused", (control,)]
+    torch.testing.assert_close(actual, expected)
+
+    matrices = (*matrices[:3], ry.requires_grad_(), *matrices[4:])
+    calls.clear()
+    training = tle_program.evolve_matrix_program(matrices, gate_names=names, **options)
+    assert calls == list(wires)
+    assert torch.autograd.grad(training.real.sum(), ry)[0].shape == (2, 2)
+
+
 def test_multiple_gate_parameter_gradients(monkeypatch):
     monkeypatch.setattr(tle_program, "_launch", reference)
     angles = torch.tensor([0.37, -0.62], requires_grad=True)
