@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 FULL_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
 
+QUALIFIED_RUNTIME_CPU_ROUTE = FULL_CPU_ROUTE.replace(
+    '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
+    '(matrix.runner == \'flagquantum-a800-cpu\' && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu","flagquantum-core-qualified"]\')',
+)
+
 
 def _inventoried_r300_labels() -> set[str]:
     validation = yaml.safe_load((WORKFLOWS / "r300-validation.yml").read_text())
@@ -51,6 +56,7 @@ def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
         ) in (
             expected,
             FULL_CPU_ROUTE,
+            QUALIFIED_RUNTIME_CPU_ROUTE,
             FULL_CPU_ROUTE.replace(
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
                 'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
@@ -487,37 +493,41 @@ def test_core_routes_verify_their_actual_qualified_recipient_before_image_attach
     assert all(row["runner"].startswith(("fq-bw1100-", "fq-mc550-")) for row in slots)
 
 
-def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
+def test_mixed_runtime_partitions_use_the_qualified_bw_pool() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
-    rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
+    job = jobs["cpu-runtime"]
+    assert " ".join(job["runs-on"].split()) == QUALIFIED_RUNTIME_CPU_ROUTE
+    rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
     assert all(
         row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
         for row in rows
     )
-    assert all(row["hosted-bucket"] != 5 for row in rows)
-    expected = {
-        30: "fq-bw1100-16-cpu15-validation",
-        31: "fq-bw1100-2-cpu14-validation",
-    }
-    assert {index: rows[index]["runner"] for index in expected} == expected
     bw17_overflow = {38, 46, 54, 62, 70, 78, 86, 94, 102, 110, 118, 126}
-    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124} | bw17_overflow
-    assert {
-        row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
-    } == pooled
-    recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
-    assert len(set(recipients)) == len(recipients) == 80
-    record = json.loads(
-        (
-            ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
-        ).read_text()
+    a800_shards = set(range(30)) | {47, 68, 69, 85, 96, 124} | bw17_overflow
+    assert {row["shard"]: row["runner"] for row in rows} == {
+        shard: (
+            "flagquantum-a800-cpu" if shard in a800_shards else "flagquantum-bw1100-cpu"
+        )
+        for shard in range(128)
+    }
+    qualification = next(
+        step
+        for step in job["steps"]
+        if step.get("name") == "Verify the selected Core pool recipient qualification"
     )
-    assert set(recipients) <= {row["selector"] for row in record["qualified_slots"]}
-    for name in ("cpu-core", "cpu-core-3-12-tests"):
-        assert all(value not in jobs[name]["runs-on"] for value in expected.values())
-    coverage = (ROOT / "tools/ci/ci_coverage_plan.py").read_text()
-    assert all(value not in coverage for value in expected.values())
+    assert qualification["if"] == (
+        "runner.environment == 'self-hosted' && matrix.runner == 'flagquantum-bw1100-cpu'"
+    )
+    assert qualification["run"] == (
+        "python3 -I tools/ci/ci_cpu_cache_qualification.py --profile core-py3.12"
+    )
+    attach = next(
+        step
+        for step in job["steps"]
+        if step.get("uses") == "./.github/actions/offline-cpu"
+    )
+    assert job["steps"].index(qualification) < job["steps"].index(attach)
 
 
 def test_full_older_python_selections_cover_all_sixteen_shards_on_qualified_pool() -> (

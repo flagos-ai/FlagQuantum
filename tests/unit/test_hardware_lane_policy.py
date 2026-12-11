@@ -43,7 +43,7 @@ PREINSTALLED_A800_CPU_ROUTE = A800_CPU_ROUTE.replace(
 
 QUALIFIED_RUNTIME_CPU_ROUTE = A800_CPU_ROUTE.replace(
     '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
-    'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
+    '(matrix.runner == \'flagquantum-a800-cpu\' && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu","flagquantum-core-qualified"]\')',
 )
 
 QUALIFIED_CORE_CPU_ROUTE = A800_CPU_ROUTE.replace(
