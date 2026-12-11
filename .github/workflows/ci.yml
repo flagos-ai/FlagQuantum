@@ -769,49 +769,56 @@ jobs:
           from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
 
-          owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
-          query = """query($owner:String!,$name:String!,$expression:String!){
-            repository(owner:$owner,name:$name){object(expression:$expression){
-              ... on Blob{oid byteSize isBinary isTruncated text}
-            }}
-          }"""
-          request = Request(
-              os.environ["GITHUB_GRAPHQL_URL"],
-              data=json.dumps({"query": query, "variables": {
-                  "owner": owner, "name": repository,
-                  "expression": os.environ["GITHUB_SHA"] + ":tools/ci/ci_source_archive.py",
-              }}).encode(),
-              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                       "Content-Type": "application/json"},
-          )
-          for attempt in range(3):
-              try:
-                  with urlopen(request, timeout=10) as response:
-                      result = json.load(response)
-                  break
-              except HTTPError as error:
-                  if error.code not in (408, 429) and not 500 <= error.code <= 599:
-                      raise
-                  if attempt == 2:
-                      raise
-              except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
-                  if attempt == 2:
-                      raise
-          if result.get("errors"):
-              raise ValueError("GitHub rejected the source retry helper query")
-          metadata = result["data"]["repository"]["object"]
-          if metadata["isBinary"] or metadata["isTruncated"]:
-              raise ValueError("The source retry helper text is incomplete")
-          code = metadata["text"].encode()
-          digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
-          if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
-              raise ValueError("The source retry helper does not match its Git blob SHA")
-          with tempfile.TemporaryDirectory(prefix="ci-source-retry-helper-", dir=os.environ["RUNNER_TEMP"]) as temporary:
-              helper = Path(temporary) / "ci_source_archive.py"
-              helper.write_bytes(code)
-              sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
-                          "--artifact-output", os.environ["FQ_CI_SOURCE_OUTPUT"]]
-              runpy.run_path(str(helper), run_name="__main__")
+          output = Path(os.environ["FQ_CI_SOURCE_OUTPUT"])
+          helper = output.parent / ("ci-source-helper-" + os.environ["GITHUB_SHA"] + ".py")
+          if helper.is_symlink():
+              raise ValueError("The job-local source helper must not be a symlink")
+          if not helper.is_file():
+              owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+              query = """query($owner:String!,$name:String!,$expression:String!){
+                repository(owner:$owner,name:$name){object(expression:$expression){
+                  ... on Blob{oid byteSize isBinary isTruncated text}
+                }}
+              }"""
+              request = Request(
+                  os.environ["GITHUB_GRAPHQL_URL"],
+                  data=json.dumps({"query": query, "variables": {
+                      "owner": owner, "name": repository,
+                      "expression": os.environ["GITHUB_SHA"] + ":tools/ci/ci_source_archive.py",
+                  }}).encode(),
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Content-Type": "application/json"},
+              )
+              for attempt in range(3):
+                  try:
+                      with urlopen(request, timeout=10) as response:
+                          result = json.load(response)
+                      break
+                  except HTTPError as error:
+                      if error.code not in (408, 429) and not 500 <= error.code <= 599:
+                          raise
+                      if attempt == 2:
+                          raise
+                  except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
+                      if attempt == 2:
+                          raise
+              if result.get("errors"):
+                  raise ValueError("GitHub rejected the source retry helper query")
+              metadata = result["data"]["repository"]["object"]
+              if metadata["isBinary"] or metadata["isTruncated"]:
+                  raise ValueError("The source retry helper text is incomplete")
+              code = metadata["text"].encode()
+              digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
+              if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+                  raise ValueError("The source retry helper does not match its Git blob SHA")
+              with tempfile.NamedTemporaryFile(dir=output.parent) as staged:
+                  staged.write(code)
+                  staged.flush()
+                  os.fchmod(staged.fileno(), 0o400)
+                  os.link(staged.name, helper)
+          sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
+                      "--artifact-output", str(output)]
+          runpy.run_path(str(helper), run_name="__main__")
           PYTHON
       - &source_transport_3
         name: Use the successful incremental source retry

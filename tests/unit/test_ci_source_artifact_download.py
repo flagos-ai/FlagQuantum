@@ -513,7 +513,11 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
     if tampered:
         metadata["text"] += "\nraise RuntimeError('must never execute')\n"
 
+    helper_queries = 0
+
     def query(request: source.Request, timeout: float) -> io.BytesIO:
+        nonlocal helper_queries
+        helper_queries += 1
         assert timeout == 10 and request.data is not None
         assert (
             json.loads(request.data)["variables"]["expression"]
@@ -559,6 +563,11 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
         else:
             exec(compile(script, "pre-checkout-loader", "exec"), {})
             assert (output / "source.pack").read_bytes() == bundle["pack"]
+            retry = tmp_path / "second-loader-retry"
+            monkeypatch.setenv("FQ_CI_SOURCE_OUTPUT", str(retry))
+            exec(compile(script, "pre-checkout-loader", "exec"), {})
+            assert (retry / "source.pack").read_bytes() == bundle["pack"]
+            assert helper_queries == 1
     finally:
         sys.argv = original
 

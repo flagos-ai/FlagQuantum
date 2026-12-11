@@ -31,7 +31,11 @@ ROOT = Path(__file__).resolve().parents[2]
     ],
 )
 def test_actual_helper_bootstrap_retries_transport_and_verifies_bytes(
-    workflow: str, fault: str, attempts: int, error: type[Exception] | None
+    workflow: str,
+    fault: str,
+    attempts: int,
+    error: type[Exception] | None,
+    tmp_path: Path,
 ) -> None:
     script = next(
         step["run"]
@@ -39,7 +43,12 @@ def test_actual_helper_bootstrap_retries_transport_and_verifies_bytes(
         for step in steps
         if step.get("id") == "source-incremental-retry"
     )
-    bootstrap = script.split("\n", 1)[1].split("with tempfile.TemporaryDirectory", 1)[0]
+    save_step = (
+        "with tempfile.NamedTemporaryFile"
+        if workflow == "ci.yml"
+        else "with tempfile.TemporaryDirectory"
+    )
+    bootstrap = script.split("\n", 1)[1].split(save_step, 1)[0]
     code = b"verified helper bytes\n"
     oid = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code).hexdigest()
     payload = json.dumps(
@@ -83,6 +92,7 @@ def test_actual_helper_bootstrap_retries_transport_and_verifies_bytes(
                 "GITHUB_GRAPHQL_URL": "https://example.test/graphql",
                 "GITHUB_SHA": "a" * 40,
                 "GH_TOKEN": "test-only",
+                "FQ_CI_SOURCE_OUTPUT": str(tmp_path / "source"),
             },
         ),
         patch("urllib.request.urlopen", request),
