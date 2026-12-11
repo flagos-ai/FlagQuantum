@@ -148,14 +148,24 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
     assert jobs["prepare-source"]["needs"] == "plan"
     assert jobs["prepare-source"]["if"] == (
         "${{ !cancelled() && (github.event_name != 'pull_request' || "
-        "needs.plan.outputs.gpu == 'true') }}"
+        "needs.plan.outputs.gpu == 'true') && "
+        "!(inputs.source_artifact_key && (inputs.worker == 'cuda' || inputs.worker == 'cuda-pair')) }}"
     )
     # A skipped planner otherwise propagates through the successful publisher.
-    for job in jobs.values():
+    gpu_workers = {"one-gpu-local", "two-gpu-distributed-required"}
+    for name, job in jobs.items():
         if job.get("needs") == "prepare-source":
-            assert (
-                "!cancelled() && needs.prepare-source.result == 'success'" in job["if"]
-            )
+            assert "!cancelled()" in job["if"]
+            assert "needs.prepare-source.result == 'success'" in job["if"]
+            if name in gpu_workers:
+                assert "needs.prepare-source.result == 'skipped'" in job["if"]
+                for step in job["steps"]:
+                    if step.get("uses") == "actions/download-artifact@v8.0.2":
+                        assert (
+                            step["with"]["run-id"]
+                            == "${{ steps.source-stage.outputs.artifact-run }}"
+                        )
+                        assert step["with"]["digest-mismatch"] == "error"
     for controller in ("dispatch-single", "dispatch-pair"):
         checkout = jobs[controller]["steps"][0]
         assert set(checkout["with"]["sparse-checkout"].split()) == {

@@ -99,6 +99,15 @@ def attempt(
             "revision": os.environ["GITHUB_SHA"],
         }
     )
+    if gpu_gate:
+        source_artifact_key = os.environ.get("FQ_DISPATCH_SOURCE_ARTIFACT_KEY", "")
+        source_head_sha = os.environ.get("FQ_DISPATCH_SOURCE_HEAD_SHA", "")
+        if not re.fullmatch(r"[1-9][0-9]*-[1-9][0-9]*", source_artifact_key):
+            raise ValueError("Expected a published source artifact run and attempt")
+        if not re.fullmatch(r"[0-9a-f]{40}", source_head_sha):
+            raise ValueError("Expected the source publisher's exact workflow head")
+        inputs["source_artifact_key"] = source_artifact_key
+        inputs["source_head_sha"] = source_head_sha
     title = f"GPU {lane} {ticket}" if gpu_gate else f"FlagCICD worker {ticket}"
     scientific_names = (
         {"One-GPU local behavior", "Required two-GPU correctness and lifecycle gate"}
@@ -163,7 +172,9 @@ def attempt(
         phase = ", ".join(active_steps) or "queued"
         if gpu_gate and not active_steps:
             phase = (
-                "waiting for source" if gpu_queue_started is None else "waiting for GPU"
+                "waiting for worker startup"
+                if gpu_queue_started is None
+                else "waiting for GPU"
             )
         print(
             f"{pool}: {run['html_url']} status={run['status']} "
@@ -217,7 +228,7 @@ def attempt(
                 "success": False,
                 "terminal": scientific_started or bootstrap_timed_out,
                 "conclusion": (
-                    "source-preparation-deadline" if bootstrap_timed_out else "deadline"
+                    "worker-startup-deadline" if bootstrap_timed_out else "deadline"
                 ),
             }
         time.sleep(15)

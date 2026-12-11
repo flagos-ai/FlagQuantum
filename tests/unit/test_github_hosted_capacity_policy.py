@@ -21,6 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 SHARED_BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(8))
+PR_FAST_BUCKETS = {
+    "ci.yml:prepare-source": "flagquantum-gh-pr-source",
+    "ci.yml:pre-commit": "flagquantum-gh-pr-hygiene",
+}
 PR_QUALITY_SLOTS = {
     "ci.yml:quality": 0,
     "ci.yml:quality-style": 1,
@@ -90,6 +94,13 @@ def _groups(job: dict[str, object]) -> set[str]:
     )
     if quality:
         return set(quality.groups())
+    fast = re.fullmatch(
+        r"\$\{\{ \(github\.event_name == 'pull_request' && needs\.plan\.outputs\.full"
+        r" == 'false'\) && '(flagquantum-gh-pr-(?:source|hygiene))' \|\| '(flagquantum-gh-5)' \}\}",
+        group,
+    )
+    if fast:
+        return set(fast.groups())
     # Evaluate the hosted fallback of both trusted-pool selectors. Their CPU
     # arms have independent groups and do not consume hosted capacity.
     group = re.sub(
@@ -200,6 +211,9 @@ def test_every_github_hosted_job_joins_a_bucket() -> None:
                 f"flagquantum-gh-{slot}",
             }, key
             continue
+        if key in PR_FAST_BUCKETS:
+            assert groups == {PR_FAST_BUCKETS[key], "flagquantum-gh-5"}
+            continue
         for group in sorted(groups - SHARED_BUCKETS):
             offenders.append(f"{key} joins {group!r}")
     assert not offenders, (
@@ -232,7 +246,7 @@ def test_the_buckets_in_use_are_exactly_the_declared_capacity() -> None:
             continue
         used |= _groups(job)
 
-    declared = SHARED_BUCKETS | PR_QUALITY_BUCKETS
+    declared = SHARED_BUCKETS | PR_QUALITY_BUCKETS | frozenset(PR_FAST_BUCKETS.values())
     assert used == declared, (
         f"unused buckets {sorted(declared - used)}; "
         f"undeclared buckets {sorted(used - declared)}"
@@ -257,7 +271,7 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         name
         for name, definition in _document("ci.yml")["jobs"].items()
         if not definition.get("needs")
-    ] == ["plan", "pre-commit"]
+    ] == ["plan"]
     tier_steps = []
     for job in (
         "cpu-core",
@@ -1339,6 +1353,9 @@ def test_source_and_fast_checks_have_capacity_outside_bulk_matrices() -> None:
             continue
         if key == "ci.yml:package":
             assert groups == {"flagquantum-gh-4", "flagquantum-gh-5"}
+            continue
+        if key in PR_FAST_BUCKETS:
+            assert groups == {"flagquantum-gh-5", PR_FAST_BUCKETS[key]}
             continue
         if key in entries:
             assert groups == {"flagquantum-gh-5"}, key
