@@ -606,10 +606,10 @@ def _density_matrix_output(
     matrix means.
     """
 
-    from flagquantum.simulation.density_matrix.torch.evolution import (
-        density_matrix,
-        reduced_density_matrix,
-    )
+    from flagquantum.simulation import density_matrix as density_simulation
+
+    density_matrix = density_simulation.density_matrix
+    reduced_density_matrix = density_simulation.reduced_density_matrix
 
     if getattr(noise_model, "readout_rules", ()):
         raise ValueError(
