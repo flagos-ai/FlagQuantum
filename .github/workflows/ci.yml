@@ -754,6 +754,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.incremental-source }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: &source_artifact_retry_loader |
           timeout --kill-after=5s 415s python3 - <<'PYTHON'
@@ -879,6 +880,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_PUBLISHED_SOURCE: ${{ needs.prepare-source.outputs.full-source }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
         run: *source_artifact_retry_loader
       - &source_transport_6
