@@ -13,14 +13,8 @@ on:
       - docker/compose.dev.yaml
       - pyproject.toml
       - .github/workflows/publish-dev-container.yml
-  push:
-    branches: [main]
-    paths:
-      - docker/dev/**
-      - docker/compose.dev.yaml
-      - pyproject.toml
-      - flagquantum/**
-      - .github/workflows/publish-dev-container.yml
+  schedule:
+    - cron: "53 18 * * 1"
 
 concurrency:
   group: publish-dev-container-${{ github.ref }}

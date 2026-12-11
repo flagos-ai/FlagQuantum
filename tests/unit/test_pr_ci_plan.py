@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from tools.ci import pr_ci_plan
-from tools.ci.pr_ci_plan import select_gpu, select_jobs, workflow_jobs
+from tools.ci.pr_ci_plan import expanded_jobs, select_gpu, select_jobs
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +23,7 @@ def test_prose_does_not_allocate_computational_tests(paths: list[str]) -> None:
 
 def test_local_change_keeps_core_validation_without_full_matrices() -> None:
     selected = select_jobs(["flagquantum/algorithms/example.py"])
-    assert {"cpu-core-3-12-tests", "cpu-runtime", "package-installed"} <= selected
+    assert {"pr-focused-tests", "package"} <= selected
     assert (
         not {
             "coverage",
@@ -44,11 +44,11 @@ def test_local_change_keeps_core_validation_without_full_matrices() -> None:
         "tools/ci/pr_ci_plan.py",
         "unknown/file.py",
         "docs/example.py",
-        "tests/test_unclassified.py",
+        "tests/fixtures/shared.json",
     ],
 )
 def test_unknown_and_infrastructure_changes_fail_closed(path: str) -> None:
-    assert select_jobs([path]) == workflow_jobs()
+    assert select_jobs([path]) == expanded_jobs()
 
 
 def test_shared_core_expands_to_downstream_consumers() -> None:
@@ -65,7 +65,8 @@ def test_shared_core_expands_to_downstream_consumers() -> None:
 
 def test_runtime_change_keeps_native_regressions_without_unrelated_references() -> None:
     selected = select_jobs(["flagquantum/runtime/executors/local.py"])
-    assert {"cpu-runtime", "distributed-cpu", "cpu-core-3-12-tests"} <= selected
+    assert {"pr-focused-tests", "package"} <= selected
+    assert "cpu-runtime" not in selected
     assert (
         not {"qiskit-compat", "azure-optional", "ftqc-reference", "graphviz-render"}
         & selected
@@ -91,20 +92,37 @@ def test_full_suite_label_expands_without_fetching_changed_paths(
         assert values == {"gpu": "true"}
     else:
         assert values["full"] == "true"
-        assert set(json.loads(values["jobs"])) == workflow_jobs()
+        assert set(json.loads(values["jobs"])) == expanded_jobs()
 
 
-@pytest.mark.parametrize("event_name", ["push", "schedule", "workflow_dispatch"])
-def test_main_schedule_and_manual_events_select_complete_graph(
-    event_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "event_name,schedule",
+    [
+        ("schedule", pr_ci_plan.DAILY_CPU_SCHEDULE),
+        ("schedule", pr_ci_plan.WEEKLY_SCHEDULE),
+        ("workflow_dispatch", None),
+    ],
+)
+def test_daily_cpu_weekly_and_manual_plans(
+    event_name: str,
+    schedule: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     output = tmp_path / "output"
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"schedule": schedule}))
     monkeypatch.setenv("GITHUB_EVENT_NAME", event_name)
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr(sys, "argv", ["pr_ci_plan.py"])
     pr_ci_plan.main()
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert set(json.loads(values["jobs"])) == workflow_jobs()
+    daily = schedule == pr_ci_plan.DAILY_CPU_SCHEDULE
+    assert set(json.loads(values["jobs"])) == (
+        pr_ci_plan.DAILY_CPU_JOBS if daily else expanded_jobs()
+    )
+    assert values["full"] == str(not daily).lower()
 
 
 @pytest.mark.parametrize("label,expected", [("gpu", True), ("unrelated", False)])
@@ -195,7 +213,7 @@ def test_gate_accepts_only_intentionally_skipped_checks() -> None:
 
 
 def test_manual_and_scheduled_validation_keep_every_job() -> None:
-    assert select_jobs(["README.md"], full=True) == workflow_jobs()
+    assert select_jobs(["README.md"], full=True) == expanded_jobs()
     assert set(JOBS["ci-complete"]["needs"]) == set(JOBS) - {"ci-complete"}
 
 
@@ -303,7 +321,7 @@ def test_changed_paths_rejects_revision_race(monkeypatch) -> None:
 
 def test_benchmark_changes_add_runtime_and_distributed_validation() -> None:
     selected = select_jobs(["benchmarks/audit_results.py"])
-    assert {"cpu-runtime", "distributed-cpu"} <= selected
+    assert {"pr-focused-tests", "distributed-cpu"} <= selected
 
 
 def test_every_conditional_job_uses_plan_and_aggregate() -> None:
@@ -313,3 +331,55 @@ def test_every_conditional_job_uses_plan_and_aggregate() -> None:
         if name in {"plan", "pre-commit", "ci-complete"}:
             continue
         assert "plan.outputs.jobs" in job.get("if", ""), name
+
+
+def test_jax_route_fix_keeps_scope_and_exact_changed_api_contract() -> None:
+    paths = [
+        "flagquantum/compute/local/registry.py",
+        "flagquantum/runtime/execution_plan_contract.py",
+        "flagquantum/runtime/executors/jax/statevector/local.py",
+        "tests/api_contract/test_simulation_routes.py",
+        "tests/unit/test_platform_runtime.py",
+    ]
+    jobs = select_jobs(paths)
+    assert {"pr-focused-tests", "jax-optional", "distributed-cpu"} <= jobs
+    assert not {"azure-optional", "cpu-runtime", "coverage", "package-installed"} & jobs
+    assert select_gpu(paths)
+    rows = pr_ci_plan.focused_matrix(paths)["include"]
+    files = [file for row in rows for file in row["files"]]
+    assert len(files) == len(set(files))
+    assert set(pr_ci_plan.EXECUTION_TESTS) <= set(files)
+    assert "tests/unit/test_platform_runtime.py" in files
+    assert len(rows) <= pr_ci_plan.FOCUSED_SHARDS
+    assert all(row["locked"] for row in rows)
+
+
+def test_focused_qiskit_file_uses_a_shard_with_online_sdk_installation() -> None:
+    changed = "tests/test_qiskit_interop.py"
+    rows = pr_ci_plan.focused_matrix([changed])["include"]
+    assert any(changed in row["files"] and not row["locked"] for row in rows)
+    assert any(row["locked"] for row in rows)
+
+
+def test_ordinary_budget_counts_matrix_children() -> None:
+    # The selected jobs of any ordinary plan can only use these matrix jobs.
+    for name, expected in pr_ci_plan.PR_MATRIX_SIZES.items():
+        matrix = JOBS[name]["strategy"]["matrix"]
+        if name == pr_ci_plan.FOCUSED_JOB:
+            assert "focused-matrix" in matrix
+            assert expected == pr_ci_plan.FOCUSED_SHARDS
+        else:
+            dimensions = matrix.get("include")
+            if dimensions is None:
+                assert len(matrix) == 1
+                dimensions = next(iter(matrix.values()))
+            assert len(dimensions) == expected
+
+    gpu_jobs = 4 + 6 * 3  # controller jobs, plus up to three attempts per lane
+    openfermion = yaml.safe_load(
+        (ROOT / ".github/workflows/openfermion-interop.yml").read_text()
+    )["jobs"]["operator-conversion"]["strategy"]["matrix"]["python"]
+    assert pr_ci_plan.PR_CI_JOB_LIMIT + gpu_jobs + len(openfermion) + 1 == 50
+
+    all_specialists = ["flagquantum/ecosystem/registry.py", "benchmarks/scaling.py"]
+    assert select_jobs(all_specialists) == expanded_jobs()

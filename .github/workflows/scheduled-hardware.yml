@@ -294,10 +294,8 @@ jobs:
           path: hardware-run/
 
   multinode:
-    # Manual only. The pair holds a device on each of two shared hosts for the
-    # length of the run, and a schedule would take them whether or not anyone
-    # is watching the result.
-    if: github.event_name == 'workflow_dispatch' && inputs.run_multinode && !inputs.run_capacity_series && !inputs.run_mps_training_series
+    # The weekly run reserves both shared hosts for the cross-node checks.
+    if: (github.event_name == 'schedule' || inputs.run_multinode) && !inputs.run_capacity_series && !inputs.run_mps_training_series
     # Only the launch host carries `multinode`. SSH reaches the peer from there
     # and not the other way round, so a job that lands on the peer cannot start
     # the pair at all; `--preflight` is what notices if that label ever moves.
