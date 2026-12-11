@@ -63,7 +63,12 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 ):
                     assert "concurrency" not in job, (workflow, name)
                 continue
-            if workflow == "ci.yml":
+            if name == "ci-complete":
+                assert "concurrency" not in job
+                continue
+            if name in {"distributed-cpu", "pr-focused-tests"}:
+                prefix = "self-hosted"
+            if "needs.prepare-source.outputs.cpu-runner" in route:
                 guard = "needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
             found.append(name)
             stable_key = (
@@ -87,6 +92,8 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
             matrix = job.get("strategy", {}).get("matrix", {})
             if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
                 matrix = {"include": [{"shard": i} for i in range(256)]}
+            if matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
+                matrix = {"include": [{"hosted-bucket": i} for i in range(5)]}
             rows = matrix.get("include") or [
                 dict(zip(matrix, values, strict=True))
                 for values in product(*matrix.values())

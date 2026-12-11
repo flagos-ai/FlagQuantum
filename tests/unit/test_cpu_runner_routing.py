@@ -13,6 +13,14 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 FULL_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
+QUALIFIED_CPU_ROUTE = FULL_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
+)
+PORTABLE_SAME_REPO_ROUTE = (
+    "${{ (github.event_name != 'pull_request' || "
+    "github.event.pull_request.head.repo.full_name == github.repository) "
+    "&& 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
+)
 
 
 def _inventoried_r300_labels() -> set[str]:
@@ -51,6 +59,8 @@ def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
         ) in (
             expected,
             FULL_CPU_ROUTE,
+            PORTABLE_SAME_REPO_ROUTE,
+            QUALIFIED_CPU_ROUTE,
             FULL_CPU_ROUTE.replace(
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
                 'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
@@ -125,11 +135,16 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                 )
             ):
                 continue
+            if name == "ci-complete":
+                assert "concurrency" not in job
+                continue
             prefix = (
                 "self-hosted"
                 if ("flagcicd-r300-" in job["runs-on"] or "fromJSON(" in job["runs-on"])
                 else "a100-cpu"
             )
+            if name in {"distributed-cpu", "pr-focused-tests"}:
+                prefix = "self-hosted"
             if name == "graphviz-render":
                 prefix = "a100-cpu"
             stable_key = (
@@ -139,7 +154,7 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
             )
             guard = (
                 "needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
-                if workflow == "ci.yml"
+                if "needs.prepare-source.outputs.cpu-runner" in job["runs-on"]
                 else "github.event_name != 'pull_request' || "
                 "github.event.pull_request.head.repo.full_name == github.repository"
             )
@@ -157,6 +172,8 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
                         {"shard": i, "hosted-bucket": i % 8} for i in range(256)
                     ]
                 }
+            if matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
+                matrix = {"include": [{"hosted-bucket": i} for i in range(5)]}
             rows = matrix.get("include") or [
                 dict(zip(matrix, values, strict=True))
                 for values in product(*matrix.values())
@@ -253,7 +270,7 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         if name == "distributed-cpu-shard":
             labels = (
                 '["self-hosted","linux","x64","flagquantum-cpu",'
-                '"flagquantum-a800-cpu"]'
+                '"flagquantum-core-qualified"]'
             )
         if name == "triton-optional":
             # The generic CPU label also exists on legacy A800 hosts without
@@ -280,10 +297,11 @@ def test_portable_cpu_work_uses_general_or_validated_scale_sets() -> None:
         for step in jobs["quality"]["steps"]
     ), "Evidence provenance still needs full Git history"
 
-    for name in ("distributed-cpu", "qiskit-optional"):
-        assert jobs[name]["runs-on"] == "ubuntu-latest"
-        assert jobs[name]["concurrency"]["group"] == "flagquantum-gh-4"
-    assert jobs["ci-complete"]["runs-on"] == "ubuntu-latest"
+    assert jobs["qiskit-optional"]["runs-on"] == "ubuntu-latest"
+    assert jobs["qiskit-optional"]["concurrency"]["group"] == "flagquantum-gh-4"
+    for name in ("distributed-cpu", "ci-complete"):
+        assert jobs[name]["runs-on"] == PORTABLE_SAME_REPO_ROUTE
+        assert jobs[name]["permissions"] == {}
     assert "concurrency" not in jobs["ci-complete"]
 
     assert jobs["supply-chain"]["runs-on"] == "ubuntu-latest"
@@ -301,7 +319,6 @@ def test_network_dependent_sdks_do_not_wait_for_the_preinstalled_pool() -> None:
     }
 
     for name in (
-        "jax-optional",
         "cirq-optional",
         "azure-optional",
         "braket-optional",
@@ -325,8 +342,32 @@ def test_network_dependent_sdks_do_not_wait_for_the_preinstalled_pool() -> None:
             for step in job["steps"]
         )
 
+    jax = jobs["jax-optional"]
+    assert jax["runs-on"] == QUALIFIED_CPU_ROUTE
+    assert jax["needs"] == ["plan", "prepare-source"]
+    assert any(
+        step.get("uses") == "./.github/actions/offline-cpu"
+        and step["if"] == "runner.environment == 'self-hosted'"
+        and step["with"]["profile"] == "coverage-py3.12"
+        for step in jax["steps"]
+    )
+    assert not any("pip download" in step.get("run", "") for step in jax["steps"])
+
+
+def test_focused_cpu_uses_the_portable_pool_and_verified_source() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    focused = jobs["pr-focused-tests"]
+    assert focused["runs-on"] == PORTABLE_SAME_REPO_ROUTE
+    assert focused["needs"] == ["plan", "prepare-source"]
+    assert focused["permissions"] == {"contents": "read", "actions": "read"}
     assert not any(
-        "pip download" in step.get("run", "") for step in jobs["jax-optional"]["steps"]
+        str(step.get("uses", "")).startswith("actions/checkout@")
+        for step in focused["steps"]
+    )
+    assert any(
+        step.get("name") == "Restore and verify this run's exact source commit"
+        and 'test "$sha" = "$GITHUB_SHA"' in step["run"]
+        for step in focused["steps"]
     )
 
 
