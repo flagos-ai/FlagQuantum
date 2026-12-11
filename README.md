@@ -201,9 +201,28 @@ is no longer accepted; recreate saved plans that use the old field.
 | `jax` | `cpu` | JAX CPU |
 | `jax` | `cuda` | JAX CUDA, with a compatible JAX installation and GPU |
 
-Run a complete example for each combination in
-[simulation route examples](examples/simulation/routes/README.md). Each
-checks forward values, gradients, an SGD update and serialized plan replay.
+### Native Triton on CUDA
+
+With CUDA PyTorch and upstream Triton installed, select the CUDA route explicitly.
+The initial scope is noiseless, single-device `complex64` statevector simulation
+with batch size one, without shots. Use `cuda:1` to select another GPU.
+
+```python
+import flagquantum as fq
+
+circuit = fq.Circuit(2, dtype="complex64").h(0).cx(0, 1)
+options = fq.ExecutionOptions(
+    backend="triton", device="cuda:0", method="statevector"
+)
+result = fq.run(circuit, options=options)
+assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
+```
+
+From a source checkout, run
+`python -m examples.simulation.routes.triton_cuda --device cuda:0`
+to verify the forward result, gradient, SGD update and serialized plan replay.
+The [simulation route examples](examples/simulation/routes/README.md) cover the
+other backend and device combinations.
 
 ```python
 options = fq.ExecutionOptions(backend="jax", device="cpu", method="statevector")

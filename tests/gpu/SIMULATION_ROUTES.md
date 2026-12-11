@@ -17,7 +17,15 @@ without a selected lane allows unavailable routes to skip for developer use.
 | `triton:cuda` | CUDA PyTorch, upstream Triton and an NVIDIA GPU |
 | `triton:flagos` | Torch-FL plus FlagTree owning the Triton namespace; active target with TLE load support |
 
-Run each lane in its own process, from the repository root:
+Run each lane in its own process, from the repository root. To verify the
+native Triton route with CUDA PyTorch and upstream Triton:
+
+```bash
+FQ_SIMULATION_ROUTE=triton:cuda FQ_SIMULATION_DEVICE=cuda:0 \
+  python -m pytest tests/gpu/test_simulation_routes.py -q -rA
+```
+
+For the FlagOS/TLE route, activate its vendor environment and run:
 
 ```bash
 FQ_SIMULATION_ROUTE=triton:flagos FQ_SIMULATION_DEVICE=flagos:0 \
