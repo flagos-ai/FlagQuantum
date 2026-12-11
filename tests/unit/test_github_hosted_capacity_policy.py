@@ -70,6 +70,11 @@ def _groups(job: dict[str, object]) -> set[str]:
     group = concurrency.get("group")
     if not isinstance(group, str):
         return set()
+    if (
+        group
+        == "${{ (github.event_name == 'pull_request' && needs.plan.outputs.full != 'true') && 'flagquantum-gh-5' || 'flagquantum-gh-4' }}"
+    ):
+        return {"flagquantum-gh-4", "flagquantum-gh-5"}
     # Evaluate the hosted fallback of both trusted-pool selectors. Their CPU
     # arms have independent groups and do not consume hosted capacity.
     group = re.sub(
@@ -1308,7 +1313,34 @@ def test_source_and_fast_checks_have_capacity_outside_bulk_matrices() -> None:
         if key in CONTROL_GROUPS:
             assert groups == {CONTROL_GROUPS[key]}, key
             continue
+        if key == "ci.yml:package":
+            assert groups == {"flagquantum-gh-4", "flagquantum-gh-5"}
+            continue
         if key in entries:
             assert groups == {"flagquantum-gh-5"}, key
         else:
             assert "flagquantum-gh-5" not in groups, key
+
+
+def test_ordinary_pr_cold_installs_the_wheel_in_its_build_job() -> None:
+    jobs = _document("ci.yml")["jobs"]
+    ordinary = jobs["package"]
+    full = jobs["package-installed"]
+    pr_smoke = next(
+        step
+        for step in ordinary["steps"]
+        if step.get("name") == "Cold-install CPU wheel and run quick start"
+    )
+    full_smoke = next(
+        step for step in full["steps"] if step.get("name") == pr_smoke["name"]
+    )
+    assert pr_smoke["if"] == (
+        "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'"
+    )
+    assert pr_smoke["run"] == full_smoke["run"]
+    assert pr_smoke["timeout-minutes"] == full_smoke["timeout-minutes"]
+    assert pr_smoke["env"] == full_smoke["env"]
+    assert not any(
+        step.get("uses", "").startswith("actions/download-artifact@")
+        for step in ordinary["steps"]
+    )

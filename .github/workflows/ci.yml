@@ -13,7 +13,7 @@ on:
 # Development image builds and reference tests share slots 6 and 7.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
 # Core suites use qualified A800 caches; SDK downloads stay hosted.
-# Hosted slot 5 is reserved for source publication and pre-commit entry checks.
+# Hosted slot 5 is reserved for source publication, pre-commit and ordinary PR wheel smoke.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
 # Main pushes use Main smoke. PR pushes cancel superseded runs of the same PR.
@@ -2870,7 +2870,7 @@ jobs:
     timeout-minutes: 30
     # Packaging stays independent of the long development image builds.
     concurrency:
-      group: flagquantum-gh-4
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full != 'true') && 'flagquantum-gh-5' || 'flagquantum-gh-4' }}
       queue: max
     steps:
       - uses: actions/checkout@v4
@@ -2893,6 +2893,27 @@ jobs:
         run: python tools/release/verify_distribution_artifacts.py dist
       - name: Write checksummed artifact manifest
         run: python tools/release/artifact_manifest.py --output dist/manifest.json dist/*.whl dist/*.tar.gz
+      - name: Cold-install CPU wheel and run quick start
+        if: github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'
+        timeout-minutes: 5
+        env:
+          PIP_CACHE_DIR: /tmp/fq-user-install-cache
+        run: &cold_pr_wheel_smoke |
+          python -m venv /tmp/fq-wheel
+          install_started=$SECONDS
+          /tmp/fq-wheel/bin/python -m pip install "torch>=2.13,<2.14" --index-url https://download.pytorch.org/whl/cpu
+          /tmp/fq-wheel/bin/python -m pip install dist/*.whl
+          install_elapsed=$((SECONDS - install_started))
+          echo "Cold Linux CPU wheel install: ${install_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+          pushd /tmp
+          /tmp/fq-wheel/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.runtime.capabilities import load_operator_profile; assert load_operator_profile('statevector_local_p0').name == 'statevector_local_p0'"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.algorithms.optimization._research_capabilities import search_research_capabilities; from flagquantum.algorithms.optimization._research_execution import execute_research_capability; assert callable(execute_research_capability); assert any(item.capability_id == 'ground_state.solve.vqe' for item in search_research_capabilities({}))"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
+          /tmp/fq-wheel/bin/python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('jax', 'datasets', 'transformers', 'matplotlib', 'cirq', 'cudaq', 'pennylane', 'qiskit', 'qiskit_aer', 'braket', 'quark'))"
+          popd
+          rm -rf /tmp/fq-wheel
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
@@ -2968,22 +2989,7 @@ jobs:
         timeout-minutes: 5
         env:
           PIP_CACHE_DIR: /tmp/fq-user-install-cache
-        run: |
-          python -m venv /tmp/fq-wheel
-          install_started=$SECONDS
-          /tmp/fq-wheel/bin/python -m pip install "torch>=2.13,<2.14" --index-url https://download.pytorch.org/whl/cpu
-          /tmp/fq-wheel/bin/python -m pip install dist/*.whl
-          install_elapsed=$((SECONDS - install_started))
-          echo "Cold Linux CPU wheel install: ${install_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-          pushd /tmp
-          /tmp/fq-wheel/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.runtime.capabilities import load_operator_profile; assert load_operator_profile('statevector_local_p0').name == 'statevector_local_p0'"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.algorithms.optimization._research_capabilities import search_research_capabilities; from flagquantum.algorithms.optimization._research_execution import execute_research_capability; assert callable(execute_research_capability); assert any(item.capability_id == 'ground_state.solve.vqe' for item in search_research_capabilities({}))"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
-          /tmp/fq-wheel/bin/python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('jax', 'datasets', 'transformers', 'matplotlib', 'cirq', 'cudaq', 'pennylane', 'qiskit', 'qiskit_aer', 'braket', 'quark'))"
-          popd
-          rm -rf /tmp/fq-wheel
+        run: *cold_pr_wheel_smoke
       - name: Clean-install sdist and run quick start
         run: |
           python -m venv /tmp/fq-sdist

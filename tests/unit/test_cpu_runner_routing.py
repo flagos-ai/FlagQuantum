@@ -752,13 +752,16 @@ def test_quality_capacity_is_independent_of_platform_and_package_builds() -> Non
     package_groups = {
         jobs[name]["concurrency"]["group"]
         for name in (
-            "package",
             "package-manylinux",
             "package-installed",
             "package-qec-installed",
         )
     }
     build_groups = platform_groups | package_groups
+    assert jobs["package"]["concurrency"]["group"] == (
+        "${{ (github.event_name == 'pull_request' && needs.plan.outputs.full != 'true') "
+        "&& 'flagquantum-gh-5' || 'flagquantum-gh-4' }}"
+    )
     assert len(build_groups) == 2
     assert "flagquantum-gh-5" not in build_groups
     assert quality_group not in build_groups
