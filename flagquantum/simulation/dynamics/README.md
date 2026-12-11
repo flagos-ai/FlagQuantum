@@ -11,8 +11,8 @@ provides the shared time-integration methods.
 
 Time integration policy and interval dispatch live in `integrators/__init__.py`.
 The Runge-Kutta, Crank-Nicolson and Krylov numerical implementations live in
-`integrators/runge_kutta.py`, `integrators/crank_nicolson.py` and
-`integrators/krylov.py`. Dispatch passes its current restart and substep policy
+`torch/integrators/runge_kutta.py`, `torch/integrators/crank_nicolson.py` and
+`torch/integrators/krylov.py`. Dispatch passes its current restart and substep policy
 to the implementations; unsupported method names still fail at the same boundary.
 
 Owns Lindblad generators, physical program numerical assembly and actions, problem validation, numerical integrators, density-matrix evolution and its adjoint. This is the numerical dynamics domain; other admitted evolution methods can join when implemented. Runtime evolution prepares requests and execution policy. Do not select resources, submit jobs or import Runtime.
@@ -76,3 +76,11 @@ These scenarios preserve the independent dense, stencil and adjoint references.
 contractions, preserving the original Einstein index literals and real output.
 Runtime still owns operator device placement, plan/replay policy and output
 metadata. These numerical helpers do not construct circuits or choose resources.
+
+## Torch implementation migration
+
+Integration step implementations live under torch/integrators/. Existing
+integrators module paths remain import adapters owned by Simulation. Their target
+removal is the next approved breaking release, after downstream usage and release
+migration policy have been checked. Shared interval dispatch remains the current
+replacement boundary, including live restart and substep policy.
