@@ -143,6 +143,13 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
     events = yaml.safe_load(trigger)[True]
     assert set(events) == {"pull_request", "workflow_dispatch", "schedule"}
     assert events["schedule"] == [{"cron": "30 19 * * 1"}]
+    jobs = yaml.safe_load(local)["jobs"]
+    assert jobs["plan"]["if"] == "github.event_name == 'pull_request'"
+    assert jobs["prepare-source"]["needs"] == "plan"
+    assert jobs["prepare-source"]["if"] == (
+        "${{ !cancelled() && (github.event_name != 'pull_request' || "
+        "needs.plan.outputs.gpu == 'true') }}"
+    )
     assert local.count("run_with_watchdog.py") >= 10
     assert scheduled.count("run_with_watchdog.py") >= 8
     scale_lane = scheduled.split("local-scale-scheduled:", 1)[1]

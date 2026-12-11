@@ -3,6 +3,7 @@
 import sys
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -117,6 +118,63 @@ def test_gpu_gate_switches_hosts_only_before_scientific_execution(
         == 0
     )
     assert attempted == ["flagquantum-a100", "a800-171"]
+
+
+@pytest.mark.parametrize(
+    "gpu_ready,expected_minimum,expected_outcome,terminal",
+    [
+        (240, 421, "deadline", False),
+        (None, 601, "source-preparation-deadline", True),
+    ],
+)
+def test_gpu_admission_wait_starts_after_source_preparation(
+    monkeypatch, gpu_ready, expected_minimum, expected_outcome, terminal
+) -> None:
+    pool = "flagquantum-a100-pair"
+    now = 0
+    cancelled_at = None
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    def request(path, payload=None):
+        nonlocal cancelled_at
+        if path.endswith("/dispatches"):
+            return {}
+        if "runs?event=workflow_dispatch" in path:
+            return {"workflow_runs": [{"display_title": "GPU cuda test", "id": 314}]}
+        if path.endswith("/cancel"):
+            cancelled_at = now
+            return {}
+        if "/jobs?" in path:
+            jobs = [
+                {"name": "prepare-source", "labels": ["ubuntu-latest"], "steps": []}
+            ]
+            if gpu_ready is not None and now >= gpu_ready:
+                jobs.append({"labels": ["self-hosted", pool], "status": "queued"})
+            return {"jobs": jobs}
+        assert path == "actions/runs/314"
+        return {
+            "status": "completed" if cancelled_at is not None else "queued",
+            "conclusion": "cancelled" if cancelled_at is not None else None,
+            "html_url": "https://example.test/run",
+        }
+
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setenv("GITHUB_REF_NAME", "test")
+    monkeypatch.setattr(dispatch, "uuid", SimpleNamespace(uuid4=lambda: "test"))
+    monkeypatch.setattr(
+        dispatch, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep)
+    )
+    monkeypatch.setattr(dispatch, "request", request)
+
+    result = dispatch.attempt(pool, "cuda", 0, 1, gpu_gate=True)
+
+    assert expected_minimum <= cancelled_at <= expected_minimum + 15
+    assert result["conclusion"] == expected_outcome
+    assert result["terminal"] is terminal
+    assert result["success"] is False
 
 
 def test_queue_deadline_resets_when_runner_starts() -> None:
