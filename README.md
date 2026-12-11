@@ -219,7 +219,7 @@ assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
 ```
 
 From a source checkout, run
-`python -m examples.simulation.routes.triton_cuda --device cuda:0`
+`python -m examples.simulation.routes.triton_cuda_statevector --device cuda:0`
 to verify the forward result, gradient, SGD update and serialized plan replay.
 The [simulation route examples](examples/simulation/routes/README.md) cover the
 other backend and device combinations.

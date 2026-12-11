@@ -1,16 +1,17 @@
 # Simulation route examples
 
-Each command runs a two-qubit training example. Run these modules from the
-repository root after installing FlagQuantum. Each checks an
-analytic state and gradient, takes one SGD step, and replays a serialized plan.
+Run these modules from the repository root after installing FlagQuantum.
+Each example uses the statevector method, checks an analytic state and gradient,
+takes one SGD step, and replays a serialized plan. Backend and device select the
+execution route. The method selects the simulation representation.
 
 | Route | Example | Command | Required environment |
 | --- | --- | --- | --- |
 | Torch CPU | [torch_cpu.py](torch_cpu.py) | `python -m examples.simulation.routes.torch_cpu` | CPU PyTorch; optional C++ acceleration |
 | Torch CUDA | [torch_cuda.py](torch_cuda.py) | `python -m examples.simulation.routes.torch_cuda` | CUDA PyTorch and GPU |
 | Torch FlagOS | [torch_flagos.py](torch_flagos.py) | `python -m examples.simulation.routes.torch_flagos` | Torch-FL and supported vendor runtime/device |
-| Triton CUDA | [triton_cuda.py](triton_cuda.py) | `python -m examples.simulation.routes.triton_cuda` | CUDA PyTorch, upstream Triton and GPU |
-| Triton FlagOS | [triton_flagos.py](triton_flagos.py) | `python -m examples.simulation.routes.triton_flagos` | Torch-FL, FlagTree, TLE load support and compatible hardware |
+| Triton CUDA statevector | [triton_cuda_statevector.py](triton_cuda_statevector.py) | `python -m examples.simulation.routes.triton_cuda_statevector` | CUDA PyTorch, upstream Triton and GPU |
+| Triton FlagOS statevector | [triton_flagos_statevector.py](triton_flagos_statevector.py) | `python -m examples.simulation.routes.triton_flagos_statevector` | Torch-FL, FlagTree, TLE load support and compatible hardware |
 | JAX CPU | [jax_cpu.py](jax_cpu.py) | `python -m examples.simulation.routes.jax_cpu` | CPU PyTorch and JAX |
 | JAX CUDA | [jax_cuda.py](jax_cuda.py) | `python -m examples.simulation.routes.jax_cuda` | CUDA PyTorch, CUDA JAX and GPU |
 
