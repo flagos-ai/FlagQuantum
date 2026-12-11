@@ -22,6 +22,12 @@ never been tested. Promote a route only with evidence for that route and target.
 | jax / cuda | Same numerical scope as JAX CPU; requires CUDA JAX and CUDA Torch | Unified route hardware lane pending |
 | triton / flagos | Experimental static unitary statevector, batch 1, one device, complex64, first-order gradients | CPU launch substitutes only; real TLE compilation and vendor interoperability pending |
 
+For Torch, `cpu:0` is an alias for `cpu`. For JAX, an explicit `cpu:N` selects
+one entry in JAX's local CPU device list and the plan retains the index for replay.
+For example, set `JAX_NUM_CPU_DEVICES=2` before JAX initializes to expose
+`cpu:0` and `cpu:1` in one process. Runtime evidence records the selected
+`jax_device_id`. Returned Torch tensors use the host `cpu` device.
+
 Unified JAX and TLE reject shots, noise, classical control and other
 representations. Named runtime angle tensors are CPU scalars. External initial
 states and higher derivatives are outside these two routes' current scope.

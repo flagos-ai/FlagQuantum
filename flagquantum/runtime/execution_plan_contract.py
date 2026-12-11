@@ -794,6 +794,10 @@ def _resolved_mapping(resolved: ResolvedExecutionOptions) -> dict[str, object]:
 
 
 def _resolve_planned_device(device: str, *, backend: str) -> str:
+    if backend == "jax" and device.startswith("cpu:"):
+        # Unified admission has already verified the index on the JAX runtime.
+        # The Torch bridge uses host tensors even when JAX has several CPU devices.
+        return device
     from .backend_registry import resolve_device
 
     try:
