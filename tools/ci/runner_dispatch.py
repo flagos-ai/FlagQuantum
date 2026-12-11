@@ -12,6 +12,21 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+_GPU_WORKER_JOBS = {
+    "cuda": "Single-GPU execution attempt",
+    "cuda-pair": "Two-GPU execution attempt",
+}
+
+# These budgets start when the preceding stage has finished. In particular the
+# CPU source producer's queue and artifact upload cannot consume GPU queue time.
+_GPU_GATE_TIMEOUTS = {
+    "source-preparation": 600,
+    "gpu-runner-queue": 180,
+    "gpu-setup": 600,
+    "scientific-execution": 2400,
+}
+_GPU_GATE_PHASES = tuple(_GPU_GATE_TIMEOUTS)
+
 
 def request(path: str, payload: dict[str, object] | None = None) -> object:
     data = None if payload is None else json.dumps(payload).encode()
@@ -50,6 +65,27 @@ def scientific_execution_started(
         for job in jobs
         for step in job.get("steps", [])
     )
+
+
+def gpu_gate_phase(
+    jobs: list[dict[str, object]], lane: str, scientific_started: bool
+) -> str:
+    """Identify the furthest stage reached by the selected GPU worker."""
+    if scientific_started:
+        return "scientific-execution"
+    if any(
+        job.get("name") == _GPU_WORKER_JOBS[lane] and job.get("runner_name")
+        for job in jobs
+    ):
+        return "gpu-setup"
+    if any(
+        job.get("name") == "prepare-source"
+        and job.get("status") == "completed"
+        and job.get("conclusion") == "success"
+        for job in jobs
+    ):
+        return "gpu-runner-queue"
+    return "source-preparation"
 
 
 def attempt(
@@ -129,31 +165,49 @@ def attempt(
             f"Dispatched {ticket}, but its run was not observable within 120s"
         )
     base = f"actions/runs/{run_id}"
+    phase = _GPU_GATE_PHASES[0]
+    phase_started = started
     while True:
         run = request(base)
         jobs = request(f"{base}/jobs?per_page=100")["jobs"]
         scientific_started = scientific_execution_started(jobs, scientific_names)
-        preparation_started = any(
-            step.get("name")
-            in {
-                "Clear stale sparse checkout settings",
-                "Allocate an isolated source area for this job",
-                *scientific_names,
-            }
-            and step.get("status") in {"in_progress", "completed"}
-            for job in jobs
-            for step in job.get("steps", [])
-        )
-        elapsed = time.monotonic() - started
+        now = time.monotonic()
+        elapsed = now - started
         active_steps = [
             str(step.get("name"))
             for job in jobs
             for step in job.get("steps", [])
             if step.get("status") == "in_progress"
         ]
+        if gpu_gate:
+            observed = gpu_gate_phase(jobs, lane, scientific_started)
+            # An incomplete API snapshot cannot reset an already-started clock.
+            if _GPU_GATE_PHASES.index(observed) > _GPU_GATE_PHASES.index(phase):
+                phase = observed
+                phase_started = now
+            scientific_started = phase == "scientific-execution"
+            phase_elapsed = now - phase_started
+            timed_out = phase_elapsed > _GPU_GATE_TIMEOUTS[phase]
+            progress = f"phase={phase} phase_elapsed={phase_elapsed:.0f}s"
+            if active_steps:
+                progress += f" step={', '.join(active_steps)}"
+        else:
+            preparation_started = any(
+                step.get("name")
+                in {
+                    "Clear stale sparse checkout settings",
+                    "Allocate an isolated source area for this job",
+                    *scientific_names,
+                }
+                and step.get("status") in {"in_progress", "completed"}
+                for job in jobs
+                for step in job.get("steps", [])
+            )
+            timed_out = (not preparation_started and elapsed > 420) or elapsed > 2400
+            progress = f"phase={', '.join(active_steps) or 'queued'}"
         print(
             f"{pool}: {run['html_url']} status={run['status']} "
-            f"attempt_elapsed={elapsed:.0f}s phase={', '.join(active_steps) or 'queued'}",
+            f"attempt_elapsed={elapsed:.0f}s {progress}",
             flush=True,
         )
         if run["status"] == "completed":
@@ -171,12 +225,7 @@ def attempt(
                 or (scientific_started and run["conclusion"] != "success"),
                 "conclusion": run["conclusion"],
             }
-        admission_deadline = 180 if gpu_gate else 420
-        if (
-            (not preparation_started and elapsed > admission_deadline)
-            or (gpu_gate and not scientific_started and elapsed > 600)
-            or elapsed > 2400
-        ):
+        if timed_out:
             request(f"{base}/cancel", {})
             for _ in range(12):
                 if request(base)["status"] == "completed":
@@ -191,7 +240,7 @@ def attempt(
                 "url": run["html_url"],
                 "success": False,
                 "terminal": scientific_started,
-                "conclusion": "deadline",
+                "conclusion": f"{phase}-deadline" if gpu_gate else "deadline",
             }
         time.sleep(15)
 

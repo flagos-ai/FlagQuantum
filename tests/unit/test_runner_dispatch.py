@@ -135,3 +135,123 @@ def test_queue_deadline_resets_when_runner_starts() -> None:
     assert stalled_jobs([job], now, 900) == ["gpu"]
     job["status"] = "in_progress"
     assert stalled_jobs([job], now, 900) == []
+
+
+def _gpu_attempt(monkeypatch, lane, snapshots):
+    """Drive a dispatched GPU run with a fake monotonic clock and API snapshots."""
+    now = 0
+    jobs = []
+    cancelled = []
+    polls = iter(snapshots)
+    base = "actions/runs/42"
+
+    def request(path, payload=None):
+        nonlocal now, jobs
+        if path.endswith("/dispatches"):
+            title = f"GPU {lane} {payload['inputs']['ticket']}"
+            titles.append(title)
+            return {}
+        if path.endswith("?event=workflow_dispatch&per_page=100"):
+            return {"workflow_runs": [{"display_title": titles[0], "id": 42}]}
+        if path == f"{base}/cancel":
+            cancelled.append(now)
+            return {}
+        if path == f"{base}/jobs?per_page=100":
+            return {"jobs": jobs}
+        if path == base:
+            if cancelled:
+                return {"status": "completed", "conclusion": "cancelled"}
+            now, jobs, conclusion = next(polls)
+            return {
+                "status": "completed" if conclusion else "queued",
+                "conclusion": conclusion,
+                "html_url": "https://example.test/42",
+            }
+        pytest.fail(f"Unexpected request: {path}")
+
+    titles = []
+    monkeypatch.setenv("GITHUB_REF_NAME", "feature")
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setattr(dispatch, "request", request)
+    monkeypatch.setattr(dispatch.time, "monotonic", lambda: now)
+    monkeypatch.setattr(dispatch.time, "sleep", lambda _: None)
+    result = dispatch.attempt("flagquantum-a100-pair", lane, 0, 1, gpu_gate=True)
+    return result, cancelled
+
+
+@pytest.mark.parametrize(
+    "lane,worker_name,science_step",
+    [
+        ("cuda", "Single-GPU execution attempt", "One-GPU local behavior"),
+        (
+            "cuda-pair",
+            "Two-GPU execution attempt",
+            "Required two-GPU correctness and lifecycle gate",
+        ),
+    ],
+)
+def test_gpu_queue_and_setup_get_full_budgets_after_slow_source(
+    monkeypatch, capsys, lane, worker_name, science_step
+):
+    source_ready = {
+        "name": "prepare-source",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [],
+    }
+    runner_assigned = {"name": worker_name, "runner_name": "a100", "steps": []}
+    science_completed = {
+        **runner_assigned,
+        "steps": [
+            {"name": science_step, "status": "completed", "conclusion": "success"}
+        ],
+    }
+    result, cancelled = _gpu_attempt(
+        monkeypatch,
+        lane,
+        [
+            (188, [{"name": "prepare-source", "status": "queued", "steps": []}], None),
+            (540, [source_ready], None),
+            (710, [source_ready], None),
+            (715, [source_ready, runner_assigned], None),
+            (1290, [source_ready, runner_assigned], None),
+            (1300, [source_ready, science_completed], "success"),
+        ],
+    )
+    assert result["success"]
+    assert not cancelled
+    output = capsys.readouterr().out
+    assert "phase=source-preparation phase_elapsed=188s" in output
+    assert "phase=gpu-runner-queue phase_elapsed=170s" in output
+    assert "phase=gpu-setup phase_elapsed=575s" in output
+
+
+def test_missing_gpu_runner_times_out_after_source_is_ready(monkeypatch):
+    source_ready = {
+        "name": "prepare-source",
+        "status": "completed",
+        "conclusion": "success",
+        "steps": [],
+    }
+    result, cancelled = _gpu_attempt(
+        monkeypatch,
+        "cuda",
+        [
+            (300, [], None),
+            (320, [source_ready], None),
+            (480, [], None),
+            (501, [source_ready], None),
+        ],
+    )
+    assert cancelled == [501]
+    assert result["conclusion"] == "gpu-runner-queue-deadline"
+    assert result["terminal"] is False
+
+
+def test_blocked_source_preparation_has_its_own_deadline(monkeypatch):
+    result, cancelled = _gpu_attempt(
+        monkeypatch, "cuda", [(188, [], None), (601, [], None)]
+    )
+    assert cancelled == [601]
+    assert result["conclusion"] == "source-preparation-deadline"
+    assert result["terminal"] is False
