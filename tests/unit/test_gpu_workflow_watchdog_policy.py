@@ -142,7 +142,35 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
     assert "workflow_dispatch:" in trigger
     events = yaml.safe_load(trigger)[True]
     assert set(events) == {"pull_request", "workflow_dispatch", "schedule"}
-    assert events["schedule"] == [{"cron": "30 19 * * *"}]
+    assert events["schedule"] == [{"cron": "30 19 * * 1"}]
+    jobs = yaml.safe_load(local)["jobs"]
+    assert jobs["plan"]["if"] == "github.event_name == 'pull_request'"
+    assert jobs["prepare-source"]["needs"] == "plan"
+    assert jobs["prepare-source"]["if"] == (
+        "${{ !cancelled() && (github.event_name != 'pull_request' || "
+        "needs.plan.outputs.gpu == 'true') && "
+        "!(inputs.source_artifact_key && (inputs.worker == 'cuda' || inputs.worker == 'cuda-pair')) }}"
+    )
+    # A skipped planner otherwise propagates through the successful publisher.
+    gpu_workers = {"one-gpu-local", "two-gpu-distributed-required"}
+    for name, job in jobs.items():
+        if job.get("needs") == "prepare-source":
+            assert "!cancelled()" in job["if"]
+            assert "needs.prepare-source.result == 'success'" in job["if"]
+            if name in gpu_workers:
+                assert "needs.prepare-source.result == 'skipped'" in job["if"]
+                for step in job["steps"]:
+                    if step.get("uses") == "actions/download-artifact@v8.0.2":
+                        assert (
+                            step["with"]["run-id"]
+                            == "${{ steps.source-stage.outputs.artifact-run }}"
+                        )
+                        assert step["with"]["digest-mismatch"] == "error"
+    for controller in ("dispatch-single", "dispatch-pair"):
+        checkout, dispatch, receipt = jobs[controller]["steps"]
+        assert checkout["with"]["path"] == dispatch["working-directory"]
+        assert checkout["with"]["sparse-checkout"] == "tools/ci"
+        assert receipt["with"]["path"] == "fq-gpu-dispatch/runner-attempts-*.json"
     assert local.count("run_with_watchdog.py") >= 10
     assert scheduled.count("run_with_watchdog.py") >= 8
     scale_lane = scheduled.split("local-scale-scheduled:", 1)[1]

@@ -4,50 +4,64 @@ on:
   pull_request:
     # Check every PR target, including stacked fix and performance branches.
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-  push:
-    branches: [main]
   schedule:
-    - cron: "0 18 * * *"
+    - cron: "23 18 * * 0,2-6"
+    - cron: "23 18 * * 1"
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
+# Ordinary PR source publication, hygiene, and quality use dedicated hosted groups.
 # Development image builds and reference tests share slots 6 and 7.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
 # Core suites use qualified A800 caches; SDK downloads stay hosted.
-# Hosted slot 5 is reserved for source publication and pre-commit entry checks.
+# Hosted slot 5 is reserved for source publication, pre-commit and ordinary PR wheel smoke.
 # queue: max keeps waiting jobs in the queue instead of replacing them.
 # Self-hosted CPU jobs keep independent groups keyed by run and matrix index.
-# Main pushes run the complete graph. PR pushes cancel superseded runs of the same PR.
+# Main pushes use Main smoke. PR pushes cancel superseded runs of the same PR.
 concurrency:
   group: flagquantum-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
     timeout-minutes: 5
+    env: &ci_entry_git
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
     permissions:
       contents: read
       pull-requests: read
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
       full: ${{ steps.select.outputs.full }}
+      focused-matrix: ${{ steps.select.outputs.focused-matrix }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
           fetch-depth: 1
+          path: fq-ci-plan
+          sparse-checkout: |
+            .github/workflows
+            contracts
+            tests
+            tools/ci
       - name: Select checks from the complete base-to-head change list
         id: select
+        working-directory: fq-ci-plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/pr_ci_plan.py
 
   pre-commit:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env: *ci_entry_git
     concurrency:
-      group: flagquantum-gh-5
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-hygiene' || 'flagquantum-gh-5' }}
       queue: max
     steps:
       - name: Clear sparse checkout state from a previous job
@@ -76,7 +90,6 @@ jobs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
       cpu-runner: ${{ steps.cpu-runner.outputs.route }}
     runs-on: ubuntu-latest
-    # Source publication needs GitHub networking, not scientific CPU resources.
     timeout-minutes: 30
     env:
       # Self-hosted GitHub connections can reset HTTP/2 streams.
@@ -86,7 +99,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: flagquantum-gh-5
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-source' || 'flagquantum-gh-5' }}
       queue: max
     steps:
       - name: Select the CPU runner route
@@ -284,7 +297,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-0
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-0' || 'flagquantum-gh-0' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
@@ -508,7 +521,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-1
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-1' || 'flagquantum-gh-1' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
@@ -563,7 +576,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-2
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-2' || 'flagquantum-gh-2' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
@@ -620,7 +633,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-3
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-quality-3' || 'flagquantum-gh-3' }}
       queue: max
     steps:
       # The evidence provenance gates below ask whether each recorded source
@@ -795,7 +808,8 @@ jobs:
             mv "$FQ_CI_SOURCE_DIR" "$previous"
           fi
           mv "$retry" "$FQ_CI_SOURCE_DIR"
-      - name: Check whether cached Git objects complete the source tree
+      - &cpu_source_cache
+        name: Check whether cached Git objects complete the source tree
         id: source-cache
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
@@ -815,7 +829,8 @@ jobs:
             fi
           fi
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
-      - name: Repair missing cached source objects through the GitHub API
+      - &cpu_source_repair
+        name: Repair missing cached source objects through the GitHub API
         id: source-repair
         if: runner.environment == 'self-hosted' && steps.source-cache.outputs.complete != 'true'
         env:
@@ -864,7 +879,8 @@ jobs:
             mv "$FQ_CI_SOURCE_DIR" "$previous"
           fi
           mv "$retry" "$FQ_CI_SOURCE_DIR"
-      - name: Restore and verify this run's exact source commit
+      - &cpu_source_restore
+        name: Restore and verify this run's exact source commit
         run: |
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$GITHUB_SHA"
@@ -1403,6 +1419,116 @@ jobs:
           path: ${{ env.FQ_CI_REPORT_DIR }}
           retention-days: 7
 
+  pr-focused-tests:
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'pr-focused-tests') }}
+    name: Affected CPU tests
+    needs: [plan, prepare-source]
+    runs-on: >-
+      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
+      && (matrix.locked && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
+      || '["self-hosted","linux","x64","flagquantum-cpu-general"]') || '["ubuntu-latest"]') }}
+    # The ten-minute objective includes setup. Keep a separate failure deadline.
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    concurrency:
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.focused-matrix) }}
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+      MAX_JOBS: "2"
+      MPLBACKEND: Agg
+      JAX_PLATFORMS: cpu
+    steps:
+      - *source_job_stage
+      - *source_transport_1
+      - *source_transport_2
+      - *source_transport_3
+      - *cpu_source_cache
+      - *cpu_source_repair
+      - *source_transport_4
+      - *source_transport_5
+      - *source_transport_6
+      - *cpu_source_restore
+      - uses: ./.github/actions/offline-cpu
+        if: runner.environment == 'self-hosted' && matrix.locked
+        with:
+          profile: coverage-py3.12
+          registry-token: ${{ github.token }}
+      - uses: actions/setup-python@v6
+        if: runner.environment != 'self-hosted' || !matrix.locked
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/isolated-python
+        if: runner.environment != 'self-hosted' || !matrix.locked
+        with:
+          self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
+      - uses: ./.github/actions/install-cpu-torch
+        if: runner.environment != 'self-hosted' || !matrix.locked
+        timeout-minutes: 8
+      - name: Install focused CPU test dependencies
+        if: runner.environment != 'self-hosted' || !matrix.locked
+        env:
+          FQ_TEST_FILES: ${{ toJSON(matrix.files) }}
+          JAX_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'jax-optional') }}
+          OPENFERMION_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'native-fermion') }}
+          QEC_SELECTED: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'package-qec-installed') }}
+        run: |
+          extras=dev,viz
+          case "$FQ_TEST_FILES" in
+            *test_algorithm_examples.py*) extras="$extras,examples" ;;
+          esac
+          if [ "$JAX_SELECTED" = true ]; then
+            extras="$extras,jax"
+          fi
+          if [ "$OPENFERMION_SELECTED" = true ]; then
+            extras="$extras,openfermion,chemistry-hdf5,chemistry-pyscf"
+          fi
+          if [ "$QEC_SELECTED" = true ]; then
+            extras="$extras,stim,pymatching"
+          fi
+          # Explicitly selected SDK tests can import their dependencies at collection.
+          for sdk in azure braket cirq cudaq pennylane qiskit quafu; do
+            case "$FQ_TEST_FILES" in
+              *"$sdk"*) extras="$extras,$sdk" ;;
+            esac
+          done
+          case "$FQ_TEST_FILES" in
+            *triton*) extras="$extras,cuda" ;;
+          esac
+          if ! python -m pip install --no-build-isolation -e ".[$extras]"; then
+            if [[ "${PIP_INDEX_URL:-https://pypi.org/simple}" == https://pypi.org/simple ]]; then
+              exit 1
+            fi
+            PIP_INDEX_URL=https://pypi.org/simple python -m pip install --no-build-isolation -e ".[$extras]"
+          fi
+          python -m pip check
+      - name: Run affected tests
+        env:
+          FQ_TEST_FILES: ${{ toJSON(matrix.files) }}
+        run: |
+          python - <<'PYTHON'
+          import json
+          import os
+          import sys
+
+          files = json.loads(os.environ["FQ_TEST_FILES"])
+          markers = (
+              "not (gpu or distributed_accel or distributed_multinode or "
+              "distributed_launch or scalability or ftqc_reference or graphviz_render)"
+          )
+          args = ["-m", "pytest", "-q", "-m", markers, "--durations=20", "--", *files]
+          os.execv(sys.executable, [sys.executable, *args])
+          PYTHON
+
   cpu-runtime:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'cpu-runtime') }}
     needs: [plan, prepare-source]
@@ -1672,11 +1798,14 @@ jobs:
       packages: read
       actions: read
     needs: [plan, prepare-source]
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 30
     concurrency:
-      group: flagquantum-gh-4
+      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-jax-optional-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      JAX_PLATFORMS: cpu
     steps:
       - *source_job_stage
       - *source_transport_1
@@ -1749,12 +1878,13 @@ jobs:
         if: runner.environment != 'self-hosted'
       - run: python -m pip install --no-build-isolation -e '.[dev,jax]' -e tools/validation -e benchmarks
         if: runner.environment != 'self-hosted'
+      - uses: ./.github/actions/offline-cpu
+        if: runner.environment == 'self-hosted'
+        with:
+          profile: coverage-py3.12
+          registry-token: ${{ github.token }}
       - name: Verify the installed JAX runtime
         run: |
-          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
-            source .github/scripts/attach-preinstalled-sdk.sh
-            fq_attach_preinstalled_sdk jax
-          fi
           python - <<'PY'
           import tomllib
           from importlib.metadata import version
@@ -2753,7 +2883,7 @@ jobs:
     timeout-minutes: 30
     # Packaging stays independent of the long development image builds.
     concurrency:
-      group: flagquantum-gh-4
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full != 'true') && 'flagquantum-gh-5' || 'flagquantum-gh-4' }}
       queue: max
     steps:
       - uses: actions/checkout@v4
@@ -2776,6 +2906,27 @@ jobs:
         run: python tools/release/verify_distribution_artifacts.py dist
       - name: Write checksummed artifact manifest
         run: python tools/release/artifact_manifest.py --output dist/manifest.json dist/*.whl dist/*.tar.gz
+      - name: Cold-install CPU wheel and run quick start
+        if: github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'
+        timeout-minutes: 5
+        env:
+          PIP_CACHE_DIR: /tmp/fq-user-install-cache
+        run: &cold_pr_wheel_smoke |
+          python -m venv /tmp/fq-wheel
+          install_started=$SECONDS
+          /tmp/fq-wheel/bin/python -m pip install "torch>=2.13,<2.14" --index-url https://download.pytorch.org/whl/cpu
+          /tmp/fq-wheel/bin/python -m pip install dist/*.whl
+          install_elapsed=$((SECONDS - install_started))
+          echo "Cold Linux CPU wheel install: ${install_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+          pushd /tmp
+          /tmp/fq-wheel/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.runtime.capabilities import load_operator_profile; assert load_operator_profile('statevector_local_p0').name == 'statevector_local_p0'"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.algorithms.optimization._research_capabilities import search_research_capabilities; from flagquantum.algorithms.optimization._research_execution import execute_research_capability; assert callable(execute_research_capability); assert any(item.capability_id == 'ground_state.solve.vqe' for item in search_research_capabilities({}))"
+          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
+          /tmp/fq-wheel/bin/python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('jax', 'datasets', 'transformers', 'matplotlib', 'cirq', 'cudaq', 'pennylane', 'qiskit', 'qiskit_aer', 'braket', 'quark'))"
+          popd
+          rm -rf /tmp/fq-wheel
       - uses: ./.github/actions/upload-artifact
         timeout-minutes: 6
         with:
@@ -2851,22 +3002,7 @@ jobs:
         timeout-minutes: 5
         env:
           PIP_CACHE_DIR: /tmp/fq-user-install-cache
-        run: |
-          python -m venv /tmp/fq-wheel
-          install_started=$SECONDS
-          /tmp/fq-wheel/bin/python -m pip install "torch>=2.13,<2.14" --index-url https://download.pytorch.org/whl/cpu
-          /tmp/fq-wheel/bin/python -m pip install dist/*.whl
-          install_elapsed=$((SECONDS - install_started))
-          echo "Cold Linux CPU wheel install: ${install_elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-          pushd /tmp
-          /tmp/fq-wheel/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.runtime.capabilities import load_operator_profile; assert load_operator_profile('statevector_local_p0').name == 'statevector_local_p0'"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.algorithms.optimization._research_capabilities import search_research_capabilities; from flagquantum.algorithms.optimization._research_execution import execute_research_capability; assert callable(execute_research_capability); assert any(item.capability_id == 'ground_state.solve.vqe' for item in search_research_capabilities({}))"
-          /tmp/fq-wheel/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
-          /tmp/fq-wheel/bin/python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('jax', 'datasets', 'transformers', 'matplotlib', 'cirq', 'cudaq', 'pennylane', 'qiskit', 'qiskit_aer', 'braket', 'quark'))"
-          popd
-          rm -rf /tmp/fq-wheel
+        run: *cold_pr_wheel_smoke
       - name: Clean-install sdist and run quick start
         run: |
           python -m venv /tmp/fq-sdist
@@ -2964,7 +3100,7 @@ jobs:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'distributed-cpu-shard') }}
     needs: [plan, prepare-source]
     runs-on: >-
-      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]' || '["ubuntu-latest"]') }}
+      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted') && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 60
     permissions:
       actions: read
@@ -3087,10 +3223,11 @@ jobs:
   distributed-cpu:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'distributed-cpu') }}
     needs: [plan, distributed-cpu-shard]
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    permissions: {}
     timeout-minutes: 5
     concurrency:
-      group: flagquantum-gh-4
+      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('self-hosted-{0}-distributed-cpu-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-4
       queue: max
     steps:
       - name: Require every partition and the two-rank probe to pass
@@ -4261,6 +4398,7 @@ jobs:
       - cpu-core-integration-tests
       - cpu-core-3-12-tests
       - cpu-runtime
+      - pr-focused-tests
       - cpu-core-3-12
       - jax-optional
       - azure-optional
@@ -4290,9 +4428,10 @@ jobs:
     # Required checks must reject cancelled/skipped dependencies, never skip.
     if: ${{ always() }}
     timeout-minutes: 2
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-cpu-general' || 'ubuntu-latest' }}
+    permissions: {}
     steps:
-      - name: Require every CI job to succeed before merging
+      - name: Require every selected CI job to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           SELECTED_JOBS: ${{ needs.plan.outputs.jobs }}
