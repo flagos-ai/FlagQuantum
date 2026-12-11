@@ -39979,7 +39979,8 @@
       "new": "flagquantum/simulation/density_matrix/__init__.py",
       "symbols": [],
       "same_import_path": true,
-      "compatibility": "published package namespace retained; numerical definitions live under torch"
+      "compatibility": "published package namespace retained; numerical definitions live under torch",
+      "partial": true
     }
   ],
   "retired_namespace_parents": [
