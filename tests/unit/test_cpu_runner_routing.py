@@ -21,6 +21,7 @@ PORTABLE_SAME_REPO_ROUTE = (
     "github.event.pull_request.head.repo.full_name == github.repository) "
     "&& 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
 )
+FOCUSED_SAME_REPO_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.locked && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["self-hosted","linux","x64","flagquantum-cpu-general"]\') || \'["ubuntu-latest"]\') }}'
 
 
 def _inventoried_r300_labels() -> set[str]:
@@ -60,6 +61,7 @@ def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
             expected,
             FULL_CPU_ROUTE,
             PORTABLE_SAME_REPO_ROUTE,
+            FOCUSED_SAME_REPO_ROUTE,
             QUALIFIED_CPU_ROUTE,
             FULL_CPU_ROUTE.replace(
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
@@ -357,9 +359,19 @@ def test_network_dependent_sdks_do_not_wait_for_the_preinstalled_pool() -> None:
 def test_focused_cpu_uses_the_portable_pool_and_verified_source() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     focused = jobs["pr-focused-tests"]
-    assert focused["runs-on"] == PORTABLE_SAME_REPO_ROUTE
+    assert focused["runs-on"] == FOCUSED_SAME_REPO_ROUTE
     assert focused["needs"] == ["plan", "prepare-source"]
-    assert focused["permissions"] == {"contents": "read", "actions": "read"}
+    assert focused["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "packages": "read",
+    }
+    assert any(
+        step.get("uses") == "./.github/actions/offline-cpu"
+        and step["if"] == "runner.environment == 'self-hosted' && matrix.locked"
+        and step["with"]["profile"] == "coverage-py3.12"
+        for step in focused["steps"]
+    )
     assert not any(
         str(step.get("uses", "")).startswith("actions/checkout@")
         for step in focused["steps"]

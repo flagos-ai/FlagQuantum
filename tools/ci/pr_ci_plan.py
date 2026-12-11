@@ -16,6 +16,18 @@ DAILY_CPU_SCHEDULE = "23 18 * * 0,2-6"
 WEEKLY_SCHEDULE = "23 18 * * 1"
 FOCUSED_JOB = "pr-focused-tests"
 FOCUSED_SHARDS = 5
+# The locked coverage environment already includes CPU, JAX, Cirq, Braket,
+# PennyLane, plotting and QEC dependencies. These paths need other extras.
+FOCUSED_ONLINE_PATHS = (
+    "azure",
+    "cudaq",
+    "openfermion",
+    "qiskit",
+    "quafu",
+    "quark",
+    "triton",
+    "test_algorithm_examples.py",
+)
 
 # Reserve 22 jobs for GPU dispatch including all six attempts, two for
 # OpenFermion and one for the installed-wheel smoke workflow.
@@ -74,7 +86,8 @@ DOMAIN_TESTS = {
 
 
 FocusedShard = TypedDict(
-    "FocusedShard", {"shard": int, "hosted-bucket": int, "files": list[str]}
+    "FocusedShard",
+    {"shard": int, "hosted-bucket": int, "files": list[str], "locked": bool},
 )
 
 
@@ -129,7 +142,16 @@ def focused_matrix(paths: list[str]) -> dict[str, list[FocusedShard]]:
         loads[index] += max(weights[path], 30)
     return {
         "include": [
-            {"shard": index + 1, "hosted-bucket": index, "files": files}
+            {
+                "shard": index + 1,
+                "hosted-bucket": index,
+                "files": files,
+                "locked": not any(
+                    extra in path.lower()
+                    for path in files
+                    for extra in FOCUSED_ONLINE_PATHS
+                ),
+            }
             for index, files in enumerate(shards)
         ]
     }
