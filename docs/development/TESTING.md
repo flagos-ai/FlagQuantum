@@ -729,8 +729,8 @@ FlagQuantum install happen once per framework instead of once per version. This
 preserves the certified compatibility matrix while reducing runner cold starts
 and the serial queue behind the `light-b` and `light-c` capacity buckets.
 
-GitHub-hosted jobs use eight shared concurrency buckets and four reserved for
-ordinary PR quality checks. Trusted self-hosted CPU jobs use independent run and matrix
+GitHub-hosted jobs use eight shared concurrency buckets, four for ordinary PR
+quality checks, and dedicated groups for ordinary PR source publication and hygiene. Trusted self-hosted CPU jobs use independent run and matrix
 indices, so these hosted admission limits do not serialize the CPU pool.
 Superseding a run of the same pull request cancels the older run. Already-merged
 main revisions retain their lightweight installed-wheel acceptance run.
@@ -756,9 +756,9 @@ Trusted manual CI runs use the same qualified CPU pool and 128-partition coverag
 plan as same-repository pull requests. Fork pull requests retain hosted runners
 and 16 partitions. Manual runs continue to include slow tests; the runner choice
 does not change the collected selection, time limits, or coverage thresholds.
-Same-repository source planning, publication, and source hygiene use the A100
-CPU entry pool. The GPU dispatch controllers use the ordinary A100 CPU pool.
-Fork entry jobs use hosted runners.
+Same-repository source planning uses the A100 CPU entry pool. GPU dispatch
+controllers use the ordinary A100 CPU pool. Source publication, source hygiene,
+and fork entry jobs use hosted runners.
 
 The generic CPU pool includes isolated MC550, BW1100, and A800 services.
 MC550 services use four CPU time units and 16 GiB per slot, with a 64-CPU parent
@@ -1498,11 +1498,13 @@ with queue time and total PR feedback time measured separately. Failure
 timeouts remain separate from this performance objective. Manual dispatch still
 supports full compatibility validation and dedicated hardware campaigns.
 
-The local GPU workflow evaluates changed paths for PRs. Explicit worker
-dispatches proceed directly to verified source publication. The GPU dispatcher
-allows up to ten minutes for source preparation and starts the three-minute
-hardware admission window when the GPU job appears. Exhausting the source
-deadline does not trigger another attempt on a different GPU pool.
+The local GPU workflow evaluates changed paths for PRs and publishes one pair
+of verified source packs. Dispatched workers download those packs from the
+publisher's exact run and attempt. They still verify the artifact digest and
+the required source commit. Standalone hardware dispatches publish their own
+source. The three-minute hardware admission window starts when the GPU job
+appears. Exhausting the worker startup deadline does not trigger another
+attempt on a different GPU pool.
 
 ### Bounded recovery during selected jobs
 

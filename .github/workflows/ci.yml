@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 # Hosted jobs share eight repository-wide concurrency groups across workflows.
-# Ordinary PR quality checks use four dedicated groups so bulk CI cannot block them.
+# Ordinary PR source publication, hygiene, and quality use dedicated hosted groups.
 # Development image builds and reference tests share slots 6 and 7.
 # Trusted coverage uses prewarmed locked images on the CPU pool.
 # Core suites use qualified A800 caches; SDK downloads stay hosted.
@@ -56,11 +56,12 @@ jobs:
         run: python3 tools/ci/pr_ci_plan.py
 
   pre-commit:
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
+    needs: plan
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env: *ci_entry_git
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-pre-commit-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-5
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-hygiene' || 'flagquantum-gh-5' }}
       queue: max
     steps:
       - name: Clear sparse checkout state from a previous job
@@ -79,8 +80,6 @@ jobs:
         with:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
-        with:
-          self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/source-hygiene
 
   # Publish the verified source tree for jobs on all runner pools.
@@ -90,7 +89,7 @@ jobs:
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
       cpu-runner: ${{ steps.cpu-runner.outputs.route }}
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       # Self-hosted GitHub connections can reset HTTP/2 streams.
@@ -100,7 +99,7 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: flagquantum-${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('a100-cpu-{0}-prepare-source-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-5
+      group: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.full == 'false') && 'flagquantum-gh-pr-source' || 'flagquantum-gh-5' }}
       queue: max
     steps:
       - name: Select the CPU runner route

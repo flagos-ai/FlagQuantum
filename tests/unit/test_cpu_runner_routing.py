@@ -633,17 +633,20 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
 ) -> None:
     document = yaml.safe_load((WORKFLOWS / workflow).read_text())
     job = document["jobs"][name]
-    uses_entry_pool = workflow in {"ci.yml", "local-gpu.yml"}
+    uses_entry_pool = name == "plan"
     if uses_entry_pool:
         assert job["runs-on"] == ENTRY_SAME_REPO_ROUTE
     if name == "prepare-source":
+        assert job["runs-on"] == "ubuntu-latest"
         if workflow == "local-gpu.yml":
             assert (
                 job["concurrency"]["group"]
                 == "flagquantum-gpu-source-${{ github.run_id }}"
             )
         else:
-            assert job["concurrency"]["group"].endswith("|| 'gh' }}-5")
+            assert job["concurrency"]["group"].endswith(
+                "&& 'flagquantum-gh-pr-source' || 'flagquantum-gh-5' }}"
+            )
         assert job["env"]["GIT_CONFIG_COUNT"] == "1"
         assert job["env"]["GIT_CONFIG_KEY_0"] == "http.version"
         assert job["env"]["GIT_CONFIG_VALUE_0"] == "HTTP/1.1"
@@ -652,7 +655,13 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     elif not uses_entry_pool:
         assert job["runs-on"] == "ubuntu-latest"
         if name == "pre-commit":
-            assert job["concurrency"]["group"] == "flagquantum-gh-5"
+            if workflow == "ci.yml":
+                assert job["needs"] == "plan"
+                assert job["concurrency"]["group"].endswith(
+                    "&& 'flagquantum-gh-pr-hygiene' || 'flagquantum-gh-5' }}"
+                )
+            else:
+                assert job["concurrency"]["group"] == "flagquantum-gh-5"
     assert "pull_request_target" not in document.get("on", document.get(True, {}))
     if name != "plan" or workflow == "local-gpu.yml":
         assert job["concurrency"]["queue"] == "max"

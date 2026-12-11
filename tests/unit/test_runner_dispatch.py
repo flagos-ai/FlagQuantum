@@ -124,7 +124,7 @@ def test_gpu_gate_switches_hosts_only_before_scientific_execution(
     "gpu_ready,expected_minimum,expected_outcome,terminal",
     [
         (240, 421, "deadline", False),
-        (None, 601, "source-preparation-deadline", True),
+        (None, 601, "worker-startup-deadline", True),
     ],
 )
 def test_gpu_admission_wait_starts_after_source_preparation(
@@ -141,6 +141,9 @@ def test_gpu_admission_wait_starts_after_source_preparation(
     def request(path, payload=None):
         nonlocal cancelled_at
         if path.endswith("/dispatches"):
+            assert payload["inputs"]["source_artifact_key"] == "123-2"
+            assert payload["inputs"]["source_head_sha"] == "b" * 40
+            assert payload["inputs"]["revision"] == "a" * 40
             return {}
         if "runs?event=workflow_dispatch" in path:
             return {"workflow_runs": [{"display_title": "GPU cuda test", "id": 314}]}
@@ -163,6 +166,8 @@ def test_gpu_admission_wait_starts_after_source_preparation(
 
     monkeypatch.setenv("GITHUB_SHA", "a" * 40)
     monkeypatch.setenv("GITHUB_REF_NAME", "test")
+    monkeypatch.setenv("FQ_DISPATCH_SOURCE_ARTIFACT_KEY", "123-2")
+    monkeypatch.setenv("FQ_DISPATCH_SOURCE_HEAD_SHA", "b" * 40)
     monkeypatch.setattr(dispatch, "uuid", SimpleNamespace(uuid4=lambda: "test"))
     monkeypatch.setattr(
         dispatch, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep)
