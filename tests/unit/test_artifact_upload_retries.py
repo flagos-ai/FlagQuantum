@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tools.ci.pr_ci_plan import FOCUSED_SHARDS
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / ".github/actions/upload-artifact/action.yml"
@@ -204,6 +206,13 @@ def test_workflow_uploads_have_budgets_and_unique_names_for_every_matrix_leg() -
                 matrix = {
                     "include": [
                         {"shard": i, "hosted-bucket": i % 8} for i in range(256)
+                    ]
+                }
+            elif matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
+                matrix = {
+                    "include": [
+                        {"shard": i + 1, "hosted-bucket": i}
+                        for i in range(FOCUSED_SHARDS)
                     ]
                 }
             rows = matrix.get("include") or [

@@ -728,8 +728,8 @@ FlagQuantum install happen once per framework instead of once per version. This
 preserves the certified compatibility matrix while reducing runner cold starts
 and the serial queue behind the `light-b` and `light-c` capacity buckets.
 
-GitHub-hosted jobs share eight repository-wide concurrency buckets across
-workflow runs. Trusted self-hosted CPU jobs use independent run and matrix
+GitHub-hosted jobs use eight shared concurrency buckets and four reserved for
+ordinary PR quality checks. Trusted self-hosted CPU jobs use independent run and matrix
 indices, so these hosted admission limits do not serialize the CPU pool.
 Superseding a run of the same pull request cancels the older run. Already-merged
 main revisions retain their lightweight installed-wheel acceptance run.
@@ -1204,11 +1204,11 @@ never become a skipped required check when a run is cancelled.
 Network-dependent SDK jobs share hosted groups 1, 2, 4, and 7. Fork PR runtime,
 Python 3.12 unit tests, and Python compatibility checks use hosted groups 3, 5,
 and 6 respectively. Trusted core/runtime jobs use independent self-hosted groups.
-The core `quality` job keeps group 0; its style, provenance, and evidence-origin
-jobs use groups 1, 2, and 3. Linux package jobs use groups 4/5, while Windows/macOS
-builds use groups 3/5. Development containers retain groups 6/7. Those builds
-cannot occupy the core quality group. The
-repository-wide hosted ceiling remains eight.
+For full CI, the `quality`, style, provenance, and evidence-origin jobs use
+shared groups 0 through 3. For ordinary PRs, each of these four jobs has a
+dedicated concurrency group so scheduled regressions and full PR matrices
+cannot hold those slots. Linux package jobs use shared groups 4/5, Windows and
+macOS builds use groups 3/5, and development containers use groups 6/7.
 
 CI and GPU artifact uploads retry a transient service failure at most twice,
 within a six-minute upload step budget. Each retry replaces only that job
