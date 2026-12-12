@@ -11,6 +11,7 @@ import torch
 
 from flagquantum.core import CircuitIR, ensure_circuit_ir, parameter_names_in_value
 from flagquantum.core.measurement import OutputRequest
+from flagquantum.ecosystem._execution_qubits import _select_qubits
 from flagquantum.runtime import ExecutionOptions, ExecutionResult, MeasurementResult
 
 OutputKind = Literal["statevector", "samples", "counts"]
@@ -59,27 +60,6 @@ def _optional_seed(value: Any) -> int | None:
         return int(operator.index(value))
     except TypeError:
         raise TypeError("seed must be an integer or None") from None
-
-
-def _selected_wires(wires: Sequence[int] | None, n_wires: int) -> tuple[int, ...]:
-    if wires is None:
-        return tuple(range(n_wires))
-    normalized: list[int] = []
-    for wire in wires:
-        if isinstance(wire, bool):
-            raise TypeError("wires must contain integers, not bools")
-        try:
-            normalized.append(int(operator.index(wire)))
-        except TypeError:
-            raise TypeError("wires must contain integers") from None
-    selected = tuple(normalized)
-    if not selected:
-        raise ValueError("wires must not be empty")
-    if len(set(selected)) != len(selected):
-        raise ValueError("wires must be unique")
-    if any(wire < 0 or wire >= n_wires for wire in selected):
-        raise ValueError(f"wires must be in range [0, {n_wires})")
-    return selected
 
 
 def _parameter_names(ir: CircuitIR) -> tuple[str, ...]:
@@ -197,7 +177,7 @@ def _validate_options(options: ExecutionOptions | None, ir: CircuitIR) -> None:
         raise PennyLaneLightningExecutionError(
             "PennyLane Lightning execution requires device='cpu'"
         )
-    if options.mode not in {None, "auto", "statevector"}:
+    if options.method not in {None, "auto", "statevector"}:
         raise PennyLaneLightningExecutionError(
             "PennyLane Lightning execution supports mode='auto' or 'statevector'"
         )
@@ -291,7 +271,7 @@ def run(
     if output != "statevector":
         assert requested_shots is not None
         shot_count = _positive_integer(requested_shots, name="shots")
-        selected = _selected_wires(wires, ir.n_wires)
+        selected = _select_qubits(wires, ir.n_wires)
 
     qml, numpy, lightning_version, export_pennylane = _dependencies()
     exported = _export_for_execution(ir, export_pennylane)

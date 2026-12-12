@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
+from flagquantum.dynamic import DynamicCircuit
+
 from ...core.target_capabilities import (
     CapabilityMatchResult,
     CapabilityScope,
@@ -17,7 +19,6 @@ from ...core.target_capabilities import (
     TargetIdentity,
 )
 from ...errors import CapabilityError
-from .circuit import DynamicCircuit
 from .remote_capabilities import (
     DYNAMIC_REMOTE_EXTENSION,
     DYNAMIC_REMOTE_EXTENSION_VERSION,

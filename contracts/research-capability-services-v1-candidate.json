@@ -17,7 +17,7 @@
     "execution_request_and_policy": "ARCH-004",
     "execution_result_and_evidence": "ARCH-005"
   },
-  "namespace": "flagquantum.services",
+  "namespace": "flagquantum.algorithms.optimization",
   "operations": [
     "search_research_capabilities",
     "describe_research_capability",
@@ -64,7 +64,7 @@
       "version": "1.0.0",
       "provider": "flagquantum-native",
       "implementation_status": "available_experimental_service",
-      "implementation": "flagquantum.services.execute_research_capability",
+      "implementation": "flagquantum.algorithms.optimization._research_execution.execute_research_capability",
       "mandatory_validators": [
         "ground_state.solve.exact",
         "validate.energy_variance"
@@ -77,7 +77,7 @@
       "version": "1.0.0",
       "provider": "flagquantum-native",
       "implementation_status": "available_experimental_service",
-      "implementation": "flagquantum.services.execute_research_capability",
+      "implementation": "flagquantum.algorithms.optimization._research_execution.execute_research_capability",
       "mandatory_validators": [],
       "fallback_allowed": false
     },
@@ -86,7 +86,7 @@
       "version": "1.0.0",
       "provider": "flagquantum-native",
       "implementation_status": "available_experimental_service",
-      "implementation": "flagquantum.services.execute_research_capability",
+      "implementation": "flagquantum.algorithms.optimization._research_execution.execute_research_capability",
       "mandatory_validators": [],
       "fallback_allowed": false
     }

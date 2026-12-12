@@ -10,7 +10,7 @@ import flagquantum as fq
 from flagquantum.algorithms.fermion.clifford import pauli_words_commute
 from flagquantum.algorithms.fermion.encoding import encode_fermion
 from flagquantum.algorithms.fermion.numerics import pauli_matrix
-from flagquantum.algorithms.optimizers.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
 from flagquantum.core.operators.fermion import FermionOperator, annihilate, create
 from flagquantum.core.operators.pauli import PauliOperator, PauliTerm
 

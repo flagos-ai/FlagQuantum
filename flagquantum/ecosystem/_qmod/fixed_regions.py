@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from operator import add, and_, or_, sub
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import Value
+from flagquantum.compiler.frontends.structured.model import Value
 
 from .amplification import checked_probabilities
 from .basis_regions import (

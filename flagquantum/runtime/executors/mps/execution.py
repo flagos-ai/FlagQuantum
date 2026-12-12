@@ -17,7 +17,8 @@ from typing import Any, TypedDict
 import torch
 import torch.distributed as dist
 
-from ....core.ir import Instruction, ensure_circuit_ir
+from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
+
 from ....simulation.mps.entrypoints import run_mps
 from ....simulation.mps.models import (
     MPSAdaptiveBondPlan,

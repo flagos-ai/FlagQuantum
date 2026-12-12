@@ -11,10 +11,10 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import select_arithmetic
-from flagquantum.compiler._construction.scheduling.target import Target
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.scheduling.selection import select_arithmetic
+from flagquantum.compiler.construction.scheduling.target import Target
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.runtime.execution_plan_contract import plan_execution_program
 from flagquantum.runtime.planner.synthesis import inspect_execution
@@ -26,7 +26,7 @@ BASIS = ("x", "h", "s", "sdg", "t", "tdg", "ry", "rz", "cx", "u3", "swap")
 
 def _options():
     return fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

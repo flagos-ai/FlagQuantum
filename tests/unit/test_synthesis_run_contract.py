@@ -78,8 +78,8 @@ def test_namespace_reexports_one_authoritative_services_implementation() -> None
     assert all(
         getattr(synth, name) is getattr(synthesis, name) for name in synth.__all__
     )
-    assert synth.Program.__module__ == "flagquantum.services.synthesis"
-    assert importlib.util.find_spec("flagquantum.services._synthesis") is None
+    assert synth.Program.__module__ == "flagquantum.synth._workflow"
+    assert importlib.util.find_spec("flagquantum.synth._synthesis") is None
     from flagquantum.core.operators.observable import X as OBSERVABLE_X
 
     assert set(synth.__all__).intersection(fq.__all__) == {"X"}

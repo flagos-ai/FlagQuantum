@@ -7,9 +7,9 @@ from collections.abc import Sequence
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
-from ...core.ir import Instruction
 from ..gate_matrix import (
     gate_matrix as _gate_matrix,
 )
@@ -52,6 +52,7 @@ from .program import _StatevectorGateStep as _StatevectorGateStep
 from .program import _StatevectorPreCXStep as _StatevectorPreCXStep
 from .program import _StatevectorProgramStep as _StatevectorProgramStep
 from .program import _StatevectorRXRZLoopStep as _StatevectorRXRZLoopStep
+from .reversible_cpu import _apply_toffoli_cpu
 from .single_qubit_cpu import apply_single_qubit_matrix_cpu
 from .two_qubit_matrix_dispatch import _try_apply_preferred_two_qubit_matrix
 from .wire_permutation import _clear_wire_permutation_cache
@@ -697,6 +698,12 @@ def _apply_matrix(
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
 ) -> torch.Tensor:
     wires = tuple(wires)
+    if state.is_cuda and matrix.ndim == 3:
+        from .forward_variant_dispatch import _try_apply_batched_matrix
+
+        dispatched = _try_apply_batched_matrix(state, matrix, wires, n_wires)
+        if dispatched is not None:
+            return dispatched
     if (
         len(wires) == 1
         and state.device.type == "flagos"
@@ -921,9 +928,17 @@ def _apply_fixed_permutation(
     name: str,
     wires: Sequence[int],
     n_wires: int,
+    *,
+    inplace: bool = False,
 ) -> torch.Tensor:
     """Apply fixed basis permutations without constructing gate matrices."""
 
+    if state.is_cuda and name in {"cx", "swap"}:
+        from .forward_variant_dispatch import _try_apply_packed_permutation
+
+        dispatched = _try_apply_packed_permutation(state, name, wires, n_wires)
+        if dispatched is not None:
+            return dispatched
     tensor = state.reshape((state.shape[0],) + (2,) * n_wires)
     if name == "x":
         return torch.flip(tensor, dims=(int(wires[0]) + 1,)).reshape(state.shape)
@@ -932,6 +947,8 @@ def _apply_fixed_permutation(
         return tensor.transpose(first, second).reshape(state.shape)
     if name == "cx":
         return _apply_cx_permutation(state, wires, n_wires)
+    if name == "ccx" and state.device.type == "cpu":
+        return _apply_toffoli_cpu(state, wires, n_wires, inplace=inplace)
     raise ValueError(f"unsupported fixed permutation gate {name!r}")
 
 

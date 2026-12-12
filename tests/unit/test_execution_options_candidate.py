@@ -35,7 +35,7 @@ def test_execution_options_field_contract_is_exact_and_overlay_safe() -> None:
     names = [field["name"] for field in fields]
 
     assert names == [
-        "mode",
+        "method",
         "backend",
         "device",
         "target",
@@ -70,7 +70,7 @@ def test_execution_options_implementation_matches_candidate_fields() -> None:
 
 def test_execution_mode_is_representation_not_distribution_topology() -> None:
     candidate = _load(CANDIDATE)
-    modes = set(candidate["contract"]["allowed_values"]["mode"])
+    modes = set(candidate["contract"]["allowed_values"]["method"])
 
     assert modes == {
         "auto",
@@ -80,20 +80,20 @@ def test_execution_mode_is_representation_not_distribution_topology() -> None:
         "density_matrix",
         "stabilizer",
     }
-    assert not any("distributed" in mode for mode in modes)
+    assert not any("distributed" in method for method in modes)
     assert "tn" not in modes
 
 
 def test_execution_mode_vocabulary_matches_the_implementation() -> None:
     """The candidate and the option object name the same representations."""
 
-    from flagquantum.runtime.options import _MODES
+    from flagquantum.runtime.options import _METHODS
 
     candidate = _load(CANDIDATE)
 
-    assert set(candidate["contract"]["allowed_values"]["mode"]) == set(_MODES)
-    for mode in _MODES:
-        ExecutionOptions(mode=mode)
+    assert set(candidate["contract"]["allowed_values"]["method"]) == set(_METHODS)
+    for method in _METHODS:
+        ExecutionOptions(method=method)
 
 
 def test_execution_options_defaults_fail_closed() -> None:

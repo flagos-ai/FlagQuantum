@@ -32,10 +32,11 @@ from benchmarks.build_mps_shardability_calibration import (
     _verify_committed,
     shardable_ceiling_speedup,
 )
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.benchmark_contract
 
-RECORDS = Path("benchmarks/results/local/mps_matched_speed_shardability")
+RECORDS = Path("artifacts/benchmarks/local/mps_matched_speed_shardability")
 CALIBRATION = RECORDS / "summary.json"
 MANIFEST = Path("benchmarks/manifests/mps_release_v1.json")
 
@@ -227,7 +228,7 @@ def test_the_calibration_names_a_committed_copy_of_every_record_it_read():
 
     assert len(payload["sources"]) == len(_ladder()) * 3
     for entry in payload["sources"]:
-        committed = Path(entry["committed_path"])
+        committed = source_path(root, entry["committed_path"])
         assert committed.is_file()
         assert audit_paths([committed])["claimable_count"] == 0
     # Every source is readable from this repository, which is what makes the fit

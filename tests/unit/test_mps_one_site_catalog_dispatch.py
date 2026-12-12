@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import sys
+from dataclasses import replace
+from functools import partial
+from types import ModuleType
+
 import pytest
 import torch
 
 import flagquantum.simulation.mps.one_site_dispatch as one_site_dispatch
+from flagquantum.simulation.kernels.catalog import match_kernel_implementations
 from flagquantum.simulation.mps.one_site_dispatch import (
     _apply_mps_one_site,
     _mps_one_site_kernel_enabled,
@@ -32,6 +38,38 @@ def test_mps_one_site_dispatch_binds_exact_catalog_implementation() -> None:
     assert implementation.symbol == "fused_mps_one_site"
     assert implementation.directions == ("forward", "backward")
     assert implementation.maturity == "provisional"
+
+
+def test_mps_one_site_uses_the_registered_launcher(monkeypatch) -> None:
+    original = _require_mps_one_site_kernel(device_type="cuda", dtype="complex64")
+    module = ModuleType("flagquantum.simulation.kernels._test_one_site_replacement")
+    candidate = replace(
+        original, module=module.__name__, symbol="launch", devices=("cpu",)
+    )
+    calls = []
+
+    def launch(tensor, gate):
+        calls.append((tensor, gate))
+        return torch.einsum("pq,blqr->blpr", gate, tensor)
+
+    monkeypatch.setattr(module, candidate.symbol, launch, raising=False)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(
+        one_site_dispatch,
+        "match_kernel_implementations",
+        partial(match_kernel_implementations, implementations=(candidate,)),
+    )
+    monkeypatch.setenv("FQ_TRITON_MPS_ONE_SITE", "1")
+    tensor = torch.ones(1, 64, 2, 64, dtype=torch.complex64)
+    gate = torch.eye(2, dtype=torch.complex64)
+    _mps_one_site_kernel_match.cache_clear()
+    try:
+        output, used_catalog = _apply_mps_one_site(tensor, gate)
+    finally:
+        _mps_one_site_kernel_match.cache_clear()
+    torch.testing.assert_close(output, tensor)
+    assert used_catalog
+    assert calls == [(tensor, gate)]
 
 
 @pytest.mark.parametrize(
@@ -107,20 +145,14 @@ def test_mps_one_site_kill_switch_uses_reference(monkeypatch) -> None:
 def test_mps_state_apply_one_uses_catalog_by_default(monkeypatch) -> None:
     monkeypatch.delenv("FQ_TRITON_MPS_ONE_SITE", raising=False)
     catalog_routes = []
-    require_cataloged_kernel = one_site_dispatch._require_mps_one_site_kernel
+    load_launcher = one_site_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type, dtype):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        one_site_dispatch,
-        "_require_mps_one_site_kernel",
-        capture_catalog_route,
+        one_site_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     tensors = (
         torch.randn(1, 1, 2, 64, device="cuda", dtype=torch.complex64),
@@ -146,20 +178,14 @@ def test_mps_one_site_bucket_uses_catalog_by_default_and_preserves_gradients(
 ) -> None:
     monkeypatch.delenv("FQ_TRITON_MPS_ONE_SITE", raising=False)
     catalog_routes = []
-    require_cataloged_kernel = one_site_dispatch._require_mps_one_site_kernel
+    load_launcher = one_site_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type, dtype):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        one_site_dispatch,
-        "_require_mps_one_site_kernel",
-        capture_catalog_route,
+        one_site_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     tensors = torch.randn(
         4,

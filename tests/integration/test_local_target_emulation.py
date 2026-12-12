@@ -22,7 +22,7 @@ import flagquantum as fq
 from flagquantum.compiler import CouplingMap
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 from flagquantum.compute.remote.emulation import emulate
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.measurement import counts, lower_outputs
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.noise_profile import (

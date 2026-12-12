@@ -6,7 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from ..core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from .prediction import TwinPrediction
 
 if TYPE_CHECKING:

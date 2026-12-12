@@ -1,5 +1,7 @@
 # FlagQuantum Benchmarks
 
+Install the optional benchmark distribution with `python -m pip install -e benchmarks` from a FlagQuantum checkout. It provides `flagquantum-benchmarks`. The product's `flagquantum-benchmark` command remains available and forwards to the same runner when the optional distribution is installed.
+
 FlagQuantum provides one discoverable command for maintained benchmarks:
 
 ```bash
@@ -18,21 +20,21 @@ Every maintained runner accepts its existing benchmark arguments after
 
 ```bash
 flagquantum-benchmark run environment_probe \
-  --json-output benchmarks/results/local/environment.json
+  --json-output artifacts/benchmarks/local/environment.json
 
 flagquantum-benchmark run statevector_local \
   --device cpu --n-wires 12 --batch-size 4 --layers 2 \
   --warmup 1 --iterations 3 \
-  --json-output benchmarks/results/local/statevector_cpu.json
+  --json-output artifacts/benchmarks/local/statevector_cpu.json
 
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   flagquantum-benchmark run dynamic_unified_run \
   --batched-shots 4096 --trajectory-shots 64 --iterations 9 \
-  --json-output benchmarks/results/comparison/dynamic-unified-run.json
+  --json-output artifacts/benchmarks/comparison/dynamic-unified-run.json
 
 python benchmarks/dynamic_trajectory.py \
   --shots 100 1000 --mid-circuit-measurements 1 2 4 \
-  --json-output benchmarks/results/smoke/dynamic-trajectory.json
+  --json-output artifacts/benchmarks/smoke/dynamic-trajectory.json
 ```
 
 `dynamic_unified_run` measures the stable `fq.plan` / `fq.run` boundary, the
@@ -47,7 +49,7 @@ needs the `jax` extra and exits with `JAX backend unavailable` without it:
 pip install -e '.[jax]'
 python benchmarks/flagship_mps_training.py \
   --cases dimer:20 --steps 1 --iters 1 --warmup 0 \
-  --json-output benchmarks/results/local/mps_smoke.json
+  --json-output artifacts/benchmarks/local/mps_smoke.json
 ```
 
 ### Arithmetic synthesis baseline
@@ -72,7 +74,7 @@ Compare equivalent exact-statevector execution from the same FlagQuantum IR:
 For independent jobs sharing one Linux x86 socket, use the maintained
 `socket_local_throughput` runner. The checked 22-qubit comparison, complete
 worker/thread matrix, optimization boundaries, and reproduction command are in
-[`SOCKET_LOCAL_MULTITASK_THROUGHPUT_LINUX_X86_20261003.md`](results/comparison/SOCKET_LOCAL_MULTITASK_THROUGHPUT_LINUX_X86_20261003.md).
+[`SOCKET_LOCAL_MULTITASK_THROUGHPUT_LINUX_X86_20261003.md`](../artifacts/benchmarks/comparison/SOCKET_LOCAL_MULTITASK_THROUGHPUT_LINUX_X86_20261003.md).
 It is a replicated multitask-throughput result, not single-circuit or
 distributed-statevector scaling evidence.
 
@@ -91,17 +93,17 @@ flagquantum-benchmark run numa_memory_traffic \
   --policies default bind interleave --nodes 0,1 \
   --cpu-list 0-63 --socket-cpus 0,32 --n-wires 22 --threads 64 \
   --warmup 2 --calls 7 --source-revision "$(git rev-parse HEAD)" \
-  --json-output benchmarks/results/comparison/numa-memory-traffic.json \
-  --markdown-output benchmarks/results/comparison/NUMA_MEMORY_TRAFFIC.md
+  --json-output artifacts/benchmarks/comparison/numa-memory-traffic.json \
+  --markdown-output artifacts/benchmarks/comparison/NUMA_MEMORY_TRAFFIC.md
 ```
 
 This requires permission to open system-wide perf events and Intel IMC PMUs
 that expose `cas_count_read` and `cas_count_write`.
 
 The executable implementations are
-[`simulator_compare.py`](../flagquantum/benchmarking/simulator_compare.py) for
+[`simulator_compare.py`](src/flagquantum_benchmarks/simulator_compare.py) for
 FlagQuantum/Qiskit Aer and
-[`external_simulator_compare.py`](../flagquantum/benchmarking/external_simulator_compare.py)
+[`external_simulator_compare.py`](src/flagquantum_benchmarks/external_simulator_compare.py)
 for Cirq/PennyLane Lightning. They are installed through the
 `flagquantum-benchmark` CLI; the commands below execute those source files and
 write the complete raw samples, not a manually assembled summary.
@@ -111,7 +113,7 @@ pip install -e '.[qiskit]'
 flagquantum-benchmark run simulator_compare \
   --n-wires 10 14 18 22 24 --layers 2 --threads 1 \
   --warmup 3 --iterations 9 --setup-iterations 3 --calls-per-sample 5 \
-  --json-output benchmarks/results/comparison/simulators.json
+  --json-output artifacts/benchmarks/comparison/simulators.json
 
 pip install -e '.[cirq,pennylane]'
 # Exact versions used by the checked-in Apple arm64 result:
@@ -120,11 +122,11 @@ pip install 'cirq-core==1.7.0' 'pennylane==0.45.1' \
 flagquantum-benchmark run simulator_compare_cirq \
   --n-wires 10 14 18 22 24 --layers 2 --threads 1 \
   --warmup 3 --iterations 9 --setup-iterations 3 --calls-per-sample 10 \
-  --json-output benchmarks/results/comparison/cirq.json
+  --json-output artifacts/benchmarks/comparison/cirq.json
 flagquantum-benchmark run simulator_compare_pennylane \
   --n-wires 10 14 18 22 24 --layers 2 --threads 1 \
   --warmup 3 --iterations 9 --setup-iterations 3 --calls-per-sample 10 \
-  --json-output benchmarks/results/comparison/pennylane.json
+  --json-output artifacts/benchmarks/comparison/pennylane.json
 ```
 
 Generate a validated JSON and Markdown report from compatible raw artifacts
@@ -132,9 +134,9 @@ without rerunning any simulator:
 
 ```bash
 flagquantum-benchmark run simulator_comparison_report \
-  benchmarks/results/comparison/flagquantum_qiskit_aer_cpu_arm64_20260923.json \
-  benchmarks/results/comparison/cirq_cpu_arm64_20260923.json \
-  benchmarks/results/comparison/pennylane_lightning_cpu_arm64_20260923.json \
+  artifacts/benchmarks/comparison/flagquantum_qiskit_aer_cpu_arm64_20260923.json \
+  artifacts/benchmarks/comparison/cirq_cpu_arm64_20260923.json \
+  artifacts/benchmarks/comparison/pennylane_lightning_cpu_arm64_20260923.json \
   --json-output comparison.json --markdown-output comparison.md
 ```
 
@@ -159,7 +161,7 @@ it must not be presented as a fresh FlagQuantum measurement.
 
 These are local comparison results, not scalability or release evidence. A
 result must retain `scalability_claim_allowed=false` and the comparison evidence
-blocker documented in `benchmarks/results/comparison/README.md`.
+blocker documented in `artifacts/benchmarks/comparison/README.md`.
 Steady-state stability uses relative median absolute deviation so a single host
 interrupt remains visible in the raw samples without invalidating an otherwise
 resolved median.
@@ -176,9 +178,9 @@ statevector is smaller than that limit.
 The focused in-place diagonal-graph result records exact timings, execution RSS,
 the functional rollback, and PennyLane Lightning native-batch comparison for
 18-qubit Truncated QFT and Dense nonlocal batches. See the
-[decision scorecard](results/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002_SCORECARD.md),
-[generated table](results/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002.md),
-and [raw artifact](results/comparison/batched_statevector_inplace_diagonal_graphs_cpu_arm64_20261002.json).
+[decision scorecard](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002_SCORECARD.md),
+[generated table](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_INPLACE_DIAGONAL_GRAPHS_CPU_ARM64_20261002.md),
+and [raw artifact](../artifacts/benchmarks/comparison/batched_statevector_inplace_diagonal_graphs_cpu_arm64_20261002.json).
 
 The single hardware-efficient circuit above is useful for longitudinal
 regression tracking, but it is not representative of every simulator workload.
@@ -190,7 +192,7 @@ pip install -e '.[qiskit,cirq,pennylane]'
 flagquantum-benchmark run simulator_workload_corpus \
   --n-wires 10 14 18 22 --threads 1 --warmup 1 --iterations 5 \
   --calls-per-sample 1 \
-  --json-output benchmarks/results/comparison/workload-corpus.json
+  --json-output artifacts/benchmarks/comparison/workload-corpus.json
 ```
 
 The corpus records deterministic IR hashes and backend-neutral features beside
@@ -198,17 +200,17 @@ the raw timing samples. Its six families cover hardware-efficient, truncated
 QFT, random Clifford, nearest-neighbor brickwork, dense nonlocal, and
 low-entanglement SWAP-routing circuits.
 See [the workload corpus guide](../docs/guides/SIMULATOR_WORKLOAD_CORPUS.md) and
-the [checked-in Apple arm64 measurement](results/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md).
+the [checked-in Apple arm64 measurement](../artifacts/benchmarks/comparison/SIMULATOR_WORKLOAD_CORPUS_CPU_ARM64_20260924.md).
 The focused 22-qubit SWAP-routing run is available as a
-[raw comparison artifact](results/comparison/simulator_swap_routing_cpu_arm64_20260924.json).
+[raw comparison artifact](../artifacts/benchmarks/comparison/simulator_swap_routing_cpu_arm64_20260924.json).
 The dense nonlocal CZ-graph optimization has a
-[reproducible comparison report](results/comparison/SIMULATOR_DENSE_NONLOCAL_CPU_ARM64_20260924.md)
-and a [raw comparison artifact](results/comparison/simulator_dense_nonlocal_cpu_arm64_20260924.json).
+[reproducible comparison report](../artifacts/benchmarks/comparison/SIMULATOR_DENSE_NONLOCAL_CPU_ARM64_20260924.md)
+and a [raw comparison artifact](../artifacts/benchmarks/comparison/simulator_dense_nonlocal_cpu_arm64_20260924.json).
 The static Random Clifford product-state routing change likewise has a
-[reproducible comparison report](results/comparison/SIMULATOR_RANDOM_CLIFFORD_CPU_ARM64_20260924.md)
-and a [raw comparison artifact](results/comparison/simulator_random_clifford_cpu_arm64_20260924.json).
+[reproducible comparison report](../artifacts/benchmarks/comparison/SIMULATOR_RANDOM_CLIFFORD_CPU_ARM64_20260924.md)
+and a [raw comparison artifact](../artifacts/benchmarks/comparison/simulator_random_clifford_cpu_arm64_20260924.json).
 The Truncated QFT controlled-phase graph optimization has a
-[reproducible comparison report](results/comparison/SIMULATOR_TRUNCATED_QFT_CPU_ARM64_20260924.md);
+[reproducible comparison report](../artifacts/benchmarks/comparison/SIMULATOR_TRUNCATED_QFT_CPU_ARM64_20260924.md);
 its refreshed FlagQuantum measurements and unchanged external measurements are
 stored in the workload-corpus artifact linked above.
 These end-to-end timings include external conversion and backend preparation;
@@ -216,7 +218,7 @@ they answer the user-facing workload comparison question, not isolated kernel
 throughput.
 
 The focused native-adjoint follow-up in
-[`NATIVE_CPU_ADJOINT_SAVED_PARAMETER_VALIDATION_CPU_ARM64_20261002.md`](results/comparison/NATIVE_CPU_ADJOINT_SAVED_PARAMETER_VALIDATION_CPU_ARM64_20261002.md)
+[`NATIVE_CPU_ADJOINT_SAVED_PARAMETER_VALIDATION_CPU_ARM64_20261002.md`](../artifacts/benchmarks/comparison/NATIVE_CPU_ADJOINT_SAVED_PARAMETER_VALIDATION_CPU_ARM64_20261002.md)
 removes redundant validation of tensors already checked and saved by the
 forward custom-autograd context. It includes the exact rollback, 10–22-qubit
 timings, correctness and stability evidence, a prominent method-matched
@@ -239,8 +241,8 @@ flagquantum-benchmark run batched_statevector_corpus \
     dense_nonlocal_statevector \
   --n-wires 10 14 18 --batch-sizes 1 8 32 \
   --threads 1 --warmup 1 --iterations 5 \
-  --json-output benchmarks/results/comparison/batched-statevectors.json \
-  --markdown-output benchmarks/results/comparison/batched-statevectors.md
+  --json-output artifacts/benchmarks/comparison/batched-statevectors.json \
+  --markdown-output artifacts/benchmarks/comparison/batched-statevectors.md
 ```
 
 To measure the same task's real process-memory high-water mark without one
@@ -259,62 +261,62 @@ flagquantum-benchmark run batched_statevector_memory \
     flagquantum_native_serial qiskit_aer_bridge cirq_simulator_bridge \
     pennylane_lightning_bridge \
   --threads 1 --warmup 2 --iterations 11 --memory-probes 3 \
-  --json-output benchmarks/results/comparison/batched-memory.json \
-  --markdown-output benchmarks/results/comparison/BATCHED_MEMORY.md
+  --json-output artifacts/benchmarks/comparison/batched-memory.json \
+  --markdown-output artifacts/benchmarks/comparison/BATCHED_MEMORY.md
 ```
 
 The checked Apple-arm64 result and interpretation are in
-[`BATCHED_STATEVECTOR_MEMORY_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_MEMORY_CPU_ARM64_20261001_SCORECARD.md).
+[`BATCHED_STATEVECTOR_MEMORY_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_MEMORY_CPU_ARM64_20261001_SCORECARD.md).
 The follow-up
-[`BATCHED_STATEVECTOR_MEMORY_PREALLOCATION_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_MEMORY_PREALLOCATION_CPU_ARM64_20261001_SCORECARD.md)
+[`BATCHED_STATEVECTOR_MEMORY_PREALLOCATION_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_MEMORY_PREALLOCATION_CPU_ARM64_20261001_SCORECARD.md)
 measures bounded zero-state allocation and inference-only one-qubit output
 preallocation against the exact legacy window path. Its RSS values are medians
 of three fresh processes, with every raw observation retained in JSON.
 The focused
-[`BATCHED_STATEVECTOR_LAYOUT_LIFETIME_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_LAYOUT_LIFETIME_CPU_ARM64_20261001_SCORECARD.md)
+[`BATCHED_STATEVECTOR_LAYOUT_LIFETIME_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_LAYOUT_LIFETIME_CPU_ARM64_20261001_SCORECARD.md)
 then measures early input-layout release against exact legacy retention on the
 Random Clifford and local-brickwork allocation hotspots.
 The native static-Clifford layer follow-up is documented in
-[`BATCHED_STATEVECTOR_NATIVE_CLIFFORD_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_CPU_ARM64_20261001_SCORECARD.md).
+[`BATCHED_STATEVECTOR_NATIVE_CLIFFORD_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_CPU_ARM64_20261001_SCORECARD.md).
 It compares the optimized path with its explicit rollback and PennyLane
 Lightning in the same run, including exact timing, peak RSS, correctness,
 applicability boundaries, and the full reproduction command.
 The next
-[`BATCHED_STATEVECTOR_NATIVE_PARAMETERIZED_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_NATIVE_PARAMETERIZED_CPU_ARM64_20261001_SCORECARD.md)
+[`BATCHED_STATEVECTOR_NATIVE_PARAMETERIZED_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_NATIVE_PARAMETERIZED_CPU_ARM64_20261001_SCORECARD.md)
 measures the native batch-specific RX/RY/RZ layer against its exact rollback and
 PennyLane Lightning. It records a 1.132x Random Clifford and 1.146x local-
 brickwork improvement, while preserving autograd fallback and the public API.
 The disjoint mixed-entangler follow-up is documented in
-[`BATCHED_STATEVECTOR_NATIVE_CLIFFORD_MATCHING_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_MATCHING_CPU_ARM64_20261001_SCORECARD.md).
+[`BATCHED_STATEVECTOR_NATIVE_CLIFFORD_MATCHING_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_NATIVE_CLIFFORD_MATCHING_CPU_ARM64_20261001_SCORECARD.md).
 It fuses each pairwise-disjoint CX/CZ matching into one native CPU traversal,
 records 1.311x and 1.199x rollback speedups, and prominently retains the measured
 PennyLane Lightning lead and the exact reproduction command.
 The focused phase-loop follow-up is documented in
-[`BATCHED_STATEVECTOR_CLIFFORD_PHASE_MAP_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_CLIFFORD_PHASE_MAP_CPU_ARM64_20261001_SCORECARD.md).
+[`BATCHED_STATEVECTOR_CLIFFORD_PHASE_MAP_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_CLIFFORD_PHASE_MAP_CPU_ARM64_20261001_SCORECARD.md).
 It encodes CZ signs in the cached CX gather map below 22 qubits and records a
 1.112x Random Clifford improvement. Its CZ-free local-brickwork control is
 explicitly classified as not applicable, while the compact wide-state fallback
 and measured PennyLane Lightning comparison remain visible.
 The static-layer arithmetic follow-up is documented in
-[`BATCHED_STATEVECTOR_STATIC_CLIFFORD_LAYER_CPU_ARM64_20261001_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_STATIC_CLIFFORD_LAYER_CPU_ARM64_20261001_SCORECARD.md).
+[`BATCHED_STATEVECTOR_STATIC_CLIFFORD_LAYER_CPU_ARM64_20261001_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_STATIC_CLIFFORD_LAYER_CPU_ARM64_20261001_SCORECARD.md).
 It collapses exact H/S/Sdg/X/Y/Z layers into one native traversal and records a
 1.974x focused rollback speedup on the 18-qubit, batch-32 Random Clifford task.
 On this measured task, FlagQuantum is 1.468x faster than the same-run PennyLane
 Lightning bridge; the inapplicable local-brickwork control remains explicit.
 The adaptive dense-width follow-up is documented in
-[`BATCHED_STATEVECTOR_DENSE_WIDTH_CPU_ARM64_20261002_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_DENSE_WIDTH_CPU_ARM64_20261002_SCORECARD.md).
+[`BATCHED_STATEVECTOR_DENSE_WIDTH_CPU_ARM64_20261002_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_DENSE_WIDTH_CPU_ARM64_20261002_SCORECARD.md).
 It selects six-qubit dense groups for complex128 batches at 18–19 qubits,
 records a 1.379x focused rollback speedup on local brickwork, and measures
 FlagQuantum 1.241x faster than the same-run PennyLane Lightning bridge while
 retaining the explicit four-qubit rollback and applicability boundary.
 The terminal fused-rotation follow-up is documented in
-[`BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002_SCORECARD.md).
+[`BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_TERMINAL_FUSED_ROTATION_CPU_ARM64_20261002_SCORECARD.md).
 It records a 1.128x focused rollback speedup on the 18-qubit, batch-32 Dense
 nonlocal task and measures FlagQuantum 2.161x faster than same-run PennyLane
 Lightning native batch. The report also preserves the rejected broader policy,
 exact timings, memory results, limitations, example, and reproduction command.
 The bounded-assembly follow-up is documented in
-[`BATCHED_STATEVECTOR_PREALLOCATED_ASSEMBLY_CPU_ARM64_20261002_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_PREALLOCATED_ASSEMBLY_CPU_ARM64_20261002_SCORECARD.md).
+[`BATCHED_STATEVECTOR_PREALLOCATED_ASSEMBLY_CPU_ARM64_20261002_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_PREALLOCATED_ASSEMBLY_CPU_ARM64_20261002_SCORECARD.md).
 It writes inference windows directly into the final tensor when the compiled
 program has a measured-safe workspace shape, reducing execution RSS growth by
 3.9%–22.8% on four applicable tasks while retaining functional autograd assembly
@@ -326,7 +328,7 @@ regression:
 
 ```bash
 flagquantum-benchmark run cpu_performance_gate \
-  benchmarks/results/comparison/batched_statevector_layout_lifetime_cpu_arm64_20261001.json \
+  artifacts/benchmarks/comparison/batched_statevector_layout_lifetime_cpu_arm64_20261001.json \
   candidate-batched-memory.json --max-slowdown 1.20 \
   --max-memory-growth 1.10 --minimum-samples 5 \
   --minimum-memory-probes 3 \
@@ -339,7 +341,7 @@ requested timing samples, and fresh-process peak-RSS probes. A runtime-profile
 or measurement-method mismatch returns `incomparable` rather than a false pass.
 The checked Apple-arm64 replay, exact times, RSS ratios, unchanged PennyLane
 Lightning context, and reproduction commands are in
-[`BATCHED_STATEVECTOR_REGRESSION_GATE_CPU_ARM64_20261001.md`](results/comparison/BATCHED_STATEVECTOR_REGRESSION_GATE_CPU_ARM64_20261001.md).
+[`BATCHED_STATEVECTOR_REGRESSION_GATE_CPU_ARM64_20261001.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_REGRESSION_GATE_CPU_ARM64_20261001.md).
 
 The framework-floor follow-up can additionally require a maintained native
 path to remain faster than a named comparison engine. Its checked Random
@@ -347,7 +349,7 @@ Clifford and Local brickwork profile requires FlagQuantum to retain at least a
 1.111x lead over PennyLane Lightning while still enforcing the internal timing,
 RSS, correctness, stability, and case-completeness checks. See the exact
 results and command in
-[`BATCHED_STATEVECTOR_FRAMEWORK_GATE_CPU_ARM64_20261002_SCORECARD.md`](results/comparison/BATCHED_STATEVECTOR_FRAMEWORK_GATE_CPU_ARM64_20261002_SCORECARD.md).
+[`BATCHED_STATEVECTOR_FRAMEWORK_GATE_CPU_ARM64_20261002_SCORECARD.md`](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_FRAMEWORK_GATE_CPU_ARM64_20261002_SCORECARD.md).
 
 FlagQuantum executes all bindings through its native parameter-batch path. The
 current Qiskit Aer, Cirq, and PennyLane bridges accept one statevector request at
@@ -358,19 +360,19 @@ The payload records total time, time per returned statevector, statevectors per
 second, raw samples, correctness, stability, execution strategy, and logical
 statevector storage. It does not measure process peak RSS.
 
-See the [Apple arm64 scorecard](results/comparison/BATCHED_STATEVECTOR_CPU_ARM64_20260930_SCORECARD.md)
+See the [Apple arm64 scorecard](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_CPU_ARM64_20260930_SCORECARD.md)
 for the checked-in result, its important 18-qubit batching limitation, exact
 times, ratios, and the focused stability rerun.
 
 The follow-up
-[wide-batch windowing scorecard](results/comparison/BATCHED_STATEVECTOR_CHUNKING_CPU_ARM64_20261001_SCORECARD.md)
+[wide-batch windowing scorecard](../artifacts/benchmarks/comparison/BATCHED_STATEVECTOR_CHUNKING_CPU_ARM64_20261001_SCORECARD.md)
 measures the automatic 64 MiB CPU statevector windows against the same native
 batch with windowing disabled, FlagQuantum scalar execution, Qiskit Aer, Cirq,
 and PennyLane Lightning. It records exact task times, `1.05x`-`1.27x`
 monolithic-batch speedups, remaining limitations, and the complete reproduction
 command.
 
-The [CPU phase-1 scorecard](results/comparison/CPU_PHASE1_SCORECARD_CPU_ARM64_20260930.md)
+The [CPU phase-1 scorecard](../artifacts/benchmarks/comparison/CPU_PHASE1_SCORECARD_CPU_ARM64_20260930.md)
 summarizes the maintained Apple arm64 corpus: FlagQuantum wins all 20 recorded
 workload/width cases against each of Qiskit Aer, Cirq Simulator, and PennyLane
 Lightning, with concrete times, speedup ranges, provenance, limitations, and
@@ -384,12 +386,12 @@ coverage, and a bounded median-time regression:
 
 ```bash
 flagquantum-benchmark run cpu_performance_gate \
-  benchmarks/results/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
+  artifacts/benchmarks/comparison/simulator_workload_corpus_cpu_arm64_20260924.json \
   candidate-workload-corpus.json --max-slowdown 1.20 \
   --minimum-samples 5 --json-output cpu-forward-gate.json
 
 flagquantum-benchmark run cpu_performance_gate \
-  benchmarks/results/comparison/adjoint_differentiable_simulator_corpus_cpu_arm64_20260928.json \
+  artifacts/benchmarks/comparison/adjoint_differentiable_simulator_corpus_cpu_arm64_20260928.json \
   candidate-differentiable-corpus.json --max-slowdown 1.20 \
   --minimum-samples 5 --json-output cpu-adjoint-gate.json
 ```
@@ -406,14 +408,14 @@ corpus gate can also name Qiskit Aer or PennyLane Lightning with
 `--comparison-engine`; it then locks correctness, stability, sample count,
 version identity, and the maximum native/external timing ratio. The maintained
 fixed-host example is documented in
-[`LINUX_X86_CPU_REGRESSION_GATE_20261004.md`](results/comparison/LINUX_X86_CPU_REGRESSION_GATE_20261004.md).
+[`LINUX_X86_CPU_REGRESSION_GATE_20261004.md`](../artifacts/benchmarks/comparison/LINUX_X86_CPU_REGRESSION_GATE_20261004.md).
 
 Measure whether the silent `fq.train` path avoids per-step CUDA scalar reads:
 
 ```bash
 python benchmarks/internal/evidence/train_host_sync.py \
   --device cuda:0 --parameters 1024 --steps 2000 --repeats 9 \
-  --output benchmarks/results/local/train_host_sync.json
+  --output artifacts/benchmarks/local/train_host_sync.json
 ```
 
 Use `--workload quantum_statevector --wires 12 --parameters 24` to validate the
@@ -430,7 +432,7 @@ per gate family, so attribute a CPU change with the path-decomposed runner:
 ```bash
 flagquantum-benchmark run statevector_cpu_paths \
   --n-wires 20 --layers 8 --warmup 2 --iterations 5 \
-  --json-output benchmarks/results/local/statevector_cpu_paths.json
+  --json-output artifacts/benchmarks/local/statevector_cpu_paths.json
 ```
 
 It measures a rotation chain, a diagonal chain, a fused two-qubit diagonal chain,
@@ -488,20 +490,20 @@ the maintained report builders are also exposed by the same command:
 
 ```bash
 flagquantum-benchmark run statevector_weak_scaling INPUT... \
-  --json-output benchmarks/results/smoke/weak-scaling.json
+  --json-output artifacts/benchmarks/smoke/weak-scaling.json
 flagquantum-benchmark run statevector_strong_scaling INPUT... \
-  --json-output benchmarks/results/smoke/strong-scaling.json
+  --json-output artifacts/benchmarks/smoke/strong-scaling.json
 flagquantum-benchmark run statevector_training_scaling INPUT... \
-  --json-output benchmarks/results/smoke/training-scaling.json
+  --json-output artifacts/benchmarks/smoke/training-scaling.json
 ```
 
 ## Directory contract
 
 | Directory | Stability | Purpose |
 | --- | --- | --- |
-| `flagquantum/benchmarking/` | Supported | Packaged CLI, registry, result contract, and maintained runners. |
+| `benchmarks/src/flagquantum_benchmarks/` | Supported | Packaged CLI, registry, result contract, and maintained runners. |
 | `benchmarks/runners/` | Maintained | Reproducible hardware and workload entry points. |
-| `benchmarks/results/` | Evidence | Structured local, comparison, smoke, and certified scalability results. |
+| `artifacts/benchmarks/` | Evidence | Structured local, comparison, smoke, and certified scalability results. |
 | `benchmarks/internal/evidence/` | Internal | Development-evidence generators required by current contracts. |
 
 Only `local/`, `comparison/`, `smoke/`, and `scalability/` are evidence
@@ -519,17 +521,17 @@ Use this result layout:
 
 | Directory | Contents |
 | --- | --- |
-| `benchmarks/results/local/` | Single-device fast-path results. |
-| `benchmarks/results/comparison/` | Cross-framework comparison payloads. |
-| `benchmarks/results/smoke/` | Development, replicated, or environment smoke checks. |
-| `benchmarks/results/scalability/` | Release-gate scalability payloads only. |
+| `artifacts/benchmarks/local/` | Single-device fast-path results. |
+| `artifacts/benchmarks/comparison/` | Cross-framework comparison payloads. |
+| `artifacts/benchmarks/smoke/` | Development, replicated, or environment smoke checks. |
+| `artifacts/benchmarks/scalability/` | Release-gate scalability payloads only. |
 
 Audit result semantics with:
 
 ```bash
-python -m benchmarks.audit_results --input benchmarks/results
+python -m benchmarks.audit_results --input artifacts/benchmarks
 python -m benchmarks.audit_results \
-  --input benchmarks/results/scalability --require-scalability
+  --input artifacts/benchmarks/scalability --require-scalability
 ```
 
 Rank-local replicated kernels, data-parallel throughput checks, and smoke tests
@@ -545,7 +547,7 @@ a v2 envelope with a canonical SHA-256 checksum. This checks content integrity,
 not publisher identity; repository review and merge control publication. An
 explicit nonempty key retains v1 HMAC signing. Existing v1 envelopes still need
 their original key for verification. Candidates remain under
-`benchmarks/results/smoke/release_candidates/` until verification succeeds.
+`artifacts/benchmarks/smoke/release_candidates/` until verification succeeds.
 
 Before an eight-GPU release run, validate the environment without printing
 secret material:
@@ -579,24 +581,24 @@ python tools/release/seal_runtime_evidence.py \
   --workload benchmarks/manifests/statevector_capacity_workload_v2.json \
   --scope scheduled_4_8_gpu_scale --release-payload --world-size 8 \
   --collective-backend nccl --device-uuid <uuid0>@0 ... --device-uuid <uuid7>@1 \
-  --output benchmarks/results/smoke/release_candidates/<campaign>/<leg>.json
+  --output artifacts/benchmarks/smoke/release_candidates/<campaign>/<leg>.json
 
 # 3. Evaluate the candidate set, then promote it. Both steps read the same
 #    gate, so a set that fails evaluation cannot be promoted.
 python benchmarks/internal/evidence/statevector_release_gate.py \
-  --candidate benchmarks/results/smoke/release_candidates/<campaign>
+  --candidate artifacts/benchmarks/smoke/release_candidates/<campaign>
 python tools/release/promote_release_candidates.py \
-  --candidate benchmarks/results/smoke/release_candidates/<campaign>
+  --candidate artifacts/benchmarks/smoke/release_candidates/<campaign>
 
 # 4. The promoted directory must now audit clean.
 python benchmarks/audit_results.py \
-  --input benchmarks/results/scalability --require-scalability
+  --input artifacts/benchmarks/scalability --require-scalability
 ```
 
 The sealer records the commit from `git rev-parse HEAD`, so a campaign must run
 from a checkout whose revision a reader can obtain. Keep the single-device
 capacity baseline in its own declared directory outside
-`benchmarks/results/scalability/`: the strict audit requires every file in the
+`artifacts/benchmarks/scalability/`: the strict audit requires every file in the
 promoted directory to be release-grade sharded scalability evidence, and a
 one-device run never can be.
 

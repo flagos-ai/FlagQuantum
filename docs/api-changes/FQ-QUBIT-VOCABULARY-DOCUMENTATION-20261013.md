@@ -241,7 +241,7 @@ method, so they are comparable:
    2649     2501                       -- 529 tracked Markdown files, 528 at the base
     859      995           18 -> 19   docs/api-changes/
     838      838           69 -> 69   docs/development/
-    301      301           53 -> 53   benchmarks/results/
+    301      301           53 -> 53   artifacts/benchmarks/
      34       34            9 ->  9   docs/architecture/decisions/
     233      266            1 ->  1   docs/reference/QUBIT_NAMING_MIGRATION.md
     384       67           60 -> 23   everything else -- the surface this slice reads
@@ -281,7 +281,7 @@ Four kinds of file were **not** read and are left exactly as they were:
 |---|---|
 | `docs/api-changes/**` (859 occurrences over 18 files at the base, 995 over 19 now), `docs/development/**` (838 over 69) | dated records. An approved change document and a numbered proposal are evidence of what was decided on the day; rewriting them would rewrite the record to match the present, which is the one thing a record must not do. The same reason the census excludes them. The bucket rises by 136 because this record lives in it |
 | `docs/architecture/decisions/**` (34 over 9) | the same, for architecture decision records: each states what was true when it was accepted. These are **scanned** rather than excluded — 20 of them are inside the census's file list and contribute zero keyword sites — so a future ADR that writes out a `wires=` example still fails the gate |
-| `benchmarks/results/**` (301 over 53) | saved measurements |
+| `artifacts/benchmarks/**` (301 over 53) | saved measurements |
 | `docs/reference/QUBIT_NAMING_MIGRATION.md` (233 at the base, 266 now) | the migration's own log, and its tables quote the old spellings on purpose. It is excluded from the census for that reason, but it *is* edited by hand in this slice, because it is also the document a reader consults to find out what is left. Where a disposition or a count had gone stale it now says what is true |
 
 **What the read found.** Every occurrence outside those four buckets was read. The
@@ -411,7 +411,7 @@ print([f for f in fq.ExecutionOptions.__dataclass_fields__][:3])"
 ['mode', 'backend', 'device']
 ```
 
-Both rows now read `options=fq.ExecutionOptions(mode='stabilizer')`, and the
+Both rows now read `options=fq.ExecutionOptions(method='stabilizer')`, and the
 regenerated scoreboard says so in both of its renderings.
 
 ### The caller a rename leaves behind

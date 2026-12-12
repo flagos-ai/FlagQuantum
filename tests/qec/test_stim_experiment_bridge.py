@@ -38,11 +38,13 @@ def test_approved_opt_in_surface_only() -> None:
 
 @pytest.mark.parametrize("operation", bridge.__all__)
 def test_missing_engine_is_explicit_and_lazy(
-    operation: str, monkeypatch: pytest.MonkeyPatch
+    operation: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     def missing() -> None:
         raise StabilizerDependencyError("install flagquantum[stim]")
 
+    # Exercise SDK absence even when the test suite runs in an embedded build.
+    monkeypatch.setattr(engine, "__file__", str(tmp_path / "engine.py"))
     monkeypatch.setattr(engine, "_stim", missing)
     with pytest.raises(StabilizerDependencyError, match="stim"):
         if operation == "memory_to_stim_text":

@@ -9,9 +9,9 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import MeasurementNode
 from flagquantum.runtime.results import MeasurementResult
 
-from ..core.ir import MeasurementNode
 from ..errors import CapabilityError
 
 _SUPPORTED_KINDS = {
@@ -625,7 +625,7 @@ def _density_matrix_output(
             f"a {n_qubits}-qubit density-matrix output built from a statevector "
             f"writes {entries} entries, which exceeds the supported limit of "
             f"{_DEFAULT_MAX_DENSITY_MATRIX_QUBITS} qubits; run the program with "
-            "options=fq.ExecutionOptions(mode='density_matrix') to ask for the "
+            "options=fq.ExecutionOptions(method='density_matrix') to ask for the "
             "smaller reduction instead"
         )
     if isinstance(output, torch.Tensor):

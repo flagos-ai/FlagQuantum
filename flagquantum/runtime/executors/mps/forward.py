@@ -9,9 +9,9 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
-from ....core.ir import ensure_circuit_ir
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction as _apply_rank_local_instruction,

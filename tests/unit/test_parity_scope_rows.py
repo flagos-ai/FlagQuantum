@@ -129,7 +129,7 @@ def test_the_four_routes_the_record_quotes_are_real() -> None:
     import flagquantum as fq
     from flagquantum.core.operators.channels import amplitude_damping_channel
     from flagquantum.core.operators.embedding import expand_operator
-    from flagquantum.operators import SuperOperator
+    from flagquantum.core.operators.superoperator import SuperOperator
     from flagquantum.simulation.density_matrix import apply_unitary_density
 
     pauli_x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex128)
@@ -199,7 +199,7 @@ def test_the_record_quotes_the_pauli_projection_this_tree_produces() -> None:
 def test_the_record_quotes_the_real_dtype_refusal_this_tree_raises() -> None:
     import torch
 
-    from flagquantum.operators import SuperOperator
+    from flagquantum.core.operators.superoperator import SuperOperator
 
     pauli_x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex128)
     with pytest.raises(ValueError) as raised:
@@ -213,7 +213,7 @@ def test_a_wrapped_matrix_operator_joins_the_superoperator_algebra() -> None:
 
     import torch
 
-    from flagquantum.operators import SuperOperator
+    from flagquantum.core.operators.superoperator import SuperOperator
 
     class Wrapped:
         def __init__(self, matrix):

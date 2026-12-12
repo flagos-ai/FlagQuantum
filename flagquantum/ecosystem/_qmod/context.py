@@ -11,7 +11,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from types import MappingProxyType
 
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.construction.verification.register_profile import (
+    register_type,
+)
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,
@@ -21,9 +24,6 @@ from flagquantum.compiler.frontends._structured.model import (
     ValueId,
 )
 
-from ...compiler._construction.verification.register_profile import (
-    register_type,
-)
 from .adapter_arithmetic import (
     bind_registers as _bind_registers,
 )

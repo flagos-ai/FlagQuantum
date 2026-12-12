@@ -1,10 +1,10 @@
 from unittest.mock import Mock
 
 import pytest
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-from flagquantum.compute.remote.packages import CloudBackendProfile
-from flagquantum.testing import InMemoryRemoteTarget
+from flagquantum.compute.remote.package import CloudBackendProfile
 
 pytestmark = pytest.mark.unit
 

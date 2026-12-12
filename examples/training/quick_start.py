@@ -63,7 +63,7 @@ def main() -> None:
 
     # Stage 3: define only the quantum part. It receives angles produced by the
     # classical encoder; batch execution is handled by bsz=len(inputs).
-    # Unsure what a gate needs? Try: flagquantum.operators.gate_info("ry").
+    # Unsure what a gate needs? Try: flagquantum.core.operators.schema.gate_info("ry").
     def quantum_circuit(parameters, encoded_inputs):
         q = fq.Circuit(args.n_qubits, bsz=len(encoded_inputs))
         for qubit in range(args.n_qubits):
@@ -85,9 +85,7 @@ def main() -> None:
                 init="uniform",
                 seed=42,
                 policy=fq.RuntimePolicy(
-                    execution_options=fq.ExecutionOptions(
-                        mode=SIMULATION_MODES[args.mode]
-                    ),
+                    options=fq.ExecutionOptions(method=SIMULATION_MODES[args.mode]),
                     observable="z_sum",
                     observable_qubits=tuple(range(args.n_qubits)),
                 ),

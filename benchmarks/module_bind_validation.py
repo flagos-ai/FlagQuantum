@@ -12,7 +12,7 @@ Examples
 Write a development artifact payload::
 
     OMP_NUM_THREADS=1 python benchmarks/module_bind_validation.py \
-        --output artifacts/development/module_bind_validation_cpu_20261027/summary.json
+        --output artifacts/validation/module_bind_validation_cpu_20261027/summary.json
 
 This is a single-process CPU cost measurement of one validation step. It
 establishes no accelerator, distributed, or universal performance claim.
@@ -63,7 +63,7 @@ def build_module(width: int, depth: int, mode: str) -> Module:
         count,
         init=torch.linspace(-0.3, 0.3, count),
         dtype=torch.float64,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(mode=mode)),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(method=mode)),
     )
 
 

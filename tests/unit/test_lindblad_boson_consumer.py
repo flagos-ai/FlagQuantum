@@ -8,9 +8,9 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.core.operators import boson
-from flagquantum.simulation.dynamics.lindblad import (
+from flagquantum.simulation.dynamics.lindblad.evolution import (
     EvolutionValidationError,
     evolve_density_matrix,
     plan_density_matrix_evolution,

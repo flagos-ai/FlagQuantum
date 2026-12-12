@@ -17,9 +17,9 @@ from flagquantum.compiler.artifacts.routing_evidence import (
     same_undirected_device,
     stable_payload_sha256,
 )
-from flagquantum.compiler.openqasm import emit_openqasm
-from flagquantum.compiler.qcis import emit_qcis
-from flagquantum.core.ir import (
+from flagquantum.compiler.formats.openqasm import emit_openqasm
+from flagquantum.compiler.formats.qcis import emit_qcis
+from flagquantum.core.ir.circuit import (
     CircuitIR,
     Instruction,
     MeasurementNode,
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
         QuantumProvider,
     )
 
-from flagquantum.compute.remote.packages import CloudBackendProfile, DeploymentPackage
+from flagquantum.compute.remote.package import CloudBackendProfile, DeploymentPackage
 from flagquantum.runtime.results.counts import PauliMeasurementPlan
 
 
@@ -294,12 +294,3 @@ def deploy_circuit(
         metadata=metadata,
     )
     return provider.run(package)
-
-
-for _identity in (
-    create_deployment_package,
-    create_pauli_measurement_plan,
-    deploy_circuit,
-):
-    _identity.__module__ = "flagquantum.deployment.cloud"
-del _identity

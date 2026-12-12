@@ -46,7 +46,7 @@ def _install_circuit_methods(schema: OperatorSchema) -> None:
     """
 
     from flagquantum.circuit import Circuit
-    from flagquantum.core._gate_methods import install_gate_method
+    from flagquantum.compiler.construction.gate_methods import install_gate_method
 
     for name in (schema.opcode, *schema.aliases):
         for spelling in (name, name.upper()):
@@ -133,7 +133,7 @@ def register_operator(
             declared convention does not name exactly ``arity`` qubits.
 
     Examples:
-        >>> from flagquantum.operators import register_operator
+        >>> from flagquantum.compiler.construction.operator_registration import register_operator
         >>> registry = register_operator(
         ...     "cphase_quarter", arity=2, adjoint="self_inverse"
         ... )
@@ -194,9 +194,3 @@ def register_operator(
 
 
 __all__ = ("register_operator",)
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (register_operator,):
-    _identity_export.__module__ = "flagquantum.operators.registry"
-del _identity_export

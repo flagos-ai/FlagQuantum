@@ -27,8 +27,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, canonical_opcode
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic import run_dynamic
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 
 pytestmark = pytest.mark.unit
 
@@ -151,7 +151,7 @@ def test_the_other_run_modes_apply_a_carried_matrix(name: str, mode: str) -> Non
 
     result = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode=mode, shots=None),
+        options=fq.ExecutionOptions(method=mode, shots=None),
         outputs=[fq.probabilities()],
     )
 

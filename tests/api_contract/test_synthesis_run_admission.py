@@ -145,7 +145,7 @@ result=fq.run(fq.Circuit(1).h(0))
 assert result.state is not None
 assert "flagquantum.synth" not in sys.modules
 assert "flagquantum.services" not in sys.modules
-assert "flagquantum.services.synthesis" not in sys.modules
+assert "flagquantum.synth._workflow" not in sys.modules
 """
     subprocess.run(
         [sys.executable, "-c", code],

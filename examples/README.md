@@ -6,6 +6,11 @@ Circuit construction, training, simulation and deployment.
 
 ## Examples by capability
 
+For backend/device selection, start with the
+[runnable statevector simulation routes](simulation/routes/README.md):
+Torch CPU/CUDA/FlagOS, JAX CPU/CUDA and Triton CUDA/FlagOS, each with training
+and plan replay.
+
 | Goal | Directory |
 | --- | --- |
 | Build and compile circuits | [circuits/](circuits/README.md) |
@@ -50,6 +55,198 @@ Examples driven by the root-level `fq` alias use:
 - explicit runtime and distribution semantics when making performance claims.
 
 These examples do not use that alias:
+
+The Triton command-line entry points `simulation/routes/triton_cuda_statevector.py` and `simulation/routes/triton_flagos_statevector.py` call the shared statevector training example that uses the alias.
+
+The register-component and resource examples also use direct domain imports.
+
+- `algorithms/addition_catalog.py`
+- `algorithms/addition_child_decomposition.py`
+- `algorithms/addition_decomposition.py`
+- `algorithms/adjoint_programs.py`
+- `algorithms/alias_preparation_catalog.py`
+- `algorithms/alias_resource_profiles.py`
+- `algorithms/and_notebook.py`
+- `algorithms/approximate_qft_catalog.py`
+- `algorithms/arithmetic_resource_graph.py`
+- `algorithms/arithmetic_ui_export.py`
+- `algorithms/basic_gate_child_decomposition.py`
+- `algorithms/basic_gate_decomposition.py`
+- `algorithms/basic_gate_ui_export.py`
+- `algorithms/bell_tensor_workflow.py`
+- `algorithms/binary_unary_conversion.py`
+- `algorithms/black_box_select_catalog.py`
+- `algorithms/block_encoding_ui_export.py`
+- `algorithms/bookkeeping_decomposition.py`
+- `algorithms/bookkeeping_ui_export.py`
+- `algorithms/call_graph_protocol_catalog.py`
+- `algorithms/catalog_ui_export.py`
+- `algorithms/chemistry_authoring.py`
+- `algorithms/chemistry_resource_tutorial.py`
+- `algorithms/chemistry_scaling.py`
+- `algorithms/chemistry_ui_export.py`
+- `algorithms/classical_action_dispatch.py`
+- `algorithms/classical_bounded_integer_values.py`
+- `algorithms/classical_comparison_values.py`
+- `algorithms/classical_montgomery_values.py`
+- `algorithms/classical_simulation.py`
+- `algorithms/classical_tensor_crosscheck.py`
+- `algorithms/classical_tensor_networks.py`
+- `algorithms/classical_tensor_scores.py`
+- `algorithms/cnot_tutorial.py`
+- `algorithms/comparison_catalog.py`
+- `algorithms/comparison_child_decomposition.py`
+- `algorithms/comparison_cost_tutorial.py`
+- `algorithms/comparison_decomposition.py`
+- `algorithms/component_construction_tutorial.py`
+- `algorithms/component_tensor_report.py`
+- `algorithms/component_ui_dependencies.py`
+- `algorithms/component_ui_export.py`
+- `algorithms/conditional_addition_decomposition.py`
+- `algorithms/conjunction_contraction.py`
+- `algorithms/conjunction_tensors.py`
+- `algorithms/control_child_decomposition.py`
+- `algorithms/control_predicate_catalog.py`
+- `algorithms/controlled_addition_decomposition.py`
+- `algorithms/controlled_carry_addition.py`
+- `algorithms/controlled_programs.py`
+- `algorithms/controlled_via_and.py`
+- `algorithms/controlled_word_decomposition.py`
+- `algorithms/custom_sparse_oracles.py`
+- `algorithms/diagonal_gates_tutorial.py`
+- `algorithms/disjunctive_classical_predicates.py`
+- `algorithms/double_factorization_resources.py`
+- `algorithms/duplicate_decomposition.py`
+- `algorithms/elliptic_curve_resource_estimation.py`
+- `algorithms/factorized_addition_tensors.py`
+- `algorithms/factorized_controlled_not.py`
+- `algorithms/field_addition_catalog.py`
+- `algorithms/field_addition_decomposition.py`
+- `algorithms/field_inverse_catalog.py`
+- `algorithms/field_multiplication_catalog.py`
+- `algorithms/field_polynomial_catalog.py`
+- `algorithms/field_polynomial_decomposition.py`
+- `algorithms/field_power_decomposition.py`
+- `algorithms/field_product_decomposition.py`
+- `algorithms/field_product_definitions.py`
+- `algorithms/field_square_catalog.py`
+- `algorithms/field_ui_export.py`
+- `algorithms/first_quantization_catalog.py`
+- `algorithms/first_quantization_projectile_catalog.py`
+- `algorithms/fixed_point_error_analysis.py`
+- `algorithms/fourier_decomposition.py`
+- `algorithms/fourier_measurement.py`
+- `algorithms/ftqc_resource_estimation.py`
+- `algorithms/grid_hamiltonian_resources.py`
+- `algorithms/guarded_classical_parity.py`
+- `algorithms/guided_hamiltonian_models.py`
+- `algorithms/guided_hamiltonian_query_costs.py`
+- `algorithms/hadamard_tutorial.py`
+- `algorithms/hamming_phasing_catalog.py`
+- `algorithms/hamming_phasing_decomposition.py`
+- `algorithms/hubbard_gqsp.py`
+- `algorithms/hubbard_lcu_catalog.py`
+- `algorithms/hubbard_qubitization_resources.py`
+- `algorithms/indexed_component_controls.py`
+- `algorithms/indexed_component_dispatch.py`
+- `algorithms/indexed_component_resources.py`
+- `algorithms/indexed_component_round_trip.py`
+- `algorithms/integer_multiplication_catalog.py`
+- `algorithms/linear_combination_block_encoding.py`
+- `algorithms/linear_combination_catalog.py`
+- `algorithms/linear_combination_controls.py`
+- `algorithms/linear_combination_custom_oracles.py`
+- `algorithms/linear_combination_preparation.py`
+- `algorithms/linear_combination_select.py`
+- `algorithms/local_rotation_array.py`
+- `algorithms/lth_component_catalog.py`
+- `algorithms/luis_perina_decomposition.py`
+- `algorithms/majorana_select.py`
+- `algorithms/measured_register_increment.py`
+- `algorithms/measured_unlookup.py`
+- `algorithms/modular_addition_catalog.py`
+- `algorithms/modular_inverse_catalog.py`
+- `algorithms/modular_multiplication_catalog.py`
+- `algorithms/modular_resource_declarations.py`
+- `algorithms/modular_subtraction_catalog.py`
+- `algorithms/modular_ui_export.py`
+- `algorithms/multi_pauli_catalog.py`
+- `algorithms/negation_catalog.py`
+- `algorithms/negative_classical_predicates.py`
+- `algorithms/optimization_ui_export.py`
+- `algorithms/other_ui_export.py`
+- `algorithms/pauli_select_catalog.py`
+- `algorithms/permutation_catalog.py`
+- `algorithms/permutation_child_decomposition.py`
+- `algorithms/permutation_decomposition.py`
+- `algorithms/phase_block_encoding.py`
+- `algorithms/phase_gradient_catalog.py`
+- `algorithms/phase_gradient_decomposition.py`
+- `algorithms/phase_gradient_qft_catalog.py`
+- `algorithms/phase_gradient_rotation_decomposition.py`
+- `algorithms/product_block_catalog.py`
+- `algorithms/product_block_encoding.py`
+- `algorithms/programmable_rotation_array_catalog.py`
+- `algorithms/programmed_phase_catalog.py`
+- `algorithms/qpe_window_decomposition.py`
+- `algorithms/quantum_walk_phase_estimation.py`
+- `algorithms/qubit_count_protocol_catalog.py`
+- `algorithms/qvr_catalog.py`
+- `algorithms/qvr_decomposition.py`
+- `algorithms/recursive_lookup.py`
+- `algorithms/register_component_tutorial.py`
+- `algorithms/register_gate_ui_export.py`
+- `algorithms/register_gates.py`
+- `algorithms/register_graphs.py`
+- `algorithms/register_phase_lookup.py`
+- `algorithms/register_qrom_table.py`
+- `algorithms/register_uniform_preparation.py`
+- `algorithms/resource_call_graphs.py`
+- `algorithms/resource_flame_graph.py`
+- `algorithms/resource_interchange_catalog.py`
+- `algorithms/rotation_gate_decomposition.py`
+- `algorithms/rotation_preparation_catalog.py`
+- `algorithms/rotations_ui_export.py`
+- `algorithms/rz_phase_gradient_catalog.py`
+- `algorithms/sign_extension_decomposition.py`
+- `algorithms/sorting_catalog.py`
+- `algorithms/sorting_child_decomposition.py`
+- `algorithms/sorting_decomposition.py`
+- `algorithms/sparse_chemistry_resources.py`
+- `algorithms/sparse_rotation_preparation_catalog.py`
+- `algorithms/specialized_control_catalog.py`
+- `algorithms/square_cost_phasing_catalog.py`
+- `algorithms/subtraction_catalog.py`
+- `algorithms/subtraction_decomposition.py`
+- `algorithms/swap_network_catalog.py`
+- `algorithms/target_position_catalog.py`
+- `algorithms/tensor_column_reduction.py`
+- `algorithms/tensor_diagonal_reduction.py`
+- `algorithms/tensor_fixed_point.py`
+- `algorithms/tensor_network_inspection.py`
+- `algorithms/tensor_product_block_encoding.py`
+- `algorithms/tensor_rank_simplification.py`
+- `algorithms/tensor_width_policy.py`
+- `algorithms/textbook_qft_catalog.py`
+- `algorithms/thc_chemistry_resources.py`
+- `algorithms/trigonometric_catalog.py`
+- `algorithms/two_bit_fermionic_fourier_catalog.py`
+- `algorithms/unary_address_traversal.py`
+- `algorithms/unary_iteration_catalog.py`
+- `algorithms/uniform_preparation_catalog.py`
+- `algorithms/unitary_block_encoding.py`
+- `algorithms/unitary_register_tensors.py`
+- `algorithms/word_arithmetic_decomposition.py`
+- `algorithms/word_child_decomposition.py`
+- `algorithms/zpow_phase_gradient_catalog.py`
+- `apps/physical_resource_dashboard.py`
+- `ecosystem/sparse_oracle_import.py`
+
+
+The following [reversible register examples](algorithms/README.md#reversible-register-examples) use compiler or runtime entry points directly:
+
+
+
 
 The workshop support scripts use their lesson-specific interfaces: `cloud_lesson.py`,
 `compare.py`, `jiuding_job.py`, `jiuding_paths.py`, `verify_inline_plots.py`,
@@ -188,13 +385,13 @@ The workshop support scripts use their lesson-specific interfaces: `cloud_lesson
   `python -m examples.simulation.absorptive_photon_counting`; it retains measured-mode vacuum
   coordinates and makes no detector-event or hardware claim.
 - [`simulation/boson_interference.py`](simulation/boson_interference.py) — it uses the existing
-  `flagquantum.lindblad` namespace and boson algebra for two-photon interference
+  `flagquantum.runtime.evolution` namespace and boson algebra for two-photon interference
   and loss with explicit mode truncations. Run `python -m examples.simulation.boson_interference`.
   Unconditional probabilities, survival, plan replay and explicit QND number
   samples share the existing dynamics and Runtime paths; this is a bounded CPU model.
 - [`simulation/superoperator_channel_algebra.py`](simulation/superoperator_channel_algebra.py) — it
   reads one amplitude-damping channel as a superoperator through
-  `flagquantum.operators.SuperOperator`: the action, the dense map, the Choi
+  `flagquantum.core.operators.superoperator.SuperOperator`: the action, the dense map, the Choi
   matrix, the complete-positivity certificate, the two normalization registers,
   the Pauli transfer matrix, the local application to one qubit of a larger
   register, and the Kraus list read back off the map. Run
@@ -390,7 +587,7 @@ Lindblad planner and integrator. Expected output:
 ```text
 Leakage expectation: 0.11757891
 Coupling derivative: 0.32210884
-Circuit matrix output: refused; use flagquantum.lindblad
+Circuit matrix output: refused; use flagquantum.runtime.evolution
 ```
 
 ## Shared dynamics training and replay
@@ -891,7 +1088,7 @@ Atom order: ('a', 'b')
 Product dimensions: (3, 3)
 Commanded b position at t=0.25: (3.0, 0.0)
 Survival effect shape: (9, 9)
-Circuit route: refused; use flagquantum.lindblad for native evolution
+Circuit route: refused; use flagquantum.runtime.evolution for native evolution
 ```
 
 This is the Core construction slice of proposal 081. Commanded positions are

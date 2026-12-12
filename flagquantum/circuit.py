@@ -14,26 +14,27 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import torch
 
+from flagquantum.compiler.construction.circuit import (
+    _embedded_input_state,
+    bind_instructions,
+    gate_instruction,
+    instruction_parameter_names,
+    require_width_covers_recorded_qubits,
+)
+from flagquantum.compiler.construction.composition import (
+    adjoint_instructions,
+    controlled_program,
+    copy_instruction,
+    powered_instructions,
+)
+from flagquantum.compiler.construction.gate_methods import install_gate_method
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
     MAX_POWER_REPEATS,
     OPERATOR_ALIASES,
     OPERATOR_SCHEMAS,
-    canonical_opcode,
-    get_operator_schema,
 )
 
-from .core._composition import (
-    controlled_instruction,
-    copy_instruction,
-    inverted_instruction,
-    powered_instructions,
-)
-from .core._gate_methods import install_gate_method
-from .core.ir import CircuitIR, Instruction
-from .core.parameters import (
-    bind_parameter_value,
-    parameter_names_in_value,
-)
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import ValidationError
@@ -42,6 +43,9 @@ if TYPE_CHECKING:
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
     from flagquantum.runtime.results import ExecutionResult
+    from flagquantum.simulation.statevector.statistics import (
+        _StatevectorExecutionStatistics,
+    )
 
     from .core._gate_typing import _BuiltinGateMethods
     from .qec.dem import DetectorErrorModel
@@ -89,30 +93,6 @@ def _count_argument(
     return count
 
 
-def _embedded_input_state(
-    inputs: torch.Tensor | None,
-    n_qubits: int,
-    width: int,
-    dtype: torch.dtype,
-    device: torch.device | str,
-) -> torch.Tensor | None:
-    """Embed existing inputs with qubit zero most significant and added low bits zero."""
-
-    if inputs is None:
-        return None
-    resolved = inputs.to(device=device, dtype=dtype)
-    if resolved.ndim == 1:
-        resolved = resolved.reshape(1, -1)
-    trailing = 2 ** (width - n_qubits)
-    embedded = torch.zeros(
-        (*resolved.shape[:-1], resolved.shape[-1] * trailing),
-        dtype=dtype,
-        device=device,
-    )
-    embedded.view(*resolved.shape[:-1], resolved.shape[-1], trailing)[..., 0] = resolved
-    return embedded
-
-
 def _composition_source(other: Any) -> tuple[int, Any, tuple[Instruction, ...]]:
     """Snapshot self-composition; undeclared IR batches mean batch size one."""
 
@@ -136,36 +116,6 @@ class _CircuitConstructionOptions(TypedDict):
     dtype: torch.dtype
     inputs: torch.Tensor | None
     config: RuntimeConfig
-
-
-class _StatevectorExecutionStatistics(TypedDict, total=False):
-    """Counters populated as local statevector execution progresses."""
-
-    triton_single_qubit_loop_enabled: bool
-    triton_single_qubit_loop_regions: int
-    triton_single_qubit_loop_gates: int
-    triton_ry_rz_pair_candidates: int
-    triton_ry_rz_pair_executed: int
-    triton_single_qubit_matrix_regions: int
-    diagonal_elementwise_gates: int
-    diagonal_fused_regions: int
-    permutation_gates: int
-    triton_cx_sequence_regions: int
-    fixed_single_qubit_specialized_gates: int
-    fused_gate_regions: int
-    fused_gate_count: int
-    dependency_reordered_single_qubit_regions: int
-    statevector_apply_count: int
-    batched_rx_ry_rz_regions: int
-    batched_rotation_sequence_regions: int
-    native_cpu_one_qubit_layer_regions: int
-    native_cpu_parameterized_one_qubit_layer_regions: int
-    native_cpu_product_state_initialization: int
-    native_cpu_clifford_matching_regions: int
-    statevector_batch_chunk_size: int
-    statevector_batch_chunk_count: int
-    statevector_batch_chunk_budget_bytes: int
-    statevector_batch_assembly: str
 
 
 class Circuit(_BuiltinGateMethods):
@@ -284,15 +234,7 @@ class Circuit(_BuiltinGateMethods):
 
     def _require_width_covers_recorded_qubits(self, n_wires: int) -> None:
         """Refuse widths that strand recorded qubits; keep the private wire spelling."""
-
-        for index, instruction in enumerate(self._instructions):
-            stranded = tuple(qubit for qubit in instruction.wires if qubit >= n_wires)
-            if stranded:
-                raise ValidationError(
-                    f"Circuit n_qubits must cover every recorded qubit: instruction "
-                    f"{index} references qubit {stranded[0]}, which needs n_qubits >= "
-                    f"{stranded[0] + 1}."
-                )
+        require_width_covers_recorded_qubits(self._instructions, n_wires)
 
     def _after_declared_count_change(self) -> None:
         """Clear IR, backend and workspaces derived from width or batch size.
@@ -374,37 +316,8 @@ class Circuit(_BuiltinGateMethods):
         matrix: Any | None = None,
         **kwargs: Any,
     ) -> "Circuit":
-        merged_params = dict(params or {})
-        merged_params.update(kwargs)
-        normalized_qubits = normalize_qubits(qubits, owner=f"Gate {name!r}")
-        outside = tuple(qubit for qubit in normalized_qubits if qubit >= self.n_qubits)
-        if outside:
-            raise ValidationError(
-                f"Gate {name!r} references qubit(s) {outside} outside circuit "
-                f"range [0, {self.n_qubits - 1}]."
-            )
-        opcode = canonical_opcode(name)
-        schema = get_operator_schema(opcode)
-        metadata: dict[str, Any] = {}
-        if schema is not None and schema.channel:
-            if matrix is not None:
-                raise ValidationError(
-                    f"Channel {opcode!r} derives its Kraus operators from its "
-                    "declared parameters; pass parameters instead of a matrix."
-                )
-            from flagquantum.core.operators.channels import channel_from_parameters
-
-            channel = channel_from_parameters(opcode, merged_params)
-            matrix = channel.kraus
-            # Preserve stored channel parameters in both inline/noise-model IR identities.
-            merged_params = dict(channel.parameters)
-            metadata["is_channel"] = True
-        instruction = Instruction(
-            name=opcode,
-            wires=normalized_qubits,
-            params=merged_params,
-            matrix=matrix,
-            metadata=metadata,
+        instruction = gate_instruction(
+            name, qubits, n_qubits=self.n_qubits, params=params, matrix=matrix, **kwargs
         )
         self._instructions.append(instruction)
         self._invalidate_execution_cache(instructions_changed=True)
@@ -510,10 +423,7 @@ class Circuit(_BuiltinGateMethods):
             inputs=self._inputs,
             config=self.runtime_config,
         )
-        inverse._instructions.extend(
-            inverted_instruction(instruction)
-            for instruction in reversed(self._instructions)
-        )
+        inverse._instructions.extend(adjoint_instructions(self._instructions))
         if self._instructions:
             inverse._invalidate_execution_cache(instructions_changed=True)
         return inverse
@@ -688,14 +598,11 @@ class Circuit(_BuiltinGateMethods):
             )
         for instruction in instructions:
             self._instructions.append(
-                Instruction(
-                    name=instruction.name,
-                    wires=remap_qubits(
+                copy_instruction(
+                    instruction,
+                    qubits=remap_qubits(
                         instruction.wires, target, owner="Circuit.compose"
                     ),
-                    params=dict(instruction.params),
-                    matrix=instruction.matrix,
-                    metadata=dict(instruction.metadata),
                 )
             )
         if instructions:
@@ -797,10 +704,9 @@ class Circuit(_BuiltinGateMethods):
             ),
             config=self.runtime_config,
         )
-        for instruction in self._instructions:
-            controlled._instructions.extend(
-                controlled_instruction(instruction, controls)
-            )
+        controlled._instructions.extend(
+            controlled_program(self._instructions, controls)
+        )
         if controlled._instructions:
             controlled._invalidate_execution_cache(instructions_changed=True)
         return controlled
@@ -869,11 +775,7 @@ class Circuit(_BuiltinGateMethods):
     def parameter_names(self) -> tuple[str, ...]:
         """Names of symbolic parameters used by this circuit."""
 
-        names: set[str] = set()
-        for instruction in self._instructions:
-            for value in instruction.params.values():
-                names.update(parameter_names_in_value(value))
-        return tuple(sorted(names))
+        return instruction_parameter_names(self._instructions)
 
     def is_parameterized(self) -> bool:
         """Return whether the circuit contains unbound symbolic parameters."""
@@ -884,16 +786,7 @@ class Circuit(_BuiltinGateMethods):
         """Return a copy with named symbolic parameters replaced by values."""
 
         bound = type(self)(**self.circuit_param)
-        bound._instructions.extend(
-            Instruction(
-                name=instruction.name,
-                wires=instruction.wires,
-                params=bind_parameter_value(instruction.params, values),
-                matrix=instruction.matrix,
-                metadata=instruction.metadata,
-            )
-            for instruction in self._instructions
-        )
+        bound._instructions.extend(bind_instructions(self._instructions, values))
         return bound
 
     @classmethod

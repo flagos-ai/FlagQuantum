@@ -10,13 +10,13 @@ import torch
 import flagquantum as fq
 from examples.synthesis.tutorials.basics.mcx.main import build_program
 from flagquantum import synth
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem._qmod.source import load_qmod
 from flagquantum.runtime.execution_plan_contract import plan_from_dict, plan_to_dict
-from flagquantum.runtime.results.mps import native_mps
+from flagquantum.runtime.results.adapters import native_mps
 from flagquantum.simulation.mps.state import MPSState
 from tests.team.compiler.test_construction_python_program import program_definition
 
@@ -84,7 +84,7 @@ def test_original_width_and_public_native_program(
         fq.run(
             selected.target.submitted,
             options=fq.ExecutionOptions(
-                mode="mps",
+                method="mps",
                 precision="complex128",
                 allow_approximate=False,
                 memory_limit_bytes=2048,
@@ -128,7 +128,7 @@ def test_complete_product_state_and_all_scratch_zero(
         fq.run(
             reference.to_ir(),
             options=fq.ExecutionOptions(
-                mode="mps",
+                method="mps",
                 backend="torch",
                 device="cpu",
                 precision="complex128",
@@ -160,7 +160,7 @@ def test_absolute_negative_sign_is_retained(monkeypatch: pytest.MonkeyPatch) -> 
         fq.run(
             circuit,
             options=fq.ExecutionOptions(
-                mode="mps",
+                method="mps",
                 precision="complex128",
                 allow_approximate=False,
                 memory_limit_bytes=2048,
@@ -236,7 +236,7 @@ def test_basis_proof_does_not_certify_custom_initial_state_or_coherent_sequence(
     plan = fq.plan(
         circuit.to_ir() if coherent else circuit,
         options=fq.ExecutionOptions(
-            mode="mps", allow_approximate=False, memory_limit_bytes=2048
+            method="mps", allow_approximate=False, memory_limit_bytes=2048
         ),
     )
     assert plan.state_bytes > 2048

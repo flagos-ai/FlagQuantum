@@ -40,7 +40,13 @@ FORBIDDEN_PAPER_SUFFIXES = {
     ".log",
     ".out",
 }
-ALLOWED_LARGE_FILES: dict[Path, int] = {}
+# The official upload action is already a CI dependency. Retaining its complete
+# bundle removes a separate action-archive download from every partition's tail.
+# Its exact upstream Git/SHA-256 identities are checked by the artifact tests;
+# this byte ceiling does not admit other SDKs or generated production artifacts.
+ALLOWED_LARGE_FILES: dict[Path, int] = {
+    Path(".github/actions/upload-artifact/vendor/dist/upload/index.js"): 5_051_718,
+}
 DEFAULT_MAX_FILE_BYTES = 1_800_000
 # The integrated MPS/statevector evidence corpus is part of the reproducibility
 # contract and is referenced by benchmark-contract tests and public reports.
@@ -48,14 +54,21 @@ DEFAULT_MAX_FILE_BYTES = 1_800_000
 TOTAL_BYTES_REVIEW_THRESHOLD = 61_900_000
 TRACKED_FILES_REVIEW_THRESHOLD = 3_010
 DEVELOPMENT_DOC_FILES_REVIEW_THRESHOLD = 200
-# Retained generated evidence still has strict ratchet budgets.
-DEFAULT_MAX_RESULT_BYTES = 23_700_000
-DEFAULT_MAX_RESULT_FILES = 285
-CANONICAL_RESULT_DIRECTORIES = {"comparison", "local", "scalability", "smoke"}
-ARTIFACT_CONTAINER_DIRECTORIES = {"development"}
+# Same 162-byte slack as the original corpus, including both existing Qualtran records.
+DEFAULT_MAX_RESULT_BYTES = 23_704_008
+DEFAULT_MAX_RESULT_FILES = 287
+CANONICAL_RESULT_DIRECTORIES = {
+    "comparison",
+    "local",
+    "scalability",
+    "smoke",
+    "qualtran",
+}
+ARTIFACT_CONTAINER_DIRECTORIES = {"validation", "benchmarks", "releases"}
 PACKAGE_ROOT_FILES = {
     "__init__.py",
     "_api.py",
+    "_benchmark_cli.py",
     "_import_compat.py",
     "_import_compat.py",
     "circuit.py",
@@ -99,7 +112,7 @@ def repository_metrics(root: Path) -> dict[str, int]:
     files = tuple(path for path in tracked_files(root) if path.is_file())
     relative_files = tuple(path.relative_to(root) for path in files)
     result_files = tuple(
-        path for path in relative_files if path.parts[:2] == ("benchmarks", "results")
+        path for path in relative_files if path.parts[:2] == ("artifacts", "benchmarks")
     )
     development_docs = tuple(
         path for path in relative_files if path.parts[:2] == ("docs", "development")
@@ -196,9 +209,13 @@ def layout_violations(root: Path) -> tuple[str, ...]:
         f"capability contract must live under contracts/: {path.name}"
         for path in sorted(root.glob("*-contract.toml"))
     ]
+    errors.extend(
+        f"artifact JSON must live under a canonical owner: {path.relative_to(root)}"
+        for path in sorted((root / "artifacts").glob("*.json"))
+    )
     result_directories = {
         path.name
-        for path in (root / "benchmarks" / "results").iterdir()
+        for path in (root / "artifacts" / "benchmarks").iterdir()
         if path.is_dir()
     }
     for name in sorted(result_directories - CANONICAL_RESULT_DIRECTORIES):
@@ -213,7 +230,10 @@ def layout_violations(root: Path) -> tuple[str, ...]:
         root / "docs" / "reviews",
         root / "paper",
         root / "artifacts" / "legacy",
-        root / "benchmarks" / "results" / "legacy",
+        root / "artifacts" / "development",
+        root / "docs" / "development" / "evidence",
+        root / "benchmarks" / "results",
+        root / "artifacts" / "benchmarks" / "legacy",
         root / "benchmarks" / "internal" / "data",
         root / "benchmarks" / "internal" / "scripts",
         root / "benchmarks" / "development",

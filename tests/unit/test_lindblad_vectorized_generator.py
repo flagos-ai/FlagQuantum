@@ -26,11 +26,11 @@ from flagquantum.runtime.evolution import plan as plan_lindblad_evolution
 from flagquantum.runtime.evolution import run as run_lindblad_evolution
 from flagquantum.simulation import amplitude_damping, evolve_density_matrix
 from flagquantum.simulation.dynamics import problem as lindblad_problem
-from flagquantum.simulation.dynamics.generator import (
+from flagquantum.simulation.dynamics.integrators import advance_interval
+from flagquantum.simulation.dynamics.lindblad.generator import (
     DEFAULT_DENSE_GENERATOR_BYTES,
     Liouvillian,
 )
-from flagquantum.simulation.dynamics.integrators import advance_interval
 from flagquantum.simulation.numerics.matrix_free.exponential import exponential_action
 from flagquantum.simulation.numerics.matrix_free.hamiltonian import PauliSum
 

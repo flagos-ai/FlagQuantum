@@ -338,7 +338,7 @@ Measured on this checkout, three of those identifiers are wrong:
 | --- | --- | --- |
 | `CircuitIR.n_qubits` | `hasattr(ir, "n_qubits")` is `False`; the attribute is `n_wires` | `CircuitIR.n_wires` |
 | `CircuitIR.semantic_fingerprint` | `hasattr(ir, "semantic_fingerprint")` is `False`; the name lives in `flagquantum/ecosystem/conformance.py` and the Qiskit adapter, not on the IR | `CircuitIR.content_hash` |
-| `distributed_statevector` as a fourth mode | `ExecutionOptions(mode="distributed_statevector")` raises `ValidationError: mode must be one of: auto, density_matrix, mps, stabilizer, statevector, tensor_network` | a native run-mode alias, reachable through the runtime executor entry point |
+| `distributed_statevector` as a fourth mode | `ExecutionOptions(method="distributed_statevector")` raises `ValidationError: mode must be one of: auto, density_matrix, mps, stabilizer, statevector, tensor_network` | a native run-mode alias, reachable through the runtime executor entry point |
 
 None of these is a defect in the implementation. Each is a defect in the plan: the
 row was written from prose about the four execution cores rather than read off the

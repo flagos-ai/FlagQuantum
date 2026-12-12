@@ -65,6 +65,10 @@ from typing import Any
 
 import torch
 import torch.distributed as dist
+from flagquantum_validation import (
+    MPSCapacityCertificationError,
+    require_general_mps_capacity,
+)
 
 import flagquantum.experimental.distributed as fqxd
 import flagquantum.runtime.executors.mps.records as fqxm
@@ -92,10 +96,7 @@ from flagquantum.runtime.audit.release_policy import (
     attach_sharded_optimizer_step_evidence,
 )
 from flagquantum.runtime.executors.mps.training_records import ShardedMPSTrainingResult
-from flagquantum.testing import (
-    MPSCapacityCertificationError,
-    require_general_mps_capacity,
-)
+from tools.architecture.source_relocations import source_path
 
 SCHEMA = "flagquantum.mps_release_measurements.v1"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -1302,7 +1303,7 @@ def _read_single_gpu_failure(
             "there is nothing measured for the release payload to inherit"
         )
     path = Path(str(source["path"]))
-    resolved = path if path.is_absolute() else base_dir / path
+    resolved = path if path.is_absolute() else source_path(base_dir, str(path))
     if not resolved.is_file():
         raise SystemExit(
             f"the single-device failure record {resolved} is gone, so the "
@@ -1318,7 +1319,11 @@ def _read_single_gpu_failure(
         if item is source:
             continue
         candidate = Path(str(item["path"]))
-        candidate = candidate if candidate.is_absolute() else base_dir / candidate
+        candidate = (
+            candidate
+            if candidate.is_absolute()
+            else source_path(base_dir, str(candidate))
+        )
         if not candidate.is_file() or _sha256(candidate) != str(item.get("sha256")):
             unverifiable.append(str(item["path"]))
     return dict(json.loads(resolved.read_text(encoding="utf-8"))), unverifiable
@@ -1336,7 +1341,8 @@ def _premise(
     cannot make this one a capacity claim.
     """
 
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    resolved = source_path(Path("."), str(path))
+    payload = json.loads(resolved.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise SystemExit(f"{path} does not carry a capacity premise")
     try:
@@ -1378,7 +1384,7 @@ def _premise(
     source = "the single-device failure record named by the premise"
     return {
         "path": _repo_relative(path),
-        "sha256": _sha256(Path(path)),
+        "sha256": _sha256(resolved),
         "topology_fingerprint": fingerprint,
         "baseline": {
             "single_gpu_peak_memory_bytes": int(

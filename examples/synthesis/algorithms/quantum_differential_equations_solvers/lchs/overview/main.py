@@ -11,7 +11,7 @@ from .workflow import (
     compare_quantum,
 )
 
-OUTPUT = Path("artifacts/development/lchs/kernel.png")
+OUTPUT = Path("artifacts/validation/lchs/kernel.png")
 
 
 def show_grid(grid: Grid) -> None:

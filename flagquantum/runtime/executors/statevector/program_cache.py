@@ -17,7 +17,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-from ....core.ir import CircuitIR, Instruction, MeasurementNode, ObservableNode
+from flagquantum.core.ir.circuit import (
+    CircuitIR,
+    Instruction,
+    MeasurementNode,
+    ObservableNode,
+)
 
 #: Bound on every cache in this module. Layouts are per (qubit structure,
 #: parameter identity) and a program has few of them, so the bound is only a

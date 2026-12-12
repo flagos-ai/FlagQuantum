@@ -10,11 +10,11 @@ import torch
 
 import flagquantum as fq
 from flagquantum import _api, synth
-from flagquantum.compiler._construction.codegen.arithmetic import Schedule
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.arithmetic import Schedule
+from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
 from flagquantum.ecosystem import InteropConversionError

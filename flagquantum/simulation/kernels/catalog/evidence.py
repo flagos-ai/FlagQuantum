@@ -128,6 +128,7 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         capability_tests=(
             "tests/test_statevector_triton_gates.py::test_generic_local_2q_rejects_unsupported_contracts",
             "tests/unit/test_two_qubit_matrix_catalog_dispatch.py::test_two_qubit_matrix_shape_policy_matches_evidenced_window",
+            "tests/unit/test_two_qubit_matrix_catalog_dispatch.py::test_two_qubit_matrix_runtime_uses_catalog_device_and_launcher",
         ),
         benchmark_artifacts=(
             "benchmarks/results/local/statevector_local_2q_a800.json",
@@ -291,6 +292,7 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
             "tests/unit/test_mps_one_site_triton.py::test_fused_mps_one_site_cpu_fallback_matches_reference",
             "tests/unit/test_mps_one_site_catalog_dispatch.py::test_mps_one_site_rollout_defaults_on_and_supports_kill_switch",
             "tests/unit/test_mps_one_site_catalog_dispatch.py::test_mps_one_site_kill_switch_uses_reference",
+            "tests/unit/test_mps_one_site_catalog_dispatch.py::test_mps_one_site_uses_the_registered_launcher",
         ),
         benchmark_artifacts=(
             "benchmarks/results/local/mps_one_site_dispatch_a800.json",
@@ -473,6 +475,56 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         benchmark_artifacts=(
             "benchmarks/results/local/tn_layout_contraction_a800.json",
         ),
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-022-A",
+        "tests/unit/test_statevector_triton.py::test_flagtree_variant_batched_matrix",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-022-B",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_native_double",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-022-C",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_mixed_accumulation",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-022-D",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_double_single",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-022-E",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_double_single",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-023-A",
+        "tests/unit/test_statevector_triton.py::test_flagtree_variant_batched_matrix",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-023-B",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_native_double",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-023-C",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_mixed_accumulation",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-023-D",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_double_single",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-023-E",
+        "tests/unit/test_statevector_triton.py::test_batched_matrix_double_single",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-002-B",
+        "tests/unit/test_statevector_triton.py::test_flagtree_variant_fixed_permutation",
+        "tests/unit/test_statevector_triton.py::test_permutation_preserves_raw_words",
+    ),
+    _evidence(
+        "FQKI-TRITON-SV-021-A",
+        "tests/unit/test_statevector_triton.py::test_flagtree_variant_fixed_permutation",
+        "tests/unit/test_statevector_triton.py::test_permutation_preserves_raw_words",
     ),
     _evidence(
         "FQKI-FLAGTREE-SV-001-A",

@@ -15,7 +15,7 @@ production, release, or general scalability certification.
 - topology: one node, independent 2-, 4-, and 8-rank runs;
 - schema: `flagquantum_flagos_statevector_scale_profile_v1`;
 - raw artifact:
-  `artifacts/flagos_statevector_scale_f2_a800_20260826.json`;
+  `artifacts/validation/flagos_statevector_scale_f2_a800_20260826.json`;
 - compact artifact SHA-256:
   `eb4112563edd2ec73f5f8aff187ab3bf34f598ae790c8f0f7d3e8076d325ef47`.
 

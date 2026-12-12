@@ -694,7 +694,7 @@ def test_the_baseline_directory_stays_outside_the_promoted_release_directory() -
 
     assert path != RESULTS
     assert RESULTS not in path.parents
-    assert path.is_relative_to("benchmarks/results")
+    assert path.is_relative_to("artifacts/benchmarks")
 
 
 def test_a_baseline_directory_under_the_promoted_set_is_rejected() -> None:
@@ -880,7 +880,10 @@ def test_the_frozen_release_world_is_carriable_by_the_evidence_envelope() -> Non
     assert "release_world_size_not_carriable_by_evidence_envelope" not in blockers
 
 
-def test_the_frozen_release_world_is_accepted_when_its_payloads_are_sealed() -> None:
+@pytest.mark.parametrize("historical_workload_body", (False, True))
+def test_the_frozen_release_world_is_accepted_when_its_payloads_are_sealed(
+    historical_workload_body: bool,
+) -> None:
     """The frozen world satisfies the contract end to end, at its own width.
 
     Every other end-to-end test narrows the topology to two ranks so that a
@@ -895,6 +898,11 @@ def test_the_frozen_release_world_is_accepted_when_its_payloads_are_sealed() -> 
     manifest["topologies"] = copy.deepcopy(load_manifest()["topologies"])
 
     payloads = _payloads(manifest)
+    if historical_workload_body:
+        for payload in payloads:
+            payload["workload_body_sha256"] = manifest["capacity_workload"][
+                "previous_workload_body_sha256"
+            ]
     assert {int(payload["world_size"]) for payload in payloads} == {1, 16}
     # The unsigned shape is not enough here: the point of the test is that the
     # envelope can carry the frozen world, so every payload goes through the same
@@ -1142,7 +1150,7 @@ def test_every_manifest_state_blocker_is_reachable() -> None:
     # are absent or no longer match the digests the manifest records.
     drifted = _sealable_topology_manifest()
     drifted["capacity_workload"]["premise_provenance"]["absent_sources"] = [
-        "benchmarks/results/local/does_not_exist.log"
+        "artifacts/benchmarks/local/does_not_exist.log"
     ]
     assert "capacity_premise_evidence_not_verifiable" in blockers_for(
         drifted, _payloads(drifted)
@@ -1262,7 +1270,7 @@ def test_the_blocker_vocabulary_is_fully_accounted_for() -> None:
     assert accounted - emitted == set()
 
 
-# ``benchmarks/results/scalability/README.md`` is the published release contract:
+# ``artifacts/benchmarks/scalability/README.md`` is the published release contract:
 # its Phase 5 section lists the fields an MPS payload must add. One entry per
 # bullet here, in the order the README states them, naming the blockers that
 # enforce the bullet.
@@ -1443,7 +1451,7 @@ def test_the_published_release_contract_is_what_the_gate_enforces() -> None:
     rather than against a copy of it.
     """
 
-    readme = Path("benchmarks/results/scalability/README.md").read_text(
+    readme = Path("artifacts/benchmarks/scalability/README.md").read_text(
         encoding="utf-8"
     )
     section = readme[readme.index("## Phase 5 MPS Preparation") :]

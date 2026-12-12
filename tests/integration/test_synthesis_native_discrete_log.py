@@ -18,7 +18,7 @@ from examples.synthesis.algorithms.number_theory_and_cryptography.discrete_log.m
 from examples.synthesis.compare_states import compare_states
 from flagquantum import synth
 from flagquantum.compiler import ResourceEstimate
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 
 pytestmark = pytest.mark.integration
@@ -39,7 +39,7 @@ def test_untouched_original_native_and_independent_state_and_resources() -> None
     assert tuple(map(len, native.registers.values())) == (5, 5, 4)
     costs = native.report["resources"]
     assert isinstance(costs, ResourceEstimate)
-    assert (costs.n_qubits, costs.n_operations, costs.depth) == (16, 1068, 872)
+    assert (costs.n_qubits, costs.n_operations, costs.depth) == (16, 1068, 878)
 
 
 @pytest.mark.parametrize("element,generator", [(3, 7), (2, 6), (5, 11)])

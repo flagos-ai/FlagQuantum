@@ -96,7 +96,7 @@ The implementation and declaration above were published before observation at
 `52b116a14f8242883e6bd644004e26326376824e`. The original declaration remains
 available at that revision; the status above records the subsequent decision.
 The first and only resource run completed in 40.0 seconds under its 300-second
-supervisor. Its [complete record](evidence/linear-sabre-frontier-resources.json)
+supervisor. Its [complete record](../../artifacts/validation/linear-sabre-frontier-resources.json)
 retains the driver, all samples, source identities and all 144 exact output
 checks, including warmup and traced executions. No result was discarded.
 
@@ -116,7 +116,7 @@ cause of the divergent timing observations has not been isolated; do not
 attribute it to host noise or claim that asymptotic reasoning establishes
 production benefit. Do not repeat the run to obtain a passing median.
 
-The [exact source patch](evidence/linear-sabre-frontier-pilot.json) is retained
+The [exact source patch](../../artifacts/validation/linear-sabre-frontier-pilot.json) is retained
 with its SHA-256 and frozen source identity. Production `sabre.py` is restored
 byte-for-byte to main; useful parallel-layer and mixed-frontier regression
 scenarios remain as tests of the existing contract. A different algorithm

@@ -115,7 +115,7 @@ def test_swap_sequence_cpu_falls_back_without_importing_kernel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FQ_TRITON_SWAP_SEQUENCE", "1")
-    module = "flagquantum.simulation.kernels.triton.statevector_swap"
+    module = "flagquantum.simulation.kernels.triton.statevector.swap"
     sys.modules.pop(module, None)
     state = torch.randn(1, 1 << 20, dtype=torch.complex64)
 
@@ -206,20 +206,14 @@ def test_swap_sequence_public_path_uses_catalog(
         dtype=torch.complex64,
     )
     routes: list[str] = []
-    require_cataloged_kernel = dispatch._require_swap_sequence_kernel
+    load_launcher = dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        dispatch,
-        "_require_swap_sequence_kernel",
-        capture_catalog_route,
+        dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     enabled = fq.Circuit(20, inputs=inputs, device="cuda", dtype=torch.complex64)
     disabled = fq.Circuit(20, inputs=inputs, device="cuda", dtype=torch.complex64)

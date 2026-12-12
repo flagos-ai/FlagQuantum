@@ -221,7 +221,7 @@ class BosonOperator:
     applied: a small coefficient is kept rather than quietly rounded away.
 
     Examples:
-        >>> from flagquantum.observables.boson import annihilate, create, identity
+        >>> from flagquantum.core.operators.boson import annihilate, create, identity
         >>> commutation = annihilate(0) * create(0) - create(0) * annihilate(0)
         >>> commutation == identity()
         True
@@ -473,7 +473,7 @@ def identity(degree: int | None = None) -> BosonOperator:
     """Return the unit of the algebra, which is the empty monomial.
 
     ``degree`` may be supplied for readable notation but does not change the value, the
-    way `flagquantum.observables.I` treats a qubit label.
+    way `flagquantum.core.operators.observable.I` treats a qubit label.
     """
 
     if degree is not None:
@@ -506,7 +506,7 @@ def position(degree: int) -> BosonOperator:
     """Return the position operator ``(a + ad) / 2`` of one degree.
 
     Examples:
-        >>> from flagquantum.observables.boson import annihilate, create, position
+        >>> from flagquantum.core.operators.boson import annihilate, create, position
         >>> position(0) == 0.5 * (create(0) + annihilate(0))
         True
         >>> position(0).is_hermitian()
@@ -535,8 +535,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (
     BosonOperator,
@@ -547,16 +546,3 @@ for _public_hint_class in (
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    BosonTerm,
-    BosonOperator,
-    identity,
-    create,
-    annihilate,
-    number,
-    position,
-    momentum,
-):
-    _identity_export.__module__ = "flagquantum.observables.boson"
-del _identity_export

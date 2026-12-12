@@ -8,7 +8,9 @@ and additional parameters remain visible to the ordinary census.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
+from collections.abc import Mapping
 from functools import lru_cache
 from importlib.util import resolve_name
 from pathlib import Path
@@ -45,27 +47,56 @@ def _identities(payload: bytes) -> dict[tuple[str, str], str]:
     return identities
 
 
+def source_identities(repository_root: Path) -> Mapping[tuple[str, str], str]:
+    """Load the historical owner index for a fixed repository snapshot."""
+    manifest = repository_root / _MANIFEST
+    return _identities(manifest.read_bytes()) if manifest.is_file() else {}
+
+
 def source_identity(package_root: Path, path: str, qualname: str) -> str:
     """Return the historical owner of one explicitly relocated definition."""
-    manifest = package_root.parent / _MANIFEST
-    if not manifest.is_file():
-        return path
-    mapping = _identities(manifest.read_bytes())
-    return mapping.get((path, qualname.split(".", 1)[0]), path)
+    return source_identities(package_root.parent).get(
+        (path, qualname.split(".", 1)[0]), path
+    )
+
+
+@lru_cache(maxsize=8)
+def _whole_file_destinations(payload: bytes) -> dict[str, frozenset[str]]:
+    destinations: dict[str, set[str]] = {}
+    for row in json.loads(payload)["moves"]:
+        if not row.get("partial"):
+            destinations.setdefault(row["old"], set()).add(row["new"])
+    return {old: frozenset(targets) for old, targets in destinations.items()}
 
 
 def source_path(repository_root: Path, historical_path: str) -> Path:
     """Resolve one whole-file relocation without changing its evidence identifier."""
     manifest = repository_root / _MANIFEST
     if manifest.is_file():
-        matches = {
-            row["new"]
-            for row in json.loads(manifest.read_bytes())["moves"]
-            if row["old"] == historical_path and not row.get("partial")
-        }
+        matches = _whole_file_destinations(manifest.read_bytes()).get(
+            historical_path, frozenset()
+        )
         if len(matches) == 1:
-            return repository_root / matches.pop()
+            return repository_root / next(iter(matches))
     return repository_root / historical_path
+
+
+@lru_cache(maxsize=8)
+def _all_destinations(payload: bytes) -> dict[str, tuple[str, ...]]:
+    destinations: dict[str, set[str]] = {}
+    for row in json.loads(payload)["moves"]:
+        destinations.setdefault(row["old"], set()).add(row["new"])
+    return {old: tuple(sorted(targets)) for old, targets in destinations.items()}
+
+
+def source_paths(repository_root: Path, historical_path: str) -> tuple[Path, ...]:
+    """Locate every recorded owner of a historical file, including splits."""
+    manifest = repository_root / _MANIFEST
+    if manifest.is_file():
+        targets = _all_destinations(manifest.read_bytes()).get(historical_path)
+        if targets:
+            return tuple(repository_root / target for target in targets)
+    return (repository_root / historical_path,)
 
 
 def source_location(repository_root: Path, identifier: str) -> Path:
@@ -77,7 +108,7 @@ def source_location(repository_root: Path, identifier: str) -> Path:
         for (current, symbol), previous in _identities(manifest.read_bytes()).items():
             if previous == path and symbol == name:
                 return repository_root / current
-    return repository_root / path
+    return source_path(repository_root, path)
 
 
 def relocation_errors(repository_root: Path) -> tuple[str, ...]:
@@ -93,14 +124,32 @@ def relocation_errors(repository_root: Path) -> tuple[str, ...]:
     errors: list[str] = []
     for row in json.loads(payload)["moves"]:
         old, new = row["old"], row["new"]
-        if not old.endswith(".py"):
-            continue
         if any(
             Path(path).is_absolute() or ".." in Path(path).parts for path in (old, new)
         ):
             errors.append(f"relocation path must stay in the repository: {old}")
             continue
-        current, previous = repository_root / new, repository_root / old
+        if "artifact_sha256" in row:
+            target = repository_root / new
+            if not target.is_file():
+                errors.append(f"missing relocated artifact: {new}")
+            elif (
+                hashlib.sha256(target.read_bytes()).hexdigest()
+                != row["artifact_sha256"]
+            ):
+                errors.append(f"relocated artifact bytes changed: {new}")
+            if (repository_root / old).exists():
+                errors.append(f"retired artifact still exists: {old}")
+        if not old.endswith(".py"):
+            continue
+        current = repository_root / new
+        previous = (
+            source_path(repository_root, old)
+            if row.get("partial")
+            and row.get("compatibility") != "none"
+            and _module(old) != _module(new)
+            else repository_root / old
+        )
         if not current.is_file():
             errors.append(f"missing relocated implementation: {new}")
             continue
@@ -207,6 +256,8 @@ def retired_import_errors(repository_root: Path) -> tuple[str, ...]:
                         else node.module or ""
                     )
                     imports = [base, *(base + "." + alias.name for alias in node.names)]
+                else:
+                    continue
                 for name in imports:
                     blocked = next(
                         (

@@ -124,10 +124,10 @@ def test_snapshot_capture_covers_source_matrix_names_and_output_order() -> None:
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("mode", "statevector"),
-        ("mode", "mps"),
-        ("mode", "tensor_network"),
-        ("mode", "stabilizer"),
+        ("method", "statevector"),
+        ("method", "mps"),
+        ("method", "tensor_network"),
+        ("method", "stabilizer"),
         ("backend", "jax"),
         ("backend", "tensorflow"),
         ("device", "cuda"),
@@ -149,7 +149,7 @@ def test_valid_unsupported_options_fail_before_numerical_execution(
     options = constructor(**{field: value})
     with (
         patch(
-            "flagquantum.simulation.dynamics.ising_braid.evolve_ising_braid"
+            "flagquantum.simulation.dynamics.ising.braid.evolve_ising_braid"
         ) as numerical,
         pytest.raises(CapabilityError),
     ):
@@ -255,7 +255,7 @@ def test_saved_plan_does_not_accept_overrides_or_remote_routes(field: str) -> No
     value = ExecutionOptions() if field == "options" else object()
     with (
         patch(
-            "flagquantum.simulation.dynamics.ising_braid.evolve_ising_braid"
+            "flagquantum.simulation.dynamics.ising.braid.evolve_ising_braid"
         ) as numerical,
         pytest.raises((TypeError, CapabilityError)),
     ):
@@ -326,7 +326,7 @@ def test_malformed_source_and_environment_are_refused_before_numerical_work() ->
             return_value=SimpleNamespace(effective_world_size=2),
         ),
         patch(
-            "flagquantum.simulation.dynamics.ising_braid.evolve_ising_braid"
+            "flagquantum.simulation.dynamics.ising.braid.evolve_ising_braid"
         ) as numerical,
     ):
         with pytest.raises(CapabilityError):
@@ -368,7 +368,7 @@ def test_dispatch_profile_is_authenticated_by_the_seal_not_the_analysis_projecti
     ):
         with (
             patch(
-                "flagquantum.simulation.dynamics.ising_braid.evolve_ising_braid"
+                "flagquantum.simulation.dynamics.ising.braid.evolve_ising_braid"
             ) as numerical,
             pytest.raises(ExecutionPlanContractError, match="analysis contradicts"),
         ):

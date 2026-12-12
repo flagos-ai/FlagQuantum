@@ -36,7 +36,7 @@ def test_successor_and_predecessor_signatures_are_both_protected() -> None:
         ]
     )
     assert str(prior) == active["previous_synthesize_signature"]
-    assert synth.RX is __import__("flagquantum.services.synthesis", fromlist=["RX"]).RX
+    assert synth.RX is __import__("flagquantum.synth._workflow", fromlist=["RX"]).RX
     with pytest.raises(TypeError, match="captured"):
         synth.RX(0.3, None)
 

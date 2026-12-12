@@ -7,14 +7,18 @@ a threshold the code passes gets reported as a regression. These rules are about
 the workflow's own job graph, which the workflow fully controls, rather than
 about the containers a neighbour happens to be running, which it does not.
 
-Pull requests may reach the explicitly provisioned A800 CPU and GPU jobs.
-Other self-hosted hardware remains available only through its existing triggers.
+Pull requests may reach explicitly provisioned BW1100 CPU jobs and explicitly
+provisioned A800 CPU and GPU jobs. Other self-hosted hardware remains available
+only through its existing triggers.
 """
 
 from __future__ import annotations
 
 import ast
+import json
+import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -29,17 +33,29 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 # The A100 validation host is independent and must not wait for the A800 pair.
 ACCELERATOR_GROUP = "flagquantum-accelerator"
 
+ONE_GPU_ROUTE = '${{ fromJSON(inputs.pool || \'["self-hosted","linux","gpu","flagquantum-local","a800-171"]\') }}'
+
 A800_CPU_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
 
 PREINSTALLED_A800_CPU_ROUTE = A800_CPU_ROUTE.replace(
     '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
 )
 
+QUALIFIED_RUNTIME_CPU_ROUTE = A800_CPU_ROUTE.replace(
+    '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
+    'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
+)
+
+QUALIFIED_CORE_CPU_ROUTE = A800_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
+)
+QUALIFIED_CORE_312_CPU_ROUTE = QUALIFIED_CORE_CPU_ROUTE
+
 PREWARM_CPU_LABELS = [
     "self-hosted",
     "linux",
     "x64",
-    "flagquantum-a800-cpu",
+    "flagquantum-cpu",
     "${{ matrix.host }}",
 ]
 PREWARM_CPU_GUARD = (
@@ -58,6 +74,18 @@ COVERAGE_CPU_ROUTE = (
     '  && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\'\n'
     ") }}"
 )
+PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
+)
+PROVISIONED_BW1100_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-bw1100-cpu"]'
+)
+
+PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
+    '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
+)
+
+HEAVY_COVERAGE_CPU_ROUTE = '${{ fromJSON(\n  (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository)\n  && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)\n    || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\'\n) }}'
 
 TRUSTED_CPU_ROUTE = (
     "${{ (github.event_name != 'pull_request' || "
@@ -72,6 +100,8 @@ ENTRY_CPU_ROUTE = TRUSTED_CPU_ROUTE.replace(
 PORTABLE_CPU_ROUTE = TRUSTED_CPU_ROUTE.replace(
     "flagquantum-a100-cpu", "flagquantum-cpu-general"
 )
+FOCUSED_SAME_REPO_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.locked && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["self-hosted","linux","x64","flagquantum-cpu-general"]\') || \'["ubuntu-latest"]\') }}'
+
 
 # The files that ask a host for its device state. They cannot share the
 # constant: every tool here is a self-contained script, and a script under
@@ -155,6 +185,12 @@ def _jobs(path: Path) -> dict[str, dict[str, object]]:
 
 def _runs_on(job: dict[str, object]) -> tuple[str, ...]:
     value = job.get("runs-on")
+    if isinstance(value, str) and value == ONE_GPU_ROUTE:
+        # Inspect both concrete hosts; an expression must not hide a GPU lane.
+        alternatives = re.findall(r"'(\[[^']+\])'", value)
+        return tuple(
+            sorted({label for row in alternatives for label in json.loads(row)})
+        )
     if isinstance(value, str):
         return (value,)
     assert isinstance(value, list), f"unexpected runs-on: {value!r}"
@@ -188,7 +224,20 @@ def _is_self_hosted(job: dict[str, object]) -> bool:
     )
 
 
-def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> bool:
+_ORIGINAL_CPU_GUARD = "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository"
+_APPROVED_CPU_GUARD = "needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
+
+
+def _approved_cpu_route(route: str) -> str:
+    return route.replace(_ORIGINAL_CPU_GUARD, _APPROVED_CPU_GUARD)
+
+
+def _allows_untrusted_code(
+    job: dict[str, object],
+    reaching: frozenset[str],
+    *,
+    allow_approved_cpu: bool = False,
+) -> bool:
     if not _is_self_hosted(job):
         return False
     if (
@@ -197,17 +246,37 @@ def _allows_untrusted_code(job: dict[str, object], reaching: frozenset[str]) -> 
         and job.get("if") == PREWARM_CPU_GUARD
     ):
         return False
+    route = job.get("runs-on")
+    needs = job.get("needs")
+    if (
+        allow_approved_cpu
+        and isinstance(route, str)
+        and (
+            needs == "prepare-source"
+            or isinstance(needs, list)
+            and "prepare-source" in needs
+        )
+    ):
+        route = route.replace(_APPROVED_CPU_GUARD, _ORIGINAL_CPU_GUARD)
     return not (
         reaching == frozenset({"pull_request"})
-        and job.get("runs-on")
+        and route
         in (
             TRUSTED_CPU_ROUTE,
             ENTRY_CPU_ROUTE,
+            TRUSTED_CPU_ROUTE.replace("flagquantum-a100-cpu", "flagquantum-bw1100-cpu"),
             PORTABLE_CPU_ROUTE,
+            FOCUSED_SAME_REPO_ROUTE,
             A800_CPU_ROUTE,
             PREINSTALLED_A800_CPU_ROUTE,
             MC550_CPU_ROUTE,
             COVERAGE_CPU_ROUTE,
+            PROVISIONED_COVERAGE_CPU_ROUTE,
+            PROVISIONED_BW1100_CPU_ROUTE,
+            HEAVY_COVERAGE_CPU_ROUTE,
+            QUALIFIED_RUNTIME_CPU_ROUTE,
+            QUALIFIED_CORE_CPU_ROUTE,
+            QUALIFIED_CORE_312_CPU_ROUTE,
         )
     )
 
@@ -256,6 +325,8 @@ def test_accelerator_jobs_serialize_only_with_their_shared_hosts() -> None:
             # A generic GPU selector could choose the independent A100 host
             # while holding only the A800 lock, defeating device exclusion.
             assert "a800-172" in labels or "multinode" in labels
+        if path.name == "local-gpu.yml" and "inputs.pool" in str(job.get("runs-on")):
+            expected = "${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}"
         if concurrency.get("group") != expected:
             offenders.append(
                 f"{key} joins group {concurrency.get('group')!r} "
@@ -360,17 +431,27 @@ def test_pull_requests_only_reach_provisioned_or_guarded_jobs() -> None:
     }
     allowed = {
         ("local-gpu.yml", "one-gpu-local"): "a800-171",
-        ("local-gpu.yml", "two-gpu-distributed-required"): "a800-172",
+        ("local-gpu.yml", "two-gpu-distributed-required"): "a800-171",
     }
     found = set()
     for name, (path, reaching) in sorted(_untrusted_workflow_jobs().items()):
         for job, definition in _jobs(path).items():
             if _is_self_hosted(definition):
-                if not _allows_untrusted_code(definition, reaching):
+                if not _allows_untrusted_code(
+                    definition, reaching, allow_approved_cpu=name == "ci.yml"
+                ):
                     continue
                 if name == "local-gpu.yml" and job in manual_pool_inputs:
                     pool_input = manual_pool_inputs[job]
-                    assert definition.get("if") == "${{ inputs." + pool_input + " }}"
+                    source_guard = (
+                        "!cancelled() && needs.prepare-source.result == 'success' && "
+                        if job == "validate-mc550-pool"
+                        else ""
+                    )
+                    assert (
+                        definition.get("if")
+                        == "${{ " + source_guard + f"inputs.{pool_input}" + " }}"
+                    )
                     inputs = yaml.safe_load(path.read_text())[True][
                         "workflow_dispatch"
                     ]["inputs"]
@@ -430,6 +511,12 @@ def test_trigger_parsing_reads_both_ways_a_workflow_can_spell_on(
         MC550_CPU_ROUTE,
         PREINSTALLED_A800_CPU_ROUTE,
         COVERAGE_CPU_ROUTE,
+        PROVISIONED_COVERAGE_CPU_ROUTE,
+        PROVISIONED_BW1100_CPU_ROUTE,
+        HEAVY_COVERAGE_CPU_ROUTE,
+        QUALIFIED_RUNTIME_CPU_ROUTE,
+        QUALIFIED_CORE_CPU_ROUTE,
+        QUALIFIED_CORE_312_CPU_ROUTE,
     ],
 )
 def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
@@ -453,26 +540,44 @@ def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
         )
 
 
-def test_dedicated_cpu_lanes_keep_fork_code_on_hosted_runners() -> None:
+def test_dedicated_cpu_lanes_require_the_approved_source_route() -> None:
     jobs = _jobs(WORKFLOWS / "ci.yml")
-    for name in ("cpu-core", "cpu-core-3-12-tests", "cpu-runtime"):
-        assert jobs[name]["runs-on"] == PREINSTALLED_A800_CPU_ROUTE
-        assert _is_self_hosted(jobs[name])
-        assert not _allows_untrusted_code(jobs[name], frozenset({"pull_request"}))
-    coverage = jobs["coverage-shard"]
-    assert coverage["runs-on"] == COVERAGE_CPU_ROUTE
-    assert _is_self_hosted(coverage)
-    assert not _allows_untrusted_code(coverage, frozenset({"pull_request"}))
-    triton = jobs["triton-optional"]
-    assert triton["runs-on"] == MC550_CPU_ROUTE
-    assert _is_self_hosted(triton)
-    assert not _allows_untrusted_code(triton, frozenset({"pull_request"}))
+    routes = {
+        "coverage-plan": PROVISIONED_BW1100_CPU_ROUTE,
+        "cpu-core": QUALIFIED_CORE_CPU_ROUTE,
+        "cpu-core-3-12-tests": QUALIFIED_CORE_312_CPU_ROUTE,
+        "cpu-runtime": QUALIFIED_RUNTIME_CPU_ROUTE,
+        "coverage-shard": HEAVY_COVERAGE_CPU_ROUTE,
+        "triton-optional": MC550_CPU_ROUTE,
+        "distributed-cpu-shard": QUALIFIED_CORE_CPU_ROUTE,
+        "jax-optional": QUALIFIED_CORE_CPU_ROUTE,
+    }
+    reaching = frozenset({"pull_request"})
+    for name, route in routes.items():
+        job = jobs[name]
+        assert job["runs-on"] == _approved_cpu_route(route)
+        assert _is_self_hosted(job)
+        assert not _allows_untrusted_code(job, reaching, allow_approved_cpu=True)
+        assert _allows_untrusted_code(job, reaching)
+        assert _allows_untrusted_code(
+            {**job, "needs": []}, reaching, allow_approved_cpu=True
+        )
 
 
 def test_cpu_image_qualification_rejects_forks_and_unprovisioned_hardware() -> None:
     job = _jobs(WORKFLOWS / "prewarm-ci-cpu.yml")["prewarm"]
     assert job["runs-on"] == PREWARM_CPU_LABELS
     assert job["if"] == PREWARM_CPU_GUARD
+    document = yaml.safe_load((WORKFLOWS / "prewarm-ci-cpu.yml").read_text())
+    dispatch = document[True]["workflow_dispatch"]["inputs"]
+    assert dispatch["runner-labels"]["type"] == "string"
+    assert dispatch["runner-labels"]["default"] == '["a800-171","a800-172"]'
+    assert job["strategy"]["matrix"]["host"] == (
+        '${{ fromJSON(inputs.runner-labels || \'["a800-171","a800-172"]\') }}'
+    )
+    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "--pull never --network none" in commands
+    assert "docker pull" not in commands and "docker load" not in commands
     assert _is_self_hosted(job)
     assert not _allows_untrusted_code(job, frozenset({"pull_request"}))
     for event in ("workflow_run", "pull_request_target"):
@@ -494,12 +599,15 @@ def test_cpu_image_qualification_rejects_forks_and_unprovisioned_hardware() -> N
         ("0, 0, 10\n1, 0, 0\n", None),
     ],
 )
+@pytest.mark.parametrize("assigned", ("", "2,3", "4,5"))
 def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
     occupancy: str,
     expected: str | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    assigned: str,
 ) -> None:
+    monkeypatch.setenv("FQ_GPU_ASSIGNED_DEVICES", assigned)
     document = yaml.safe_load((WORKFLOWS / "local-gpu.yml").read_text())
     steps = document["jobs"]["two-gpu-distributed-required"]["steps"]
     selector = next(
@@ -508,6 +616,14 @@ def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
         if step.get("name") == "Select two idle physical GPUs"
     )
     code = selector.split("python - <<'PYTHON'\n", 1)[1].rsplit("PYTHON", 1)[0]
+    elapsed = 0.0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(time, "sleep", advance)
     environment = tmp_path / "environment"
     monkeypatch.setenv("GITHUB_ENV", str(environment))
     monkeypatch.setattr(
@@ -517,6 +633,8 @@ def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
             args[0], 0, stdout=occupancy
         ),
     )
+    if assigned == "4,5":
+        expected = None
     if expected is None:
         with pytest.raises(SystemExit, match="Two idle GPUs are required"):
             exec(compile(code, "<gpu-selection>", "exec"), {})
@@ -543,12 +661,15 @@ def test_two_gpu_gate_selects_idle_devices_or_refuses_contention(
         ("0, 33143, 63\n1, 2048, 0\n", None),
     ],
 )
+@pytest.mark.parametrize("assigned", ("", "0,1", "6,7"))
 def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
     occupancy: str,
     expected: str | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    assigned: str,
 ) -> None:
+    monkeypatch.setenv("FQ_GPU_ASSIGNED_DEVICES", assigned)
     job = _jobs(WORKFLOWS / "local-gpu.yml")["one-gpu-local"]
     selector = next(
         step["run"]
@@ -556,6 +677,14 @@ def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
         if step.get("name") == "Select one idle physical GPU"
     )
     code = selector.split("python - <<'PYTHON'\n", 1)[1].rsplit("PYTHON", 1)[0]
+    elapsed = 0.0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(time, "sleep", advance)
     environment = tmp_path / "environment"
     monkeypatch.setenv("GITHUB_ENV", str(environment))
     monkeypatch.setattr(
@@ -565,6 +694,8 @@ def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
             args[0], 0, stdout=occupancy
         ),
     )
+    if assigned == "6,7":
+        expected = None
     if expected is None:
         with pytest.raises(SystemExit, match="One idle GPU is required"):
             exec(compile(code, "<one-gpu-selection>", "exec"), {})
@@ -574,8 +705,57 @@ def test_one_gpu_gate_selects_idle_devices_or_refuses_contention(
         assert environment.read_text() == f"CUDA_VISIBLE_DEVICES={expected}\n"
 
 
+@pytest.mark.parametrize("count", (1, 2))
+def test_gpu_gate_waits_for_busy_devices_to_become_available(
+    count: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_name = "one-gpu-local" if count == 1 else "two-gpu-distributed-required"
+    job = _jobs(WORKFLOWS / "local-gpu.yml")[job_name]
+    selector = next(
+        step["run"]
+        for step in job["steps"]
+        if step.get("name", "").startswith("Select ")
+    )
+    code = selector.split("python - <<'PYTHON'\n", 1)[1].rsplit("PYTHON", 1)[0]
+    elapsed = 0.0
+    calls = 0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    def query(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal calls
+        calls += 1
+        occupancy = "0, 2000, 70\n1, 2000, 70\n" if calls == 1 else "0, 4, 0\n1, 4, 0\n"
+        return subprocess.CompletedProcess("nvidia-smi", 0, stdout=occupancy)
+
+    target = tmp_path / "environment"
+    monkeypatch.setenv("GITHUB_ENV", str(target))
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(time, "sleep", advance)
+    monkeypatch.setattr(subprocess, "run", query)
+    exec(compile(code, "<gpu-selection>", "exec"), {})
+    assert calls == 2
+    assert elapsed == 15
+    assert (
+        target.read_text() == f"CUDA_VISIBLE_DEVICES={'0' if count == 1 else '0,1'}\n"
+    )
+
+
 def test_one_gpu_gate_inherits_selection_and_preserves_frozen_campaigns() -> None:
     job = _jobs(WORKFLOWS / "local-gpu.yml")["one-gpu-local"]
+    assert job["runs-on"] == ONE_GPU_ROUTE
+    assert job["concurrency"] == {
+        "group": "${{ contains(inputs.pool, 'flagquantum-a100-pair') && format('flagquantum-a100-pair-{0}', inputs.ticket) || contains(inputs.pool, 'flagquantum-a100') && 'flagquantum-accelerator-a100' || 'flagquantum-accelerator' }}",
+        "queue": "max",
+    }
+    assert (
+        _jobs(WORKFLOWS / "local-gpu.yml")["two-gpu-distributed-required"][
+            "concurrency"
+        ]
+        == job["concurrency"]
+    )
     steps = {step.get("name"): step for step in job["steps"]}
     selector = steps["Select one idle physical GPU"]
     behavior = steps["One-GPU local behavior"]

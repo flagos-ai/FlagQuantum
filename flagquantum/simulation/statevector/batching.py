@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..gate_matrix import _parameter_batch_window
 from .operations import (
     _batched_rotation_sequence_matrices,

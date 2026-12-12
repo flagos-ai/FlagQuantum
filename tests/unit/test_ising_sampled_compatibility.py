@@ -14,6 +14,7 @@ import flagquantum as fq
 from flagquantum.core.ir.program.physical_codec import native_program_to_dict
 from flagquantum.core.ising import IsingBraidProgram
 from flagquantum.runtime import sample_terminal
+from flagquantum.runtime.execution_plan_contract import ExecutionPlanContractError
 
 pytestmark = pytest.mark.unit
 CAPTURE = Path(__file__).parents[1] / "fixtures/ising_unread_v1_2_captures.json"
@@ -34,10 +35,11 @@ def test_exact_unread_artifacts_and_real_replay(key: str) -> None:
     plan = fq.plan(source, outputs=fq.expectation(source.projector("psi"), name="psi"))
     encoded = capture["plan_json"]
     assert hashlib.sha256(encoded.encode()).hexdigest() == capture["plan_sha256"]
-    assert plan.to_json() == encoded
+    with pytest.raises(ExecutionPlanContractError):
+        fq.ExecutionPlan.from_json(encoded)
     assert native_program_to_dict(source.to_ir()) == capture["source"]
-    restored = fq.ExecutionPlan.from_json(encoded)
-    assert restored.to_json() == encoded and restored.identity == plan.identity
+    restored = fq.ExecutionPlan.from_json(plan.to_json())
+    assert restored.to_json() == plan.to_json() and restored.identity == plan.identity
     direct, replay = fq.run(plan), fq.run(restored)
     assert direct.state is not None and replay.state is not None
     assert direct.state.shape == (1, 2, 2) and direct.state.dtype == torch.complex128

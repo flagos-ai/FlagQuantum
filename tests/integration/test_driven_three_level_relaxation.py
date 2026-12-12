@@ -111,7 +111,7 @@ def test_independent_reference_against_analytic_cascade_and_coherences(
 
 @pytest.mark.parametrize("initial", reference_inputs())
 def test_driven_density_order_and_physical_invariants(initial: torch.Tensor) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.driven_three_level_relaxation import relaxation_plan
 
     controls = reference_controls()
@@ -143,7 +143,7 @@ def test_driven_density_order_and_physical_invariants(initial: torch.Tensor) -> 
 
 @pytest.mark.parametrize("rates", [(0.4, 0.7), (0.0, 0.7), (0.4, 0.0), (0.0, 0.0)])
 def test_production_undriven_cascade_and_coherence(rates: tuple[float, float]) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.driven_three_level_relaxation import relaxation_plan
 
     controls = torch.zeros((4, 2), dtype=torch.float64)
@@ -162,7 +162,7 @@ def test_production_undriven_cascade_and_coherence(rates: tuple[float, float]) -
 
 @pytest.mark.parametrize("level", [1, 2])
 def test_all_eight_control_gradients(level: int) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.driven_three_level_relaxation import relaxation_plan
 
     controls = reference_controls().requires_grad_()
@@ -188,7 +188,7 @@ def test_all_eight_control_gradients(level: int) -> None:
 
 
 def test_runge_kutta_refinement() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.driven_three_level_relaxation import relaxation_plan
 
     controls = reference_controls()
@@ -207,7 +207,7 @@ def test_runge_kutta_refinement() -> None:
 
 
 def test_training_detached_replay_and_independent_final_populations() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.driven_three_level_relaxation import relaxation_plan
 
     controls = torch.nn.Parameter(reference_controls())
@@ -245,7 +245,7 @@ def test_training_detached_replay_and_independent_final_populations() -> None:
 
 
 def test_zero_rate_limit_retains_closed_model() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
     from examples.simulation.driven_three_level import (
         pulse_plan,
     )

@@ -8,7 +8,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.core.rydberg import RydbergProgram
 from flagquantum.errors import CapabilityError, ExecutionError, SerializationError
 from flagquantum.runtime.evolution._plan import _identity
@@ -274,7 +274,7 @@ def test_world_size_refused_before_capture_and_execution(
         raise AssertionError("world-size refusal precedes prefix/draw")
 
     monkeypatch.setattr(
-        "flagquantum.simulation.dynamics.rydberg_presence._rydberg_presence_prefix",
+        "flagquantum.simulation.dynamics.rydberg.presence._rydberg_presence_prefix",
         forbidden,
     )
     with pytest.raises(CapabilityError, match="world_size"):

@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import sys
+from types import ModuleType
+
 import pytest
 import torch
 
 import flagquantum.simulation.kernels.dispatch as kernel_dispatch
-from flagquantum.simulation import density_matrix_dispatch as dispatch
 from flagquantum.simulation.density_matrix import (
     apply_kraus_density,
     apply_unitary_density,
+    dispatch,
 )
-from flagquantum.simulation.density_matrix_dispatch import (
+from flagquantum.simulation.density_matrix.dispatch import (
     _density_bmm,
     _density_matmul_declared,
     _density_matmul_kernel_match,
@@ -184,8 +187,6 @@ def test_declaring_a_cpu_implementation_moves_the_route_without_a_code_edit(
         applied.append((operand_left, operand_right))
         return torch.bmm(operand_left, operand_right)
 
-    monkeypatch.setattr(dispatch, "_apply_cataloged_density_matmul", counted)
-
     assert not _density_matmul_declared(left, right)
     assert torch.allclose(_density_bmm(left, right), torch.bmm(left, right))
     assert applied == []
@@ -208,6 +209,9 @@ def test_declaring_a_cpu_implementation_moves_the_route_without_a_code_edit(
         addressing=("local",),
         maturity="experimental",
     )
+    module = ModuleType(record.module)
+    monkeypatch.setattr(module, record.symbol, counted, raising=False)
+    monkeypatch.setitem(sys.modules, record.module, module)
     evidence = KernelEvidence(
         evidence_id="FQKE-PYTORCH-NUM-001-B",
         implementation_id=record.implementation_id,
@@ -233,6 +237,13 @@ def test_declaring_a_cpu_implementation_moves_the_route_without_a_code_edit(
         "cataloged_routes": 1,
         "reference_routes": 0,
     }
+    left.requires_grad_()
+    assert not _density_matmul_declared(left, right)
+    result = _density_bmm(left, right)
+    torch.testing.assert_close(result, torch.bmm(left, right))
+    (gradient,) = torch.autograd.grad(result.abs().sum(), left)
+    assert gradient.shape == left.shape
+    assert len(applied) == 1
 
 
 def test_density_bmm_takes_the_cataloged_route_when_one_is_declared(
@@ -246,7 +257,7 @@ def test_density_bmm_takes_the_cataloged_route_when_one_is_declared(
         return torch.bmm(operand_left, operand_right)
 
     _patch_device_axis(monkeypatch, _CUDA_AXIS)
-    monkeypatch.setattr(dispatch, "_apply_cataloged_density_matmul", record)
+    monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", lambda _: record)
 
     assert torch.allclose(_density_bmm(left, right), torch.bmm(left, right))
     assert calls == [(left, right)]
@@ -282,7 +293,7 @@ def test_density_matrix_simulator_products_go_through_the_catalog(
     expected = full @ rho @ full.mH
 
     _patch_device_axis(monkeypatch, _CUDA_AXIS)
-    monkeypatch.setattr(dispatch, "_apply_cataloged_density_matmul", torch.bmm)
+    monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", lambda _: torch.bmm)
 
     actual = apply_unitary_density(rho, gate, (0,), 2)
 

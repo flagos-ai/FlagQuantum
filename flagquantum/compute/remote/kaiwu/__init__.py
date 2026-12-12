@@ -1,6 +1,6 @@
 """Remote control-plane support for QBoson Kaiwu services.
 
-The module is intentionally not re-exported from :mod:`flagquantum.remote`
+The module is intentionally not re-exported from :mod:`flagquantum.compute.remote`
 while its provider contract is under review.
 """
 

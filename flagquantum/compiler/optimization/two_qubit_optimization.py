@@ -84,13 +84,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
     canonical_opcode,
     get_operator_schema,
 )
 
-from ...core.ir import CircuitIR, Instruction
+from ..synthesis.rotations._static_angle import static_real_angle
 
 #: A 4x4 matrix of Python complex numbers, rows first.
 Matrix = list[list[complex]]
@@ -366,7 +367,7 @@ def _matmul(left: Matrix, right: Matrix) -> Matrix:
 def _scalar_angle(value: Any) -> float | None:
     """`value` as one angle, or None when it is not exactly one angle.
 
-    `one_qubit_synthesis._polar_angle` answers "does this value have a number",
+    `static_real_angle` answers "does this value have a number",
     which a one-element array also does. This asks the narrower question a fold
     needs: is this value *the* angle. Only a true scalar passes, and the import is
     local for the same reason `pipeline.remove_identity_gates` uses one --
@@ -375,9 +376,7 @@ def _scalar_angle(value: Any) -> float | None:
 
     if getattr(value, "ndim", 0) != 0:
         return None
-    from .one_qubit_synthesis import _polar_angle
-
-    return _polar_angle(value)
+    return static_real_angle(value)
 
 
 def _as_complex_matrix(matrix: Any) -> Matrix | None:

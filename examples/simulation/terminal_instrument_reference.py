@@ -12,7 +12,7 @@ import math
 import torch
 
 from flagquantum.core.operators.boson import number
-from flagquantum.operators import SuperOperator
+from flagquantum.core.operators.superoperator import SuperOperator
 
 
 def presence_reference() -> tuple[torch.Tensor, dict[str, tuple[torch.Tensor, ...]]]:

@@ -19,6 +19,12 @@ executed by `tests/test_algorithm_examples.py`.
 
 ## Where to start
 
+Molecular integrals and Hamiltonian assembly live in `chemistry/molecular/`.
+Molecular models, active-space transformations, and orbital rotations live
+under [chemistry models](chemistry/models/README.md). Classical optimizers
+live in `optimization/classical/`, alongside the VQE, QAOA, and QUBO
+workflows under `optimization/`.
+
 - `core.py`: Hamiltonians, ansatz builders, losses, and the four variational
   eigensolver entry points, registered as the `algorithms_vqe_solvers` capability
   with `tests/unit/test_vqe_solvers.py` as its focused unit and
@@ -50,8 +56,8 @@ executed by `tests/test_algorithm_examples.py`.
   statevector expectation at a finite step count, so a reported value is not a
   bound, and `run_vqe`'s `energy` is a fresh evaluation of the returned parameters
   rather than the last `history` entry.
-- `data_encoding.py`: encoding a classical feature vector onto a quantum state. `amplitude_encode` pads the vector to the next power of two with a caller-chosen value, normalises it by its euclidean norm, and hands it to the state-preparation primitive, so amplitude encoding spends the whole state vector on the data and costs a classical input that is already `2**n` amplitudes. `angular_encode` and `append_angular_encode` spend one rotation per feature instead — `'X'`, `'Y'`, or `'Z'`, mapped onto `rx`, `ry`, and `rz` the way CUDA-Q's `angular_encode` maps them, default `'Y'` — so the state is a product of independent rotations, the data on it is linear in the wire count rather than exponential, and the append form is what builds a data-reuploading map by interleaving the encoding with a variational block. Both halves hand the angle or the amplitude to the circuit as the tensor the caller supplied, so the encoder stays differentiable with respect to the features. Both refuse a repeated, negative, or non-integer wire and an input whose length disagrees with the wire count. Neither executes the circuit, selects a runtime, or carries a simulator object.
-- `chemistry.py`: the ansatz half of a chemistry workload — `uccsd_excitations`
+- [`quantum_ml/encoding.py`](quantum_ml/encoding.py): encoding a classical feature vector onto a quantum state. `amplitude_encode` pads the vector to the next power of two with a caller-chosen value, normalises it by its euclidean norm, and hands it to the state-preparation primitive, so amplitude encoding spends the whole state vector on the data and costs a classical input that is already `2**n` amplitudes. `angular_encode` and `append_angular_encode` spend one rotation per feature instead — `'X'`, `'Y'`, or `'Z'`, mapped onto `rx`, `ry`, and `rz` the way CUDA-Q's `angular_encode` maps them, default `'Y'` — so the state is a product of independent rotations, the data on it is linear in the wire count rather than exponential, and the append form is what builds a data-reuploading map by interleaving the encoding with a variational block. Both halves hand the angle or the amplitude to the circuit as the tensor the caller supplied, so the encoder stays differentiable with respect to the features. Both refuse a repeated, negative, or non-integer wire and an input whose length disagrees with the wire count. Neither executes the circuit, selects a runtime, or carries a simulator object.
+- [`chemistry/__init__.py`](chemistry/__init__.py): the ansatz half of a chemistry workload — `uccsd_excitations`
   enumerates the single and double excitations of an electron count in a
   spin-orbital count, `excitation_operator` builds the fermionic generator of one
   of them, `single_excitation` and `double_excitation` emit the exact circuit that
@@ -64,7 +70,7 @@ executed by `tests/test_algorithm_examples.py`.
   builds it with the two units below. Every
   excitation requires its occupied indices below its virtual ones rather than
   emitting the empty ladders the opposite order would produce.
-- `chemistry_integrals.py`: the integral engine under a chemistry workload, with no
+- [`chemistry/molecular/integrals.py`](chemistry/molecular/integrals.py): the integral engine under a chemistry workload, with no
   external chemistry package behind it. `molecular_integrals` evaluates the
   one-electron overlap, kinetic, and nuclear-attraction matrices and the dense
   two-electron tensor of a `MolecularGeometry` by McMurchie-Davidson recursion
@@ -77,7 +83,7 @@ executed by `tests/test_algorithm_examples.py`.
   of that size to be exactly right is why this unit carries its own focused test
   file built on closed-form references, which is not the pattern the rest of this
   package follows.
-- `molecular.py`: the driver half, and the entry point a user actually calls.
+- [`chemistry/molecular/__init__.py`](chemistry/molecular/__init__.py): the driver half, and the entry point a user actually calls.
   `create_molecular_hamiltonian` turns a geometry into the second-quantized
   Hamiltonian a variational chemistry workload consumes: it builds the integrals,
   runs a restricted closed-shell Hartree-Fock solve from the bare core Hamiltonian,
@@ -90,7 +96,7 @@ executed by `tests/test_algorithm_examples.py`.
   a multiplicity other than one, an odd electron count, a charge that leaves no
   electrons, and an active space whose electron count does not have the parity of
   the total.
-- `cdr.py`: Clifford data regression — the affine relation between what a
+- [`error_mitigation/cdr.py`](error_mitigation/cdr.py): Clifford data regression — the affine relation between what a
   program should give and what the noise makes it give, fitted on Clifford
   training circuits built by snapping each `rx`/`ry`/`rz`/`phase`/`u1` rotation
   of the target to its nearest quarter turn and rewriting it into named Clifford
@@ -106,7 +112,7 @@ executed by `tests/test_algorithm_examples.py`.
   The estimate carries no error bound: the fit's residual is the only diagnostic
   that exposes an affine premise that does not hold, and it is reported as absent
   for a two-point fit rather than as an arithmetic zero.
-- `error_mitigation.py`: zero-noise extrapolation — one observable measured at
+- [`error_mitigation/__init__.py`](error_mitigation/__init__.py): zero-noise extrapolation — one observable measured at
   several error strengths by scaling the single error-probability parameter each
   noise channel declares, then continued to zero by polynomial least squares or
   Richardson extrapolation, with the residual it left and the variance
@@ -118,7 +124,7 @@ executed by `tests/test_algorithm_examples.py`.
   mode of it, gate and circuit folding is a third alternative that lengthens the
   program instead of scaling a channel parameter, and Clifford data regression and
   probabilistic error cancellation are two more units beside it.
-- `pec.py`: probabilistic error cancellation — each declared Pauli channel is
+- [`error_mitigation/pec.py`](error_mitigation/pec.py): probabilistic error cancellation — each declared Pauli channel is
   inverted from its Pauli transfer matrix into an exact signed combination of
   Pauli words, which is inserted after the channel it inverts and summed
   exactly. A channel whose transfer matrix is not diagonal, and one whose
@@ -126,7 +132,7 @@ executed by `tests/test_algorithm_examples.py`.
   shot cost a sampled implementation would pay are reported beside the estimate,
   together with the term count the run actually spends. Readout-error mitigation
   and Clifford data regression are separate units beside it.
-- `readout_mitigation.py`: readout-error mitigation — a declared classical
+- [`error_mitigation/readout.py`](error_mitigation/readout.py): readout-error mitigation — a declared classical
   confusion is inverted off a measured distribution. `NoiseModel`'s readout rules
   are grouped into blocks, one block per rule, a rule naming several qubits being
   inverted as one block rather than as its marginals; each block's inverse is
@@ -142,7 +148,7 @@ executed by `tests/test_algorithm_examples.py`.
   a correlated block wider than the ceiling is refused before its matrix is
   built. The premise is that the declared confusion is the device's confusion and
   nothing here checks that.
-- `folding.py`: gate and circuit folding — the program is lengthened by an exact
+- [`error_mitigation/folding.py`](error_mitigation/folding.py): gate and circuit folding — the program is lengthened by an exact
   identity, each instruction followed by its own inverse and then the instruction
   again, either distributed one instruction at a time (`gate`) or as whole
   repeated bodies (`circuit`), so the noise the instructions carry runs more times
@@ -171,36 +177,36 @@ executed by `tests/test_algorithm_examples.py`.
   each refused by name before anything is built. No new execution path is
   introduced — the fold builds a `CircuitIR` the existing runtime executes — and no
   target, runtime option, result field, or Stable Core export follows from it.
-- `feature_selection.py`: feature selection as a QUBO — a subset's relevance and
+- [`quantum_ml/feature_selection.py`](quantum_ml/feature_selection.py): feature selection as a QUBO — a subset's relevance and
   redundancy scored with a penalty on the size of the subset, built for a solver
   and evaluated at an assignment. No annealer is supplied: the repository has
   none, and any advantage a solver observes is the solver's.
-- `kmedians.py`: Grover-quantized k-medians — each point's nearest centroid is
+- [`quantum_ml/kmedians.py`](quantum_ml/kmedians.py): Grover-quantized k-medians — each point's nearest centroid is
   found by a Grover-style minimum search over a centroid index register, and the
   centroid positions are then moved to classical coordinate-wise medians.
   Demonstration scale: the distance table is classical and the search is bound
   at three register qubits.
-- `optimization.py`: reusable classical and quantum-aware optimization stages.
+- [`optimization/__init__.py`](optimization/__init__.py): reusable classical and quantum-aware optimization stages.
   These take a PyTorch optimizer or one of the staged methods below; `spsa.py` is
   the gradient-free member of the same surface and takes a plain callable instead.
-- `pca.py`: quantum PCA — the eigenvalue readout of a data matrix's density
+- [`linear_algebra/pca.py`](linear_algebra/pca.py): quantum PCA — the eigenvalue readout of a data matrix's density
   matrix, by phase estimation over its exponential. Demonstration scale: the
   density matrix and its exponential are formed classically.
-- `qarm.py`: the frequent-itemset fraction by amplitude estimation — the uniform
+- [`quantum_ml/qarm.py`](quantum_ml/qarm.py): the frequent-itemset fraction by amplitude estimation — the uniform
   superposition over the items, a support register the circuit fills one controlled
   increment per transaction-item membership, and a mark at the support threshold.
   Demonstration scale: the transactions are iterated classically, in place of the coherent
   database access the cited paper assumes and this unit does not exercise.
-- `quantum_kernel.py`: kernel entries by swap test, with a classical kernel ridge
+- [`quantum_ml/kernels.py`](quantum_ml/kernels.py): kernel entries by swap test, with a classical kernel ridge
   classifier over them. Demonstration scale: the feature map is this package's
   own angle encoding, built gate by gate on every run, and every entry is a
   sample rather than a reading.
-- `svd.py`: singular values read from the phase of a matrix's Hermitian
+- [`linear_algebra/svd.py`](linear_algebra/svd.py): singular values read from the phase of a matrix's Hermitian
   embedding, with a private block encoding of that embedding beside the readout.
   Demonstration scale: the matrix, its embedding, the embedding's exponential and
   the input state are all formed classically, the input state from the matrix's
   own singular vectors.
-- `spsa.py`: simultaneous perturbation stochastic approximation — a gradient-free
+- [`optimization/classical/spsa.py`](optimization/classical/spsa.py): simultaneous perturbation stochastic approximation — a gradient-free
   optimizer for objectives whose only accessible value is a sample, at two
   evaluations per step whatever the parameter count. **The estimate is biased for
   every finite perturbation and is not a gradient**: an objective with an exact
@@ -214,7 +220,7 @@ executed by `tests/test_algorithm_examples.py`.
   Demonstration scale: the perturbation is drawn from a caller-owned
   `torch.Generator` so a run replays, and `variational.py`'s
   `maxcut_objective` is the QAOA cost exposed for this unit to consume.
-- `nelder_mead.py`: Nelder-Mead simplex search — a gradient-free optimizer that
+- [`optimization/classical/nelder_mead.py`](optimization/classical/nelder_mead.py): Nelder-Mead simplex search — a gradient-free optimizer that
   compares objective values instead of differencing them, so it needs no
   perturbation size, no step size, and no random draw at all. **It requires a
   deterministic objective and it is a local method**: every step is a ranking of
@@ -223,7 +229,7 @@ executed by `tests/test_algorithm_examples.py`.
   global minimum. Demonstration scale: the starting simplex is the caller's or a
   coordinate-offset default, the run is single-threaded and unbatched, and the
   reported cost is a count of objective calls rather than a latency.
-- `cobyla.py`: COBYLA trust-region search — the constrained counterpart of the
+- [`optimization/classical/cobyla.py`](optimization/classical/cobyla.py): COBYLA trust-region search — the constrained counterpart of the
   two units above, minimizing an objective under the inequality constraints
   `constraint(parameters) >= 0`. Every step is the exact minimizer of a linear
   program over a box: the objective and the constraints are replaced by affine
@@ -242,7 +248,7 @@ executed by `tests/test_algorithm_examples.py`.
   violation the run ended on. Demonstration scale: the models are finite
   differences with a radius-sized step, the run is single-threaded and unbatched,
   and the reported cost is a count of distinct points read rather than a latency.
-- `variational.py`: variational solvers over a checked cost operator —
+- [`optimization/qaoa.py`](optimization/qaoa.py): variational solvers over a checked cost operator —
   `maxcut_hamiltonian` builds the weighted MaxCut cost operator `sum w_ij Z_i
   Z_j`, and `run_qaoa` fits QAOA angles to it. **The two share one checked edge
   list**, because a QAOA circuit is built from weighted `ZZ` edges while an energy
@@ -259,7 +265,7 @@ executed by `tests/test_algorithm_examples.py`.
   refused by name. Demonstration scale: weighted MaxCut instances of three to
   five edges on three to four qubits, fitted on the CPU statevector path, with
   sampling, decoding and cut ranking left to the caller.
-- `solvers.py`: the same variational problem held as one value — `Ansatz` binds a
+- [`optimization/solvers.py`](optimization/solvers.py): the same variational problem held as one value — `Ansatz` binds a
   circuit builder to the parameter count it accepts, `VQESolver` binds an
   operator, an ansatz and an optimizer factory into one problem, and
   `vqe_objective` hands that problem's energy to an optimizer whose convention is
@@ -290,7 +296,7 @@ executed by `tests/test_algorithm_examples.py`.
   just as well if this module had grown its own optimizer — and it is exercised as
   the last section of
   [`examples/algorithms/vqe_solvers.py`](../../examples/algorithms/vqe_solvers.py).
-- `trotter.py`: time evolution by a product formula — a weighted Pauli sum
+- [`many_body/trotter.py`](many_body/trotter.py): time evolution by a product formula — a weighted Pauli sum
   becomes an ordinary `Circuit` whose unitary approximates `exp(-i * time * H)`,
   with the exact circuit for one Pauli word's exponential underneath it, as a
   basis change, a CX ladder, and one rotation. Two orders are built, 1 and 2, and
@@ -318,7 +324,7 @@ executed by `tests/test_algorithm_examples.py`.
   overhead, placement, scheduling, or device model is included, so the physical
   figure is a floor for a circuit of these layers rather than a compiled
   estimate.
-- `arithmetic.py`: reversible integer addition — `adder_circuit` builds Cuccaro's
+- [`primitives/arithmetic.py`](primitives/arithmetic.py): reversible integer addition — `adder_circuit` builds Cuccaro's
   in-place ripple, writing the sum of two `n`-bit registers into the second of
   them on one working carry wire, and `adder_qubits` returns the register map so a
   caller knows which wire carries what. `2 n` Toffolis and `6 n + 1` `cx`, `8 n + 1`
@@ -365,13 +371,32 @@ python -m pytest tests/unit/test_algorithms_package.py \
   tests/test_hybrid_optimization.py \
   tests/integration/test_cpu_vertical_slice.py -q
 python tools/architecture/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 Keep defaults deterministic, preserve requested precision and autograd, and
 avoid embedding device selection or performance assertions in an algorithm.
 Changes to root exports or protected result types require the public API change
 process rather than an algorithms-local compatibility wrapper.
+
+
+Momentum and potential preparation share raw source declaration equations with
+strict concrete signature helpers. `first_quantization_nu_resource_model.py`
+and `first_quantization_potential_formula.py` own source estimates, including
+symbolic expressions and source failures. Compiler owns call composition;
+Ecosystem owns constructor decoding. Models do not imply physical leaf bodies.
+The shortest change path is `tests/unit/test_momentum_source_declarations.py`;
+run it with the locked reference dependencies, then the existing Nu and potential
+library tests. Keep actual uniform-child measurements separate from root models.
+
+
+`first_quantization_preparation_formula.py` composes ordinary/projectile
+four-child source estimates and live bystanders, including symbolic widths.
+Existing concrete public signature helpers keep their validation while shared
+private declarations retain logical source metadata. Use
+`tests/unit/test_first_quantization_source_closure.py` for complete top-level
+constructor and model changes. Symbolic SELECT models that fail in the original
+Split chain remain unavailable; model queries do not imply executable bodies.
 
 The existing Trotter builder delegates ordered first/second-order product-formula
 scheduling to Compiler's private `_pauli_schedule.py`. Algorithms still owns

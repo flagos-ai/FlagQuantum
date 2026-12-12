@@ -122,7 +122,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.mps_wire_probabilities import (
+    from flagquantum.simulation.kernels.triton.mps.wire_probabilities import (
         fused_mps_qubit_probabilities,
     )
     from flagquantum.simulation.mps.site_kernels import reset_site_kernel_stats

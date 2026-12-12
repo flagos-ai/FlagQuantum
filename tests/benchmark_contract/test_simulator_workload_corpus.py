@@ -7,9 +7,7 @@ from typing import Any
 
 import pytest
 import torch
-
-import flagquantum as fq
-from flagquantum.benchmarking.simulator_workload_corpus import (
+from flagquantum_benchmarks.simulator_workload_corpus import (
     FEATURE_SCHEMA,
     SCHEMA,
     WORKLOAD_NAMES,
@@ -19,6 +17,8 @@ from flagquantum.benchmarking.simulator_workload_corpus import (
     extract_features,
     run_benchmark,
 )
+
+import flagquantum as fq
 
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]
@@ -198,8 +198,8 @@ def test_rendered_corpus_report_discloses_native_only_refresh() -> None:
 def test_checked_in_workload_corpus_is_complete_and_correct() -> None:
     path = (
         ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "simulator_workload_corpus_cpu_arm64_20260924.json"
     )
@@ -277,8 +277,8 @@ def test_checked_in_workload_corpus_is_complete_and_correct() -> None:
 def test_checked_in_swap_routing_case_is_complete_and_correct() -> None:
     path = (
         ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "simulator_swap_routing_cpu_arm64_20260924.json"
     )
@@ -307,8 +307,8 @@ def test_checked_in_swap_routing_case_is_complete_and_correct() -> None:
 def test_checked_in_dense_nonlocal_case_is_complete_stable_and_correct() -> None:
     path = (
         ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "simulator_dense_nonlocal_cpu_arm64_20260924.json"
     )
@@ -344,8 +344,8 @@ def test_checked_in_dense_nonlocal_case_is_complete_stable_and_correct() -> None
 def test_checked_in_random_clifford_case_is_complete_stable_and_correct() -> None:
     path = (
         ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "simulator_random_clifford_cpu_arm64_20260924.json"
     )

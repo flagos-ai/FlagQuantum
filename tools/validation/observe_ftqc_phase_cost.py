@@ -115,8 +115,7 @@ def expansion(word: Word) -> tuple[tuple[complex, Word], ...]:
 
 def reference(name: str) -> torch.Tensor:
     import torch
-
-    from flagquantum.benchmarking.ftqc_mixed_reference import _reference
+    from flagquantum_benchmarks.ftqc_mixed_reference import _reference
 
     n, _ = description(name)
     if name not in ("hth", "bell"):
@@ -239,7 +238,7 @@ def public_values(
             circuit,
             outputs=fq.probabilities(list(range(n))),
             options=fq.ExecutionOptions(
-                mode=cast(Literal["statevector", "mps", "tensor_network"], route),
+                method=cast(Literal["statevector", "mps", "tensor_network"], route),
                 device="cpu",
                 precision="complex128",
                 allow_approximate=False,
@@ -272,7 +271,7 @@ def public_values(
     )
     decision = plan.to_dict()["decision"]
     if (
-        decision["mode"] != route
+        decision["method"] != route
         or decision["allow_approximate"] is not False
         or decision["allow_backend_fallback"] is not False
         or result.runtime.get("mode") != route

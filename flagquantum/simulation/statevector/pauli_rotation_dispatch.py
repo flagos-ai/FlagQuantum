@@ -14,7 +14,11 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-011-A"
 _EVIDENCED_STATE_SHAPES = frozenset(
@@ -63,17 +67,17 @@ def _pauli_rotation_shape_supported(
     )
 
 
-def _pauli_rotation_kernel_enabled(
+def _pauli_rotation_kernel_implementation(
     state: torch.Tensor,
     angles: torch.Tensor,
     *,
     qubits: Sequence[int],
     n_qubits: int,
     opcode: str,
-) -> bool:
-    """Return whether SV-011 supports this exact public runtime request."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
-    return bool(
+    if not (
         _pauli_rotation_dispatch_enabled()
         and _pauli_rotation_shape_supported(
             state.shape,
@@ -82,10 +86,7 @@ def _pauli_rotation_kernel_enabled(
             n_qubits=n_qubits,
             opcode=opcode,
         )
-        and state.is_cuda
-        and angles.is_cuda
         and state.device == angles.device
-        and state.dtype == torch.complex64
         and angles.dtype == torch.float32
         and state.is_contiguous()
         and angles.is_contiguous()
@@ -94,9 +95,31 @@ def _pauli_rotation_kernel_enabled(
         and not angles.is_neg()
         and not state.requires_grad
         and not angles.requires_grad
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (state,), _pauli_rotation_kernel_match, _IMPLEMENTATION_ID
     )
 
 
+def _pauli_rotation_kernel_enabled(
+    state: torch.Tensor,
+    angles: torch.Tensor,
+    *,
+    qubits: Sequence[int],
+    n_qubits: int,
+    opcode: str,
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return (
+        _pauli_rotation_kernel_implementation(
+            state, angles, qubits=qubits, n_qubits=n_qubits, opcode=opcode
+        )
+        is not None
+    )
+
+
+@lru_cache(maxsize=32)
 def _pauli_rotation_kernel_match(*, device_type: str, dtype: str) -> KernelMatchResult:
     """Match the two-qubit Pauli rotation kernel against its catalog contract."""
 
@@ -132,15 +155,17 @@ def _apply_cataloged_pauli_rotation(
     *,
     qubits: Sequence[int],
     opcode: str,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute SV-011 after exact catalog authorization."""
 
-    _require_pauli_rotation_kernel(
-        device_type=state.device.type,
-        dtype=str(state.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.statevector_pauli_rotation import (
-        apply_complex64_local_pauli_rotation_2q,
+    if implementation is None:
+        implementation = _require_pauli_rotation_kernel(
+            device_type=state.device.type,
+            dtype=str(state.dtype).removeprefix("torch."),
+        )
+    apply_complex64_local_pauli_rotation_2q = _load_cataloged_tensor_kernel(
+        implementation
     )
 
     qubit_tuple = tuple(int(qubit) for qubit in qubits)
@@ -167,19 +192,21 @@ def _try_apply_cataloged_pauli_rotation(
 ) -> torch.Tensor | None:
     """Route an evidenced Pauli rotation or preserve the reference path."""
 
-    if not _pauli_rotation_kernel_enabled(
+    implementation = _pauli_rotation_kernel_implementation(
         state,
         angles,
         qubits=qubits,
         n_qubits=n_qubits,
         opcode=opcode,
-    ):
+    )
+    if implementation is None:
         return None
     return _apply_cataloged_pauli_rotation(
         state,
         angles,
         qubits=qubits,
         opcode=opcode,
+        implementation=implementation,
     )
 
 

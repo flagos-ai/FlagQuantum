@@ -4,31 +4,21 @@ order = ["api", "deployment", "audit", "optional_kernels", "pytorch_runtime", "e
 [package_layout]
 allowed_top_level_directories = [
     "synth",
-    "services",
     "algorithms",
-    "benchmarking",
     "compiler",
     "core",
-    "deployment",
     "drawer",
     "ecosystem",
     "experimental",
-    "lindblad",
-    "noise",
-    "observables",
-    "operators",
     "qec",
     "compute",
-    "realtime",
-    "remote",
     "runtime",
     "simulation",
-    "testing",
     "twin",
 ]
 
 [boundaries]
-core_forbidden = ["runtime_stack", "deployment", "drawer", "simulation", "ops"]
+core_forbidden = ["runtime", "simulation", "compute", "ecosystem", "drawer"]
 compiler_forbidden = ["_compiler", "compilation", "runtime", "deployment", "simulation", "compute", "remote"]
 noise_forbidden = ["circuit", "compilation", "deployment", "runtime", "simulation"]
 trajectory_runtime_forbidden = ["circuit", "simulation", "deployment"]
@@ -75,7 +65,6 @@ runtime_import_allowed = []
 service_forbidden = [
     "compute",
     "platforms",
-    "remote",
     "simulation",
 ]
 
@@ -89,6 +78,8 @@ runtime_compiler_import_allowed = [
     # Existing checked synthesis-plan composition relocated from Services.
     "flagquantum/runtime/planner/synthesis.py",
     "flagquantum/runtime/planner/deployment.py",
+    # Existing target compilation stages invoked by local emulation.
+    "flagquantum/runtime/target_emulation.py",
     "flagquantum/runtime/dynamic/routing_rematch.py",
     "flagquantum/runtime/dynamic/deployment.py",
     "flagquantum/runtime/dynamic/remote_sealing.py",
@@ -118,7 +109,6 @@ names = ["compile_training_callable"]
 approval = "docs/development/TORCH_TRAINING_COMPILATION_CONTRACT.md"
 
 [accelerator_boundaries.direct_cuda_call_ceiling]
-"flagquantum/benchmarking/statevector_local.py" = 5
 "flagquantum/runtime/executors/mps/compiled_layers.py" = 1
 "flagquantum/runtime/executors/mps/factorization.py" = 4
 "flagquantum/runtime/executors/mps/reverse_transport.py" = 5

@@ -14,24 +14,24 @@ from flagquantum.core.parameters import Parameter
 from flagquantum.errors import CapabilityError
 from flagquantum.runtime.evolution._plan import LindbladPlan, build_lindblad_plan
 from flagquantum.runtime.options import ExecutionOptions
-from flagquantum.simulation.dynamics.adjoint import (
-    adjoint_gradient as _adjoint_gradient,
-)
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
     INTEGRATOR_NAMES,
 )
-from flagquantum.simulation.dynamics.lindblad import (
+from flagquantum.simulation.dynamics.lindblad.adjoint import (
+    adjoint_gradient as _adjoint_gradient,
+)
+from flagquantum.simulation.dynamics.lindblad.evolution import (
     CollapseOperator,
     EvolutionResult,
     EvolutionValidationError,
     _evolve_density_matrix,
     evolve_density_matrix,
 )
-from flagquantum.simulation.dynamics.lindblad import (
+from flagquantum.simulation.dynamics.lindblad.evolution import (
     amplitude_damping as _amplitude_damping,
 )
-from flagquantum.simulation.dynamics.rydberg import native_record
+from flagquantum.simulation.dynamics.rydberg.model import native_record
 
 _MISSING = object()
 
@@ -96,9 +96,9 @@ def _execution_settings(
         return "cpu", torch.complex128, None, False
     if not isinstance(options, ExecutionOptions):
         raise TypeError("options must be an fq.ExecutionOptions instance or None")
-    if options.mode not in {None, "density_matrix"}:
+    if options.method not in {None, "density_matrix"}:
         raise CapabilityError(
-            "Lindblad evolution requires options.mode='density_matrix'"
+            "Lindblad evolution requires options.method='density_matrix'"
         )
     unsupported = {
         name: value
@@ -255,7 +255,7 @@ def plan(
     """Build a sealed, serializable plan without running it.
 
     ``method`` selects the integration scheme and must be one of the names in
-    ``flagquantum.lindblad.INTEGRATOR_NAMES``; ``solve_tolerance`` sets the
+    ``flagquantum.runtime.evolution.INTEGRATOR_NAMES``; ``solve_tolerance`` sets the
     relative residual a Krylov scheme must reach and is refused for an explicit
     one.
 
@@ -279,7 +279,7 @@ def plan(
 
     Examples:
         >>> import torch
-        >>> from flagquantum.lindblad import plan, amplitude_damping
+        >>> from flagquantum.runtime.evolution import plan, amplitude_damping
         >>> p = plan(
         ...     torch.eye(2), [[1.0, 0.0], [0.0, 0.0]], torch.linspace(0, 1, 5),
         ...     collapse_operators=[amplitude_damping(rate=1.0, qubit=0)],
@@ -395,7 +395,7 @@ def adjoint_gradient(
 
     Examples:
         >>> import torch
-        >>> from flagquantum.lindblad import adjoint_gradient, amplitude_damping
+        >>> from flagquantum.runtime.evolution import adjoint_gradient, amplitude_damping
         >>> gradient = adjoint_gradient(
         ...     torch.eye(2, dtype=torch.complex128),
         ...     [[1.0, 0.0], [0.0, 0.0]],
@@ -410,7 +410,7 @@ def adjoint_gradient(
     record = native_record(hamiltonian)
     if record is not None:
         from flagquantum.runtime.evolution._native_plan import native_request
-        from flagquantum.simulation.dynamics.adjoint import (
+        from flagquantum.simulation.dynamics.lindblad.adjoint import (
             _adjoint_gradient as prebound_adjoint,
         )
 
@@ -473,9 +473,3 @@ __all__ = (
     "plan",
     "run",
 )
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (amplitude_damping, run, plan, adjoint_gradient):
-    _identity_export.__module__ = "flagquantum.lindblad"
-del _identity_export

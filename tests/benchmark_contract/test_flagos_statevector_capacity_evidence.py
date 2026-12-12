@@ -14,7 +14,9 @@ from flagquantum.runtime.profiles.capacity import (
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.distributed_cpu]
 
 ROOT = Path(__file__).resolve().parents[2]
-ARTIFACT = ROOT / "artifacts/flagos_statevector_capacity_f5_a800_20260827.json"
+ARTIFACT = (
+    ROOT / "artifacts/validation/flagos_statevector_capacity_f5_a800_20260827.json"
+)
 
 
 def test_checked_in_f5_artifact_rebuilds_and_passes_the_capacity_gate():

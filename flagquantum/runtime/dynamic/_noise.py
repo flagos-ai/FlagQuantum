@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.noise import CorrelatedReadoutError, NoiseModel
+from flagquantum.dynamic import DynamicCircuit
 
-from ...core.ir import Instruction
 from ...simulation.statevector.dynamic_noise import (
     apply_dynamic_bit_flip,
     sample_dynamic_readout,
 )
-from .circuit import DynamicCircuit
 
 
 def _validate_gate_noise_rules(

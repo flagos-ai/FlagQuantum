@@ -26,7 +26,7 @@ from .program import (
 )
 
 if TYPE_CHECKING:
-    from ...circuit import _StatevectorExecutionStatistics
+    from .statistics import _StatevectorExecutionStatistics
 
 
 def initial_runtime_metrics(

@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     BOOL,
     INDEX,
     HybridCaptureError,
@@ -16,10 +16,10 @@ from flagquantum.compiler.frontends._structured import (
     scalar_type,
     tensor_type,
 )
-from flagquantum.compiler.frontends._structured.dynamic_lowering import (
+from flagquantum.compiler.frontends.structured.dynamic_lowering import (
     LoweredDynamicProgram as RetainedLoweredDynamicProgram,
 )
-from flagquantum.compiler.frontends._structured.dynamic_lowering import (
+from flagquantum.compiler.frontends.structured.dynamic_lowering import (
     lower_dynamic_program as retained_lower_dynamic_program,
 )
 from flagquantum.core.ir import Instruction

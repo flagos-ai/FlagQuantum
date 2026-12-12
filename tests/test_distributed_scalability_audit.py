@@ -24,6 +24,7 @@ from flagquantum.runtime.audit.release_policy import (
 )
 from flagquantum.runtime.audit.statistics import attach_distributed_scalability_audit
 from flagquantum.runtime.executors.statevector import plan_distributed_statevector
+from tools.architecture.source_relocations import source_path
 
 pytestmark = [pytest.mark.distributed, pytest.mark.distributed_cpu]
 
@@ -1209,7 +1210,7 @@ def test_benchmark_require_scalability_accepts_release_grade_payload():
 
 
 def test_benchmark_results_layout_separates_non_release_evidence():
-    root = Path("benchmarks/results")
+    root = Path("artifacts/benchmarks")
     expected_dirs = {"local", "comparison", "smoke", "scalability"}
 
     assert expected_dirs.issubset(
@@ -1248,7 +1249,7 @@ def test_benchmark_results_layout_separates_non_release_evidence():
 
 def test_legacy_smoke_payloads_are_not_release_claims():
     smoke_paths = sorted(
-        Path("benchmarks/results/smoke").glob("statevector_*_smoke.json")
+        Path("artifacts/benchmarks/smoke").glob("statevector_*_smoke.json")
     )
 
     def collect_keys(value):
@@ -1293,7 +1294,7 @@ def test_legacy_smoke_payloads_are_not_release_claims():
 
 
 def test_benchmark_results_root_scan_is_hygienic():
-    paths = _json_files(Path("benchmarks/results"))
+    paths = _json_files(Path("artifacts/benchmarks"))
     summary = audit_paths(paths, require_scalability=False)
 
     assert summary["file_count"] == len(paths)
@@ -1323,9 +1324,9 @@ def test_auxiliary_report_is_valid_but_never_claimable(tmp_path: Path):
 
 def test_non_scalability_result_payloads_fail_strict_release_gate():
     non_release_dirs = (
-        Path("benchmarks/results/local"),
-        Path("benchmarks/results/comparison"),
-        Path("benchmarks/results/smoke"),
+        Path("artifacts/benchmarks/local"),
+        Path("artifacts/benchmarks/comparison"),
+        Path("artifacts/benchmarks/smoke"),
     )
     payload_paths = sorted(
         path
@@ -1393,7 +1394,7 @@ def test_non_scalability_result_payloads_fail_strict_release_gate():
 def test_benchmark_results_readmes_document_evidence_boundaries(
     readme_path, required_phrases
 ):
-    text = readme_path.read_text(encoding="utf-8")
+    text = source_path(Path("."), str(readme_path)).read_text(encoding="utf-8")
 
     for phrase in required_phrases:
         assert phrase in text

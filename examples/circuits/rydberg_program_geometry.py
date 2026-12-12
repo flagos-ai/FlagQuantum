@@ -37,7 +37,9 @@ def main() -> None:
     try:
         fq.run(program)
     except CapabilityError:
-        print("Circuit route: refused; use flagquantum.lindblad for native evolution")
+        print(
+            "Circuit route: refused; use flagquantum.runtime.evolution for native evolution"
+        )
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from flagquantum.runtime.audit.release_policy import require_distributed_scalabi
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
 
-RESULTS_ROOT = Path("benchmarks/results")
+RESULTS_ROOT = Path("artifacts/benchmarks")
 SCALABILITY_ROOT = RESULTS_ROOT / "scalability"
 NON_RELEASE_DIRS = (
     RESULTS_ROOT / "local",

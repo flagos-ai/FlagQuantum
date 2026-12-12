@@ -1,7 +1,7 @@
 # QEC acceptance evidence revision origin
 
 The shared quality gate rejects
-`artifacts/development/qec_colour_distance_acceptance_20261118.json` because its
+`artifacts/validation/qec_colour_distance_acceptance_20261118.json` because its
 producer revision has no obtainable ref or origin declaration. This failure
 appeared in the compiler routing authorization PR #1218, before any compiler
 implementation was included. The artifact entered `main` through QEC PR #1212,

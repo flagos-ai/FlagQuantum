@@ -84,7 +84,8 @@ from functools import lru_cache
 from types import MappingProxyType
 from typing import Any
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 from .one_qubit_synthesis import (
     HALF_PI_PULSE_OPCODES,

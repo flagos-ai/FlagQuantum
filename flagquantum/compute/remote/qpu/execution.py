@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, HamiltonianTerm
-from flagquantum.compute.remote.packages import CloudBackendProfile
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.compute.remote.package import CloudBackendProfile
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.measurement import counts as request_counts
 from flagquantum.core.operators.observable import Observable
@@ -26,7 +26,7 @@ from .quafu import QuafuProvider, _service_options
 
 if TYPE_CHECKING:
     from flagquantum.circuit import Circuit
-    from flagquantum.core.ir import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.runtime.dynamic.terminal_measurement import (
         TerminalMeasurementNormalization,
     )
@@ -37,7 +37,7 @@ def _pauli_output_observable(output: OutputRequest) -> Observable | None:
     observable = output.observable
     if observable is not None and not isinstance(observable, Observable):
         raise CapabilityError(
-            "Dense matrix expectations currently require flagquantum.lindblad; "
+            "Dense matrix expectations currently require flagquantum.runtime.evolution; "
             "remote circuit outputs support Pauli observables"
         )
     return observable

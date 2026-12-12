@@ -15,6 +15,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.dynamic import DynamicCircuit
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.unit
 
@@ -90,7 +91,9 @@ def test_contract_records_bounded_local_performance_evidence() -> None:
         "QPU performance",
         "release performance",
     ]
-    artifact = json.loads((ROOT / evidence["artifact"]).read_text(encoding="utf-8"))
+    artifact = json.loads(
+        source_path(ROOT, str(evidence["artifact"])).read_text(encoding="utf-8")
+    )
     assert artifact["schema"] == evidence["schema"]
     assert artifact["budgets"] == evidence["budgets"]
     assert artifact["budget_passed"] is True

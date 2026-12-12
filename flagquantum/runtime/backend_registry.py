@@ -22,8 +22,8 @@ from flagquantum.compute.local import (
     get_platform_runtime,
     resolve_platform_device,
 )
+from flagquantum.core.ir.circuit import CircuitIR
 
-from ..core.ir import CircuitIR
 from ..core.runtime_config import get_runtime_config
 from .audit.vocabulary import (
     INCOMPLETE_DISTRIBUTION_SEMANTICS,
@@ -229,6 +229,29 @@ def refresh_backend_registry() -> dict[str, BackendCapabilities]:
 
     pytorch = _build_pytorch_capabilities()
     registry: dict[str, BackendCapabilities] = {"pytorch": pytorch, "torch": pytorch}
+    registry["jax"] = BackendCapabilities(
+        name="jax",
+        tensor_backend="jax",
+        devices=tuple(item for item in pytorch.devices if item in {"cpu", "cuda"}),
+        dtypes=pytorch.dtypes,
+        supports_autograd=True,
+        supports_distributed=False,
+        supports_statevector=True,
+        supports_density_matrix=False,
+        supports_mps=False,
+    )
+    registry["triton"] = BackendCapabilities(
+        name="triton",
+        tensor_backend="torch",
+        devices=("cuda", "flagos"),
+        dtypes=("complex64",),
+        supports_autograd=True,
+        supports_distributed=False,
+        supports_statevector=True,
+        supports_density_matrix=False,
+        supports_mps=False,
+        preferred_device="flagos",
+    )
     for name, capabilities in _BACKENDS.get().items():
         if capabilities.executor is not None:
             registry[name] = capabilities
@@ -283,10 +306,6 @@ def get_backend_capabilities(
     return registry[key]
 
 
-def set_active_backend(name: str = "pytorch") -> BackendCapabilities:
-    return get_backend_capabilities(name)
-
-
 def get_active_backend() -> str:
     return str(get_runtime_config().backend)
 
@@ -305,8 +324,7 @@ def resolve_device(
     requested_type = str(device).lower().split(":", 1)[0]
     if requested_type not in capabilities.devices and requested_type != "flagos":
         raise ValueError(
-            f"Backend {capabilities.name!r} does not expose device "
-            f"{requested_type!r}."
+            f"Backend {capabilities.name!r} does not expose device {requested_type!r}."
         )
     try:
         get_platform_runtime(requested_type)
@@ -474,7 +492,6 @@ __all__ = [
     "resolve_backend_executor",
     "resolve_device",
     "resolve_dtype",
-    "set_active_backend",
     "unregister_backend",
     "with_accelerators",
 ]

@@ -4,9 +4,9 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.codegen.arithmetic import lower_arithmetic
-from flagquantum.compiler._construction.verification.profile import uint_type
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.construction.codegen.arithmetic import lower_arithmetic
+from flagquantum.compiler.construction.verification.profile import uint_type
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def options() -> fq.ExecutionOptions:
     return fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

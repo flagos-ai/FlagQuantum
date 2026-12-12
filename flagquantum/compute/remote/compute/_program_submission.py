@@ -58,7 +58,7 @@ class _ProgramSubmissionMixin(ABC):
     ) -> dict[str, Any]:
         """Submit a Circuit directly without requiring a user-authored script."""
 
-        from flagquantum.core.ir import ensure_circuit_ir
+        from flagquantum.core.ir.circuit import ensure_circuit_ir
         from flagquantum.core.measurement import lower_outputs
 
         ir = ensure_circuit_ir(program)

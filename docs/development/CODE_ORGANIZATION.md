@@ -14,7 +14,7 @@ to domain code and adapters; numerical code never reaches back into Runtime.
 | Compute | `flagquantum.compute` | Direct CPU, CUDA, domestic accelerator, and FlagOS access |
 | Ecosystem | `flagquantum.ecosystem` | Framework conversion, conformance, extension SDK |
 | Applications | `flagquantum.algorithms` | Reusable quantum and hybrid algorithms |
-| Evaluation | `flagquantum.benchmarking` | Reproducible correctness and performance workloads |
+| Evaluation | `flagquantum_benchmarks` | Reproducible correctness and performance workloads |
 | Application services | `flagquantum.services` | Reusable capability discovery and composite preflight workflows |
 
 Backend-native execution and device policy enter through `flagquantum.runtime`.
@@ -102,7 +102,7 @@ Run before submitting:
 
 ```bash
 python tools/architecture/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_dependency_policy.py
 python tools/architecture/check_repository_hygiene.py
 python tools/docs/check_docs_links.py
 pre-commit run --all-files

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     DEFAULT_HYBRID_PASSES,
     HybridProgram,
     analysis,

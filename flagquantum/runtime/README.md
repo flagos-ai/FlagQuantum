@@ -2,6 +2,11 @@
 
 Training and fq.Module implementation live in `training/`; checkpoints in `checkpointing.py`; execution/trajectory results and count statistics in `results/`; profile definitions in `profiles/`; measured MPS profiling in `observability/`; evolution composition in `evolution/`. Remote deployment planning lives in `planner/deployment.py`. Per-trajectory seed ownership remains in `trajectories/rng.py`, where it belongs to execution lifecycle.
 
+Bounded named-result views live in `results/readout.py`; native-result type
+admission shares `results/adapters.py`. They inspect an already checked result
+without planning or executing its program again. The old Synth reader and MPS
+result helper modules are removed; numerical contractions remain in Simulation.
+
 Turn a quantum program or accepted execution plan into an observable execution
 attempt. The design goal is consistent program, gradient, and result semantics
 across local, distributed, and remote resources, with a direct local fast path.
@@ -183,12 +188,17 @@ MeasurementResult; no native result wrapper is introduced.
 
 ## Verify a change
 
+For backend/device changes, follow the
+[simulation route maintenance guide](../../docs/development/SIMULATION_ROUTE_MAINTENANCE.md).
+Route admission lives in simulation_routes.py; reuse existing executors and
+Compute device resolution rather than duplicating a simulator per device.
+
 From the repository root:
 
 ```bash
 python -m pytest tests/integration/test_cpu_vertical_slice.py tests/team/runtime -q
 python tools/architecture/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 Preserve the accepted plan, reject unsupported requirements before numerical
@@ -232,7 +242,7 @@ state storage remains 64 bytes. This single fixed-sector CPU path adds no
 multi-trajectory batching, gradient, feedback, other sector or hardware claim.
 
 
-One native Rydberg presence trajectory is planned by `flagquantum.lindblad.plan`
+One native Rydberg presence trajectory is planned by `flagquantum.runtime.evolution.plan`
 with explicit `ExecutionOptions(shots=1, seed=...)` and run by `fq.run(plan)`.
 Runtime owns 1.8 options/environment admission, private drawing and canonical
 ExecutionResult/MeasurementResult assembly. Simulation retains numerical work.

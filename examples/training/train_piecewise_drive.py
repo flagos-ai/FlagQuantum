@@ -12,7 +12,7 @@ from __future__ import annotations
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 
 
 def main() -> None:

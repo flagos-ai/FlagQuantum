@@ -1,5 +1,8 @@
 # Simulation examples
 
+Start with the [six backend/device examples](routes/README.md) for explicit route
+selection, analytic checks, training and serialized replay.
+
 These source examples demonstrate supported FlagQuantum workflows. They are not
 production implementation modules and are not included as a public import API.
 Run them from the repository root with the documented environment and optional

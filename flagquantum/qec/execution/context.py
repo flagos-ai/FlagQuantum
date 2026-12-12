@@ -546,7 +546,7 @@ def decoder_context_from_memory_circuit(
     whole configuration and the noise is the only second argument. The noise may
     be stated either as the round-boundary
     `~flagquantum.qec.PhenomenologicalNoise` record or as a gate-bound
-    `~flagquantum.noise.NoiseModel`, and the model is built from whichever record
+    `~flagquantum.core.noise.NoiseModel`, and the model is built from whichever record
     it is. The model is built eagerly and stored, because a context is asked for
     exactly to be read a basis at a time, and every one of those reads needs the
     same model.

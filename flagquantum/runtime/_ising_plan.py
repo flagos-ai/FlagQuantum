@@ -8,12 +8,12 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import _decode_value, _encode_value
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.operators.boson import DEFAULT_DENSE_MATRIX_BYTES
 from flagquantum.runtime.results import ExecutionResult, MeasurementResult
 from flagquantum.simulation.dynamics.problem import _normalize_observables
 
-from ..core.ir import _decode_value, _encode_value
 from ..core.ir.program.model import ProgramRecord
 from ..core.ir.program.physical import IsingContext, IsingExchange
 from ..core.ir.program.physical_codec import (
@@ -101,7 +101,7 @@ def plan_ising(
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     if (
-        resolved.mode not in {"auto", "density_matrix"}
+        resolved.method not in {"auto", "density_matrix"}
         or resolved.backend not in {"auto", "pytorch"}
         or resolved.device.split(":", 1)[0] not in {"auto", "cpu", "flagos"}
         or resolved.target not in {"auto", "state", "expectation"}
@@ -134,7 +134,7 @@ def plan_ising(
         raise CapabilityError("Ising execution requires world_size=1")
     resolved = replace(
         resolved,
-        mode="density_matrix",
+        method="density_matrix",
         backend="pytorch",
         device="cpu" if resolved.device == "auto" else resolved.device,
         target=(
@@ -146,7 +146,7 @@ def plan_ising(
     decision = {
         name: getattr(resolved, name)
         for name in (
-            "mode",
+            "method",
             "backend",
             "device",
             "target",
@@ -302,7 +302,7 @@ def validate_ising_payload(values: Mapping[str, Any]) -> dict[str, Any]:
     resolved = _validate_plan_options(values)
     sampled = values["version"] == "1.3"
     expected = ExecutionOptions(
-        mode="density_matrix",
+        method="density_matrix",
         backend="pytorch",
         device=resolved["device"],
         target=resolved["target"],
@@ -346,7 +346,7 @@ def validate_ising_payload(values: Mapping[str, Any]) -> dict[str, Any]:
     for name, concrete in resolved.items():
         value = requested[name]
         if value is None or (
-            name in {"mode", "backend", "device", "target"} and value == "auto"
+            name in {"method", "backend", "device", "target"} and value == "auto"
         ):
             continue
         if value != concrete:
@@ -410,7 +410,7 @@ def _execute_pair_observation(
 ) -> tuple[torch.Tensor, MeasurementResult]:
     """Compose existing probability/draw and Simulation authorities once."""
     from flagquantum.simulation import density_matrix as _density_simulation
-    from flagquantum.simulation.dynamics.ising_braid import (
+    from flagquantum.simulation.dynamics.ising.braid import (
         _charge_projectors,
         _continue_ising_sampled,
         _ising_sampled_prefix,
@@ -468,7 +468,7 @@ def _execute_pair_observation(
 
 def execute_ising_plan(plan: ExecutionPlan) -> ExecutionResult:
     """Assemble the shared result from Simulation's exact finite action."""
-    from flagquantum.simulation.dynamics.ising_braid import evolve_ising_braid
+    from flagquantum.simulation.dynamics.ising.braid import evolve_ising_braid
 
     payload = plan.to_dict()
     record = native_program_from_dict(_require_mapping("program", payload["program"]))
@@ -484,7 +484,7 @@ def execute_ising_plan(plan: ExecutionPlan) -> ExecutionResult:
     else:
         state = evolve_ising_braid(record, device=device).unsqueeze(0)
     measurements = []
-    from flagquantum.simulation.dynamics.ising_braid import _ising_output_expectation
+    from flagquantum.simulation.dynamics.ising.braid import _ising_output_expectation
 
     values = []
     for index, request in enumerate(_read_outputs(payload)):
@@ -514,7 +514,7 @@ def execute_ising_plan(plan: ExecutionPlan) -> ExecutionResult:
         value=torch.stack(values, dim=1) if values else None,
         measurements=tuple(measurements),
         runtime={
-            "mode": "density_matrix",
+            "method": "density_matrix",
             "backend": "pytorch",
             "device": str(state.device),
             "precision": "complex128",

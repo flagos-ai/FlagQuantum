@@ -21,7 +21,7 @@ release lane reads, and its output is deliberately not a sealed envelope.
 Its output is kept anyway, because it is what the frozen shardability calibration
 is fitted from.  ``mps_matched_speed_sweep.sh`` varies the rung at each world size
 and the records land in
-``benchmarks/results/local/mps_matched_speed_shardability``, from which
+``artifacts/benchmarks/local/mps_matched_speed_shardability``, from which
 ``benchmarks/build_mps_shardability_calibration.py`` recomputes the serial
 fraction without asking anything of the machine that measured it.  The protocol
 is the frozen one -- the same warmup and measured step counts the release producer
@@ -52,7 +52,7 @@ from tools.release.sanitize_public_evidence import sanitize_text  # noqa: E402
 def public_ranks(gathered: Sequence[object]) -> list[object]:
     """Return the per-rank records as this repository may publish them.
 
-    The records land under ``benchmarks/results``, which the repository publishes
+    The records land under ``artifacts/benchmarks``, which the repository publishes
     without infrastructure identity, and ``tools.release.sanitize_public_evidence`` is the
     check that enforces that over the committed bytes. Applying the same redaction
     here means a run of this probe is publishable as written rather than needing a
@@ -250,7 +250,7 @@ def main() -> int:
             json.dumps(
                 {
                     # The record lands beside the release results, and the audit
-                    # reads every JSON under `benchmarks/results`. This one is a
+                    # reads every JSON under `artifacts/benchmarks`. This one is a
                     # diagnostic input rather than a claim, so it says so in the
                     # field the audit classifies by. Declaring it here rather than
                     # leaving the classification to a reader is what keeps the
@@ -264,7 +264,7 @@ def main() -> int:
                     "acceptance_configuration": acceptance,
                     "rung": str(rung["name"]),
                     # Redacted rather than copied, because this file is committed
-                    # under `benchmarks/results`, where the repository publishes no
+                    # under `artifacts/benchmarks`, where the repository publishes no
                     # infrastructure identity.
                     "ranks": public_ranks(gathered),
                 },

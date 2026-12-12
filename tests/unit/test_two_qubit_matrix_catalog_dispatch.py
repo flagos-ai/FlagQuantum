@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
+from functools import partial
+from types import ModuleType
 
 import pytest
 import torch
 
 import flagquantum.simulation.statevector.two_qubit_matrix_dispatch as dispatch
+from flagquantum.simulation.kernels.catalog import match_kernel_implementations
 from flagquantum.simulation.statevector.operations import _apply_matrix
 from flagquantum.simulation.statevector.two_qubit_matrix_dispatch import (
     _require_two_qubit_matrix_kernel,
@@ -27,7 +31,6 @@ def test_two_qubit_matrix_dispatch_binds_exact_catalog_implementation() -> None:
 
     assert implementation.semantic_id == "statevector.apply.matrix_2q.local"
     assert implementation.implementation_id == "FQKI-TRITON-SV-009-A"
-    assert implementation.symbol == "apply_complex64_local_2q"
     assert implementation.directions == ("forward",)
     assert implementation.maturity == "provisional"
 
@@ -109,14 +112,52 @@ def test_two_qubit_matrix_cpu_runtime_preserves_reference_and_lazy_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FQ_TRITON_TWO_QUBIT_MATRIX", "1")
-    sys.modules.pop("flagquantum.simulation.kernels.triton.statevector_gates", None)
-    state = torch.randn(1, 1 << 4, dtype=torch.complex64)
+    sys.modules.pop("flagquantum.simulation.kernels.triton.statevector.gates", None)
+    state = torch.randn(1, 1 << 16, dtype=torch.complex64)
     matrix = torch.randn(4, 4, dtype=torch.complex64)
 
-    actual = _apply_matrix(state, matrix, (0, 3), 4)
+    actual = _apply_matrix(state, matrix, (0, 15), 16)
 
     assert actual.shape == state.shape
-    assert "flagquantum.simulation.kernels.triton.statevector_gates" not in sys.modules
+    assert "flagquantum.simulation.kernels.triton.statevector.gates" not in sys.modules
+
+
+def test_two_qubit_matrix_runtime_uses_catalog_device_and_launcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cataloged = _require_two_qubit_matrix_kernel(device_type="cuda", dtype="complex64")
+    module = ModuleType("flagquantum.simulation.kernels._test_two_qubit_replacement")
+    replacement = replace(
+        cataloged, devices=("cpu",), module=module.__name__, symbol="replacement"
+    )
+    state = torch.ones(1, 1 << 16, dtype=torch.complex64)
+    matrix = torch.eye(4, dtype=torch.complex64)
+    expected = state.clone()
+    calls = []
+
+    def launch(operand, operator, *, first_bit_position, second_bit_position):
+        assert operand is state
+        assert operator is matrix
+        calls.append((first_bit_position, second_bit_position))
+        return expected
+
+    monkeypatch.setattr(module, replacement.symbol, launch, raising=False)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(
+        dispatch,
+        "match_kernel_implementations",
+        partial(match_kernel_implementations, implementations=(replacement,)),
+    )
+    monkeypatch.setenv("FQ_TRITON_TWO_QUBIT_MATRIX", "1")
+
+    _two_qubit_matrix_kernel_match.cache_clear()
+    try:
+        actual = _apply_matrix(state, matrix, (14, 3), 16)
+    finally:
+        _two_qubit_matrix_kernel_match.cache_clear()
+
+    assert actual is expected
+    assert calls == [(1, 12)]
 
 
 def test_two_qubit_matrix_runtime_falls_back_when_support_rejects(

@@ -65,7 +65,7 @@ source checkout with the core dependencies installed, run
 ```python
 import flagquantum as fq
 
-options = fq.ExecutionOptions(mode="statevector", device="cpu", precision="complex128")
+options = fq.ExecutionOptions(method="statevector", device="cpu", precision="complex128")
 for label, circuit, wires in (
     ("Bell", fq.Circuit(2).h(0).cx(0, 1), [0, 1]),
     ("GHZ", fq.Circuit(3).h(0).cx(0, 1).cx(1, 2), [0, 1, 2]),
@@ -141,7 +141,7 @@ from flagquantum.dynamic import DynamicCircuit
 
 program = fq.Circuit(1).h(0).t(0).h(0)
 options = fq.ExecutionOptions(
-    mode="statevector", device="cpu", precision="complex128"
+    method="statevector", device="cpu", precision="complex128"
 )
 probabilities = fq.run(
     program, outputs=fq.probabilities([0]), options=options
@@ -287,7 +287,7 @@ Runnable public-user example (core CPU installation; source checkout for the wat
 import flagquantum as fq
 
 circuit = fq.Circuit(1).h(0).t(0).h(0)
-options = fq.ExecutionOptions(mode="statevector", device="cpu", precision="complex128")
+options = fq.ExecutionOptions(method="statevector", device="cpu", precision="complex128")
 plan = fq.plan(circuit, outputs=fq.probabilities([0]), options=options)
 probabilities = fq.run(plan).probabilities
 print("HTH probabilities:", *[f"{float(p):.8f}" for p in probabilities[0]])
@@ -311,7 +311,7 @@ A fresh Python 3.12.14 / Torch 2.14.1 core install preserves all 828 package Pyt
 
 After admission, the maintained observer's shot envelope alone extends from 4096 to 65536, as explicitly approved for Stage A. Batch limits, defaults, numerical code, sampler/decoder APIs and CI performance thresholds are unchanged. The independent #825 matrix already covers distance/entry/batch combinations at 1025 shots; this pilot measures the different gate-bound construction workload and increased **total shots** at fixed d=3/batch=32. It does not duplicate that matrix or replace its producer. Independent #830 compiler preparation optimization is part of the new base, not an optimization credited to this pilot.
 
-[All twelve process records](evidence/ftqc_stage_a_20261025.json) bind clean obtainable producer `03d7c7b9b292e806856a301fb547d336cd452953`, based on main `dabc1050062fe97c466839434454b7bd379a9331`. Subsequent commits add only documentation/data. Apple M5 CPU, Python 3.12.14 / Torch 2.14.1 / Stim 1.16.0 / PyMatching 2.4.0, one Torch/OMP/MKL/OpenBLAS thread. Source measurements use the existing optional SDK overlay with the fresh core runtime; this is distinct from the separate real installed profiles. Every point completed once, with one retained host warm-up and three fresh measured processes. The campaign took 35.85182929200528 seconds; original retained files occupy 175635 bytes, below the approved 45-minute / 128-MiB budgets. There were no failed or retried cases. All RSS sampled peaks and actual observation gaps remained within approved limits. Hostname and absolute-path metadata alone are redacted in the public copy, all numerical values are unchanged, and original producer digests are retained.
+[All twelve process records](../../artifacts/validation/ftqc_stage_a_20261025.json) bind clean obtainable producer `03d7c7b9b292e806856a301fb547d336cd452953`, based on main `dabc1050062fe97c466839434454b7bd379a9331`. Subsequent commits add only documentation/data. Apple M5 CPU, Python 3.12.14 / Torch 2.14.1 / Stim 1.16.0 / PyMatching 2.4.0, one Torch/OMP/MKL/OpenBLAS thread. Source measurements use the existing optional SDK overlay with the fresh core runtime; this is distinct from the separate real installed profiles. Every point completed once, with one retained host warm-up and three fresh measured processes. The campaign took 35.85182929200528 seconds; original retained files occupy 175635 bytes, below the approved 45-minute / 128-MiB budgets. There were no failed or retried cases. All RSS sampled peaks and actual observation gaps remained within approved limits. Hostname and absolute-path metadata alone are redacted in the public copy, all numerical values are unchanged, and original producer digests are retained.
 
 | Point | Producer phase/pipeline median (s) | External case median (s) | Maximum sampled group RSS (bytes) | Maximum observed gap (s) | Logical failures per seeded measured process |
 | --- | --- | --- | --- | --- | --- |

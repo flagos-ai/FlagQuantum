@@ -7,13 +7,13 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.statevector.cx_adjoint import (
     apply_cpu_compact_cx_adjoint_segment,
     apply_cpu_cx_adjoint_index,
 )
 
-from ....core.ir import Instruction
-from ....simulation.native_cpu import (
+from ....simulation.kernels.native_cpu import (
     fused_cx_rotation_segment_adjoint,
     fused_rotation_segment_adjoint_,
     native_cpu_adjoint_rzz_h_fusion_available,

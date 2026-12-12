@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch.utils.hooks import RemovableHandle
 
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...circuit import Circuit
-from ...core.ir import CircuitIR, ensure_circuit_ir
 from ...errors import (
     CapabilityError,
     ExecutionError,
@@ -237,7 +238,7 @@ class Module(torch.nn.Module):
 
     @staticmethod
     def _require_policy_precision(policy: RuntimePolicy, complex_dtype: str) -> None:
-        requested = policy.execution_options.precision
+        requested = policy.options.precision
         if requested is not None and requested != complex_dtype:
             from ..checkpointing import PrecisionPolicyError
 
@@ -514,7 +515,7 @@ class Module(torch.nn.Module):
                 )
                 for instruction in ir.instructions
             ),
-            self.policy.mode,
+            self.policy.method,
             self.policy.observable,
             self.policy.observable_qubits,
         )
@@ -835,7 +836,7 @@ class Module(torch.nn.Module):
                 selected_parameters.detach(),
                 backend="jax",
                 interface="torch",
-                mode=self.policy.mode,
+                mode=self.policy.method,
                 n_qubits=circuit.n_qubits,
                 observable=self.policy.observable,
                 observable_qubits=qubits,
@@ -916,7 +917,7 @@ class Module(torch.nn.Module):
         from ..distributed.backend_policy import resolve_distributed_backend_policy
 
         distributed = (
-            self.policy.mode == "statevector"
+            self.policy.method == "statevector"
             and resolve_distributed_backend_policy().effective_world_size > 1
         )
         if distributed:
@@ -949,7 +950,7 @@ class Module(torch.nn.Module):
                 raise TypeError(
                     "local fq.Module execution requires a Circuit builder result"
                 )
-            if self.policy.mode == "statevector":
+            if self.policy.method == "statevector":
                 state = circuit.state(refresh=True)
                 program_runtime = {
                     **program_runtime,
@@ -957,7 +958,7 @@ class Module(torch.nn.Module):
                 }
                 observed: Circuit | MPSState | TensorNetworkState = circuit
                 executor = "pytorch_native_module_v1"
-            elif self.policy.mode == "mps":
+            elif self.policy.method == "mps":
                 from ...simulation.mps.entrypoints import run_mps
 
                 state = None
@@ -969,7 +970,7 @@ class Module(torch.nn.Module):
                 program_runtime = {**program_runtime, **backend_state.summary()}
                 observed = backend_state
                 executor = "pytorch_native_mps"
-            elif self.policy.mode == "tensor_network":
+            elif self.policy.method == "tensor_network":
                 from ...simulation.tensor_network.entrypoints import (
                     run_tensor_network,
                 )
@@ -981,7 +982,7 @@ class Module(torch.nn.Module):
                 observed = tensor_network_state
                 executor = "pytorch_native_tensor_network"
             else:
-                raise ExecutionError(f"unhandled fq.Module mode {self.policy.mode!r}")
+                raise ExecutionError(f"unsupported method {self.policy.method!r}")
             if self.policy.observable == "hamiltonian":
                 if self.hamiltonian is None:
                     raise ValidationError(
@@ -995,7 +996,7 @@ class Module(torch.nn.Module):
                     if self.policy.observable == "z_sum"
                     else values if len(qubits) > 1 else values[..., 0]
                 )
-            if self.policy.mode == "tensor_network":
+            if self.policy.method == "tensor_network":
                 # Snapshot after the observable runs, so the recorded execution
                 # mode and materialization flag describe the contraction that
                 # actually answered this call.
@@ -1006,7 +1007,7 @@ class Module(torch.nn.Module):
             runtime = {
                 "executor": executor,
                 "backend": selected_backend,
-                "mode": self.policy.mode,
+                "mode": self.policy.method,
                 "distribution_semantics": "single_device_fast_path",
                 "world_size": 1,
                 "local_world_size": 1,
@@ -1039,7 +1040,7 @@ class Module(torch.nn.Module):
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         try:
-            if self.policy.backend == "pytorch" and self.policy.mode in {
+            if self.policy.backend == "pytorch" and self.policy.method in {
                 "statevector",
                 "mps",
                 "tensor_network",
@@ -1148,10 +1149,10 @@ class Module(torch.nn.Module):
             # A Hamiltonian energy is evaluated on the simulated object, so the
             # Z readout only runs for the observables that are defined by it.
             observed: Circuit | MPSState | TensorNetworkState
-            if self.policy.mode == "statevector":
+            if self.policy.method == "statevector":
                 circuit.state(refresh=True)
                 observed = circuit
-            elif self.policy.mode == "mps":
+            elif self.policy.method == "mps":
                 from ...simulation.mps.entrypoints import run_mps
 
                 observed = run_mps(

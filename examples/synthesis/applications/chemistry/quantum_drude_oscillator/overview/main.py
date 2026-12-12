@@ -13,7 +13,7 @@ from .model import (
 from .plots import save_energy_curves, save_trace
 from .workflow import VariationalRun, optimize_distance, sweep
 
-OUTPUT = Path("artifacts/development/drude-oscillator")
+OUTPUT = Path("artifacts/validation/drude-oscillator")
 DIMENSIONS = (2, 4, 8, 16)
 
 

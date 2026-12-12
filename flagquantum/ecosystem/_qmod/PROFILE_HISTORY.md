@@ -346,7 +346,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 source = Path("tests/fixtures/classiq_qmod/hamiltonian_simulation_guide.qmod")
 program = _synthesize(source, classical_inputs={"t": 0.37})
@@ -581,7 +581,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 source = Path("tests/fixtures/classiq_qmod/variational_quantum_imaginary_time_evolution.qmod")
 program = _synthesize(
@@ -856,7 +856,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 source = Path("tests/fixtures/classiq_qmod/portfolio_optimization.qmod")
 program = _synthesize(
@@ -879,7 +879,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 program = _synthesize(
     Path("tests/fixtures/classiq_qmod/electric_grid_optimization.qmod"),
@@ -941,7 +941,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 program = _synthesize(
     Path("tests/fixtures/classiq_qmod/qaoa_knapsack.qmod"),
@@ -997,7 +997,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 program = _synthesize(
     Path("tests/fixtures/classiq_qmod/molecular_energy_curve.qmod"),
@@ -1537,7 +1537,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 source = Path("tests/fixtures/classiq_qmod/vehicle_routing_problem.qmod")
 angles = [0.013 * (i + 1) for i in range(24)]
@@ -1685,7 +1685,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 source = Path("tests/fixtures/classiq_qmod/rainbow_options_integration_method.qmod")
 program = _synthesize(
@@ -1801,7 +1801,7 @@ Repository validation example using the internal Qmod binding path.
 from pathlib import Path
 
 import flagquantum as fq
-from flagquantum.services.synthesis import _synthesize
+from flagquantum.synth._workflow import _synthesize
 
 source = Path("tests/fixtures/classiq_qmod/quantum_autocallable_option_pricing.qmod")
 program = _synthesize(

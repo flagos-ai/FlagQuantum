@@ -7,28 +7,30 @@ from types import MappingProxyType
 import torch
 
 from flagquantum.compiler import ResourceEstimate, estimate_resources
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
-from flagquantum.compiler.basis_conversion import require_basis
-from flagquantum.compiler.layout import Layout, final_layout
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.lowering.basis_conversion import require_basis
 from flagquantum.compiler.pipeline import schedule_layers
 from flagquantum.compiler.topology.coupling import CouplingMap
-from flagquantum.compiler.topology.layout import _routing_swap_phases
-from flagquantum.core.classical_control import (
+from flagquantum.compiler.topology.layout import (
+    Layout,
+    _routing_swap_phases,
+    final_layout,
+)
+from flagquantum.core.classical.control import (
     is_classical_control_instruction as instruction_is_dynamic,
 )
-from flagquantum.core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.operators.channels import amplitude_damping_channel
 from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.runtime_config import RuntimeConfig
 from flagquantum.runtime.execution_plan import ExecutionPlan
 from flagquantum.runtime.execution_plan_contract import (
+    _canonical_program,
+    _inspect_plan,
     canonical_json,
-    plan_execution_program,
-    plan_program,
-    plan_to_dict,
 )
 from flagquantum.runtime.results import ExecutionResult
-from flagquantum.runtime.results.mps import native_mps
+from flagquantum.runtime.results.adapters import native_mps
 
 
 class ExecutionContractError(ValueError):
@@ -50,18 +52,19 @@ def _check_limits(limits: CircuitLimits, resources: ResourceEstimate) -> None:
 _UNBOUNDED_LIMITS = CircuitLimits()
 
 
-def _program(plan: ExecutionPlan) -> CircuitIR:
+def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
     if not isinstance(plan, ExecutionPlan):
         raise TypeError("inspection requires an existing ExecutionPlan from fq.plan")
-    payload = plan_to_dict(plan)  # Validate through Runtime, not a subclass override.
+    payload, sealed_program = _inspect_plan(plan)
+    identity = str(payload["identity"])
     decision = payload["decision"]
     fingerprints = payload["fingerprints"]
     assert isinstance(decision, Mapping)
     assert isinstance(fingerprints, Mapping)
     if (
         plan.analysis is None
-        or decision["mode"] not in {"statevector", "density_matrix", "mps"}
-        or plan.state_mode != decision["mode"]
+        or decision["method"] not in {"statevector", "density_matrix", "mps"}
+        or plan.state_mode != decision["method"]
         or decision["backend"] not in {"torch", "pytorch"}
         or decision["device"] != "cpu"
         or type(plan.world_size) is not int
@@ -73,7 +76,7 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
         or decision["allow_approximate"]
         or decision["allow_backend_fallback"]
         or (
-            decision["mode"] in {"statevector", "mps"}
+            decision["method"] in {"statevector", "mps"}
             and plan.noisy_execution_plan is not None
         )
         or payload["extensions"]
@@ -83,6 +86,8 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
             "require one exact local CPU torch statevector without noise or fallback",
         )
     program_fingerprint = fingerprints["program"]
+    # Decode this freshly validated snapshot once. Independent public calls
+    # still validate their own payload and all live controls below.
     del payload, fingerprints
     if plan.state_bytes != decision["state_bytes"]:
         raise ExecutionContractError(
@@ -116,20 +121,20 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
                 "execution.layers",
                 "layer order or qubit summary differs from the canonical program",
             )
-    if decision["mode"] == "density_matrix":
+    if decision["method"] == "density_matrix":
         noisy = plan.noisy_execution_plan
         if noisy is None or noisy.evolution != "exact_channel":
             raise ExecutionContractError(
                 "execution.profile", "reset requires exact channel evolution"
             )
-        actual = plan_program(plan)
+        actual = sealed_program
         scheduled = replace(
             actual,
             instructions=tuple(
                 gate for layer in schedule_layers(actual) for gate in layer
             ),
         )
-        applied = plan_execution_program(plan)
+        applied = _canonical_program(sealed_program, plan)
         if (
             scheduled.instructions
             and scheduled.content_hash
@@ -139,8 +144,8 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
                 "execution.layers", "reset schedule differs from the sealed sequence"
             )
     else:
-        actual = plan_execution_program(plan)
-    if decision["mode"] == "mps":
+        actual = _canonical_program(sealed_program, plan)
+    if decision["method"] == "mps":
         from flagquantum.runtime.planner.estimates import (
             estimate_mps_bytes,
             exact_basis_mps_bond,
@@ -185,13 +190,13 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
         )
     expected_reset = (
         amplitude_damping_channel(1.0, dtype=torch.complex128, device="cpu").kraus
-        if decision["mode"] == "density_matrix"
+        if decision["method"] == "density_matrix"
         else ()
     )
     resets = 0
     for gate in actual.instructions:
         if (
-            decision["mode"] == "density_matrix"
+            decision["method"] == "density_matrix"
             and gate.name == "amplitude_damping"
             and len(gate.wires) == 1
             and gate.params == {"gamma": 1.0}
@@ -220,11 +225,11 @@ def _program(plan: ExecutionPlan) -> CircuitIR:
                 "execution.profile",
                 "require registered static unitaries with explicit gate semantics",
             )
-    if decision["mode"] == "density_matrix" and resets == 0:
+    if decision["method"] == "density_matrix" and resets == 0:
         raise ExecutionContractError(
             "execution.profile", "density execution needs a checked full reset"
         )
-    return actual
+    return actual, identity
 
 
 def _controls(plan: ExecutionPlan, program: CircuitIR) -> str:
@@ -374,9 +379,9 @@ class CheckedExecution:
     numeric_formats: tuple[tuple[str, bool, int], ...] = ()
 
     def _check(self, plan: ExecutionPlan) -> CircuitIR:
-        program = _program(plan)
+        program, identity = _program(plan)
         if (
-            plan.identity != self._identity
+            identity != self._identity
             or program.content_hash != self._program_hash
             or _controls(plan, program) != self._controls_json
         ):
@@ -390,18 +395,25 @@ class CheckedExecution:
 
     @property
     def resources(self) -> ResourceEstimate:
-        resources = estimate_resources(self._check(self.plan))
+        return self._inspect()[1]
+
+    def _inspect(self) -> tuple[CircuitIR, ResourceEstimate]:
+        """Return one freshly checked executable and its measured resources."""
+        program = self._check(self.plan)
+        resources = estimate_resources(program)
         _check_limits(self.limits, resources)
-        return resources
+        return program, resources
 
     def verify_result(self, result: ExecutionResult) -> ResourceEstimate:
         """Verify association and actual executable costs without planning or running."""
-        self._check(self.plan)
+        checked_program = self._check(self.plan)
         if not isinstance(result.plan, ExecutionPlan):
             raise ExecutionContractError(
                 "execution.identity", "result has no matching executable plan"
             )
-        program = self._check(result.plan)
+        program = (
+            checked_program if result.plan is self.plan else self._check(result.plan)
+        )
         state = result.state
         expected_dtype = (
             torch.complex128
@@ -493,7 +505,7 @@ def _inspect_execution_with_resources(
     """
     if not isinstance(limits, CircuitLimits):
         raise TypeError("limits must be CircuitLimits")
-    program = _program(plan)
+    program, identity = _program(plan)
     gates = None if basis is None else require_basis(basis)
     _check_basis(program, gates)
     layout = _layout(program, plan, coupling)
@@ -528,7 +540,7 @@ def _inspect_execution_with_resources(
         gates,
         coupling,
         MappingProxyType(mapped),
-        plan.identity,
+        identity,
         program.content_hash,
         _controls(plan, program),
     )

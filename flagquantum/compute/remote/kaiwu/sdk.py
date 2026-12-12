@@ -117,16 +117,3 @@ def initialize_kaiwu_license(
     return _initialize_preflighted_kaiwu_license(
         module, credentials, expected_version=expected_version
     )
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (
-    KaiwuSDKError,
-    KaiwuSDKUnavailableError,
-    KaiwuSDKVersionError,
-    KaiwuLicenseInitializationError,
-    KaiwuSDKEnvironment,
-    initialize_kaiwu_license,
-):
-    _identity_export.__module__ = "flagquantum.remote.kaiwu.sdk"
-del _identity_export

@@ -11,7 +11,10 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 
 class _Context(Protocol):
@@ -46,12 +49,12 @@ class _CXSequence(torch.autograd.Function):
             addressing=("local",),
             providers=("triton",),
         )
-        _require_cataloged_kernel(
+        implementation = _require_cataloged_kernel(
             match_kernel_implementations(request),
             implementation_id="FQKI-TRITON-SV-003-C",
             description="double-precision CX kernel",
         )
-        from flagquantum.simulation.kernels.triton.statevector_cx_fp64 import apply_cx
+        apply_cx = _load_cataloged_tensor_kernel(implementation)
 
         ctx.controls, ctx.targets, ctx.n_qubits = controls, targets, n_qubits
         return apply_cx(state, controls, targets, n_qubits)

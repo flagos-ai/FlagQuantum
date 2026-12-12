@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import torch
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     BOOL,
     INDEX,
     HybridProgram,
@@ -20,7 +20,7 @@ from flagquantum.compiler.frontends._structured import (
     specialize_program,
     tensor_type,
 )
-from flagquantum.compiler.frontends._structured.diagnostics import (
+from flagquantum.compiler.frontends.structured.diagnostics import (
     SpecializationError as SharedSpecializationError,
 )
 

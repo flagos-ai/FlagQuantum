@@ -15,7 +15,7 @@ import flagquantum as fq
 bell = fq.Circuit(2).h(0).cx(0, 1)
 exact = fq.run(
     bell,
-    options=fq.ExecutionOptions(mode="density_matrix", shots=64, seed=7),
+    options=fq.ExecutionOptions(method="density_matrix", shots=64, seed=7),
     outputs=[
         fq.expectation(fq.Z(0) @ fq.Z(1), name="zz"),
         fq.probabilities(),
@@ -59,7 +59,7 @@ for precision in ("complex64", "complex128"):
     theta = torch.tensor(0.7, dtype=torch.float64, requires_grad=True)
     run = fq.run(
         fq.Circuit(1).ry(0, theta),
-        options=fq.ExecutionOptions(mode="density_matrix", precision=precision),
+        options=fq.ExecutionOptions(method="density_matrix", precision=precision),
         outputs=fq.expectation(fq.Z(0)),
     )
     (gradient,) = torch.autograd.grad(run.expectations[0].sum(), theta)

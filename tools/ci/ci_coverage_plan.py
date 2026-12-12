@@ -19,10 +19,44 @@ from pathlib import Path
 from tools.ci.pytest_shard import balanced_assignments, load_duration_hints
 
 SCHEMA = "flagquantum_coverage_plan_v1"
-MAX_SHARDS = 192
+MAX_SHARDS = 256
+EXCLUSIVE_TEST_SECONDS = 120.0
 MAX_FILE_BATCH_TESTS = 16
 MAX_FILE_BATCH_SECONDS = 60.0
 DEFAULT_TIMEOUT_MINUTES = 60
+# These modules have module-scoped fixtures that launch resource-sensitive
+# subprocesses. Keep every collected test together in one shard and run that
+# shard with loadscope so the fixture runs on only one worker.
+ATOMIC_TEST_MODULES = frozenset(
+    {"tests/benchmark_contract/test_mps_training_recovery.py"}
+)
+# Original embedding reports used 1.09 CPU cores out of twelve admitted.
+# Map only independently verified complete workloads to the existing BW pool;
+# keep parallel workloads on the shared pool with locked CPU images.
+# The named slots below retain qualification provenance, not scheduler affinity.
+_EMBEDDING_TEST = "tests/integration/test_synthesis_projection_embedding_notebook.py::"
+_SERIAL_BW_RUNNERS: dict[str, str] = {
+    _EMBEDDING_TEST
+    + "test_original_chemistry_and_four_embedding_validations": "fq-bw1100-10-cpu16-validation",
+    _EMBEDDING_TEST
+    + "test_native_frame_and_all_complete_nonzero_state_amplitudes": "fq-bw1100-11-cpu16-validation",
+    _EMBEDDING_TEST
+    + "test_actual_full_optimizer_budget_and_unrepaired_estimates": "fq-bw1100-12-cpu16-validation",
+    _EMBEDDING_TEST
+    + "test_invalid_singles_angles_fail_before_execution": "fq-bw1100-2-cpu16-validation",
+    "tests/integration/test_synthesis_native_autocallable.py::"
+    "test_complete_native_source_and_circuit[2-0.22]": "fq-bw1100-15-cpu16-validation",
+    "tests/integration/test_synthesis_native_autocallable.py::"
+    "test_complete_native_source_and_circuit[2-0.1274075]": "fq-bw1100-16-cpu16-validation",
+}
+_WIDE_STATE_ORACLE = (
+    "tests/integration/test_synthesis_glued_trees_notebook.py::"
+    "test_wide_full_state_at_original_first_time"
+)
+_CPU_QUALIFICATION = (
+    Path(__file__).resolve().parents[2]
+    / "docs/development/migration/ci-cpu-cache-qualification.json"
+)
 # Original optimization workloads remain indivisible. These are finite job
 # budgets, not measured duration hints; reserve separate slots when available.
 LONG_TEST_TIMEOUT_MINUTES = {
@@ -38,7 +72,7 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
     if not nodeids or len(nodeids) != len(set(nodeids)):
         raise ValueError("Coverage collection must be nonempty and unique")
     if not 1 <= requested <= MAX_SHARDS:
-        raise ValueError("Coverage shard count must be between 1 and 192")
+        raise ValueError("Coverage shard count must be between 1 and 256")
     files: dict[str, list[str]] = defaultdict(list)
     for nodeid in nodeids:
         filename = nodeid.split("::", 1)[0]
@@ -51,6 +85,7 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
     # other slots were idle. A single long test remains indivisible.
     batches: dict[str, list[str]] = {}
     for filename, nodes in sorted(files.items()):
+        atomic = filename in ATOMIC_TEST_MODULES
         batch: list[str] = []
         seconds = 0.0
         batch_index = 0
@@ -58,9 +93,13 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             weight = max(
                 hints.get(node, default), LONG_TEST_TIMEOUT_MINUTES.get(node, 0) * 60
             )
-            if batch and (
-                len(batch) >= MAX_FILE_BATCH_TESTS
-                or seconds + weight > MAX_FILE_BATCH_SECONDS
+            if (
+                batch
+                and not atomic
+                and (
+                    len(batch) >= MAX_FILE_BATCH_TESTS
+                    or seconds + weight > MAX_FILE_BATCH_SECONDS
+                )
             ):
                 batches[f"{filename}::batch-{batch_index}"] = batch
                 batch_index += 1
@@ -78,12 +117,28 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
         for name, nodes in batches.items()
     }
     count = min(requested, len(batches))
-    assignments = balanced_assignments(
-        tuple(batches), count, default_seconds=default, durations=weights
+    # A long measured case must not inherit a tail of untimed neighbors. Keep
+    # a separate slot when the requested fan-out has room for the other cases.
+    heavy = sorted(
+        (
+            name
+            for name, nodes in batches.items()
+            if len(nodes) == 1 and weights[name] >= EXCLUSIVE_TEST_SECONDS
+        ),
+        key=lambda name: (-weights[name], name),
     )
+    reserve = min(len(heavy), count - 1) if count < len(batches) else len(heavy)
+    exclusive = heavy[:reserve]
+    assignments = {name: index for index, name in enumerate(exclusive)}
+    remaining = tuple(name for name in batches if name not in assignments)
+    if remaining:
+        balanced = balanced_assignments(
+            remaining, count - reserve, default_seconds=default, durations=weights
+        )
+        assignments.update({name: index + reserve for name, index in balanced.items()})
     shards: list[list[str]] = [[] for _ in range(count)]
-    for batch in sorted(batches):
-        shards[assignments[batch]].extend(batches[batch])
+    for batch_key in sorted(batches):
+        shards[assignments[batch_key]].extend(batches[batch_key])
     assert all(shards)
     directory.mkdir(parents=True, exist_ok=False)
     for index, nodes in enumerate(shards):
@@ -104,19 +159,72 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
         ],
     }
     (directory / "plan.json").write_text(json.dumps(payload, indent=2) + "\n")
-    matrix = {
-        "include": [
+    sole_nodes = {nodes[0] for nodes in shards if len(nodes) == 1}
+    bw_runners = {
+        node: runner
+        for node, runner in _SERIAL_BW_RUNNERS.items()
+        if node in sole_nodes
+    }
+    if bw_runners:
+        qualification = json.loads(_CPU_QUALIFICATION.read_text())
+        qualified = {row["selector"] for row in qualification["qualified_slots"]}
+        if (
+            "coverage-py3.12" not in qualification["profiles"]
+            or not set(bw_runners.values()) <= qualified
+        ):
+            raise ValueError(
+                "Serial coverage runners need the verified locked coverage profile"
+            )
+    entries = []
+    for i, nodes in enumerate(shards):
+        runner = (
+            "flagquantum-bw1100-cpu"
+            if len(nodes) == 1 and nodes[0] in bw_runners
+            else ""
+        )
+        parallel = (
+            len(nodes) == 1
+            and (
+                hints.get(nodes[0], default) >= 300.0
+                or nodes[0] in LONG_TEST_TIMEOUT_MINUTES
+                or nodes[0] == _WIDE_STATE_ORACLE
+            )
+            and nodes[0] not in bw_runners
+        )
+        if parallel:
+            runner = "flagquantum-core-qualified"
+        if nodes == [_WIDE_STATE_ORACLE]:
+            # This complete state oracle needs the larger A800 memory budget.
+            runner = "flagquantum-a800-cpu"
+        if not runner:
+            # MC550 coverage uploads repeatedly failed after successful pytest
+            # runs, so ordinary coverage work stays on the BW pool.
+            runner = "flagquantum-bw1100-cpu"
+        entries.append(
             {
                 "shard": i,
-                "hosted-bucket": i % 8,
+                "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7],
+                "xdist_distribution": (
+                    "loadscope"
+                    if any(
+                        node.split("::", 1)[0] in ATOMIC_TEST_MODULES for node in nodes
+                    )
+                    else "worksteal"
+                ),
+                "exclusive": len(nodes) == 1
+                and max(
+                    hints.get(nodes[0], default),
+                    LONG_TEST_TIMEOUT_MINUTES.get(nodes[0], 0) * 60,
+                )
+                >= EXCLUSIVE_TEST_SECONDS,
+                "runner": runner,
                 "timeout-minutes": max(
                     DEFAULT_TIMEOUT_MINUTES,
                     sum(LONG_TEST_TIMEOUT_MINUTES.get(node, 0) for node in nodes),
                 ),
             }
-            for i, nodes in enumerate(shards)
-        ]
-    }
+        )
+    matrix = {"include": entries}
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a") as stream:
             stream.write(

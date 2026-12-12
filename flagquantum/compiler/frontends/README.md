@@ -1,6 +1,10 @@
 # Compiler frontends
 
-Owns Torch capture and the existing structured Python frontend. `_structured/` remains an internal frontend implementation. Register construction, lowering and the main construction pipeline stay in their existing owners until #1084 integration. Do not execute simulations or manage devices.
+The [Python frontend](python/README.md) captures source-backed `@qfunc`
+functions. The [structured frontend](structured/README.md) captures and lowers
+hybrid programs. The [Torch frontend](torch/README.md) captures reusable modules
+and training graphs. Register expansion and target lowering are owned by
+[construction](../construction/README.md) and [lowering](../lowering/README.md).
 
 Allowed dependencies: Core IR and Compiler transformations; Torch for the Torch frontend.
 

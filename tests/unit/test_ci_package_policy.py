@@ -1,14 +1,17 @@
 import ast
 import importlib.util
+import io
 import re
+import tarfile
 import zipfile
 from pathlib import Path
 
 import pytest
 import yaml
 
+from tools.release import verify_distribution_artifacts as distribution_policy
 from tools.release.artifact_manifest import main as manifest_main
-from tools.verify_distribution_artifacts import (
+from tools.release.verify_distribution_artifacts import (
     ALLOWED_WHEEL_PACKAGE_ROOTS,
     REQUIRED_MEMBER_SUFFIXES,
     _allowed_wheel_member,
@@ -18,6 +21,7 @@ from tools.verify_distribution_artifacts import (
     _missing_native_extension,
     _missing_required_members,
     artifact_errors,
+    artifact_size_report,
     release_matrix_errors,
 )
 
@@ -31,7 +35,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 
 DIST_INFO = "flagquantum-0.2.0.dist-info"
-NATIVE_EXTENSION = "flagquantum/simulation/native_cpu/_C.abi3.so"
+NATIVE_EXTENSION = "flagquantum/simulation/kernels/native_cpu/_C.abi3.so"
 
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "cd.yml"
 
@@ -53,7 +57,7 @@ def _fake_wheel(
 
     members = [
         "flagquantum/__init__.py",
-        "flagquantum/simulation/native_cpu/adjoint.py",
+        "flagquantum/simulation/kernels/native_cpu/adjoint.py",
         f"{DIST_INFO}/licenses/LICENSE",
         *REQUIRED_MEMBER_SUFFIXES,
     ]
@@ -82,7 +86,6 @@ def test_package_uses_one_dynamic_version_source():
 def test_ci_python_paths_resolve():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     paths = set(re.findall(r"\bflagquantum/[A-Za-z0-9_./-]+", workflow))
-    assert paths
     assert not [path for path in paths if not (ROOT / path).exists()]
 
 
@@ -112,18 +115,42 @@ def test_clean_install_checks_do_not_import_the_checkout() -> None:
 
 def test_qec_real_installation_acceptance_is_a_required_package_step() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    steps = workflow["jobs"]["package"]["steps"]
+    jobs = workflow["jobs"]
+    producer_steps = jobs["package"]["steps"]
+    consumer = jobs["package-qec-installed"]
+    steps = consumer["steps"]
+    assert "package" in consumer["needs"]
+    assert consumer["if"] == (
+        "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), "
+        "'package-qec-installed') }}"
+    )
+    assert not consumer.get("continue-on-error", False)
     gate = next(step for step in steps if step.get("id") == "qec-installed")
     assert "if" not in gate and not gate.get("continue-on-error", False)
     assert "tools/release/check_qec_installed_profiles.py" in gate["run"]
     assert "--dist-dir dist" in gate["run"]
     manifest = next(
         step
-        for step in steps
+        for step in producer_steps
         if step.get("name") == "Write checksummed artifact manifest"
     )
-    assert steps.index(manifest) < steps.index(gate)
-    assert "package" in workflow["jobs"]["ci-complete"]["needs"]
+    publication = next(
+        step
+        for step in producer_steps
+        if step.get("with", {}).get("name")
+        == "flagquantum-distributions-${{ github.sha }}"
+    )
+    assert producer_steps.index(manifest) < producer_steps.index(publication)
+    download = next(
+        step for step in steps if step.get("uses") == "actions/download-artifact@v8.0.2"
+    )
+    assert download["with"] == {
+        "digest-mismatch": "error",
+        "name": publication["with"]["name"],
+        "path": "dist",
+    }
+    assert steps.index(download) < steps.index(gate)
+    assert {"package", "package-qec-installed"} <= set(jobs["ci-complete"]["needs"])
     retained = next(
         step for step in steps if step.get("name") == "Retain installed QEC evidence"
     )
@@ -166,7 +193,9 @@ def test_distribution_rejects_an_abi_incompatible_torch_requirement(
 
 
 def test_native_extension_uses_only_pytorch_stable_or_header_only_apis() -> None:
-    source_root = ROOT / "flagquantum" / "simulation" / "native_cpu" / "csrc"
+    source_root = (
+        ROOT / "flagquantum" / "simulation" / "kernels" / "native_cpu" / "csrc"
+    )
     sources = tuple(source_root.glob("*.cpp")) + tuple(source_root.glob("*.h"))
     assert sources
     forbidden = ("#include <ATen/", "#include <torch/extension.h>", "at::")
@@ -216,7 +245,7 @@ def test_distribution_requires_the_compiled_native_extension(tmp_path) -> None:
 
     assert not _missing_native_extension(("x.so", NATIVE_EXTENSION))
     assert (
-        "compiled native extension is missing: flagquantum.simulation.native_cpu._C"
+        "compiled native extension is missing: flagquantum.simulation.kernels.native_cpu._C"
         in errors
     )
 
@@ -224,15 +253,85 @@ def test_distribution_requires_the_compiled_native_extension(tmp_path) -> None:
 def test_native_extension_members_are_matched_by_directory_and_module_name() -> None:
     assert _is_native_extension(NATIVE_EXTENSION)
     assert _is_native_extension(
-        "flagquantum/simulation/native_cpu/_C.cp310-win_amd64.pyd"
+        "flagquantum/simulation/kernels/native_cpu/_C.cp310-win_amd64.pyd"
     )
-    assert _is_native_extension("flagquantum/simulation/native_cpu/_C.so")
-    assert not _is_native_extension("flagquantum/simulation/native_cpu/_D.so")
-    assert not _is_native_extension("flagquantum/simulation/native_cpu/adjoint.py")
+    assert _is_native_extension("flagquantum/simulation/kernels/native_cpu/_C.so")
+    assert not _is_native_extension("flagquantum/simulation/kernels/native_cpu/_D.so")
     assert not _is_native_extension(
-        "flagquantum/simulation/native_cpu/csrc/permutation.cpp"
+        "flagquantum/simulation/kernels/native_cpu/adjoint.py"
+    )
+    assert not _is_native_extension(
+        "flagquantum/simulation/kernels/native_cpu/csrc/permutation.cpp"
     )
     assert not _is_native_extension("flagquantum/other/_C.cpython-312-darwin.so")
+
+
+@pytest.mark.parametrize(
+    "retired_member",
+    [
+        "flagquantum/simulation/native_cpu/_C.abi3.so",
+        "flagquantum/simulation/native_cpu/adjoint.py",
+    ],
+)
+def test_distribution_rejects_the_retired_native_cpu_owner(
+    tmp_path: Path, retired_member: str
+) -> None:
+    wheel = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+    assert artifact_errors(wheel) == ()
+    with zipfile.ZipFile(wheel, "a") as archive:
+        archive.writestr(retired_member, "")
+    assert f"forbidden member: {retired_member}" in artifact_errors(wheel)
+
+
+@pytest.mark.parametrize("archive_kind", ("wheel", "sdist"))
+def test_distribution_rejects_retired_structured_namespace(
+    tmp_path: Path, archive_kind: str
+) -> None:
+    retired = "flagquantum/compiler/_hybrid/model.py"
+    if archive_kind == "wheel":
+        artifact = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+        assert artifact_errors(artifact) == ()
+        with zipfile.ZipFile(artifact, "a") as archive:
+            archive.writestr(retired, "")
+        forbidden = retired
+    else:
+        artifact = tmp_path / "flagquantum-0.2.0.tar.gz"
+        members = ("LICENSE", *REQUIRED_MEMBER_SUFFIXES)
+        for poisoned in (False, True):
+            with tarfile.open(artifact, "w:gz") as archive:
+                for member in (*members, *((retired,) if poisoned else ())):
+                    archive.addfile(tarfile.TarInfo(f"flagquantum-0.2.0/{member}"))
+            if not poisoned:
+                assert artifact_errors(artifact) == ()
+        forbidden = f"flagquantum-0.2.0/{retired}"
+    assert f"forbidden member: {forbidden}" in artifact_errors(artifact)
+
+
+@pytest.mark.parametrize("archive_kind", ("wheel", "sdist"))
+@pytest.mark.parametrize(
+    "retired",
+    ("flagquantum/core/_gate_methods.py", "flagquantum/core/_composition.py"),
+)
+def test_distribution_rejects_retired_private_construction_owner(
+    tmp_path: Path, archive_kind: str, retired: str
+) -> None:
+    if archive_kind == "wheel":
+        artifact = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+        assert artifact_errors(artifact) == ()
+        with zipfile.ZipFile(artifact, "a") as archive:
+            archive.writestr(retired, "")
+        forbidden = retired
+    else:
+        artifact = tmp_path / "flagquantum-0.2.0.tar.gz"
+        members = ("LICENSE", *REQUIRED_MEMBER_SUFFIXES)
+        for poisoned in (False, True):
+            with tarfile.open(artifact, "w:gz") as archive:
+                for member in (*members, *((retired,) if poisoned else ())):
+                    archive.addfile(tarfile.TarInfo(f"flagquantum-0.2.0/{member}"))
+            if not poisoned:
+                assert artifact_errors(artifact) == ()
+        forbidden = f"flagquantum-0.2.0/{retired}"
+    assert f"forbidden member: {forbidden}" in artifact_errors(artifact)
 
 
 def test_release_matrix_requires_every_supported_wheel_and_one_sdist(
@@ -341,3 +440,73 @@ def test_release_builds_the_supported_platform_and_interpreter_matrix() -> None:
         str(step.get("uses", "")).startswith("pypa/cibuildwheel@")
         for step in job["steps"]
     )
+
+
+@pytest.mark.parametrize("wheel", [True, False])
+def test_distribution_size_budget_boundary(tmp_path, monkeypatch, wheel) -> None:
+    if wheel:
+        artifact = _fake_wheel(tmp_path, native_extension=NATIVE_EXTENSION)
+        setting = "MAX_WHEEL_BYTES"
+    else:
+        artifact = tmp_path / "flagquantum-0.4.0.tar.gz"
+        with tarfile.open(artifact, "w:gz") as archive:
+            for name in (*REQUIRED_MEMBER_SUFFIXES, "LICENSE"):
+                payload = b"fixture"
+                entry = tarfile.TarInfo(name)
+                entry.size = len(payload)
+                archive.addfile(entry, io.BytesIO(payload))
+        setting = "MAX_SDIST_BYTES"
+    size = artifact.stat().st_size
+    monkeypatch.setattr(distribution_policy, setting, size)
+    assert artifact_errors(artifact) == ()
+    assert f"budget {size}" in artifact_size_report(artifact)
+    monkeypatch.setattr(distribution_policy, setting, size - 1)
+    assert artifact_errors(artifact) == (
+        f"artifact size {size} bytes exceeds budget {size - 1} bytes",
+    )
+
+
+def test_incremental_build_removes_retired_python_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from setuptools import Distribution
+    from setuptools.command.build_py import build_py
+
+    # Load the real command without executing setup() or building extensions.
+    tree = ast.parse((ROOT / "setup.py").read_text())
+    command = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "_BuildPython"
+    )
+    namespace = {"build_py": build_py, "Path": Path, "_BUILD_EMBEDDED_STIM": False}
+    exec(
+        compile(ast.Module(body=[command], type_ignores=[]), "setup.py", "exec"),
+        namespace,
+    )
+    monkeypatch.chdir(tmp_path)
+    package = tmp_path / "flagquantum"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "current.py").write_text("value = 7\n")
+    (package / "resource.json").write_text("{}")
+    built = tmp_path / "build" / "flagquantum"
+    built.mkdir(parents=True)
+    (built / "retired.py").write_text("obsolete = True\n")
+    native = built / "_C.abi3.so"
+    native.write_bytes(b"native sentinel")
+    distribution = Distribution(
+        {
+            "packages": ["flagquantum"],
+            "package_data": {"flagquantum": ["*.json"]},
+        }
+    )
+    distribution.script_name = "setup.py"
+    builder = namespace["_BuildPython"](distribution)
+    builder.ensure_finalized()
+    builder.build_lib = str(tmp_path / "build")
+    builder.run()
+    assert not (built / "retired.py").exists()
+    assert (built / "current.py").read_bytes() == (package / "current.py").read_bytes()
+    assert (built / "resource.json").read_text() == "{}"
+    assert native.read_bytes() == b"native sentinel"

@@ -11,7 +11,8 @@ from os import PathLike
 from pathlib import Path
 from typing import Any, Literal
 
-from ..core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ._atomic import write_once
 from .prediction import TwinPrediction
 

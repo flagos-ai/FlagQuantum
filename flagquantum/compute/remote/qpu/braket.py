@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     validate_deployment_package,
@@ -315,13 +315,3 @@ class AmazonBraketProvider(QuantumProvider):
         handle = self.submit(package)
         result = self.fetch_result(handle)
         return validate_deployment_result(result)
-
-
-# Preserve historical import identities for pickles and public introspection.
-for _identity_export in (
-    BraketSubmissionPreview,
-    braket_backend_profile,
-    AmazonBraketProvider,
-):
-    _identity_export.__module__ = "flagquantum.remote.qpu.braket"
-del _identity_export

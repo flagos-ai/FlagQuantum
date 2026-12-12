@@ -9,7 +9,7 @@ from .plots import save_matrix_views, save_populations, save_vectors
 from .quantum import sampled_swap
 from .workflow import show_result, solve
 
-OUTPUT = Path("artifacts/development/lanchester-hhl")
+OUTPUT = Path("artifacts/validation/lanchester-hhl")
 
 
 def main() -> None:

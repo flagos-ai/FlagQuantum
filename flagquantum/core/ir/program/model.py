@@ -23,7 +23,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from flagquantum.core.operators.schema import get_operator_schema
+from flagquantum.core.types.registers import Register, RegisterType
 
+from ...parameters import Parameter, ParameterExpression
+from ...value_math import SymbolicReal
 from ..diagnostics import LevelContractError, LevelDiagnostic
 from .physical import (
     IsingContext,
@@ -42,17 +45,17 @@ INVALID_INPUT = "invalid_input"
 
 SUPPORT_STATES = (SUPPORTED_EXACT, UNSUPPORTED_WITH_DIAGNOSTICS, INVALID_INPUT)
 
-#: Closed value-kind vocabulary. `qubit` is the linear kind: a qubit value
-#: identifies one resource state at one program point, so it has one consumer.
-VALUE_KINDS = ("bool", "index", "scalar", "tensor", "qubit")
+#: Qubits and packed register words each identify one owned resource version.
+#: A zero-width word retains logical ownership until verified gate lowering.
+VALUE_KINDS = ("bool", "index", "scalar", "tensor", "qubit", "register")
 
-LINEAR_VALUE_KINDS = ("qubit",)
+LINEAR_VALUE_KINDS = ("qubit", "register")
 
 TERMINATORS = ("return", "branch")
 
 #: Program-level opcodes with semantics beyond the static circuit operator
 #: vocabulary. A parameter is a compile constant that the circuit states as a
-#: number and the program states as a `scalar` value. Measurement and reset make
+#: number or owned expression and the program states as a `scalar` value. Measurement and reset make
 #: dynamic qubit and classical def-use explicit.
 CONSTANT_OPCODE = "constant"
 MEASURE_OPCODE = "measure"
@@ -99,30 +102,41 @@ class Operation:
     a later operation has already replaced gives that value two consumers.
 
     `parameters` binds every parameter the opcode declares to a `scalar` value
-    rather than to a number, and `literal` carries the number for the `constant`
-    opcode that defines such a value.
+    rather than embedding it, and `literal` carries the owned scalar for the
+    `constant` opcode that defines such a value.
 
     Attributes:
-        opcode: Either `CONSTANT_OPCODE` or a canonical circuit opcode.
+        opcode: A compile constant, finite call or canonical circuit opcode.
         operands: The values this operation consumes, positionally.
         results: The values this operation defines, positionally.
         parameters: Declared parameter name to the `scalar` value binding it.
         literal: The compile constant, present only on `CONSTANT_OPCODE`.
         condition_clauses: Disjunction of conjunctions over boolean SSA values.
+        callee: Same-module function name, present only for a finite call.
+        register_type: Destination descriptor for a join, allocation or classical cast.
+        workspace_dirty: Explicit borrowing flag for allocation or release.
+        matrix: Immutable complex rows owned by an explicit unitary leaf.
+        kraus: Immutable channel matrices for a materialized channel leaf.
     """
 
     opcode: str
     operands: tuple[ValueRef, ...] = ()
     results: tuple[ValueRef, ...] = ()
     parameters: tuple[tuple[str, ValueRef], ...] = ()
-    literal: float | None = None
+    literal: float | Parameter | ParameterExpression | None = None
     condition_clauses: tuple[tuple[ConditionRef, ...], ...] = ()
     physical_data: (
         RydbergTransport | RydbergPulse | RydbergPresence | IsingExchange | None
     ) = None
 
+    callee: str | None = None
+    register_type: RegisterType | None = None
+    workspace_dirty: bool | None = None
+    matrix: tuple[tuple[complex, ...], ...] | None = None
+    kraus: tuple[tuple[tuple[complex, ...], ...], ...] | None = None
+
     def __hash__(self) -> int:
-        previous = (
+        previous: tuple[object, ...] = (
             self.opcode,
             self.operands,
             self.results,
@@ -130,34 +144,91 @@ class Operation:
             self.literal,
             self.condition_clauses,
         )
-        return hash(
-            previous if self.physical_data is None else (*previous, self.physical_data)
-        )
+        if self.physical_data is not None:
+            previous = (*previous, self.physical_data)
+        if self.callee is not None:
+            previous = (*previous, self.callee)
+        if self.register_type is not None:
+            previous = (*previous, self.register_type)
+        if self.workspace_dirty is not None:
+            previous = (*previous, self.workspace_dirty)
+        if self.matrix is not None:
+            previous = (*previous, self.matrix)
+        return hash(previous if self.kraus is None else (*previous, self.kraus))
 
 
 @dataclass(frozen=True)
 class BlockRecord:
-    """A single-entry block with explicit arguments and explicit successors."""
+    """A block with arguments, successors and optional explicit returned values.
+
+    An absent return tuple retains the original gate-only implicit release. An
+    explicit tuple, including an empty one, participates in def-use and ownership.
+    """
 
     name: str
     arguments: tuple[ValueRef, ...] = ()
     terminator: str = "return"
     edges: tuple[Edge, ...] = ()
     operations: tuple[Operation, ...] = ()
+    return_values: tuple[ValueRef, ...] | None = None
+
+    def __hash__(self) -> int:
+        previous = (
+            self.name,
+            self.arguments,
+            self.terminator,
+            self.edges,
+            self.operations,
+        )
+        return hash(
+            previous if self.return_values is None else (*previous, self.return_values)
+        )
+
+
+@dataclass(frozen=True)
+class BasisVectorDescriptor:
+    """Retain a logical unsigned basis index and its ket/effect direction."""
+
+    value: SymbolicReal
+    state: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.value) not in (int, float):
+            from sympy import Expr
+
+            if not isinstance(self.value, Expr):
+                raise ValueError(
+                    "basis index requires an owned integer, float or expression"
+                )
+        if type(self.state) is not bool:
+            raise ValueError("basis direction requires a built-in boolean")
 
 
 @dataclass(frozen=True)
 class FunctionRecord:
-    """One function: a named entry block and the blocks it can reach."""
+    """One function, with optional ordered ports for owned register elements.
+
+    Empty blocks with declared registers represent a signature-only component.
+    Such a declaration supplies no execution body, unlike an empty identity block.
+    """
 
     name: str
     blocks: tuple[BlockRecord, ...]
     entry: str = "entry"
+    registers: tuple[Register, ...] | None = None
+    basis_vector: BasisVectorDescriptor | None = None
+
+    def __hash__(self) -> int:
+        previous = (self.name, self.blocks, self.entry)
+        fields = previous if self.registers is None else (*previous, self.registers)
+        return hash(
+            fields if self.basis_vector is None else (*fields, self.basis_vector)
+        )
 
 
 @dataclass(frozen=True)
 class ProgramRecord:
-    """Program-level module: one function per record.
+    """Program-level module containing finite named function definitions.
 
     `canonical_payload` is the canonical `CircuitIR.to_dict()` this module was
     lowered from. It is excluded from identity, because the record's operation
@@ -242,7 +313,9 @@ class OpcodeSignature:
         return len(self.operand_kinds)
 
 
-def opcode_signature(opcode: str) -> OpcodeSignature | None:
+def opcode_signature(
+    opcode: str, *, arity: int | None = None
+) -> OpcodeSignature | None:
     """Return the type signature of one opcode this level models.
 
     The canonical operator vocabulary is the one the repository already owns, so
@@ -252,8 +325,19 @@ def opcode_signature(opcode: str) -> OpcodeSignature | None:
     that vocabulary. Every other opcode outside it has no program-level signature;
     the quantum level owns the extended vocabulary.
     """
+    if opcode in {"any", "kraus"} and arity is not None:
+        wires = ("qubit",) * arity
+        return OpcodeSignature(opcode, operand_kinds=wires, result_kinds=wires)
     if opcode == CONSTANT_OPCODE:
         return OpcodeSignature(opcode, result_kinds=("scalar",))
+    if opcode == "scalar_phase":
+        return OpcodeSignature(opcode, parameters=("theta",))
+    if opcode in {"bool_zero", "bool_one"}:
+        return OpcodeSignature(opcode, result_kinds=("bool",))
+    if opcode == "bool_xor":
+        return OpcodeSignature(
+            opcode, operand_kinds=("bool", "bool"), result_kinds=("bool",)
+        )
     if opcode == MEASURE_OPCODE:
         return OpcodeSignature(
             opcode,

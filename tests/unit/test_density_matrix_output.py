@@ -123,7 +123,7 @@ def test_every_execution_mode_returns_the_same_matrix(
     reference = fq.run(circuit, outputs=request).density_matrix
 
     for mode in ("auto", "statevector", "density_matrix", "mps"):
-        options = fq.ExecutionOptions(mode=mode, precision="complex128")
+        options = fq.ExecutionOptions(method=mode, precision="complex128")
         actual = fq.run(circuit, options=options, outputs=request).density_matrix
         torch.testing.assert_close(actual, reference, atol=1e-10, rtol=0)
 
@@ -215,7 +215,7 @@ def test_a_statevector_to_matrix_step_is_bounded_and_says_what_to_do() -> None:
 
     with pytest.raises(ValueError, match="exceeds the supported limit of 10 qubits"):
         fq.run(circuit, outputs=fq.density_matrix())
-    with pytest.raises(ValueError, match="mode='density_matrix'"):
+    with pytest.raises(ValueError, match="method='density_matrix'"):
         fq.run(circuit, outputs=fq.density_matrix())
 
 
@@ -223,7 +223,7 @@ def test_the_bound_does_not_apply_to_a_run_that_already_holds_the_matrix() -> No
     """A density-mode run paid for the matrix, so reducing it is one pass over it."""
 
     circuit = fq.Circuit(12, dtype=torch.complex128).x(0)
-    options = fq.ExecutionOptions(mode="density_matrix", precision="complex128")
+    options = fq.ExecutionOptions(method="density_matrix", precision="complex128")
 
     reduced = fq.run(circuit, options=options, outputs=fq.density_matrix(qubits=0))
 
@@ -281,7 +281,7 @@ def test_a_matrix_keeps_the_gradient_of_its_parameter() -> None:
 def test_a_noisy_matrix_agrees_between_the_two_routes() -> None:
     circuit = _asymmetric_circuit(3)
     model = NoiseModel().add("cx", depolarizing_channel(0.05, dtype=torch.complex128))
-    options = fq.ExecutionOptions(mode="density_matrix", precision="complex128")
+    options = fq.ExecutionOptions(method="density_matrix", precision="complex128")
 
     analytic = fq.run(
         circuit, noise_model=model, outputs=fq.density_matrix(qubits=(2, 0))

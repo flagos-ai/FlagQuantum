@@ -4,12 +4,14 @@ import copy
 import importlib.util
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from flagquantum.runtime.audit.release_policy import audit_distributed_scalability
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,20 +31,31 @@ SPEC.loader.exec_module(MODULE)
 def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A writable copy of the recorded artifacts, so mutations stay local."""
 
-    shutil.copytree(ROOT / "artifacts", tmp_path / "artifacts")
+    for workload in MODULE.WORKLOADS:
+        source = source_path(ROOT, workload.artifact)
+        target = tmp_path / source.relative_to(ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    manifest = Path("docs/development/migration/independent-structure-moves.json")
+    (tmp_path / manifest).parent.mkdir(parents=True)
+    shutil.copy2(ROOT / manifest, tmp_path / manifest)
     monkeypatch.setattr(MODULE, "ROOT", tmp_path)
     return tmp_path
 
 
 def _evidence(tree: Path, name: str) -> dict:
-    path = tree / f"artifacts/cuda_multinode_{name}_a800_jp171_jp172_20260930.json"
+    path = source_path(
+        tree, f"artifacts/cuda_multinode_{name}_a800_jp171_jp172_20260930.json"
+    )
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _rewrite(tree: Path, name: str, mutate) -> None:
     """Apply ``mutate`` to one artifact and re-seal its evidence digest."""
 
-    path = tree / f"artifacts/cuda_multinode_{name}_a800_jp171_jp172_20260930.json"
+    path = source_path(
+        tree, f"artifacts/cuda_multinode_{name}_a800_jp171_jp172_20260930.json"
+    )
     payload = json.loads(path.read_text(encoding="utf-8"))
     mutate(payload["evidence"])
     payload["evidence_sha256"] = MODULE._canonical_sha256(payload["evidence"])
@@ -225,7 +238,9 @@ def test_the_claim_is_refused_when_the_evidence_claims_more_than_it_did(
 def test_the_claim_is_refused_when_the_evidence_digest_does_not_match(
     tree: Path,
 ) -> None:
-    path = tree / "artifacts/cuda_multinode_tn_a800_jp171_jp172_20260930.json"
+    path = source_path(
+        tree, "artifacts/cuda_multinode_tn_a800_jp171_jp172_20260930.json"
+    )
     payload = json.loads(path.read_text(encoding="utf-8"))
     copied = copy.deepcopy(payload)
     payload["evidence_sha256"] = "0" * 64
@@ -267,3 +282,18 @@ def test_check_mode_reports_a_missing_or_stale_artifact(
 
 def test_check_mode_accepts_the_committed_artifact() -> None:
     assert MODULE.main(["--check", "--output", MODULE.DEFAULT_OUTPUT]) == 0
+
+
+def test_standalone_cli_help_from_an_isolated_working_directory(
+    tmp_path: Path,
+) -> None:
+    completed = subprocess.run(
+        [sys.executable, "-I", str(MODULE_PATH), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "--check" in completed.stdout
+    assert "--output" in completed.stdout

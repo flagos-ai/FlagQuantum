@@ -14,7 +14,7 @@ import argparse
 import json
 from pathlib import Path
 
-from flagquantum.testing import TolerancePolicy, certification_matrix
+from flagquantum_validation import TolerancePolicy, certification_matrix
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "docs/correctness_certification.json"

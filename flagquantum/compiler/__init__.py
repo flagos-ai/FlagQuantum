@@ -11,10 +11,8 @@ analysis, and then run by ``PassManager`` over ``OPTIMIZATION_PIPELINE``. The
 modules hold the authority; these names are the supported way to reach it.
 """
 
-from .layout import Layout, apply_layout, final_layout, remove_layout_restore
-from .layout_planning import plan_dense_layout, plan_trivial_layout
-from .noise import lower_noise_model
-from .pass_manager import (
+from flagquantum.compiler.lowering.noise import lower_noise_model
+from flagquantum.compiler.optimization.pass_manager import (
     OPTIMIZATION_PIPELINE,
     RESERVED_PASS_NAMES,
     AnalysisSpec,
@@ -23,6 +21,22 @@ from .pass_manager import (
     PassRegistryError,
     extension_pass_name,
 )
+from flagquantum.compiler.optimization.resource_estimation import (
+    ESTIMATE_BASIS,
+    ResourceEstimate,
+    estimate_resources,
+)
+from flagquantum.compiler.topology.layout import (
+    Layout,
+    apply_layout,
+    final_layout,
+    remove_layout_restore,
+)
+from flagquantum.compiler.topology.layout_planning import (
+    plan_dense_layout,
+    plan_trivial_layout,
+)
+
 from .pipeline import (
     CouplingMap,
     LinkErrorRates,
@@ -32,7 +46,8 @@ from .pipeline import (
     route_to_topology,
     schedule_layers,
 )
-from .resource_estimation import ESTIMATE_BASIS, ResourceEstimate, estimate_resources
+
+# Initialize the published submodule before binding the same-named function.
 from .translate import TRANSLATION_FORMATS, translate
 
 __all__ = (

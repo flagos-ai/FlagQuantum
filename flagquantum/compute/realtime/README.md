@@ -44,27 +44,28 @@ than inferred from a vendor header.
 
 ## Allowed dependencies
 
-Standard library, `flagquantum.realtime`'s own modules, and nothing else. The
+Standard library, `flagquantum.compute.realtime`'s own modules, and nothing else. The
 package imports no third-party library, no `flagquantum.simulation`, no
 `flagquantum.compiler`, and no `flagquantum.runtime`.
 
 ## Public entry points
 
-The package is a sibling of Runtime and Remote, reachable by its own module
-path. It adds no stable `fq` root export:
+Import the protocol through Compute:
 
 ```python
-from flagquantum import realtime as rt
+from flagquantum.compute import realtime as rt
 ```
 
-The old `flagquantum.remote.realtime` package and its five submodules are frozen
-import aliases for compatibility. They return the same classes, enums and
-exceptions; no implementation remains there. Previously written pickles remain
-readable; newly written objects use the canonical `flagquantum.realtime` paths.
-Only the canonical import avoids initializing Remote's provider dependencies.
+This package defines the current protocol classes, enums, and exceptions.
+It imports without initializing Torch or remote provider dependencies. Pickles
+that refer to the removed `flagquantum.realtime` or
+`flagquantum.remote.realtime` packages require the previous release to read.
 The old `examples.remote.realtime_device_call` module forwards to the new example.
 See [ARCH-014](../../../docs/architecture/decisions/ARCH_014_REALTIME_PACKAGE_OWNERSHIP.md)
-for the approved migration.
+for the approved public namespace and protocol boundary. The current
+[relocation and compatibility record](../../../docs/development/migration/internal-forwarder-retirement.md)
+identifies the implementation owner and the concrete reasons for retaining
+each public facade.
 
 | Name | Use |
 | --- | --- |
@@ -78,7 +79,8 @@ for the approved migration.
 
 ## The shortest path to a typical change
 
-1. Change the implementation in the module that owns it.
+1. Change the owning module under `flagquantum/compute/realtime/`, rather than
+   either public compatibility facade.
 2. If the change alters anything the contract states, edit
    `contracts/realtime-messaging-v1-candidate.json` in the same commit.
 3. Run the gate, which reconciles the contract with the implementation and

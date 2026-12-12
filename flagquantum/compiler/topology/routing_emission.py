@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..lowering.operand_semantics import _require_multi_qubit_device_local
 from ..optimization.ordering_barrier import is_ordering_barrier
 from .routing_cost import (

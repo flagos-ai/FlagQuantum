@@ -7,7 +7,7 @@ execution, and directly controlled devices belong in Compute.
 Use the categorized public entry point:
 
 ```python
-from flagquantum.remote.compute import JiudingClient
+from flagquantum.compute.remote.compute import JiudingClient
 ```
 
 ## Choose the execution path

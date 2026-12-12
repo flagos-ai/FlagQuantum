@@ -97,7 +97,7 @@ block = lower_arithmetic(
 # x=3, y=2, target=0: exact answer 11; all ten workspace qubits return zero.
 circuit = fq.Circuit(18).x(0).x(1).x(2).compose(block)
 options = fq.ExecutionOptions(
-    mode="statevector", backend="torch", device="cpu", precision="complex128",
+    method="statevector", backend="torch", device="cpu", precision="complex128",
     require_gradients=False, allow_approximate=False, allow_backend_fallback=False,
 )
 state = fq.run(circuit, options=options).statevector().reshape(-1)
@@ -154,7 +154,7 @@ python -m pytest tests/team/compiler/test_construction_multiplication.py \
   tests/unit/test_algorithms_arithmetic.py -q
 python tools/architecture/check_qubit_vocabulary.py
 python tools/architecture/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_dependency_policy.py
 python tools/architecture/public_api_snapshot.py
 ```
 

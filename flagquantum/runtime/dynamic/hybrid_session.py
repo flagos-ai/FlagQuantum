@@ -8,17 +8,17 @@ from typing import Any
 
 import torch
 
-from flagquantum.core.noise import NoiseModel
-
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
-from ...core.parameters import is_parameterized_value
-from ._conditions import (
-    instruction_condition_clauses,
+from flagquantum.core.classical.control import (
     validate_condition_clauses,
     validate_disjunctive_clauses,
 )
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.noise import NoiseModel
+from flagquantum.dynamic import DynamicCircuit
+
+from ...core.parameters import is_parameterized_value
+from ._conditions import instruction_condition_clauses
 from ._feedback import DynamicFeedbackPlan
-from .circuit import DynamicCircuit
 from .execution import run_dynamic
 from .result import DynamicExecutionResult
 

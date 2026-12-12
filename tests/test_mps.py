@@ -8,8 +8,9 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
 import flagquantum.runtime as fqr
+import flagquantum.runtime.noise_registry as fqn_noise_registry
 import flagquantum.simulation.mps as fqmps
 import flagquantum.simulation.mps.models as mps_models
 from flagquantum.core.ir import Instruction, MeasurementNode
@@ -807,10 +808,10 @@ def test_mps_move_orthogonality_center_to_middle():
 def test_noisy_mps_trajectory_bit_flip_matches_density_path():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     mps = run_noisy_mps_trajectory(circuit, model)
-    rho = fqn.noisy_density_matrix(circuit, model)
+    rho = fqn_noise_registry.noisy_density_matrix(circuit, model)
 
     assert torch.allclose(
         mps.expectation_z(0), expectation_z_density(rho, 0), atol=1e-6
@@ -830,7 +831,7 @@ def test_noisy_mps_wrapper_passes_lowered_ir_and_explicit_rng(monkeypatch):
 
     monkeypatch.setattr(mps_entrypoints, "run_local_noisy_mps_trajectory", replacement)
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.25))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.25))
     generator = torch.Generator().manual_seed(11)
 
     assert run_noisy_mps_trajectory(circuit, model, generator=generator) is expected
@@ -843,7 +844,7 @@ def test_noisy_mps_wrapper_passes_lowered_ir_and_explicit_rng(monkeypatch):
 def test_noisy_mps_trajectory_amplitude_damping():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", amplitude_damping_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", amplitude_damping_channel(1.0))
 
     mps, plan = fqr.run_native(
         circuit,
@@ -863,7 +864,7 @@ def test_noisy_mps_trajectory_amplitude_damping():
 def test_noisy_mps_monte_carlo_aggregates_deterministic_channel():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     result = fqr.run_noisy_mps(
         circuit,
@@ -881,7 +882,7 @@ def test_noisy_mps_monte_carlo_aggregates_deterministic_channel():
 
 def test_noisy_mps_counts_sample_the_retained_trajectory_mixture():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     result = run_advanced(
         circuit,
@@ -906,7 +907,7 @@ def test_noisy_mps_counts_sample_the_retained_trajectory_mixture():
 
 
 def test_noisy_mps_counts_apply_readout_error_after_trajectory_sampling():
-    model = fqn.NoiseModel().add_readout(
+    model = fqn_noise.NoiseModel().add_readout(
         0,
         ReadoutError(((0.0, 1.0), (1.0, 0.0))),
     )
@@ -927,7 +928,7 @@ def test_noisy_mps_counts_apply_readout_error_after_trajectory_sampling():
 
 def test_noisy_mps_counts_match_small_density_matrix_oracle():
     circuit = fq.Circuit(2).h(0).cx(0, 1)
-    model = fqn.NoiseModel().add("cx", depolarizing_channel(0.2))
+    model = fqn_noise.NoiseModel().add("cx", depolarizing_channel(0.2))
 
     result = run_advanced(
         circuit,
@@ -943,7 +944,7 @@ def test_noisy_mps_counts_match_small_density_matrix_oracle():
     observed = torch.tensor(
         [counts.get(f"{outcome:02b}", 0) / 4096 for outcome in range(4)]
     )
-    density = fqn.noisy_density_matrix(circuit, model)
+    density = fqn_noise_registry.noisy_density_matrix(circuit, model)
     expected = torch.real(torch.diagonal(density, dim1=-2, dim2=-1))[0]
 
     torch.testing.assert_close(observed, expected, atol=0.06, rtol=0)
@@ -952,12 +953,12 @@ def test_noisy_mps_counts_match_small_density_matrix_oracle():
 def test_stable_run_selects_cpu_noisy_mps_when_density_exceeds_budget():
     n_qubits = 24
     circuit = fq.Circuit(n_qubits).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     first = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="auto",
+            method="auto",
             device="cpu",
             shots=32,
             seed=37,
@@ -988,7 +989,7 @@ def test_stable_run_selects_cpu_noisy_mps_when_density_exceeds_budget():
 def test_noisy_mps_sampling_requires_retained_trajectory_states():
     result = fqr.run_noisy_mps(
         fq.Circuit(1),
-        fqn.NoiseModel(),
+        fqn_noise.NoiseModel(),
         trajectories=2,
         retain_trajectories=False,
     )
@@ -1002,7 +1003,7 @@ def test_wide_noisy_mps_counts_do_not_use_int64_basis_indices():
     result = run_advanced(
         fq.Circuit(n_qubits).x(0),
         mode="noisy_mps",
-        noise_model=fqn.NoiseModel(),
+        noise_model=fqn_noise.NoiseModel(),
         device="cpu",
         trajectories=2,
         max_bond=1,
@@ -1028,7 +1029,7 @@ def test_cpu_noisy_mps_counts_scale_past_dense_service_limit(n_qubits: int):
     circuit = fq.Circuit(n_qubits).h(0)
     for wire in range(n_qubits - 1):
         circuit.cx(wire, wire + 1)
-    model = fqn.NoiseModel().add("cx", depolarizing_channel(0.01))
+    model = fqn_noise.NoiseModel().add("cx", depolarizing_channel(0.01))
 
     result = run_advanced(
         circuit,
@@ -1057,7 +1058,7 @@ def test_cpu_noisy_mps_counts_scale_past_dense_service_limit(n_qubits: int):
 def test_run_native_noisy_mps_mode():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", amplitude_damping_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", amplitude_damping_channel(1.0))
 
     result, plan = fqr.run_native(
         circuit,

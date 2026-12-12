@@ -22,7 +22,7 @@ def test_molecular_object_adapter_without_external_science_packages() -> None:
         sys.meta_path.insert(0, NoScience())
         import flagquantum as fq
         from flagquantum.ecosystem.chemistry.molecular_data import from_openfermion_molecular_data
-        from flagquantum.observables.fermion import jordan_wigner, number
+        from flagquantum.core.operators.fermion import jordan_wigner, number
         try:
             from_openfermion_molecular_data(None)
         except ImportError as error:

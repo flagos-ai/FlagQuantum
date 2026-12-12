@@ -17,7 +17,7 @@ def run_example() -> None:
         solution = extract_solution(program, check=route != "exact")
         print("Actual solution:", solution)
         print(
-            plot_solution(solution, route, Path("artifacts/development/algorithm_hhl"))
+            plot_solution(solution, route, Path("artifacts/validation/algorithm_hhl"))
         )
 
 

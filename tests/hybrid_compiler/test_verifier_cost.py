@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     BOOL,
     Block,
     HybridProgram,

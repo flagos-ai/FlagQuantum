@@ -154,7 +154,7 @@ def test_baseline_directory_stays_outside_the_promoted_release_directory():
 
     assert path != RESULTS
     assert RESULTS not in path.parents
-    assert path.is_relative_to("benchmarks/results")
+    assert path.is_relative_to("artifacts/benchmarks")
 
 
 def test_a_baseline_directory_under_the_promoted_set_is_rejected():

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 
 @dataclass(frozen=True)

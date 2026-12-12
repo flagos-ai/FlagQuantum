@@ -77,7 +77,7 @@ import math
 
 import pytest
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     INDEX,
     capture_source,
     lower_dynamic_program,

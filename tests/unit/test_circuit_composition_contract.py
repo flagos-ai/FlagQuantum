@@ -21,7 +21,6 @@ import importlib.util
 import inspect
 import json
 import math
-import pathlib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -42,6 +41,7 @@ from flagquantum.core.ir import IR_VERSION, Instruction, IRValidationError
 from flagquantum.core.operators.schema import MAX_POWER_REPEATS
 from flagquantum.ecosystem.conformance import semantic_fingerprint
 from flagquantum.errors import CapabilityError, ValidationError
+from tools.architecture.source_relocations import source_path
 
 try:
     import tomllib
@@ -222,7 +222,7 @@ def test_contract_header_names_the_surface_and_its_authorization() -> None:
         "control_rule_source",
         "control_expansion_implementation",
     ):
-        assert (ROOT / contract[field]).is_file(), field
+        assert source_path(ROOT, contract[field]).is_file(), field
     for proposal in contract["authorization"]:
         assert (ROOT / proposal).is_file(), proposal
 
@@ -401,9 +401,9 @@ def test_compose_expands_to_the_hand_built_program() -> None:
     expected = fq.Circuit(5).h(0)
     expected.h(1)
     expected.cphase(2, 1, theta=math.pi / 2)
-    expected.cphase(3, 1, theta=math.pi / 4)
     expected.h(2)
     expected.cphase(3, 2, theta=math.pi / 2)
+    expected.cphase(3, 1, theta=math.pi / 4)
     expected.h(3)
     expected.swap(1, 3)
     assert _instruction_fields(library) == _instruction_fields(expected)
@@ -674,7 +674,7 @@ def test_the_power_flags_hold_on_a_measured_repetition() -> None:
     # `max_emitted_instructions`: the bound is the implementation's constant, read from
     # its own module rather than restated, and the refusal reports it.
     assert power["max_emitted_instructions"] == MAX_POWER_REPEATS
-    assert (ROOT / power["max_emitted_instructions_source"]).is_file()
+    assert source_path(ROOT, power["max_emitted_instructions_source"]).is_file()
     with pytest.raises(ValueError, match=str(MAX_POWER_REPEATS)):
         block.power(MAX_POWER_REPEATS)
 
@@ -847,7 +847,7 @@ def test_the_control_flags_hold_on_a_measured_control() -> None:
     # from the operator schema, so the contract cannot point at a copy.
     for field in ("single_control_partner_source", "max_ladder_level_source"):
         assert control[field] == "flagquantum/core/operator_schema.py"
-    assert pathlib.Path(ROOT / control["single_control_partner_source"]).is_file()
+    assert source_path(ROOT, control["single_control_partner_source"]).is_file()
     assert control["angle_handling"].startswith("scaled in place")
 
     # `emitted_opcodes_are_registered`: a rule that reached for an opcode the registry
@@ -1059,7 +1059,7 @@ def test_the_refusal_vocabulary_is_unique_and_complete() -> None:
             "control",
         }, row["code"]
         assert row["exception"] in _EXCEPTIONS, row["exception"]
-        assert (ROOT / row["message_source"]).is_file(), row["message_source"]
+        assert source_path(ROOT, row["message_source"]).is_file(), row["message_source"]
         if row["reachable"] is False:
             assert row.get("reachability_note"), row["code"]
     # The internal-only list is the contract explaining a gap in its own vocabulary: it
@@ -1067,7 +1067,7 @@ def test_the_refusal_vocabulary_is_unique_and_complete() -> None:
     # list stays a statement about this surface instead of a parking space.
     for entry in contract["issue_codes"]["internal_only"]:
         assert entry["exception"] == "ValueError", entry
-        source = (ROOT / entry["source"]).read_text(encoding="utf-8")
+        source = source_path(ROOT, entry["source"]).read_text(encoding="utf-8")
         assert entry["message_phrase"] in source, entry
         assert entry["owner"] in source, entry
         assert entry["reason"]
@@ -1119,7 +1119,7 @@ def test_every_contracted_phrase_still_occurs_in_its_source(
     # the trigger test above; the unreachable row has no other check, because no user
     # path raises it -- yet the vocabulary is frozen either way, so its phrase must
     # remain in the code that would report it.
-    source = (ROOT / row["message_source"]).read_text(encoding="utf-8")
+    source = source_path(ROOT, row["message_source"]).read_text(encoding="utf-8")
 
     assert row["message_phrase"] in source, row["code"]
 

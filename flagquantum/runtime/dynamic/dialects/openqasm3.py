@@ -2,13 +2,15 @@
 
 from typing import Any
 
+from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.dynamic import DynamicCircuit
+
 from .._conditions import (
     classical_width as _classical_width,
 )
 from .._conditions import (
     instruction_condition_clauses as _instruction_condition_clauses,
 )
-from ..circuit import DynamicCircuit
 
 
 def export_dynamic_qasm3(circuit: DynamicCircuit) -> str:
@@ -25,7 +27,14 @@ def export_dynamic_qasm3(circuit: DynamicCircuit) -> str:
     ]
     for instruction in circuit._instructions:
         wire_text = ", ".join(f"q[{wire}]" for wire in instruction.wires)
-        if instruction.name == "measure":
+        if instruction.name == "classical_xor":
+            operation = parse_classical_xor(instruction)
+            terms = [f"c[{bit}]" for bit in operation.sources]
+            if operation.constant:
+                terms.append("true")
+            expression = " ^ ".join(terms) or "false"
+            statement = f"c[{operation.target}] = {expression};"
+        elif instruction.name == "measure":
             bit = int(instruction.metadata["classical_bit"])
             statement = f"c[{bit}] = measure {wire_text};"
         elif instruction.name == "reset":

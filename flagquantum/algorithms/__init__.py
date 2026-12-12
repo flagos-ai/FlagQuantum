@@ -79,6 +79,24 @@ from flagquantum.algorithms.many_body.trotter import (
     pauli_exponential_circuit,
     trotter_circuit,
 )
+from flagquantum.algorithms.optimization.classical.cobyla import (
+    COBYLA_ASSUMPTIONS,
+    COBYLA_LIMITATIONS,
+    CobylaOptimizer,
+    CobylaResult,
+)
+from flagquantum.algorithms.optimization.classical.nelder_mead import (
+    NELDER_MEAD_ASSUMPTIONS,
+    NELDER_MEAD_LIMITATIONS,
+    NelderMeadOptimizer,
+    NelderMeadResult,
+)
+from flagquantum.algorithms.optimization.classical.spsa import (
+    SPSA_ASSUMPTIONS,
+    SPSA_LIMITATIONS,
+    SPSAOptimizer,
+    SPSAResult,
+)
 from flagquantum.algorithms.optimization.qaoa import (
     QAOA_ASSUMPTIONS,
     QAOA_LIMITATIONS,
@@ -104,24 +122,6 @@ from flagquantum.algorithms.optimization.vqe import (
     run_layerwise_vqe,
     run_vqe,
     vqe_loss,
-)
-from flagquantum.algorithms.optimizers.cobyla import (
-    COBYLA_ASSUMPTIONS,
-    COBYLA_LIMITATIONS,
-    CobylaOptimizer,
-    CobylaResult,
-)
-from flagquantum.algorithms.optimizers.nelder_mead import (
-    NELDER_MEAD_ASSUMPTIONS,
-    NELDER_MEAD_LIMITATIONS,
-    NelderMeadOptimizer,
-    NelderMeadResult,
-)
-from flagquantum.algorithms.optimizers.spsa import (
-    SPSA_ASSUMPTIONS,
-    SPSA_LIMITATIONS,
-    SPSAOptimizer,
-    SPSAResult,
 )
 from flagquantum.algorithms.primitives.ansatz import (
     hardware_efficient_ansatz,

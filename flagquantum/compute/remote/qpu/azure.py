@@ -9,7 +9,7 @@ from typing import Any
 from typing import get_type_hints as _class_type_hints
 
 from flagquantum.compiler import CouplingMap
-from flagquantum.compute.remote.packages import (
+from flagquantum.compute.remote.package import (
     CloudBackendProfile,
     DeploymentPackage,
     validate_deployment_package,
@@ -324,8 +324,7 @@ __all__ = (
 )
 
 
-# Preserve historical import identities for pickles and public introspection.
-# Resolve field types before preserving historical public class module names.
+# Resolve field types for public dataclass introspection.
 # Dataclass constructor/field contracts stay unchanged; introspection needs no facade import.
 for _public_hint_class in (AzureSubmissionPreview,):
     _public_field_hints = _class_type_hints(_public_hint_class, include_extras=True)
@@ -333,11 +332,3 @@ for _public_hint_class in (AzureSubmissionPreview,):
         name: _public_field_hints[name] for name in _public_hint_class.__annotations__
     }
 del _public_hint_class, _public_field_hints
-
-for _identity_export in (
-    AzureSubmissionPreview,
-    azure_backend_profile,
-    AzureQuantumProvider,
-):
-    _identity_export.__module__ = "flagquantum.remote.qpu.azure"
-del _identity_export

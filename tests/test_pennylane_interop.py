@@ -9,6 +9,12 @@ import torch
 
 import flagquantum as fq
 from flagquantum import Circuit
+from flagquantum.algorithms.optimization.ground_state import (
+    GroundStateOptimizer,
+    GroundStateVQERequest,
+    PauliSum,
+    PauliSumTerm,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 from flagquantum.core.parameters import Parameter
@@ -23,12 +29,6 @@ from flagquantum.ecosystem.pennylane import (
 )
 from flagquantum.ecosystem.pennylane.research_provider import (
     PennyLaneLightningResearchVQEProvider,
-)
-from flagquantum.services import (
-    GroundStateOptimizer,
-    GroundStateVQERequest,
-    PauliSum,
-    PauliSumTerm,
 )
 
 qml = pytest.importorskip("pennylane")

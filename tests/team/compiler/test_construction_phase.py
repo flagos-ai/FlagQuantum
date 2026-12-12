@@ -4,14 +4,14 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.codegen.arithmetic import schedule_arithmetic
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.codegen.arithmetic import schedule_arithmetic
+from flagquantum.compiler.construction.scheduling.selection import (
     ConstructionBudget,
     select_arithmetic,
 )
-from flagquantum.compiler._construction.verification.bindings import verify_bindings
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.construction.verification.bindings import verify_bindings
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.core.ir import CircuitIR, Instruction
 
 pytestmark = pytest.mark.unit
@@ -93,7 +93,7 @@ def test_direct_input_predicate_needs_no_work_or_value_target():
     graph = capture(bit, {"x": 1})
     inputs, _ = bindings(graph)
     verify_bindings(
-        (graph,), inputs, (), entry=graph.name, n_wires=1, output_mode="phase"
+        (graph,), inputs, (), entry=graph.name, n_qubits=1, output_mode="phase"
     )
     result = schedule_arithmetic(
         (graph,), inputs, (), entry=graph.name, n_qubits=1, output_mode="phase"
@@ -130,7 +130,7 @@ def test_wide_return_value_target_unknown_mode_and_zero_obligations_are_refused(
                 inputs,
                 output,
                 entry=graph.name,
-                n_wires=3,
+                n_qubits=3,
                 workspace=workspace,
                 workspace_state=state,
                 output_mode=mode,
@@ -150,7 +150,7 @@ def test_full_phase_and_inverse_count_against_the_existing_operation_budget(stra
 def test_an_unadmitted_prefix_gate_cannot_silently_use_a_wrong_adjoint(
     monkeypatch, kind
 ):
-    from flagquantum.compiler._construction.codegen import arithmetic as lowering
+    from flagquantum.compiler.construction.codegen import arithmetic as lowering
 
     monkeypatch.setattr(
         lowering,
@@ -212,7 +212,7 @@ def test_phase_preparation_cannot_touch_predicate_workspace_or_a_hidden_output()
 
 
 def test_projective_basis_paths_and_non_native_preparation_are_not_admitted():
-    from flagquantum.compiler._construction.scheduling.target import PHASE_BASIS, Target
+    from flagquantum.compiler.construction.scheduling.target import PHASE_BASIS, Target
     from flagquantum.compiler.topology.coupling import CouplingMap
 
     graph = capture(marked, {"x": 2, "y": 2})

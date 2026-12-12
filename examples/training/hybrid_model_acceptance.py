@@ -48,9 +48,7 @@ def classifier_run(steps: int, backend: str = "pytorch") -> dict[str, object]:
     fqt.seed_everything(480)
     model = HybridQuantumClassifier(
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
-                backend=backend, allow_backend_fallback=False
-            ),
+            options=fq.ExecutionOptions(backend=backend, allow_backend_fallback=False),
             observable_qubits=(1,),
         ),
         deployment_binding={"provider": "local", "target": "simulator"},
@@ -88,9 +86,7 @@ def classifier_run(steps: int, backend: str = "pytorch") -> dict[str, object]:
 def energy_run(steps: int, backend: str) -> dict[str, object]:
     fqt.seed_everything(481)
     policy = fq.RuntimePolicy(
-        execution_options=fq.ExecutionOptions(
-            backend=backend, allow_backend_fallback=False
-        ),
+        options=fq.ExecutionOptions(backend=backend, allow_backend_fallback=False),
         observable="hamiltonian",
         observable_qubits=(0, 1),
     )

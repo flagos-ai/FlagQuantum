@@ -19,7 +19,7 @@ from flagquantum.algorithms.chemistry.models.problem import (
     from_native_molecule,
 )
 from flagquantum.algorithms.chemistry.molecular import create_molecular_hamiltonian
-from flagquantum.algorithms.optimizers.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
 from flagquantum.compiler import ResourceEstimate
 from flagquantum.core.operators.fermion import (
     FermionOperator,

@@ -32,7 +32,9 @@ except ModuleNotFoundError:  # direct script execution
     )
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_ARTIFACT = ROOT / "artifacts/split_real_imag_optimizer_a800_20260825.json"
+DEFAULT_ARTIFACT = (
+    ROOT / "artifacts/validation/split_real_imag_optimizer_a800_20260825.json"
+)
 CONTRACT = (
     ROOT
     / "contracts"

@@ -99,7 +99,7 @@ A definition name needs no exclusion rule at all. It is reachable only as a Pyth
 identifier, and the four places the package spells one as a literal were checked by
 hand: `kernels/catalog/implementations.py` and `kernels/triton/*.py` declare it as
 a source-level catalog `symbol` (the stable kernel identity is the `FQKI-*` id),
-and `simulation/native_cpu/__init__.py` and `simulation/pauli.py` list it in
+and `simulation/kernels/native_cpu/__init__.py` and `simulation/pauli.py` list it in
 `__all__`. The same rename updates all four.
 """
 
@@ -134,6 +134,7 @@ if not __package__:
 
 from tools.architecture.source_relocations import (  # noqa: E402
     source_identity,
+    source_path,
 )
 from tools.architecture.source_relocations import (  # noqa: E402
     source_location as source_location,
@@ -368,7 +369,12 @@ def supersedes(name: str, replacement: str) -> bool:
 def is_public_module(path: Path, package_root: Path) -> bool:
     """Whether `path` belongs to the package's public import surface."""
 
-    for component in path.relative_to(package_root).parts:
+    parts = path.relative_to(package_root).parts
+    # The structured frontend package contains compiler implementation details.
+    # The published entry points remain on flagquantum.compiler.
+    if parts[:3] == ("compiler", "frontends", "structured"):
+        return False
+    for component in parts:
         if not component.startswith("_"):
             continue
         if component == "__init__.py":
@@ -870,7 +876,7 @@ def attribute_census(package_root: Path | None = None) -> AttributeCensus:
 
 
 DOCUMENTATION_EXCLUDED_PREFIXES = (
-    "benchmarks/results/",
+    "artifacts/benchmarks/",
     "docs/api-changes/",
     "docs/development/",
 )
@@ -925,7 +931,7 @@ def documentation_files(repository_root: Path | None = None) -> tuple[str, ...]:
     ``docs/development`` states what the tree said on its date, so it must be able
     to quote the retired spelling; rewriting those would destroy the evidence the
     migration rests on. The naming reference is the same case: naming both
-    spellings is its entire job. ``benchmarks/results`` is raw recorded evidence --
+    spellings is its entire job. ``artifacts/benchmarks`` is raw recorded evidence --
     the source of a run that produced a number -- and ``AGENTS.md`` forbids
     rewriting recorded evidence, so a stale spelling there is a fact about a past
     measurement rather than an instruction to a reader.
@@ -941,7 +947,13 @@ def documentation_files(repository_root: Path | None = None) -> tuple[str, ...]:
     ).stdout
     return tuple(
         name
-        for name in sorted(set(listed.decode("utf-8").split("\0")))
+        for name in sorted(
+            {
+                source_path(root, entry).relative_to(root).as_posix()
+                for entry in listed.decode("utf-8").split(chr(0))
+                if entry
+            }
+        )
         if name.endswith(".md")
         and name not in DOCUMENTATION_EXCLUDED_FILES
         and not name.startswith(DOCUMENTATION_EXCLUDED_PREFIXES)
@@ -1016,7 +1028,13 @@ def prose_noun_census(
     ).stdout
     totals: Counter[str] = Counter()
     files: Counter[str] = Counter()
-    for name in sorted(set(listed.decode("utf-8").split("\0"))):
+    for name in sorted(
+        {
+            source_path(root, entry).relative_to(root).as_posix()
+            for entry in listed.decode("utf-8").split(chr(0))
+            if entry
+        }
+    ):
         if not name.endswith(".md"):
             continue
         text = (root / name).read_text(encoding="utf-8", errors="replace")

@@ -1,6 +1,8 @@
 name: FlagOS Hardware Regression
 
 on:
+  schedule:
+    - cron: "47 3 * * 1"
   workflow_dispatch:
     inputs:
       platform:
@@ -52,7 +54,7 @@ jobs:
       - name: Validate checked-in development evidence
         run: >-
           python tools/validation/validate_flagos_reference_evidence.py
-          artifacts/flagos_cuda_reference_a800_20260824.json
+          artifacts/validation/flagos_cuda_reference_a800_20260824.json
       - name: Run focused CPU contract tests
         run: >-
           python -m pytest
@@ -83,7 +85,7 @@ jobs:
           path: hardware-run/
 
   prepare-ascend-source:
-    if: ${{ inputs.platform == 'ascend-910c' }}
+    if: ${{ github.event_name == 'schedule' || inputs.platform == 'ascend-910c' }}
     runs-on: ubuntu-latest
     concurrency:
       group: flagquantum-gh-2
@@ -108,7 +110,7 @@ jobs:
           compression-level: 0
 
   ascend-910c-native:
-    if: ${{ inputs.platform == 'ascend-910c' }}
+    if: ${{ github.event_name == 'schedule' || inputs.platform == 'ascend-910c' }}
     needs: prepare-ascend-source
     runs-on: [self-hosted, linux, ARM64, ascend-910c, flagquantum-ascend-910c]
     concurrency:

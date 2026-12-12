@@ -29,9 +29,9 @@ import torch
 import flagquantum as fq
 from flagquantum.core.ir import CircuitIR, Instruction, IRValidationError
 from flagquantum.core.operators.schema import get_operator_schema
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.errors import CapabilityError, FlagQuantumError, ValidationError
 from flagquantum.runtime.dynamic import run_dynamic
-from flagquantum.runtime.dynamic.circuit import DynamicCircuit
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
 from flagquantum.simulation.gate_matrix import gate_matrix
 

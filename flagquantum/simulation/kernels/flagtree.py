@@ -46,6 +46,20 @@ def require_flagtree_tle_primitive(primitive: str, *, backend: str) -> str:
     return registry_backend
 
 
+def require_flagos_tle(device: str) -> str:
+    """Resolve the concrete active compiler target behind a FlagOS request."""
+    from flagquantum.errors import CapabilityError
+
+    try:
+        module: Any = getattr(torch, "flagos")
+        with module.device(device):
+            runtime: Any = import_module("triton.runtime")
+            target = str(runtime.driver.active.get_current_target().backend)
+            return require_flagtree_tle_primitive("load", backend=target)
+    except (ImportError, OSError, RuntimeError, ValueError, AttributeError) as exc:
+        raise CapabilityError(f"FlagOS TLE kernels are unavailable: {exc}") from exc
+
+
 def apply_complex64_local_1q_tle(
     state: torch.Tensor,
     matrix: torch.Tensor,
@@ -84,7 +98,7 @@ def apply_complex64_local_1q_tle(
 
     require_flagtree_tle_primitive("load", backend=state.device.type)
     kernel: Any = import_module(
-        ".triton.extensions.tle.statevector_gates",
+        ".triton.extensions.tle.statevector.gates",
         package=__package__,
     )
     return cast(
@@ -135,7 +149,7 @@ def apply_complex64_transpose_1q_tle_inplace(
     matrix = matrix.to(device=state.device, dtype=state.dtype).contiguous()
     require_flagtree_tle_primitive("load", backend=state.device.type)
     kernel: Any = import_module(
-        ".triton.extensions.tle.statevector_gates",
+        ".triton.extensions.tle.statevector.gates",
         package=__package__,
     )
     return cast(
@@ -188,7 +202,7 @@ def fused_complex64_sharded_1q_vjp_adjoint_tle(
     ).contiguous()
     require_flagtree_tle_primitive("load", backend=local_before.device.type)
     kernel: Any = import_module(
-        ".triton.extensions.tle.statevector_adjoint",
+        ".triton.extensions.tle.statevector.adjoint",
         package=__package__,
     )
     return cast(
@@ -234,7 +248,7 @@ def pack_complex64_control_one_tle(
 
     require_flagtree_tle_primitive("load", backend=state.device.type)
     kernel: Any = import_module(
-        ".triton.extensions.tle.statevector_transport",
+        ".triton.extensions.tle.statevector.transport",
         package=__package__,
     )
     return cast(
@@ -284,7 +298,7 @@ def unpack_complex64_control_one_tle(
 
     require_flagtree_tle_primitive("load", backend=packed.device.type)
     kernel: Any = import_module(
-        ".triton.extensions.tle.statevector_transport",
+        ".triton.extensions.tle.statevector.transport",
         package=__package__,
     )
     kernel.launch_complex64_control_one_unpack_tle(

@@ -59,7 +59,7 @@ def main() -> None:
     for mode in ("statevector", "mps", "tensor_network"):
         result = fq.run(
             preflight_circuit,
-            options=fq.ExecutionOptions(mode=mode, precision="complex64"),
+            options=fq.ExecutionOptions(method=mode, precision="complex64"),
             outputs=output,
         )
         value = result.expectation()

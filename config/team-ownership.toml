@@ -11,10 +11,12 @@ protected_paths = [
     "pyproject.toml",
     "flagquantum/__init__.py",
     "flagquantum/_api.py",
+    "flagquantum/_benchmark_cli.py",
     # PEP 561 package marker: changing its presence changes distribution typing
     # semantics, so it is governed with the other release-level package files.
     "flagquantum/py.typed",
     "flagquantum/core/_artifacts.py",
+    "flagquantum/core/artifacts/program/**",
     # FlagQuantum IR is the single source of truth. It was a flat module until
     # the Phase 4 activation split it into a package whose `__init__.py` is the
     # former module plus one deepened relative import. The glob below matches
@@ -39,10 +41,9 @@ protected_paths = [
     "tools/**",
     # Release, deployment, and repository-level configuration. No development
     # team owns these; a change here is coordinated by Integration.
-    "ci/**",
     "docker/**",
-    ".coveragerc",
     ".dockerignore",
+    ".editorconfig",
     ".env.example",
     ".gitattributes",
     ".gitignore",
@@ -57,20 +58,17 @@ protected_paths = [
     "CONTRIBUTING.md",
     "GOVERNANCE.md",
     "LICENSE",
+    "NOTICE",
     "MANIFEST.in",
     "README.md",
     "SECURITY.md",
-    "capability-maturity.toml",
-    "compose.dev.yaml",
-    "conftest.py",
-    "dependency-policy.toml",
+    "SUPPORT.md",
+    "tests/conftest.py",
     # The declaration table `tools/release/check_evidence_revisions.py` reads. It records
     # which revisions of the checked-in evidence are obtainable and which are not,
     # so an edit to it changes what the repository discloses about its own
     # evidence rather than what one team implements -- the same class as
     # `capability-maturity.toml` above.
-    "evidence-revision-origins.toml",
-    "pytest.ini",
     "setup.py",
     # Attribution and source provenance for the native fermionic migration.
     "third_party/openfermion/**",
@@ -85,7 +83,6 @@ shared_paths = [
     "docs/**",
     # Published or generated content rather than a domain implementation:
     # figures, sealed evidence, and workshop material. Any team may add to them.
-    "assets/**",
     "artifacts/**",
 ]
 
@@ -115,15 +112,12 @@ owns = [
     "flagquantum/core/**",
     "flagquantum/circuit.py",
     "flagquantum/experimental/**",
-    "flagquantum/noise/**",
-    "flagquantum/observables/**",
     "flagquantum/qec/**",
     # Top-level package modules owned by core: the backend-neutral exception
     # vocabulary, the stable operator face over `core/operator_schema.py`, and
     # the parameter-shift utilities that operate on `core/ir/` programs.
     "flagquantum/errors.py",
     "flagquantum/gradients.py",
-    "flagquantum/operators/**",
 ]
 
 [teams.compiler]
@@ -150,7 +144,6 @@ branch = "refactor/vnext-team-simulation"
 worktree = "FlagQuantum-vNext-simulation"
 owns = [
     "flagquantum/simulation/**",
-    "flagquantum/lindblad/**",
     "flagquantum/runtime/executors/**",
 ]
 
@@ -168,9 +161,6 @@ worktree = "FlagQuantum-vNext-execution"
 owns = [
     "flagquantum/compute/remote/**",
     "flagquantum/compute/realtime/**",
-    "flagquantum/realtime/**",
-    "flagquantum/remote/**",
-    "flagquantum/deployment/**",
     "flagquantum/runtime/target_execution.py",
 ]
 
@@ -185,7 +175,6 @@ owns = [
 branch = "refactor/vnext-team-agent-services"
 worktree = "FlagQuantum-vNext-agent"
 owns = [
-    "flagquantum/services/**",
     "flagquantum/synth/**",
 ]
 
@@ -203,6 +192,6 @@ owns = [
 branch = "refactor/vnext-team-verification"
 worktree = "FlagQuantum-vNext-verification"
 owns = [
-    "flagquantum/benchmarking/**",
-    "flagquantum/testing/**",
+    "benchmarks/src/flagquantum_benchmarks/**",
+    "tools/validation/src/flagquantum_validation/**",
 ]

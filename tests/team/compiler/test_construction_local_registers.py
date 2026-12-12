@@ -5,19 +5,19 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.codegen.arithmetic import Schedule
-from flagquantum.compiler._construction.codegen.register_expansion import (
+from flagquantum.compiler.construction.codegen.arithmetic import Schedule
+from flagquantum.compiler.construction.codegen.register_expansion import (
     expand_register_calls,
 )
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     register_ports,
     register_type,
     verify_register_program,
 )
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,
@@ -26,7 +26,7 @@ from flagquantum.compiler.frontends._structured.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.register_program_cases import Registers
 from tools.synthesis_compiler_examples.local_registers.main import (
     local_composition,

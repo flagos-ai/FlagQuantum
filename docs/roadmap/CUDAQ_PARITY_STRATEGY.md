@@ -16,7 +16,7 @@ them:
 | Question | Authority |
 | --- | --- |
 | Which capabilities must exist, and their current status | `contracts/cudaq-parity-matrix.toml`, generated into `docs/reference/CUDAQ_PARITY_MATRIX.md` |
-| What FlagQuantum may depend on, and how a dependency is adopted | [`dependency-policy.toml`](../../dependency-policy.toml) plus engineering decision principle 6 |
+| What FlagQuantum may depend on, and how a dependency is adopted | [`config/dependency-policy.toml`](../../config/dependency-policy.toml) plus engineering decision principle 6 |
 | Whether the programme is authorized to run beside the CPU vertical path | [ADR ARCH-012](../architecture/decisions/ARCH_012_CUDAQ_PARITY_CONTROL_SEQUENCE.md), **Approved** |
 
 ARCH-012 is approved. The control sequence in
@@ -161,11 +161,11 @@ a protocol that measures nothing cannot be read as a transport.
 Four rows moved from `unsupported` to `partial` in wave 6, when the matrix and
 the registry were reconciled against the tree and four modules that already
 existed turned out to have no entry and no row: `fermion_operator_algebra` now
-names [fermion.py](../../flagquantum/observables/fermion.py), whose Jordan-Wigner
+names [fermion.py](../../flagquantum/core/operators/fermion.py), whose Jordan-Wigner
 image is the `Observable` the existing execution path measures, with the
 Bravyi-Kitaev, parity, and ternary-tree encodings still absent;
 `boson_operator_algebra` now names
-[boson.py](../../flagquantum/observables/boson.py), whose dense value is a
+[boson.py](../../flagquantum/core/operators/boson.py), whose dense value is a
 reference with no bosonic backend behind it; `chemistry_domain_library` now names
 [chemistry.py](../../flagquantum/algorithms/chemistry/__init__.py), which is the ansatz
 half of the row and none of the integral driver; and `resource_estimation` now
@@ -243,7 +243,7 @@ exists" as the row, is the whole content of this move.
 `classical_control_flow` moved from `unsupported` to `partial` in the same
 wave, and three reasons beside it were corrected in the same change, because the
 `language_and_programming_model` domain was describing a repository that no longer
-existed. [capture.py](../../flagquantum/compiler/frontends/_structured/capture.py) has been a
+existed. [capture.py](../../flagquantum/compiler/frontends/structured/capture.py) has been a
 restricted Python AST bridge since before this document was written: it reads one
 selected synchronous function, carries classical values with real def-use through
 `Value`, `Operation`, `Block`, and `Region`, verifies them with an SSA pass that
@@ -387,7 +387,7 @@ adapters both hand back a job with its own status, result, cancellation, and
 private receipt -- so what CUDA-Q's asynchronous multi-QPU option adds is not
 asynchrony at all. It is the fan-out: one program, several targets, and streams
 that progress independently.
-[submit_to_targets](../../flagquantum/remote/jobs.py) supplies it. It materializes
+[submit_to_targets](../../flagquantum/compute/remote/jobs.py) supplies it. It materializes
 the program to an IR once before contacting anything, hands each target its own
 submission to a thread pool, and reports in the order the caller named the targets
 rather than the order the network answered. A target that refuses the program is
@@ -647,13 +647,13 @@ explicitly not scalability evidence, and neither is any later single-node result
 
 Borrowing a vendor-neutral project is permitted, and is the intended route for the
 `B_open_neutral` rows. It is not unrestricted: every adoption remains subject to
-`dependency-policy.toml` and to engineering decision principle 6, which requires a
+`config/dependency-policy.toml` and to engineering decision principle 6, which requires a
 documented need, an ownership boundary, a licence and supply-chain review, a
 replacement interface, and an exit plan.
 
 No project below is a core dependency; a core install brings PyTorch only. The
 entries already declared as optional extras - `stim`, `pymatching` and `cotengra` -
-are pinned in `dependency-policy.toml`, and that file, not this table, is where a
+are pinned in `config/dependency-policy.toml`, and that file, not this table, is where a
 declared extra's version range and classified owner live. The table records
 ownership of the **licence check**, not approval to adopt. Licences were read from
 each project's own repository metadata on 2026-09-30; the licence column must be
@@ -689,7 +689,7 @@ Four rules govern this table.
    Depending on a third party for statevector, tensor-network, or dynamics
    execution would recreate the problem the programme exists to solve.
 3. **Borrowing a project does not borrow its support model.** An adopted project
-   needs a named internal owner, a pinned version in `dependency-policy.toml`, and
+   needs a named internal owner, a pinned version in `config/dependency-policy.toml`, and
    an exit plan, in the same way the existing interop extras have.
 4. **A copyleft licence is a different proposition from a permissive one, and the
    table records the difference.** "Vendor-neutral" and "may be used" are not the
@@ -749,7 +749,7 @@ of a narrative.
   the scoreboard; `tools/architecture/parity_matrix.py --check` fails on drift and is wired into
   CI.
 - A probe may claim `measured` only with a landed payload under
-  `benchmarks/results/` that `benchmarks/audit_results.py` accepts, together with
+  `artifacts/benchmarks/` that `benchmarks/audit_results.py` accepts, together with
   the source revision, container image, environment, and methodology recorded
   beside it.
 - Every `supported` row names a `capability-maturity.toml` entry. Traceability runs
@@ -791,4 +791,4 @@ This document is refreshed when the goal statement changes, when an
 dropped, or when a § 6 declination is revisited. It is an intent document and is
 registered as such in [`docs/source_of_truth.json`](../source_of_truth.json);
 capability facts belong in the contract, and measured results belong in
-`benchmarks/results/`.
+`artifacts/benchmarks/`.

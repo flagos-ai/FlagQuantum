@@ -10,12 +10,12 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.rydberg_native_dynamics import native_pair_plan
 from flagquantum.errors import CapabilityError, SerializationError
 from flagquantum.experimental.simulation import RydbergProgram
 from flagquantum.runtime.evolution._plan import _identity
-from flagquantum.simulation.dynamics.lindblad import EvolutionValidationError
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -332,7 +332,7 @@ def test_float32_binding_capture_has_no_implicit_float64_contract() -> None:
 
 
 def test_low_level_mathematical_api_does_not_gain_native_dispatch() -> None:
-    from flagquantum.simulation.dynamics.lindblad import evolve_density_matrix
+    from flagquantum.simulation.dynamics.lindblad.evolution import evolve_density_matrix
 
     p = pulse()
     with pytest.raises(EvolutionValidationError):
@@ -482,7 +482,7 @@ def test_simultaneous_pair_drive_matches_dense_unitary_and_rydberg_blockade() ->
 def test_unconditional_assembly_refuses_observations_before_grid_work(
     opcode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from flagquantum.simulation.dynamics import rydberg
+    from flagquantum.simulation.dynamics.rydberg import model as rydberg
 
     record = pulse().to_ir()
     function = record.functions[0]

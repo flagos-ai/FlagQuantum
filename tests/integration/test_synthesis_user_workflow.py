@@ -12,7 +12,7 @@ from examples.synthesis.tutorials.getting_started.trial.main import polynomial, 
 from flagquantum import synth
 from flagquantum.core.ir import Instruction
 from flagquantum.runtime.execution_plan import ExecutionPlan
-from flagquantum.synth import _readout as readout
+from flagquantum.runtime.results import readout
 
 pytestmark = pytest.mark.integration
 
@@ -176,7 +176,7 @@ def test_changed_options_same_size_program_and_logical_bindings_are_refused() ->
         instructions=(*program.circuit.instructions, Instruction("x", (0,))),
     )
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

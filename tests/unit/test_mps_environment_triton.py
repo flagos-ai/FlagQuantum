@@ -5,8 +5,8 @@ import torch
 
 pytest.importorskip("triton")
 
-import flagquantum.simulation.kernels.triton.mps_environment as mps_environment
-from flagquantum.simulation.kernels.triton.mps_environment import (
+import flagquantum.simulation.kernels.triton.mps.environment as mps_environment
+from flagquantum.simulation.kernels.triton.mps.environment import (
     fused_mps_environment_transfer,
 )
 

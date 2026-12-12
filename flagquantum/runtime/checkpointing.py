@@ -18,7 +18,7 @@ from typing import get_type_hints as _class_type_hints
 import torch
 
 from flagquantum.compute.local import get_platform_runtime
-from flagquantum.core.ir import IR_VERSION, ensure_circuit_ir
+from flagquantum.core.ir.circuit import IR_VERSION, ensure_circuit_ir
 from flagquantum.errors import ExecutionError
 
 _LEGACY_TRAINING_STATE_VERSION = "flagquantum.training_state.v1"
@@ -211,7 +211,7 @@ def _topology(module: torch.nn.Module) -> dict[str, Any]:
     backend = str(dist.get_backend()) if initialized else "single_process"
     state_group = getattr(owner, "_state_process_group", None)
     distributed_state = (
-        getattr(getattr(owner, "policy", None), "mode", None) == "statevector"
+        getattr(getattr(owner, "policy", None), "method", None) == "statevector"
         and actual_world_size > 1
     )
     if initialized and (state_group is not None or distributed_state):

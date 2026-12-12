@@ -20,7 +20,7 @@ def test_capability_contracts_are_grouped_and_parseable() -> None:
     assert contracts
     for contract in contracts:
         payload = tomllib.loads(contract.read_text(encoding="utf-8"))
-        assert payload["schema"].startswith("flagquantum_")
+        assert payload["schema"].startswith(("flagquantum_", "flagquantum."))
 
 
 def test_repository_layout_does_not_regress() -> None:

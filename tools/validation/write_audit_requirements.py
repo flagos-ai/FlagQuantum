@@ -30,7 +30,8 @@ def installed_audit_requirements() -> tuple[str, ...]:
         audit_requirement(name, distribution.version)
         for distribution in distributions()
         if (name := distribution.metadata.get("Name"))
-        and canonicalize_name(name) != "flagquantum"
+        and canonicalize_name(name)
+        not in {"flagquantum", "flagquantum-benchmarks", "flagquantum-validation"}
     }
     return tuple(sorted(requirements))
 

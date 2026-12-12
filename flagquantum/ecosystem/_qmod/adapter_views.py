@@ -5,13 +5,13 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from flagquantum.compiler.frontends._structured.model import (
+from flagquantum.compiler.construction.verification.register_profile import (
+    register_width,
+)
+from flagquantum.compiler.frontends.structured.model import (
     Value,
 )
 
-from ...compiler._construction.verification.register_profile import (
-    register_width,
-)
 from .adapter_model import (
     _INTRINSICS,
     _STATIC_GATES,

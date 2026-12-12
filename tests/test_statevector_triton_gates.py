@@ -44,7 +44,7 @@ def _reference_local_2q(
 
 def test_generic_local_2q_matches_layout_reference_and_exact_alias() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         apply_complex64_local_2q,
     )
 
@@ -87,7 +87,7 @@ def test_generic_local_2q_matches_layout_reference_and_exact_alias() -> None:
 
 def test_generic_local_2q_rejects_unsupported_contracts() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         apply_complex64_local_2q,
     )
 
@@ -124,21 +124,15 @@ def test_public_local_2q_runtime_uses_catalog(monkeypatch) -> None:
     _require_cuda()
     monkeypatch.setenv("FQ_TRITON_TWO_QUBIT_MATRIX", "1")
     routes: list[str] = []
-    require_cataloged_kernel = (
-        two_qubit_matrix_dispatch._require_two_qubit_matrix_kernel
-    )
+    load_launcher = two_qubit_matrix_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
         two_qubit_matrix_dispatch,
-        "_require_two_qubit_matrix_kernel",
+        "_load_cataloged_tensor_kernel",
         capture_catalog_route,
     )
     generator = torch.Generator(device="cuda").manual_seed(47)
@@ -220,7 +214,7 @@ def test_public_local_2q_gradient_request_preserves_reference(monkeypatch) -> No
 
 def test_control_one_pack_unpack_matches_index_reference() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         pack_complex64_control_one,
         unpack_complex64_control_one,
     )
@@ -258,7 +252,7 @@ def test_control_one_pack_unpack_matches_index_reference() -> None:
 
 def test_local_cx_inplace_matches_index_reference() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         apply_complex64_local_cx_inplace,
     )
 
@@ -279,7 +273,7 @@ def test_local_cx_inplace_matches_index_reference() -> None:
 
 def test_local_cx_segment_matches_reverse_source_permutation() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector_gates import (
+    from flagquantum.simulation.kernels.triton.statevector.gates import (
         _local_cx_segment_positions,
         apply_complex64_local_cx_segment,
     )

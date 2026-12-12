@@ -11,7 +11,7 @@ Examples
 Write a development artifact payload::
 
     OMP_NUM_THREADS=1 python benchmarks/tn_cached_path_throughput.py \
-        --output artifacts/development/tn_cached_path_bookkeeping_cpu_20261027/summary.json
+        --output artifacts/validation/tn_cached_path_bookkeeping_cpu_20261027/summary.json
 
 This is a single-process CPU cost measurement of one internal contraction path.
 It establishes no accelerator, distributed, or universal performance claim.

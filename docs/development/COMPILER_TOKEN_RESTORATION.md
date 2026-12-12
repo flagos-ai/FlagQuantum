@@ -86,7 +86,7 @@ The declaration was published at
 `0f4be70526352c5c43e7274d141dffa538050db1` before application observations.
 The measured implementation is `c1c42c547a34f0eda1937c7a3d8ddd7c95476c49`.
 The only intervening source change annotates the variable-length swap tuple.
-[The archive](evidence/compiler-token-restoration.json) retains the exact module,
+[The archive](../../artifacts/validation/compiler-token-restoration.json) retains the exact module,
 independent tests, upstream sources/license, balanced driver, raw observations
 and supervisor. The first complete run exits zero after 80.034 seconds with
 120 pairs, 240 accepted executions and no execution failure. This is successful

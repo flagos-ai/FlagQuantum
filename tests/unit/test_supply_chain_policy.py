@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.architecture.check_dependency_policy import load_toml
 from tools.release.validate_sbom import sbom_errors
 
 pytestmark = pytest.mark.unit
@@ -10,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_ci_has_coverage_security_and_sbom_gates():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    coverage_config = (ROOT / ".coveragerc").read_text()
+    coverage_config = load_toml(ROOT / "pyproject.toml")["tool"]["coverage"]["run"][
+        "omit"
+    ]
     assert "python tools/ci/check_coverage.py" in workflow
     assert "flagquantum/benchmarking/*" in coverage_config
     assert "flagquantum/simulation/kernels/triton/*" in coverage_config
@@ -42,7 +45,11 @@ def test_supply_chain_audits_a_fresh_dependency_environment():
     import yaml
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    steps = workflow["jobs"]["supply-chain"]["steps"]
+    job = workflow["jobs"]["supply-chain"]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["concurrency"] == {"group": "flagquantum-gh-2", "queue": "max"}
+    assert job["timeout-minutes"] == 20
+    steps = job["steps"]
     isolation = [
         step
         for step in steps
@@ -55,3 +62,5 @@ def test_supply_chain_audits_a_fresh_dependency_environment():
     )
     assert "pip-audit --strict --disable-pip --no-deps" in audit["run"]
     assert "--ignore-vuln" not in audit["run"]
+    assert audit["timeout-minutes"] == 8
+    assert "--timeout 60" in audit["run"]

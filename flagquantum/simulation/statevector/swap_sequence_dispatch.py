@@ -14,7 +14,11 @@ from flagquantum.simulation.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.kernels.dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 from .dense_fusion_cpu import (
     _apply_swap_sequence,
@@ -68,30 +72,46 @@ def _swap_sequence_shape_supported(
     )
 
 
-def _swap_sequence_kernel_enabled(
+def _swap_sequence_kernel_implementation(
     state: torch.Tensor,
     *,
     swaps: Sequence[tuple[int, int]],
     n_qubits: int,
-) -> bool:
-    """Return whether SV-014 supports this exact public runtime request."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
-    return bool(
+    if not (
         _swap_sequence_dispatch_enabled()
         and _swap_sequence_shape_supported(
             state.shape,
             swaps=swaps,
             n_qubits=n_qubits,
         )
-        and state.is_cuda
-        and state.dtype == torch.complex64
         and state.is_contiguous()
         and not state.is_conj()
         and not state.is_neg()
         and not state.requires_grad
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (state,), _swap_sequence_kernel_match, _IMPLEMENTATION_ID
     )
 
 
+def _swap_sequence_kernel_enabled(
+    state: torch.Tensor,
+    *,
+    swaps: Sequence[tuple[int, int]],
+    n_qubits: int,
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return (
+        _swap_sequence_kernel_implementation(state, swaps=swaps, n_qubits=n_qubits)
+        is not None
+    )
+
+
+@lru_cache(maxsize=32)
 def _swap_sequence_kernel_match(*, device_type: str, dtype: str) -> KernelMatchResult:
     """Match the SWAP-sequence kernel against its catalog contract."""
 
@@ -125,16 +145,16 @@ def _apply_cataloged_swap_sequence(
     state: torch.Tensor,
     *,
     swaps: tuple[tuple[int, int], ...],
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute cataloged SV-014 after exact authorization."""
 
-    _require_swap_sequence_kernel(
-        device_type=state.device.type,
-        dtype=str(state.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.statevector_swap import (
-        apply_complex64_local_swap_sequence,
-    )
+    if implementation is None:
+        implementation = _require_swap_sequence_kernel(
+            device_type=state.device.type,
+            dtype=str(state.dtype).removeprefix("torch."),
+        )
+    apply_complex64_local_swap_sequence = _load_cataloged_tensor_kernel(implementation)
 
     return apply_complex64_local_swap_sequence(state, swaps=swaps)
 
@@ -147,13 +167,16 @@ def _try_apply_cataloged_swap_sequence(
 ) -> torch.Tensor | None:
     """Route an evidenced SWAP sequence, or preserve the reference path."""
 
-    if not _swap_sequence_kernel_enabled(
+    implementation = _swap_sequence_kernel_implementation(
         state,
         swaps=swaps,
         n_qubits=n_qubits,
-    ):
+    )
+    if implementation is None:
         return None
-    return _apply_cataloged_swap_sequence(state, swaps=swaps)
+    return _apply_cataloged_swap_sequence(
+        state, swaps=swaps, implementation=implementation
+    )
 
 
 def _apply_swap_sequence_step(
@@ -188,9 +211,11 @@ def _swap_sequence_policy(
         state.device.type == "cpu" and _cpu_swap_sequence_fusion_enabled()
     )
     enable_triton_dispatch = bool(
-        state.is_cuda
-        and state.dtype == torch.complex64
-        and _swap_sequence_dispatch_enabled()
+        _swap_sequence_dispatch_enabled()
+        and _find_cataloged_operand_kernel(
+            (state,), _swap_sequence_kernel_match, _IMPLEMENTATION_ID
+        )
+        is not None
     )
     if enable_cpu_fusion:
         return True, enable_triton_dispatch, (2, None)

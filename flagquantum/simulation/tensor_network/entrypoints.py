@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from math import sqrt
+from typing import Any, Literal
 
 import torch
 
@@ -12,26 +13,12 @@ from .contraction import (
     _contract_nodes_sliced,
 )
 from .local import (
-    build_local_tensor_network,
     ensure_local_tensor_network_plan,
     run_local_tensor_network,
 )
 from .models import (
     TensorNetworkContractionPlan,
-    TensorNetworkExpectationPlan,
     TensorNetworkNode,
-)
-from .observables import (
-    build_tensor_network_expectation as _build_tensor_network_expectation,
-)
-from .observables import (
-    build_tensor_network_hamiltonian_expectation as _build_tensor_network_hamiltonian_expectation,
-)
-from .observables import (
-    build_tensor_network_hamiltonian_expectations as _build_tensor_network_hamiltonian_expectations,
-)
-from .observables import (
-    tensor_network_expectation_ps as _tensor_network_expectation_ps,
 )
 from .observables import (
     tensor_network_expectations as _tensor_network_expectations,
@@ -40,77 +27,6 @@ from .path_search import _contract_nodes_greedy
 from .state import (
     TensorNetworkState,
 )
-
-
-def build_tensor_network(
-    circuit_or_ir: Any,
-    *,
-    bsz: int = 1,
-    device: torch.device | str = "cpu",
-    dtype: torch.dtype | None = None,
-) -> TensorNetworkContractionPlan:
-    """Build a general tensor-network contraction plan from a circuit or IR."""
-
-    return build_local_tensor_network(
-        circuit_or_ir, bsz=bsz, device=device, dtype=dtype
-    )
-
-
-def build_tensor_network_expectation(
-    plan_or_circuit: TensorNetworkContractionPlan | Any,
-    *,
-    z: Sequence[int] | None = None,
-    x: Sequence[int] | None = None,
-    y: Sequence[int] | None = None,
-) -> TensorNetworkExpectationPlan:
-    """Build a direct tensor-network expectation plan for a Pauli product."""
-
-    return _build_tensor_network_expectation(plan_or_circuit, x=x, y=y, z=z)
-
-
-def build_tensor_network_hamiltonian_expectation(
-    plan_or_circuit: TensorNetworkContractionPlan | Any,
-    hamiltonian: Any,
-) -> TensorNetworkExpectationPlan:
-    """Build one exact MPO tensor network for a sum of Pauli products."""
-
-    return _build_tensor_network_hamiltonian_expectation(plan_or_circuit, hamiltonian)
-
-
-def build_tensor_network_hamiltonian_expectations(
-    plan_or_circuit: TensorNetworkContractionPlan | Any,
-    hamiltonians: Sequence[Any],
-) -> TensorNetworkExpectationPlan:
-    """Build one exact block-MPO network for several Hamiltonian expectations."""
-
-    return _build_tensor_network_hamiltonian_expectations(plan_or_circuit, hamiltonians)
-
-
-def tensor_network_expectation_ps(
-    plan_or_circuit: TensorNetworkContractionPlan | Any,
-    *,
-    z: Sequence[int] | None = None,
-    x: Sequence[int] | None = None,
-    y: Sequence[int] | None = None,
-    strategy: str = "greedy",
-    max_peak_bytes: int | None = None,
-) -> torch.Tensor:
-    """Directly contract a Pauli-product expectation from a tensor network.
-
-    ``max_peak_bytes`` is a hard peak budget for this contraction: it is sliced to
-    fit the budget and raises when no slicing can, whereas without it ``strategy``
-    is the order that runs. See
-    :func:`flagquantum.simulation.tensor_network.observables.tensor_network_expectation_ps`.
-    """
-
-    return _tensor_network_expectation_ps(
-        plan_or_circuit,
-        x=x,
-        y=y,
-        z=z,
-        strategy=strategy,
-        max_peak_bytes=max_peak_bytes,
-    )
 
 
 def _normalize_bitstring(
@@ -163,30 +79,102 @@ def _basis_projectors(
     return torch.stack(rows).reshape(len(bits), width, 2).to(dtype)
 
 
+def _basis_effect_projection(
+    plan: TensorNetworkContractionPlan,
+    effects: Sequence[tuple[int, Literal["x", "z"], int]],
+) -> tuple[tuple[TensorNetworkNode, ...], tuple[int, ...]]:
+    """Attach selected rank-one covectors while keeping other output labels."""
+    reference = plan.nodes[0].tensor
+    nodes = list(plan.nodes)
+    projectors = _basis_projectors(
+        [[bit for _, _, bit in effects]], device=reference.device, dtype=reference.dtype
+    )
+    for index, (wire, basis, bit) in enumerate(effects):
+        tensor = projectors[0, index].contiguous()
+        name = f"amplitude_projector_{wire}_{bit}"
+        if basis == "x":
+            # Qualtran's one-qubit LEFT effects are the real covectors <+| and <-|.
+            scale = 1 / sqrt(2)
+            tensor = reference.new_tensor((scale, -scale if bit else scale))
+            name = f"amplitude_x_projector_{wire}_{bit}"
+        nodes.append(
+            TensorNetworkNode(
+                tensor=tensor,
+                labels=(plan.output_labels[wire + 1],),
+                name=name,
+                metadata={"qubit": wire, "bit": bit},
+            )
+        )
+    selected = {wire for wire, _, _ in effects}
+    kept = tuple(
+        label
+        for wire, label in enumerate(plan.output_labels[1:])
+        if wire not in selected
+    )
+    return tuple(nodes), (plan.output_labels[0], *kept)
+
+
 def _amplitude_projection(
     plan: TensorNetworkContractionPlan,
     bitstring: int | str | Sequence[int],
 ) -> tuple[tuple[TensorNetworkNode, ...], tuple[int, ...]]:
     """Attach computational-basis projectors to a ket contraction plan."""
-
     bits = _normalize_bitstring(bitstring, plan.n_qubits)
-    reference = plan.nodes[0].tensor
-    nodes = list(plan.nodes)
-    projectors = _basis_projectors(
-        [bits], device=reference.device, dtype=reference.dtype
+    return _basis_effect_projection(
+        plan, tuple((wire, "z", bit) for wire, bit in enumerate(bits))
     )
-    for qubit, (label, bit) in enumerate(
-        zip(plan.output_labels[1:], bits, strict=False)
-    ):
-        nodes.append(
-            TensorNetworkNode(
-                tensor=projectors[0, qubit].contiguous(),
-                labels=(label,),
-                name=f"amplitude_projector_{qubit}_{bit}",
-                metadata={"qubit": qubit, "bit": bit},
-            )
-        )
-    return tuple(nodes), (plan.output_labels[0],)
+
+
+def tensor_network_basis_effect(
+    plan: TensorNetworkContractionPlan,
+    effects: Mapping[int, tuple[Literal["x", "z"], int]],
+) -> torch.Tensor:
+    """Contract specified X/Z bras and return the unnormalized surviving ket.
+
+    The result is batch-major and keeps unprojected qubits in their original
+    order. No sampling or normalization is applied.
+    """
+    for wire, (basis, bit) in effects.items():
+        if type(wire) is not int or not 0 <= wire < plan.n_qubits:
+            raise ValueError("Basis effect wire is outside the contraction plan")
+        if basis not in ("x", "z") or type(bit) is not int or bit not in (0, 1):
+            raise ValueError("Basis effect requires X or Z and a binary bit")
+    nodes, labels = _basis_effect_projection(
+        plan, tuple((wire, *effects[wire]) for wire in sorted(effects))
+    )
+    result, _ = _contract_nodes_greedy(nodes, labels, objective="quality")
+    return result.reshape(plan.bsz, 1 << (len(labels) - 1))
+
+
+def tensor_network_basis_measurement(
+    plan: TensorNetworkContractionPlan, qubit: int, *, basis: Literal["x", "z"]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Consume one quantum output and return the two unnormalized outcome kets.
+
+    Tuple indices give the classical result. Each ket keeps the batch axis
+    and original spectator order. Its squared norm is the outcome probability.
+    """
+    return (
+        tensor_network_basis_effect(plan, {qubit: (basis, 0)}),
+        tensor_network_basis_effect(plan, {qubit: (basis, 1)}),
+    )
+
+
+def discard_basis_measurement_result(
+    outcomes: tuple[torch.Tensor, torch.Tensor],
+) -> torch.Tensor:
+    """Trace the classical result and return the batched survivor density matrix."""
+    branches = torch.stack(outcomes, dim=-2)
+    return branches.transpose(-2, -1) @ branches.conj()
+
+
+def tensor_network_discard_qubit(
+    plan: TensorNetworkContractionPlan, qubit: int
+) -> torch.Tensor:
+    """Trace out a quantum output, keeping the other qubits in their original order."""
+    return discard_basis_measurement_result(
+        tensor_network_basis_measurement(plan, qubit, basis="z")
+    )
 
 
 def _amplitude_batch_projection(

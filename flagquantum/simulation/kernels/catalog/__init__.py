@@ -19,6 +19,7 @@ from .schema import (
     KernelDevice,
     KernelEvidence,
     KernelImplementation,
+    KernelPrecision,
     KernelProvider,
     KernelSemantic,
 )
@@ -36,6 +37,7 @@ __all__ = [
     "KernelCandidate",
     "KernelMatchResult",
     "KernelMismatch",
+    "KernelPrecision",
     "KernelProvider",
     "KernelRejection",
     "KernelRequest",

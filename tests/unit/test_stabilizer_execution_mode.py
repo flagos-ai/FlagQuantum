@@ -41,7 +41,7 @@ def _ghz(n_wires: int) -> fq.Circuit:
 
 
 def _options(**overrides: object) -> fq.ExecutionOptions:
-    values = {"mode": "stabilizer", "shots": 8, "seed": 3}
+    values = {"method": "stabilizer", "shots": 8, "seed": 3}
     values.update(overrides)
     return fq.ExecutionOptions(**values)
 
@@ -146,10 +146,11 @@ def test_a_channel_the_engine_cannot_frame_is_refused_while_planning() -> None:
     caller learns before a plan exists rather than after sampling.
     """
 
-    import flagquantum.noise as noise
+    import flagquantum.core.noise as noise_noise
+    import flagquantum.core.operators.channels as noise_channels
 
-    model = noise.NoiseModel()
-    model.add(("h",), noise.amplitude_damping_channel(0.05))
+    model = noise_noise.NoiseModel()
+    model.add(("h",), noise_channels.amplitude_damping_channel(0.05))
 
     with pytest.raises(
         CapabilityError, match=r"outside that set: instruction 1 'amplitude_damping"
@@ -165,7 +166,7 @@ def test_a_channel_with_an_exact_value_request_is_refused_by_name() -> None:
     with pytest.raises(CapabilityError, match="has no exact value for one"):
         fq.plan(
             circuit,
-            options=fq.ExecutionOptions(mode="stabilizer"),
+            options=fq.ExecutionOptions(method="stabilizer"),
             outputs=[fq.expectation(fq.Z(0))],
         )
 
@@ -188,10 +189,11 @@ def test_the_planning_refusal_is_the_engine_refusal() -> None:
 def test_a_noisy_program_is_still_refused_by_the_stable_noise_rule(mode: str) -> None:
     """The stabilizer route is the second route a channel has, not a third rule."""
 
-    import flagquantum.noise as noise
+    import flagquantum.core.noise as noise_noise
+    import flagquantum.core.operators.channels as noise_channels
 
-    model = noise.NoiseModel()
-    model.add(("h",), noise.depolarizing_channel(0.01))
+    model = noise_noise.NoiseModel()
+    model.add(("h",), noise_channels.depolarizing_channel(0.01))
 
     with pytest.raises(
         ValidationError,
@@ -199,7 +201,7 @@ def test_a_noisy_program_is_still_refused_by_the_stable_noise_rule(mode: str) ->
     ):
         fq.plan(
             fq.Circuit(1).h(0),
-            options=_options(mode=mode),
+            options=_options(method=mode),
             noise_model=model,
         )
 
@@ -248,7 +250,7 @@ def test_a_run_without_shots_or_a_measurement_is_refused() -> None:
         (CapabilityError, ValidationError),
         match="requires an expectation or sampling measurement",
     ):
-        fq.run(_ghz(2), options=fq.ExecutionOptions(mode="stabilizer"))
+        fq.run(_ghz(2), options=fq.ExecutionOptions(method="stabilizer"))
 
 
 def test_a_run_with_an_expectation_and_no_shots_is_planned() -> None:
@@ -260,7 +262,7 @@ def test_a_run_with_an_expectation_and_no_shots_is_planned() -> None:
         _ghz(2).to_ir(),
         measurements=(MeasurementNode("expectation_z", (0,)),),
     )
-    plan = fq.plan(program, options=fq.ExecutionOptions(mode="stabilizer"))
+    plan = fq.plan(program, options=fq.ExecutionOptions(method="stabilizer"))
 
     assert plan.state_mode == "stabilizer"
 

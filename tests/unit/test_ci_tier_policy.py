@@ -11,6 +11,8 @@ def test_ci_tiers_define_commands_and_triggers():
     expected = {
         "pr-default",
         "pr-runtime",
+        "pr-ftqc-reference",
+        "pr-graphviz",
         "pr-distributed",
         "nightly",
         "gpu-scheduled",
@@ -28,7 +30,9 @@ def test_ci_tiers_define_commands_and_triggers():
 
 def test_default_pr_stays_fast_and_local():
     lines = CI_TIERS["pr-default"].command_lines()
-    assert lines == ("python -m pytest -m smoke or unit -q",)
+    assert lines == (
+        "python -m pytest -m (smoke or unit) and not ftqc_reference and not graphviz_render -q",
+    )
     joined = "\n".join(lines)
     assert "distributed_cpu" not in joined
     assert "distributed_accel" not in joined
@@ -39,7 +43,9 @@ def test_default_pr_stays_fast_and_local():
 
 def test_runtime_pr_tier_uses_seeded_integration_marker():
     lines = CI_TIERS["pr-runtime"].command_lines()
-    assert lines == ("python -m pytest -m integration and not slow -q",)
+    assert lines == (
+        "python -m pytest -m integration and not slow and not graphviz_render -q",
+    )
     assert "integration marker" in CI_TIERS["pr-runtime"].proves
 
 
@@ -91,9 +97,9 @@ def test_scheduled_hardware_tiers_do_not_block_default_pr():
 def test_release_tier_runs_fail_closed_benchmark_audits():
     lines = CI_TIERS["release"].command_lines()
     assert "python -m pytest -m not scalability -q" in lines
-    assert "python benchmarks/audit_results.py --input benchmarks/results" in lines
+    assert "python benchmarks/audit_results.py --input artifacts/benchmarks" in lines
     assert (
-        "python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability"
+        "python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability"
         in lines
     )
 
@@ -121,7 +127,7 @@ def test_ci_tier_commands_preserve_arg_boundaries_and_python_substitution():
 def test_nightly_tier_excludes_hardware_multinode_scalability_and_benchmark_contracts():
     lines = CI_TIERS["nightly"].command_lines()
     assert lines == (
-        "python -m pytest -m not benchmark_contract and not scalability and not distributed_multinode and not distributed_accel and not gpu -q",
+        "python -m pytest -m not benchmark_contract and not scalability and not distributed_multinode and not distributed_accel and not gpu and not graphviz_render -q",
     )
     line = lines[0]
     assert "not benchmark_contract" in line
@@ -129,6 +135,7 @@ def test_nightly_tier_excludes_hardware_multinode_scalability_and_benchmark_cont
     assert "not distributed_multinode" in line
     assert "not distributed_accel" in line
     assert "not gpu" in line
+    assert "not graphviz_render" in line
 
 
 def test_docs_ci_matrix_matches_script_tiers_and_fail_closed_boundaries():

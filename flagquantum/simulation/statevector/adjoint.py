@@ -6,14 +6,14 @@ from collections.abc import Sequence
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
 
-from ...core.ir import Instruction
-from .. import native_cpu as _native_cpu
-from ..native_cpu import fused_observable_adjoint_seed, fused_rotation_adjoint_
+from ..kernels import native_cpu as _native_cpu
+from ..kernels.native_cpu import fused_observable_adjoint_seed, fused_rotation_adjoint_
 from .operations import _DIAGONAL_STATEVECTOR_GATES, _apply_matrix
 
 

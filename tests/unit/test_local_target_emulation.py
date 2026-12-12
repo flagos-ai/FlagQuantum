@@ -9,13 +9,13 @@ happens before a program is compiled.
 
 from __future__ import annotations
 
+import pickle
 from datetime import datetime, timezone
 
 import pytest
 
 import flagquantum as fq
 from flagquantum.compiler.routing import CouplingMap
-from flagquantum.compute.remote import emulation as emulation
 from flagquantum.compute.remote.emulation import (
     EMULATED_TARGET_ADAPTER_VERSION,
     EMULATED_TARGET_CLASS,
@@ -25,7 +25,7 @@ from flagquantum.compute.remote.emulation import (
     TargetEmulationError,
     emulate,
 )
-from flagquantum.compute.remote.packages import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.target_capabilities import (
     CAPABILITY_NAMES,
     EvidenceLevel,
@@ -33,6 +33,7 @@ from flagquantum.core.target_capabilities import (
     TargetCapabilitySnapshot,
 )
 from flagquantum.errors import CompilationError, ExecutionError
+from flagquantum.runtime import target_emulation as emulation
 
 pytestmark = pytest.mark.unit
 
@@ -92,6 +93,28 @@ def test_emulation_entry_is_not_re_exported_from_the_remote_facade() -> None:
     assert not hasattr(remote, "emulate")
     assert "emulate" not in remote.__all__
     assert emulation.emulate is emulate
+
+
+def test_documented_emulation_facade_preserves_imports_and_pickle_identity() -> None:
+    from flagquantum.compute.remote import emulation as facade
+    from flagquantum.ecosystem.extensions._target_emulation import (
+        emulate_declared_target,
+    )
+
+    assert facade.__all__ == (*emulation.__all__, "emulate_declared_target")
+    assert facade.emulate_declared_target is emulate_declared_target
+    for name in emulation.__all__:
+        assert getattr(facade, name) is getattr(emulation, name)
+    for definition in (
+        facade.EmulatedExecutionRecord,
+        facade.LocalTargetEmulation,
+        facade.TargetCompilationDiagnostic,
+        facade.TargetEmulationError,
+        facade.emulate,
+        facade.emulate_declared_target,
+    ):
+        assert definition.__module__ == facade.__name__
+        assert pickle.loads(pickle.dumps(definition)) is definition
 
 
 def test_emulation_entry_cannot_submit_or_decode_a_provider_task() -> None:

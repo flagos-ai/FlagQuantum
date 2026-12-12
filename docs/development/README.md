@@ -3,6 +3,7 @@
 Policies and workflows for changing, testing, and releasing FlagQuantum.
 
 - [Python engineering standard](PYTHON_ENGINEERING_STANDARD.md)
+- [Component documentation and notebook authoring](COMPONENT_DOCUMENTATION.md)
 - [Testing manual](TESTING.md)
 - [CPU statevector performance characteristics](CPU_STATEVECTOR_PERFORMANCE_CHARACTERISTICS.md)
 - [Code organization](CODE_ORGANIZATION.md)
@@ -27,7 +28,7 @@ delivery artifacts rather than current policy, and they are grouped by family:
   proposal as authority.
 - `IR_PHASE_*.md` (5 files) — retained internal IR baselines and the current
   approval packet. Archived reviews are indexed in
-  [the evidence archive](evidence-archives.json), and the current state is
+  [the evidence archive](../../artifacts/releases/evidence-archives.json), and the current state is
   summarized in the
   [compiler and IR implementation map](IR_IMPLEMENTATION_STATUS.md).
 - `HYBRID_COMPILATION_PHASE*_EVIDENCE.md` (37 files) — contract-bound

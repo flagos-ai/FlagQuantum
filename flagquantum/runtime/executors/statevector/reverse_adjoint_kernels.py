@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import torch
 import torch.distributed as dist
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.runtime.executors.statevector.forward import (
     StatevectorExchangeWorkspace,
     _vectorized_cross_shard_cx,
@@ -20,21 +21,22 @@ from flagquantum.runtime.executors.statevector.forward import (
     _vectorized_subgroup_exchange_gate,
     _wait_for_exchange,
 )
+from flagquantum.simulation.kernels.dispatch import _load_cataloged_kernel
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
 
-from ....core.ir import Instruction
 from ....core.runtime_config import get_runtime_config, runtime_config
 from ....simulation.statevector.operations import (
     _apply_fixed_permutation,
     _apply_matrix,
     _instruction_matrix,
 )
+from .kernel_dispatch import KernelDecision
 from .local_gate_dispatch import (
     _flat_local_address_supported,
-    _triton_local_cx_enabled,
+    _triton_local_cx_decision,
 )
 from .reverse_support import (
     BackwardExecutionEvidence,
@@ -169,19 +171,21 @@ def _apply_matrix_gate(
         return state
     touched = any(wire in plan.sharded_qubits for wire in instruction.wires)
     if not touched or plan.world_size == 1:
-        if instruction.name == "cx" and _triton_local_cx_enabled(
-            device_type=shard_state.amplitudes.device.type,
-            dtype=str(shard_state.amplitudes.dtype).removeprefix("torch."),
-            addressable=_flat_local_address_supported(shard_state.amplitudes),
-            shape=(
-                int(shard_state.amplitudes.shape[0]),
-                int(shard_state.amplitudes.shape[1]),
-            ),
-        ):
+        cx_decision = None
+        if instruction.name == "cx":
+            amplitudes = shard_state.amplitudes
+            cx_decision = _triton_local_cx_decision(
+                device_type=amplitudes.device.type,
+                dtype=str(amplitudes.dtype).removeprefix("torch."),
+                addressable=_flat_local_address_supported(amplitudes),
+                shape=(int(amplitudes.shape[0]), int(amplitudes.shape[1])),
+            )
+        if cx_decision is not None and cx_decision.accelerated:
             state, scratch = _vectorized_local_cx_gate(
                 shard_state,
                 instruction.wires,
                 plan=plan,
+                decision=cx_decision,
                 output=output,
             )
         else:
@@ -242,12 +246,23 @@ def _apply_matrix_gate(
     return state
 
 
+def _load_adjoint_kernel(
+    decision: KernelDecision,
+) -> Callable[..., tuple[torch.Tensor, torch.Tensor]]:
+    """Load the selected launcher for the inverse state and its VJP."""
+    return cast(
+        Callable[..., tuple[torch.Tensor, torch.Tensor]],
+        _load_cataloged_kernel(decision.require_implementation()),
+    )
+
+
 def _fused_sharded_1q_vjp_adjoint(
     before: Any,
     adjoint: torch.Tensor,
     matrix: torch.Tensor,
     derivative_matrix: torch.Tensor,
     *,
+    decision: KernelDecision,
     wire: int,
     plan: Any,
     process_group: Any | None,
@@ -256,9 +271,7 @@ def _fused_sharded_1q_vjp_adjoint(
 ) -> tuple[torch.Tensor, torch.Tensor, int, int, int]:
     """Exchange before/adjoint chunks once and fuse the sharded 1q reverse work."""
 
-    from flagquantum.simulation.kernels.triton.statevector_adjoint import (
-        fused_complex64_sharded_1q_vjp_adjoint,
-    )
+    apply_sharded_adjoint = _load_adjoint_kernel(decision)
 
     position = plan.sharded_qubits.index(int(wire))
     rank_shift = len(plan.sharded_qubits) - position - 1
@@ -355,7 +368,7 @@ def _fused_sharded_1q_vjp_adjoint(
         if workspace is not None and pipelined and chunk_index + 1 < len(chunks):
             following = post(chunk_index + 1)
             workspace.pipeline_prefetch_count += 1
-        updated, partial_gradient = fused_complex64_sharded_1q_vjp_adjoint(
+        updated, partial_gradient = apply_sharded_adjoint(
             local_before,
             remote_before,
             local_adjoint,

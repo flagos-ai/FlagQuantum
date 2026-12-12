@@ -14,8 +14,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.deployment as deployment
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
+import flagquantum.runtime.planner.deployment as deployment_deployment
 from flagquantum.compiler import compile as compile_program
 from flagquantum.compiler.openqasm import emit_openqasm
 from flagquantum.compute.remote.compute._native_job import NativeJiudingJobClient
@@ -342,14 +342,14 @@ def test_a_duck_typed_source_does_not_gain_native_frontend_authority() -> None:
 
 
 def test_existing_internal_contract_reader_requires_both_approved_profiles() -> None:
-    from tools.check_multi_level_ir_contract import contract_errors
+    from tools.validation.check_multi_level_ir_contract import contract_errors
 
     contract_path = (
         Path(__file__).parents[2]
         / "contracts/multi-level-ir-internal-v1-candidate.json"
     )
     contract = json.loads(contract_path.read_text())
-    assert contract["version"] == "0.5"
+    assert contract["version"] == "0.9"
     assert contract_errors(contract) == ()
     removed = deepcopy(contract)
     removed["physical_profiles"] = [contract["physical_profiles"][0]]
@@ -433,7 +433,7 @@ def test_deployment_and_remote_reject_before_side_effects(as_record: bool) -> No
     program = IsingBraidProgram()
     source = program.to_ir() if as_record else program
     with patch("flagquantum.runtime.planner.deployment.compile_program") as compiler:
-        entry: Callable[..., object] = deployment.create_deployment_package
+        entry: Callable[..., object] = deployment_deployment.create_deployment_package
         with pytest.raises(CapabilityError, match="Ising"):
             entry(source)
         assert not compiler.called

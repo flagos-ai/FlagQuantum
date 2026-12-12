@@ -7,7 +7,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.integration.test_synthesis_native_exact_numbers import definition
 
 pytestmark = pytest.mark.integration

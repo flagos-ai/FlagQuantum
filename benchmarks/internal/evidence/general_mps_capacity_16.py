@@ -26,7 +26,7 @@ import flagquantum as fq  # noqa: E402
 import flagquantum.experimental.distributed as fqxd  # noqa: E402
 import flagquantum.runtime.executors.mps.records as fqxm  # noqa: E402
 
-from flagquantum.testing import require_general_mps_capacity  # noqa: E402
+from flagquantum_validation import require_general_mps_capacity  # noqa: E402
 
 N_SITES = 24_576
 MAX_BOND = 768

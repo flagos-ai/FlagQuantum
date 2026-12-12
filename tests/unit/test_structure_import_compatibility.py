@@ -20,12 +20,168 @@ import flagquantum as fq
 from flagquantum.algorithms import HamiltonianTerm, VQEResult
 from flagquantum.compute.local import registry
 from flagquantum.compute.local.contracts import MemorySnapshot
-from flagquantum.compute.remote.packages import CloudBackendProfile, DeploymentPackage
+from flagquantum.compute.remote.package import CloudBackendProfile, DeploymentPackage
 from flagquantum.core.operators.registry import OperatorRegistry
 from flagquantum.runtime.results.counts import PauliMeasurementPlan
 from flagquantum.runtime.results.trajectories import MPSMonteCarloResult
+from tests._reference_dependencies import unavailable_reference
 
 pytestmark = pytest.mark.unit
+
+
+_CUTOVER = json.loads(
+    (
+        Path(__file__).parents[2] / "contracts/post-1084-namespace-cutover.json"
+    ).read_text()
+)["module_replacements"]
+_SIMULATION_CUTOVER = json.loads(
+    (
+        Path(__file__).parents[2] / "contracts/simulation-namespace-cutover.json"
+    ).read_text()
+)["module_replacements"]
+_CUTOVER.update(_SIMULATION_CUTOVER)
+
+
+@pytest.mark.parametrize("historical,owners", tuple(_CUTOVER.items()))
+def test_removed_namespace_stays_unavailable_after_importing_owners(
+    historical: str, owners: list[str]
+) -> None:
+    for owner in owners:
+        if owner == "flagquantum_validation":
+            continue
+        importlib.import_module(owner)
+    with pytest.raises(ModuleNotFoundError) as error:
+        importlib.import_module(historical)
+    assert historical == error.value.name or historical.startswith(
+        error.value.name + "."
+    )
+
+
+@pytest.mark.parametrize("child", ("active_space", "orbital_rotation", "problem"))
+def test_documented_chemistry_model_locators_preserve_identity(child: str) -> None:
+    historical = importlib.import_module(
+        "flagquantum.algorithms.chemistry_domain." + child
+    )
+    canonical = importlib.import_module(
+        "flagquantum.algorithms.chemistry.models." + child
+    )
+    parent = importlib.import_module("flagquantum.algorithms.chemistry_domain")
+    assert getattr(parent, child) is historical
+    ledger = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/development/migration/internal-forwarder-retirement.json"
+        ).read_text()
+    )
+    entry = next(
+        row
+        for row in ledger["retained_public"]
+        if row["path"] == "flagquantum/algorithms/chemistry_domain/" + child + ".py"
+    )
+    for name in entry["module_exports"]:
+        value = getattr(historical, name)
+        assert value is getattr(canonical, name)
+        assert value.__module__ == historical.__name__
+        assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+        assert get_type_hints(value)
+
+
+@pytest.mark.parametrize(
+    "historical,owner,name",
+    (
+        ("artifacts.operand_array", "operands.operand_array", "OperandArray"),
+        ("artifacts.operand_identity", "operands.operand_identity", "OperandIdentity"),
+        ("artifacts.phase_angle", "operands.phase_angle", "PhaseAngle128"),
+        (
+            "formats.legacy_component_library",
+            "formats.component_library.library",
+            "ComponentLibrary",
+        ),
+        ("resource_reporting", "resource_analysis.reporting", "resource_model_report"),
+    ),
+)
+def test_compiler_owner_relocations_preserve_published_identity(
+    historical: str, owner: str, name: str
+) -> None:
+    if name == "ComponentLibrary":
+        try:
+            importlib.import_module("numpy")
+        except ModuleNotFoundError as error:
+            if error.name != "numpy":
+                raise
+            unavailable_reference(error)
+    published = importlib.import_module(f"flagquantum.compiler.{historical}")
+    canonical = importlib.import_module(f"flagquantum.compiler.{owner}")
+    value = getattr(published, name)
+    assert value is getattr(canonical, name)
+    assert value.__module__ == published.__name__
+    assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+    if name == "OperandArray":
+        assert get_type_hints(value)["_owner"]
+
+
+@pytest.mark.parametrize(
+    "historical,owner,name",
+    (
+        ("_artifacts", "artifacts.program.v1", "ProgramArtifact"),
+        ("_artifacts", "artifacts.program.v2", "ProgramArtifactV2"),
+        ("_artifacts", "artifacts.program.v3", "ProgramArtifactV3"),
+        ("_artifacts", "artifacts.program.binding", "CircuitArtifactBindingResult"),
+        (
+            "_compilation_evidence",
+            "artifacts.compilation._v1",
+            "CompilationEvidenceBundle",
+        ),
+        (
+            "_compilation_evidence_v2",
+            "artifacts.compilation._v2",
+            "CompilationEvidenceBundleV2",
+        ),
+        (
+            "_compilation_evidence_v3",
+            "artifacts.compilation._v3",
+            "PhysicalPlanEvidenceV3",
+        ),
+        (
+            "_compilation_evidence_v4",
+            "artifacts.compilation._v4",
+            "CompilationEvidenceBundleV4",
+        ),
+        ("target_capabilities", "targets.model", "TargetCapabilitySnapshot"),
+    ),
+)
+def test_core_contract_relocations_preserve_published_identity(
+    historical: str, owner: str, name: str
+) -> None:
+    legacy = importlib.import_module(f"flagquantum.core.{historical}")
+    current = importlib.import_module(f"flagquantum.core.{owner}")
+    value = getattr(legacy, name)
+    assert value is getattr(current, name)
+    assert value.__module__ == legacy.__name__
+    assert pickle.loads(pickle.dumps(value, protocol=4)) is value
+    assert get_type_hints(value)
+
+
+@pytest.mark.parametrize(
+    "module,class_name",
+    (
+        ("cobyla", "CobylaOptimizer"),
+        ("nelder_mead", "NelderMeadOptimizer"),
+        ("spsa", "SPSAOptimizer"),
+    ),
+)
+def test_classical_optimizer_relocation_preserves_public_pickle(
+    module: str, class_name: str
+) -> None:
+    namespace = importlib.import_module("flagquantum.algorithms")
+    published = importlib.import_module(f"flagquantum.algorithms.{module}")
+    canonical = importlib.import_module(
+        f"flagquantum.algorithms.optimization.classical.{module}"
+    )
+    optimizer = getattr(canonical, class_name)
+    assert getattr(namespace, class_name) is getattr(published, class_name) is optimizer
+    assert optimizer.__module__ == published.__name__
+    assert pickle.loads(pickle.dumps(optimizer, protocol=4)) is optimizer
 
 
 def test_relocated_registry_and_public_entry_share_provider_state(monkeypatch) -> None:
@@ -38,8 +194,7 @@ def test_relocated_registry_and_public_entry_share_provider_state(monkeypatch) -
 def test_observable_pickle_keeps_its_public_identity_and_executes() -> None:
     observable = fq.X(0)
     payload = pickle.dumps(observable, protocol=4)
-    assert b"flagquantum.observables" in payload
-    assert b"flagquantum.core.operators" not in payload
+    assert b"flagquantum.core.operators.observable" in payload
     restored = pickle.loads(payload)
     assert type(restored) is fq.Observable
     circuit = fq.Circuit(1).h(0)
@@ -183,34 +338,24 @@ def test_relocated_kernels_cannot_import_runtime(
 
 
 @pytest.mark.parametrize(
-    "historical,canonical,symbol",
+    "first",
     (
-        (
-            "flagquantum.remote.compute.jiuding",
-            "flagquantum.compute.remote.compute.jiuding",
-            "JiudingClient",
-        ),
-        (
-            "flagquantum.noise.channels",
-            "flagquantum.core.operators.channels",
-            "KrausChannel",
-        ),
-        (
-            "flagquantum.operators.superoperator",
-            "flagquantum.core.operators.superoperator",
-            "SuperOperator",
-        ),
+        "flagquantum.compiler.formats.translate",
+        "flagquantum.compiler.translate",
     ),
+    ids=("implementation-first", "published-first"),
 )
-def test_standard_public_import_after_canonical_import_shares_identity(
-    historical: str, canonical: str, symbol: str
-) -> None:
-    source = (
-        "import importlib; "
-        f"canonical = importlib.import_module({canonical!r}); "
-        f"import {historical} as historical; "
-        f"assert historical.{symbol} is canonical.{symbol}"
-    )
+def test_public_translate_remains_callable_after_submodule_import(first: str) -> None:
+    source = f"""
+import importlib
+importlib.import_module({first!r})
+import flagquantum as fq
+import flagquantum.compiler as compiler
+owner = importlib.import_module("flagquantum.compiler.formats.translate")
+published = importlib.import_module("flagquantum.compiler.translate")
+assert compiler.translate is owner.translate is published.translate
+assert "qubit[2] q;" in compiler.translate(fq.Circuit(2).h(0).cx(0, 1))
+"""
     subprocess.run([sys.executable, "-c", source], check=True, timeout=30)
 
 
@@ -228,6 +373,9 @@ sys.meta_path[:] = [finder for finder in sys.meta_path
                     if not getattr(finder, "__module__", "").startswith("__editable___flagquantum")]
 pairs = (
     ('flagquantum.compiler._torch', 'flagquantum.compiler.frontends.torch'),
+    ('flagquantum.compiler._hybrid', 'flagquantum.compiler.frontends.structured'),
+    ('flagquantum.core._gate_methods', 'flagquantum.compiler.construction.gate_methods'),
+    ('flagquantum.core._composition', 'flagquantum.compiler.construction.composition'),
     ('flagquantum.simulation.jax', 'flagquantum.simulation.numerics.jax'),
     ('flagquantum.kernels', 'flagquantum.simulation.kernels.catalog'),
     ('flagquantum.core.algebra', 'flagquantum.core.operators.pauli'),
@@ -247,41 +395,81 @@ for old, current in pairs:
     subprocess.run([sys.executable, "-c", source], check=True, timeout=30)
 
 
-def test_pickles_written_before_internal_retirement_still_execute() -> None:
-    from flagquantum.runtime.evolution import LindbladPlan, run
-    from flagquantum.simulation.dynamics.problem import CollapseOperator
-
+def test_historical_pickles_observe_the_namespace_cutover() -> None:
     path = Path(__file__).parents[1] / "fixtures/structure/pre_retirement_pickles.json"
     fixtures = json.loads(path.read_text())["fixtures"]
-    expected = {
-        "MemorySnapshot": MemorySnapshot,
-        "CollapseOperator": CollapseOperator,
-        "LindbladPlan": LindbladPlan,
-    }
+    expected = {"MemorySnapshot": MemorySnapshot}
     values = {}
     for row in fixtures:
-        value = pickle.loads(base64.b64decode(row["pickle_base64"]))
+        payload = base64.b64decode(row["pickle_base64"])
+        if row["module"] in _CUTOVER:
+            with pytest.raises(ModuleNotFoundError):
+                pickle.loads(payload)
+            continue
+        value = pickle.loads(payload)
         assert type(value) is expected[row["type"]]
         assert type(value).__module__ == row["module"]
         values[row["type"]] = value
     assert values["MemorySnapshot"].allocated_bytes == 12
-    assert values["CollapseOperator"].rate == 0.2
-    result = run(values["LindbladPlan"])
-    torch.testing.assert_close(
-        result.expectation(), torch.ones_like(result.expectation())
+
+
+@pytest.mark.parametrize(
+    "owner,names",
+    (
+        (
+            "flagquantum.simulation.dynamics.lindblad.evolution",
+            (
+                "EvolutionPlan",
+                "EvolutionResult",
+                "amplitude_damping",
+                "evolve_density_matrix",
+                "plan_density_matrix_evolution",
+            ),
+        ),
+        ("flagquantum.simulation.dynamics.lindblad.adjoint", ("adjoint_gradient",)),
+        (
+            "flagquantum.simulation.dynamics.problem",
+            ("CollapseOperator", "EvolutionValidationError"),
+        ),
+        (
+            "flagquantum.simulation.numerics.matrix_free.hamiltonian",
+            ("PauliSum", "PauliSumTerm"),
+        ),
+    ),
+)
+def test_simulation_cutover_writes_pickle_at_canonical_owners(
+    owner: str, names: tuple[str, ...]
+) -> None:
+    import flagquantum.simulation as simulation
+
+    for name in names:
+        definition = getattr(importlib.import_module(owner), name)
+        assert definition.__module__ == owner
+        assert pickle.loads(pickle.dumps(definition, protocol=4)) is definition
+        if name in simulation.__all__:
+            assert getattr(simulation, name) is definition
+
+
+def test_simulation_dynamics_aliases_and_new_collapse_pickle() -> None:
+    import flagquantum.simulation as simulation
+
+    assert simulation.lindblad is importlib.import_module(
+        "flagquantum.simulation.dynamics.lindblad"
     )
+    for name in simulation.lindblad.__all__:
+        assert getattr(simulation.lindblad, name) is getattr(simulation, name)
+    assert simulation.lindblad_adjoint is importlib.import_module(
+        "flagquantum.simulation.dynamics.lindblad.adjoint"
+    )
+    operator = simulation.amplitude_damping(0.2, 0)
+    current = pickle.dumps(operator, protocol=4)
+    assert b"flagquantum.simulation.dynamics.problem" in current
+    restored = pickle.loads(current)
+    assert type(restored) is simulation.CollapseOperator
+    assert restored == operator
 
 
-def test_public_pickle_locators_do_not_forward_internal_helpers() -> None:
-    import flagquantum.lindblad._plan as public_plan
-    import flagquantum.observables as public_observables
-    import flagquantum.simulation.lindblad_request as public_request
-
-    assert public_plan.__all__ == ("LindbladPlan",)
-    assert public_request.__all__ == ("CollapseOperator", "EvolutionValidationError")
-    assert not hasattr(public_plan, "_decode_request")
-    assert not hasattr(public_request, "_complex_tensor")
-    assert not hasattr(public_observables, "_real_scalar")
+def test_public_owners_do_not_forward_internal_helpers() -> None:
 
     from flagquantum.runtime.audit import engine as audit_engine
     from flagquantum.simulation.mps.state import MPSState
@@ -315,15 +503,21 @@ def test_pre_retirement_public_class_field_annotations_still_resolve(
     reference: str,
 ) -> None:
     module, _, name = reference.rpartition(".")
-    cls = getattr(importlib.import_module(module), name)
-    assert cls.__module__ == module
+    owners = _CUTOVER.get(module, [module])
+    candidates = tuple(importlib.import_module(owner) for owner in owners)
+    matches = [
+        getattr(candidate, name) for candidate in candidates if hasattr(candidate, name)
+    ]
+    assert matches, reference
+    cls = matches[0]
+    if module in _CUTOVER:
+        assert cls.__module__ not in _CUTOVER
+    else:
+        assert cls.__module__ == module
     assert get_type_hints(cls)
 
 
-def test_runtime_watchdog_reads_original_public_payload() -> None:
-    import hashlib
-    from types import FunctionType
-
+def test_runtime_watchdog_writes_pickle_at_the_current_owner() -> None:
     from flagquantum.runtime.observability.watchdog import (
         PhaseAwareWatchdog,
         ProgressSnapshot,
@@ -335,29 +529,15 @@ def test_runtime_watchdog_reads_original_public_payload() -> None:
         / "fixtures/runtime_watchdog/original-public-types-v0.4.pickle.b64"
     )
     raw = base64.b64decode(fixture.read_text(encoding="ascii").strip(), validate=True)
-    assert hashlib.sha256(raw).hexdigest() == (
-        "6710083a60095a2e93e65c2cf1f789f2d99602ff1e82149714a407d0b3a48361"
-    )
-    values = pickle.loads(raw)
-    assert len(values) == 21
-    assert values[:3] == [ProgressSnapshot, StallDiagnosis, PhaseAwareWatchdog]
-    for value in values:
-        if isinstance(value, (type, FunctionType)):
-            assert value.__module__ == "flagquantum.testing.watchdog"
-    assert values[3] == ProgressSnapshot(1.0, "input", "read", 1, 100)
-    assert values[4] == StallDiagnosis("stalled_input", "input", "read", "none", 0, 0)
-    watchdog = values[5]
-    assert type(watchdog) is PhaseAwareWatchdog
-    assert vars(watchdog) == {
-        "stall_seconds": 5,
-        "bounded": {"compile": 30, "checkpoint": 45},
-        "_first": values[3],
-        "_last": ProgressSnapshot(3.0, "input", "read", 1, 100),
-    }
-    assert pickle.loads(pickle.dumps(values, protocol=5))[:3] == values[:3]
-    diagnosis = values[6](ProgressSnapshot(10.0, "input", "read", 1, 100))
-    assert type(diagnosis) is StallDiagnosis
-    assert diagnosis == StallDiagnosis("stalled_input", "input", "read", "none", 0, 0)
+    with pytest.raises(ModuleNotFoundError, match="flagquantum.testing"):
+        pickle.loads(raw)
+
+    record = ProgressSnapshot(1.0, "input", "read", 1, 100)
+    diagnosis = StallDiagnosis("stalled_input", "input", "read", "none", 0, 0)
+    values = (PhaseAwareWatchdog, ProgressSnapshot, StallDiagnosis, record, diagnosis)
+    current = pickle.dumps(values, protocol=5)
+    assert b"flagquantum.runtime.observability.watchdog" in current
+    assert pickle.loads(current) == values
 
 
 def test_runtime_placement_counts_keep_optional_engines_cold() -> None:

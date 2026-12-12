@@ -1,12 +1,85 @@
 # Internal forwarder retirement
 
+The [Simulation namespace cutover](simulation-namespace-cutover.md) supersedes
+the retention entries below for its four removed modules.
+
+## Registry unreachable dispatch subtraction
+
+Before implementation: register_operator is bound eagerly to its canonical
+Compiler owner, making its lazy branch unreachable; private branch members
+are rejected before dispatch. Remove the duplicate TYPE_CHECKING binding and
+unreachable branch only. Preserve public exports, schema annotation globals
+and registry identity. Run complete registry/compatibility files and gates.
+
+Publication-tree receipt: complete registry and compatibility187passed19.40s;
+frozen API, full architecture, Ruff, Black and diff checks pass. Canonical state
+and ordered public exports are unchanged. The corresponding rehearsal259passed
+28.23s. This dead-code subtraction does not qualify the separate public-path
+retention review and adds no audit exemption.
+
+## Braket preview historical annotation
+
+Before implementation: restore CloudBackendProfile in the historical Braket
+module for BraketSubmissionPreview annotation evaluation. Review the twenty
+remote public locators against canonical Compute owners and verify pickle
+globals, class annotations and complete offline remote consumer files. Typing
+aliases preserve structural equality through pickle; class/function globals
+retain identity. No provider execution, schema or submission behavior changes.
+
+Publication-tree receipt: complete compatibility and offline remote/provider
+consumer files666passed21.14seconds with no skips. All twenty remote entries
+preserve canonical exports, class/function pickle globals and class annotation
+resolution. Ruff, Black, diff, full architecture and frozen API checks pass.
+Only the missing canonical CloudBackendProfile annotation import was added.
+
+## Research execution annotation dependencies
+
+Before implementation: qualify four historical research service locators and
+restore only missing annotation bindings in research_execution. Pinned5f8e97c
+services namespace exports the recorded objects and their owners explicitly
+retain historical module identities. Preserve candidate schemas, model fields,
+execution behavior and canonical owners. Verify full compatibility and service
+consumer files, class pickle identity and annotation resolution.
+
+Publication-tree receipt: five complete compatibility/service files215passed
+23.61seconds. All four historical module export sets match canonical owners;
+class/function pickle identities and all class annotations pass. Only missing
+annotation bindings changed. Frozen API, complete architecture, Ruff, Black
+and diff checks pass; no candidate contract or model field changed.
+
+## Synthetic Git fixture isolation
+
+Before implementation: current-head CI fails synthetic repository commits after
+per-job GIT_INDEX_FILE propagation. Fixture repositories must use their own
+indexes instead of inheriting the checkout index. Remove that variable only
+from synthetic fixture Git environments, retaining it for actual checkout
+readers and explicit workflow private-index tests. Reproduce with a sentinel
+ambient index and verify its bytes remain unchanged. Do not weaken evidence or
+source restoration assertions.
+
+Before implementation: make the repository-budget refusal test construct its
+own tracked source, benchmark and development-document files. Its zero-budget
+assertions must exercise measured fixture bytes regardless of the checkout's
+artifact population. Keep production budgets and all three refusals unchanged.
+
+Qualification: four complete Git/evidence files initially passed168cases in
+168.58seconds, but the outer ambient-index hash assertion detected one remaining
+unisolated shallow clone. Its environment is now isolated too. The repeated
+fixture-focused run excludes only three unchanged checked-in corpus scans;
+all165selected cases pass and the ambient checkout index hash remains unchanged.
+The earlier complete run covers the three corpus scans. Repository hygiene
+passes19cases2.52seconds after moving ignored build outputs to temporary storage;
+the initial link failure was confined to those generated copies. Black, Ruff
+and diff checks pass. Production source restoration, budget limits, evidence
+assertions and public API are unchanged.
+
 Baseline: `5f8e97c771925ebaf0a19f8fca26ab16c328ec4a`. Audited #1084 head: `9b1a8cd196f9d8b8427b382c404f66705cc57840`.
 
-283 tracked files are removed, including 138 root tool command wrappers. 100 current public compatibility entries (the initial 99 plus one proven public-plan serialization locator) and 3 #1084-dependent internal files are explicitly retained below. The latter are not public promises.
+The initial retirement removed 283 tracked files, including 138 root tool command wrappers. The later structured-namespace closeout removes its three unused import files and README as well. Public compatibility entries remain individually justified below; no private merge-buffer namespace is retained.
 
 ## Completed removal
 
-- Old Kernel, JAX, algebra and private Torch frontend directory trees are removed; the old structured frontend keeps only the two incoming #1084 test dependencies and their import parent.
+- Old Kernel, JAX, algebra, private Torch and old structured frontend directory trees are removed. The structured implementation lives only in `compiler/frontends/_structured/`.
 - Internal Runtime helpers, service helpers, deployment helpers, provider helpers, root model alias and compiler module/training facades are removed. All existing callers use their authoritative owners.
 - CI, local hooks, wheel test commands, tools, notebooks/scripts, docs and tests use canonical tool commands. The standalone pre-checkout source bootstrap and four #1084-modified root tool implementations remain real implementations, not wrappers.
 - Generic module alias injection and its helper are deleted. Canonical imports do not synthesize retired modules. Public facades share exported classes/functions through ordinary imports.
@@ -34,7 +107,7 @@ Each row names its actual exports or namespace children, an owner and a policy/f
 | `flagquantum/algorithms/chemistry_domain/orbital_rotation.py` | `flagquantum/algorithms/chemistry/models/orbital_rotation.py` | `closed_shell_determinant_energy`, `rotate_spatial_integrals` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
 | `flagquantum/algorithms/chemistry_domain/problem.py` | `flagquantum/algorithms/chemistry/models/problem.py` | `MolecularProblem`, `fermion_hamiltonian`, `from_native_molecule` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
 | `flagquantum/algorithms/chemistry_integrals.py` | `flagquantum/algorithms/chemistry/molecular/integrals.py` | `flagquantum.algorithms.AtomicOrbital`, `flagquantum.algorithms.MolecularGeometry`, `flagquantum.algorithms.MolecularIntegrals`, `flagquantum.algorithms.molecular_integrals` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
-| `flagquantum/algorithms/cobyla.py` | `flagquantum/algorithms/optimizers/cobyla.py` | `flagquantum.algorithms.CobylaOptimizer`, `flagquantum.algorithms.CobylaResult` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
+| `flagquantum/algorithms/cobyla.py` | `flagquantum/algorithms/optimization/classical/cobyla.py` | `flagquantum.algorithms.CobylaOptimizer`, `flagquantum.algorithms.CobylaResult` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/core.py` | `flagquantum/algorithms/many_body/hva.py`, `flagquantum/algorithms/many_body/spin.py`, `flagquantum/algorithms/optimization/qaoa_circuits.py`, `flagquantum/algorithms/optimization/vqe.py`, `flagquantum/algorithms/primitives/ansatz.py`, `flagquantum/algorithms/primitives/hamiltonian.py` | `flagquantum.algorithms.AdaptVQEIteration`, `flagquantum.algorithms.AdaptVQEResult`, `flagquantum.algorithms.Hamiltonian`, `flagquantum.algorithms.HamiltonianTerm`, `flagquantum.algorithms.LayerwiseVQEResult`, `flagquantum.algorithms.OptimizerFactory`, `flagquantum.algorithms.VQEResult`, `flagquantum.algorithms.hardware_efficient_ansatz`, `flagquantum.algorithms.hardware_efficient_parameter_count`, `flagquantum.algorithms.heisenberg_chain_hamiltonian`, `flagquantum.algorithms.heisenberg_hva`, `flagquantum.algorithms.heisenberg_hva_parameter_count`, `flagquantum.algorithms.pauli_term`, `flagquantum.algorithms.qaoa_circuit`, `flagquantum.algorithms.qaoa_loss`, `flagquantum.algorithms.run_adapt_vqe`, `flagquantum.algorithms.run_hybrid_vqe`, `flagquantum.algorithms.run_layerwise_vqe`, `flagquantum.algorithms.run_vqe`, `flagquantum.algorithms.transverse_field_ising`, `flagquantum.algorithms.vqe_loss`, `flagquantum.algorithms.zz_chain_hamiltonian` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/data_encoding.py` | `flagquantum/algorithms/quantum_ml/encoding.py` | `flagquantum.algorithms.amplitude_encode`, `flagquantum.algorithms.angular_encode`, `flagquantum.algorithms.append_angular_encode` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/feature_selection.py` | `flagquantum/algorithms/quantum_ml/feature_selection.py` | `FeatureSelectionProblem`, `feature_selection_qubo` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
@@ -42,7 +115,7 @@ Each row names its actual exports or namespace children, an owner and a policy/f
 | `flagquantum/algorithms/grover.py` | `flagquantum/algorithms/search/grover.py` | `GroverResult`, `grover_circuit`, `optimal_iterations`, `run_grover` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
 | `flagquantum/algorithms/kmedians.py` | `flagquantum/algorithms/quantum_ml/kmedians.py` | `KMediansResult`, `kmedians` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
 | `flagquantum/algorithms/molecular.py` | `flagquantum/algorithms/chemistry/molecular/__init__.py` | `flagquantum.algorithms.HartreeFockSolution`, `flagquantum.algorithms.MolecularHamiltonian`, `flagquantum.algorithms.create_molecular_hamiltonian`, `flagquantum.algorithms.exact_ground_state_energy`, `flagquantum.algorithms.fold_frozen_core`, `flagquantum.algorithms.molecular_orbital_integrals`, `flagquantum.algorithms.restricted_hartree_fock`, `flagquantum.algorithms.second_quantized_hamiltonian` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
-| `flagquantum/algorithms/nelder_mead.py` | `flagquantum/algorithms/optimizers/nelder_mead.py` | `flagquantum.algorithms.NelderMeadOptimizer`, `flagquantum.algorithms.NelderMeadResult` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
+| `flagquantum/algorithms/nelder_mead.py` | `flagquantum/algorithms/optimization/classical/nelder_mead.py` | `flagquantum.algorithms.NelderMeadOptimizer`, `flagquantum.algorithms.NelderMeadResult` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/pca.py` | `flagquantum/algorithms/linear_algebra/pca.py` | `PcaResult`, `principal_components` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
 | `flagquantum/algorithms/pec.py` | `flagquantum/algorithms/error_mitigation/pec.py` | `flagquantum.algorithms.PauliTwirlDecomposition`, `flagquantum.algorithms.PecLocation`, `flagquantum.algorithms.PecResult`, `flagquantum.algorithms.pauli_twirl_decomposition`, `flagquantum.algorithms.run_pec` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/qarm.py` | `flagquantum/algorithms/quantum_ml/qarm.py` | `FrequentItemsetOperator`, `frequent_itemset_operator`, `run_frequent_itemset` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
@@ -50,7 +123,7 @@ Each row names its actual exports or namespace children, an owner and a policy/f
 | `flagquantum/algorithms/qubo.py` | `flagquantum/algorithms/optimization/qubo.py` | `QuboProblem`, `ising_to_qubo`, `max_cut_qubo`, `qubo_energy`, `qubo_to_ising` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
 | `flagquantum/algorithms/readout_mitigation.py` | `flagquantum/algorithms/error_mitigation/readout.py` | `flagquantum.algorithms.ReadoutBlock`, `flagquantum.algorithms.ReadoutMitigationPlan`, `flagquantum.algorithms.ReadoutMitigationResult`, `flagquantum.algorithms.plan_readout_mitigation`, `flagquantum.algorithms.run_readout_mitigation`, `flagquantum.algorithms.run_readout_mitigation_counts` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/solvers.py` | `flagquantum/algorithms/optimization/solvers.py` | `flagquantum.algorithms.Ansatz`, `flagquantum.algorithms.VQESolver`, `flagquantum.algorithms.vqe_objective` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
-| `flagquantum/algorithms/spsa.py` | `flagquantum/algorithms/optimizers/spsa.py` | `flagquantum.algorithms.SPSAOptimizer`, `flagquantum.algorithms.SPSAResult` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
+| `flagquantum/algorithms/spsa.py` | `flagquantum/algorithms/optimization/classical/spsa.py` | `flagquantum.algorithms.SPSAOptimizer`, `flagquantum.algorithms.SPSAResult` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/svd.py` | `flagquantum/algorithms/linear_algebra/svd.py` | `SingularValueResult`, `estimate_singular_values` | Maintained explicit domain-module entry in shipped examples or domain documentation; preserve its published names under the release migration policy. Evidence: `docs/development/RELEASE_POLICY.md`. |
 | `flagquantum/algorithms/trotter.py` | `flagquantum/algorithms/many_body/trotter.py` | `flagquantum.algorithms.pauli_exponential_circuit`, `flagquantum.algorithms.trotter_circuit` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
 | `flagquantum/algorithms/variational.py` | `flagquantum/algorithms/optimization/qaoa.py` | `flagquantum.algorithms.QAOAResult`, `flagquantum.algorithms.maxcut_hamiltonian`, `flagquantum.algorithms.maxcut_objective`, `flagquantum.algorithms.run_qaoa` | Published namespace exports below identify the original definition module; preserve object identity and historical public class imports. Evidence: `docs/development/PUBLIC_API_PROTECTION.md`. |
@@ -141,15 +214,17 @@ The two former module-builder/training facades are excluded: their approved cont
 
 The pre-retirement wheel established 127 supported public class field-hint cases. The new fixture preserves these cases and their qualified class modules. Field types are resolved before restoring public module names, with annotation extras retained; constructor signatures and dataclass field contracts stay unchanged. This avoids implementation modules importing historical facades merely for type introspection. Three previously unsupported cases are recorded as existing limits rather than claimed as fixed.
 
-## Internal entries blocked only by #1084
+## Retired structured merge buffers
 
-| File | Concrete incoming consumers | Removal gate |
-| --- | --- | --- |
-| `flagquantum/compiler/_hybrid/__init__.py` | `tests/team/compiler/test_construction_register_width_model.py`, `tests/unit/test_drawer_register_score.py` | update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together |
-| `flagquantum/compiler/_hybrid/model.py` | `tests/team/compiler/test_construction_register_width_model.py`, `tests/unit/test_drawer_register_score.py` | update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together |
-| `flagquantum/compiler/_hybrid/verifier.py` | `tests/team/compiler/test_construction_register_width_model.py`, `tests/unit/test_drawer_register_score.py` | update the two incoming test files to compiler.frontends._structured during #1084 integration; remove model.py, verifier.py and their import parent together |
-
-Integration owns these three files. No other internal forwarding module is retained for this migration. The PR audit uses the actual base-to-head change and full Git trees; current branch CI and hooks are updated even where #1084 also edits those files. Incoming old tool commands must be reconciled using the explicit path map at merge; no root wrapper is kept for that future merge conflict.
+`compiler/_hybrid/__init__.py`, `model.py`, `verifier.py` and the README are
+removed. The previously recorded two incoming tests do not exist in the current
+checkout and do not require its unused facades. Their imports and the incoming
+model/verifier changes must be reconciled through the existing source ledger at
+#1084 integration. The [retirement declaration](private-structured-namespace-retirement.md)
+records the current-caller audit, public boundary, artifact gate and acceptance.
+No unfinished feature implementation or frozen contract is changed by this
+private namespace deletion. Root command wrappers likewise are not retained for
+future merge conflicts; the map supplies their deterministic replacements.
 
 ## Executable verification
 
@@ -172,3 +247,64 @@ these shipped entry points during relocation does not promote their stability.
 
 The machine inventory has 102 entries after this batch, including these two
 explicitly unstable facades; this count is not a count of stable guarantees.
+
+## Private construction implementations
+
+The method installer and program-composition adapters now live at
+`compiler/construction/gate_methods.py` and `compiler/construction/composition.py`.
+The old private `core/_gate_methods.py` and `core/_composition.py` modules are
+absent; all operational consumers use their canonical owner. The published
+`core.controlled_instructions` rule remains Core-owned and unchanged, per its
+approved control contract. No retained public inventory entry or public facade
+is added. See [the scoped declaration](core-construction-ownership.md).
+
+
+## Algorithms core duplicate binding retirement
+
+Before implementation: remove duplicate TYPE_CHECKING bindings, the repeated
+owner map and public-name lazy dispatch in algorithms.core. All 22 published
+names already bind canonical owners eagerly. Preserve historical module paths,
+exports, annotation contexts and serialization identities. Keep this publication
+independent of incoming PR 1084 source changes. Verify full compatibility and
+algorithm/package workflows, frozen API, architecture and Python quality.
+
+Qualification: complete structure compatibility, algorithm and package tests
+172 passed in 20.59 seconds. Frozen API, full architecture, Ruff, Black and
+diff checks passed. This removes 104 lines without changing eager bindings,
+ordered exports or serialized public object identities.
+
+
+## Remaining qualified namespace simplification
+
+Before implementation: publish the four reviewed incoming-independent entry
+simplifications together. Remove duplicate static imports from observables and
+preflight; retain serialized _PauliTerm and all annotation globals. Replace
+single-owner numerics and tensor-network export maps with their literal canonical
+owners, preserving lazy initialization, export order and missing-name errors.
+No implementation, optional dependency policy or public identity changes.
+
+
+Publication qualification: complete compatibility/preflight/experimental/
+numerical/output-contract files280passed58device-skipped24.89s; tensor-network
+optimizer/placement35passed1.04s. Skips do not qualify devices. Frozen API,
+complete architecture, Ruff, Black and diff checks passed. Single-owner dispatch
+remains lazy; historical public object identities and _PauliTerm are retained.
+
+
+## Observable eager binding cleanup
+
+Before implementation: remove redundant _OWNERS and its lazy branch; every listed name already binds eagerly to Core. Preserve imports, __all__, _PauliTerm serialization and fermion/boson discovery. Correct README ownership. Run observable contracts, algebra and compatibility files, frozen API and architecture gates.
+
+Observable cleanup acceptance on the publication tree: five complete contract, algebra and compatibility files322passed20.95seconds; frozen public API, full architecture, Ruff, Black and diff checks pass. No new public locator or compatibility guarantee.
+
+
+## Chemistry annotation locator dependencies
+
+Before implementation: restore the historical MolecularProblem and torch annotation globals required by ActiveSpaceResult and MolecularProblem after sys.modules alias retirement. Pinned chemistry README lines32-33 and generated CAPABILITIES line1587 establish these public paths. Preserve canonical object identity and pickle module locators; add the source-qualified three-child annotation/identity regression. Run complete compatibility and chemistry workflows on this publication tree. No alias table, frozen API delta or new implementation.
+
+Publication-tree qualification: the complete structure-import compatibility,
+chemistry and orbital-rotation files passed all 188 tests in 20.65 seconds.
+The three historical child modules preserve canonical exported object identity,
+pickle resolution and annotation evaluation. Frozen public API, complete
+architecture, Ruff, Black and diff checks passed. The imports restore annotation
+globals only; no implementation or module alias registry was introduced.

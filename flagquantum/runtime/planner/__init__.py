@@ -6,20 +6,23 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from ...compiler import compile as compile_program
-from ...compiler import lower_noise_model as lower_noise_model
-from ...compiler import schedule_layers as schedule_layers
-from ...compiler.select_lowering import (
+from flagquantum.compiler.lowering.select_lowering import (
     SELECT_REPORT,
     is_structured_select,
     lower_select_program,
     supports_dynamic_select,
 )
-from ...core.classical_control import validate_classical_control
-from ...core.ir import CircuitIR, MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
+
+from ...compiler import compile as compile_program
+from ...compiler import lower_noise_model as lower_noise_model
+from ...compiler import schedule_layers as schedule_layers
+from ...core.classical.control import (
+    is_classical_control_instruction,
+    validate_classical_control,
+)
 from ...core.ising import IsingBraidProgram
 from ...errors import CapabilityError, ValidationError
-from ..dynamic._conditions import instruction_is_dynamic
 from ..dynamic._final_outputs import (
     mark_dynamic_final_outputs,
     resolve_dynamic_final_output_options,
@@ -799,7 +802,8 @@ def _validated_plan_program(
     if not isinstance(source_ir, CircuitIR):
         raise TypeError("program must be a Circuit or CircuitIR")
     is_dynamic = any(
-        instruction_is_dynamic(instruction) for instruction in source_ir.instructions
+        is_classical_control_instruction(instruction)
+        for instruction in source_ir.instructions
     )
     if measurements is not None:
         if source_ir.measurements:
@@ -818,7 +822,7 @@ def _validated_plan_program(
 
         if not isinstance(noise_model, NoiseModel):
             raise TypeError(
-                "noise_model must be a flagquantum.noise.NoiseModel or None"
+                "noise_model must be a flagquantum.core.noise.NoiseModel or None"
             )
     return source_ir
 
@@ -845,7 +849,7 @@ def _validate_dynamic_plan_request(
     """Validate the approved local planning slice before compilation."""
 
     validate_classical_control(source_ir.instructions, n_qubits=source_ir.n_wires)
-    if resolved.mode != "auto":
+    if resolved.method != "auto":
         raise CapabilityError("dynamic planning supports mode='auto' only")
     if resolved.backend not in {"auto", "pytorch"}:
         raise CapabilityError(
@@ -922,7 +926,8 @@ def plan(
         noise_model=noise_model,
     )
     is_dynamic = any(
-        instruction_is_dynamic(instruction) for instruction in source_ir.instructions
+        is_classical_control_instruction(instruction)
+        for instruction in source_ir.instructions
     )
     if is_dynamic and options is not None and options.batch_size is not None:
         raise ValidationError(
@@ -949,7 +954,7 @@ def plan(
         and not source_ir.observables
         and resolved.shots is not None
         and resolved.target in {"auto", "samples"}
-        and resolved.mode == "auto"
+        and resolved.method == "auto"
         and resolved.backend in {"auto", "pytorch"}
         and str(resolved.device).split(":", 1)[0] in {"auto", "cpu"}
         and resolved.batch_size == 1
@@ -966,7 +971,7 @@ def plan(
         and any(map(supports_dynamic_select, source_ir.instructions))
     ):
         candidate = lower_select_program(source_ir, "dynamic_unary_iteration")
-        if any(instruction_is_dynamic(op) for op in candidate.instructions):
+        if any(is_classical_control_instruction(op) for op in candidate.instructions):
             source_ir = candidate
             is_dynamic = True
     if is_dynamic:
@@ -980,16 +985,29 @@ def plan(
             noise_model=noise_model,
             world_size=world_size,
         )
+    from ..simulation_routes import validate_simulation_route
+
+    validate_simulation_route(
+        resolved.backend,
+        resolved.device,
+        program=source_ir,
+        options=resolved,
+        world_size=world_size,
+        has_noise=noise_model is not None,
+    )
+    if resolved.backend in {"jax", "triton"}:
+        resolved = replace(resolved, method="statevector")
     if resolved.backend == "auto":
         backend_name = "pytorch"
     else:
         backend_name = resolved.backend
-    _require_executable_backend(
-        backend_name,
-        mode=resolved.mode,
-        world_size=world_size,
-        require_gradients=bool(resolved.require_gradients),
-    )
+    if backend_name not in {"jax", "triton"}:
+        _require_executable_backend(
+            backend_name,
+            mode=resolved.method,
+            world_size=world_size,
+            require_gradients=bool(resolved.require_gradients),
+        )
     # The model is one of two ways channel instructions reach the program; the
     # other is a channel the caller wrote with `Circuit`. Everything below is a
     # statement about the instructions, so it reads the program rather than the
@@ -1002,14 +1020,14 @@ def plan(
     # those are different questions from the representation rule below, so the
     # engine-backed check runs first and this rule answers for the rest. The
     # answer is computed once above and both rules read it.
-    if resolved.mode == "stabilizer":
+    if resolved.method == "stabilizer":
         _require_stabilizer_request(
             resolved,
             source_ir,
             has_noise=has_noise,
             noise_model=noise_model,
         )
-    if has_noise and resolved.mode not in {"auto", "density_matrix", "stabilizer"}:
+    if has_noise and resolved.method not in {"auto", "density_matrix", "stabilizer"}:
         # The channel's Kraus operators are not a unitary, so a representation that
         # holds amplitudes cannot execute them. Refusing here is what keeps
         # `mode="mps"` from returning the noiseless number instead of a failure.
@@ -1073,7 +1091,7 @@ def plan(
         world_size=world_size,
         complex_bytes=complex_bytes,
         memory_limit_bytes=resolved.memory_limit_bytes,
-        state_mode="statevector" if is_dynamic else resolved.mode,
+        state_mode="statevector" if is_dynamic else resolved.method,
         noise_model=noise_model,
         max_bond=stable_mps_max_bond,
         target="samples" if is_dynamic else targets[resolved.target],
@@ -1157,7 +1175,7 @@ def plan_for_backend(
 ) -> ExecutionPlan:
     """Build an execution plan after normalizing backend policy."""
 
-    from ..planner_adapter import backend_execution_options
+    from ..configuration import backend_execution_options
 
     backend_options = backend_execution_options(
         mode=mode,

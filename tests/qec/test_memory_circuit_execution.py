@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     INDEX,
     capture_source,
     lower_dynamic_program,
 )
-from flagquantum.compiler.frontends._structured.dynamic_lowering import (
+from flagquantum.compiler.frontends.structured.dynamic_lowering import (
     LoweredDynamicProgram,
 )
 from flagquantum.qec.circuits.memory import (

@@ -2,14 +2,16 @@
 
 import argparse
 import json
+
 import torch
+
 import flagquantum as fq
 
 
 def main(device="cpu"):
     circuit = fq.Circuit(2).h(0).cx(0, 1)
     result = fq.run(
-        circuit, options=fq.ExecutionOptions(device=device, mode="statevector")
+        circuit, options=fq.ExecutionOptions(device=device, method="statevector")
     )
     state = result.to_statevector().reshape(-1)
     if state.device.type != torch.device(device).type:

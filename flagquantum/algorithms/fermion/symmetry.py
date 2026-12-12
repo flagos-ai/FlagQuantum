@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.pauli import PauliOperator, PauliTerm, count
 
-from ...core.ir import Instruction
 from .clifford import conjugate_pauli, symplectic_masks
 from .encoding import EncodedOperator
 
@@ -210,7 +210,7 @@ def discover_z_parities(
 
     Examples:
         >>> from flagquantum.algorithms.fermion.encoding import encode_fermion
-        >>> from flagquantum.observables import annihilate, create
+        >>> from flagquantum.core.operators.fermion import annihilate, create
         >>> hop = create(0) * annihilate(1)
         >>> encoded = encode_fermion(hop + hop.dagger(), n_modes=2)
         >>> discover_z_parities(encoded)

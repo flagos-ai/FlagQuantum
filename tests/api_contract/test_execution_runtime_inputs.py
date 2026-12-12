@@ -258,12 +258,11 @@ def test_unmarked_and_conflicting_plans_fail_before_planning(
 @pytest.mark.parametrize(
     "options",
     [
-        fq.ExecutionOptions(mode="density_matrix"),
-        fq.ExecutionOptions(mode="mps"),
-        fq.ExecutionOptions(mode="tensor_network"),
-        fq.ExecutionOptions(mode="stabilizer"),
-        fq.ExecutionOptions(backend="jax"),
-        fq.ExecutionOptions(device="cuda"),
+        fq.ExecutionOptions(method="density_matrix"),
+        fq.ExecutionOptions(method="mps"),
+        fq.ExecutionOptions(method="tensor_network"),
+        fq.ExecutionOptions(method="stabilizer"),
+        fq.ExecutionOptions(backend="jax", device="flagos"),
         fq.ExecutionOptions(batch_size=2),
         fq.ExecutionOptions(shots=10),
         fq.ExecutionOptions(allow_approximate=True),
@@ -275,7 +274,11 @@ def test_unsupported_routes_fail_before_planner(
 ) -> None:
     monkeypatch.setattr("flagquantum.runtime.planner.plan_advanced", _forbidden)
     monkeypatch.setattr(execution, "build_plan", _forbidden)
-    expected = ValueError if options.batch_size == 2 else CapabilityError
+    expected = (
+        ValueError
+        if options.batch_size == 2 or options.backend == "jax"
+        else CapabilityError
+    )
     with pytest.raises(expected):
         fq.run(_program(), inputs={"theta": 0.2}, options=options)
 
@@ -329,7 +332,7 @@ def test_plan_and_extension_tampering_fail_before_execution(
         elif change == "version":
             changed["extensions"][0]["version"] = "unsupported"
         elif change == "mode":
-            changed["decision"]["mode"] = "mps"
+            changed["decision"]["method"] = "mps"
         elif change == "memory":
             changed["decision"]["memory_limit_bytes"] = 1
             changed["resolved_options"]["memory_limit_bytes"] = 1
@@ -414,7 +417,7 @@ def test_resource_and_environment_failures_precede_execution(
         "flagquantum.runtime.distributed.backend_policy.resolve_distributed_backend_policy",
         lambda: replace(policy, profile="development", local_world_size=2),
     )
-    with pytest.raises(CapabilityError, match="unbatched CPU"):
+    with pytest.raises(CapabilityError, match="unbatched"):
         fq.run(source, inputs={"theta": 0.2})
     with pytest.raises(codec.ExecutionPlanContractError, match="world_size_mismatch"):
         fq.run(result.plan, inputs={"theta": 0.2})

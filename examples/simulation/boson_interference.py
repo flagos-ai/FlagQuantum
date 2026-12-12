@@ -11,7 +11,7 @@ import math
 
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from examples.simulation.terminal_instrument_reference import fock_reference
 from flagquantum.core.operators.boson import annihilate, create
 from flagquantum.runtime import sample_terminal

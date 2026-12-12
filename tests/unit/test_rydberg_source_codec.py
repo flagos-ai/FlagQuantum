@@ -159,7 +159,7 @@ def test_disallowed_tensor_leaf_refuses_before_general_codec_allocation(
 
 
 def test_stricter_native_encoding_does_not_change_existing_scalar_codec() -> None:
-    from flagquantum.core.ir import _decode_value
+    from flagquantum.core.ir.circuit import _decode_value
 
     parameter = _decode_value({"$parameter": 123})
     assert isinstance(parameter, fq.Parameter)

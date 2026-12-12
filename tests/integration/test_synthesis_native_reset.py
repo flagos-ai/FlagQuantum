@@ -5,8 +5,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 from flagquantum.synth import (
     CX,
@@ -155,7 +155,7 @@ def test_density_and_operation_budgets_refuse() -> None:
 
 
 def test_reset_is_exported_and_not_a_host_operation() -> None:
-    import flagquantum.services.synthesis as services
+    import flagquantum.synth._workflow as services
 
     assert synth.RESET is services.RESET is RESET
     assert "RESET" in synth.__all__

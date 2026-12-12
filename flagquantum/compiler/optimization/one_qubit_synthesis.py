@@ -40,9 +40,10 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
 
-from ...core.ir import Instruction
+from ..synthesis.rotations._static_angle import static_real_angle
 from .canonicalization import _is_zero
 
 #: A 2x2 matrix of Python complex numbers, rows first.
@@ -130,27 +131,6 @@ _PARAMETERIZED_EULER_ANGLES: Mapping[
 )
 
 
-def _polar_angle(value: Any) -> float | None:
-    """Return `value` as a float for branch selection, or None when it has none.
-
-    A trainable value never selects a branch, for the same reason
-    `canonicalization._is_zero` refuses to call a trainable angle zero: the short forms
-    omit `theta` entirely, which would silently detach a rotation initialized at
-    zero from the autograd graph.
-    """
-    if bool(getattr(value, "requires_grad", False)):
-        return None
-    item = getattr(value, "item", None)
-    if callable(item):
-        try:
-            value = item()
-        except (RuntimeError, ValueError):
-            return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _pulse_leaf(
     opcode: str,
     *,
@@ -187,7 +167,7 @@ def _leaves(
     `(opcode, angle)`, where a `None` angle marks the pulse. The angles are the
     caller's own objects, so a leaf stays trainable when the source rotation was.
     """
-    polar = _polar_angle(theta)
+    polar = static_real_angle(theta)
     if polar == 0.0:
         return ((z_rotation, phi + lam),)
     if polar == _HALF_PI:
@@ -233,7 +213,7 @@ def _has_small_component(instruction: Instruction) -> bool:
     # Rotation off-diagonals scale as sin(angle/2). A fourfold angle margin
     # also covers the boundary of the component matcher without deleting gates.
     for value in instruction.params.values():
-        angle = _polar_angle(value)
+        angle = static_real_angle(value)
         if angle is not None and (
             (0.0 < abs(angle) <= 4 * _PHASE_EPS)
             or (
@@ -504,7 +484,7 @@ def is_diagonal_one_qubit(instruction: Instruction) -> bool:
     angles = canonical_euler_angles(instruction)
     if angles is None:
         return False
-    return _polar_angle(angles[0]) == 0.0
+    return static_real_angle(angles[0]) == 0.0
 
 
 #: Above this magnitude an angle is not folded at all.
@@ -537,7 +517,7 @@ def _is_identity_angle(value: Any) -> bool:
     limit all answer False, which keeps the removal fail-closed.
     """
 
-    polar = _polar_angle(value)
+    polar = static_real_angle(value)
     if polar is None or abs(polar) > _MODULAR_FOLD_LIMIT:
         return False
     return _is_zero(math.remainder(polar, _IDENTITY_PERIOD))
@@ -604,8 +584,8 @@ def is_identity_one_qubit(instruction: Instruction) -> bool:
     theta, phi, lam = angles
     if not _is_identity_angle(theta):
         return False
-    phase_angle = _polar_angle(phi)
-    z_angle = _polar_angle(lam)
+    phase_angle = static_real_angle(phi)
+    z_angle = static_real_angle(lam)
     if phase_angle is None or z_angle is None:
         return False
     return _is_identity_angle(phase_angle + z_angle)

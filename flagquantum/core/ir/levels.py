@@ -35,7 +35,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import CircuitIR as CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR as CircuitIR
+
 from .diagnostics import DIAGNOSTIC_LEVELS as DIAGNOSTIC_LEVELS
 from .diagnostics import LEVEL_PROGRAM as LEVEL_PROGRAM
 from .diagnostics import LEVEL_QUANTUM as LEVEL_QUANTUM

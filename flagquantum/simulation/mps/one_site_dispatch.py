@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import torch
 
 from flagquantum.simulation.kernels.catalog import (
@@ -11,6 +13,8 @@ from flagquantum.simulation.kernels.catalog import (
     match_kernel_implementations,
 )
 from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
     _opt_in_environment_flag,
     _require_cataloged_kernel,
 )
@@ -31,20 +35,33 @@ def _mps_two_site_rollout_enabled() -> bool:
     return _opt_in_environment_flag("FQ_TRITON_MPS_TWO_SITE")
 
 
-def _mps_one_site_kernel_enabled(tensor: torch.Tensor, gate: torch.Tensor) -> bool:
-    """Return whether the default route supports this exact tensor pair."""
+def _mps_one_site_kernel_implementation(
+    tensor: torch.Tensor, gate: torch.Tensor
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
     contraction_volume = int(tensor.shape[0] * tensor.shape[1] * tensor.shape[3])
-    return bool(
-        _mps_one_site_rollout_enabled()
-        and tensor.is_cuda
-        and tensor.dtype == torch.complex64
-        and gate.dtype == torch.complex64
-        and gate.device == tensor.device
-        and contraction_volume >= 2**12
+    if not (_mps_one_site_rollout_enabled() and contraction_volume >= 2**12):
+        return None
+    implementation = _find_cataloged_operand_kernel(
+        (tensor, gate), _mps_one_site_kernel_match, _IMPLEMENTATION_ID
     )
+    if (
+        implementation is not None
+        and torch.is_grad_enabled()
+        and (tensor.requires_grad or gate.requires_grad)
+        and "backward" not in implementation.directions
+    ):
+        return None
+    return implementation
 
 
+def _mps_one_site_kernel_enabled(tensor: torch.Tensor, gate: torch.Tensor) -> bool:
+    """Report eligibility without importing a launcher."""
+    return _mps_one_site_kernel_implementation(tensor, gate) is not None
+
+
+@lru_cache(maxsize=32)
 def _mps_one_site_kernel_match(*, device_type: str, dtype: str) -> KernelMatchResult:
     """Match the fused one-site contraction against its catalog contract."""
 
@@ -74,15 +91,19 @@ def _require_mps_one_site_kernel(
 
 
 def _apply_cataloged_mps_one_site(
-    tensor: torch.Tensor, gate: torch.Tensor
+    tensor: torch.Tensor,
+    gate: torch.Tensor,
+    *,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute the fused contraction after exact catalog authorization."""
 
-    _require_mps_one_site_kernel(
-        device_type=tensor.device.type,
-        dtype=str(tensor.dtype).removeprefix("torch."),
-    )
-    from flagquantum.simulation.kernels.triton.mps_one_site import fused_mps_one_site
+    if implementation is None:
+        implementation = _require_mps_one_site_kernel(
+            device_type=tensor.device.type,
+            dtype=str(tensor.dtype).removeprefix("torch."),
+        )
+    fused_mps_one_site = _load_cataloged_tensor_kernel(implementation)
 
     return fused_mps_one_site(tensor, gate)
 
@@ -92,8 +113,12 @@ def _apply_mps_one_site(
 ) -> tuple[torch.Tensor, bool]:
     """Select the cataloged path only inside its evidenced default window."""
 
-    if _mps_one_site_kernel_enabled(tensor, gate):
-        return _apply_cataloged_mps_one_site(tensor, gate), True
+    implementation = _mps_one_site_kernel_implementation(tensor, gate)
+    if implementation is not None:
+        return (
+            _apply_cataloged_mps_one_site(tensor, gate, implementation=implementation),
+            True,
+        )
     equation = "pq,blqr->blpr" if gate.ndim == 2 else "bpq,blqr->blpr"
     return complex_einsum_pair(equation, gate, tensor), False
 
@@ -112,9 +137,12 @@ def _try_apply_cataloged_mps_one_site_bucket(
         raise ValueError("MPS one-site bucket gates must have shape [sites,batch,2,2]")
     flat_tensors = tensors.reshape(sites * batch, left_dim, 2, right_dim)
     flat_gates = gates.reshape(sites * batch, 2, 2)
-    if not _mps_one_site_kernel_enabled(flat_tensors, flat_gates):
+    implementation = _mps_one_site_kernel_implementation(flat_tensors, flat_gates)
+    if implementation is None:
         return None
-    output = _apply_cataloged_mps_one_site(flat_tensors, flat_gates)
+    output = _apply_cataloged_mps_one_site(
+        flat_tensors, flat_gates, implementation=implementation
+    )
     return output.reshape(sites, batch, left_dim, 2, right_dim)
 
 

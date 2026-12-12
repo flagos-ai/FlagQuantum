@@ -9,7 +9,9 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from ....core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+from flagquantum.simulation.kernels.catalog import KernelImplementation
+from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,7 @@ def distributed_swap_rank_local_bits(
     output: torch.Tensor | None = None,
     send_buffer: torch.Tensor | None = None,
     receive_buffer: torch.Tensor | None = None,
-    fused_matrix: torch.Tensor | None = None,
+    fused_gate: tuple[torch.Tensor, KernelImplementation] | None = None,
     tag: int = 0,
 ) -> tuple[torch.Tensor, int, int]:
     """Persistently transpose one rank-address bit with one local index bit.
@@ -94,6 +96,11 @@ def distributed_swap_rank_local_bits(
         raise ValueError("local_physical_qubit is not a local index bit")
     if not local_limit <= sharded_physical_qubit < n_qubits:
         raise ValueError("sharded_physical_qubit is not a rank-address bit")
+    if fused_gate is not None:
+        if output is None or output.data_ptr() != amplitudes.data_ptr():
+            raise ValueError("fused transpose gate currently requires in-place output")
+        fused_matrix, implementation = fused_gate
+        apply_transpose = _load_cataloged_tensor_kernel(implementation)
 
     local_bit_position = n_qubits - local_physical_qubit - 1 - rank_bits
     rank_bit_position = n_qubits - sharded_physical_qubit - 1
@@ -135,14 +142,8 @@ def distributed_swap_rank_local_bits(
         request.wait()
 
     result = amplitudes.clone() if output is None else output
-    if fused_matrix is not None:
-        if result.data_ptr() != amplitudes.data_ptr():
-            raise ValueError("fused transpose gate currently requires in-place output")
-        from flagquantum.simulation.kernels.triton.statevector_gates import (
-            apply_complex64_transpose_1q_inplace,
-        )
-
-        apply_complex64_transpose_1q_inplace(
+    if fused_gate is not None:
+        apply_transpose(
             result,
             received,
             fused_matrix,

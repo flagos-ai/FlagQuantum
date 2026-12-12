@@ -102,6 +102,7 @@ def test_container_wrapper_preserves_offline_runtime_and_read_only_wheels(
     assert len(mounts) == (3 if cached_wheels else 2)
     environment = [actual[i + 1] for i, value in enumerate(actual) if value == "--env"]
     assert "FQ_DISTRIBUTED_WORKERS" in environment
+    assert "GIT_INDEX_FILE" in environment
     assert "MAX_JOBS" in environment
     assert "COVERAGE_CORE" in environment
     assert "FQ_COVERAGE_SHARDS" in environment
@@ -429,6 +430,92 @@ test-command = "python smoke.py"
         assert "differs from the locked CPU image manifest" in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("tables", "fault", "expected_exit"),
+    [
+        ("pytest", "none", 0),
+        ("coverage", "none", 0),
+        ("both", "none", 0),
+        ("both", "runtime_dependency", 1),
+        ("both", "optional_dependency", 1),
+        ("both", "build_requirement", 1),
+        ("both", "build_backend", 1),
+        ("both", "python_constraint", 1),
+        ("both", "unknown_tool", 1),
+        ("both", "packaging_tool", 1),
+    ],
+)
+def test_offline_manifest_accepts_checkout_test_config_but_keeps_install_identity(
+    tmp_path: Path, tables: str, fault: str, expected_exit: int
+) -> None:
+    original = """\
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "fixture"
+requires-python = ">=3.10,<3.13"
+dependencies = ["torch>=2.13"]
+[project.optional-dependencies]
+qec = ["stim>=1.16"]
+"""
+    pytest_config = """\
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = ["--strict-markers"]
+markers = ["unit: local unit tests"]
+"""
+    coverage_config = """\
+[tool.coverage.run]
+source = ["flagquantum"]
+relative_files = true
+omit = ["flagquantum/benchmarking/*"]
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:"]
+"""
+    image = tmp_path / "image.toml"
+    image.write_text(original, encoding="utf-8")
+    updated = original
+    if tables in ("pytest", "both"):
+        updated += pytest_config
+    if tables in ("coverage", "both"):
+        updated += coverage_config
+    replacements = {
+        "runtime_dependency": ("torch>=2.13", "torch>=2.14"),
+        "optional_dependency": ("stim>=1.16", "stim>=1.17"),
+        "build_requirement": ("setuptools>=77", "setuptools>=78"),
+        "build_backend": ("setuptools.build_meta", "other.backend"),
+        "python_constraint": (">=3.10,<3.13", ">=3.11,<3.13"),
+    }
+    if fault in replacements:
+        old, new = replacements[fault]
+        updated = updated.replace(old, new)
+    elif fault == "unknown_tool":
+        updated += "[tool.future_build]\nsetting = true\n"
+    elif fault == "packaging_tool":
+        updated += "[tool.setuptools]\ninclude-package-data = false\n"
+    checkout = tmp_path / "checkout.toml"
+    checkout.write_text(updated, encoding="utf-8")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / ".github/actions/offline-cpu/check_manifest.py"),
+            str(checkout),
+            str(image),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == expected_exit, result.stderr
+    if expected_exit:
+        assert "differs from the locked CPU image manifest" in result.stderr
+
+
 def test_coverage_aggregation_uses_the_producers_locked_environment() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     for name in ("coverage-plan", "coverage-shard", "coverage"):
@@ -445,8 +532,189 @@ def test_coverage_aggregation_uses_the_producers_locked_environment() -> None:
         )
         assert not any("pip install" in step.get("run", "") for step in steps)
     aggregate = jobs["coverage"]
-    assert aggregate["needs"] == ["prepare-source", "coverage-plan", "coverage-shard"]
+    assert aggregate["needs"] == [
+        "plan",
+        "prepare-source",
+        "coverage-plan",
+        "coverage-shard",
+        "browser-tests",
+        "ftqc-reference",
+        "graphviz-render",
+    ]
     assert aggregate["timeout-minutes"] == 20
     commands = [step.get("run", "") for step in aggregate["steps"]]
-    assert "test '${{ needs.coverage-shard.result }}' = success" in commands
+    assert (
+        "test '${{ needs.coverage-shard.result }}' = success && "
+        "test '${{ needs.browser-tests.result }}' = success && "
+        "test '${{ needs.ftqc-reference.result }}' = success && "
+        "test '${{ needs.graphviz-render.result }}' = success"
+    ) in commands
     assert "python tools/ci/check_coverage.py" in commands
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Docker identity selection requires bash")
+@pytest.mark.parametrize("security", ["rootless_tail", "rootless", "rootful", "failed"])
+def test_docker_identity_consumes_complete_security_query_before_selection(
+    tmp_path: Path, security: str
+) -> None:
+    """A producer closing after a positive match must not select the host UID."""
+    commands = tmp_path / "commands"
+    commands.mkdir()
+    identity_command = commands / "id"
+    identity_command.write_text(
+        "#!" + sys.executable + "\n"
+        "import sys\n"
+        "print(1003 if sys.argv[1] == '-u' else 1004)\n"
+    )
+    identity_command.chmod(0o755)
+    docker = commands / "docker"
+    docker.write_text(
+        "#!" + sys.executable + "\n"
+        "import os, sys, time\n"
+        "mode = os.environ['TEST_SECURITY']\n"
+        "if mode == 'failed': sys.exit(23)\n"
+        "if mode == 'rootful':\n"
+        "    print('name=seccomp,profile=builtin')\n"
+        "else:\n"
+        "    os.write(1, b'name=rootless\\n')\n"
+        "    if mode == 'rootless_tail':\n"
+        "        time.sleep(0.1)\n"
+        "        try: os.write(1, b'name=cgroupns\\n')\n"
+        "        except BrokenPipeError: os._exit(141)\n"
+    )
+    docker.chmod(0o755)
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/offline-cpu/action.yml").read_text()
+    )
+    attach = next(
+        step["run"]
+        for step in action["runs"]["steps"]
+        if "FQ_CI_PROFILE" in step.get("env", {})
+    )
+    identity = attach.split("# Container UID 0", 1)[1]
+    identity = identity[identity.index("container_user=") :]
+    identity = identity.split('export FQ_CI_CONTAINER_USER="$container_user"', 1)[0]
+    result = subprocess.run(
+        [
+            "bash",
+            "-e",
+            "-o",
+            "pipefail",
+            "-c",
+            identity + '\nprintf "%s" "$container_user"',
+        ],
+        env={
+            **os.environ,
+            "PATH": f"{commands}:{os.environ['PATH']}",
+            "TEST_SECURITY": security,
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if security == "failed":
+        assert result.returncode == 23
+        assert not result.stdout
+    else:
+        assert result.returncode == 0, result.stderr
+        expected = "1003:1004" if security == "rootful" else "0:0"
+        assert result.stdout == expected
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
+    tmp_path: Path, fault: bool
+) -> None:
+    original = '[project]\nlicense = "Apache-2.0"\ndependencies = ["torch>=2.13"]\n'
+    image = tmp_path / "image.toml"
+    image.write_text(original)
+    checkout = tmp_path / "checkout.toml"
+    updated = original.replace('"Apache-2.0"', '"Apache-2.0 AND CDDL-1.0"')
+    updated += '[tool.setuptools.package-data]\nflagquantum = ["drawer/_assets/*.pl"]\n'
+    if fault:
+        updated = updated.replace("torch>=2.13", "torch>=2.14")
+    checkout.write_text(updated)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / ".github/actions/offline-cpu/check_manifest.py"),
+            str(checkout),
+            str(image),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == int(fault), result.stderr
+
+
+@pytest.mark.parametrize("runtime_change", [False, True])
+def test_offline_manifest_separates_static_tools_from_test_dependencies(
+    tmp_path: Path, runtime_change: bool
+) -> None:
+    original = (
+        '[project]\ndependencies = ["torch>=2.13"]\n'
+        "[project.optional-dependencies]\n"
+        'dev = ["ruff>=0.15.0", "black>=24.1.0", "mypy>=2.0.0", "pytest>=7"]\n'
+    )
+    image = tmp_path / "image.toml"
+    image.write_text(original)
+    updated = original.replace("ruff>=0.15.0", "ruff>=0.16.10")
+    updated = updated.replace("black>=24.1.0", "black>=26.10.1")
+    updated = updated.replace("mypy>=2.0.0", "mypy>=2.4.1")
+    if runtime_change:
+        updated = updated.replace("pytest>=7", "pytest>=9")
+    checkout = tmp_path / "checkout.toml"
+    checkout.write_text(updated)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / ".github/actions/offline-cpu/check_manifest.py"),
+            str(checkout),
+            str(image),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == int(runtime_change), result.stderr
+
+
+@pytest.mark.parametrize(
+    "target, accepted",
+    [
+        ("flagquantum.benchmarking.__main__:main", True),
+        ("flagquantum._benchmark_cli:main", True),
+        ("unreviewed.module:main", False),
+    ],
+)
+def test_offline_manifest_allows_only_the_declared_benchmark_cli_move(
+    tmp_path, target, accepted
+):
+    import runpy
+
+    checker = runpy.run_path(
+        str(ROOT / ".github/actions/offline-cpu/check_manifest.py")
+    )
+    image = tmp_path / "image.toml"
+    checkout = tmp_path / "checkout.toml"
+    base = (
+        "[project]"
+        + chr(10)
+        + 'name = "fixture"'
+        + chr(10)
+        + 'dependencies = ["torch>=2.13"]'
+        + chr(10)
+    )
+    checkout.write_text(base)
+    image.write_text(
+        base
+        + "[project.scripts]"
+        + chr(10)
+        + 'flagquantum-benchmark = "'
+        + target
+        + '"'
+        + chr(10)
+    )
+    normalize = checker["offline_manifest"]
+    assert (normalize(image) == normalize(checkout)) is accepted

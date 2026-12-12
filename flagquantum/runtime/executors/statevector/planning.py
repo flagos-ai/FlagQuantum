@@ -9,10 +9,10 @@ from math import log2
 from threading import Lock
 from typing import Any
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
 from ....compiler import schedule_layers
-from ....core.ir import CircuitIR, Instruction, ensure_circuit_ir
 from .models import (
     DistributedStatevectorPlan,
     StatevectorBufferPlan,
@@ -718,11 +718,3 @@ def trace_distributed_statevector_plan(
         per_rank_event_counts=per_rank_counts,
         peak_rank_buffer_bytes=tuple(peak_buffers),
     )
-
-
-def validate_distributed_statevector_plan(
-    plan: DistributedStatevectorPlan,
-) -> StatevectorTraceReport:
-    """Validate a distributed statevector plan and return a trace-shaped report."""
-
-    return trace_distributed_statevector_plan(plan)

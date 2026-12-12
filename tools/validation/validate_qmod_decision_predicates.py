@@ -186,7 +186,7 @@ def validate(case: str) -> Validation:
         fq.run(
             reference_circuit(case),
             options=fq.ExecutionOptions(
-                mode="statevector",
+                method="statevector",
                 backend="torch",
                 device="cpu",
                 require_gradients=False,

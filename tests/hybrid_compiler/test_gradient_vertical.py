@@ -4,7 +4,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler.frontends._structured import (
+from flagquantum.compiler.frontends.structured import (
     capture_source,
     specialize_and_lower,
     tensor_type,
@@ -73,7 +73,7 @@ def _compiled_forward(weights: torch.Tensor, data: torch.Tensor) -> float:
     result = fq.run(
         _bound(weights, data),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             precision="complex128",
             require_gradients=False,

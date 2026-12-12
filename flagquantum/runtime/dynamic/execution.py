@@ -5,14 +5,16 @@ from time import perf_counter
 
 import torch
 
+from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.noise import NoiseModel
+from flagquantum.dynamic import DynamicCircuit
 from flagquantum.simulation.statevector import instruction as _statevector_instruction
 from flagquantum.simulation.statevector import (
     measurement_ops as _statevector_measurements,
 )
 
-from ...core.classical_control import validate_classical_control
-from ...core.ir import Instruction
+from ...core.classical.control import validate_classical_control
 from ...errors import ValidationError
 from ._conditions import classical_width, instruction_condition_clauses
 from ._feedback import (
@@ -28,7 +30,6 @@ from ._noise import (
 )
 from ._noise import apply_readout_error as _apply_readout_error
 from ._noise import validate_dynamic_noise as _validate_dynamic_noise
-from .circuit import DynamicCircuit
 from .result import DynamicExecutionResult
 
 
@@ -294,7 +295,13 @@ def _run_dynamic_trajectory(
                     conditional_skipped += 1
                     continue
                 conditional_applied += int(conditional)
-                if instruction.name == "measure":
+                if instruction.name == "classical_xor":
+                    operation = parse_classical_xor(instruction)
+                    classical[operation.target] = operation.evaluate(classical)
+                    true_classical[operation.target] = operation.evaluate(
+                        true_classical
+                    )
+                elif instruction.name == "measure":
                     state, true_bit, bit, classical_bit, count = _measure_instruction(
                         state,
                         instruction,
@@ -543,7 +550,16 @@ def _run_dynamic_batched(
         if active_count == 0:
             continue
 
-        if instruction.name in {"measure", "reset"}:
+        if instruction.name == "classical_xor":
+            operation = parse_classical_xor(instruction)
+            rows = active if conditional else slice(None)
+            values = classical[rows][:, list(operation.sources)]
+            if bool(torch.any(values < 0)):
+                raise ValidationError("Classical XOR reads an undefined classical bit")
+            classical[rows, operation.target] = (
+                values.sum(dim=1) + int(operation.constant)
+            ).remainder(2)
+        elif instruction.name in {"measure", "reset"}:
             state, indices, recorded, count = _measure_or_reset_active_shots(
                 state,
                 active,

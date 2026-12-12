@@ -20,7 +20,7 @@ test rather than a consistency check.
 Both vocabularies are read from the implementation. The opcode set is the set of
 `OperatorSchema`s whose derived `differentiable` property is true, so an opcode that
 gains a declared rule fails this gate until it is measured here; the mode set is
-`flagquantum/runtime/options.py::_MODES`, so a new execution mode fails it too. The
+`flagquantum/runtime/options.py::_METHODS`, so a new execution mode fails it too. The
 excluded modes are checked by driving them, not by trusting the exclusion: `stabilizer`
 must still refuse every differentiable opcode with the message the contract quotes, and
 the phrase is located in the file it names so a reworded message is a contract change.
@@ -186,7 +186,7 @@ def _build(opcode: str, parameters: torch.Tensor, reference: dict[str, Any]) -> 
 def _scalar(circuit: Any, mode: str) -> torch.Tensor:
     result = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode=mode),
+        options=fq.ExecutionOptions(method=mode),
         outputs=fq.expectation(fq.Z(0)),
     )
     value = result.expectations[0]
@@ -366,7 +366,7 @@ def _header_errors(contract: dict[str, Any]) -> list[str]:
 
 def _vocabulary_errors(contract: dict[str, Any]) -> list[str]:
     errors: list[str] = []
-    modes = sorted(runtime_options._MODES)
+    modes = sorted(runtime_options._METHODS)
     if list(contract.get("declared_modes", ())) != modes:
         errors.append(
             f"opcode exactness declared_modes is {contract.get('declared_modes')!r} "

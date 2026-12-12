@@ -30,7 +30,7 @@ setup failure; no authorization record, snapshot or assertion was changed.
 Strict Linux-target mypy passes the complete SABRE module and the new test module;
 Black and Ruff pass for both Python files. Full-source CI remains required.
 
-The [exact paired record](evidence/identity-layout-restoration.json) compares the
+The [exact paired record](../../artifacts/validation/identity-layout-restoration.json) compares the
 baseline restoration function loaded from integrated main
 `5bc56a03cc584030e68e00b55ea75e45f9da36bd` with the changed function in the same
 source tree. The implementation source hash records the uncommitted SABRE bytes

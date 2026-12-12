@@ -1,8 +1,8 @@
 """Readout-error mitigation: invert a declared classical confusion exactly.
 
 The repository already *models* readout error and already *applies* it. A
-:class:`~flagquantum.noise.model.ReadoutRule` states a classical confusion
-matrix on a set of qubits, :meth:`~flagquantum.noise.model.NoiseModel`
+:class:`~flagquantum.core.noise.ReadoutRule` states a classical confusion
+matrix on a set of qubits, :meth:`~flagquantum.core.noise.NoiseModel`
 carries a list of them, and ``apply_readout_probabilities``,
 ``apply_readout_expectation_z`` and ``apply_readout_samples`` push a true
 distribution forward through that confusion after state evolution. What no
@@ -558,7 +558,7 @@ def plan_readout_mitigation(
 
     Raises:
         TypeError: If ``noise_model`` is not a
-            :class:`~flagquantum.noise.model.NoiseModel`.
+            :class:`~flagquantum.core.noise.NoiseModel`.
         ValueError: If ``n_qubits`` is not a positive integer, a rule names a
             qubit outside the width, two rules name the same qubit, or the model
             declares no readout rule at all.

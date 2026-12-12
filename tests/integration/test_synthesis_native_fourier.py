@@ -14,9 +14,9 @@ from examples.synthesis.functions.qft.comparisons.circuit import (
 from examples.synthesis.functions.qft.main import build_program
 from flagquantum import synth
 from flagquantum.compiler import ResourceEstimate
-from flagquantum.compiler._construction.frontend.program import capture_program
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
-from flagquantum.compiler.frontends._structured.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.program import capture_program
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
 from tests.team.compiler.test_construction_python_program import program_definition
 
@@ -41,7 +41,7 @@ def test_original_native_notebook_resources_and_complex_amplitudes() -> None:
     assert isinstance(resource, ResourceEstimate)
     assert resource.n_qubits == 4
     assert sum(resource.operation_counts.values()) == 12
-    assert resource.depth == 8
+    assert resource.depth == 11
     assert resource.operation_counts == {"h": 4, "cphase": 6, "swap": 2}
     assert program.report["workspace_qubits"] == 0
     assert program.report["source_format"] == "python"

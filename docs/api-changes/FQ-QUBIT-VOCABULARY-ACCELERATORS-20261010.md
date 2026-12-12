@@ -236,7 +236,7 @@ call sites `mypy --strict` names, and nothing else.**
    and the private helper `_mps_wire_probabilities` are a *catalog identity*, not a
    qubit name: they are keys into the kernel catalog and are asserted by
    `tests/unit/test_mps_wire_probability_catalog_dispatch.py`, recorded in
-   `benchmarks/results/local/mps_wire_probability_dispatch_a800.json`, and
+   `artifacts/benchmarks/local/mps_wire_probability_dispatch_a800.json`, and
    documented in `flagquantum/simulation/kernels/README.md`. They stay, and the slice's own
    `SiteKernelStats` counters — which are *not* catalog identity — move.
 
