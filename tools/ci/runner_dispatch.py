@@ -99,6 +99,15 @@ def attempt(
             "revision": os.environ["GITHUB_SHA"],
         }
     )
+    if gpu_gate:
+        source_artifact_key = os.environ.get("FQ_DISPATCH_SOURCE_ARTIFACT_KEY", "")
+        source_head_sha = os.environ.get("FQ_DISPATCH_SOURCE_HEAD_SHA", "")
+        if not re.fullmatch(r"[1-9][0-9]*-[1-9][0-9]*", source_artifact_key):
+            raise ValueError("Expected a published source artifact run and attempt")
+        if not re.fullmatch(r"[0-9a-f]{40}", source_head_sha):
+            raise ValueError("Expected the source publisher's exact workflow head")
+        inputs["source_artifact_key"] = source_artifact_key
+        inputs["source_head_sha"] = source_head_sha
     title = f"GPU {lane} {ticket}" if gpu_gate else f"FlagCICD worker {ticket}"
     scientific_names = (
         {"One-GPU local behavior", "Required two-GPU correctness and lifecycle gate"}
@@ -129,6 +138,7 @@ def attempt(
             f"Dispatched {ticket}, but its run was not observable within 120s"
         )
     base = f"actions/runs/{run_id}"
+    gpu_queue_started = None
     while True:
         run = request(base)
         jobs = request(f"{base}/jobs?per_page=100")["jobs"]
@@ -145,15 +155,30 @@ def attempt(
             for step in job.get("steps", [])
         )
         elapsed = time.monotonic() - started
+        if gpu_gate and gpu_queue_started is None:
+            # The worker's source publisher and the GPU runner have separate queues.
+            if any(
+                pool in job.get("labels", [])
+                and job.get("status") in {"queued", "pending", "in_progress"}
+                for job in jobs
+            ):
+                gpu_queue_started = elapsed
         active_steps = [
             str(step.get("name"))
             for job in jobs
             for step in job.get("steps", [])
             if step.get("status") == "in_progress"
         ]
+        phase = ", ".join(active_steps) or "queued"
+        if gpu_gate and not active_steps:
+            phase = (
+                "waiting for worker startup"
+                if gpu_queue_started is None
+                else "waiting for GPU"
+            )
         print(
             f"{pool}: {run['html_url']} status={run['status']} "
-            f"attempt_elapsed={elapsed:.0f}s phase={', '.join(active_steps) or 'queued'}",
+            f"attempt_elapsed={elapsed:.0f}s phase={phase}",
             flush=True,
         )
         if run["status"] == "completed":
@@ -171,10 +196,21 @@ def attempt(
                 or (scientific_started and run["conclusion"] != "success"),
                 "conclusion": run["conclusion"],
             }
-        admission_deadline = 180 if gpu_gate else 420
+        admission_timed_out = not preparation_started and (
+            elapsed > 420
+            if not gpu_gate
+            else gpu_queue_started is not None and elapsed - gpu_queue_started > 180
+        )
+        bootstrap_timed_out = gpu_gate and gpu_queue_started is None and elapsed > 600
+        gpu_setup_timed_out = (
+            gpu_queue_started is not None
+            and not scientific_started
+            and elapsed - gpu_queue_started > 600
+        )
         if (
-            (not preparation_started and elapsed > admission_deadline)
-            or (gpu_gate and not scientific_started and elapsed > 600)
+            admission_timed_out
+            or bootstrap_timed_out
+            or gpu_setup_timed_out
             or elapsed > 2400
         ):
             request(f"{base}/cancel", {})
@@ -190,8 +226,10 @@ def attempt(
                 "pool": pool,
                 "url": run["html_url"],
                 "success": False,
-                "terminal": scientific_started,
-                "conclusion": "deadline",
+                "terminal": scientific_started or bootstrap_timed_out,
+                "conclusion": (
+                    "worker-startup-deadline" if bootstrap_timed_out else "deadline"
+                ),
             }
         time.sleep(15)
 

@@ -5,7 +5,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   schedule:
-    - cron: "30 19 * * *"
+    - cron: "30 19 * * 1"
   workflow_dispatch:
     inputs:
       worker:
@@ -21,6 +21,12 @@ on:
         type: string
       revision:
         description: Exact source revision
+        type: string
+      source_artifact_key:
+        description: Run and attempt that published the source packs
+        type: string
+      source_head_sha:
+        description: Head SHA of the source publisher's workflow run
         type: string
       precision_frontier:
         description: Measure the frozen complete-circuit precision frontier on one GPU
@@ -51,8 +57,13 @@ env:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
     timeout-minutes: 5
+    env: &gpu_entry_git
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
     concurrency:
       group: flagquantum-gpu-plan-${{ github.run_id }}
       queue: max
@@ -65,24 +76,24 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 1
+          path: fq-ci-plan
+          sparse-checkout: tools/ci
       - name: Select hardware validation from changed paths and labels
         id: select
+        working-directory: fq-ci-plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/pr_ci_plan.py --gpu
 
   prepare-source:
     needs: plan
-    if: needs.plan.outputs.gpu == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.plan.outputs.gpu == 'true') && !(inputs.source_artifact_key && (inputs.worker == 'cuda' || inputs.worker == 'cuda-pair')) }}
     outputs:
       artifact-key: ${{ steps.pack-source.outputs.artifact-key }}
     runs-on: ubuntu-latest
-    # Source publication needs GitHub networking, not scientific CPU resources.
     timeout-minutes: 30
-    env:
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: http.version
-      GIT_CONFIG_VALUE_0: HTTP/1.1
+    env: *gpu_entry_git
     permissions:
       contents: read
     concurrency:
@@ -91,7 +102,9 @@ jobs:
     steps:
       - name: Restore verified source through the GitHub API
         id: archive-source
-        if: runner.environment == 'self-hosted'
+        # The helper restores GITHUB_SHA. An explicit different revision uses
+        # checkout's exact ref path so the publisher never packs the wrong tree.
+        if: runner.environment == 'self-hosted' && (!inputs.revision || inputs.revision == github.sha)
         continue-on-error: true
         timeout-minutes: 20
         env:
@@ -198,9 +211,10 @@ jobs:
   dispatch-single:
     name: one-gpu-local
     needs: prepare-source
-    if: ${{ (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 95
+    env: *gpu_entry_git
     permissions:
       contents: read
       actions: write
@@ -209,24 +223,30 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
+          path: fq-gpu-dispatch
+          sparse-checkout: tools/ci
       - name: Run complete GPU gate with bounded hardware failover
+        working-directory: fq-gpu-dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
+          FQ_DISPATCH_SOURCE_ARTIFACT_KEY: ${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_DISPATCH_SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python tools/ci/runner_dispatch.py --gpu-gate cuda
-      - uses: ./.github/actions/upload-artifact
+      - uses: actions/upload-artifact@v7
         timeout-minutes: 6
         if: always()
         with:
           name: gpu-attempts-cuda
-          path: runner-attempts-*.json
+          path: fq-gpu-dispatch/runner-attempts-*.json
 
   dispatch-pair:
     name: two-gpu-distributed-required
     needs: prepare-source
-    if: ${{ (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && (inputs.worker == '' || inputs.worker == 'none') && !inputs.validate_pool && !inputs.validate_mc550_pool && !inputs.qng_ablation && !inputs.precision_frontier }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 95
+    env: *gpu_entry_git
     permissions:
       contents: read
       actions: write
@@ -235,24 +255,29 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
+          path: fq-gpu-dispatch
+          sparse-checkout: tools/ci
       - name: Run complete GPU gate with bounded hardware failover
+        working-directory: fq-gpu-dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
+          FQ_DISPATCH_SOURCE_ARTIFACT_KEY: ${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_DISPATCH_SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python tools/ci/runner_dispatch.py --gpu-gate cuda-pair
-      - uses: ./.github/actions/upload-artifact
+      - uses: actions/upload-artifact@v7
         timeout-minutes: 6
         if: always()
         with:
           name: gpu-attempts-cuda-pair
-          path: runner-attempts-*.json
+          path: fq-gpu-dispatch/runner-attempts-*.json
 
   one-gpu-local:
     name: Single-GPU execution attempt
     permissions:
       contents: read
       actions: read
-    if: ${{ inputs.worker == 'cuda' || inputs.qng_ablation || inputs.precision_frontier }}
+    if: ${{ !cancelled() && (needs.prepare-source.result == 'success' || (needs.prepare-source.result == 'skipped' && inputs.worker == 'cuda' && inputs.source_artifact_key)) && (inputs.worker == 'cuda' || inputs.qng_ablation || inputs.precision_frontier) }}
     needs: prepare-source
     runs-on: ${{ fromJSON(inputs.pool || '["self-hosted","linux","gpu","flagquantum-local","a800-171"]') }}
     # The controller selects a CUDA-capable host; frozen manual campaigns keep 171.
@@ -266,7 +291,16 @@ jobs:
       - &source_job_stage
         name: Allocate an isolated source area for this job
         id: source-stage
+        env:
+          FQ_SOURCE_ARTIFACT_KEY: ${{ inputs.source_artifact_key || needs.prepare-source.outputs.artifact-key }}
+          FQ_SOURCE_HEAD_SHA: ${{ inputs.source_head_sha || github.event.pull_request.head.sha || github.sha }}
         run: |
+          [[ "$FQ_SOURCE_ARTIFACT_KEY" =~ ^([1-9][0-9]*)-([1-9][0-9]*)$ ]]
+          echo "artifact-run=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "artifact-attempt=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+          echo "artifact-key=$FQ_SOURCE_ARTIFACT_KEY" >> "$GITHUB_OUTPUT"
+          [[ "$FQ_SOURCE_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "artifact-head=$FQ_SOURCE_HEAD_SHA" >> "$GITHUB_OUTPUT"
           root="$(mktemp -d "$RUNNER_TEMP/fq-source.XXXXXXXX")"
           echo "path=$root/input" >> "$GITHUB_OUTPUT"
           echo "FQ_CI_SOURCE_DIR=$root/input" >> "$GITHUB_ENV"
@@ -278,7 +312,9 @@ jobs:
         continue-on-error: true
         with:
           digest-mismatch: error
-          name: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+          name: ci-source-incremental-${{ steps.source-stage.outputs.artifact-key }}
+          github-token: ${{ inputs.source_artifact_key && github.token || '' }}
+          run-id: ${{ steps.source-stage.outputs.artifact-run }}
           path: ${{ steps.source-stage.outputs.path }}
       - &source_transport_2
         name: Recover source artifact using verified HTTP/1 transport
@@ -287,8 +323,10 @@ jobs:
         timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
-          FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_HEAD_SHA: ${{ steps.source-stage.outputs.artifact-head }}
+          FQ_CI_SOURCE_RUN: ${{ steps.source-stage.outputs.artifact-run }}
+          FQ_CI_SOURCE_ATTEMPT: ${{ steps.source-stage.outputs.artifact-attempt }}
+          FQ_CI_SOURCE_ARTIFACT: ci-source-incremental-${{ steps.source-stage.outputs.artifact-key }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-incremental-retry"
         run: &source_artifact_retry_loader |
           timeout --kill-after=5s 415s python3 - <<'PYTHON'
@@ -343,6 +381,9 @@ jobs:
           with tempfile.TemporaryDirectory(prefix="ci-source-retry-helper-", dir=os.environ["RUNNER_TEMP"]) as temporary:
               helper = Path(temporary) / "ci_source_archive.py"
               helper.write_bytes(code)
+              os.environ["GITHUB_RUN_ID"] = os.environ["FQ_CI_SOURCE_RUN"]
+              os.environ["GITHUB_RUN_ATTEMPT"] = os.environ["FQ_CI_SOURCE_ATTEMPT"]
+              os.environ["GITHUB_SHA"] = os.environ["FQ_GPU_SOURCE_SHA"]
               sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
                           "--artifact-output", os.environ["FQ_CI_SOURCE_OUTPUT"]]
               runpy.run_path(str(helper), run_name="__main__")
@@ -390,7 +431,7 @@ jobs:
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$FQ_GPU_SOURCE_SHA"
           git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
+          if GITHUB_SHA="$sha" timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
@@ -403,7 +444,9 @@ jobs:
         if: steps.source-cache.outputs.complete != 'true' && steps.source-repair.outputs.complete != 'true'
         with:
           digest-mismatch: error
-          name: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+          name: ci-source-${{ steps.source-stage.outputs.artifact-key }}
+          github-token: ${{ inputs.source_artifact_key && github.token || '' }}
+          run-id: ${{ steps.source-stage.outputs.artifact-run }}
           path: ${{ steps.source-stage.outputs.path }}
       - &source_transport_5
         name: Recover source artifact using verified HTTP/1 transport
@@ -412,8 +455,10 @@ jobs:
         timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
-          FQ_CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          FQ_CI_SOURCE_ARTIFACT: ci-source-${{ needs.prepare-source.outputs.artifact-key }}
+          FQ_CI_HEAD_SHA: ${{ steps.source-stage.outputs.artifact-head }}
+          FQ_CI_SOURCE_RUN: ${{ steps.source-stage.outputs.artifact-run }}
+          FQ_CI_SOURCE_ATTEMPT: ${{ steps.source-stage.outputs.artifact-attempt }}
+          FQ_CI_SOURCE_ARTIFACT: ci-source-${{ steps.source-stage.outputs.artifact-key }}
           FQ_CI_SOURCE_OUTPUT: "${{ steps.source-stage.outputs.path }}-full-retry"
         run: *source_artifact_retry_loader
       - &source_transport_6
@@ -558,7 +603,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    if: inputs.worker == 'cuda-pair'
+    if: ${{ !cancelled() && (needs.prepare-source.result == 'success' || (needs.prepare-source.result == 'skipped' && inputs.source_artifact_key)) && inputs.worker == 'cuda-pair' }}
     needs: prepare-source
     runs-on: ${{ fromJSON(inputs.pool || '["self-hosted","linux","gpu","flagquantum-local","a800-171"]') }}
     concurrency:
@@ -601,7 +646,7 @@ jobs:
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$FQ_GPU_SOURCE_SHA"
           git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
+          if GITHUB_SHA="$sha" timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"
@@ -806,7 +851,7 @@ jobs:
           path: hardware-run/
 
   validate-mc550-pool:
-    if: ${{ inputs.validate_mc550_pool }}
+    if: ${{ !cancelled() && needs.prepare-source.result == 'success' && inputs.validate_mc550_pool }}
     needs: prepare-source
     runs-on: [self-hosted, linux, x64, flagquantum-mc550-cpu, "${{ matrix.host }}", "${{ matrix.slot }}"]
     timeout-minutes: 25
@@ -852,7 +897,7 @@ jobs:
           sha="$(cat "$FQ_CI_SOURCE_DIR/source.sha")"
           test "$sha" = "$FQ_GPU_SOURCE_SHA"
           git show "$sha:tools/ci/ci_source_archive.py" > "$FQ_CI_SOURCE_DIR/repair-source.py"
-          if timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
+          if GITHUB_SHA="$sha" timeout --kill-after=15s 120s python3 "$FQ_CI_SOURCE_DIR/repair-source.py"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
             echo "complete=false" >> "$GITHUB_OUTPUT"

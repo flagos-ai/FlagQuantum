@@ -1,4 +1,4 @@
-"""Differentiable matrix evolution with FlagTree TLE kernels."""
+"""Differentiable matrix evolution with Triton kernels."""
 
 from __future__ import annotations
 
@@ -14,13 +14,32 @@ def _launch(
     state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
 ) -> torch.Tensor:
     kernel: Any = import_module(
-        "flagquantum.simulation.kernels.triton.extensions.tle.statevector.program"
+        "flagquantum.simulation.kernels.triton.statevector.program"
     )
     module: Any = getattr(torch, state.device.type)
     with module.device(state.device):
         return cast(
             torch.Tensor,
             kernel.launch_matrix(state.contiguous(), matrix.contiguous(), qubits),
+        )
+
+
+def _launch_rz_cx_ry_cx(
+    state: torch.Tensor,
+    rz: torch.Tensor,
+    ry: torch.Tensor,
+    rz_qubit: int,
+    control: int,
+    target: int,
+) -> torch.Tensor:
+    kernel: Any = import_module(
+        "flagquantum.simulation.kernels.triton.statevector.program"
+    )
+    module: Any = getattr(torch, state.device.type)
+    with module.device(state.device):
+        return cast(
+            torch.Tensor,
+            kernel.launch_rz_cx_ry_cx(state, rz, ry, rz_qubit, control, target),
         )
 
 
@@ -45,7 +64,7 @@ class _ApplyMatrix(torch.autograd.Function):
         if ctx.needs_input_grad[1]:
             n_qubits = state.numel().bit_length() - 1
             order = (*ctx.qubits, *(w for w in range(n_qubits) if w not in ctx.qubits))
-            # The gate-matrix VJP uses Torch; reverse state evolution uses TLE.
+            # The gate-matrix VJP uses Torch; reverse state evolution uses Triton.
             before = (
                 state.reshape((2,) * n_qubits)
                 .permute(order)
@@ -66,11 +85,37 @@ def evolve_matrix_program(
     qubits: tuple[tuple[int, ...], ...],
     n_qubits: int,
     device: str,
+    gate_names: tuple[str, ...] = (),
 ) -> torch.Tensor:
     state = torch.zeros((1, 2**n_qubits), dtype=torch.complex64, device=device)
     state[0, 0] = 1
-    for matrix, gate_wires in zip(matrices, qubits, strict=True):
+    gates = tuple(zip(matrices, qubits, strict=True))
+    fuse = bool(gate_names) and not (
+        torch.is_grad_enabled() and any(matrix.requires_grad for matrix in matrices)
+    )
+    offset = 0
+    while offset < len(gates):
+        if fuse and gate_names[offset : offset + 4] == ("rz", "cx", "ry", "cx"):
+            rz_qubits, cx_wires, ry_wires, closing_wires = qubits[offset : offset + 4]
+            control, target = cx_wires
+            if (
+                cx_wires == closing_wires
+                and ry_wires == (target,)
+                and rz_qubits in ((control,), (target,))
+            ):
+                state = _launch_rz_cx_ry_cx(
+                    state,
+                    matrices[offset],
+                    matrices[offset + 2],
+                    rz_qubits[0],
+                    control,
+                    target,
+                )
+                offset += 4
+                continue
+        matrix, gate_wires = gates[offset]
         state = cast(Callable[..., torch.Tensor], _ApplyMatrix.apply)(
             state, matrix, gate_wires
         )
+        offset += 1
     return state

@@ -20,8 +20,20 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
-CEILING = 8
-BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(CEILING))
+SHARED_BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(8))
+PR_FAST_BUCKETS = {
+    "ci.yml:prepare-source": "flagquantum-gh-pr-source",
+    "ci.yml:pre-commit": "flagquantum-gh-pr-hygiene",
+}
+PR_QUALITY_SLOTS = {
+    "ci.yml:quality": 0,
+    "ci.yml:quality-style": 1,
+    "ci.yml:quality-provenance": 2,
+    "ci.yml:quality-evidence-origins": 3,
+}
+PR_QUALITY_BUCKETS = frozenset(
+    f"flagquantum-gh-pr-quality-{slot}" for slot in PR_QUALITY_SLOTS.values()
+)
 # Dispatch controllers must not hold a bulk bucket while waiting for children.
 CONTROL_GROUPS = {
     "flagcicd-qualification.yml:controller": "flagquantum-capacity-validation",
@@ -73,6 +85,25 @@ def _groups(job: dict[str, object]) -> set[str]:
     group = concurrency.get("group")
     if not isinstance(group, str):
         return set()
+    if (
+        group
+        == "${{ (github.event_name == 'pull_request' && needs.plan.outputs.full != 'true') && 'flagquantum-gh-5' || 'flagquantum-gh-4' }}"
+    ):
+        return {"flagquantum-gh-4", "flagquantum-gh-5"}
+    quality = re.fullmatch(
+        r"\$\{\{ \(github\.event_name == 'pull_request' && needs\.plan\.outputs\.full"
+        r" == 'false'\) && '(flagquantum-gh-pr-quality-[0-3])' \|\| '(flagquantum-gh-[0-3])' \}\}",
+        group,
+    )
+    if quality:
+        return set(quality.groups())
+    fast = re.fullmatch(
+        r"\$\{\{ \(github\.event_name == 'pull_request' && needs\.plan\.outputs\.full"
+        r" == 'false'\) && '(flagquantum-gh-pr-(?:source|hygiene))' \|\| '(flagquantum-gh-5)' \}\}",
+        group,
+    )
+    if fast:
+        return set(fast.groups())
     # Evaluate the hosted fallback of both trusted-pool selectors. Their CPU
     # arms have independent groups and do not consume hosted capacity.
     group = re.sub(
@@ -96,6 +127,10 @@ def _groups(job: dict[str, object]) -> set[str]:
                 for i in range(256)
             ]
         }
+    if matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
+        from tools.ci.pr_ci_plan import FOCUSED_SHARDS
+
+        matrix = {"include": [{"hosted-bucket": i} for i in range(FOCUSED_SHARDS)]}
     assert isinstance(matrix, dict), f"{group}: job declares no matrix"
     values = matrix.get(reference.group(1))
     if values is None and isinstance(matrix.get("include"), list):
@@ -159,19 +194,34 @@ def test_every_github_hosted_job_joins_a_bucket() -> None:
             assert "concurrency" not in job
             assert job["timeout-minutes"] == 95
             assert job["needs"] == "prepare-source"
+            assert job["runs-on"] == (
+                "${{ (github.event_name != 'pull_request' || "
+                "github.event.pull_request.head.repo.full_name == github.repository) "
+                "&& 'flagquantum-a100-cpu' || 'ubuntu-latest' }}"
+            )
             continue
-        if key == "ci.yml:plan":
+        if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
             assert "concurrency" not in job
             assert job["timeout-minutes"] <= 5
             continue
         groups = _groups(job)
         if not groups:
             offenders.append(f"{key} declares no concurrency group")
-        for group in sorted(groups - BUCKETS):
+        if key in PR_QUALITY_SLOTS:
+            slot = PR_QUALITY_SLOTS[key]
+            assert groups == {
+                f"flagquantum-gh-pr-quality-{slot}",
+                f"flagquantum-gh-{slot}",
+            }, key
+            continue
+        if key in PR_FAST_BUCKETS:
+            assert groups == {PR_FAST_BUCKETS[key], "flagquantum-gh-5"}
+            continue
+        for group in sorted(groups - SHARED_BUCKETS):
             offenders.append(f"{key} joins {group!r}")
     assert not offenders, (
-        "every GitHub-hosted job must join one of the shared buckets, so that "
-        "the repository stays within eight hosted runners:\n" + "\n".join(offenders)
+        "GitHub-hosted jobs outside ordinary PR quality must use the shared buckets:\n"
+        + "\n".join(offenders)
     )
 
 
@@ -180,7 +230,7 @@ def test_a_bucket_delays_a_waiting_job_instead_of_dropping_it() -> None:
     for key, job in sorted(_bucketed_jobs().items()):
         if key in GPU_CONTROLLERS:
             continue
-        if key == "ci.yml:plan":
+        if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
             continue
         concurrency = job.get("concurrency")
         if not isinstance(concurrency, dict) or concurrency.get("queue") != "max":
@@ -192,20 +242,17 @@ def test_a_bucket_delays_a_waiting_job_instead_of_dropping_it() -> None:
     )
 
 
-def test_the_buckets_in_use_are_exactly_the_declared_ceiling() -> None:
+def test_the_buckets_in_use_are_exactly_the_declared_capacity() -> None:
     used: set[str] = set()
     for key, job in _bucketed_jobs().items():
         if key in CONTROL_GROUPS or key in GPU_CONTROLLERS:
             continue
         used |= _groups(job)
 
-    assert len(BUCKETS) == CEILING, (
-        f"the declared buckets are {len(BUCKETS)}, not the {CEILING} the "
-        "capacity note in ci.yml states"
-    )
-    assert used == BUCKETS, (
-        f"unused buckets {sorted(BUCKETS - used)}; "
-        f"undeclared buckets {sorted(used - BUCKETS)}"
+    declared = SHARED_BUCKETS | PR_QUALITY_BUCKETS | frozenset(PR_FAST_BUCKETS.values())
+    assert used == declared, (
+        f"unused buckets {sorted(declared - used)}; "
+        f"undeclared buckets {sorted(used - declared)}"
     )
 
 
@@ -227,7 +274,7 @@ def test_cpu_pytest_tiers_use_sixteen_bounded_work_stealing_workers() -> None:
         name
         for name, definition in _document("ci.yml")["jobs"].items()
         if not definition.get("needs")
-    ] == ["plan", "pre-commit"]
+    ] == ["plan"]
     tier_steps = []
     for job in (
         "cpu-core",
@@ -990,9 +1037,12 @@ def test_the_release_matrix_leaves_capacity_for_other_repositories() -> None:
 def test_full_ci_runs_once_per_pr_and_remains_manually_available() -> None:
     ci = _document("ci.yml")
     events = ci.get("on", ci.get(True))
-    assert set(events) == {"pull_request", "push", "workflow_dispatch", "schedule"}
-    assert events["push"] == {"branches": ["main"]}
-    assert events["schedule"] == [{"cron": "0 18 * * *"}]
+    assert set(events) == {"pull_request", "workflow_dispatch", "schedule"}
+    assert events["schedule"] == [{"cron": "23 18 * * 0,2-6"}, {"cron": "23 18 * * 1"}]
+    assert "push" not in _document("publish-dev-container.yml").get(True, {})
+    assert _document("cpu-nightly.yml").get(True)["schedule"] == [
+        {"cron": "0 11 * * *"}
+    ]
     # Stacked PRs can target fix/performance branches as well as main.
     assert events["pull_request"] == {
         "types": [
@@ -1209,7 +1259,6 @@ def test_merge_gate_waits_for_every_ci_job_including_source_hygiene(
     assert complete["name"] == "CI complete"
     assert complete["if"] == "${{ always() }}"
     assert complete["timeout-minutes"] == 2
-    assert _groups(complete) == {"flagquantum-gh-4"}
     assert set(complete["needs"]) == set(jobs) - {"ci-complete"}
     step = complete["steps"][0]
     assert step["env"]["NEEDS_JSON"] == "${{ toJSON(needs) }}"
@@ -1275,7 +1324,7 @@ def test_distributed_cpu_retains_its_stable_check_and_rejects_a_failed_partition
         "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), "
         "'distributed-cpu') }}"
     )
-    assert job["needs"] == ["plan", "prepare-source", "distributed-cpu-shard"]
+    assert job["needs"] == ["plan", "distributed-cpu-shard"]
     assert job["steps"] == [
         {
             "name": "Require every partition and the two-rank probe to pass",
@@ -1340,7 +1389,37 @@ def test_source_and_fast_checks_have_capacity_outside_bulk_matrices() -> None:
         if key in CONTROL_GROUPS:
             assert groups == {CONTROL_GROUPS[key]}, key
             continue
+        if key == "ci.yml:package":
+            assert groups == {"flagquantum-gh-4", "flagquantum-gh-5"}
+            continue
+        if key in PR_FAST_BUCKETS:
+            assert groups == {"flagquantum-gh-5", PR_FAST_BUCKETS[key]}
+            continue
         if key in entries:
             assert groups == {"flagquantum-gh-5"}, key
         else:
             assert "flagquantum-gh-5" not in groups, key
+
+
+def test_ordinary_pr_cold_installs_the_wheel_in_its_build_job() -> None:
+    jobs = _document("ci.yml")["jobs"]
+    ordinary = jobs["package"]
+    full = jobs["package-installed"]
+    pr_smoke = next(
+        step
+        for step in ordinary["steps"]
+        if step.get("name") == "Cold-install CPU wheel and run quick start"
+    )
+    full_smoke = next(
+        step for step in full["steps"] if step.get("name") == pr_smoke["name"]
+    )
+    assert pr_smoke["if"] == (
+        "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'"
+    )
+    assert pr_smoke["run"] == full_smoke["run"]
+    assert pr_smoke["timeout-minutes"] == full_smoke["timeout-minutes"]
+    assert pr_smoke["env"] == full_smoke["env"]
+    assert not any(
+        step.get("uses", "").startswith("actions/download-artifact@")
+        for step in ordinary["steps"]
+    )

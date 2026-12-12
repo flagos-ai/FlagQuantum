@@ -252,3 +252,44 @@ def test_partial_extraction_tracks_module_to_package_without_allowing_duplicates
         "still defines implementations" in error
         for error in relocation_errors(tmp_path)
     )
+
+
+def test_partial_module_to_package_move_checks_the_physical_old_file(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "flagquantum"
+    target = package / "original"
+    target.mkdir(parents=True)
+    (target / "__init__.py").write_text("# Published package entry point" + chr(10))
+    implementation = package / "implementation.py"
+    implementation.write_text("def operation(): return 1" + chr(10))
+    old = "flagquantum/original.py"
+    manifest = tmp_path / "docs/development/migration/independent-structure-moves.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        json.dumps(
+            {
+                "moves": [
+                    {
+                        "old": old,
+                        "new": "flagquantum/implementation.py",
+                        "symbols": ["operation"],
+                        "compatibility": "none",
+                    },
+                    {
+                        "old": old,
+                        "new": "flagquantum/original/__init__.py",
+                        "symbols": [],
+                        "partial": True,
+                    },
+                ]
+            }
+        )
+    )
+    assert relocation_errors(tmp_path) == ()
+    assert retired_import_errors(tmp_path) == ()
+    (package / "original.py").write_text("# Stale physical module" + chr(10))
+    assert any(
+        "retained its old implementation" in error
+        for error in relocation_errors(tmp_path)
+    )

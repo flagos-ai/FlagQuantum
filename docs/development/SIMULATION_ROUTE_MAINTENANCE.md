@@ -1,7 +1,7 @@
 # Maintaining simulation routes
 
-The six combinations in the [README](../../README.md#simulation-backends-and-devices)
-use existing ExecutionOptions. They are not six independent simulators. This
+The combinations in the [README](../../README.md#simulation-backends-and-devices)
+share ExecutionOptions and representation implementations. This
 document describes the unified single-device run/plan path, not every expert
 Module, distributed or vendor interface. It adds no public capability API.
 
@@ -20,11 +20,18 @@ never been tested. Promote a route only with evidence for that route and target.
 | torch / flagos | Existing Torch execution with optional Torch-FL platform activation | Vendor-specific hardware lane pending |
 | jax / cpu | Static unitary statevector, batch 1, one device, complex64/complex128, first-order gradients | CPU numerical, training and replay tests |
 | jax / cuda | Same numerical scope as JAX CPU; requires CUDA JAX and CUDA Torch | Unified route hardware lane pending |
+| triton / cuda | Static unitary statevector, batch 1, one device, complex64, first-order gradients | CUDA PyTorch and upstream Triton; dedicated hardware lane |
 | triton / flagos | Experimental static unitary statevector, batch 1, one device, complex64, first-order gradients | CPU launch substitutes only; real TLE compilation and vendor interoperability pending |
 
-Unified JAX and TLE reject shots, noise, classical control and other
+For Torch, `cpu:0` is an alias for `cpu`. For JAX, an explicit `cpu:N` selects
+one entry in JAX's local CPU device list and the plan retains the index for replay.
+For example, set `JAX_NUM_CPU_DEVICES=2` before JAX initializes to expose
+`cpu:0` and `cpu:1` in one process. Runtime evidence records the selected
+`jax_device_id`. Returned Torch tensors use the host `cpu` device.
+
+Unified JAX and Triton reject shots, noise, classical control and other
 representations. Named runtime angle tensors are CPU scalars. External initial
-states and higher derivatives are outside these two routes' current scope.
+states and higher derivatives are outside the scope of these routes.
 The authoritative admission behavior lives in
 `flagquantum/runtime/simulation_routes.py` and the existing input admission
 modules. Do not introduce a second capability registry to maintain this table.
@@ -50,6 +57,38 @@ together, add rejection and execution tests, then update the scope above. For a
 vendor adaptation, keep changes in Compute unless a demonstrated compiler or
 kernel incompatibility belongs to Simulation. Public schema or signature
 changes follow the existing API approval process.
+
+## Method implementation migrations
+
+Moving numerics into a method's torch/, jax/ or triton/ directory changes its
+implementation owner. Preserve method-level imports used by Circuit, Runtime,
+algorithms and QEC consumers. A file move must not hard-code a framework in those
+callers or bypass an existing numerical replacement boundary. Framework-specific
+helpers remain inside their implementation package. Retained import adapters
+must document their owner and removal conditions.
+
+Runtime admission in simulation_routes.py remains authoritative for the unified
+backend/device/method combination. Method-local dispatch selects eligible
+cataloged operators within an admitted implementation; it does not select a
+different simulation method, authorize a fallback or activate a device. Reserved
+directories do not register capabilities. Existing JAX statevector support does
+not imply JAX density-matrix or dynamics support.
+
+Before adding another framework implementation, verify its supported operations,
+precision, batching, device placement, gradients and derivative order, noise,
+shots and classical control against existing admission and execution contracts.
+Keep unsupported combinations rejected, preserve explicit backend requests and
+record the actual route through the existing plan/result evidence. Any support
+expansion needs execution and rejection tests, including bridge ownership and
+gradient behavior when Torch invokes JAX. Reuse the existing route and autograd
+mechanisms rather than introducing another registry.
+
+Review a migration as a whole before pushing: public signatures and exports;
+old imports and serialization; replacement behavior through all consumers;
+optional-dependency import isolation; numerical values and gradients; dtype,
+device and RNG behavior; catalog rejection and route evidence; relocation
+records; and accurate implementation documentation. The migration passes only
+when these boundaries and its relevant scientific tests pass together.
 
 ## Verification workflow
 

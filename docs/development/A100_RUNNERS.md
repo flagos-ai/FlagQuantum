@@ -82,10 +82,10 @@ A800 dedicated labels: those jobs depend on their original host environments.
 
 ## Linux prerequisites without hosted capacity
 
-For same-repository pull requests and trusted push/manual runs, the CI source
-producer, GPU source producer and source-hygiene checks use
-`flagquantum-a100-cpu-entry`. Installed-wheel main smoke, quality and coverage
-aggregation continue to use the fourteen ordinary `flagquantum-a100-cpu` slots. This pool already supplies private Unix
+For same-repository pull requests, CI and GPU planning use
+`flagquantum-a100-cpu-entry`. GPU dispatch controllers use
+`flagquantum-a100-cpu`. Source publication and source hygiene use hosted
+runners. The entry pool supplies private Unix
 accounts, workspaces, temporary directories and tool caches, and the Git
 transport needed for checkout. The general pool includes hosts whose HTTPS Git
 route is unreliable, so source checkout is not routed to that broader pool.
@@ -103,8 +103,9 @@ remain enforced. Main smoke retains its Torch 2.10 floor and runs outside the
 source checkout. Trusted concurrency groups include the workflow run identity;
 fork fallback retains its hosted capacity buckets.
 
-This removes the hosted source-preparation dependency for trusted CPU/GPU
-fan-out. Full CI still includes hosted CUDA-Q preparation, Ubuntu 22.04 GCC 11
+Trusted planning and GPU dispatch can begin on the self-hosted pool. The source
+publisher uploads the GPU packs once for its dispatched workers. Full CI
+still includes hosted CUDA-Q preparation, Ubuntu 22.04 GCC 11
 package certification, Linux wheel containers, macOS and Windows. Their
 platform/dependency contracts are retained, so hosted congestion can still delay
 complete CI. Existing queued runs keep the workflow revision with which they
@@ -140,7 +141,13 @@ claims additionally require exact-head CI, real source-artifact round trips,
 installed-wheel smoke and required GPU validation; the example alone does not
 certify runner isolation or performance.
 
-## Two reserved entry registrations
+## Shared entry registrations
+
+All sixteen A100 CPU registrations now carry `flagquantum-a100-cpu-entry`.
+The entry pool and existing CPU jobs share these physical slots. Adding
+the entry label preserves each registration's existing selectors.
+
+### Historical two-slot reservation
 
 The reservation partitions existing registrations; it creates no runner, Unix
 account, host, CPU affinity, memory quota, GPU access, or additional capacity.

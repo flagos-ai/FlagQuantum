@@ -15,7 +15,7 @@ def test_cpu_route_example(backend: str) -> None:
     if backend == "jax":
         pytest.importorskip("jax")
     completed = subprocess.run(
-        [sys.executable, "-m", f"examples.simulation.routes.{backend}_cpu"],
+        [sys.executable, "-m", f"examples.simulation.routes.{backend}_cpu_statevector"],
         cwd=Path(__file__).resolve().parents[2],
         capture_output=True,
         text=True,
