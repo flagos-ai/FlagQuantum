@@ -1231,3 +1231,41 @@ path = "artifacts/validation/v4-native-lineage-capacity-workflows.json"
 value = "5ba03de33f8a9193f86b26d2cb3fa841ede7c98a"
 origin = "external_dependency"
 repository = "sdkbench-org/sdkbench"
+
+# FlagQuantum still serves these exact verification revisions by name after
+# #1291 and #1400 were squash merged and their original branches were removed.
+
+[[artifact]]
+path = "artifacts/validation/compiler-glued-coverage-diagnosis.json"
+
+[[artifact.revision]]
+value = "ee767b63f3a1376e91742f424b8444aacd1a4359"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/native-compiler-20261209/direct-payload-summary.json"
+
+[[artifact.revision]]
+value = "50ec4b58e37a93ca9d92fc593bc615ffb36631fb"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/native-compiler-20261209/scalar-snapshot-summary.json"
+
+[[artifact.revision]]
+value = "670c68f6223a8c9185fe83017cf4ee1ba6494217"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/native-compiler-20261209/source-wheel-qualification.json"
+
+[[artifact.revision]]
+value = "aafa077757c5781e99d34d560e8ba2a5218dedce"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/native-compiler-20261209/summary.json"
+
+[[artifact.revision]]
+value = "7fc158bbf02a7d1fb8fe4815bf1a45d95316abeb"
+origin = "unreferenced_object"
