@@ -28,6 +28,7 @@ class _FakeStatevectorEngine:
         batch_size: int,
         device: torch.device,
         dtype: torch.dtype,
+        cache: object | None = None,
     ) -> torch.Tensor:
         self.calls.append((program, batch_size, device, dtype))
         return self.output.to(device=device, dtype=dtype).expand(batch_size, -1)

@@ -55,6 +55,24 @@ Run the sample-request, single-wire, diagonal-catalog and operations-numerics
 scenarios when updating these imports. Existing algorithm and dispatch
 assertions remain authoritative.
 
+## Experimental CUDA Graph replay
+
+Set `FQ_CUDA_STATEVECTOR_GRAPH=1` and run an existing `fq.plan(circuit)` inside
+`torch.inference_mode()` to enable CUDA Graph replay for eligible local
+`complex64` statevectors. The first run prepares the plan normally. Its next
+run in the same context captures the prepared single-batch program. The
+supported program consists of cached constant single-qubit matrices and CNOT
+sequences executed by Triton from the zero state.
+
+The plan keeps one capture and its buffers in process memory. Changing the
+caller stream or other preparation context requires a new warmup and capture.
+Every replay returns an independent state tensor. Explicit state inputs,
+tensor gate parameters, active autocast, and other programs use eager execution.
+If PyTorch rejects a pageable host transfer during capture, execution resumes
+in eager mode after the capture closes and its stream synchronizes. The
+current preparation remembers the refusal and skips further capture attempts.
+Capture finalization or synchronization failures propagate to the caller.
+
 ## Final trajectory sampling
 
 `measurement_ops.py` also owns the single and batched final-trajectory draws.

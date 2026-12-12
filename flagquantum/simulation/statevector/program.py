@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
+from numbers import Number
 from typing import TypeAlias
 
 from flagquantum.core.ir.circuit import Instruction
@@ -212,4 +213,12 @@ def _direct_batch_assembly_beneficial(
             and (step.native_parameterized or step.native_clifford)
         )
         for step in program
+    )
+
+
+def _has_constant_fused_operands(step: _StatevectorFusedGateStep) -> bool:
+    return all(
+        instruction.matrix is None
+        and all(isinstance(value, Number) for value in instruction.params.values())
+        for instruction in step.instructions
     )
