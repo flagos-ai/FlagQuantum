@@ -363,7 +363,7 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
         )
     if job == "coverage-shard":
         assert " ".join(definition["runs-on"].split()) == (
-            '${{ fromJSON( (needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\' ) }}'
+            '${{ fromJSON( (needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\' ) }}'
         )
         assert any(
             step.get("uses") == "./.github/actions/offline-cpu"
@@ -638,11 +638,11 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
         row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
         for row in rows
     )
-    assert all(row["runner"] == "flagquantum-a800-cpu" for row in rows[:30])
+    assert all(row["runner"] == "flagquantum-core-qualified" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
     assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
     recipients = [
-        row["runner"] for row in rows if row["runner"] != "flagquantum-a800-cpu"
+        row["runner"] for row in rows if row["runner"] != "flagquantum-core-qualified"
     ]
     assert len(recipients) == len(set(recipients)) == 80
     record = json.loads(
@@ -783,7 +783,9 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         "ftqc-reference",
         "graphviz-render",
     ]
-    assert final["runs-on"] == A800_CPU_ROUTE
+    assert final["runs-on"] == A800_CPU_ROUTE.replace(
+        "flagquantum-a800-cpu", "flagquantum-core-qualified"
+    )
     assert final["timeout-minutes"] == 20
     source_steps = final["steps"]
     full_source = next(

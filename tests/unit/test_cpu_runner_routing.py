@@ -71,7 +71,7 @@ def test_cpu_pool_routes_use_the_source_preparation_policy() -> None:
                 '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
                 'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
             ),
-            '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\') }}',
+            '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner) || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\') }}',
             FULL_CPU_ROUTE.replace(
                 '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
             ),
@@ -541,10 +541,26 @@ def test_core_routes_verify_their_actual_qualified_recipient_before_image_attach
     assert len({row["runner"] for row in slots}) == len(slots)
     assert sum(row["runner"].startswith("fq-bw1100-") for row in slots) == 126
     assert any(row["runner"].startswith("fq-mc550-") for row in slots)
-    assert all(row["runner"].startswith(("fq-bw1100-", "fq-mc550-")) for row in slots)
+    pilots = {
+        "fq-h100-2-1-cpu03": 149778542791,
+        "fq-h800-27-1-cpu01": 149778542539,
+    }
+    other_slots = [
+        row
+        for row in slots
+        if not row["runner"].startswith(("fq-bw1100-", "fq-mc550-"))
+    ]
+    assert {row["runner"]: row["job"] for row in other_slots} == pilots
+    assert all(
+        row["run"] == 48724473156
+        and row["selector"] == f'{row["runner"]}-cache-validation'
+        for row in other_slots
+    )
 
 
-def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None:
+def test_runtime_partitions_share_qualified_capacity_and_retain_validated_recipients() -> (
+    None
+):
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
@@ -561,7 +577,7 @@ def test_mixed_runtime_partitions_use_distinct_qualified_bw_recipients() -> None
     bw17_overflow = {38, 46, 54, 62, 70, 78, 86, 94, 102, 110, 118, 126}
     pooled = set(range(30)) | {47, 68, 69, 85, 96, 124} | bw17_overflow
     assert {
-        row["shard"] for row in rows if row["runner"] == "flagquantum-a800-cpu"
+        row["shard"] for row in rows if row["runner"] == "flagquantum-core-qualified"
     } == pooled
     recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
     assert len(set(recipients)) == len(recipients) == 80
