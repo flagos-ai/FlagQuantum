@@ -20,6 +20,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
+HOSTED_BULK_BUCKETS = (0, 1, 2, 3, 6, 7)
 SHARED_BUCKETS = frozenset(f"flagquantum-gh-{slot}" for slot in range(8))
 PR_FAST_BUCKETS = {
     "ci.yml:prepare-source": "flagquantum-gh-pr-source",
@@ -120,7 +121,10 @@ def _groups(job: dict[str, object]) -> set[str]:
     if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
         matrix = {
             "include": [
-                {"shard": i, "hosted-bucket": (0, 1, 2, 3, 4, 6, 7)[i % 7]}
+                {
+                    "shard": i,
+                    "hosted-bucket": HOSTED_BULK_BUCKETS[i % len(HOSTED_BULK_BUCKETS)],
+                }
                 for i in range(256)
             ]
         }
@@ -422,7 +426,9 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     assert "max-parallel" not in job["strategy"]
     assert _normalized_route(job["runs-on"]) == _normalized_route(A800_CPU_ROUTE)
     assert all(
-        row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
+        row["hosted-bucket"]
+        == HOSTED_BULK_BUCKETS[row["shard"] % len(HOSTED_BULK_BUCKETS)]
+        for row in rows
     )
     concurrency = job["concurrency"]["group"]
     assert (
@@ -635,16 +641,18 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
     assert all(
-        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        row["hosted-bucket"]
+        == HOSTED_BULK_BUCKETS[row["shard"] % len(HOSTED_BULK_BUCKETS)]
         for row in rows
     )
+    assert {row["hosted-bucket"] for row in rows} == set(HOSTED_BULK_BUCKETS)
     assert all(row["runner"] == "flagquantum-core-qualified" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
     assert rows[31]["runner"] == "fq-bw1100-2-cpu14-validation"
     recipients = [
         row["runner"] for row in rows if row["runner"] != "flagquantum-core-qualified"
     ]
-    assert len(recipients) == len(set(recipients)) == 80
+    assert len(recipients) == len(set(recipients)) == 79
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"

@@ -698,7 +698,7 @@ def _apply_matrix(
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
 ) -> torch.Tensor:
     wires = tuple(wires)
-    if state.is_cuda and matrix.ndim == 3:
+    if matrix.ndim == 3 and state.device.type in {"cuda", "flagos"}:
         from .forward_variant_dispatch import _try_apply_batched_matrix
 
         dispatched = _try_apply_batched_matrix(state, matrix, wires, n_wires)

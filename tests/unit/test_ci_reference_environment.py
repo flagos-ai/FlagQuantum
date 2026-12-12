@@ -15,7 +15,6 @@ import zipfile
 from email.message import Message
 from http.client import HTTPMessage
 from pathlib import Path
-from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request
 
@@ -373,29 +372,26 @@ def test_verified_bundle_replaces_previous_job_sources(
 
 
 def test_graphviz_sources_are_limited_to_the_frozen_inventory_and_assets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     source = tmp_path / "source"
-    for relative in ("qualtran/source.py", "d3-7.9.0.min.js", "unrelated.txt"):
+    for relative in (
+        *environment._GRAPHVIZ_SOURCE_PATHS,
+        "d3-7.9.0.min.js",
+        "unrelated.txt",
+    ):
         path = source / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(relative)
-    monkeypatch.setattr(
-        environment,
-        "read_inventory",
-        lambda: (
-            SimpleNamespace(path="qualtran/source.py"),
-            SimpleNamespace(path="unrelated.txt"),
-        ),
-    )
-    monkeypatch.setattr(environment, "_GRAPHVIZ_SOURCE_PATHS", ("qualtran/source.py",))
 
     selected = {
         path.relative_to(source)
         for path in environment._profile_source_paths(source, "graphviz")
     }
 
-    assert selected == {Path("qualtran/source.py"), Path("d3-7.9.0.min.js")}
+    assert Path("qualtran/bloqs/phase_estimation/text_book_qpe.ipynb") in selected
+    assert Path("d3-7.9.0.min.js") in selected
+    assert Path("unrelated.txt") not in selected
 
 
 def test_graphviz_requirements_include_transitive_dependencies_only(

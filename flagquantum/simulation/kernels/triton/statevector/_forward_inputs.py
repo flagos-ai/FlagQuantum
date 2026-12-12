@@ -11,10 +11,13 @@ MAX_GRID_BATCH = 65535
 
 
 def is_supported_tensor(
-    tensor: torch.Tensor, dtype: torch.dtype = torch.complex64
+    tensor: torch.Tensor,
+    dtype: torch.dtype = torch.complex64,
+    *,
+    device_type: str = "cuda",
 ) -> bool:
     return (
-        tensor.is_cuda
+        tensor.device.type == device_type
         and tensor.dtype == dtype
         and tensor.layout == torch.strided
         and tensor.is_contiguous()
@@ -25,9 +28,15 @@ def is_supported_tensor(
 
 
 def is_supported_state(
-    state: torch.Tensor, bits: tuple[int, ...], dtype: torch.dtype = torch.complex64
+    state: torch.Tensor,
+    bits: tuple[int, ...],
+    dtype: torch.dtype = torch.complex64,
+    *,
+    device_type: str = "cuda",
 ) -> bool:
-    if not is_supported_tensor(state, dtype) or state.ndim != 2:
+    if state.ndim != 2 or not is_supported_tensor(
+        state, dtype, device_type=device_type
+    ):
         return False
     batch, size = state.shape
     return (
@@ -58,11 +67,13 @@ def is_supported_matrix(
     matrix: torch.Tensor,
     bits: tuple[int, ...],
     dtype: torch.dtype = torch.complex64,
+    *,
+    device_type: str = "cuda",
 ) -> bool:
     width = 1 << len(bits)
     return (
-        is_supported_state(state, bits, dtype)
-        and is_supported_tensor(matrix, dtype)
+        is_supported_state(state, bits, dtype, device_type=device_type)
+        and is_supported_tensor(matrix, dtype, device_type=device_type)
         and matrix.device == state.device
         and matrix.shape == (state.shape[0], width, width)
     )
@@ -73,10 +84,12 @@ def validate_matrix_inputs(
     matrix: torch.Tensor,
     bits: tuple[int, ...],
     dtype: torch.dtype = torch.complex64,
+    *,
+    device_type: str = "cuda",
 ) -> tuple[int, int]:
-    if not is_supported_matrix(state, matrix, bits, dtype):
+    if not is_supported_matrix(state, matrix, bits, dtype, device_type=device_type):
         raise ValueError(
             f"expected a supported state and one contiguous {dtype} matrix per "
-            "state row on the same CUDA device, with no autograd"
+            f"state row on the same {device_type} device, with no autograd"
         )
     return state.shape[1], state.shape[0]

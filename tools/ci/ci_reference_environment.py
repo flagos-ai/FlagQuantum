@@ -75,6 +75,7 @@ _GRAPHVIZ_SOURCE_PATHS = (
     "qualtran/third_party/flamegraph/flamegraph.pl",
     "qualtran/_infra/composite_bloq.ipynb",
     "qualtran/Adjoint.ipynb",
+    "qualtran/bloqs/phase_estimation/text_book_qpe.ipynb",
     "qualtran/bloqs/reflections/reflections.ipynb",
     "qualtran/bloqs/optimization/k_xor_sat/kikuchi_guiding_state_tutorial.ipynb",
     "qualtran/bloqs/optimization/k_xor_sat/load_kxor_instance.ipynb",

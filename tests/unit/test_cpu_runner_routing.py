@@ -13,6 +13,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 FULL_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu"]\' || \'["ubuntu-latest"]\') }}'
+HOSTED_BULK_BUCKETS = (0, 1, 2, 3, 6, 7)
 QUALIFIED_CPU_ROUTE = FULL_CPU_ROUTE.replace(
     '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-core-qualified"]'
 )
@@ -175,7 +176,13 @@ def test_trusted_cpu_jobs_and_matrix_legs_do_not_share_hosted_buckets() -> None:
             if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
                 matrix = {
                     "include": [
-                        {"shard": i, "hosted-bucket": i % 8} for i in range(256)
+                        {
+                            "shard": i,
+                            "hosted-bucket": HOSTED_BULK_BUCKETS[
+                                i % len(HOSTED_BULK_BUCKETS)
+                            ],
+                        }
+                        for i in range(256)
                     ]
                 }
             if matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
@@ -565,22 +572,23 @@ def test_runtime_partitions_share_qualified_capacity_and_retain_validated_recipi
     rows = jobs["cpu-runtime"]["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(128))
     assert all(
-        row["hosted-bucket"] == (4 if row["shard"] % 8 == 5 else row["shard"] % 8)
+        row["hosted-bucket"]
+        == HOSTED_BULK_BUCKETS[row["shard"] % len(HOSTED_BULK_BUCKETS)]
         for row in rows
     )
-    assert all(row["hosted-bucket"] != 5 for row in rows)
+    assert {row["hosted-bucket"] for row in rows} == set(HOSTED_BULK_BUCKETS)
     expected = {
         30: "fq-bw1100-16-cpu15-validation",
         31: "fq-bw1100-2-cpu14-validation",
     }
     assert {index: rows[index]["runner"] for index in expected} == expected
     bw17_overflow = {38, 46, 54, 62, 70, 78, 86, 94, 102, 110, 118, 126}
-    pooled = set(range(30)) | {47, 68, 69, 85, 96, 124} | bw17_overflow
+    pooled = set(range(30)) | {47, 52, 68, 69, 85, 96, 124} | bw17_overflow
     assert {
         row["shard"] for row in rows if row["runner"] == "flagquantum-core-qualified"
     } == pooled
     recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
-    assert len(set(recipients)) == len(recipients) == 80
+    assert len(set(recipients)) == len(recipients) == 79
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"

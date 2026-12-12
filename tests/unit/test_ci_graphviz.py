@@ -325,8 +325,8 @@ def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
                 {"shard": 1, "coverage-shard": 34, "hosted-bucket": 1},
                 {"shard": 2, "coverage-shard": 35, "hosted-bucket": 2},
                 {"shard": 3, "coverage-shard": 36, "hosted-bucket": 3},
-                {"shard": 4, "coverage-shard": 37, "hosted-bucket": 4},
-                {"shard": 5, "coverage-shard": 38, "hosted-bucket": 0},
+                {"shard": 4, "coverage-shard": 37, "hosted-bucket": 6},
+                {"shard": 5, "coverage-shard": 38, "hosted-bucket": 7},
             ]
         },
     }

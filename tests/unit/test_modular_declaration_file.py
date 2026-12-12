@@ -66,7 +66,7 @@ def test_complete_typed_signatures_and_existing_flat_admission(
         if native.shape_symbolic:
             assert native.shape_symbolic[0] is width
         elif native.dtype.encoding == "uint":
-            assert native.bitsize is width
+            assert native.dtype.quantum_bits is width
     if isinstance(width, int) and width < 0:
         with pytest.raises(ValueError, match="nonnegative integer width"):
             modular_arithmetic_registers(kind, width)

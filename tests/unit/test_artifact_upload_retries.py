@@ -78,8 +78,13 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
     ]
     for index, step in enumerate(steps):
         # The vendored uploader's per-chunk timeout does not bound the action.
-        # Three 100-second wall-clock attempts fit in the callers' six minutes.
+        # Three 100-second attempts and 40 seconds of finalization delay fit in
+        # the callers' six minutes.
         assert step["env"]["FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS"] == "100000"
+        expected_retry_delay = "0" if index == 0 else "20000"
+        assert step["env"].get("FQ_ARTIFACT_RETRY_DELAY_MS", "0") == (
+            expected_retry_delay
+        )
         assert "ACTIONS_ARTIFACT_UPLOAD_TIMEOUT_MS" not in step["env"]
         for key in (
             "name",
@@ -93,6 +98,14 @@ def test_only_uploads_are_retried_and_the_last_attempt_is_required() -> None:
         assert step["with"]["overwrite"] == (
             "true" if index else "${{ inputs.overwrite }}"
         )
+    attempt_timeout_ms = sum(
+        int(step["env"]["FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS"]) for step in steps
+    )
+    retry_delay_ms = sum(
+        int(step["env"].get("FQ_ARTIFACT_RETRY_DELAY_MS", "0")) for step in steps
+    )
+    assert retry_delay_ms > 0
+    assert attempt_timeout_ms + retry_delay_ms < 6 * 60 * 1000
     assert (
         yaml.safe_load(ACTION.read_text())["inputs"]["include-hidden-files"]["default"]
         == "false"
@@ -205,7 +218,11 @@ def test_workflow_uploads_have_budgets_and_unique_names_for_every_matrix_leg() -
             if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
                 matrix = {
                     "include": [
-                        {"shard": i, "hosted-bucket": i % 8} for i in range(256)
+                        {
+                            "shard": i,
+                            "hosted-bucket": (0, 1, 2, 3, 6, 7)[i % 6],
+                        }
+                        for i in range(256)
                     ]
                 }
             elif matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
