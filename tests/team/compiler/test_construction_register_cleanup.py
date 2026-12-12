@@ -5,8 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler.construction.codegen.arithmetic import (
-    Schedule,
+from flagquantum.compiler.construction.codegen.arithmetic import Schedule
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
     adjoint_value_candidate,
     replay_allocation_trace,
 )

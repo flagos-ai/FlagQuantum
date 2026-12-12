@@ -12,10 +12,12 @@ from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
     _emit_arithmetic,
-    _ownership_transitions,
     lower_arithmetic,
-    replay_allocation_trace,
     schedule_arithmetic,
+)
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
+    _ownership_transitions,
+    replay_allocation_trace,
 )
 from flagquantum.compiler.construction.verification.profile import uint_type
 from flagquantum.compiler.frontends.python.python import capture

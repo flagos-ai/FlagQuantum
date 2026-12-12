@@ -17,12 +17,14 @@ import torch
 from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     BoundArithmetic,
-    InstructionRole,
-    InstructionSpan,
     Schedule,
-    ScheduleEvent,
     _borrowed_sum_candidate,
     _copy,
+)
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
+    InstructionRole,
+    InstructionSpan,
+    ScheduleEvent,
     _ownership_transitions,
     adjoint_value_candidate,
 )

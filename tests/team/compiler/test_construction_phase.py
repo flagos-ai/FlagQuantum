@@ -4,9 +4,9 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler.construction.codegen.arithmetic import (
+from flagquantum.compiler.construction.codegen.arithmetic import schedule_arithmetic
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
     replay_allocation_trace,
-    schedule_arithmetic,
 )
 from flagquantum.compiler.construction.scheduling.selection import (
     ConstructionBudget,
