@@ -9,8 +9,11 @@ import flagquantum as fq
 from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
-    adjoint_value_candidate,
     schedule_arithmetic,
+)
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
+    adjoint_value_candidate,
+    replay_allocation_trace,
 )
 from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.compiler.registers.phase._fourier_kernels import borrowed_sum_xor
@@ -121,6 +124,10 @@ def test_original_signed_graph_and_its_inverse_on_complex_inputs(
         "terminal_borrowed_fourier_sum"
     }
     inverse = adjoint_value_candidate(compiled)
+    for traced in (compiled, inverse):
+        assert len(traced.instruction_spans) == 1
+        assert traced.instruction_spans[0].role == "xor_write"
+        assert replay_allocation_trace(traced).peak_workspace == 0
     for seed in (37, 91):
         initial = torch.randn(
             1 << 14,

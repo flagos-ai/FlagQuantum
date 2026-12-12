@@ -17,8 +17,10 @@ from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
     _logical_cost,
-    adjoint_value_candidate,
     schedule_arithmetic,
+)
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
+    adjoint_value_candidate,
 )
 from flagquantum.compiler.construction.codegen.registers import RegisterCandidate
 from flagquantum.compiler.frontends.python.python import capture

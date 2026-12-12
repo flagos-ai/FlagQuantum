@@ -5,9 +5,10 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler.construction.codegen.arithmetic import (
-    Schedule,
+from flagquantum.compiler.construction.codegen.arithmetic import Schedule
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
     adjoint_value_candidate,
+    replay_allocation_trace,
 )
 from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
@@ -60,9 +61,18 @@ def test_cleanup_reverses_selected_gates_events_and_reuses_result_ports(
         (row.segments[1], row.segments[3]),
         (row.segments[4], row.segments[6]),
     ):
+        assert replay_allocation_trace(forward).peak_workspace == forward.peak_workspace
+        assert replay_allocation_trace(inverse).peak_workspace == inverse.peak_workspace
         assert inverse.circuit.instructions == forward.circuit.instructions[::-1]
         assert inverse.events == tuple(
-            replace(e, action="uncompute" if e.action == "compute" else "compute")
+            replace(
+                e,
+                action="uncompute" if e.action == "compute" else "compute",
+                instruction_start=len(forward.circuit.instructions)
+                - e.instruction_stop,
+                instruction_stop=len(forward.circuit.instructions)
+                - e.instruction_start,
+            )
             for e in reversed(forward.events)
         )
         assert inverse.peak_workspace == forward.peak_workspace

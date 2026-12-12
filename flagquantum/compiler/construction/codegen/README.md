@@ -7,6 +7,7 @@ The Compiler team owns conversion of verified construction programs into
 | --- | --- |
 | `register_expansion.py` | Static register call expansion and inverse composition |
 | `arithmetic.py` | Arithmetic gate emission and retain/recompute scheduling |
+| `arithmetic_trace.py` | Instruction spans, ownership replay and candidate adjoints |
 | `borrowed_sum.py` | Root-input affine-sum recognition for the work-free Fourier XOR writer |
 | `registers.py` | Register-effect composition, allocation and segment cleanup evidence |
 | `boolean.py` | Boolean truth-table lowering |
@@ -30,6 +31,17 @@ The public workflow uses `flagquantum.synth.qfunc` and
 `boolean.lower_boolean_value` and `gate_tape.expand_gate_tape`.
 Consumers import the authoritative modules directly. Former private lowering
 aliases were retired under the [parent migration](../PROFILE.md#retired-private-imports).
+
+## Arithmetic allocation traces
+
+Candidates record ordered, disjoint half-open instruction spans covering the
+complete circuit, including external XOR writes, copies and phase operations.
+Schedule events have their own ordered, non-overlapping instruction ranges.
+Event ranges can overlap classification spans because they group operations by
+value lifecycle. Ownership transitions record value and scratch acquisitions
+and releases, including scratch held across the terminal XOR event pair.
+`replay_allocation_trace` validates the instruction boundaries, wire ownership,
+final cleanup and peak workspace.
 
 ## Make and verify a small change
 

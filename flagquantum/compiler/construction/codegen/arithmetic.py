@@ -9,8 +9,6 @@ and restores a root input word without clean workspace.
 
 from __future__ import annotations
 
-import math
-from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
@@ -24,10 +22,17 @@ from flagquantum.compiler.construction.analysis.lifetimes import (
     analyze_lifetimes,
 )
 from flagquantum.compiler.construction.analysis.ranges import unsigned_width
+from flagquantum.compiler.construction.codegen.arithmetic_trace import (
+    InstructionRole,
+    InstructionSpan,
+    OwnershipTransition,
+    ScheduleEvent,
+    _ownership_transitions,
+    _self_adjoint_gates,
+)
 from flagquantum.compiler.construction.codegen.borrowed_sum import (
     borrowed_sum_instructions,
 )
-from flagquantum.compiler.construction.composition import inverted_instruction
 from flagquantum.compiler.construction.verification.bindings import (
     OutputMode,
     verify_bindings,
@@ -62,19 +67,8 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 _WireValue = tuple[int, ...] | int
 Schedule = Literal["retain", "recompute"]
-
 # Bound optional duplicate circuit construction; SSA facts remain available.
 _NORMALIZATION_PROBE_MAX_OPERATIONS = 10_000
-
-
-@dataclass(frozen=True)
-class ScheduleEvent:
-    action: Literal["compute", "uncompute"]
-    value: ValueId
-    allocation: tuple[int, ...]
-    scratch: tuple[int, ...]
-    live_workspace: int
-    operation_count: int
 
 
 @dataclass(frozen=True)
@@ -85,6 +79,8 @@ class ArithmeticCandidate:
     events: tuple[ScheduleEvent, ...]
     peak_workspace: int
     recomputations: int
+    instruction_spans: tuple[InstructionSpan, ...] = ()
+    ownership_transitions: tuple[OwnershipTransition, ...] = ()
     normalization: ArithmeticNormalization | None = field(default=None, repr=False)
     baseline: ArithmeticCandidate | None = field(default=None, repr=False)
     normalized_cost: tuple[int, int, int] | None = None
@@ -129,74 +125,6 @@ class BoundArithmetic:
             scheduling=scheduling,
             output_mode=self.output_mode,
         )
-
-
-def _self_adjoint_gates(gates: Sequence[Instruction]) -> bool:
-    return all(
-        gate.name in {"x", "cx", "ccx"}
-        and gate.matrix is None
-        and not gate.params
-        and not gate.metadata
-        for gate in gates
-    )
-
-
-def adjoint_value_candidate(candidate: ArithmeticCandidate) -> ArithmeticCandidate:
-    """Reverse the selected clean value circuit and its actual allocation events."""
-    computes = Counter(e.value for e in candidate.events if e.action == "compute")
-    cleans = Counter(e.value for e in candidate.events if e.action == "uncompute")
-    gates = candidate.circuit.instructions
-    borrowed_sum = any(
-        rule == "terminal_borrowed_fourier_sum"
-        for _, rule in candidate.implementation_rules
-    )
-    fourier_gates = borrowed_sum and all(
-        gate.matrix is None
-        and not gate.metadata
-        and (
-            (gate.name in {"h", "cx", "swap"} and not gate.params)
-            or (
-                gate.name == "cphase"
-                and set(gate.params) == {"theta"}
-                and isinstance(gate.params["theta"], float)
-                and math.isfinite(gate.params["theta"])
-            )
-        )
-        for gate in gates
-    )
-    if not (_self_adjoint_gates(gates) or fourier_gates) or computes != cleans:
-        _fail("register.adjoint", "cleanup requires a clean exact value candidate")
-    events = tuple(
-        replace(event, action="uncompute" if event.action == "compute" else "compute")
-        for event in reversed(candidate.events)
-    )
-    return replace(
-        candidate,
-        circuit=replace(
-            candidate.circuit,
-            instructions=(
-                tuple(inverted_instruction(gate) for gate in reversed(gates))
-                if fourier_gates
-                else tuple(reversed(gates))
-            ),
-        ),
-        events=events,
-        recomputations=(
-            0
-            if candidate.implementation == "boolean"
-            else sum(count - 1 for count in cleans.values())
-        ),
-        conservative=(
-            adjoint_value_candidate(candidate.conservative)
-            if candidate.conservative is not None
-            else None
-        ),
-        baseline=(
-            adjoint_value_candidate(candidate.baseline)
-            if candidate.baseline is not None
-            else None
-        ),
-    )
 
 
 @dataclass(frozen=True)
@@ -343,6 +271,7 @@ def _emit_arithmetic(
     peak = 0
     instructions: list[Instruction] = []
     events: list[ScheduleEvent] = []
+    instruction_spans: list[InstructionSpan] = []
     active: dict[ValueId, _Allocation] = {}
     bound_inputs = {key: tuple(value) for key, value in inputs.items()}
     immutable_inputs = frozenset(
@@ -404,7 +333,13 @@ def _emit_arithmetic(
         peak = max(peak, len(occupied))
         return result
 
-    def emit(gates: Iterable[Instruction], op: Operation) -> int:
+    def emit(
+        gates: Iterable[Instruction],
+        op: Operation,
+        *,
+        role: InstructionRole,
+        value: ValueId | None = None,
+    ) -> tuple[int, int, int]:
         start = len(instructions)
         for gate in gates:
             if len(instructions) >= max_operations:
@@ -414,7 +349,10 @@ def _emit_arithmetic(
                     op,
                 )
             instructions.append(gate)
-        return len(instructions) - start
+        stop = len(instructions)
+        if stop > start:
+            instruction_spans.append(InstructionSpan(start, stop, role, value))
+        return start, stop, stop - start
 
     def bound(key: ValueId) -> int:
         return analysis.values[key].upper_bound
@@ -688,7 +626,12 @@ def _emit_arithmetic(
                     _fail("lowering.operations", "inverse exceeds operation budget", op)
                 buffered.append(gate)
             gates = reversed(buffered)
-        count = emit(gates, op)
+        start, stop, count = emit(
+            gates,
+            op,
+            role="uncompute" if inverse else "compute",
+            value=key,
+        )
         if len(events) >= 100_000:
             _fail(
                 "lowering.schedule.budget",
@@ -703,6 +646,8 @@ def _emit_arithmetic(
                 scratch,
                 len(occupied),
                 count,
+                start,
+                stop,
             )
         )
         occupied.difference_update(scratch)
@@ -785,14 +730,20 @@ def _emit_arithmetic(
                 ),
             ),
             block.operations[-1],
+            role="phase",
+            value=returned,
         )
         # Invert the actual selected prefix, including its earlier cleanups and
         # physical rebindings. Preparation is composed later, outside this U.
-        emit(reversed(prefix), block.operations[-1])
+        inverse_start, inverse_stop, _ = emit(
+            reversed(prefix), block.operations[-1], role="phase_inverse", value=returned
+        )
         for event in reversed(forward_events):
             action: Literal["compute", "uncompute"] = (
                 "uncompute" if event.action == "compute" else "compute"
             )
+            event_start = inverse_start + len(prefix) - event.instruction_stop
+            event_stop = inverse_start + len(prefix) - event.instruction_start
             events.append(
                 ScheduleEvent(
                     action,
@@ -801,6 +752,8 @@ def _emit_arithmetic(
                     event.scratch,
                     event.live_workspace,
                     event.operation_count,
+                    event_start,
+                    event_stop,
                 )
             )
             if action == "compute":
@@ -825,15 +778,30 @@ def _emit_arithmetic(
                     "terminal XOR exceeds event budget",
                     final,
                 )
-            count = emit((*prefix, *writes), final)
+            start, _, prefix_count = emit(prefix, final, role="compute", value=returned)
+            _, stop, write_count = emit(writes, final, role="xor_write", value=returned)
+            count = prefix_count + write_count
             # Empty owned allocation denotes an external XOR result. The paired
             # events account for carry computation/write and exact carry cleanup.
             events.append(
-                ScheduleEvent("compute", returned, (), scratch, len(occupied), count)
+                ScheduleEvent(
+                    "compute", returned, (), scratch, len(occupied), count, start, stop
+                )
             )
-            count = emit(reversed(prefix), final)
+            start, stop, count = emit(
+                reversed(prefix), final, role="uncompute", value=returned
+            )
             events.append(
-                ScheduleEvent("uncompute", returned, (), scratch, len(occupied), count)
+                ScheduleEvent(
+                    "uncompute",
+                    returned,
+                    (),
+                    scratch,
+                    len(occupied),
+                    count,
+                    start,
+                    stop,
+                )
             )
             occupied.difference_update(scratch)
             counts[returned] = 1
@@ -848,7 +816,12 @@ def _emit_arithmetic(
                 )
             )
         else:
-            emit(_copy(encoding(returned), tuple(output)), block.operations[-1])
+            emit(
+                _copy(encoding(returned), tuple(output)),
+                block.operations[-1],
+                role="copy",
+                value=returned,
+            )
         # Restoration order is not dependency order. Clean descendants first so a
         # still-live ancestor is not erased only to be rebuilt for the next inverse.
         for key in reversed(definitions):
@@ -862,6 +835,8 @@ def _emit_arithmetic(
         tuple(events),
         peak,
         sum(count - 1 for count in counts.values()),
+        instruction_spans=tuple(instruction_spans),
+        ownership_transitions=_ownership_transitions(events),
         implementation=implementation,
         implementation_rules=tuple(dict.fromkeys(rules)),
     )
@@ -901,11 +876,12 @@ def _borrowed_sum_candidate(
         scheduling,
         analysis,
         (
-            ScheduleEvent("compute", returned, (), (), 0, len(gates)),
-            ScheduleEvent("uncompute", returned, (), (), 0, 0),
+            ScheduleEvent("compute", returned, (), (), 0, len(gates), 0, len(gates)),
+            ScheduleEvent("uncompute", returned, (), (), 0, 0, len(gates), len(gates)),
         ),
         0,
         0,
+        instruction_spans=(InstructionSpan(0, len(gates), "xor_write", returned),),
         implementation="arithmetic",
         implementation_rules=((returned, "terminal_borrowed_fourier_sum"),),
     )
