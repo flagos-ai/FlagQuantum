@@ -117,6 +117,7 @@ import hashlib
 import importlib
 import inspect
 import io
+import os
 import re
 import subprocess
 import sys
@@ -923,6 +924,43 @@ class DocumentationCensus:
         return Counter(self.sites)
 
 
+def _repository_files(root: Path) -> tuple[str, ...]:
+    # core.worktree may point at another checkout in a shared repository. The
+    # census must enumerate the same tree it subsequently reads.
+    resolved_root = root.resolve()
+    environment = os.environ.copy()
+    if not Path.cwd().resolve().is_relative_to(resolved_root):
+        # CI uses a temporary index for its own checkout. Scanning a different
+        # repository must discover that repository's Git directory and index.
+        for name in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
+            environment.pop(name, None)
+    listed = subprocess.run(
+        [
+            "git",
+            f"--work-tree={resolved_root}",
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    return tuple(
+        sorted(
+            {
+                source_path(root, entry).relative_to(root).as_posix()
+                for entry in listed.decode("utf-8").split(chr(0))
+                if entry
+            }
+        )
+    )
+
+
 def documentation_files(repository_root: Path | None = None) -> tuple[str, ...]:
     """Tracked Markdown that documents the current tree, as repository paths.
 
@@ -938,22 +976,9 @@ def documentation_files(repository_root: Path | None = None) -> tuple[str, ...]:
     """
 
     root = REPOSITORY_ROOT if repository_root is None else repository_root
-    listed = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=root,
-        capture_output=True,
-        check=True,
-        timeout=60,
-    ).stdout
     return tuple(
         name
-        for name in sorted(
-            {
-                source_path(root, entry).relative_to(root).as_posix()
-                for entry in listed.decode("utf-8").split(chr(0))
-                if entry
-            }
-        )
+        for name in _repository_files(root)
         if name.endswith(".md")
         and name not in DOCUMENTATION_EXCLUDED_FILES
         and not name.startswith(DOCUMENTATION_EXCLUDED_PREFIXES)
@@ -1019,22 +1044,9 @@ def prose_noun_census(
     """
 
     root = REPOSITORY_ROOT if repository_root is None else repository_root
-    listed = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=root,
-        capture_output=True,
-        check=True,
-        timeout=60,
-    ).stdout
     totals: Counter[str] = Counter()
     files: Counter[str] = Counter()
-    for name in sorted(
-        {
-            source_path(root, entry).relative_to(root).as_posix()
-            for entry in listed.decode("utf-8").split(chr(0))
-            if entry
-        }
-    ):
+    for name in _repository_files(root):
         if not name.endswith(".md"):
             continue
         text = (root / name).read_text(encoding="utf-8", errors="replace")
