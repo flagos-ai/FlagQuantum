@@ -83,6 +83,8 @@ def resolve_platform_device(
             f"Platform {device_type!r} is not available in this process."
         )
     resolved = torch.device(device)
+    if resolved.type == "cpu" and resolved.index == 0:
+        return torch.device("cpu")
     if resolved.index is not None:
         available_indices = {
             item.index for item in platform.discover() if item.available

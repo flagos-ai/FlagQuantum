@@ -13,17 +13,23 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("backend", ["torch", "pytorch", "jax"])
 @pytest.mark.parametrize("precision", ["complex64", "complex128"])
-def test_cpu_bell_state_and_serialized_replay(backend, precision):
+@pytest.mark.parametrize("device", ["cpu", "cpu:0"])
+def test_cpu_bell_state_and_serialized_replay(backend, precision, device):
     if backend == "jax":
         pytest.importorskip("jax")
     circuit = fq.Circuit(2, dtype=getattr(torch, precision)).h(0).cx(0, 1)
-    options = fq.ExecutionOptions(backend=backend, device="cpu", method="statevector")
+    options = fq.ExecutionOptions(backend=backend, device=device, method="statevector")
     direct = fq.run(circuit, options=options)
-    restored = fq.ExecutionPlan.from_dict(direct.plan.to_dict())
+    payload = direct.plan.to_dict()
+    assert payload["requested_options"]["device"] == device
+    assert payload["decision"]["device"] == (device if backend == "jax" else "cpu")
+    restored = fq.ExecutionPlan.from_dict(payload)
     replay = fq.run(restored)
     expected = torch.tensor([[1, 0, 0, 1]], dtype=getattr(torch, precision)) / 2**0.5
     torch.testing.assert_close(direct.statevector(), expected)
     torch.testing.assert_close(replay.statevector(), expected)
+    assert direct.statevector().device == torch.device("cpu")
+    assert replay.statevector().device == torch.device("cpu")
     assert restored.identity == direct.plan.identity
     if backend == "jax":
         assert direct.runtime["simulation_engine"] == "jax_statevector"
@@ -57,9 +63,7 @@ def test_named_angle_gradients_and_optimizer_update(backend, precision):
     torch.testing.assert_close(angle.grad, angle.detach().sin() / 2)
 
 
-@pytest.mark.parametrize(
-    "backend,device", [("jax", "flagos"), ("triton", "cpu"), ("triton", "cuda")]
-)
+@pytest.mark.parametrize("backend,device", [("jax", "flagos"), ("triton", "cpu")])
 def test_invalid_builtin_combinations_fail_before_device_discovery(backend, device):
     with pytest.raises(ValidationError, match="does not support device"):
         fq.plan(
@@ -106,6 +110,40 @@ def test_jax_executor_can_be_replaced_without_changing_public_consumer(monkeypat
         fq.run(plan).statevector(), torch.tensor([[0, 1]], dtype=torch.complex64)
     )
     assert calls == [(1, "cpu", "complex64")]
+
+
+def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch):
+    import sys
+
+    from flagquantum.runtime import simulation_routes
+    from flagquantum.runtime.executors.statevector import triton_local
+
+    calls = []
+
+    def require_cuda(device):
+        assert device == "cuda:0"
+
+    def substitute(program, *, device, precision):
+        calls.append((program.n_wires, device, precision))
+        return torch.tensor([[0, 1]], dtype=torch.complex64)
+
+    monkeypatch.setitem(sys.modules, "torch_fl", None)
+    monkeypatch.setitem(sys.modules, "triton.experimental.tle", None)
+    monkeypatch.setattr(simulation_routes, "_require_triton_cuda", require_cuda)
+    monkeypatch.setattr(
+        "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
+    )
+    monkeypatch.setattr(triton_local, "execute_local_triton", substitute)
+    plan = fq.plan(
+        fq.Circuit(1).x(0),
+        options=fq.ExecutionOptions(backend="triton", device="cuda:0"),
+    )
+    result = fq.run(fq.ExecutionPlan.from_dict(plan.to_dict()))
+    torch.testing.assert_close(
+        result.statevector(), torch.tensor([[0, 1]], dtype=torch.complex64)
+    )
+    assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
+    assert calls == [(1, "cuda:0", "complex64")]
 
 
 def test_jax_rejects_unified_mps_instead_of_changing_representation():

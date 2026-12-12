@@ -1,7 +1,7 @@
-"""Train and replay a two-qubit circuit with triton on flagos.
+"""Train and replay a two-qubit circuit with torch on flagos.
 
 Run from the repository root:
-    python -m examples.simulation.routes.triton_flagos
+    python -m examples.simulation.routes.torch_flagos_statevector
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def main() -> None:
     theta = torch.nn.Parameter(torch.tensor(0.7))
     circuit = fq.Circuit(2).ry(0, fq.Parameter("theta")).cx(0, 1)
     options = fq.ExecutionOptions(
-        backend="triton",
+        backend="torch",
         device=args.device,
         method="statevector",
         precision="complex64",
@@ -45,9 +45,6 @@ def main() -> None:
     )
     first = fq.run(circuit, options=options, inputs={"theta": theta})
     assert first.statevector().device == physical_device
-    assert first.runtime["simulation_engine"] == "triton_tle_statevector"
-    assert first.runtime["compiler_distribution"] == "flagtree"
-    assert first.runtime["compiler_target"]
     # Independent reference: cos(theta/2)|00> + sin(theta/2)|11>.
     expected = torch.zeros(1, 4, dtype=torch.complex64)
     expected[0, 0] = (theta.detach() / 2).cos()
@@ -79,7 +76,7 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "backend": "triton",
+                "backend": "torch",
                 "requested_device": args.device,
                 "actual_device": str(first.statevector().device),
                 "initial_loss": float(loss.detach().cpu()),

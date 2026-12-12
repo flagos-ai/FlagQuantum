@@ -479,10 +479,10 @@ def execute_plan(
                 "unified JAX/TLE execution does not accept external states or noise"
             )
         from .executors.jax.statevector.local import execute_local_jax
-        from .executors.statevector.tle_local import execute_local_tle
+        from .executors.statevector.triton_local import execute_local_triton
 
         execute_local = (
-            execute_local_jax if decision["backend"] == "jax" else execute_local_tle
+            execute_local_jax if decision["backend"] == "jax" else execute_local_triton
         )
         state = execute_local(
             execution_ir,
@@ -491,13 +491,25 @@ def execute_plan(
         )
         provider_metadata: dict[str, object] = {}
         if decision["backend"] == "triton":
-            from flagquantum.simulation.kernels.flagtree import require_flagos_tle
+            if str(decision["device"]).split(":", 1)[0] == "cuda":
+                from flagquantum.simulation.kernels.provenance import (
+                    triton_compiler_provenance,
+                )
 
-            provider_metadata["compiler_distribution"] = "flagtree"
-            provider_metadata["compiler_target"] = require_flagos_tle(
-                str(decision["device"])
-            )
+                distribution, _, _, _ = triton_compiler_provenance()
+                provider_metadata["compiler_distribution"] = distribution or "unknown"
+                provider_metadata["compiler_target"] = "cuda"
+                engine = "triton_cuda_statevector"
+            else:
+                from flagquantum.simulation.kernels.flagtree import require_flagos_tle
+
+                provider_metadata["compiler_distribution"] = "flagtree"
+                provider_metadata["compiler_target"] = require_flagos_tle(
+                    str(decision["device"])
+                )
+                engine = "triton_tle_statevector"
         else:
+            engine = "jax_statevector"
             from .executors.jax.statevector.local import require_jax_device
 
             selected = require_jax_device(str(decision["device"]))
@@ -515,11 +527,7 @@ def execute_plan(
             result,
             runtime={
                 **dict(result.runtime),
-                "simulation_engine": (
-                    "jax_statevector"
-                    if decision["backend"] == "jax"
-                    else "triton_tle_statevector"
-                ),
+                "simulation_engine": engine,
                 **provider_metadata,
                 "backend": str(decision["backend"]),
                 "device": str(state.device),

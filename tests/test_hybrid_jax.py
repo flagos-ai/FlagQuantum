@@ -1,6 +1,9 @@
 """Tests for hybrid JAX quantum kernels exposed to PyTorch."""
 
 import importlib.util
+import os
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -22,6 +25,61 @@ pytestmark = [
         importlib.util.find_spec("jax") is None, reason="jax is not installed"
     ),
 ]
+
+
+def test_jax_cpu_index_is_pinned_to_a_logical_device() -> None:
+    script = """
+from unittest.mock import patch
+
+import jax
+import torch
+
+import flagquantum as fq
+from flagquantum.errors import CapabilityError
+
+devices = jax.local_devices(backend="cpu")
+assert len(devices) == 2
+angle = torch.tensor(0.7, dtype=torch.float64, requires_grad=True)
+program = fq.Circuit(1, dtype=torch.complex128).ry(0, fq.Parameter("theta"))
+options = fq.ExecutionOptions(
+    backend="jax", device="cpu:1", require_gradients=True
+)
+result = fq.run(program, options=options, inputs={"theta": angle})
+payload = result.plan.to_dict()
+assert payload["decision"]["device"] == "cpu:1"
+assert result.runtime["jax_device_id"] == devices[1].id
+assert result.statevector().device == torch.device("cpu")
+result.statevector()[0, 1].abs().square().backward()
+torch.testing.assert_close(angle.grad, angle.detach().sin() / 2)
+
+plan = fq.ExecutionPlan.from_dict(payload)
+replay = fq.run(plan, inputs={"theta": angle})
+assert replay.runtime["jax_device_id"] == devices[1].id
+torch.testing.assert_close(replay.statevector(), result.statevector())
+
+empty = fq.run(fq.Circuit(1), options=fq.ExecutionOptions(backend="jax", device="cpu:1"))
+assert empty.runtime["jax_device_id"] == devices[1].id
+torch.testing.assert_close(
+    empty.statevector(), torch.tensor([[1, 0]], dtype=torch.complex64)
+)
+
+with patch.object(jax, "local_devices", return_value=devices[:1]):
+    try:
+        fq.run(plan, inputs={"theta": angle})
+    except CapabilityError as error:
+        assert "JAX device 'cpu:1' is unavailable" in str(error)
+    else:
+        raise AssertionError("replay must reject an unavailable pinned device")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, "JAX_PLATFORMS": "cpu", "JAX_NUM_CPU_DEVICES": "2"},
+        capture_output=True,
+        text=True,
+        timeout=40,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("jit", [False, True])

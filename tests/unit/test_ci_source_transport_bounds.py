@@ -104,7 +104,7 @@ def _steps(workflow: str) -> list[list[dict[str, Any]]]:
     ]
 
 
-@pytest.mark.parametrize("workflow,expected", [("ci.yml", 41), ("local-gpu.yml", 6)])
+@pytest.mark.parametrize("workflow,expected", [("ci.yml", 43), ("local-gpu.yml", 6)])
 def test_every_source_handoff_has_one_bounded_independent_retry(
     workflow: str, expected: int
 ) -> None:
@@ -412,6 +412,8 @@ def test_fresh_job_stages_preserve_stale_shared_state_and_promote_only_their_ret
                 "RUNNER_TEMP": str(temporary),
                 "GITHUB_OUTPUT": str(outputs),
                 "GITHUB_ENV": str(exports),
+                "FQ_SOURCE_ARTIFACT_KEY": "123-1",
+                "FQ_SOURCE_HEAD_SHA": "a" * 40,
             },
             capture_output=True,
             text=True,

@@ -7,8 +7,9 @@ Circuit construction, training, simulation and deployment.
 ## Examples by capability
 
 For backend/device selection, start with the
-[six runnable simulation routes](simulation/routes/README.md): Torch CPU/CUDA/FlagOS,
-JAX CPU/CUDA and Triton FlagOS, each with training and plan replay.
+[runnable statevector simulation routes](simulation/routes/README.md):
+Torch CPU/CUDA/FlagOS, JAX CPU/CUDA and Triton CUDA/FlagOS, each with training
+and plan replay.
 
 | Goal | Directory |
 | --- | --- |
@@ -54,6 +55,8 @@ Examples driven by the root-level `fq` alias use:
 - explicit runtime and distribution semantics when making performance claims.
 
 These examples do not use that alias:
+
+The Triton command-line entry points `simulation/routes/triton_cuda_statevector.py` and `simulation/routes/triton_flagos_statevector.py` call the shared statevector training example that uses the alias.
 
 The register-component and resource examples also use direct domain imports.
 
