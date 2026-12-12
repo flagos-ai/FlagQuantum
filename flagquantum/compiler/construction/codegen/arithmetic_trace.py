@@ -53,7 +53,7 @@ class OwnershipTransition:
     action: Literal["allocate", "release"]
     resource: Literal["value", "scratch"]
     value: ValueId
-    wires: tuple[int, ...]
+    qubits: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -191,14 +191,14 @@ def replay_allocation_trace(candidate: ArithmeticCandidate) -> AllocationReplay:
                     raise ValueError("allocation overlaps a live value binding")
             elif transition.value not in active and event.allocation:
                 raise ValueError("scratch allocation has no owning value")
-            for wire in transition.wires:
+            for wire in transition.qubits:
                 if wire in owners:
                     raise ValueError("workspace wire has overlapping live allocations")
                 owners[wire] = (transition.resource, transition.value)
             if transition.resource == "value":
-                active[transition.value] = transition.wires
+                active[transition.value] = transition.qubits
             else:
-                scratch.update(transition.wires)
+                scratch.update(transition.qubits)
         if event.action == "uncompute" and event.allocation:
             if active.get(event.value) != event.allocation:
                 raise ValueError("uncompute uses a stale physical allocation")
@@ -208,13 +208,13 @@ def replay_allocation_trace(candidate: ArithmeticCandidate) -> AllocationReplay:
         for transition in transitions:
             if transition.action != "release":
                 continue
-            for wire in transition.wires:
+            for wire in transition.qubits:
                 if owners.get(wire) != (transition.resource, transition.value):
                     raise ValueError("release does not match a live allocation")
                 del owners[wire]
             if transition.resource == "scratch":
-                scratch.difference_update(transition.wires)
-            elif active.pop(transition.value, None) != transition.wires:
+                scratch.difference_update(transition.qubits)
+            elif active.pop(transition.value, None) != transition.qubits:
                 raise ValueError("release does not match the active value binding")
     if active or scratch or owners:
         raise ValueError("arithmetic workspace is not clean after replay")

@@ -33836,11 +33836,8 @@
       "old": "flagquantum/compiler/_construction/codegen/arithmetic.py",
       "new": "flagquantum/compiler/construction/codegen/arithmetic.py",
       "symbols": [
-        "ScheduleEvent",
         "ArithmeticCandidate",
         "BoundArithmetic",
-        "_self_adjoint_gates",
-        "adjoint_value_candidate",
         "_Allocation",
         "_copy",
         "_bitwise",
@@ -33850,6 +33847,18 @@
         "schedule_arithmetic",
         "lower_arithmetic"
       ],
+      "compatibility": "none",
+      "group": "construction-package"
+    },
+    {
+      "old": "flagquantum/compiler/_construction/codegen/arithmetic.py",
+      "new": "flagquantum/compiler/construction/codegen/arithmetic_trace.py",
+      "symbols": [
+        "ScheduleEvent",
+        "_self_adjoint_gates",
+        "adjoint_value_candidate"
+      ],
+      "partial": true,
       "compatibility": "none",
       "group": "construction-package"
     },
