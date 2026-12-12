@@ -1,3 +1,6 @@
+from contextlib import nullcontext
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -43,8 +46,8 @@ def test_catalog_selects_replaceable_launcher(
 ):
     monkeypatch.setattr(dispatch, "_variants_enabled", lambda: True)
     monkeypatch.setattr(torch.version, "cuda", "12.8")
-    monkeypatch.setattr(dispatch, "is_supported_matrix", lambda *_: True)
-    monkeypatch.setattr(dispatch, "is_supported_state", lambda *_: True)
+    monkeypatch.setattr(dispatch, "is_supported_matrix", lambda *_, **__: True)
+    monkeypatch.setattr(dispatch, "is_supported_state", lambda *_, **__: True)
     state = torch.zeros(2, 8, dtype=dtype)
     width = 1 << len(wires)
     matrix = torch.ones(2, width, width, dtype=dtype)
@@ -95,3 +98,98 @@ def test_cpu_and_gradient_operands_do_not_load_accelerator(monkeypatch):
     matrix = torch.ones(2, 2, 2, dtype=torch.complex64, requires_grad=True)
     assert dispatch._try_apply_batched_matrix(state, matrix, (1,), 3) is None
     assert dispatch._try_apply_packed_permutation(state, "cx", (1, 0), 3) is None
+
+
+@pytest.mark.parametrize("blocking_copy_capability", [None, False, True])
+@pytest.mark.parametrize(
+    ("owner", "version", "backend", "arch", "index", "stream", "accepted"),
+    [
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 42, True),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 0, False),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 43, False),
+        ("flagtree", "0.7.0+ascend3.5", "cuda", "Ascend910_9382", 0, 42, False),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910B", 0, 42, False),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 1, 42, False),
+        ("flagtree", "0.7.0", "npu", "Ascend910_9382", 0, 42, False),
+        ("triton", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 42, False),
+    ],
+)
+def test_ascend_910c_target_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str,
+    version: str,
+    backend: str,
+    arch: str,
+    index: int,
+    stream: int,
+    accepted: bool,
+    blocking_copy_capability: bool | None,
+) -> None:
+    active = SimpleNamespace(
+        get_current_target=lambda: SimpleNamespace(backend=backend, arch=arch),
+        get_current_device=lambda: index,
+        get_current_stream=lambda _: stream,
+    )
+    triton = SimpleNamespace(
+        runtime=SimpleNamespace(driver=SimpleNamespace(active=active))
+    )
+    acl = SimpleNamespace(current_acl_raw_stream=lambda _: 42)
+    if blocking_copy_capability is not None:
+        acl.supports_selected_stream_blocking_copies = lambda: blocking_copy_capability
+    modules = {"triton": triton, "torch_fl.accelerator.ascend.acl_stream": acl}
+    monkeypatch.setattr(dispatch, "import_module", modules.__getitem__)
+    monkeypatch.setattr(torch.accelerator, "device_index", lambda _: nullcontext())
+    monkeypatch.setattr(
+        dispatch,
+        "triton_compiler_provenance",
+        lambda: (owner, version, owner, "resolved"),
+    )
+    assert dispatch._matches_ascend_910c(torch.device("privateuseone:0")) is (
+        accepted and blocking_copy_capability is True
+    )
+
+
+@pytest.mark.parametrize("wires", [(1,), (0, 1), (0, 2), (2, 0)])
+@pytest.mark.parametrize("matches_target", [False, True])
+def test_flagos_matrix_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    wires: tuple[int, ...],
+    matches_target: bool,
+) -> None:
+    device = SimpleNamespace(type="flagos", index=0)
+    state = SimpleNamespace(device=device, dtype=torch.complex64, shape=(2, 8))
+    matrix = object()
+    result = torch.empty(2, 8, dtype=torch.complex64)
+    bits = tuple(2 - wire for wire in wires)
+
+    def valid_inputs(*args, device_type):
+        assert device_type == "flagos"
+        assert args == (state, matrix, bits, torch.complex64)
+        return True
+
+    def load(implementation):
+        assert matches_target
+        assert implementation.symbol == f"apply_{len(wires)}q"
+        assert "flagos" in implementation.devices
+
+        def launch(operand, operator, *targets):
+            assert operand is state and operator is matrix and targets == bits
+            return result
+
+        return launch
+
+    monkeypatch.setattr(dispatch, "_matches_ascend_910c", lambda _: matches_target)
+    monkeypatch.setattr(dispatch, "is_supported_matrix", valid_inputs)
+    monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", load)
+    with caplog.at_level("DEBUG", logger=dispatch.__name__):
+        actual = dispatch._try_apply_batched_matrix(state, matrix, wires, 3)
+    assert actual is (result if matches_target else None)
+    route_logs = [
+        record for record in caplog.records if record.name == dispatch.__name__
+    ]
+    if matches_target:
+        (record,) = route_logs
+        assert record.args == (len(wires), device)
+    else:
+        assert not route_logs

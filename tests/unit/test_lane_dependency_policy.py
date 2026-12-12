@@ -121,8 +121,13 @@ def _distributions(requirements: list[str]) -> set[str]:
     return {distribution_name(requirement) for requirement in requirements}
 
 
-def _declared() -> tuple[dict[str, frozenset[str]], frozenset[str], frozenset[str]]:
-    """(distribution -> extras providing it, the core distributions).
+Declared = tuple[
+    dict[str, frozenset[str]], frozenset[str], frozenset[str], frozenset[str]
+]
+
+
+def _declared() -> Declared:
+    """(distribution -> extras providing it, core, test envs, external platforms).
 
     Aggregate extras (`all`, `interop-all`) are skipped: naming one would make a
     lane that installs `jax` look like a lane that installs everything.
@@ -141,10 +146,15 @@ def _declared() -> tuple[dict[str, frozenset[str]], frozenset[str], frozenset[st
         {name: frozenset(extras) for name, extras in providers.items()},
         frozenset(_distributions(policy["core"])),
         frozenset(test_environments),
+        frozenset(
+            import_name
+            for platform in policy["external_platforms"].values()
+            for import_name in platform.get("import_names", ())
+        ),
     )
 
 
-PROVIDERS, CORE, TEST_ENVIRONMENTS = _declared()
+PROVIDERS, CORE, TEST_ENVIRONMENTS, EXTERNAL_PLATFORMS = _declared()
 
 
 def extras_for(name: str) -> frozenset[str]:
@@ -163,16 +173,18 @@ INTERNAL = "flagquantum"
 
 
 def _placed(name: str) -> bool:
-    """Whether the policy places this probe: core, an extra, or the project itself.
+    """Whether the policy places this probe in a supported provisioning path.
 
     `extras_for` cannot answer this: it returns an empty set both for a package
-    nothing declares and for a core distribution, and the two want opposite
-    verdicts. A probe is read at its top level, so `torch.distributed` is core
-    and `flagquantum.core.circuit` is the project's own module rather than a
-    distribution called `flagquantum-core-circuit`.
+    nothing declares and for a core or externally managed distribution. Only the
+    first should fail the placement invariant. A probe is read at its top level,
+    so `torch.distributed` is core, `torch_fl.accelerator` is supplied by the
+    explicitly recorded FlagOS platform, and `flagquantum.core.circuit` is the
+    project's own module rather than a distribution called
+    `flagquantum-core-circuit`.
     """
     root = name.split(".")[0]
-    if root == INTERNAL:
+    if root == INTERNAL or root in EXTERNAL_PLATFORMS:
         return True
     normalized = distribution_name(IMPORT_ALIASES.get(root, root))
     return normalized in CORE or normalized in PROVIDERS
@@ -739,6 +751,8 @@ def test_the_declared_probe_predicate_separates_omission_from_core() -> None:
     assert _placed("stim") is True  # declared by `stim`
     assert _placed("torch") is True  # core
     assert _placed("torch.distributed") is True  # core, read at its top level
+    assert _placed("torch_fl") is True  # explicitly externally managed
+    assert _placed("torch_fl.accelerator") is True  # external, top-level import
     assert _placed("flagquantum") is True  # the project itself
     assert _placed("flagquantum.core.circuit") is True  # a module of the project
     assert _placed("qiskit_aer") is True  # normalized to `qiskit-aer`

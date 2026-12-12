@@ -125,9 +125,11 @@ applies [the patch](../../docker/ascend/patches/flagcx-v0.14.1-flagos.patch) and
 limits compilation to four workers. It is intended for a fresh source checkout;
 reapplying a patch to an already modified tree fails explicitly.
 
-## Run and verify
+## Run your first circuit on one NPU
 
-The normal circuit API uses native complex tensors:
+After installing the runtime, select `device="flagos:0"` with the normal circuit
+API. This example uses native complex tensors and runs without the experimental
+FlagTree opt-in.
 
 ```python
 import torch_fl
@@ -146,6 +148,99 @@ for _ in range(3):
     assert theta.grad.device.type == "flagos"
     optimizer.step()
 ```
+
+## Experimental FlagTree statevector kernel
+
+On Ascend 910C, FlagQuantum automatically selects FlagTree for eligible gates
+when FlagTree `0.7.0+ascend3.5` and a Torch-FL build advertising selected-stream
+blocking copies are installed. See [Torch-FL #1057](https://github.com/flagos-ai/Torch-FL/pull/1057).
+
+The FlagTree acceptance run used the isolated CANN 9.0.1 container
+`swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.0.1-a3-ubuntu22.04-py3.12`
+with Python 3.11.17, PyTorch 2.10.0+cpu, FlagTree 0.7.0+ascend3.5 and
+FlagGems 5.4.0. Torch-FL was built from the source in #1057.
+
+CANN 8.5 is not a supported FlagTree path for this stack. In that environment,
+even a minimal FP32 device factory fails before FlagQuantum dispatches a kernel:
+
+```python
+torch.zeros(8, device="flagos:0", dtype=torch.float32)
+```
+
+The failure reports `dialect 'func' does not implement the bytecode interface`
+and `bytecode version 6 produced by MLIR22.0.0git`. This is a
+FlagTree/Torch-FL/CANN/Bishengir compatibility boundary. The statevector's
+complex operands and an alternative split-real representation cannot bypass it.
+
+Save this example as `flag_tree_demo.py`. It runs a batched single-qubit RX
+gate followed by a two-qubit controlled-RX gate.
+
+```python
+import logging
+
+import torch_fl  # Registers the flagos device.
+import torch
+import flagquantum as fq
+
+# Optional diagnostics for FlagTree kernel selection.
+logger = logging.getLogger("flagquantum.simulation.statevector.forward_variant_dispatch")
+logger.addHandler(logging.StreamHandler())
+logger.setLevel(logging.DEBUG)
+
+circuit = (
+    fq.Circuit(3, bsz=3, dtype=torch.complex64)
+    .rx(0, theta=torch.tensor([0.2, -0.7, 1.1], dtype=torch.float32))
+    .crx(0, 2, theta=torch.tensor([0.4, 0.6, -0.9], dtype=torch.float32))
+)
+options = fq.ExecutionOptions(
+    mode="statevector",
+    backend="pytorch",
+    device="flagos:0",
+    precision="complex64",
+    allow_backend_fallback=False,
+)
+state = fq.run(circuit, options=options).state
+assert state is not None
+assert state.shape == (3, 8)
+assert state.device == torch.device("flagos:0")
+print(state.shape, state.device, state.dtype)
+```
+
+Run the example with the configured runtime.
+
+```bash
+python flag_tree_demo.py
+```
+
+When both gates use FlagTree, the diagnostic output includes these lines.
+
+```text
+FlagTree Ascend launched the 1q statevector kernel on flagos:0
+FlagTree Ascend launched the 2q statevector kernel on flagos:0
+```
+
+The result's device shows where the state lives. The log messages show which
+gates used FlagTree. `allow_backend_fallback=False` governs backend selection.
+FlagTree kernel selection happens within the PyTorch backend.
+
+The accelerated path covers forward-only batched dense gates with contiguous
+`complex64` operands. If the build capability, target, inputs, or current ACL
+stream fail the eligibility checks, the gate uses the regular PyTorch path on
+the requested device.
+
+Run the hardware test in a fresh process. With a wheel built from the linked
+Torch-FL PR plus its capability probe, six cases passed in 148.81 seconds on
+Ascend 910C. They cover adjacent, nonadjacent, and reversed wires with and
+without FlagTree on a non-default stream. Each case checks device residency and
+compares a blocking readback with CPU amplitudes. The published 910C runtime
+still needs a build with the fix and capability probe to select this path
+automatically.
+
+```bash
+FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=fallback python -m pytest -q tests/integration/test_ascend_flagtree_statevector.py
+```
+
+## Validate the hardware configuration
 
 Run the checked-in accelerator tests in a fresh process:
 
