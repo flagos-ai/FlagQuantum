@@ -1839,3 +1839,15 @@ dependency verification and the same installed tests in a clean glibc 2.28
 environment with CPython 3.10.22 and Torch 2.14.1 CPU. Both reports again
 returned `stim_circuit 35 0`. This evidence is for the opt-in wheel built
 from commit `1a4620c6`; the default release workflow remains unchanged.
+
+## Resource-constrained fault-tolerant execution preview
+
+The [internal estimate](../guides/FAULT_TOLERANT_EXECUTION.md) adds caller-declared
+factory production, finite inventory, operation timing and provisioned physical
+footprints to existing compiler facts. It accepts static, explicitly decomposed
+unitary Clifford+T only. Every result declares all-to-all connectivity. It
+provides a feasible greedy schedule and separate lower bounds, with no placement,
+routing, communication, measurement, classical feed-forward or calibrated error
+model. Failure budgets and success probabilities are unavailable. The existing
+logical-resource estimator and its limitations remain unchanged. Public API
+promotion is pending the separate proposal.

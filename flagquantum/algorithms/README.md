@@ -406,3 +406,11 @@ The public `trotter_circuit` entry, term order, step arithmetic and identity-ter
 refusal remain unchanged. Replacement tests exercise the unchanged consumer
 against independent dense evolution and live coefficient gradients in
 `tests/integration/test_synthesis_shared_pauli_schedule.py`.
+
+## Resource-constrained execution analysis
+
+The internal preview in `_fault_tolerant_execution.py` composes the compiler's
+dependency records with explicit factory, storage and code assumptions. It
+preserves the existing logical-resource report and exposes no stable API. See
+[the guide](../../docs/guides/FAULT_TOLERANT_EXECUTION.md) for the runnable JSON
+replay, hand-solvable checks and all-to-all limitations.
