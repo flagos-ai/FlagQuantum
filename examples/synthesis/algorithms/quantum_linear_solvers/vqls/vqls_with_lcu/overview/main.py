@@ -20,7 +20,7 @@ def run_example() -> None:
     print("Solution fidelity:", result.fidelity)
     print("Normalized residual:", result.normalized_residual)
     print("Solution amplitudes:", result.amplitudes.real.tolist())
-    path = Path("artifacts/development/vqls-lcu")
+    path = Path("artifacts/validation/vqls-lcu")
     print(save_trace(result, path / "trace.png"))
     print(save_comparison(result, path / "solution.png"))
 

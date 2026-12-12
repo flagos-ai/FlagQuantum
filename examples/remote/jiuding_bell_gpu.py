@@ -1,6 +1,7 @@
 """Single-GPU FlagQuantum Bell state; fail if CUDA execution is unavailable."""
 
 import torch
+
 import flagquantum as fq
 
 
@@ -10,7 +11,7 @@ def main():
     torch.cuda.reset_peak_memory_stats()
     circuit = fq.Circuit(2).h(0).cx(0, 1)
     execution = fq.run(
-        circuit, options=fq.ExecutionOptions(device="cuda:0", mode="statevector")
+        circuit, options=fq.ExecutionOptions(device="cuda:0", method="statevector")
     )
     state = execution.to_statevector().reshape(-1)
     if state.device.type != "cuda":

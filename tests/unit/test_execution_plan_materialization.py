@@ -30,7 +30,7 @@ def test_dense_gate_chain_replays_against_independent_matrix_product(
     for matrix in (fourier, phases, permutation, fourier):
         circuit.any(0, 1, 2, matrix=matrix)
         expected = matrix @ expected
-    plan = fq.plan(circuit, options=fq.ExecutionOptions(mode=mode))
+    plan = fq.plan(circuit, options=fq.ExecutionOptions(method=mode))
     restored = fq.ExecutionPlan.from_json(plan.to_json())
     if mode == "density_matrix":
         expected = torch.outer(expected, expected.conj())

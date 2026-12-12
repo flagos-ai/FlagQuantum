@@ -3,14 +3,13 @@ from __future__ import annotations
 import pytest
 
 import flagquantum as fq
-from flagquantum.noise import (
+from flagquantum.core.noise import NoiseModel, ReadoutError
+from flagquantum.core.noise_profile import (
     DeviceNoiseProfile,
     GateDuration,
-    NoiseModel,
     QubitNoiseCalibration,
-    ReadoutError,
 )
-from flagquantum.services import (
+from flagquantum.runtime.managed_simulator import (
     managed_quafu_simulator_device,
     run_managed_quafu_simulator,
 )

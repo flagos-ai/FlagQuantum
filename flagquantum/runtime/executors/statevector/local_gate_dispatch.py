@@ -19,8 +19,9 @@ import os
 
 import torch
 
-from ....kernels.catalog import KernelRequest
-from ....kernels.triton import FLAT_LOCAL_MAX_AMPLITUDES
+from flagquantum.simulation.kernels.catalog import KernelRequest
+from flagquantum.simulation.kernels.triton import FLAT_LOCAL_MAX_AMPLITUDES
+
 from .kernel_dispatch import KernelDecision, select_cataloged_triton_kernel
 
 _TRITON_LOCAL_1Q_DEFAULT_SHAPES = frozenset((1, 1 << e) for e in (10, 16, 20, 24))
@@ -110,24 +111,10 @@ def _triton_local_cx_decision(
     )
 
 
-def _triton_local_cx_enabled(
-    *, device_type: str, dtype: str, addressable: bool = True, shape: tuple[int, int]
-) -> bool:
-    return bool(
-        _triton_local_cx_decision(
-            device_type=device_type,
-            dtype=dtype,
-            addressable=addressable,
-            shape=shape,
-        ).accelerated
-    )
-
-
 __all__ = (
     "_flat_local_address_supported",
     "_triton_local_1q_decision",
     "_triton_local_1q_requested",
     "_triton_local_cx_decision",
-    "_triton_local_cx_enabled",
     "_triton_local_cx_requested",
 )

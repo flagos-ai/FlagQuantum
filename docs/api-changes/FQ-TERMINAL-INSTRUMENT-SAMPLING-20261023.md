@@ -54,7 +54,7 @@ source hashes must not become permanent implementation locks.
 ## Runnable current-API reference
 
 ```bash
-python -m examples.terminal_instrument_reference
+python -m examples.simulation.terminal_instrument_reference
 python -m pytest tests/unit/test_terminal_instrument_contract.py -q
 ```
 
@@ -80,7 +80,7 @@ reinterpret implementation approval as an agent merge grant.
 
 The separate integration change #730 extended the existing
 `contracts/execution-result-v1-candidate.json` and
-`tools/public_api_snapshot.py`; it creates no separate manifest or checker.
+`tools/architecture/public_api_snapshot.py`; it creates no separate manifest or checker.
 The admission records the approved Runtime-only signature, retained Runtime
 export prefix and exact result metadata fields. Metadata object key order is
 not a new promise. Existing MeasurementResult fields and schema version remain
@@ -139,7 +139,7 @@ plan versions, event records or feedback.
 Run the actual user path:
 
 ```bash
-python -m examples.terminal_instrument_sampling
+python -m examples.simulation.terminal_instrument_sampling
 python -m pytest tests/unit/test_terminal_instrument_contract.py tests/unit/test_terminal_instruments.py -q
 ```
 

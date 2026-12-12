@@ -1,7 +1,7 @@
 # Coverage policy enforced by tools/check_coverage.py.
 #
 # Modules excluded from measurement entirely (optional-dependency kernels and
-# the benchmark CLI) are omitted in .coveragerc instead; this file only carries
+# the benchmark CLI) are omitted in pyproject.toml instead; this file only carries
 # floors for packages that are measured.
 #
 # [global].min        — overall line-coverage floor (percentage).
@@ -155,10 +155,9 @@ min = 85
 [packages."remote.qpu"]
 min = 78
 
+# The relocation ledger attributes the canonical Compute implementation here.
+# The removed remote.realtime alias contained only import forwarding.
 [packages.realtime]
-min = 94
-
-[packages."remote.realtime"]
 min = 94
 
 [packages.runtime]

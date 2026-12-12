@@ -5,20 +5,20 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.codegen.arithmetic import Schedule
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.arithmetic import Schedule
+from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     ConstructionBudget,
     select_register_program,
 )
-from flagquantum.compiler._construction.scheduling.target import PHASE_BASIS, Target
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.scheduling.target import PHASE_BASIS, Target
+from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -26,7 +26,7 @@ from flagquantum.compiler._hybrid.model import (
     Region,
     Value,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.compiler.topology.coupling import CouplingMap
 from tests.register_program_cases import Registers
 from tools.synthesis_compiler_examples.register_phase.main import phase_composition

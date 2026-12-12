@@ -7,8 +7,12 @@ from datetime import datetime, timedelta, timezone
 from math import nan
 
 import pytest
+from flagquantum_validation.synthetic_remote import (
+    SyntheticRemoteCapabilityFixture,
+    synthetic_remote_target_capability_snapshot,
+)
 
-from flagquantum.compute.cpu_target_capabilities import (
+from flagquantum.compute.local.cpu_target_capabilities import (
     CPUCapabilityObservation,
     CPUPrecisionObservation,
     cpu_platform_to_target_capability_snapshot,
@@ -37,10 +41,6 @@ from flagquantum.runtime.target_capability_matching import (
 )
 from flagquantum.runtime.target_capability_matching import (
     match_target_capability_candidates as _raw_match_target_capability_candidates,
-)
-from flagquantum.testing.synthetic_remote import (
-    SyntheticRemoteCapabilityFixture,
-    synthetic_remote_target_capability_snapshot,
 )
 
 pytestmark = pytest.mark.unit

@@ -7,10 +7,14 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from ...core.ir import Instruction
-from ...core.operator_schema import canonical_opcode
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.operators.schema import canonical_opcode
+from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
+    _apply_diagonal_matrix,
+)
+
 from ..gate_matrix import gate_matrix as _gate_matrix
-from ..native_cpu.rotation import fused_static_clifford_layer_
+from ..kernels.native_cpu.rotation import fused_static_clifford_layer_
 from .clifford_matching import apply_native_clifford_matching
 from .controlled_phase import (
     _apply_controlled_phase_graph_cpu,
@@ -20,7 +24,6 @@ from .controlled_phase import (
 from .cz_graph import _apply_cz_graph_cpu, _cz_graph_signs_cpu
 from .operations import (
     _apply_cx_sequence_gather,
-    _apply_diagonal_matrix,
     _apply_fixed_permutation,
     _apply_matrix,
     _apply_single_qubit_fixed,
@@ -44,7 +47,7 @@ from .wire_permutation import _apply_wire_permutation_gather
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ...circuit import _StatevectorExecutionStatistics
+    from .statistics import _StatevectorExecutionStatistics
 
 
 _PRODUCT_STATE_MIN_WIRES = 16

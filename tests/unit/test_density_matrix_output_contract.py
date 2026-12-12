@@ -32,7 +32,7 @@ CONTRACT_PATH = ROOT / "contracts" / "density-matrix-output-contract.toml"
 
 
 def _load_gate() -> Any:
-    """Import ``tools/check_density_matrix_output_contract.py`` by path.
+    """Import ``tools/validation/check_density_matrix_output_contract.py`` by path.
 
     The checker is a script rather than an importable package member, so loading it by path is
     what keeps this test measuring the file the CI step runs.
@@ -40,7 +40,7 @@ def _load_gate() -> Any:
 
     spec = importlib.util.spec_from_file_location(
         "check_density_matrix_output_contract",
-        ROOT / "tools" / "check_density_matrix_output_contract.py",
+        ROOT / "tools" / "validation/check_density_matrix_output_contract.py",
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -167,6 +167,51 @@ def test_the_trace_measurement_refuses_a_pure_probe() -> None:
     assert any("cannot tell a trace from a marginal" in error for error in errors)
 
 
+def test_circuit_density_uses_the_published_numerical_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import flagquantum as fq
+
+    circuit = fq.Circuit(2).h(0).cx(0, 1)
+    expected = torch.eye(4, dtype=torch.complex64).unsqueeze(0) / 4
+    calls: list[Any] = []
+
+    def replacement(value: Any) -> torch.Tensor:
+        calls.append(value)
+        return expected
+
+    monkeypatch.setattr(density_matrix_module, "density_matrix", replacement)
+
+    assert circuit.density_matrix() is expected
+    assert calls == [circuit]
+
+
+@pytest.mark.parametrize("method", ["statevector", "density_matrix"])
+def test_entropy_uses_the_published_reduction_boundary(
+    monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    import flagquantum as fq
+
+    calls: list[tuple[int, ...]] = []
+
+    def replacement(rho: torch.Tensor, qubits: Any = None) -> torch.Tensor:
+        calls.append(tuple(qubits))
+        return (
+            torch.eye(2, dtype=rho.dtype, device=rho.device).expand(rho.shape[0], 2, 2)
+            / 2
+        )
+
+    monkeypatch.setattr(density_matrix_module, "reduced_density_matrix", replacement)
+    result = fq.run(
+        fq.Circuit(2),
+        options=fq.ExecutionOptions(method=method),
+        outputs=fq.vn_entropy([0], log_base=2),
+    )
+
+    torch.testing.assert_close(result.vn_entropy, torch.ones_like(result.vn_entropy))
+    assert calls == [(0,)]
+
+
 def test_a_route_that_disagrees_with_the_default_one_is_reported() -> None:
     """The reduction is arithmetic on amplitudes, so a mode must not answer a different matrix.
 
@@ -187,7 +232,7 @@ def test_a_route_that_disagrees_with_the_default_one_is_reported() -> None:
     def run(program: Any, **kwargs: Any) -> Any:
         result = original_run(program, **kwargs)
         options = kwargs.get("options")
-        if getattr(options, "mode", None) == "mps":
+        if getattr(options, "method", None) == "mps":
             return _Disagreeing(0.5 * result.density_matrix)
         return result
 

@@ -5,7 +5,7 @@ restore the logical output layout. Restoration is repeated while comparing
 routing trials and initial placements, so its classical planning cost affects
 ordinary compilation even though it emits no additional quantum work.
 
-`compiler/topology/sabre.py:restore_swaps` fixes one leaf of a spanning forest at
+`compiler/topology/layout_restore.py:restore_swaps` fixes one leaf of a spanning forest at
 a time. Previously it searched for the token-to-leaf path again after each
 SWAP. The active tree does not change during that walk: only token positions
 change. The implementation now finds the path once and walks its consecutive
@@ -34,7 +34,7 @@ parts of the planner.
 
 ```bash
 python -m pytest -q tests/unit/test_compilation_restore_paths.py tests/unit/test_compilation_sabre_layout.py tests/team/compiler/test_routing_conformance.py
-python -m examples.target_aware_compilation
+python -m examples.circuits.compiler.target_aware_compilation
 ```
 
 The focused tests replay tokens for every permutation of five wires on line,

@@ -6,7 +6,7 @@ from .plots import save_graph, save_trace
 from .reference import direct_cut
 from .workflow import SHOTS, run_workflow
 
-FOLDER = Path("artifacts/development/imaginary-time-maxcut")
+FOLDER = Path("artifacts/validation/imaginary-time-maxcut")
 
 
 def main() -> None:

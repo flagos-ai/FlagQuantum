@@ -70,7 +70,7 @@ layer = fq.Module(
     batched_circuit, 2, dtype=torch.float64,
     init=torch.tensor([0.2, -0.3], dtype=torch.float64),
     policy=fq.RuntimePolicy(
-        execution_options=fq.ExecutionOptions(backend="jax")),
+        options=fq.ExecutionOptions(backend="jax")),
 )
 optimizer = torch.optim.Adam(layer.parameters(), lr=0.03)
 for step in range(4):
@@ -144,9 +144,9 @@ model = fq.Module(template, init={"theta": 0.2})
 Gate requirements are discoverable without reading implementation code:
 
 ```python
-import flagquantum.operators as fqo
+from flagquantum.core.operators.schema import gate_info
 
-info = fqo.gate_info("u3")
+info = gate_info("u3")
 print(info.n_qubits)         # 1
 print(info.parameters)       # ("theta", "phi", "lbd")
 print(info.parameter_shapes) # each parameter is scalar: ()
@@ -161,7 +161,7 @@ built-in gate and accepts the qubit names the declaration chose:
 import torch
 import flagquantum as fq
 from flagquantum.core.operator_schema import OPERATOR_SCHEMAS
-from flagquantum.operators import register_operator
+from flagquantum.compiler.construction.operator_registration import register_operator
 
 register_operator(
     "cphase_quarter", arity=2, adjoint="self_inverse",
@@ -177,7 +177,7 @@ print([round(float(abs(value)), 4) for value in circuit.state().reshape(-1)])
 
 The registration is a declaration, not a new opcode in the IR: the matrix is what
 makes the instruction valid, and a backend still refuses the operator by name
-until a capability is declared for it. `flagquantum/operators/README.md` states
+until a capability is declared for it. `flagquantum/core/operators/README.md` states
 both contracts and the test that pins each.
 
 `fq.train()` is silent by default. Set one positive interval to enable concise

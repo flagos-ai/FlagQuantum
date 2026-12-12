@@ -10,12 +10,12 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
-from examples.rydberg_native_dynamics import native_pair_plan
+import flagquantum.runtime.evolution as fql
+from examples.simulation.rydberg_native_dynamics import native_pair_plan
 from flagquantum.errors import CapabilityError, SerializationError
 from flagquantum.experimental.simulation import RydbergProgram
-from flagquantum.lindblad._plan import _identity
-from flagquantum.simulation.lindblad import EvolutionValidationError
+from flagquantum.runtime.evolution._plan import _identity
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -245,7 +245,7 @@ def test_sealed_live_and_json_execution_do_not_recompile_the_source(
 ) -> None:
     plan = native_pair_plan(intervals=4)
     restored = fql.LindbladPlan.from_json(plan.to_json())
-    from flagquantum.lindblad import _native_plan
+    from flagquantum.runtime.evolution import _native_plan
 
     def no_recompile(*args: object, **kwargs: object) -> None:
         raise AssertionError("source recompiled during sealed execution")
@@ -332,7 +332,7 @@ def test_float32_binding_capture_has_no_implicit_float64_contract() -> None:
 
 
 def test_low_level_mathematical_api_does_not_gain_native_dispatch() -> None:
-    from flagquantum.simulation.lindblad import evolve_density_matrix
+    from flagquantum.simulation.dynamics.lindblad.evolution import evolve_density_matrix
 
     p = pulse()
     with pytest.raises(EvolutionValidationError):
@@ -482,7 +482,7 @@ def test_simultaneous_pair_drive_matches_dense_unitary_and_rydberg_blockade() ->
 def test_unconditional_assembly_refuses_observations_before_grid_work(
     opcode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from flagquantum.simulation import rydberg_model
+    from flagquantum.simulation.dynamics.rydberg import model as rydberg
 
     record = pulse().to_ir()
     function = record.functions[0]
@@ -501,8 +501,6 @@ def test_unconditional_assembly_refuses_observations_before_grid_work(
     def forbidden_grid(*args: object, **kwargs: object) -> None:
         pytest.fail("an unadmitted observation reached numerical grid assembly")
 
-    monkeypatch.setattr(rydberg_model, "_grid", forbidden_grid)
+    monkeypatch.setattr(rydberg, "_grid", forbidden_grid)
     with pytest.raises(CapabilityError, match="conditional trajectory"):
-        rydberg_model.native_model(
-            changed, [0.0, 0.5], dtype=torch.complex128, device="cpu"
-        )
+        rydberg.native_model(changed, [0.0, 0.5], dtype=torch.complex128, device="cpu")

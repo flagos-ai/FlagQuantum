@@ -16,7 +16,7 @@ def run_example() -> None:
     )
     for point in points:
         print(point)
-    print(plot_study(points, Path("artifacts/development/grover_qpe")))
+    print(plot_study(points, Path("artifacts/validation/grover_qpe")))
 
 
 if __name__ == "__main__":

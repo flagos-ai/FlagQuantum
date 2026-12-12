@@ -5,7 +5,7 @@ from pathlib import Path
 from .plots import save_costs, save_packing, save_trace
 from .workflow import SHOTS, run_workflow
 
-FOLDER = Path("artifacts/development/rectangle-packing")
+FOLDER = Path("artifacts/validation/rectangle-packing")
 
 
 def main() -> None:

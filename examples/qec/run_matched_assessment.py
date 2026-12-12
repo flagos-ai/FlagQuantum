@@ -85,7 +85,7 @@ def preflight(options: Options) -> dict[str, Any]:
     )
     lock_sha = archive.digest(options.dependency_lock)
     if lock_sha != archive.digest(
-        archive.ROOT / "docs/development/evidence" / stem / "requirements.lock"
+        archive.ROOT / "artifacts/validation" / stem / "requirements.lock"
     ):
         raise ValueError("producing dependency lock mismatch")
     anchor = json.loads((archive.ARCHIVE / "manifest.json").read_text())

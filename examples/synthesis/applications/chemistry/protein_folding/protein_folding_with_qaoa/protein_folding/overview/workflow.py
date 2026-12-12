@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import torch
 
-from flagquantum.algorithms import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
 
 from .model import costs
 from .quantum import LAYERS, build_program, probabilities

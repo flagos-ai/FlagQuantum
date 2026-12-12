@@ -10,7 +10,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from examples.synthesis_offline_deployment import bell
+from examples.synthesis.synthesis_offline_deployment import bell
 from flagquantum.compiler.artifacts.artifact_compilation import (
     ArtifactCompilationError,
     ArtifactCompilationResult,
@@ -23,6 +23,7 @@ from flagquantum.compiler.artifacts.compilation_evidence import (
 )
 from flagquantum.compiler.routing import CouplingMap
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+from flagquantum.compute.remote.validation import prepare_artifact_deployment
 from flagquantum.core._artifacts import (
     ArtifactKind,
     ProgramArtifactV2,
@@ -46,7 +47,6 @@ from flagquantum.core.target_capabilities import (
     TargetCapabilitySnapshot,
     TargetIdentity,
 )
-from flagquantum.deployment.artifact_dry_run import prepare_artifact_deployment
 from flagquantum.errors import ExecutionError
 from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
 from flagquantum.runtime.compilation_evidence import (
@@ -221,7 +221,7 @@ def test_binding_lineage_is_preserved_through_target_compilation() -> None:
         evaluated_at=_NOW,
     )
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     handoffs = []
     for angle, expected in ((0.0, (1, 0)), (math.pi, (0, -1j))):
@@ -390,7 +390,7 @@ def test_synthesized_bell_reaches_verified_offline_preflight() -> None:
     assert imported.version == 3.0
     assert imported.measurement_qubits == (0, 1)
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     amplitude = 1 / math.sqrt(2)
@@ -485,7 +485,7 @@ def test_synthesized_bell_routes_on_line_with_native_gates() -> None:
     )
 
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     expected = torch.zeros(8, dtype=torch.complex128)
@@ -554,7 +554,7 @@ def test_synthesized_bell_legalizes_reverse_cx_for_offline_preflight() -> None:
     )
     assert emitted_cx_wires == ((1, 0),)
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     amplitude = 1 / math.sqrt(2)
@@ -614,7 +614,7 @@ def test_qmod_bell_reaches_verified_offline_preflight() -> None:
     assert imported.version == 3.0
     assert imported.measurement_qubits == (0, 1)
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     state = fq.run(imported.to_circuit(), options=options).statevector()
     amplitude = 1 / math.sqrt(2)

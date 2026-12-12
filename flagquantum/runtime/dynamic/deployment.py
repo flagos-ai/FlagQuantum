@@ -4,22 +4,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ...core.ir.levels import (
-    SUPPORTED_EXACT,
-    circuit_to_program,
-    program_to_circuit,
-)
-from ...deployment.cloud import DeploymentPackage
-from ...deployment.routing_evidence import (
+from flagquantum.compiler.artifacts.routing_evidence import (
     DEPLOYMENT_PACKAGE_SCHEMA,
     build_deployment_routing_evidence,
     deployment_artifact_sha256,
     same_undirected_device,
     stable_payload_sha256,
 )
+from flagquantum.compute.remote.package import DeploymentPackage
+from flagquantum.dynamic import DynamicCircuit
+
+from ...core.ir.levels import (
+    SUPPORTED_EXACT,
+    circuit_to_program,
+    program_to_circuit,
+)
 from ...errors import CapabilityError
 from ._conditions import classical_width, instruction_condition_clauses
-from .circuit import DynamicCircuit
 from .dialects.openqasm3 import export_dynamic_qasm3_for_backend
 from .routing import route_dynamic_circuit
 
@@ -68,6 +69,10 @@ def _assess_dynamic_package_compatibility(
     """Check experimental package and dialect constraints only."""
 
     blockers: list[str] = []
+    if any(
+        instruction.name == "classical_xor" for instruction in circuit._instructions
+    ):
+        blockers.append("backend_classical_computation_is_unqualified")
     program_ir_blockers = _dynamic_program_ir_blockers(circuit)
     blockers.extend(program_ir_blockers)
     raw_capacity = getattr(backend, "n_qubits", None)

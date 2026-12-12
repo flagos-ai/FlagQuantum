@@ -7,7 +7,7 @@ from .workflow import run_workflow
 
 
 def run_example() -> None:
-    destination = Path("artifacts/development/cfd-block-encoding")
+    destination = Path("artifacts/validation/cfd-block-encoding")
     for result in run_workflow():
         print(result.method, "width:", result.width, "operations:", result.operations)
         print(

@@ -138,7 +138,7 @@ def test_python_sdk_accepts_observable_algebra_and_typed_collapse() -> None:
 
 
 def test_dedicated_lindblad_api_reuses_flagquantum_contracts() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     times = torch.linspace(0.0, 8.0, 161, dtype=torch.float64)
     request = {
@@ -158,7 +158,7 @@ def test_dedicated_lindblad_api_reuses_flagquantum_contracts() -> None:
 
 
 def test_lindblad_plan_round_trip_executes_without_replanning() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     original = fql.plan(
         0.5 * fq.X(0) + 0.1 * fq.Z(0),
@@ -184,7 +184,7 @@ def test_lindblad_plan_round_trip_executes_without_replanning() -> None:
 
 
 def test_lindblad_plan_rejects_content_tampering() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     planned = fql.plan(fq.Z(0), "0", [0.0, 0.1])
     payload = planned.to_dict()
@@ -195,7 +195,7 @@ def test_lindblad_plan_rejects_content_tampering() -> None:
 
 
 def test_dedicated_lindblad_api_reuses_execution_options_and_output_selectors() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     result = fql.run(
         fq.Z(0),
@@ -206,7 +206,7 @@ def test_dedicated_lindblad_api_reuses_execution_options_and_output_selectors() 
             fq.expectation(fq.X(0), name="x"),
         ),
         options=fq.ExecutionOptions(
-            mode="density_matrix", device="cpu", precision="complex64"
+            method="density_matrix", device="cpu", precision="complex64"
         ),
     )
 
@@ -217,7 +217,7 @@ def test_dedicated_lindblad_api_reuses_execution_options_and_output_selectors() 
 
 
 def test_dedicated_lindblad_api_uses_stable_error_categories() -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     with pytest.raises(CapabilityError, match="only expectation"):
         fql.run(fq.Z(0), "0", [0.0, 0.1], outputs=fq.counts())

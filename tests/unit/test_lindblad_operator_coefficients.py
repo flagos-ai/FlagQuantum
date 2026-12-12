@@ -8,13 +8,13 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.lindblad as fql
-from flagquantum.observables import boson
-from flagquantum.simulation.lindblad import (
+import flagquantum.runtime.evolution as fql
+from flagquantum.core.operators import boson
+from flagquantum.simulation.dynamics.lindblad.evolution import (
     EvolutionValidationError,
     evolve_density_matrix,
 )
-from flagquantum.simulation.matrix_free_hamiltonian import PauliSum
+from flagquantum.simulation.numerics.matrix_free.hamiltonian import PauliSum
 
 pytestmark = pytest.mark.unit
 

@@ -13,7 +13,7 @@ caller states is what decides it. A
 readouts: a data error is placed *before* the round's first gate, so it opens
 the frame that round's detectors compare against, and a measurement error is
 placed immediately *before* the readout of the check it corrupts. A
-`~flagquantum.noise.NoiseModel` names gates: an error is placed immediately
+`~flagquantum.core.noise.NoiseModel` names gates: an error is placed immediately
 *after* the gate its rule matched, which is upstream's placement and one error
 per round per matching gate. Neither position exists in the source program, whose
 bounded hybrid capture refuses a channel call outright, so the placement is
@@ -50,6 +50,14 @@ from typing import Literal, NoReturn, SupportsIndex
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import (
+    KrausChannel,
+    bit_flip_channel,
+    phase_flip_channel,
+    y_flip_channel,
+)
 from flagquantum.qec.dem.construction import (
     _check_rate_order,
     _data_family_rates,
@@ -57,15 +65,7 @@ from flagquantum.qec.dem.construction import (
 )
 from flagquantum.qec.execution.signatures import _MechanismKind
 
-from ...core.ir import CircuitIR, Instruction
 from ...core.runtime_config import get_runtime_config
-from ...noise import (
-    KrausChannel,
-    NoiseModel,
-    bit_flip_channel,
-    phase_flip_channel,
-    y_flip_channel,
-)
 from ...simulation.stabilizer import sample_noisy_measurements
 from ...simulation.stabilizer.engine import (
     _prepare_noisy_measurements,
@@ -786,7 +786,7 @@ def sample_memory_measurements(
         circuit: The configured memory experiment to sample.
         noise: The noise the experiment runs under, stated either as the
             round-boundary phenomenological record or as a gate-bound
-            `~flagquantum.noise.NoiseModel`.
+            `~flagquantum.core.noise.NoiseModel`.
         shots: Positive number of sampled shots.
         seed: Seed for the sampling stream, under the engine's own reproducibility
             caveat.
@@ -839,7 +839,7 @@ def sample_memory_circuit(
     `~flagquantum.qec.PhenomenologicalNoise` names round boundaries and check
     readouts, so a data fault opens the frame its round's detectors compare
     against and a readout fault sits before the readout it corrupts. A
-    `~flagquantum.noise.NoiseModel` names gates, so a fault sits immediately after
+    `~flagquantum.core.noise.NoiseModel` names gates, so a fault sits immediately after
     the gate its rule matched, which is upstream's placement and one fault per
     round per matching gate.
 
@@ -852,7 +852,7 @@ def sample_memory_circuit(
         circuit: The configured memory experiment to sample.
         noise: The noise the experiment runs under, stated either as the
             round-boundary phenomenological record or as a gate-bound
-            `~flagquantum.noise.NoiseModel`.
+            `~flagquantum.core.noise.NoiseModel`.
         shots: Positive number of sampled shots.
         seed: Seed for the sampling stream. The stabilizer engine documents
             identical samples for an identical seed only on one engine version

@@ -256,7 +256,7 @@ revision. Reproduce the native boundary check without installing upstream:
 
 ```bash
 python -m pytest tests/integration/test_native_fermion_isolation.py tests/integration/test_openfermion_interop.py tests/unit/test_openfermion_native_boundary.py -q
-python tools/check_dependency_policy.py
+python tools/architecture/check_dependency_policy.py
 python -m examples.algorithms.fermion_hubbard
 python -m examples.algorithms.fermion_orbital_rotation
 ```
@@ -295,7 +295,7 @@ All rows retain bounded local CPU scope and experimental maturity.
 | InteractionOperator input | Convert an external spin-orbital tensor operator to native fermionic algebra; verify UCCSD replacement | [#1140](https://github.com/flagos-ai/FlagQuantum/pull/1140); `python -m pytest tests/unit/test_openfermion_conversion.py -k interaction -q` | Existing optional OpenFermion boundary |
 | Molecular object CI routing | Trigger real upstream qualification when the molecular object adapter changes | [#1141](https://github.com/flagos-ai/FlagQuantum/pull/1141) | Integration-owned prerequisite for #1142 |
 | Populated MolecularData input | Convert cached real closed-shell spatial integrals to MolecularProblem without implicit loading | [#1142](https://github.com/flagos-ai/FlagQuantum/pull/1142); `python -m pytest tests/unit/test_openfermion_conversion.py -k molecular_data -q` | #1141 first |
-| Molecular object capability registration | Register experimental scope and generate catalog/limitations | [#1143](https://github.com/flagos-ai/FlagQuantum/pull/1143); `python tools/check_capability_maturity.py` and `python tools/docs_source_of_truth.py --check` | Stacked on #1142 |
+| Molecular object capability registration | Register experimental scope and generate catalog/limitations | [#1143](https://github.com/flagos-ai/FlagQuantum/pull/1143); `python tools/validation/check_capability_maturity.py` and `python tools/docs/docs_source_of_truth.py --check` | Stacked on #1142 |
 | Molecular object training replacement | Compare 24 native/imported UCCSD energy, gradient and optimizer-update steps | [#1144](https://github.com/flagos-ai/FlagQuantum/pull/1144); `python -m pytest tests/unit/test_openfermion_conversion.py -k molecular_data_replacement -q` | Stacked on #1142; independent of #1143 |
 
 Commands in this table require the named PR's checkout until it merges.

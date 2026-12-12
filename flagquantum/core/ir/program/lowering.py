@@ -30,13 +30,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from flagquantum.core.classical.dataflow import parse_classical_xor
+from flagquantum.core.ir.circuit import (
+    CircuitIR,
+    Instruction,
+    IRSerializationError,
+    IRValidationError,
+)
+
 from ....errors import ValidationError
-from ...classical_control import (
+from ...classical.control import (
     instruction_condition_clauses,
     validate_classical_control,
 )
-from .. import CircuitIR, Instruction, IRSerializationError, IRValidationError
+from ...parameters import Parameter, ParameterExpression
 from ..diagnostics import LEVEL_PROGRAM, PUBLIC_LEVEL, LevelDiagnostic, _diagnostic
+from .kraus import kraus_error
 from .model import (
     CONSTANT_OPCODE,
     INVALID_INPUT,
@@ -51,6 +60,7 @@ from .model import (
     ValueRef,
     opcode_signature,
 )
+from .scalar import scalar_literal_error
 from .verifier import verify_program_record
 
 __all__ = (
@@ -129,9 +139,24 @@ def classify_public_circuit(program: Any) -> LevelConversion:
             diagnostics=(diagnostic,),
         )
     for index, instruction in enumerate(program.instructions):
+        if instruction.metadata.get("guarded_effect") or (
+            instruction.name == "classical_xor"
+            and instruction_condition_clauses(instruction)
+        ):
+            return LevelConversion(
+                state=UNSUPPORTED_WITH_DIAGNOSTICS,
+                level=PUBLIC_LEVEL,
+                diagnostics=(
+                    _diagnostic(
+                        "level.dynamic_instruction",
+                        f"instruction {index} requires a conditional effect result merge",
+                    ),
+                ),
+            )
         if instruction.metadata.get("is_dynamic") and instruction.name not in {
             "measure",
             "reset",
+            "classical_xor",
         }:
             return LevelConversion(
                 state=UNSUPPORTED_WITH_DIAGNOSTICS,
@@ -184,7 +209,9 @@ def _lower_conditions(
     )
 
 
-def _lower_instructions(circuit: CircuitIR) -> BlockRecord:
+def _lower_instructions(
+    circuit: CircuitIR, *, explicit_returns: bool = False
+) -> BlockRecord:
     """Build the entry block whose operations realize `circuit`'s instructions.
 
     The block declares one live qubit value per qubit, and each instruction
@@ -205,7 +232,49 @@ def _lower_instructions(circuit: CircuitIR) -> BlockRecord:
     classical_values: dict[int, ValueRef] = {}
     operations: list[Operation] = []
     for index, instruction in enumerate(circuit.instructions):
-        signature = opcode_signature(instruction.name)
+        channel_data = None
+        if instruction.name == "kraus":
+            matrices = instruction.matrix
+            error = None
+            if instruction.metadata.get("is_channel") is not True:
+                error = "materialized channel requires is_channel=True"
+            elif not isinstance(matrices, tuple) or any(
+                getattr(matrix, "ndim", None) != 2 for matrix in matrices
+            ):
+                error = "materialized channel requires a tuple of rank-two tensors"
+            else:
+                channel_data = tuple(
+                    tuple(
+                        tuple(complex(value) for value in row)
+                        for row in matrix.detach().cpu().tolist()
+                    )
+                    for matrix in matrices
+                )
+                error = kraus_error(channel_data, len(instruction.wires))
+            if error is not None:
+                raise _UnmodelledOpcodeError(
+                    _diagnostic("program.matrix_invalid", error)
+                )
+        if instruction.name == "classical_xor":
+            operation = parse_classical_xor(instruction)
+            # Read all old definitions before binding the new destination, so
+            # overwritten slots and destination aliases have the same semantics.
+            sources = tuple(classical_values[bit] for bit in operation.sources)
+            value = builder.define("bool")
+            operations.append(
+                Operation(
+                    "bool_one" if operation.constant else "bool_zero", results=(value,)
+                )
+            )
+            for source in sources:
+                result = builder.define("bool")
+                operations.append(
+                    Operation("bool_xor", operands=(value, source), results=(result,))
+                )
+                value = result
+            classical_values[operation.target] = value
+            continue
+        signature = opcode_signature(instruction.name, arity=len(instruction.wires))
         if signature is None:
             raise _UnmodelledOpcodeError(
                 _diagnostic(
@@ -217,12 +286,21 @@ def _lower_instructions(circuit: CircuitIR) -> BlockRecord:
             )
         parameters: list[tuple[str, ValueRef]] = []
         for name in signature.parameters:
+            parameter = instruction.params[name]
+            literal = (
+                parameter
+                if isinstance(parameter, (Parameter, ParameterExpression))
+                else float(parameter)
+            )
+            error = scalar_literal_error(literal)
+            if error is not None:
+                raise _UnmodelledOpcodeError(_diagnostic("program.result_kind", error))
             scalar = builder.define("scalar")
             operations.append(
                 Operation(
                     CONSTANT_OPCODE,
                     results=(scalar,),
-                    literal=float(instruction.params[name]),
+                    literal=literal,
                 )
             )
             parameters.append((name, scalar))
@@ -239,13 +317,27 @@ def _lower_instructions(circuit: CircuitIR) -> BlockRecord:
                 operands=operands,
                 results=results,
                 parameters=tuple(parameters),
+                matrix=(
+                    tuple(
+                        tuple(complex(value) for value in row)
+                        for row in instruction.matrix.detach().cpu().tolist()
+                    )
+                    if instruction.matrix is not None and instruction.name != "kraus"
+                    else None
+                ),
+                kraus=channel_data,
                 condition_clauses=_lower_conditions(
                     instruction,
                     classical_values,
                 ),
             )
         )
-    return BlockRecord("entry", arguments, operations=tuple(operations))
+    return BlockRecord(
+        "entry",
+        arguments,
+        operations=tuple(operations),
+        return_values=tuple(wires) if explicit_returns else None,
+    )
 
 
 def circuit_to_program(program: Any) -> LevelConversion:
@@ -321,7 +413,7 @@ def program_to_circuit(record: Any) -> LevelConversion:
                     (
                         "native Ising braids cannot lower to CircuitIR"
                         if isinstance(record.physical_context, IsingContext)
-                        else "native Rydberg timelines cannot lower to CircuitIR; use flagquantum.lindblad"
+                        else "native Rydberg timelines cannot lower to CircuitIR; use flagquantum.runtime.evolution"
                     ),
                 ),
             ),
@@ -363,7 +455,12 @@ def program_to_circuit(record: Any) -> LevelConversion:
         )
     classification = classify_public_circuit(circuit)
     try:
-        expected_entry = _lower_instructions(circuit)
+        explicit_returns = (
+            len(record.functions) == 1
+            and len(record.functions[0].blocks) == 1
+            and record.functions[0].blocks[0].return_values is not None
+        )
+        expected_entry = _lower_instructions(circuit, explicit_returns=explicit_returns)
     except (KeyError, _UnmodelledOpcodeError):
         expected_entry = None
     expected_functions = (

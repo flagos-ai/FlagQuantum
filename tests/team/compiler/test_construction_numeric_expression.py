@@ -10,11 +10,14 @@ from typing import NoReturn
 import pytest
 
 from benchmarks.synthesis.verification import classical_apply, encode
-from flagquantum.compiler._construction.codegen.arithmetic import schedule_arithmetic
-from flagquantum.compiler._construction.semantics.numeric_expression import (
+from flagquantum.compiler.construction.codegen.arithmetic import schedule_arithmetic
+from flagquantum.compiler.construction.semantics.numeric_expression import (
     WordExpression,
 )
-from flagquantum.compiler._hybrid.model import HybridProgram, SourceLocation
+from flagquantum.compiler.frontends.structured.model import (
+    HybridProgram,
+    SourceLocation,
+)
 from flagquantum.ecosystem._qmod.adapter_model import _Expression
 from flagquantum.ecosystem._qmod.syntax import Parser, tokenize
 

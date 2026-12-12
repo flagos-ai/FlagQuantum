@@ -18,8 +18,8 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 and older
 
 import pytest
 
-import flagquantum.remote as remote
-import flagquantum.remote.qpu as qpu
+import flagquantum.compute.remote as remote
+import flagquantum.compute.remote.qpu as qpu
 
 pytestmark = pytest.mark.unit
 
@@ -80,7 +80,9 @@ def test_the_roster_is_the_set_the_row_names() -> None:
     # statement about the roster rather than about whatever else in the tree
     # happens to subclass the protocol.
     for name in DECLARED_PROVIDERS:
-        assert getattr(qpu, name).__module__.startswith("flagquantum.remote.qpu"), name
+        assert getattr(qpu, name).__module__.startswith(
+            "flagquantum.compute.remote.qpu"
+        ), name
 
     # ``QuafuProvider`` is the one adapter that reaches ``QuantumProvider`` through
     # another adapter rather than directly, which is why counting direct
@@ -89,13 +91,13 @@ def test_the_roster_is_the_set_the_row_names() -> None:
 
     # ``QuantumProvider`` does have a ninth direct subclass, and it is deliberately
     # not an adapter: the in-memory target is a testing double that lives in
-    # ``flagquantum.testing`` and is exported from neither ``remote.qpu`` nor
+    # ``flagquantum_validation`` and is exported from neither ``remote.qpu`` nor
     # ``remote``. A census that walked ``__subclasses__()`` would count it as a
     # provider and over-report the roster by one.
-    from flagquantum.testing import InMemoryRemoteTarget
+    from flagquantum_validation import InMemoryRemoteTarget
 
     assert issubclass(InMemoryRemoteTarget, qpu.QuantumProvider)
-    assert InMemoryRemoteTarget.__module__ == "flagquantum.testing.remote"
+    assert InMemoryRemoteTarget.__module__ == "flagquantum_validation.remote"
     exported_provider_classes = {
         getattr(qpu, name) for name in qpu.__all__ if name.endswith("Provider")
     }
@@ -208,7 +210,7 @@ def test_the_row_still_names_the_roster_and_cites_this_test() -> None:
 
     evidence = row["evidence"]
     assert evidence, "the row must not claim breadth without an evidence list"
-    assert "flagquantum/remote/qpu" in evidence
+    assert "flagquantum/compute/remote/qpu" in evidence
     assert "tests/unit/test_parity_provider_roster.py" in evidence
 
     reason = row["reason"]

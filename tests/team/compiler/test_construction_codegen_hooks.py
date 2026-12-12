@@ -4,12 +4,12 @@ from importlib import import_module
 
 import pytest
 
-from examples.synthesis_offline_deployment import bell
+from examples.synthesis.synthesis_offline_deployment import bell
 from flagquantum import synth
-from flagquantum.compiler._construction.frontend.python import capture
+from flagquantum.compiler.frontends.python.python import capture
 
 pytestmark = pytest.mark.unit
-CONSTRUCTION = "flagquantum.compiler._construction"
+CONSTRUCTION = "flagquantum.compiler.construction"
 
 
 def increment(value: int) -> int:

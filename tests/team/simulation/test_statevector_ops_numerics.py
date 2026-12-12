@@ -11,12 +11,21 @@ import flagquantum.simulation.statevector.product_state as product_state
 import flagquantum.simulation.statevector.two_qubit_cpu as two_qubit_cpu
 from flagquantum import Circuit
 from flagquantum.core import Instruction
-from flagquantum.simulation.native_cpu import native_cpu_one_qubit_layer_available
+from flagquantum.simulation.kernels.native_cpu import (
+    native_cpu_one_qubit_layer_available,
+)
 from flagquantum.simulation.statevector.batching import _rotation_region_angles
 from flagquantum.simulation.statevector.cz_graph import (
     _apply_cz_graph_cpu,
     _cz_graph_signs_cpu,
     _fuse_cz_graphs,
+)
+from flagquantum.simulation.statevector.diagonal_cpu import (
+    _apply_cross_wire_diagonal_cpu,
+    _apply_disjoint_diagonal_regions_cpu,
+)
+from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
+    _apply_diagonal_matrix,
 )
 from flagquantum.simulation.statevector.index_basis import (
     _basis_indices_for_wires,
@@ -30,10 +39,7 @@ from flagquantum.simulation.statevector.local import (
     _cpu_disjoint_dense_max_wires,
 )
 from flagquantum.simulation.statevector.operations import (
-    _apply_cross_wire_diagonal_cpu,
     _apply_diagonal_gate_eager,
-    _apply_diagonal_matrix,
-    _apply_disjoint_diagonal_regions_cpu,
     _apply_local_gate_eager,
     _apply_matrix,
     _apply_matrix_layout,

@@ -11,9 +11,15 @@ from threading import Barrier
 
 import pytest
 
-from tools import ci_source_archive as source
+from tools.ci import ci_source_archive as source
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _isolate_fixture_git_indexes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # These repositories must never modify the CI checkout's private index.
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
 
 
 def _git(directory: Path, *args: str, data: bytes | None = None) -> str:
@@ -382,7 +388,7 @@ def test_workflow_bootstrap_checks_graphql_bytes_before_execution(
         assert payload["variables"] == {
             "owner": "owner",
             "name": "repo",
-            "expression": "a" * 40 + ":tools/ci_source_archive.py",
+            "expression": "a" * 40 + ":tools/ci/ci_source_archive.py",
         }
         data = (
             {"errors": [{"type": "FORBIDDEN"}]}

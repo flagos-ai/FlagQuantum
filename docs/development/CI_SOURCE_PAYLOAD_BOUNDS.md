@@ -6,7 +6,7 @@ For PR #1298 head `a7a89dce53a4fa89b9a2e4954d1e20b32c313c54`,
 spent ten minutes restoring API objects. The fallback Git fetch then reported
 TLS disconnects and the job was canceled at fifteen minutes. Its dependent
 aggregate jobs failed without testing the compiler. The
-[retained record](evidence/ci-source-payload-bounds.json) includes the relevant
+[retained record](../../artifacts/validation/ci-source-payload-bounds.json) includes the relevant
 log lines and immutable source probes. This is not evidence of a compiler
 semantic failure, nor proof that payload size caused every transport failure.
 
@@ -71,7 +71,7 @@ Black, Ruff and strict Linux-target mypy pass the complete changed Python files.
 All 17 focused repository hygiene and evidence-vocabulary tests also pass.
 The first mypy run also exposed an existing unvalidated `Request.data` type in
 the test bootstrap; an explicit bytes assertion fixes that typing issue without
-changing the bootstrap's acceptance. The required full `python tools/ci_tier.py pr-default` attempt reached its
+changing the bootstrap's acceptance. The required full `python tools/ci/ci_tier.py pr-default` attempt reached its
 300-second supervisor budget at approximately 41 percent and was terminated;
 it is not a passing full-suite result. Exact-head GitHub CI remains required
 before integration.

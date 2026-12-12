@@ -1,5 +1,20 @@
 # FlagQuantum Testing Manual
 
+The single `ftqc-reference-plan` job prepares the reference environment and
+collects the 32 exact test partitions. It publishes a wheelhouse and frozen
+source inputs bound to the source SHA, workflow run and attempt. Each reference
+job downloads the producer artifact by ID with digest mismatch treated as an
+error, verifies the manifest and file checksums, then installs its wheels with
+`--no-index --no-deps` into a fresh environment. Project editables come from the
+consumer checkout. Missing or changed inputs fail the job before pytest.
+
+Generated Python entry points in the source-tool targets are rebound to the
+consumer interpreter. Frozen reference sources remain byte-identical. The six
+browser drawing files run in `browser-tests`, with coverage included in the
+final coverage gate. Source preparation and wheel resolution happen once per
+run. The new runner path needs measured durations before any wall-clock
+improvement can be claimed.
+
 This is the human-facing testing entry point for FlagQuantum. It explains which
 tests to run for daily development, local runtime work, distributed CPU
 semantics, real accelerator work, multi-node work, and benchmark release
@@ -48,18 +63,18 @@ unbounded, is still caught.
 Release-grade scalability evidence requires a promoted benchmark payload that
 passes `flagquantum.runtime.audit.release_policy.require_distributed_scalability(...)`
 and the benchmark audit commands
-for `benchmarks/results/scalability/`.
+for `artifacts/benchmarks/scalability/`.
 
 ## Quick Start
 
 | Situation | Command | What It Proves | What It Does Not Prove |
 | --- | --- | --- | --- |
-| Daily development or any issue baseline | `python tools/ci_tier.py pr-default` | Fast smoke/unit health for imports, minimal circuits, autograd, pure planner/audit helpers. | Runtime integration, distributed behavior, performance, or release readiness. |
-| Local API/runtime/planner/compiler changes | `python tools/ci_tier.py pr-runtime` | Seeded `integration and not slow` coverage for local runtime/API behavior. | Multi-process transport, GPU execution, or scalability claims. |
-| Distributed planner/audit/benchmark contract changes | `python tools/ci_tier.py pr-distributed` | CPU distributed semantics, fail-closed gates, benchmark JSON contracts, release-gate validation. | Real multi-GPU or multi-node capacity expansion. |
-| Real multi-GPU or accelerator testing | `python tools/ci_tier.py gpu-scheduled` | Accelerator-backed tests selected by `distributed_accel and gpu`, plus the device-bound Triton kernels selected by `triton and gpu`. | Multi-node transport or release scalability by itself. |
-| Multi-node transport testing | `python tools/ci_tier.py multinode-scheduled` | Three workloads (statevector, MPS, tensor network), each partitioned across two nodes on one revision, driven by `tools/multinode_launch_plan.py`. | Release claims unless produced payloads also pass release validation. |
-| Release candidate or promoted benchmark claim | `python tools/ci_tier.py release` | Full non-performance-benchmark pytest plus benchmark root audit and scalability release scan. | Claims outside the audited payload. |
+| Daily development or any issue baseline | `python tools/ci/ci_tier.py pr-default` | Fast smoke/unit health for imports, minimal circuits, autograd, pure planner/audit helpers. | Runtime integration, distributed behavior, performance, or release readiness. |
+| Local API/runtime/planner/compiler changes | `python tools/ci/ci_tier.py pr-runtime` | Seeded `integration and not slow` coverage for local runtime/API behavior. | Multi-process transport, GPU execution, or scalability claims. |
+| Distributed planner/audit/benchmark contract changes | `python tools/ci/ci_tier.py pr-distributed` | CPU distributed semantics, fail-closed gates, benchmark JSON contracts, release-gate validation. | Real multi-GPU or multi-node capacity expansion. |
+| Real multi-GPU or accelerator testing | `python tools/ci/ci_tier.py gpu-scheduled` | Accelerator-backed tests selected by `distributed_accel and gpu`, plus the device-bound Triton kernels selected by `triton and gpu`. | Multi-node transport or release scalability by itself. |
+| Multi-node transport testing | `python tools/ci/ci_tier.py multinode-scheduled` | Three workloads (statevector, MPS, tensor network), each partitioned across two nodes on one revision, driven by `tools/validation/multinode_launch_plan.py`. | Release claims unless produced payloads also pass release validation. |
+| Release candidate or promoted benchmark claim | `python tools/ci/ci_tier.py release` | Full non-performance-benchmark pytest plus benchmark root audit and scalability release scan. | Claims outside the audited payload. |
 
 The scheduled hardware workflow also runs the single-device density-matrix
 device/gradient and eager MPS TF32 precision regressions explicitly before the
@@ -69,6 +84,26 @@ on pull-request CPU runners.
 
 Equivalent direct marker commands are available when a focused local run is
 clearer:
+
+## Approving a fork revision for self-hosted CPU CI
+
+Fork PRs use GitHub-hosted runners by default for the CPU jobs that have two
+runner routes. Administrators can opt an audited revision into the existing
+self-hosted CPU pools with a lightweight tag in the target repository. The
+fork job reads that Git ref with its read-only token.
+
+1. Review the PR source at its current head SHA, including workflow, build and
+   test entry points. In the target repository, create a lightweight tag
+   `ci-approved-fork/<PR number>/<fork owner>/<fork repository>/<full head SHA>`
+   pointing to that exact head commit.
+2. Start or approve a new `pull_request` run for that revision. The source
+   preparation job logs the selected route. Affected CPU shards and other
+   dual-route CPU jobs use that decision. Fork entry jobs, hosted-only
+   acceptance checks, and the GPU workflow keep their own routing.
+3. Delete the approval tag after validation. A new fork commit needs a new
+   review and a matching tag.
+
+All normal checks and the `CI complete` requirement still apply.
 
 ## Triton CPU-lane setup
 
@@ -99,7 +134,8 @@ performance measurements or a guaranteed total time for the full CI workflow.
 
 ```bash
 python -m pytest -m "smoke or unit" -q
-python -m pytest -m "integration and not slow" -q
+python -m pytest -m "integration and not slow and not graphviz_render" -q
+python -m pytest -m "ftqc_reference and not graphviz_render" -q
 python -m pytest -m "distributed_cpu" -q
 python -m pytest -m "distributed_cpu or release_gate or benchmark_contract" -q
 python -m pytest -m "benchmark_contract or release_gate" -q
@@ -131,6 +167,9 @@ so the check is per test rather than per file.
 
 | Marker | Runtime Environment | Proves | Does Not Prove |
 | --- | --- | --- | --- |
+| `notebook` | Jupyter kernel and notebook dependencies. | Notebook execution and retained outputs. | Accelerator capacity or release scalability. |
+| `ftqc_reference` | Isolated pinned Qualtran, Kickmix and scientific reference environment. | Source graph, complex amplitude and resource comparisons. | Hardware performance or G3 acceptance. |
+| `graphviz_render` | Isolated environment with the pinned external Graphviz `dot` executable. | SVG rendering through the real Graphviz binary, including notebook display paths that render diagrams. | DOT/source generation alone, which remains a pure-Python dependency, or any QPU behavior. |
 | `smoke` | Fast local CPU; no subprocess, GPU, or benchmark run. | Importability, minimal `fq.Circuit`, expectation, and autograd health. | Planner completeness, distributed semantics, performance, or release readiness. |
 | `openfermion` | Isolated optional workflow with real OpenFermion 1.7.1 on Python 3.10/3.12. | Ordered operator conversion, matrix agreement and round trips at the explicit migration boundary. | Native dependency requirements, upstream execution support, or full OpenFermion compatibility. |
 | `unit` | Fast local CPU pure logic. | IR, planner, audit, metadata, helper, and schema logic in isolation. | Runtime integration, process-group behavior, accelerator execution, or benchmark truth. |
@@ -176,7 +215,7 @@ raises `ImportError: cannot allocate memory in static TLS block` once the rest o
 the test tree has been imported, and importing it first only moves the failure to
 `qiskit_aer.libs/libgomp-*.so`. pytest reports that as a collection error, which
 aborts the lane outright. The Triton kernels are omitted from measurement in
-`.coveragerc`, so installing the extra there would buy no coverage. The
+`pyproject.toml`, so installing the extra there would buy no coverage. The
 expression excludes both markers, and the `qiskit-optional` and
 `triton-optional` jobs remain the lanes that run those tests.
 
@@ -199,14 +238,14 @@ CUDA guard without the `gpu` marker, so the CPU lanes selected and skipped them
 while the accelerator lane never selected them at all. The fourth closes the
 hole the second leaves: a probe for a package the policy declares nowhere is not
 "no lane installs this" but "no lane can be wired to install it", so the answer
-has to be recorded in `dependency-policy.toml` rather than implied by silence.
+has to be recorded in `config/dependency-policy.toml` rather than implied by silence.
 The fifth applies the same reasoning to the variable that gates an opt-in device
 run: no lane sets one, so the table under "Opt-In Device Runs" is where it has to
 be recorded.
 Add an extra to an install line, or a marker to a selector; do not let the skip
 absorb the difference.
 
-What counts as an optional integration comes from `dependency-policy.toml`, so
+What counts as an optional integration comes from `config/dependency-policy.toml`, so
 the check cannot drift from the policy. A probe for a package the policy declares
 nowhere is not outside it — that is the case the fourth invariant reports,
 because no lane can be wired to install what nothing declares.
@@ -228,7 +267,7 @@ push leaves the machine, the push gate runs:
 - the strict type check of the whole package, and of the CI tooling;
 - capability maturity, required-check policy, and lazy-import validation;
 - evidence revision provenance: the revisions the walked evidence artifacts
-  record, against the declaration in `evidence-revision-origins.toml`;
+  record, against the declaration in `config/evidence-revision-origins.toml`;
 - multi-team ownership: the policy, and the classification of every path the
   branch changes relative to `origin/main`;
 - `pr-default`, `pr-runtime`, and `pr-distributed`.
@@ -236,8 +275,8 @@ push leaves the machine, the push gate runs:
 Run the same gate directly when diagnosing a failure:
 
 ```bash
-python tools/pre_push.py
-python tools/pre_push.py --dry-run
+python tools/ci/pre_push.py
+python tools/ci/pre_push.py --dry-run
 ```
 
 The gate stops at the first failure. It is CPU-safe and does not claim to
@@ -257,25 +296,27 @@ Use daily development for ordinary code edits and as the minimum verification
 entry point for every change.
 
 ```bash
-python tools/ci_tier.py pr-default
+python tools/ci/ci_tier.py pr-default
 ```
 
-This runs `smoke or unit`. It must stay fast, local, and free of torchrun, GPU,
-benchmark generation, or distributed setup. The baseline must not require torchrun, process groups, benchmark execution,
-GPU hardware, or distributed setup.
+This runs `(smoke or unit) and not ftqc_reference and not graphviz_render`. It
+must stay fast, local, and free of torchrun, GPU, benchmark generation, or
+distributed setup, and the external Graphviz binary. The baseline must not
+require torchrun, process groups, benchmark execution, GPU hardware, or
+distributed setup.
 
 ### Attributing A Failure To A Change
 
-CI here runs on pull requests only, so a run reports every failure in the tree,
+The local check reports every failure in the tree,
 including ones `main` already had. Nothing in the check output separates the two,
 and re-running the same identifiers against a pristine base by hand is the only
 way to tell whether a change broke something.
 
-`tools/partition_failures_against_base.py` performs that comparison:
+`tools/ci/partition_failures_against_base.py` performs that comparison:
 
 ```bash
 python -m pytest -m "smoke or unit" -q --junitxml=/tmp/head.xml
-python tools/partition_failures_against_base.py \
+python tools/ci/partition_failures_against_base.py \
     --head-report /tmp/head.xml --base origin/main
 ```
 
@@ -303,7 +344,7 @@ selection, local execution, planner behavior, compiler integration, or other
 single-process API boundaries.
 
 ```bash
-python tools/ci_tier.py pr-runtime
+python tools/ci/ci_tier.py pr-runtime
 # direct:
 python -m pytest -m "integration and not slow" -q
 ```
@@ -332,7 +373,7 @@ scalability release evidence.
 Use this tier only on an explicit accelerator runner.
 
 ```bash
-python tools/ci_tier.py gpu-scheduled
+python tools/ci/ci_tier.py gpu-scheduled
 # direct:
 python -m pytest -m "distributed_accel and gpu" -q
 python -m pytest -m "triton and gpu" -q
@@ -363,21 +404,21 @@ the device and run the file directly.
 | Variable | Test | What it runs |
 | --- | --- | --- |
 | `FLAGQUANTUM_ISING_SOURCE` | `tests/qec/test_ising_comparison.py` | Path to the pinned NVIDIA Ising-Decoding checkout; runs real-upstream CPU smoke, X/Z boundary-mask conformance and SafeTensors loading checks. Install the optional inference dependencies described in [the comparison protocol](QEC_AI_ISING_COMPARISON.md), then run this file directly. No gated weights are needed for these explicitly untrained integration checks. |
-| `FLAGQUANTUM_DOMESTIC_ATTESTATION` | `tests/test_domestic_single_card_certification.py` | `tools/validate_domestic_single_card.py --attestation <value>` over the P0-P5 phases |
+| `FLAGQUANTUM_DOMESTIC_ATTESTATION` | `tests/test_domestic_single_card_certification.py` | `tools/validation/validate_domestic_single_card.py --attestation <value>` over the P0-P5 phases |
 | `FLAGQUANTUM_TEST_TORCH_FL_FP64` | `tests/unit/test_statevector_ry_fp64.py`, `tests/unit/test_statevector_cx_fp64.py` | Direct FP64 RY/CX conformance on a provisioned Torch-FL GPU. Set to `1`, import `torch_fl` before pytest, and use the vendor configuration from `benchmarks/torch_fl_fp64/README.md`. These tests fail if the opted-in environment is missing; a stock CUDA FlagTree lane skips them and does not certify Torch-FL. |
-| `FLAGQUANTUM_TEST_FLAGOS_CUDA` | `tests/test_flagos_cuda_reference.py` | `tools/validate_flagos_cuda_reference.py` |
+| `FLAGQUANTUM_TEST_FLAGOS_CUDA` | `tests/test_flagos_cuda_reference.py` | `tools/validation/validate_flagos_cuda_reference.py` |
 | `FLAGQUANTUM_TEST_ASCEND_910C` | `tests/test_ascend_910c_training.py`, `tests/unit/test_split_real_imag_statevector.py` | the pinned 910C stack and public-interface SGD example in `docs/guides/ASCEND_910C.md` |
-| `FLAGQUANTUM_TEST_FLAGOS_DISTRIBUTED` | `tests/test_flagos_distributed_conformance.py` | `tools/validate_flagos_distributed_conformance.py` |
-| `FLAGQUANTUM_TEST_FLAGOS_TRANSPORT` | `tests/test_flagos_transport_observability.py` | `tools/observe_flagos_transport.py` |
-| `FLAGQUANTUM_TEST_SPLIT_DEVICE_DOUBLE_SINGLE_FLAGOS` | `tests/test_split_real_imag_device_double_single_flagos.py` | `tools/validate_split_real_imag_device_double_single_flagos.py` |
+| `FLAGQUANTUM_TEST_FLAGOS_DISTRIBUTED` | `tests/test_flagos_distributed_conformance.py` | `tools/validation/validate_flagos_distributed_conformance.py` |
+| `FLAGQUANTUM_TEST_FLAGOS_TRANSPORT` | `tests/test_flagos_transport_observability.py` | `tools/validation/observe_flagos_transport.py` |
+| `FLAGQUANTUM_TEST_SPLIT_DEVICE_DOUBLE_SINGLE_FLAGOS` | `tests/test_split_real_imag_device_double_single_flagos.py` | `tools/validation/validate_split_real_imag_device_double_single_flagos.py` |
 | `FLAGQUANTUM_TEST_SPLIT_DOUBLE_SINGLE_CUDA` | `tests/test_split_real_imag_double_single_conformance.py` | the P3 double-single conformance on `cuda:0`; its CPU sibling needs no variable |
-| `FLAGQUANTUM_TEST_SPLIT_DOUBLE_SINGLE_FLAGOS` | `tests/test_split_real_imag_double_single_flagos.py` | `tools/validate_split_real_imag_double_single_flagos.py` |
-| `FLAGQUANTUM_TEST_SPLIT_FLAGOS` | `tests/test_split_real_imag_flagos.py` | `tools/validate_split_real_imag_flagos.py` |
-| `FLAGQUANTUM_TEST_P5_OPTIMIZER_DEVICE` | `tests/test_split_real_imag_optimizer_accelerator.py` | `tools/validate_split_real_imag_optimizer_accelerator.py --device <value>`, where the value is `cuda:0` or `flagos:0` |
+| `FLAGQUANTUM_TEST_SPLIT_DOUBLE_SINGLE_FLAGOS` | `tests/test_split_real_imag_double_single_flagos.py` | `tools/validation/validate_split_real_imag_double_single_flagos.py` |
+| `FLAGQUANTUM_TEST_SPLIT_FLAGOS` | `tests/test_split_real_imag_flagos.py` | `tools/validation/validate_split_real_imag_flagos.py` |
+| `FLAGQUANTUM_TEST_P5_OPTIMIZER_DEVICE` | `tests/test_split_real_imag_optimizer_accelerator.py` | `tools/validation/validate_split_real_imag_optimizer_accelerator.py --device <value>`, where the value is `cuda:0` or `flagos:0` |
 | `FLAGQUANTUM_TEST_SPLIT_PRECISION_CUDA` | `tests/test_split_real_imag_precision_conformance.py` | the P2 precision conformance on `cuda:0`; its CPU sibling needs no variable |
-| `FLAGQUANTUM_TEST_SPLIT_PRECISION_FLAGOS` | `tests/test_split_real_imag_precision_flagos.py` | `tools/validate_split_real_imag_precision_flagos.py` |
+| `FLAGQUANTUM_TEST_SPLIT_PRECISION_FLAGOS` | `tests/test_split_real_imag_precision_flagos.py` | `tools/validation/validate_split_real_imag_precision_flagos.py` |
 | `FLAGQUANTUM_TEST_SPLIT_CUDA` | `tests/test_split_real_imag_training_conformance.py` | the P1 training conformance on `cuda:0`; its CPU sibling needs no variable |
-| `FLAGQUANTUM_TEST_SPLIT_TRAINING_FLAGOS` | `tests/test_split_real_imag_training_flagos.py` | `tools/validate_split_real_imag_training_flagos.py` |
+| `FLAGQUANTUM_TEST_SPLIT_TRAINING_FLAGOS` | `tests/test_split_real_imag_training_flagos.py` | `tools/validation/validate_split_real_imag_training_flagos.py` |
 
 Most of these set the variable to `1`; the two that take a value say so above.
 Each entry asserts the JSON the tool prints, including its fail-closed claims,
@@ -428,7 +469,7 @@ second node:
   `flagquantum.runtime.executors.mps.metadata_transport.all_gather_json` is the
   tensor-native gather to reach for.
 - **Real two-node transport.** One rank per node, the same rendezvous address,
-  and `tools/probe_cuda_multinode_statevector.py` on both.
+  and `tools/validation/probe_cuda_multinode_statevector.py` on both.
   The probe retains one statevector shard per rank during execution, exports the
   whole amplitude vector as the product of a leg of its own rather than gathering
   it to check an answer, and records the selected NCCL route from a rank-zero
@@ -437,7 +478,7 @@ second node:
   checkpoint that a restarted run resumes from. Its output is correctness and
   communication evidence only; it is not a scalability or release claim.
 - **Real two-node MPS transport.** The same pair, the same launcher, and
-  `tools/probe_cuda_multinode_mps.py`: one logical six-wire matrix product state
+  `tools/validation/probe_cuda_multinode_mps.py`: one logical six-wire matrix product state
   split by site, three owned sites per rank, with the middle adjacent gate
   straddling the ownership boundary. It covers the same training path against an
   exact complex128 statevector reference, and its reverse runs the compiled site
@@ -445,7 +486,7 @@ second node:
   rather than reconstructed locally. The training legs run eagerly by design,
   because a checkpointed step is not a compiled-kernel step.
 - **Real two-node tensor-network transport.** The same pair and launcher again,
-  with `tools/probe_cuda_multinode_tn.py`: one fourteen-wire contraction bound to
+  with `tools/validation/probe_cuda_multinode_tn.py`: one fourteen-wire contraction bound to
   the release contract's own narrowest matched-speed rung, cut on the two labels
   its entangling gate contracts, four slices, two owned per rank. The
   cut is declared rather than chosen by the memory-driven automatic slicer,
@@ -458,7 +499,7 @@ second node:
   the committed checkpoint generation back and requires one integrity-checked
   file per rank whose payload agrees with its sidecar.
 
-`tools/multinode_launch_plan.py --run` drives that pair, one workload per
+`tools/validation/multinode_launch_plan.py --run` drives that pair, one workload per
 invocation selected by `--probe` (`statevector`, the default, `mps`, or `tn`),
 and the `multinode` job in `.github/workflows/scheduled-hardware.yml` is one
 call to it per workload.
@@ -467,7 +508,7 @@ carries, because SSH reaches the peer from there and not the other way round.
 
 It stages the tree onto a filesystem both nodes mount, so the two ranks cannot
 disagree about which revision they are evidence about, and it runs them through
-`tools/run_multinode_watchdog.py`, so a launcher that dies on one node does not
+`tools/ci/run_multinode_watchdog.py`, so a launcher that dies on one node does not
 leave the other waiting for a rendezvous that never arrives. Before any of that
 it refuses to launch on nine questions that a timeout would otherwise answer,
 among them whether this host is the launch host, whether the peer has the
@@ -484,11 +525,11 @@ run failed before writing its own. Both are named `fq-multinode*`, because the
 lane removes them and only a directory with that name is treated as its own.
 
 ```bash
-python tools/ci_tier.py multinode-scheduled
+python tools/ci/ci_tier.py multinode-scheduled
 # what that tier runs, on the launch host:
-python tools/multinode_launch_plan.py --run --staging /nfs/fq-multinode-tier --checkpoint-directory /nfs/fq-multinode-tier-checkpoints --report-directory hardware-run --interface ens22f0 --transport rdma --measure
-python tools/multinode_launch_plan.py --run --probe mps --staging /nfs/fq-multinode-tier --checkpoint-directory /nfs/fq-multinode-tier-checkpoints --report-directory hardware-run-mps --interface ens22f0 --transport rdma --measure
-python tools/multinode_launch_plan.py --run --probe tn --staging /nfs/fq-multinode-tier --checkpoint-directory /nfs/fq-multinode-tier-checkpoints --report-directory hardware-run-tn --interface ens22f0 --transport rdma --measure
+python tools/validation/multinode_launch_plan.py --run --staging /nfs/fq-multinode-tier --checkpoint-directory /nfs/fq-multinode-tier-checkpoints --report-directory hardware-run --interface ens22f0 --transport rdma --measure
+python tools/validation/multinode_launch_plan.py --run --probe mps --staging /nfs/fq-multinode-tier --checkpoint-directory /nfs/fq-multinode-tier-checkpoints --report-directory hardware-run-mps --interface ens22f0 --transport rdma --measure
+python tools/validation/multinode_launch_plan.py --run --probe tn --staging /nfs/fq-multinode-tier --checkpoint-directory /nfs/fq-multinode-tier-checkpoints --report-directory hardware-run-tn --interface ens22f0 --transport rdma --measure
 ```
 
 Each command names its route and asks for the measured leg. `--transport rdma`
@@ -523,8 +564,8 @@ performance benchmark generation remains explicit and outside ordinary pytest
 runs. Use these commands before promoting benchmark JSON or release notes:
 
 ```bash
-python benchmarks/audit_results.py --input benchmarks/results
-python benchmarks/audit_results.py --input benchmarks/results/scalability --require-scalability
+python benchmarks/audit_results.py --input artifacts/benchmarks
+python benchmarks/audit_results.py --input artifacts/benchmarks/scalability --require-scalability
 ```
 
 Release-grade scalability requires one logical workload sharded across ranks,
@@ -535,8 +576,8 @@ and memory evidence, topology metadata, and an empty blocker set.
 Before running the single-node MPS NCCL certification matrix, execute:
 
 ```bash
-python tools/check_mps_single_node_certification_environment.py \
-  --json-output benchmarks/results/smoke/mps-single-node-preflight.json
+python tools/validation/check_mps_single_node_certification_environment.py \
+  --json-output artifacts/benchmarks/smoke/mps-single-node-preflight.json
 ```
 
 The preflight requires a clean tree, eight visible GPUs of one model, PyTorch
@@ -547,14 +588,22 @@ preflight must not be presented as runtime or scalability certification.
 
 ## CI Policy
 
-Pull requests run the full existing CI graph once. Its `CI complete` aggregate
-also waits for source hygiene, so one required GitHub Actions context represents
-all existing acceptance checks. Strict base freshness remains enabled. Main
-pushes run the installed-wheel acceptance job instead of another full matrix;
-manual full validation remains available. See [the PR and main policy](CI_MERGE_QUEUE.md).
+Pull requests use a changed-file plan. Ordinary code PRs run source preparation, all
+quality checks, the Python 3.12 core suite, and package acceptance. Shared
+runtime or boundary changes add the relevant integration, distributed, optional
+SDK, reference, rendering, and QEC checks. Documentation-only PRs run source
+preparation and style validation. Unknown, incomplete, and non-PR scopes select
+the full graph. `CI complete` requires every selected job to pass and every
+unselected job to be skipped intentionally. Live branch protection is unchanged.
+Weekly CI and manual dispatch cover the complete matrix. See
+[the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines twenty-seven jobs:
+The checked-in `ci.yml` defines forty jobs (before matrix expansion):
+
+- `plan`: reads the complete pull-request file list and publishes the selected
+  job categories. It falls back to the full graph when scope cannot be proven;
+  scheduled and manual runs always select the full graph;
 
 - `pre-commit`: source-file hygiene hooks, using the same action as the manual
   diagnostics workflow;
@@ -564,22 +613,28 @@ The checked-in `ci.yml` defines twenty-seven jobs:
   commit and the presence of every required tree object, reuse their existing Git objects, and
   download the complete pack when the cache is incomplete;
 
-- `quality`: Ruff and Black over `flagquantum/`, `tests/`, and `tools/`, the
-  strict type check of the whole package and of the CI tooling, plus
-  dependency-policy synchronization, architecture-boundary, generated-document,
-  capability-maturity, evidence-revision-origin, Braket/Cirq/CUDA-Q/Qiskit/
-  PennyLane interoperability contracts, and repository-hygiene checks;
+- `quality`: strict type checks of the whole package and CI tooling,
+  dependency-policy synchronization, architecture boundaries, generated documents,
+  capability maturity, Braket/Cirq/CUDA-Q/Qiskit/PennyLane interoperability
+  contracts, and repository hygiene;
+- `quality-style`: repository language, Ruff, Black, and legacy root API checks;
+- `quality-provenance`: the existing performance-evidence provenance tests;
+- `quality-evidence-origins`: recorded evidence revision origin validation.
+  All four quality jobs retain full Git history for their existing checks;
+- `ftqc-reference`: locked-source comparisons and declared numerical dependencies in an isolated environment;
 - `native-fermion`: independent Ubuntu source installations on Python 3.10 and
   3.12, testing the native fermion workflow without optional science packages
   before installing PySCF and requiring three real RHF cases to pass;
 - `cpu-core`: Python 3.10 and 3.11 compile, import, dependency-isolation, and
-  smoke compatibility on pull requests; manual full validation runs the complete
-  smoke/unit suite on both interpreters;
+  smoke compatibility in full validation;
+- `cpu-core-integration-tests`: the complete smoke/unit selection on Python
+  3.10 and 3.11, partitioned into 32 jobs per interpreter on qualified BW
+  registrations. Every selected partition is required by CI complete;
 - `cpu-core-3-12-tests`: the complete smoke/unit suite on the newest supported
   interpreter;
 - `cpu-runtime`: the Python 3.12 integration tier and launched CPU-distributed
   proofs, running in parallel with the complete unit suite. The full integration
-  selection is partitioned deterministically across eight jobs; the two launcher
+  selection is partitioned deterministically across 128 jobs; the two launcher
   proofs run only in shard zero. Available self-hosted runners determine
   concurrency, without a matrix parallelism limit. Each job retains the
   60-minute limit;
@@ -621,27 +676,51 @@ The checked-in `ci.yml` defines twenty-seven jobs:
 - `pennylane-optional`: the IR-only contract, complex128 QuantumScript
   semantics, and explicit local `lightning.qubit` statevector/shot execution
   against the minimum 0.44.1 and latest 0.45.1 supported lanes;
-- `dependency-bounds`: the oldest supported Python and Torch line beside the
-  newest, so a declared lower bound is exercised rather than assumed;
-- `package`: wheel/sdist construction, forbidden-content inspection, and a
-  commit/environment/checksum manifest;
+- `dependency-bounds`: all seven Python/Torch compatibility cells on fresh
+  isolated environments in the existing BW pool, with the same Torch bounds and
+  complete core dependency resolution; installed SDK dependencies are not inherited;
+- `package`: reproducible wheel/sdist construction, forbidden-content inspection,
+  a commit/environment/checksum manifest, and the distribution artifact;
+- `package-manylinux`: independent construction, runtime tests, and content
+  verification of the publishable manylinux wheel on the existing toolchain;
+- `package-installed`: older-Torch, bounded cold-wheel, and sdist acceptance
+  using the producer's exact distribution artifact with archive digest checking;
+- `package-qec-installed`: all existing real wheel/sdist QEC profiles using that
+  same producer artifact, with evidence retained on failure;
 - `release-wheel-platform`: the exact release-wheel route on macOS arm64 and
   Windows amd64, including native compilation, runtime smoke tests, repaired
   wheel inspection, and uploadable-artifact verification;
 - `distributed-cpu-shard`: partitions of the `pr-distributed` tier — CPU
   distributed semantics and release-contract checks — run separately from the core matrix;
 - `coverage-plan`: one complete collection of the maintained coverage selection,
-  partitioned in bounded file batches into at most 192 nonempty trusted PR/manual shards or 16 hosted shards;
+  partitioned in bounded file batches into at most 128 nonempty shards, with
+  hosted fork jobs retaining their existing admission buckets;
 - `coverage-shard`: execute the explicit node list for each planned partition
   under the unchanged marker expression on separate runners;
+- `browser-tests`: the complete drawer browser comparison in a minimal
+  environment containing the project, CPU PyTorch, pytest, NumPy, locked
+  Qualtran and the browser. Tests that invoke the external `dot` executable
+  belong to the separate rendering lane, while the frozen reference environment
+  retains the Python `graphviz` package because its upstream notebooks import
+  it. This producer fetches only the three frozen Qualtran drawing assets and
+  pinned D3 library instead of preparing the complete reference-source and
+  source-tool profile;
+- `graphviz-render`: the isolated renderer for tests carrying
+  `graphviz_render`. The reference producer seals a separate wheelhouse with
+  the pinned Graphviz executable, the rendering dependencies, 22 frozen source
+  files and the pinned D3 asset. It collects the complete render selection into
+  six shards. Consumers verify the sealed environment, run their planned
+  tests with a nine-minute test deadline, and upload their coverage databases.
+  Native call-graph notebooks use the repository SVG renderer. The Python
+  `graphviz` wrapper remains in the wheelhouse for QREF's rendering API;
 - `coverage`: the required aggregation gate, which combines all raw coverage
-  data files before enforcing the floors in `contracts/coverage-policy.toml`
-  with `tools/check_coverage.py`;
+  data files from native, browser, reference and Graphviz-render producers
+  before enforcing the floors in `contracts/coverage-policy.toml` with
+  `tools/ci/check_coverage.py`;
 - `supply-chain`: `pip-audit`, `bandit`, and a validated CycloneDX SBOM;
-- `ci-complete`: the single required CI complete gate, which requires every other
-  CI job to succeed, including source hygiene, optional SDK matrices, wheel builds
-  and supply-chain checks. No failed, cancelled, missing or skipped dependency
-  counts as success.
+- `ci-complete`: the single required CI complete gate, which requires every selected
+  CI job to succeed, including source hygiene. Unselected jobs must be skipped.
+  Failed, cancelled, missing, or unexpectedly skipped selected jobs fail the gate.
 
 Each two-version ecosystem compatibility job reuses one runner for its minimum
 and latest SDK checks. The versions still execute in separate Python and pytest
@@ -650,8 +729,8 @@ FlagQuantum install happen once per framework instead of once per version. This
 preserves the certified compatibility matrix while reducing runner cold starts
 and the serial queue behind the `light-b` and `light-c` capacity buckets.
 
-GitHub-hosted jobs share eight repository-wide concurrency buckets across
-workflow runs. Trusted self-hosted CPU jobs use independent run and matrix
+GitHub-hosted jobs use eight shared concurrency buckets, four for ordinary PR
+quality checks, and dedicated groups for ordinary PR source publication and hygiene. Trusted self-hosted CPU jobs use independent run and matrix
 indices, so these hosted admission limits do not serialize the CPU pool.
 Superseding a run of the same pull request cancels the older run. Already-merged
 main revisions retain their lightweight installed-wheel acceptance run.
@@ -664,22 +743,22 @@ CPU and coverage lanes remain responsible for repository-wide collection.
 
 The pull-request `pre-commit` job runs only source-hygiene hooks. Ruff,
 Black, mypy, architecture, generated-contract, and repository-wide policy
-checks are owned by the `quality` job and are not repeated in a second full
-project environment. The local pre-commit configuration remains broader so a
+checks are owned by `quality`, `quality-style`, `quality-provenance`, and
+`quality-evidence-origins`; every original check remains required by
+`ci-complete`. Each job prepares its own environment. The local pre-commit configuration remains broader so a
 developer still gets those checks before pushing.
 
 Trusted core and runtime suites use the qualified A800 image caches. The
 locked core images still prove the absence of NumPy and optional frameworks.
 Quality and online SDK downloads use hosted runners. Coverage and distributed
 CPU work use the locked coverage image on the generic CPU pool.
-Trusted manual CI runs use the same qualified CPU pool and 192-partition coverage
+Trusted manual CI runs use the same qualified CPU pool and 128-partition coverage
 plan as same-repository pull requests. Fork pull requests retain hosted runners
 and 16 partitions. Manual runs continue to include slow tests; the runner choice
 does not change the collected selection, time limits, or coverage thresholds.
-Source preparation uses the generic CPU pool. Source hygiene runs on a hosted
-runner to download its pre-commit hooks.
-Dependency-bound and supply-chain checks retain the general CPU pool.
-Fork PRs use hosted runners.
+Same-repository source planning uses the A100 CPU entry pool. GPU dispatch
+controllers use the ordinary A100 CPU pool. Source publication, source hygiene,
+and fork entry jobs use hosted runners.
 
 The generic CPU pool includes isolated MC550, BW1100, and A800 services.
 MC550 services use four CPU time units and 16 GiB per slot, with a 64-CPU parent
@@ -701,12 +780,11 @@ by estimated duration. Batches contain at most 16 tests, so a large untimed file
 can use several runners instead of creating one long tail. The plan's union is the original marker selection. Raw
 coverage is written outside the source tree, then combined before the unchanged
 coverage policy runs. Unmeasured tests receive the same positive default weight.
-Pull requests run complete smoke/unit coverage once on
-Python 3.12 while Python 3.10 and 3.11 run the compatibility smoke; manual
-full CI retains complete smoke/unit coverage on all supported interpreters. The
-integration tier runs once on Python 3.12, in parallel with its unit suite,
-because it proves repository runtime behavior rather than interpreter
-compatibility.
+The scheduled CPU matrix runs the complete Python 3.12 smoke/unit suite
+and the Runtime integration partitions. Weekly compatibility validation adds
+Python 3.10 and 3.11. Ordinary PRs run the smoke suite and affected tests on
+Python 3.12.
+
 Only the ordinary smoke, unit, integration, and coverage phases are
 parallelized: `torchrun` and `distributed_launch` remain explicit serial
 workflow steps on Python 3.12 so xdist never creates a second process topology
@@ -714,9 +792,7 @@ inside a launched rank. Both parallel phases report their fifty slowest tests
 to keep the next optimization grounded in measured durations.
 
 The full P5 optimizer-trajectory and autograd conformance tests carry both
-`integration` and `slow`. On pull requests they run once in the Python 3.12
-`cpu-runtime` integration tier; the instrumented coverage phase excludes `slow`
-to avoid repeating the same 96-119 second proofs. Manual full CI runs the
+`integration` and `slow`. The daily CPU-safe tier includes these tests. Full CI runs the
 complete coverage selector, including those tests, so its coverage artifact
 and package floors still measure their production paths.
 
@@ -750,7 +826,7 @@ cannot be retrieved (gai error: 8 - nodename nor servname provided, or not known
 
 `--standalone` picks the wildcard address, the reverse lookup of its IPv6 form
 fails, and c10d retries with exponential backoff rather than falling back. On
-this Mac the consequence is that `python tools/ci_tier.py release`, whose first
+this Mac the consequence is that `python tools/ci/ci_tier.py release`, whose first
 command is `pytest -m "not scalability"`, cannot pass: it reports 14 failures,
 all of them `subprocess.TimeoutExpired` in
 `tests/distributed/test_mps_stability_faults.py`. Those tests, their runtime
@@ -774,19 +850,32 @@ tiers, with its CUDA and Torch-FL `flagos:0` tests GPU-marked portability
 evidence that does not certify a domestic accelerator or provider-internal
 route.
 
-`scheduled-hardware.yml` is the explicit self-hosted GPU and manual multi-node
+`scheduled-hardware.yml` is the explicit weekly and manual self-hosted GPU and multi-node
 entrypoint. A skipped hardware test remains wiring information only, never
 execution proof.
 
+`cpu-nightly.yml` schedules the existing CPU nightly tier daily at 11:00
+UTC and supports explicit maintainer dispatch. It uses a hosted Ubuntu runner,
+the existing isolated Python/CPU Torch actions, native test extras and the
+policy-owned FTQC references. Native reference imports are checked before
+execution; external Graphviz is excluded with `graphviz_render` and remains
+owned by the isolated PR rendering lane. Pytest runs serially with slow CPU
+cases included; the existing tier excludes benchmark contracts, scalability,
+hardware/multi-node tests and external Graphviz rendering. The 120-minute job
+and 90-minute test step are bounded. This independent entry adds no pull-request
+trigger or required check, and never cancels an older main reading. Its
+[source workflow audit](CPU_NIGHTLY_WORKFLOW_AUDIT.md) distinguishes local
+dispatch verification from an actual complete hosted-suite result.
+
 | CI Tier | Trigger Condition | Command | Blocks Ordinary PRs | Proof Boundary |
 | --- | --- | --- | --- | --- |
-| PR default | Every pull request and ordinary local issue verification. | `python tools/ci_tier.py pr-default` | Yes | Fast `smoke or unit` health only. |
-| PR runtime/API/planner | Pull requests that touch runtime, API, planner, compiler, or integration boundaries. | `python tools/ci_tier.py pr-runtime` | Only when selected for that blast radius. | Seeded `integration` runtime/API files; not distributed or scalability evidence. |
-| PR distributed/audit/benchmark | Pull requests that touch distributed planning/runtime metadata, audit, benchmark JSON, or release gates. | `python tools/ci_tier.py pr-distributed` | Only for distributed/audit/benchmark changes. | CPU distributed semantics plus benchmark contract and release-gate validation; not capacity evidence. |
-| Nightly CPU | Scheduled nightly CPU-safe validation or explicit maintainer request. | `python tools/ci_tier.py nightly` | No | Broad non-benchmark, non-accelerator, non-multinode health. |
-| GPU scheduled | Scheduled/manual job on an explicit accelerator runner. | `python tools/ci_tier.py gpu-scheduled` | No | Accelerator-backed behavior for selected tests, including the Triton kernels that need a device; not multi-node or release evidence by itself. |
-| Multi-node scheduled/manual | Manual dispatch on the launch host, which is the node that can reach its peer over ssh. | `python tools/ci_tier.py multinode-scheduled` | No | One workload partitioned across two nodes on one revision; release claims still require audit payloads. |
-| Release | Release candidate validation before promoting benchmark payloads or publishing release notes. | `python tools/ci_tier.py release` | Release only | Full non-performance-benchmark pytest coverage plus benchmark audit and scalability release scan. |
+| PR default | Every pull request and ordinary local issue verification. | `python tools/ci/ci_tier.py pr-default` | Yes | Fast `smoke or unit` health only. |
+| PR runtime/API/planner | Pull requests that touch runtime, API, planner, compiler, or integration boundaries. | `python tools/ci/ci_tier.py pr-runtime` | Only when selected for that blast radius. | Seeded `integration` runtime/API files; not distributed or scalability evidence. |
+| PR distributed/audit/benchmark | Pull requests that touch distributed planning/runtime metadata, audit, benchmark JSON, or release gates. | `python tools/ci/ci_tier.py pr-distributed` | Only for distributed/audit/benchmark changes. | CPU distributed semantics plus benchmark contract and release-gate validation; not capacity evidence. |
+| Nightly CPU | Scheduled nightly CPU-safe validation or explicit maintainer request. | `python tools/ci/ci_tier.py nightly` | No | Broad non-benchmark, non-accelerator, non-multinode health. |
+| GPU scheduled | Scheduled/manual job on an explicit accelerator runner. | `python tools/ci/ci_tier.py gpu-scheduled` | No | Accelerator-backed behavior for selected tests, including the Triton kernels that need a device; not multi-node or release evidence by itself. |
+| Multi-node scheduled/manual | Weekly or manual dispatch on the launch host, which can reach its peer over SSH. | `python tools/ci/ci_tier.py multinode-scheduled` | No | One workload partitioned across two nodes on one revision; release claims still require audit payloads. |
+| Release | Release candidate validation before promoting benchmark payloads or publishing release notes. | `python tools/ci/ci_tier.py release` | Release only | Full non-performance-benchmark pytest coverage plus benchmark audit and scalability release scan. |
 
 ## Path Classification Mapping
 
@@ -806,7 +895,7 @@ execution proof.
 
 `AGENTS.md` is the concise agent-facing workflow for this tiered policy. It
 should stay consistent with this manual: start from
-`python tools/ci_tier.py pr-default`, then expand by blast radius. Focused
+`python tools/ci/ci_tier.py pr-default`, then expand by blast radius. Focused
 file-list commands are still useful for review-sized checks, but tier commands
 are the official vocabulary.
 
@@ -818,8 +907,8 @@ multi-node evidence plus benchmark audit and release payload validation.
 CPU distributed tests are not scalability evidence and must not be used as release-grade scalability evidence.
 ### Local GPU gates
 
-`.github/workflows/local-gpu.yml` runs on every branch push, pull request, and
-manual dispatch, without path filters. Its one-GPU behavior job requires
+`.github/workflows/local-gpu.yml` plans every pull request and runs from a weekly schedule or
+manual dispatch. Its one-GPU behavior job requires
 `a800-171`, and its two-GPU correctness/autograd job requires `a800-172`, in
 addition to `self-hosted`, `linux`, `gpu`, and `flagquantum-local`. Both consume
 their run's verified source artifact and restore the complete tree. Confirm
@@ -867,7 +956,7 @@ GitHub-hosted runners.
 
 Serializing our own lanes does not make a host private. A benchmark records the
 device state it found before its first allocation, and
-`tools/evaluate_performance_artifact.py --write` reads that record into a
+`tools/validation/evaluate_performance_artifact.py --write` reads that record into a
 `measurement_validity` block:
 
 - `clean` — every device the run used held at most `foreign_memory_floor_mib`
@@ -907,7 +996,7 @@ not establish that warmup was the only cause of a failed performance gate.
 CI measures the maintained package with the seeded smoke, unit, integration, and
 JAX tiers, excluding the `qiskit` and `triton` markers for the reasons given
 above. `contracts/coverage-policy.toml` is the authority: it sets a global
-floor and a per-directory floor for every package, and `tools/check_coverage.py`
+floor and a per-directory floor for every package, and `tools/ci/check_coverage.py`
 enforces both against the XML report. Floors only move upward; raising one is
 part of the change that earns it.
 
@@ -931,8 +1020,8 @@ after the first distributed partition. Hosted fork jobs keep the same shared
 concurrency bucket; trusted CPU registrations can run the six partitions together.
 
 ```bash
-python tools/ci_tier.py pr-distributed --command-index 0 --shard-count 4 --shard-index 0
-python tools/ci_tier.py pr-distributed --command-index 1 --shard-count 2 --shard-index 0
+python tools/ci/ci_tier.py pr-distributed --command-index 0 --shard-count 4 --shard-index 0
+python tools/ci/ci_tier.py pr-distributed --command-index 1 --shard-count 2 --shard-index 0
 ```
 
 The representation-agreement sweep computes the full Ising observable batch on
@@ -976,12 +1065,47 @@ recorded in `docker/ci/images.lock`. Successful cache qualification and CI on th
 updated revision remain merge prerequisites until their evidence is recorded.
 
 
+## FTQC compiler reference comparisons
+
+The `ftqc_reference` marker selects comparisons against Qualtran 0.7.0 and
+Kickmix 0.1.dev0, plus field arithmetic comparisons using galois 0.4.11.
+These packages are test dependencies only. Qualtran
+supplies independent source gate graphs and resource models. Kickmix runs the
+emitted KMX stream in an independent simulator. The compiler and its native
+tests retain their usual dependencies. The required hosted comparison job
+installs the pinned releases from PyPI on Python 3.12 and checks that both
+reference modules import before running the marked tests. Qualtran's published wheel
+metadata declares Cirq and NumPy; Kickmix declares NumPy.
+
+To run the comparison job locally with Python 3.12:
+
+```bash
+python -m pip install -e '.[dev]'
+python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference > /tmp/fq-ftqc-reference.txt
+python -m pip install -r /tmp/fq-ftqc-reference.txt
+python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-tensor > /tmp/fq-tensor-reference.txt
+python -m pip install --no-deps --target ../ftqc-reference-env/tensor-reference-deps -r /tmp/fq-tensor-reference.txt
+python -m pytest -m ftqc_reference -q
+```
+
+The tensor diagonal, column and rank-reduction comparisons require their original
+Quimb 1.15.0 source. Their module-scoped fixture loads that isolated target and
+restores the prior Quimb modules afterward. Qualtran comparisons retain Quimb
+1.11.2. CI prepares both releases once in the shared reference artifact.
+
+The reference objects stay in test functions and helpers. Retiring either
+dependency requires replacing its corresponding source graph or execution
+checks with an independent oracle.
+
 ## CPU runner routing and reliability
 
 Trusted same-repository PRs run distributed and coverage suites on the
-self-hosted CPU pool. Core compatibility, Python 3.12 unit tests, and runtime
-suites use the 16 A800 CPU slots with qualified locked image caches. Each
-matrix leg has a run-specific concurrency group. Source preparation uses the
+self-hosted CPU pool. Core compatibility and Python 3.12 unit tests retain the
+existing A800 CPU pool. Runtime keeps its first 32 heavier LPT partitions on
+that pool and assigns the remaining 96 to distinct, positively qualified BW1100
+registrations, twelve per host. The recorded 126 successful slot qualifications
+bind all four locked profiles; newly returning or unqualified slots are not
+added by a broad pool label. Each matrix leg has a run-specific concurrency group. Source preparation uses the
 generic CPU pool. Pre-commit and fork PRs use GitHub-hosted runners.
 
 The images in `docker/ci/images.lock` pin both the registry manifest digest and
@@ -1073,15 +1197,18 @@ instead of scheduling `always()` aggregators after cancellation. Step-level
 resource reports remain available on failure.
 
 The required `CI complete` gate is the exception: it always runs with a
-two-minute limit and rejects failed, skipped, or cancelled dependencies. It must
+two-minute limit and rejects failed, skipped, or cancelled selected dependencies.
+It accepts only planned skips and has no shared hosted concurrency bucket. It must
 never become a skipped required check when a run is cancelled.
 
 Network-dependent SDK jobs share hosted groups 1, 2, 4, and 7. Fork PR runtime,
 Python 3.12 unit tests, and Python compatibility checks use hosted groups 3, 5,
 and 6 respectively. Trusted core/runtime jobs use independent self-hosted groups.
-Quality keeps group 0; Linux packaging uses group 6 and the Windows/macOS
-builds use groups 3/5. Long builds cannot occupy the quality group. The
-repository-wide hosted ceiling remains eight.
+For full CI, the `quality`, style, provenance, and evidence-origin jobs use
+shared groups 0 through 3. For ordinary PRs, each of these four jobs has a
+dedicated concurrency group so scheduled regressions and full PR matrices
+cannot hold those slots. Linux package jobs use shared groups 4/5, Windows and
+macOS builds use groups 3/5, and development containers use groups 6/7.
 
 CI and GPU artifact uploads retry a transient service failure at most twice,
 within a six-minute upload step budget. Each retry replaces only that job
@@ -1092,9 +1219,11 @@ from replacing another job artifact.
 
 ### Filling the existing CPU allocation
 
-The `coverage-plan` job collects the original marker selection once, then assigns
-file batches of at most 16 tests by estimated duration to at most 192 nonempty shards for trusted
-PRs and trusted manual runs (16 on hosted fork runs). Each selected node appears exactly once in the
+The `coverage-plan` job collects the original marker selection once on the large
+qualified BW1100 pool, then assigns file batches of at most 16 tests by estimated
+duration to at most 128 nonempty shards.
+Trusted PRs and manual runs use the admitted self-hosted pools; fork jobs use the
+existing bounded hosted buckets. Each selected node appears exactly once in the
 plan. Coverage data stays under the runner temporary directory, outside the
 source tree copied by mutation tests. Shards verify the source SHA and content digest before running their explicit
 node list. Keeping bounded file batches together avoids full-repository collection on every
@@ -1170,3 +1299,388 @@ artifact fallback. The fetched commit ID and complete object closure must match;
 checkout still verifies `GITHUB_SHA`. This avoids the slow Actions blob-storage
 route when Git transport succeeds, without bypassing source identity checks or
 changing the 30-minute dependency-bound job limit.
+
+
+## Test partition elapsed-time target
+
+Coverage, Runtime and unit partitions aim to complete their entire job within
+ten minutes while retaining the complete original selections. See the
+[critical-path implementation and evidence](migration/ci-partition-critical-path.md).
+The actual CI job durations determine acceptance; local replay, extra fan-out
+and a green correctness gate alone do not establish this performance target.
+Heavy cases use one active test worker within their existing CPU share. No
+original workload, assertion, coverage threshold or safety timeout is reduced.
+
+
+Runtime CI partitions use `python tools/ci/ci_tier.py pr-runtime --shard-count 128
+--shard-index 0 --plan-shard` (on one shell line). This collects the original
+marker/shard selection once, verifies its source-bound node manifest, then
+executes only that list. Collection and execution reports remain separate;
+sole measured-heavy cases use the existing CPU admission owner's exclusive
+profile. Normal local tier commands keep their existing behavior. See the
+[critical-path implementation record](migration/ci-partition-critical-path.md)
+for evidence preservation and the pending full-job timing objective.
+
+
+### Read-only qualification of additional CPU slots
+
+The default prewarm run still targets the two A800 hosts. Before broadening any
+core or Runtime routing, qualify the exact existing CPU runner registrations:
+
+```bash
+gh workflow run prewarm-ci-cpu.yml --ref <verified-branch> \
+  -f export-bundle=false \
+  -f 'runner-labels=["fq-bw1100-10-cpu02-validation"]'
+```
+
+Use the unique CPU labels from the current runner inventory and omit offline
+registrations. Selectors keep independent concurrency groups without a global
+self-hosted matrix cap. MC550 host labels select a representative slot; they do not identify a specific
+registration. A host-wide success does not certify another user or daemon's cache; qualify each registration that will receive the new profile. The probe
+retains the same four locked images, digest checks, dependency and CPU-only
+checks, core optional-framework absence, `--pull never` and `--network none`.
+It does not install, import or download images, change quotas, restart services
+or alter runner labels. Missing profiles remain failures requiring the existing
+administrator provisioning process. Route changes require positive qualification
+of their actual recipient slots; they are separate from this read-only probe.
+The trusted same-repository guard and hosted PR fallback remain in effect for
+test workflows, and fork PRs cannot reach qualification on a self-hosted runner.
+
+
+### Avoiding idle Runtime capacity and audit setup exhaustion
+
+Coverage has a collection dependency: its 128 matrix jobs are created only after
+the complete source-bound plan is published. A measured snapshot grew from about
+35 active jobs to 208 after this dependency completed; 35 is not a repository-wide
+self-hosted concurrency limit. Runtime previously queued all 128 partitions on
+sixteen A800 registrations while the larger general CPU pool became idle again.
+
+The [per-registration cache record](migration/ci-cpu-cache-qualification.json)
+binds successful read-only probes to their workflow source and the current image
+lock. Runtime's 92 fixed recipients are selected only from that record. Six formerly offline fixed selections use the existing A800 pool, keeping Core's dedicated slots separate;
+o runner labels, services, CPU quotas or memory quotas change. Replay of the
+original 14,260-case inventory with the existing weights keeps all thirty actual
+sole-heavy Runtime selections inside the reserved first 32 A800 partitions.
+Shard count, LPT mapping, original marker selection, once-only rank probes and
+actual resource admission remain unchanged. The recorded ordinary serial work
+estimate is at most 267.4877 seconds; this is scheduling evidence, not a measured
+job-time acceptance claim. Future timing changes require the same observed checks.
+
+The security job runs on a hosted Ubuntu runner in hosted concurrency bucket 2.
+The previous self-hosted run spent approximately nineteen minutes restoring
+source and installing a fresh audit environment, then exhausted the existing
+twenty-minute job limit about one minute after starting `pip-audit`. Moving that
+network-bound setup retains the fresh environment, complete installed-dependency
+snapshot, strict no-resolver audit, request timeout, eight-minute audit-step limit,
+twenty-minute job budget, Bandit and SBOM validation. No dependency, vulnerability,
+scientific case or failed outcome is filtered out.
+
+## Coverage input transport
+
+Coverage aggregation downloads all original shard databases with host
+`python3 -I tools/ci/ci_coverage_artifacts.py`. The host performs network I/O;
+the locked offline Python environment still runs SQLite checks, coverage combine,
+XML generation and the unchanged coverage policy. The downloader starts at most
+eight requests, retries transient failures at most twice within its deadline,
+and requires the exact run/head/source/index set, API SHA-256 and one safe regular
+ZIP member per shard. It publishes a fresh complete directory atomically and
+refuses partial, expired, duplicate, different-source or corrupted inputs.
+The workflow grants only read-only actions access for that transport step.
+
+Use `python3 -I tools/ci/ci_coverage_artifacts.py --help` to inspect the command
+without downloading data. Run `python -m pytest tests/unit/test_ci_coverage_artifacts.py -q` to exercise concurrency, refusal, retry and credential handling locally.
+The original #1360 aggregation failure remains recorded; a passing test shard is
+not a passing coverage policy or whole-workflow qualification.
+
+Source-artifact downloads before checkout also have explicit bounds: one minute
+for incremental inputs, two for full inputs, and one independent two-minute
+retry. Only successful retries are promoted to the canonical directory; first
+attempts remain separate. Existing Git source-identity, object-closure and complete
+checkout checks still gate every test. Standard YAML anchors reuse identical
+step definitions. The existing serial BW recipient for invalid embedding angles
+moves to the qualified BW2 cpu16 service after BW14 cpu16 became unavailable;
+the four-CPU/24-GiB admission and complete workload remain unchanged.
+
+The integrated FTQC release wheels measured on manylinux and macOS are about
+6.9 MB and 6.8 MB respectively. Distribution inspection enforces compressed-size
+budgets of 10,000,000 bytes
+for wheels and 8,000,000 bytes for source archives. It reports actual sizes,
+budgets and the five largest uncompressed members for growth review, while
+continuing to reject repository-only content and bundled PyTorch libraries.
+Locked CPU image reuse compares installation requirements and build settings.
+License metadata and package resource declarations come from the checkout's
+editable installation and do not require a new dependency image.
+
+The `ftqc-reference` matrix runs the tests carrying `ftqc_reference` that do not
+also require external Graphviz across 32 deterministic partitions on the
+trusted CPU pool. Each partition has a 90-minute limit and records line
+coverage. The six drawer browser files run as one separate minimal-environment
+producer, and `graphviz_render` runs in six further shards with the pinned
+external binary. This keeps Chrome, SVG rendering and their assets out of every
+reference partition while bounding each renderer job below ten minutes.
+Reference jobs cache pip/npm download bytes by dependency configuration and
+frozen source archives by source inventory. Isolated source-tool installations
+also reuse pip download bytes with pinned requirements and separate target
+directories. They still create private Python
+environments, install dependencies, run pip consistency checks, and verify
+source contents. Resource and per-test timing reports are retained for seven
+days, including failed runs. These caches reduce repeated setup work while the
+trusted CPU pool determines reference concurrency. Increasing the shard count
+still requires measuring the added setup overhead before changing capacity.
+Reference coverage also uses the Python 3.12 sysmon core. A Linux distillation
+reference witness recorded identical executed-line sets under ctrace and
+sysmon, across 2,413 measured files and 8,547 executed lines. Its pytest
+execution took 6.76 seconds with ctrace and 4.12 seconds with sysmon. This
+single-case measurement does not establish a full-suite speedup.
+Run the render tier locally with `python tools/ci/ci_tier.py pr-graphviz` or
+`python -m pytest -m graphviz_render -q` once the rendering dependencies and
+frozen sources are available. The tier covers SVG and notebook rendering.
+It provides no hardware behavior or scalability claims.
+
+Each reference partition invokes `python tools/ci/ci_tier.py pr-ftqc-reference`
+with `--plan-shard`, its shard count and index. The `ftqc-reference-plan` job
+collects the complete marker selection once and publishes all 32 manifests.
+Each executor verifies the manifest source SHA, shard coordinates, node count
+and content hash before collecting only its selected node IDs. This preserves
+the existing duration-balanced assignments while avoiding 32 full repository
+collections. Collection failures and original test outcomes remain failures.
+The planner starts after source publication, concurrently with native coverage
+planning. Its artifact is mandatory for every reference partition and the
+final CI gate. The full-pipeline latency reduction must be measured in CI.
+The coverage gate requires every native and reference partition to succeed and
+verifies their complete artifact inventory before combining measurements.
+The default native selection is
+`python -m pytest -m "(smoke or unit) and not ftqc_reference and not graphviz_render" -q`.
+
+Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer browser integration tests.
+
+### PR, full-suite and scheduled validation
+
+| Trigger | Validation |
+| --- | --- |
+| Ordinary pull request | Source hygiene, package and smoke checks, affected CPU tests, and affected SDK, distributed, or GPU jobs. Prose changes use source and style checks. |
+| Push to `main` | Installed-wheel smoke in `main-smoke.yml`. |
+| Daily on `main` | The CPU nightly workflow runs the complete CPU-safe tier, including slow tests. CI additionally runs the Python 3.12 unit, Runtime, distributed CPU, native chemistry and package jobs. Monday's weekly CI includes those jobs. |
+| Weekly on `main` | The complete CI matrix adds Python and dependency bounds, SDKs, reference tests, coverage, and platform wheels. The scheduled hardware workflows exercise single- and two-GPU gates, the configured multi-node route, and the FlagOS CUDA and Ascend lanes. |
+
+The PR planner reads the complete base-to-head change list, including both
+paths of renames. It selects changed CPU test files plus smoke and domain
+contracts for `pr-focused-tests`. A local JAX executor change selects the
+simulation route and execution-plan contracts, the JAX SDK check, and the
+applicable GPU gate. The CPU test files are balanced into at most five jobs using the existing
+pytest duration hints.
+
+Ordinary PRs have a budget of 50 executing jobs. The CI workflow uses at most
+25, with the other slots reserved for GPU orchestration and bounded failover,
+OpenFermion, and installed-wheel smoke. Shared IR or public entry-point changes,
+unknown scope, CI and dependency infrastructure, and plans that require a larger
+validation matrix select the complete CI graph. Selected failures still fail
+`CI complete`. Label a PR `ci:run-full-test-suite` for explicit full validation
+or `gpu` to request the GPU gate. Label changes replan the current revision.
+
+Trusted same-repository PRs use the qualified shared pool and pinned coverage
+image for affected CPU tests supported by that environment, JAX and distributed
+CPU regressions. The broader `flagquantum-cpu-general` pool serves affected test
+files that need extra SDKs and both result aggregators. Fork source planning
+and publication use hosted runners, and approved fork revisions can use the
+self-hosted affected CPU pools. The Ubuntu package build retains its hosted
+baseline.
+
+Ordinary PRs build the Linux wheel and run its clean-environment smoke test on
+the same Ubuntu 22.04 job, in the source and fast-check concurrency group. This
+keeps the wheel smoke out of the bulk manylinux and compatibility queue. Daily
+and weekly validation retain the separate installed-wheel ABI matrix and sdist
+cold-install checks.
+
+The ordinary-job performance target is a 10-minute P95 from job start to
+completion, including setup and report upload. Check that target in Actions,
+with queue time and total PR feedback time measured separately. Failure
+timeouts remain separate from this performance objective. Manual dispatch still
+supports full compatibility validation and dedicated hardware campaigns.
+
+The local GPU workflow evaluates changed paths for PRs and publishes one pair
+of verified source packs. Dispatched workers download those packs from the
+publisher's exact run and attempt. They still verify the artifact digest and
+the required source commit. Standalone hardware dispatches publish their own
+source. The three-minute hardware admission window starts when the GPU job
+appears. Exhausting the worker startup deadline does not trigger another
+attempt on a different GPU pool.
+
+### Bounded recovery during selected jobs
+
+Reference artifact downloads retain the nine-minute total deadline and at most
+two retries. Each curl attempt uses HTTP/1.1 and at most three minutes so a stalled
+connection cannot consume the entire retry budget. Subsequent attempts refresh
+the signed location and resume the staged bytes. Transient location lookup errors
+also retry within the same deadline. The existing run identity, archive digest,
+host cache locking, private installation and complete test selections still apply.
+
+The local one- and two-GPU gates poll occupancy every fifteen seconds for up to
+five minutes before failing resource admission. They retain the shared accelerator
+concurrency group and the existing job limits; waiting consumes that job budget.
+Device queries and malformed responses still fail immediately. This wait does
+not reserve devices against workloads launched outside the CI concurrency group;
+the existing performance occupancy checks remain required.
+
+Contributor workflow: update a runtime PR and inspect its Local GPU Gate and
+reference jobs. A briefly occupied GPU can become available without rerunning the
+job, and a transient artifact connection can resume without restarting tests.
+Persistent contention, failed downloads and failed tests still block the gate.
+Run the transport and admission checks locally without GPU hardware or downloads:
+
+```sh
+python -m pytest tests/unit/test_ci_reference_environment.py \
+  tests/unit/test_hardware_lane_policy.py -q
+```
+
+### FlagCICD pool qualification and efficiency measurements
+
+The 2026-12-10 platform inventory contains sixteen R300 CPU scale sets,
+
+given by `flagcicd-r300-cpu01` through `flagcicd-r300-cpu16`. Each has
+minimum zero and maximum two runners, with a 4-core/16-GB CPU allocation.
+Registration count is not physical host count or guaranteed available capacity.
+The obsolete `flagcicd-r300-cpu115` route is not in that inventory.
+
+Run the locked-container canary against a branch before promoting its routing:
+
+```bash
+gh workflow run flagcicd-qualification.yml --ref BRANCH
+gh run list --workflow flagcicd-qualification.yml --branch BRANCH
+```
+
+This manual workflow tests three existing pools with at most two simultaneous
+jobs. It resolves Core Python 3.12 from `docker/ci/images.lock`, uses the job
+`container:` mechanism, installs the checkout without dependency resolution,
+requires the native CPU extension, and executes circuit, backend and smoke
+regressions. It retains the dependency lock, cgroup budget and JUnit report.
+Registry pull, container startup or compiler failures are qualification failures;
+none qualifies a pool merely because its runner is online. Existing required
+PR routes remain unchanged until this real workload passes. The broader
+`r300-validation.yml` diagnostic remains manual and limits inventory concurrency
+to four jobs.
+
+A new `flagquantum-cuda-1gpu` pool was created with the platform's K8s-specific
+A100 single-card/16-core/64-GB specification, minimum zero and maximum one.
+The platform reported `error` immediately after creation and supplied no
+instance history. This pool is not qualified and is not a required PR route.
+After revisiting the settings page on the same day, its status changed to
+online without a configuration change. The earlier error's cause remains unknown.
+An online scale set does not prove successful GPU allocation or computation.
+K8s mode requires job `container:` for accelerator allocation; the existing
+nested Docker CPU action must not be reused as a GPU allocation mechanism.
+The R300 canary run 48501729898 failed in the platform custom container hook
+before checkout, followed by a null `jobPod` error during artifact cleanup.
+Pod events and controller logs are needed to identify the underlying startup
+failure; the job log alone cannot establish a registry or quota cause.
+
+Runner redundancy requires qualified capacity and explicit routing. Prefer two
+instances on separate hosts or clusters; two scale-set names do not establish
+separate failure domains. A pool maximum is a concurrency ceiling, not reserved
+capacity. GitHub `runs-on` label arrays are conjunctions, not fallback lists.
+Use a supported common capability label or an explicit dispatch route only after
+both destinations pass the same functional workload. Keep performance baselines
+tied to their declared hardware.
+
+Bound queue admission separately from running-job timeouts. A job timeout does
+not provide a runner queue deadline. A platform controller or independently
+running watchdog must detect stalled admission and route a bounded infrastructure
+retry to a qualified alternate. Retain both attempts and never retry numerical
+assertions into a passing result. Required checks must confirm actual successful
+test execution; unavailable hardware is not a passing test.
+
+Promote accelerator pools only after a vendor-matched immutable image passes
+exact device-count checks, native complex arithmetic and gradients, FlagQuantum
+circuit execution and, for multi-card lanes, the actual collective/sharded tests.
+A100 CUDA evidence does not qualify MXC550, DCU, Ascend, MThreads, Kunlun,
+Enflame or Iluvatar. Ascend 910C evidence does not qualify the offered 910B.
+Keep unqualified vendor tests manual and outside required checks. Do not add
+nightly matrices for unavailable devices or claim support based on catalog entries.
+
+Compare the same workload tier, interpreter and hardware when assessing speed:
+
+```bash
+gh api repos/flagos-ai/FlagQuantum/actions/runs/RUN_ID/jobs --paginate --slurp > jobs.json
+python tools/ci/ci_run_metrics.py jobs.json
+```
+
+The report retains failures, counts incomplete jobs, and ranks completed job
+runtime. Summed job seconds describe aggregate execution cost, not PR wall time.
+The API lacks job enqueue timestamps: subtracting workflow creation from job
+start includes dependency and concurrency waits and must not be presented as
+runner queue time. Use step timings and platform instance history to distinguish
+image/source/dependency transfer from execution. Keep cold and warm runs separate.
+A full infrastructure PR intentionally runs more checks than a normal path-selected
+PR; comparing their totals is not an efficiency benchmark.
+
+Integration owns image refresh, pool qualification and routing changes. Update
+immutable image locks through the existing image publication workflow, canary the
+new revision, and retain the previous lock for rollback. If qualification fails,
+retain current routing and the failing evidence instead of widening the pool or
+skipping scientific checks. Review failed scheduled runs and requalify whenever
+the runner image, driver, framework, resource specification or image lock changes.
+
+### Bounded parallel FlagCICD campaigns
+
+The provisioned inventory now also includes these minimum-zero, maximum-one
+K8s scale sets (maximums are ceilings, not reserved capacity):
+
+| Capability | Primary | Alternate | Allocation per instance |
+| --- | --- | --- | --- |
+| Single CUDA GPU | flagquantum-cuda-1gpu | flagquantum-cuda-1gpu-b | A100, 16 CPU cores, 64 GB host RAM |
+| Two CUDA GPUs | flagquantum-cuda-2gpu | flagquantum-cuda-2gpu-b | 2 A100, 32 CPU cores, 128 GB host RAM |
+| CPU build | flagquantum-cpu-build-a | flagquantum-cpu-build-b | R300 zero-card 16-core/64-GB; NVIDIA zero-card 8-core/32-GB |
+
+The settings UI does not expose node affinity, zones or cluster placement.
+Separate names therefore do not certify independent physical failure domains.
+
+Run the branch campaign with:
+
+```bash
+gh workflow run flagcicd-qualification.yml --ref BRANCH -f mode=campaign
+```
+
+A hosted controller dispatches eight CPU partitions to cpu01 through cpu08,
+with cpu09 through cpu16 as their respective alternates. Single-card and
+two-card CUDA functional lanes run independently, giving ten concurrent work
+requests without sharing the existing A800 performance reservation. Each lane
+allows two attempts. An attempt that has not entered scientific testing after
+seven minutes is cancelled; the controller confirms cancellation before
+submitting its alternate. A scientific failure is terminal. Completed run links
+and outcomes are retained in runner-attempts artifacts. Every attempt uses the
+controller's exact source revision, even if its branch advances later.
+
+Campaign 48508271142 actually dispatched ten workers, cancelled all ten after
+the admission deadline, and submitted ten alternate attempts. The primary
+container attempts did not reach scientific execution. R300 job 149020237985
+again reported the custom container hook failure and null jobPod cleanup error.
+The native CPU route reuses prepare-r300-cpu, isolated-python and
+install-cpu-torch to avoid depending on that broken container hook. This route
+resolves the existing dependency policy at runtime and must not be described
+as a locked or offline environment. GPU allocation continues to require the
+platform container mechanism and remains unqualified until its actual tests pass.
+
+The independent runner-queue-guard workflow scans ordinary CI and Local GPU
+Gate for ready self-hosted jobs queued longer than fifteen minutes and cancels
+the affected run with diagnostics. It does not mark tests as passed or replay
+numerical failures. The five-minute GitHub schedule is a backstop and can itself
+be delayed; it only becomes scheduled after merging to the default branch.
+Use the bounded campaign controller when a precise admission deadline and
+automatic alternate dispatch are required. Existing required routes remain
+unpromoted until workload qualification passes.
+
+Campaign 48508271142 subsequently completed with failure after both bounded
+attempts for every lane. Its artifact 16387225082 retains ten lane histories.
+No lane reached scientific execution in that container campaign. The native
+CPU runs 48510311738 (new build-a pool) and 48510958157 (existing cpu01 pool)
+both acquired runners and passed checkout, signed system package setup and
+isolated Python creation, then entered CPU PyTorch installation. This evidence
+supersedes UI-only error labels as proof of whether those CPU pools can acquire
+a runner, but does not yet qualify their scientific workload.
+
+Worker dispatch now goes directly to its scale set; no serialized hosted
+planning job runs ahead of every worker. The controller validates its selected
+pool inventory. Workers run only for explicit worker dispatches. Seven minutes
+limits runner/container admission up to the first source-preparation step;
+checkout, package setup and scientific execution have separate bounded budgets.
+The independent queue backstop also scans manual qualification runs.

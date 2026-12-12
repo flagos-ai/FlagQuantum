@@ -2,10 +2,10 @@
 
 import pytest
 
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     register_ports,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.ecosystem._qmod import context
 from flagquantum.ecosystem._qmod.adapter import (
     SUPPORTED_SOURCE_VERSION,

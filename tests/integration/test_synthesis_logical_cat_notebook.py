@@ -80,8 +80,19 @@ def test_full_unmerged_original_clock_density_oracle() -> None:
     assert float(torch.linalg.eigvalsh(actual.density).min()) > -1e-10
 
 
-def test_source_rx_study_reports_actual_improvement(completed: Result) -> None:
-    first, second = completed.rotation_examples
+def test_source_rx_study_reports_actual_improvement() -> None:
+    np = pytest.importorskip("numpy")
+    from examples.synthesis.community.basic_examples.logical_qubits.logical_qubits_by_alice_and_bob.overview.workflow import (
+        rotation_examples,
+    )
+
+    numpy_state = np.random.get_state()
+    torch_state = torch.random.get_rng_state().clone()
+    first, second = rotation_examples()
+    assert torch.equal(torch_state, torch.random.get_rng_state())
+    current = np.random.get_state()
+    assert numpy_state[0] == current[0] and numpy_state[2:] == current[2:]
+    assert np.array_equal(numpy_state[1], current[1])
     assert (first.iterations, second.iterations) == (2, 3)
     assert second.gates > first.gates
     assert second.depth > first.depth

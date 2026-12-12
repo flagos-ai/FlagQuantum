@@ -4,7 +4,7 @@ The [prospective protocol](QEC_AI_CALIBRATION.md) was published at
 `7f52fa19b8ef6b0ef3bb352f288faae958713e27` before the full run. The experiment
 executed the implementation at `b9a80ae0e3d4db3fd333f11ad2fe5a82ac3dbda1`
 on Python 3.11.16 / PyTorch 2.10.0 CPU with one Torch thread. This report and
-the checked-in [raw JSON](evidence/qec_ai_calibration_20261024.json) were added
+the checked-in [raw JSON](../../artifacts/validation/qec_ai_calibration_20261024.json) were added
 after execution; no implementation or protocol was changed in response to the
 outcome.
 

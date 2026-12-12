@@ -7,9 +7,9 @@ published wheels alone do not provide this support.
 
 This is measured hardware development support. It does not promote the recorded
 workloads to production, performance, capacity or hardware certification. The
-[acceptance record](../../artifacts/ascend_910c_20261030.json) identifies source
+[acceptance record](../../artifacts/validation/ascend_910c_20261030.json) identifies source
 commits, binary digests, test reports and remaining boundaries. The older
-[split-FP32 record](../../artifacts/ascend_910c_20261029.json) remains historical
+[split-FP32 record](../../artifacts/validation/ascend_910c_20261029.json) remains historical
 evidence for its original scope.
 
 ## Validated functions
@@ -157,7 +157,7 @@ FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=fallback \
   tests/integration/test_ascend_native_dynamics.py -q
 
 FLAGOS_DIST_STAGED_GLOO=0 FLAGCX_TORCH_BACKEND=flagos \
-  python tools/validate_flagos_statevector_training.py \
+  python tools/validation/validate_flagos_statevector_training.py \
   --world-sizes 2,4,8 --steps 3 --output /tmp/ascend-training.json
 ```
 

@@ -27,9 +27,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum import observables
-from flagquantum.observables import boson as boson_module
-from flagquantum.observables.boson import (
+from flagquantum.core.operators import boson as boson_module
+from flagquantum.core.operators.boson import (
     BosonOperator,
     BosonTerm,
     annihilate,
@@ -534,19 +533,9 @@ def test_an_operator_refuses_a_value_that_is_not_a_bosonic_term() -> None:
         BosonOperator((create(0),))
 
 
-def test_the_observables_namespace_exposes_the_bosonic_module() -> None:
-    """The algebra is reachable from the package namespace, lazily and by submodule.
-
-    The bosonic names are not flattened into `flagquantum.observables`, because `create`
-    and `annihilate` already mean the fermionic operators there.  The module is named in
-    `__all__` and resolved on first use instead.
-    """
-
-    assert "boson" in observables.__all__
+def test_core_operators_expose_the_bosonic_module() -> None:
     assert boson_module.create is create
     assert boson_module.BosonOperator is BosonOperator
-    with pytest.raises(AttributeError, match="has no attribute 'no_such_name'"):
-        _ = observables.no_such_name
 
 
 def test_the_bosonic_algebra_stays_out_of_the_root_namespace() -> None:
@@ -555,31 +544,12 @@ def test_the_bosonic_algebra_stays_out_of_the_root_namespace() -> None:
     assert not hasattr(fq, "BosonOperator")
 
 
-def test_the_bosonic_module_is_resolved_on_first_use_rather_than_imported() -> None:
-    """Naming the module in `__all__` must not import it, so the read stays explicit.
-
-    The package already reaches torch through `flagquantum.core`, so the property under
-    test is the submodule's own laziness: reading the namespace must not add the bosonic
-    module to `sys.modules`, and resolving the attribute must.
-    """
-
+def test_core_operators_load_the_bosonic_module_only_on_request() -> None:
     probe = (
         "import sys\n"
-        "import flagquantum.observables as observables\n"
-        "assert 'flagquantum.observables.boson' not in sys.modules, sorted(\n"
-        "    name for name in sys.modules if 'observables' in name\n"
-        ")\n"
-        "assert 'boson' in observables.__all__\n"
-        "boson = observables.boson\n"
-        "assert 'flagquantum.observables.boson' in sys.modules\n"
-        "assert boson.position is observables.boson.position\n"
+        "import flagquantum.core.operators\n"
+        "assert 'flagquantum.core.operators.boson' not in sys.modules\n"
+        "from flagquantum.core.operators import boson\n"
+        "assert sys.modules['flagquantum.core.operators.boson'] is boson\n"
     )
-    completed = subprocess.run(
-        [sys.executable, "-c", probe],
-        cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    assert completed.returncode == 0, completed.stderr
+    subprocess.run([sys.executable, "-c", probe], check=True)

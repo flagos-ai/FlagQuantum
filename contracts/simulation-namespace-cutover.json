@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "implementation_authorized": true,
+  "approval": "The user authorized direct removal of the four Simulation compatibility entry points.",
+  "proposal": "docs/development/migration/simulation-namespace-cutover.md",
+  "module_replacements": {
+    "flagquantum.simulation.lindblad": [
+      "flagquantum.simulation.dynamics.lindblad.evolution"
+    ],
+    "flagquantum.simulation.lindblad_adjoint": [
+      "flagquantum.simulation.dynamics.lindblad.adjoint"
+    ],
+    "flagquantum.simulation.lindblad_request": [
+      "flagquantum.simulation.dynamics.problem"
+    ],
+    "flagquantum.simulation.matrix_free_hamiltonian": [
+      "flagquantum.simulation.numerics.matrix_free.hamiltonian"
+    ]
+  }
+}

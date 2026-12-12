@@ -39,5 +39,11 @@ runs:
           timeout --kill-after=10s 300s python -m pip install --no-deps "$FQ_TORCH_SPEC" \
             --index-url https://download.pytorch.org/whl/cpu
         fi
-        python -m pip install "$FQ_TORCH_SPEC"
+        if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ] && \
+          [ -d "$cpu_wheel_cache" ] && \
+          python -m pip install --no-index --find-links "$cpu_wheel_cache" "$FQ_TORCH_SPEC"; then
+          echo "CPU PyTorch dependencies resolved from the host-local wheel cache"
+        else
+          python -m pip install "$FQ_TORCH_SPEC"
+        fi
         python -c "import torch; assert torch.version.cuda is None, torch.version.cuda; assert '+cpu' in torch.__version__, torch.__version__; print('CPU PyTorch:', torch.__version__)"

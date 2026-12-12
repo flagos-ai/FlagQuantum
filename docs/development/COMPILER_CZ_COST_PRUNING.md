@@ -13,7 +13,7 @@ synthesis entry or cache was introduced to rescue the proposal.
 
 ## Reducing-block controls and rejection decision
 
-The [additional control record](evidence/cz-cost-pruning-reduction-controls.json)
+The [additional control record](../../artifacts/validation/cz-cost-pruning-reduction-controls.json)
 retains the immutable baseline/candidate sources, exact driver, six inputs,
 outputs, timing samples and separate Python allocation observations. A NumPy
 operator implementation independent of the Weyl classifier checks each returned
@@ -119,7 +119,7 @@ mistakenly compared those time-dependent identities and stopped during timing.
 The archive preserves its exact driver, document hash and failure summary. No
 SDKBench evaluator or acceptance threshold was changed to correct that diagnostic.
 
-[Raw outputs, evidence records, samples, profiles and exact drivers](evidence/cz-cost-pruning.json)
+[Raw outputs, evidence records, samples, profiles and exact drivers](../../artifacts/validation/cz-cost-pruning.json)
 retain the complete comparison and the preceding rejection-profile observations.
 The diagnostic initially named the candidate source hash `runner_sha256`; the
 archive labels it `implementation_sha256`, records the actual driver hash as

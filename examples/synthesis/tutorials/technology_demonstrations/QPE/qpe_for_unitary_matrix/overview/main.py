@@ -14,7 +14,7 @@ def run_example() -> None:
     )
     for point in points:
         print(point)
-    print(plot_study(points, Path("artifacts/development/matrix_qpe_precision")))
+    print(plot_study(points, Path("artifacts/validation/matrix_qpe_precision")))
 
 
 if __name__ == "__main__":

@@ -5,12 +5,16 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from ...compiler._construction.verification.register_profile import register_width
+from flagquantum.compiler.construction.verification.register_profile import (
+    register_width,
+)
+
 from .callback_arrays import capture_effects
 from .syntax import Statement, Token, reject
 
 if TYPE_CHECKING:
-    from ...compiler._hybrid.model import Operation
+    from flagquantum.compiler.frontends.structured.model import Operation
+
     from .context import _Adapt
     from .phase import Location
 

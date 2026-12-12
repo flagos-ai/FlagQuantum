@@ -6,7 +6,7 @@ from .model import visits
 from .plots import save_costs, save_graph, save_trace
 from .workflow import SHOTS, run_workflow
 
-FOLDER = Path("artifacts/development/traveling-salesman")
+FOLDER = Path("artifacts/validation/traveling-salesman")
 
 
 def main() -> None:

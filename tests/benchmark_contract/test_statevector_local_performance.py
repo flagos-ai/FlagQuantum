@@ -1,6 +1,5 @@
 import pytest
-
-from flagquantum.benchmarking.statevector_local import SCHEMA, run_benchmark
+from flagquantum_benchmarks.statevector_local import SCHEMA, run_benchmark
 
 pytestmark = pytest.mark.benchmark_contract
 

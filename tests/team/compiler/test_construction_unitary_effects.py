@@ -4,11 +4,11 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler._hybrid.model import Operation, Value, ValueId
-from flagquantum.compiler._hybrid.unitary_effects import (
+from flagquantum.compiler.frontends.structured.model import Operation, Value, ValueId
+from flagquantum.compiler.frontends.structured.unitary_effects import (
     inverse_effects,
     unitary_regions,
 )

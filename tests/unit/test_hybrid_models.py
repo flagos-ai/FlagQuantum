@@ -8,13 +8,16 @@ import torch
 
 import flagquantum as fq
 import flagquantum.training as fqt
-from flagquantum.models import HybridQuantumClassifier, VariationalEnergyModel
-from flagquantum.runtime.observability.acceptance import HybridAcceptanceReport
-from flagquantum.runtime.training_state import (
+from flagquantum.algorithms.quantum_ml.models import (
+    HybridQuantumClassifier,
+    VariationalEnergyModel,
+)
+from flagquantum.runtime.checkpointing import (
     TrainingStateError,
     load_training_checkpoint,
     save_training_checkpoint,
 )
+from flagquantum.runtime.observability.acceptance import HybridAcceptanceReport
 
 pytestmark = pytest.mark.unit
 
@@ -65,12 +68,20 @@ def train_classifier(
     return first, float(loss.detach())
 
 
+@pytest.mark.parametrize("backend", ["pytorch", "jax"])
 def test_classifier_local_training_evaluation_checkpoint_and_deployment(
     tmp_path: Path,
+    backend: str,
 ) -> None:
+    if backend == "jax":
+        pytest.importorskip("jax", reason="JAX is an optional backend")
+    policy = fq.RuntimePolicy(
+        options=fq.ExecutionOptions(backend=backend, allow_backend_fallback=False),
+        observable_qubits=(1,),
+    )
     seed = fqt.seed_everything(48)
     model = HybridQuantumClassifier(
-        deployment_binding={"provider": "local", "target": "simulator"}
+        policy=policy, deployment_binding={"provider": "local", "target": "simulator"}
     )
     optimizer = torch.optim.Adam(model.parameters(), lr=0.08)
     started = time.perf_counter()
@@ -89,7 +100,8 @@ def test_classifier_local_training_evaluation_checkpoint_and_deployment(
         step=20,
     )
     restored = HybridQuantumClassifier(
-        deployment_binding={"provider": "different", "target": "discarded"}
+        policy=policy,
+        deployment_binding={"provider": "different", "target": "discarded"},
     )
     restored_optimizer = torch.optim.Adam(restored.parameters(), lr=0.08)
     metadata = load_training_checkpoint(
@@ -207,9 +219,7 @@ def test_variational_energy_same_model_switches_native_and_jax_policy() -> None:
 
     jax = VariationalEnergyModel(
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
-                backend="jax", allow_backend_fallback=False
-            ),
+            options=fq.ExecutionOptions(backend="jax", allow_backend_fallback=False),
             observable="hamiltonian",
             observable_qubits=(0, 1),
         )
@@ -249,15 +259,15 @@ def test_energy_model_rejects_non_tensor_quantum_output() -> None:
 
 def test_classifier_policy_switch_does_not_change_model_class() -> None:
     model = HybridQuantumClassifier()
-    assert model.quantum.policy.mode == "statevector"
+    assert model.quantum.policy.method == "statevector"
     model.set_runtime_policy(
         fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             observable_qubits=(1,),
         )
     )
     assert isinstance(model, HybridQuantumClassifier)
-    assert model.quantum.policy.mode == "statevector"
+    assert model.quantum.policy.method == "statevector"
 
 
 def test_hybrid_policy_switch_synchronizes_jax_cache_and_debug_hook() -> None:

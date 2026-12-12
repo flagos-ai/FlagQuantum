@@ -29,7 +29,7 @@ import pytest
 
 from flagquantum.compiler.formats.openqasm_gates import FIXED_GATES, PARAMETERIZED_GATES
 from flagquantum.compiler.openqasm import emit_openqasm
-from flagquantum.core.ir import get_operator_schema
+from flagquantum.core.operators.schema import get_operator_schema
 
 pytestmark = pytest.mark.unit
 

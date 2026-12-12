@@ -5,15 +5,15 @@ from __future__ import annotations
 import pytest
 import torch
 
-from flagquantum.circuit import Circuit
-from flagquantum.ecosystem.pennylane.research_provider import (
-    PennyLaneLightningResearchVQEProvider,
-)
-from flagquantum.services import (
+from flagquantum.algorithms.optimization.ground_state import (
     GroundStateOptimizer,
     GroundStateVQERequest,
     PauliSum,
     PauliSumTerm,
+)
+from flagquantum.circuit import Circuit
+from flagquantum.ecosystem.pennylane.research_provider import (
+    PennyLaneLightningResearchVQEProvider,
 )
 
 pytestmark = pytest.mark.unit

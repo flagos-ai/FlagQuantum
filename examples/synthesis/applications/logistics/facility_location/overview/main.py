@@ -25,7 +25,7 @@ def run_example() -> None:
         "Separate exhaustive constrained solution, solved after sampling:",
         workflow.reference,
     )
-    print(plot_results(workflow, Path("artifacts/development/facility-location")))
+    print(plot_results(workflow, Path("artifacts/validation/facility-location")))
 
 
 if __name__ == "__main__":

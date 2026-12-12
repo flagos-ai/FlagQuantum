@@ -7,22 +7,24 @@ import sys
 
 import pytest
 import torch
+from flagquantum_validation import (
+    FailureArtifact,
+    TolerancePolicy,
+    certification_matrix,
+    execute_certification_case,
+    generate_circuit_ir,
+)
 
 import flagquantum as fq
 import flagquantum.simulation.mps as fqmps
 import flagquantum.simulation.tensor_network as fqtn
 from flagquantum.compiler.operator_lowering import DEFAULT_LOWERING_REGISTRY
 from flagquantum.core import OPERATOR_SCHEMAS, CircuitIR
-from flagquantum.simulation import matrices
-from flagquantum.testing import (
-    FailureArtifact,
+from flagquantum.runtime.observability.watchdog import (
     PhaseAwareWatchdog,
     ProgressSnapshot,
-    TolerancePolicy,
-    certification_matrix,
-    execute_certification_case,
-    generate_circuit_ir,
 )
+from flagquantum.simulation import matrices
 
 pytestmark = pytest.mark.unit
 
@@ -139,7 +141,7 @@ def test_failure_artifact_delta_debugs_to_one_instruction():
 def test_real_watchdog_terminates_stalled_process_and_writes_cleanup_diagnosis(
     tmp_path,
 ):
-    from tools.run_with_watchdog import run
+    from tools.ci.run_with_watchdog import run
 
     diagnostics = tmp_path / "watchdog"
     status = run(

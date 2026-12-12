@@ -95,7 +95,7 @@ counts set to one:
 - The expanded routing and dynamic selection passes **191 tests, with four
   skips**. The skips retain their existing conditions; they are not execution
   evidence for their unsupported configurations.
-- [The nonclassical plan evidence](evidence/classical-reader-order-plans.json)
+- [The nonclassical plan evidence](../../artifacts/validation/classical-reader-order-plans.json)
   records 80 complete plan comparisons against the baseline: widths 6, 8, 12
   and 16, line and two-row grids, seeds 0 through 9, and four times width CX
   gates. For each seed, Python `random.Random(seed).sample(range(width), 2)`

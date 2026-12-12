@@ -19,8 +19,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.noise import (
-    NoiseModel,
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import (
     amplitude_damping_channel,
     depolarizing_channel,
 )
@@ -94,7 +94,7 @@ def test_the_same_number_comes_back_from_every_mode_that_holds_a_state() -> None
             fq.run(
                 circuit,
                 outputs=fq.vn_entropy([1, 2]),
-                options=fq.ExecutionOptions(mode=mode),
+                options=fq.ExecutionOptions(method=mode),
             ).vn_entropy[0]
         )
         for mode in _MODES
@@ -145,7 +145,7 @@ def test_the_entropy_is_available_where_the_matrix_is_not() -> None:
     compressed = fq.run(
         circuit,
         outputs=fq.vn_entropy([0]),
-        options=fq.ExecutionOptions(mode="mps"),
+        options=fq.ExecutionOptions(method="mps"),
     )
     assert float(compressed.vn_entropy[0]) == pytest.approx(
         0.6931471805599454, abs=1e-6
@@ -165,7 +165,7 @@ def test_a_descending_or_interior_selection_still_answers() -> None:
                 fq.run(
                     circuit,
                     outputs=fq.vn_entropy(list(selection)),
-                    options=fq.ExecutionOptions(mode=mode),
+                    options=fq.ExecutionOptions(method=mode),
                 ).vn_entropy[0]
             )
             assert reading == pytest.approx(expected, abs=1e-12), (selection, mode)
@@ -206,7 +206,7 @@ def test_a_noisy_program_refuses_the_modes_that_cannot_hold_a_mixed_state() -> N
                 circuit,
                 outputs=fq.vn_entropy([0]),
                 noise_model=model,
-                options=fq.ExecutionOptions(mode=mode),
+                options=fq.ExecutionOptions(method=mode),
             )
 
     for mode in ("auto", "density_matrix"):
@@ -214,6 +214,6 @@ def test_a_noisy_program_refuses_the_modes_that_cannot_hold_a_mixed_state() -> N
             circuit,
             outputs=fq.vn_entropy([0]),
             noise_model=model,
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
         )
         assert float(answer.vn_entropy[0]) > 0.0

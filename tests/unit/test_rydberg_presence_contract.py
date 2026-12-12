@@ -17,9 +17,9 @@ import torch
 import flagquantum as fq
 from flagquantum.core.ir import IRValidationError
 from flagquantum.errors import CapabilityError, ExecutionError
-from flagquantum.runtime import measurements
-from flagquantum.runtime.result import ExecutionResult
-from flagquantum.simulation.lindblad import EvolutionValidationError
+from flagquantum.runtime.results import ExecutionResult
+from flagquantum.simulation import density_matrix as _density_simulation
+from flagquantum.simulation.dynamics.lindblad.evolution import EvolutionValidationError
 
 pytestmark = pytest.mark.unit
 DTYPE = torch.complex128
@@ -34,7 +34,7 @@ def presence_source() -> Callable[..., Any]:
 
 @pytest.fixture
 def presence_plan() -> Callable[..., Any]:
-    from flagquantum.lindblad import plan
+    from flagquantum.runtime.evolution import plan
 
     return plan
 
@@ -46,7 +46,7 @@ def presence_run() -> Callable[..., ExecutionResult]:
 
 @pytest.fixture
 def presence_read() -> Callable[[str], Any]:
-    from flagquantum.lindblad import LindbladPlan
+    from flagquantum.runtime.evolution import LindbladPlan
 
     return LindbladPlan.from_json
 
@@ -331,7 +331,7 @@ def test_both_branches_and_roster_permutation(
     ) -> torch.Tensor:
         return torch.tensor([[index]], dtype=torch.int64)
 
-    monkeypatch.setattr(measurements, "_draw_probability_indices", draw)
+    monkeypatch.setattr(_density_simulation, "_draw_probability_indices", draw)
     results = []
     for reverse in [False, True]:
         source = _program(presence_source, True, reverse)
@@ -450,7 +450,7 @@ def test_selected_zero_weight_is_never_normalized(
     def impossible(*args: Any, **kwargs: Any) -> torch.Tensor:
         return torch.ones((1, 1), dtype=torch.int64)
 
-    monkeypatch.setattr(measurements, "_draw_probability_indices", impossible)
+    monkeypatch.setattr(_density_simulation, "_draw_probability_indices", impossible)
     with pytest.raises(ExecutionError, match="zero-probability"):
         presence_run(plan)
 
@@ -497,7 +497,7 @@ def test_weighted_conditional_paths_recover_unread_continuation(
         def selected(*args: Any, _index: int = index, **kwargs: Any) -> torch.Tensor:
             return torch.tensor([[_index]], dtype=torch.int64)
 
-        monkeypatch.setattr(measurements, "_draw_probability_indices", selected)
+        monkeypatch.setattr(_density_simulation, "_draw_probability_indices", selected)
         result = presence_run(plan)
         assert result.state is not None
         combined += weight * result.state[0]
@@ -538,7 +538,7 @@ def test_fixed_channel_algebra_uses_original_trace(
     def selected(*args: Any, **kwargs: Any) -> torch.Tensor:
         return torch.tensor([[index]], dtype=torch.int64)
 
-    monkeypatch.setattr(measurements, "_draw_probability_indices", selected)
+    monkeypatch.setattr(_density_simulation, "_draw_probability_indices", selected)
     result = presence_run(plan)
     matrix = torch.diag(
         torch.tensor(
@@ -572,7 +572,7 @@ def test_independent_time_integration_convergence(
     def selected(*args: Any, **kwargs: Any) -> torch.Tensor:
         return torch.zeros((1, 1), dtype=torch.int64)
 
-    monkeypatch.setattr(measurements, "_draw_probability_indices", selected)
+    monkeypatch.setattr(_density_simulation, "_draw_probability_indices", selected)
     errors = []
     for intervals in (16, 32):
         source = _program(presence_source, False).measure_presence(
@@ -600,7 +600,7 @@ def test_shared_private_single_draw_witness() -> None:
     probabilities = torch.tensor([[0.5, 0.5]], dtype=torch.float64)
     count = sum(
         int(
-            measurements._draw_probability_indices(
+            _density_simulation._draw_probability_indices(
                 probabilities, 1, generator=generator
             )[0, 0]
         )
@@ -688,7 +688,7 @@ def test_gradients_are_refused_before_native_capture(
     presence_plan: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     source = _program(presence_source, False).measure_presence(
         "a", at=0.5, efficiency=0.8
@@ -713,10 +713,10 @@ def test_ordinary_cpu_circuit_keeps_its_lazy_fast_path() -> None:
     code = """import sys
 import torch
 import flagquantum as fq
-assert 'flagquantum.lindblad' not in sys.modules
+assert 'flagquantum.runtime.evolution' not in sys.modules
 result = fq.run(fq.Circuit(1).h(0))
 assert result.state is not None
-assert 'flagquantum.lindblad' not in sys.modules
+assert 'flagquantum.runtime.evolution' not in sys.modules
 assert not torch.distributed.is_initialized()
 """
     completed = subprocess.run(
@@ -771,7 +771,7 @@ def test_tiny_positive_branch_is_distinct_from_zero(
     def selected(*args: Any, **kwargs: Any) -> torch.Tensor:
         return torch.ones((1, 1), dtype=torch.int64)
 
-    monkeypatch.setattr(measurements, "_draw_probability_indices", selected)
+    monkeypatch.setattr(_density_simulation, "_draw_probability_indices", selected)
     result = presence_run(plan)
     assert result.state is not None
     torch.testing.assert_close(result.state[0], initial, atol=1e-12, rtol=0)
@@ -789,7 +789,7 @@ def test_device_and_batch_fail_before_capture(
     field: str,
     value: Any,
 ) -> None:
-    import flagquantum.lindblad as fql
+    import flagquantum.runtime.evolution as fql
 
     source = _program(presence_source, False).measure_presence(
         "a", at=0.5, efficiency=0.8

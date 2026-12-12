@@ -1,8 +1,7 @@
 import json
 
 import pytest
-
-from flagquantum.benchmarking.contract import (
+from flagquantum_benchmarks.contract import (
     runtime_metadata,
     validate_payload,
     write_json_atomic,

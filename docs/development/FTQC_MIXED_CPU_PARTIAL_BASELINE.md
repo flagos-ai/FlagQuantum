@@ -37,7 +37,7 @@ circuits. Developer smoke runs from #848 are not pooled with this campaign.
 
 ## Complete outcome ledger, including the missing evidence
 
-The immutable [public raw records and summaries](evidence/ftqc_mixed_cpu_partial_20261025.json)
+The immutable [public raw records and summaries](../../artifacts/validation/ftqc_mixed_cpu_partial_20261025.json)
 retain all 192 planned process slots across 48 points, original-file digests,
 controller/test source with local paths redacted, full plans and native metadata.
 The index links three digest-bound record parts (64 slots each), each below the
@@ -185,7 +185,7 @@ import flagquantum as fq
 circuit = fq.Circuit(2).h(0).cx(0, 1).t(0).h(0).h(1)
 for mode in ("statevector", "mps", "tensor_network"):
     options = fq.ExecutionOptions(
-        mode=mode, device="cpu", precision="complex128",
+        method=mode, device="cpu", precision="complex128",
         allow_approximate=False, allow_backend_fallback=False,
     )
     probabilities = fq.run(

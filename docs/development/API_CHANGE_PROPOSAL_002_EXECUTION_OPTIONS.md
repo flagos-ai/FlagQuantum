@@ -42,7 +42,7 @@ already resolved runtime configuration:
 
 ```python
 options = fq.ExecutionOptions(
-    mode="mps",
+    method="mps",
     device="cuda:0",
     precision="complex64",
     target="expectation",
@@ -137,7 +137,7 @@ Resolve each field in this fixed order, earlier overriding later:
 
 ```text
 Explicit ExecutionOptions for each plan/run call
-    > Module RuntimePolicy execution_options
+    > Module RuntimePolicy options
     > Program constraints captured by Circuit
     > Task-local / process RuntimeConfig adapter values
     > FlagQuantum built-in defaults
@@ -169,12 +169,12 @@ Stable Core execution semantics and do not enter ExecutionOptions.
 
 RuntimePolicy should consolidate into:
 
-- `execution_options: ExecutionOptions`;
+- `options: ExecutionOptions`;
 - Module/training-specific observable and correctness policy.
 
 Existing mode, backend, allow_backend_fallback, mps_max_bond, and mps_cutoff fields
 need pre-release migration or explicit compatibility adapters, not two equivalent
-authorities alongside execution_options. MPS bond/cutoff belongs to backend
+authorities alongside options. MPS bond/cutoff belongs to backend
 extension policy, not Stable Core ExecutionOptions.
 
 ### Circuit

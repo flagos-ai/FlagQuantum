@@ -6,7 +6,7 @@ from .fitting import fit_source
 from .plots import save_polynomial
 from .workflow import run_search, show_fit, show_outcome
 
-OUTPUT = Path("artifacts/development/fixed-point-qsvt/polynomial.png")
+OUTPUT = Path("artifacts/validation/fixed-point-qsvt/polynomial.png")
 
 
 def main() -> None:

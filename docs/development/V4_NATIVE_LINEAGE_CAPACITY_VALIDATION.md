@@ -57,8 +57,8 @@ The fixture identifiers and SHA-256 values bind the exact inputs.
 | Simon, 6 wires | line | accepted | 34 | 31 | full operator | 1.7772e-15 |
 
 The earlier rejected DNN attempts remain in
-[the source-capacity workflow record](evidence/program-artifact-delivered-workflows.json)
-and [the original record-count diagnostic](evidence/program-artifact-v4-record-counts.json).
+[the source-capacity workflow record](../../artifacts/validation/program-artifact-delivered-workflows.json)
+and [the original record-count diagnostic](../../artifacts/validation/program-artifact-v4-record-counts.json).
 No validator was bypassed in this run. DNN probe acceptance is weaker than a
 complete operator comparison and is reported as such. The other four results
 retain their earlier gate counts and depths. No speedup or memory regression

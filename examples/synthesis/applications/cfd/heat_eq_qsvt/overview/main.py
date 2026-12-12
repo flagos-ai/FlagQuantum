@@ -11,7 +11,7 @@ from .workflow import Result, run_workflow
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
-OUTPUT = Path("artifacts/development/heat-equation-qsvt")
+OUTPUT = Path("artifacts/validation/heat-equation-qsvt")
 
 
 def report(result: Result) -> None:

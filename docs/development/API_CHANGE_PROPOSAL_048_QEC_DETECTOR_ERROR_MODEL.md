@@ -269,7 +269,7 @@ from its edges.
   interval and an explicit goodness-of-fit result.
 
 Evidence is a provenance-bearing artifact, following the existing
-`benchmarks/results/` pattern, not a CI test. Two measured constraints shape how
+`artifacts/benchmarks/` pattern, not a CI test. Two measured constraints shape how
 it is produced; both were measured against this repository before the proposal
 was written.
 

@@ -61,7 +61,7 @@ examples/.assets/
 # measured run that a manifest cites by path and by digest, so a checkout without
 # it cannot re-read the claim it supports. The negation is scoped to the evidence
 # tree rather than opened generally, so runtime logs stay ignored everywhere else.
-!benchmarks/results/**/*.log
+!artifacts/benchmarks/**/*.log
 *.pt
 *.pth
 *.ckpt
@@ -72,13 +72,13 @@ examples/.assets/
 *.parquet
 *.nsys-rep
 *.sqlite
-benchmarks/results/heisenberg_vqe/forward_operator_trace_*/
-benchmarks/results/heisenberg_vqe/neel_n16_p16_chi256_lrdecay.json
-benchmarks/results/heisenberg_vqe/neel_n16_p16_chi256_lrdecay099_100.json
+artifacts/benchmarks/heisenberg_vqe/forward_operator_trace_*/
+artifacts/benchmarks/heisenberg_vqe/neel_n16_p16_chi256_lrdecay.json
+artifacts/benchmarks/heisenberg_vqe/neel_n16_p16_chi256_lrdecay099_100.json
 
 # Local, unaudited hardware certification workspaces. Promote validated,
-# provenance-sealed artifacts through benchmarks/results/smoke/release_candidates/.
-benchmarks/results/smoke/hardware-certification-*/
+# provenance-sealed artifacts through artifacts/benchmarks/smoke/release_candidates/.
+artifacts/benchmarks/smoke/hardware-certification-*/
 
 # Private research manuscripts and submission plans are excluded from publication.
 /paper/

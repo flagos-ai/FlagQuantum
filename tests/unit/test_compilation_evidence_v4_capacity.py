@@ -7,10 +7,10 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.core import _compilation_evidence_v4 as v4
 from flagquantum.core._compilation_evidence import (
     read_compilation_evidence_bundle_json,
 )
+from flagquantum.core.artifacts.compilation import _v4 as v4
 
 pytestmark = pytest.mark.unit
 _DIGEST = "1" * 64

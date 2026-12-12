@@ -5,17 +5,19 @@ from __future__ import annotations
 import pytest
 import torch
 
-from flagquantum.circuit import Circuit
-from flagquantum.ecosystem.qiskit.research_provider import (
-    QiskitAerResearchVQEProvider,
+from flagquantum.algorithms.optimization._research_providers import (
+    installed_vqe_providers,
 )
-from flagquantum.services import (
+from flagquantum.algorithms.optimization.ground_state import (
     GroundStateOptimizer,
     GroundStateVQERequest,
     PauliSum,
     PauliSumTerm,
 )
-from flagquantum.services.research_providers import installed_vqe_providers
+from flagquantum.circuit import Circuit
+from flagquantum.ecosystem.qiskit.research_provider import (
+    QiskitAerResearchVQEProvider,
+)
 
 pytestmark = pytest.mark.unit
 

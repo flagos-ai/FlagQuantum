@@ -163,9 +163,9 @@ a future candidate must preserve forward-route selection or price delivered dept
 as well. Neither a short local token walk nor semantic correctness is sufficient.
 
 Archive indices preserve all rows, manifests, drivers and protocol source:
-[inspected](evidence/graph-restoration-inspected-screen.json),
-[fresh](evidence/graph-restoration-fresh-screen.json), and
-[producer-free replay](evidence/graph-restoration-replay.json).
+[inspected](../../artifacts/validation/graph-restoration-inspected-screen.json),
+[fresh](../../artifacts/validation/graph-restoration-fresh-screen.json), and
+[producer-free replay](../../artifacts/validation/graph-restoration-replay.json).
 Each index lists hashed payload chunks and original key order, permitting exact
 reconstruction of the original pretty-printed report, including its trailing
 newline. Original report SHA-256 values are

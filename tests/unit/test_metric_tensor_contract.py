@@ -3,7 +3,7 @@
 ``tests/test_gradient_api.py``, ``tests/integration/test_gradient_modes.py`` and
 ``tests/test_native_circuit.py`` own the behaviour of ``fq.gradient`` and the
 batch profile. This file owns ``contracts/metric-tensor-contract.toml`` and
-``tools/check_metric_tensor_contract.py``, and asks one question of them -- is
+``tools/validation/check_metric_tensor_contract.py``, and asks one question of them -- is
 the matrix the Fubini-Study metric of the state the program delivers, and is it
 computed without reading the derivative rule that describes an expectation value
 instead?
@@ -28,7 +28,7 @@ state -- is deliberately not counted, because it is the implementation's method
 with the oracle's constants and would show consistency rather than correctness.
 
 The final section asks whether the gate is wired into CI and
-``tools/pre_push.py`` at all.
+``tools/ci/pre_push.py`` at all.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "contracts" / "metric-tensor-contract.toml"
 IMPLEMENTATION = ROOT / "flagquantum" / "gradients.py"
 
-_GATE_PATH = ROOT / "tools" / "check_metric_tensor_contract.py"
+_GATE_PATH = ROOT / "tools" / "validation/check_metric_tensor_contract.py"
 _GATE_SPEC = importlib.util.spec_from_file_location(
     "check_metric_tensor_contract", _GATE_PATH
 )
@@ -220,8 +220,8 @@ def test_the_route_names_no_symbol_of_the_declaration() -> None:
 def test_every_forbidden_symbol_is_something_the_declaration_exposes() -> None:
     """A prohibition about a name that does not exist is not a prohibition."""
 
-    from flagquantum.core import operator_schema
-    from flagquantum.core.operator_schema import OperatorSchema
+    from flagquantum.core.operators import schema as operator_schema
+    from flagquantum.core.operators.schema import OperatorSchema
 
     for symbol in _contract()["unread"]["symbols"]:
         assert (
@@ -507,10 +507,10 @@ def test_a_state_producing_mode_asked_for_on_a_noisy_program_is_refused(
     point = torch.tensor([0.4, -0.9], dtype=torch.float64)
     with pytest.raises(ValidationError, match="stable noisy execution supports"):
         gradient_module.metric_tensor(
-            noisy, point, options=fq.ExecutionOptions(mode=mode)
+            noisy, point, options=fq.ExecutionOptions(method=mode)
         )
     with pytest.raises(ValidationError, match="stable noisy execution supports"):
-        fq.run(noisy(point), options=fq.ExecutionOptions(mode=mode))
+        fq.run(noisy(point), options=fq.ExecutionOptions(method=mode))
 
 
 def test_the_stabilizer_mode_serves_no_state_and_is_not_approximated() -> None:
@@ -531,14 +531,14 @@ def test_the_stabilizer_mode_serves_no_state_and_is_not_approximated() -> None:
         gradient_module.metric_tensor(
             _GATE._witness_builder(witness),
             point,
-            options=fq.ExecutionOptions(mode="stabilizer"),
+            options=fq.ExecutionOptions(method="stabilizer"),
         )
     clifford = fq.Circuit(1, dtype=torch.complex128)
     clifford.h(0)
     clifford.ry(0, theta=0.4)
     message = ""
     with pytest.raises(CapabilityError) as refusal:
-        fq.run(clifford, options=fq.ExecutionOptions(mode="stabilizer", shots=100))
+        fq.run(clifford, options=fq.ExecutionOptions(method="stabilizer", shots=100))
     message = str(refusal.value)
     assert (
         "optional dependency" in message or "is not a Clifford gate" in message
@@ -658,9 +658,9 @@ def test_the_gate_runs_in_ci_and_before_push() -> None:
     """A gate that no workflow invokes is a script, not a gate."""
 
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "python tools/check_metric_tensor_contract.py" in workflow
-    pre_push = (ROOT / "tools/pre_push.py").read_text(encoding="utf-8")
-    assert '"tools/check_metric_tensor_contract.py"' in pre_push
+    assert "python tools/validation/check_metric_tensor_contract.py" in workflow
+    pre_push = (ROOT / "tools/ci/pre_push.py").read_text(encoding="utf-8")
+    assert '"tools/validation/check_metric_tensor_contract.py"' in pre_push
 
 
 def test_the_gate_reports_what_it_measured(capsys: pytest.CaptureFixture[str]) -> None:

@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 
 
 def _circuit(n_wires: int, depth: int) -> fq.Circuit:
@@ -37,9 +38,9 @@ def main() -> None:
         depth = int(benchmark["depth"])
         circuit = _circuit(n_wires, depth)
         noise = (
-            fqn.NoiseModel()
-            .add("ry", fqn.amplitude_damping_channel(0.002))
-            .add("cx", fqn.depolarizing_channel(0.005))
+            fqn_noise.NoiseModel()
+            .add("ry", fqn_channels.amplitude_damping_channel(0.002))
+            .add("cx", fqn_channels.depolarizing_channel(0.005))
         )
         if noise.identity != benchmark["noise_model_identity"]:
             raise ValueError(f"noise identity mismatch in {source}")

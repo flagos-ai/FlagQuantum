@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from tools.ci_cpu_budget import GIB, controller_directories, read_limits, select_workers
+from tools.ci.ci_cpu_budget import (
+    GIB,
+    controller_directories,
+    read_limits,
+    select_workers,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -106,7 +111,7 @@ def test_probe_uses_affinity_quota_memory_and_exports_report(
 ) -> None:
     import json
 
-    from tools import ci_cpu_budget as budget
+    from tools.ci import ci_cpu_budget as budget
 
     monkeypatch.setattr(
         budget.os, "sched_getaffinity", lambda _: set(range(32)), raising=False
@@ -148,7 +153,7 @@ def test_launcher_budget_accounts_for_nested_eight_rank_processes(
     shared: bool,
     expected: int,
 ) -> None:
-    from tools.ci_cpu_budget import select_distributed_workers
+    from tools.ci.ci_cpu_budget import select_distributed_workers
 
     assert select_distributed_workers(cpus, memory_gib * GIB, shared) == expected
 
@@ -184,7 +189,7 @@ def test_mc550_service_budget_uses_its_own_quota_without_double_reservation(
 ) -> None:
     import json
 
-    from tools import ci_cpu_budget as budget
+    from tools.ci import ci_cpu_budget as budget
 
     group = tmp_path / service
     group.mkdir()
@@ -228,7 +233,7 @@ def test_mc550_service_budget_uses_its_own_quota_without_double_reservation(
 def test_isolated_launcher_budget_fits_all_child_ranks(
     cpus: float, memory_gib: int, shared: bool, expected: int
 ) -> None:
-    from tools.ci_cpu_budget import select_distributed_workers
+    from tools.ci.ci_cpu_budget import select_distributed_workers
 
     assert (
         select_distributed_workers(cpus, memory_gib * GIB, shared, dedicated=True)
@@ -242,7 +247,7 @@ def test_container_inherits_stricter_host_service_budget(
 ):
     import json
 
-    from tools import ci_cpu_budget as budget
+    from tools.ci import ci_cpu_budget as budget
 
     host = tmp_path / "host.json"
     host.write_text(
@@ -287,3 +292,51 @@ def test_container_inherits_stricter_host_service_budget(
     monkeypatch.setenv("RUNNER_NAME", "cpu02")
     with pytest.raises(RuntimeError, match="another runner"):
         budget.main()
+
+
+@pytest.mark.parametrize(
+    "cpus,dedicated,threads", [(4, True, 4), (4, False, 2), (1, True, 1), (2, False, 1)]
+)
+def test_exclusive_case_uses_one_worker_within_the_existing_service_budget(
+    tmp_path, monkeypatch, cpus, dedicated, threads
+):
+    import json
+
+    from tools.ci import ci_cpu_budget as budget
+
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setenv("RUNNER_NAME", "bounded-test-service")
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("GITHUB_ENV", str(tmp_path / "environment"))
+    monkeypatch.delenv("FQ_CI_HOST_BUDGET", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(
+        budget.os, "sched_getaffinity", lambda _: set(range(32)), raising=False
+    )
+    monkeypatch.setattr(
+        budget.os,
+        "sysconf",
+        lambda name: 4096 if name == "SC_PAGE_SIZE" else 32 * GIB // 4096,
+    )
+    monkeypatch.setattr(
+        budget,
+        "controller_directories",
+        lambda: {"cpu": [tmp_path], "memory": [tmp_path]},
+    )
+    monkeypatch.setattr(budget, "read_limits", lambda _: ([float(cpus)], [24 * GIB]))
+    monkeypatch.setattr(budget, "is_dedicated_cpu_service", lambda _: dedicated)
+    budget.main(exclusive_test=True)
+    exported = dict(
+        line.split("=", 1)
+        for line in (tmp_path / "environment").read_text().splitlines()
+    )
+    report = json.loads(
+        (Path(exported["FQ_CI_REPORT_DIR"]) / "resources.json").read_text()
+    )
+    assert report["workers"] == 1
+    assert report["threads_per_worker"] == threads
+    assert report["effective_cpus"] == cpus
+    assert report["shared_registrations_budgeted"] == (1 if dedicated else 2)
+    assert exported["FQ_PYTEST_WORKERS"] == "1"
+    for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        assert exported[name] == str(threads)

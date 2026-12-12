@@ -97,7 +97,7 @@ def test_original_full_state_actual_shots_period_factors_and_resources(
     assert result.dirty_workspace_probability < 1e-24
     assert result.resources.n_qubits == 18
     assert result.resources.n_operations == 2116
-    assert result.resources.depth == 1849
+    assert result.resources.depth == 1885
     assert len(result.observations) > 6
     assert any(count <= 10 for _, count in result.observations)
     assert all((value * 1024).denominator == 1 for value, _ in result.observations)

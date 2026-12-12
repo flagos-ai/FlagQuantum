@@ -14,13 +14,12 @@ from examples.synthesis.tutorials.basics.quantum_programming.execution_tutorial.
 from flagquantum import synth
 from flagquantum.compiler.basis_conversion import convert_basis
 from flagquantum.core.ir import CircuitIR
-from flagquantum.noise import (
-    NoiseModel,
-    ReadoutError,
+from flagquantum.core.noise import NoiseModel, ReadoutError
+from flagquantum.core.operators.channels import (
     depolarizing_channel,
     two_qubit_depolarizing_channel,
 )
-from flagquantum.services import capabilities
+from flagquantum.runtime import describe_runtime_capabilities
 from flagquantum.synth import CX, H, Output, QArray, QBit, allocate, qfunc
 
 SEED = 7
@@ -77,7 +76,7 @@ def square_counts(program: synth.Program, shots: int) -> dict[tuple[int, int], i
     x, y = program.registers["x"], program.registers["y"]
     result = fq.run(
         program.circuit,
-        options=fq.ExecutionOptions(mode="statevector", shots=shots, seed=SEED),
+        options=fq.ExecutionOptions(method="statevector", shots=shots, seed=SEED),
         outputs=fq.counts((*x, *y)),
     )
     return {
@@ -117,7 +116,7 @@ def noisy_ghz(
     model = gate_noise(circuit, profile)
     prepared = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="density_matrix"),
+        options=fq.ExecutionOptions(method="density_matrix"),
         outputs=fq.density_matrix(),
         noise_model=model,
     )
@@ -126,7 +125,7 @@ def noisy_ghz(
     observed = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="density_matrix", shots=DEFAULT_SHOTS, seed=SEED
+            method="density_matrix", shots=DEFAULT_SHOTS, seed=SEED
         ),
         outputs=(fq.counts(), fq.probabilities()),
         noise_model=model,
@@ -139,18 +138,20 @@ def noisy_ghz(
 
 
 def ideal_state(program: synth.Program) -> torch.Tensor:
-    result = fq.run(program.circuit, options=fq.ExecutionOptions(mode="statevector"))
+    result = fq.run(program.circuit, options=fq.ExecutionOptions(method="statevector"))
     return cast(torch.Tensor, result.statevector()).reshape(-1)
 
 
 def mps_counts(program: synth.Program) -> dict[str | int, int]:
     result = fq.run(
         program.circuit,
-        options=fq.ExecutionOptions(mode="mps", shots=DEFAULT_SHOTS, seed=SEED),
+        options=fq.ExecutionOptions(method="mps", shots=DEFAULT_SHOTS, seed=SEED),
         outputs=fq.counts(),
     )
     return cast(dict[str | int, int], result.counts[0])
 
 
 def backend_names() -> tuple[str, ...]:
-    return tuple(sorted(cast(dict[str, object], capabilities()["backends"])))
+    return tuple(
+        sorted(cast(dict[str, object], describe_runtime_capabilities()["backends"]))
+    )

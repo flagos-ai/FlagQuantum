@@ -34,7 +34,7 @@ def run_example() -> None:
         solution.magnitude_relative_distance_percent,
     )
     print("Complex relative distance:", solution.complex_relative_distance)
-    print(plot_solution(solution, Path("artifacts/development/hhl_workshop")))
+    print(plot_solution(solution, Path("artifacts/validation/hhl_workshop")))
 
 
 if __name__ == "__main__":

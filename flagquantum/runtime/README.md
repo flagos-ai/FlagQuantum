@@ -1,5 +1,12 @@
 # Runtime
 
+Training and fq.Module implementation live in `training/`; checkpoints in `checkpointing.py`; execution/trajectory results and count statistics in `results/`; profile definitions in `profiles/`; measured MPS profiling in `observability/`; evolution composition in `evolution/`. Remote deployment planning lives in `planner/deployment.py`. Per-trajectory seed ownership remains in `trajectories/rng.py`, where it belongs to execution lifecycle.
+
+Bounded named-result views live in `results/readout.py`; native-result type
+admission shares `results/adapters.py`. They inspect an already checked result
+without planning or executing its program again. The old Synth reader and MPS
+result helper modules are removed; numerical contractions remain in Simulation.
+
 Turn a quantum program or accepted execution plan into an observable execution
 attempt. The design goal is consistent program, gradient, and result semantics
 across local, distributed, and remote resources, with a direct local fast path.
@@ -130,7 +137,7 @@ not a common execution-plan or backend capability claim. Training remains
 `prediction = model(x)`, loss, `backward()`, and `optimizer.step()`; model weights
 remain registered PyTorch parameters, not a user-managed runtime input dictionary.
 
-For the shortest hybrid training workflow, run `python examples/quick_start.py`.
+For the shortest hybrid training workflow, run `python examples/training/quick_start.py`.
 For initialization, freezing, optimizer membership, and current checkpoint
 behavior, read [Training parameters](../../docs/guides/TRAINING_PARAMETERS.md)
 and run `python -m examples.local.train_parameters`. Qualified v3 checkpoints
@@ -161,7 +168,7 @@ allocation or source decoding. Version 1.2 requires exactly one ordered
 outcome, event, classical bit or feedback record is produced. Rehashing cannot
 bypass the version or source semantics.
 
-Run `python -m examples.ising_braid_execution` for direct execution, exact JSON
+Run `python -m examples.simulation.ising_braid_execution` for direct execution, exact JSON
 replay and explicit terminal QND charge sampling. It reports plan 1.1, null qubit
 count, state shape `(1, 2, 2)`, `P(psi): 0.5`, exact replay and 2,000 terminal
 shots without changing caller RNG state. This bounded CPU complex128 route has
@@ -177,16 +184,21 @@ MeasurementResult; no native result wrapper is introduced.
 | Representation lifecycle | [executors/](executors/README.md) |
 | Shared rank coordination | [distributed/](distributed/README.md) |
 | Stochastic work and recovery | [trajectories/](trajectories/README.md) |
-| PyTorch model and optimization loop | [module.py](module.py), [training.py](training.py) |
+| PyTorch model and optimization loop | [module.py](module.py), [training](training/__init__.py) |
 
 ## Verify a change
+
+For backend/device changes, follow the
+[simulation route maintenance guide](../../docs/development/SIMULATION_ROUTE_MAINTENANCE.md).
+Route admission lives in simulation_routes.py; reuse existing executors and
+Compute device resolution rather than duplicating a simulator per device.
 
 From the repository root:
 
 ```bash
 python -m pytest tests/integration/test_cpu_vertical_slice.py tests/team/runtime -q
-python tools/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_architecture.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 Preserve the accepted plan, reject unsupported requirements before numerical
@@ -230,7 +242,7 @@ state storage remains 64 bytes. This single fixed-sector CPU path adds no
 multi-trajectory batching, gradient, feedback, other sector or hardware claim.
 
 
-One native Rydberg presence trajectory is planned by `flagquantum.lindblad.plan`
+One native Rydberg presence trajectory is planned by `flagquantum.runtime.evolution.plan`
 with explicit `ExecutionOptions(shots=1, seed=...)` and run by `fq.run(plan)`.
 Runtime owns 1.8 options/environment admission, private drawing and canonical
 ExecutionResult/MeasurementResult assembly. Simulation retains numerical work.
@@ -247,4 +259,19 @@ recorded numeric results as `.fqx` experiments without executing a program.
 `experiment.py` owns archive validation and result binding; `_experiment_codec.py`
 owns bounded JSON and tensor encoding. Historical plans remain data; existing
 live execution-plan validation is unchanged. See the [format reference](../../docs/reference/EXPERIMENT_FILES.md)
-and [CPU example](../../examples/save_experiment.py).
+and [CPU example](../../examples/training/save_experiment.py).
+
+## Internal Dynamic condition helpers
+
+`dynamic/_conditions.py` owns `classical_width` and `instruction_conditions`.
+Internal consumers import that module directly. The Dynamic runtime package
+removes only its unused underscored aliases and their internal export-list
+entries. Public `flagquantum.dynamic.DynamicCircuit` and experimental task
+entry points retain their declared exports and identities; construction/IR
+relocation remains in the existing PR1084-gated family.
+
+## Physical output readout
+
+Ising and Rydberg presence plan execution retain admission, replay, operator
+placement and output/evidence assembly. Their final physical observable
+contractions call the existing Dynamics owners directly.

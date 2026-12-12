@@ -9,12 +9,12 @@ import torch
 
 import flagquantum.simulation.statevector.diagonal_matrix_dispatch as dispatch
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
+    _apply_diagonal_matrix,
     _diagonal_matrix_dispatch_enabled,
     _diagonal_matrix_kernel_match,
     _diagonal_matrix_shape_supported,
     _require_diagonal_matrix_kernel,
 )
-from flagquantum.simulation.statevector.operations import _apply_diagonal_matrix
 
 pytestmark = pytest.mark.unit
 
@@ -104,14 +104,16 @@ def test_diagonal_matrix_cpu_preserves_reference_and_lazy_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FQ_TRITON_DIAGONAL_MATRIX", "1")
-    sys.modules.pop("flagquantum.kernels.triton.statevector_diagonal", None)
+    sys.modules.pop("flagquantum.simulation.kernels.triton.statevector.diagonal", None)
     state = torch.randn(1, 1 << 4, dtype=torch.complex64)
     matrix = torch.diag(torch.randn(4, dtype=torch.complex64))
 
     actual = _apply_diagonal_matrix(state, matrix, (0, 3), 4)
 
     assert actual.shape == state.shape
-    assert "flagquantum.kernels.triton.statevector_diagonal" not in sys.modules
+    assert (
+        "flagquantum.simulation.kernels.triton.statevector.diagonal" not in sys.modules
+    )
 
 
 def test_diagonal_matrix_runtime_falls_back_when_support_rejects(
@@ -138,20 +140,14 @@ def test_diagonal_matrix_public_path_uses_catalog(
 ) -> None:
     monkeypatch.setenv("FQ_TRITON_DIAGONAL_MATRIX", "1")
     routes: list[str] = []
-    require_cataloged_kernel = dispatch._require_diagonal_matrix_kernel
+    load_launcher = dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        dispatch,
-        "_require_diagonal_matrix_kernel",
-        capture_catalog_route,
+        dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     state = torch.randn(1, 1 << 16, device="cuda", dtype=torch.complex64)
     diagonal = torch.randn(4, device="cuda", dtype=torch.complex64)

@@ -42,7 +42,7 @@ def _module(**options: object) -> fq.Module:
         1,
         init=torch.tensor([0.2], dtype=torch.float64),
         dtype=torch.float64,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(**options)),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(**options)),
     )
 
 
@@ -54,7 +54,7 @@ def _fill(module: fq.Module, value: float) -> None:
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
 def test_a_bound_non_finite_angle_is_refused(mode: str, value: float) -> None:
-    module = _module(mode=mode)
+    module = _module(method=mode)
     module()
     _fill(module, value)
 
@@ -242,7 +242,7 @@ def test_the_jax_backend_refuses_the_same_way(mode: str, value: float) -> None:
         init=torch.tensor([0.2], dtype=torch.float64),
         dtype=torch.float64,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend="jax", mode=mode)
+            options=fq.ExecutionOptions(backend="jax", method=mode)
         ),
     )
     module()
@@ -266,7 +266,7 @@ def test_a_hamiltonian_objective_refuses_before_it_reports_an_energy(
     unnoticed. The bound angle is still invalid and must still be refused.
     """
 
-    from flagquantum.algorithms import Hamiltonian, pauli_term
+    from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 
     module = fq.Module(
         _square_builder,
@@ -292,7 +292,7 @@ def test_the_issue_reproduction_refuses_on_the_jax_backend() -> None:
     """
 
     pytest.importorskip("jax")
-    from flagquantum.algorithms import Hamiltonian, pauli_term
+    from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 
     module = fq.Module(
         _square_builder,
@@ -301,7 +301,7 @@ def test_the_issue_reproduction_refuses_on_the_jax_backend() -> None:
         dtype=torch.float64,
         hamiltonian=Hamiltonian([pauli_term(0.0, "Z", (0,))]),
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend="jax"),
+            options=fq.ExecutionOptions(backend="jax"),
             observable="hamiltonian",
         ),
     )

@@ -10,13 +10,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..lowering.operand_semantics import _operand_symmetry
 from ..optimization.ordering_barrier import is_ordering_barrier
 from .coupling import CouplingMap
 from .directed_topology import DirectedCouplingMap
 from .link_error_rates import LinkErrorRates as LinkErrorRates
-from .link_error_rates import _quantized as _quantized
 
 
 class _TopologyCostModel:

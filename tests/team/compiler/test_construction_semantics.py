@@ -4,12 +4,12 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.verification.bindings import verify_bindings
-from flagquantum.compiler._construction.verification.profile import (
+from flagquantum.compiler.construction.verification.bindings import verify_bindings
+from flagquantum.compiler.construction.verification.profile import (
     uint_type,
     verify_construction,
 )
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Block,
     HybridProgram,
     IRType,
@@ -19,7 +19,7 @@ from flagquantum.compiler._hybrid.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 
 pytestmark = pytest.mark.unit
 
@@ -42,7 +42,7 @@ def test_binding_rejects_unverified_undefined_return() -> None:
     )
     with pytest.raises(HybridVerificationError, match="construction.ssa.use"):
         verify_bindings(
-            (broken,), {x.id: (0, 1, 2)}, (3, 4, 5), entry="identity", n_wires=6
+            (broken,), {x.id: (0, 1, 2)}, (3, 4, 5), entry="identity", n_qubits=6
         )
 
 
@@ -77,7 +77,7 @@ def test_source_effects_are_not_silently_reinterpreted(opcode: str) -> None:
         verify_construction((unsupported,), entry="identity")
     with pytest.raises(HybridVerificationError, match="operation.unsupported"):
         verify_bindings(
-            (unsupported,), {x.id: (0, 1, 2)}, (3, 4, 5), entry="identity", n_wires=6
+            (unsupported,), {x.id: (0, 1, 2)}, (3, 4, 5), entry="identity", n_qubits=6
         )
 
 
@@ -136,7 +136,7 @@ def test_unknown_workspace_assertion_is_not_a_proof() -> None:
             {x.id: (0, 1, 2)},
             (3, 4, 5),
             entry="identity",
-            n_wires=7,
+            n_qubits=7,
             workspace=(6,),
             workspace_state="measured_zero",
         )

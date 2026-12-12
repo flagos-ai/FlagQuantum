@@ -73,7 +73,7 @@ the ones no amplitude store can hold.
   probability the frames before it did not fire. Handing the engine the caller's
   own weights would make every frame after the first too rare.
 - That class is decided by the operators, not by the instruction's name, and
-  `flagquantum.noise.KrausChannel.unitary_mixture` is what decides it. A channel
+  `flagquantum.core.operators.channels.KrausChannel.unitary_mixture` is what decides it. A channel
   the engine cannot express is refused rather than approximated: a depolarizing
   channel is four frames and samples as four frames, a two-qubit depolarizing
   channel is sixteen, an amplitude damping or thermal relaxation channel is not a
@@ -448,7 +448,7 @@ regression were verified separately from replacement fakes. Focused tests passed
 across disjoint groups: 12,028 passed and 246 skipped. Historical failed attempts
 and approved recovery evidence are retained; this was not one uninterrupted run.
 Start with `tests/team/simulation/test_embedded_stabilizer_engine.py` and the
-public workflow in `examples/stabilizer_sampling.py`. Final-head publication and
+public workflow in `examples/simulation/stabilizer_sampling.py`. Final-head publication and
 actual-main acceptance remain separate gates; no maturity or parity is promoted.
 
 ## Embedded external Stim text experiments
@@ -462,3 +462,11 @@ complete detector and observable shape. Marker-free builds use the Stim SDK.
 The FlagQuantum memory-circuit text exporter still uses the SDK.
 Start with `tests/team/simulation/test_stim_annotated_engine.py` for exact-model
 and original-circuit checks.
+
+## Annotated circuit text
+
+`_circuit_text.py` owns annotated Stim text/source conversion. Consumers import
+that module directly; `engine.py` keeps its public engine and validation work.
+Run `tests/team/simulation/test_stim_annotated_engine.py`,
+`test_stim_memory_export.py` and `test_terminal_readout_conversion_conformance.py`
+for the existing embedded/reference replacement workflows.

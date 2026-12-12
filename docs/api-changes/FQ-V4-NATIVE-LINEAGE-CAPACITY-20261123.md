@@ -25,7 +25,7 @@ Both stop with `native_input_instructions exceeds record limit 4096` in
 exceed the existing 4,096 cap. The diagnostic records sizes before invoking the
 original constructor validator unchanged. Both have 64 rewrite blocks; maximum
 source index is 2,639. Complete outcomes and diagnostic are checked into PR #1326
-under `docs/development/evidence/program-artifact-delivered-workflows.json` and
+under `artifacts/validation/program-artifact-delivered-workflows.json` and
 `program-artifact-v4-record-counts.json`. These are inspected development inputs,
 not held-out evidence or comparative resource measurements.
 
