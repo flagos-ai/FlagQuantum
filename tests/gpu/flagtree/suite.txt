@@ -3,6 +3,7 @@
 -p
 no:cacheprovider
 tests/gpu/test_flagtree_kernel_provider.py
+tests/integration/test_ascend_flagtree_statevector.py
 tests/unit/test_statevector_reversible_3q_triton.py
 tests/unit/test_statevector_reversible_3q_catalog_dispatch.py
 tests/unit/test_statevector_swap_triton.py

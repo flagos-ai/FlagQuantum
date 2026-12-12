@@ -117,6 +117,7 @@ import hashlib
 import importlib
 import inspect
 import io
+import os
 import re
 import subprocess
 import sys
@@ -925,12 +926,18 @@ class DocumentationCensus:
 
 def _repository_files(root: Path) -> tuple[str, ...]:
     # core.worktree may point at another checkout in a shared repository. The
-    # census must enumerate the same tree it subsequently reads, without changing
-    # shared configuration or exporting GIT_WORK_TREE to fixture-created repos.
+    # census must enumerate the same tree it subsequently reads.
+    resolved_root = root.resolve()
+    environment = os.environ.copy()
+    if not Path.cwd().resolve().is_relative_to(resolved_root):
+        # CI uses a temporary index for its own checkout. Scanning a different
+        # repository must discover that repository's Git directory and index.
+        for name in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
+            environment.pop(name, None)
     listed = subprocess.run(
         [
             "git",
-            f"--work-tree={root.resolve()}",
+            f"--work-tree={resolved_root}",
             "ls-files",
             "--cached",
             "--others",
@@ -938,6 +945,7 @@ def _repository_files(root: Path) -> tuple[str, ...]:
             "-z",
         ],
         cwd=root,
+        env=environment,
         capture_output=True,
         check=True,
         timeout=60,
