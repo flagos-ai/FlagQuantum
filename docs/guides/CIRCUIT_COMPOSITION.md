@@ -195,9 +195,9 @@ payload["instructions"][0].pop("metadata")
 unnamed = fq.Circuit.from_ir(fq.CircuitIR.from_dict(payload))
 
 composed = fq.Circuit(1).compose(noisy)
-print(fq.plan(composed).mode, fq.plan(composed).state_bytes)
+print(fq.plan(composed).method, fq.plan(composed).state_bytes)
 # density_matrix 32
-print(fq.plan(unnamed).mode, fq.plan(unnamed).state_bytes)
+print(fq.plan(unnamed).method, fq.plan(unnamed).state_bytes)
 # statevector 16  -- half the memory, and a mode that cannot hold the channel
 ```
 

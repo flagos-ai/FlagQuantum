@@ -36,7 +36,7 @@ def test_qfunc_exports_openqasm_and_builds_an_offline_deployment_package(
     validate_deployment_package(package)
 
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     amplitude = 1 / math.sqrt(2)
     expected = torch.tensor([amplitude, 0, 0, amplitude], dtype=torch.complex128)

@@ -35,7 +35,7 @@ def test_dynamic_plan_is_deterministic_and_uses_existing_plan_v1() -> None:
     assert isinstance(first, fq.ExecutionPlan)
     assert first.schema_version == "1.0"
     assert first.identity == second.identity
-    assert first.mode == "statevector"
+    assert first.method == "statevector"
     assert first.backend == "pytorch"
     assert first.device == "cpu"
     assert first.world_size == 1
@@ -65,7 +65,7 @@ def test_dynamic_plan_round_trip_preserves_program_options_and_identity() -> Non
     assert source.measurements == ()
     assert payload["resolved_options"]["shots"] == 64
     assert payload["resolved_options"]["seed"] == 11
-    assert payload["decision"]["mode"] == "statevector"
+    assert payload["decision"]["method"] == "statevector"
 
 
 def test_dynamic_plan_tampering_still_fails_under_plan_v1() -> None:
@@ -99,7 +99,7 @@ def test_dynamic_plan_and_direct_run_use_the_same_stable_result_contract() -> No
     ("options", "message"),
     (
         (fq.ExecutionOptions(), "requires a positive shots"),
-        (fq.ExecutionOptions(shots=8, mode="mps"), "mode='auto' only"),
+        (fq.ExecutionOptions(shots=8, method="mps"), "mode='auto' only"),
         (
             fq.ExecutionOptions(shots=8, backend="jax"),
             "backend='auto' or backend='pytorch' only",

@@ -174,7 +174,7 @@ def run_benchmark(
     circuit = _circuit(n, t, topology)
     constructed = time.perf_counter()
     options = fq.ExecutionOptions(
-        mode=mode,
+        method=mode,
         device="cpu",
         precision="complex128",
         allow_approximate=False,
@@ -229,7 +229,7 @@ def _execution_evidence(
     decision = plan.to_dict()["decision"]
     if (
         not isinstance(decision, dict)
-        or decision["mode"] != mode
+        or decision["method"] != mode
         or decision["allow_approximate"] is not False
         or decision["allow_backend_fallback"] is not False
         or result.runtime.get("mode") != mode

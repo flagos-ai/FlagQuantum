@@ -188,6 +188,11 @@ MeasurementResult; no native result wrapper is introduced.
 
 ## Verify a change
 
+For backend/device changes, follow the
+[simulation route maintenance guide](../../docs/development/SIMULATION_ROUTE_MAINTENANCE.md).
+Route admission lives in simulation_routes.py; reuse existing executors and
+Compute device resolution rather than duplicating a simulator per device.
+
 From the repository root:
 
 ```bash

@@ -2,7 +2,9 @@
 
 import argparse
 import json
+
 import torch
+
 import flagquantum as fq
 
 
@@ -19,7 +21,7 @@ def main(steps=80):
         init="uniform",
         seed=42,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(device="cpu", mode="statevector"),
+            options=fq.ExecutionOptions(device="cpu", method="statevector"),
             observable="z_sum",
             observable_qubits=(0,),
         ),

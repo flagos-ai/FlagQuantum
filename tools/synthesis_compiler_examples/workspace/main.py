@@ -81,7 +81,7 @@ def main() -> None:
                 result = fq.run(
                     circuit,
                     options=fq.ExecutionOptions(
-                        mode="statevector",
+                        method="statevector",
                         backend="torch",
                         device="cpu",
                         precision="complex128",

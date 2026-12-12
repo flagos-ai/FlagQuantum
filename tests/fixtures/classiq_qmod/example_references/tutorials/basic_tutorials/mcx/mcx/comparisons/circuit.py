@@ -21,7 +21,7 @@ def run_example() -> None:
     ).selected
     assert selected and selected.target
     options = fq.ExecutionOptions(
-        mode="mps",
+        method="mps",
         precision="complex128",
         allow_approximate=False,
         allow_backend_fallback=False,

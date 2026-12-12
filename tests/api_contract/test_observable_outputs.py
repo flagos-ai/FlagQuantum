@@ -67,10 +67,10 @@ def test_the_exact_expectation_does_not_depend_on_the_representation() -> None:
     )
 
     state = fq.run(
-        circuit, options=fq.ExecutionOptions(mode="statevector"), outputs=outputs
+        circuit, options=fq.ExecutionOptions(method="statevector"), outputs=outputs
     )
     tableau = fq.run(
-        circuit, options=fq.ExecutionOptions(mode="stabilizer"), outputs=outputs
+        circuit, options=fq.ExecutionOptions(method="stabilizer"), outputs=outputs
     )
 
     assert tableau.runtime["execution_path"] == "local_stabilizer"

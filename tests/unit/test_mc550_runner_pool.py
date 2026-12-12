@@ -40,7 +40,10 @@ def test_mc550_slots_do_not_overlap_or_consume_reserved_business_cores() -> None
 def test_mc550_validation_targets_every_exact_slot_only_when_requested() -> None:
     document = yaml.safe_load((ROOT / ".github/workflows/local-gpu.yml").read_text())
     job = document["jobs"]["validate-mc550-pool"]
-    assert job["if"] == "${{ inputs.validate_mc550_pool }}"
+    assert job["if"] == (
+        "${{ !cancelled() && needs.prepare-source.result == 'success' && "
+        "inputs.validate_mc550_pool }}"
+    )
     assert job["strategy"]["matrix"] == {
         "host": ["mc550-111", "mc550-112", "mc550-121", "mc550-122"],
         "slot": [f"cpu{index:02d}" for index in range(1, 17)],
@@ -58,9 +61,9 @@ def test_mc550_validation_targets_every_exact_slot_only_when_requested() -> None
         for step in job["steps"]
         if step.get("name") == "Restore and verify this run's exact source commit"
     )
-    assert 'test "$sha" = "$GITHUB_SHA"' in restore
+    assert 'test "$sha" = "$FQ_GPU_SOURCE_SHA"' in restore
     assert (
-        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$GITHUB_SHA"'
+        'test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"'
         in restore
     )
     assert 'echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"' in restore

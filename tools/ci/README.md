@@ -142,3 +142,14 @@ network transfer. These measurements cover verified download and extraction.
 Independent offline installation and reference tests remain required for each
 job. Fork pull requests retain the GitHub-hosted fallback and its existing
 capacity buckets.
+
+Runtime partitions formerly pinned to A800 and distributed CPU shards use
+flagquantum-core-qualified, the shared pool with validated locked images.
+Previously validated runtime recipients retain their individual routes. Heavy
+coverage partitions use the same shared pool instead of an A800-specific
+matrix flag. The final coverage job also uses the qualified pool because it
+attaches the locked coverage image. The wide full-state oracle retains A800
+affinity for its larger memory budget. Ordinary coverage retains the BW pool
+because MC550 artifact uploads have not yet demonstrated reliable completion.
+Machine families must qualify the required profiles before joining
+cache-dependent pools.

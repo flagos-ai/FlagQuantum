@@ -10,6 +10,11 @@
     "plan": "(program: 'Circuit | CircuitIR | IsingBraidProgram', *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None) -> 'ExecutionPlan'",
     "run": "(program_or_plan: 'Circuit | CircuitIR | ExecutionPlan | IsingBraidProgram | LindbladPlan | SynthesisProgram', *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None, compiler: 'str | None' = None, target: 'str | None' = None, target_qubits: 'Sequence[int] | None' = None, shots: 'int | None' = None, name: 'str | None' = None) -> 'ExecutionResult'"
   },
+  "simulation_method_rename": {
+    "proposal": "docs/api-changes/FQ-SIMULATION-METHOD-20261210.md",
+    "authorized": true,
+    "compatibility": false
+  },
   "contract": {
     "kind": "immutable_factory_value",
     "public_constructor": false,
@@ -23,7 +28,7 @@
       {"name": "options_fingerprint", "type": "str"},
       {"name": "environment_fingerprint", "type": "str"},
       {"name": "compiler_fingerprint", "type": "str"},
-      {"name": "mode", "type": "str"},
+      {"name": "method", "type": "str"},
       {"name": "backend", "type": "str"},
       {"name": "device", "type": "str"},
       {"name": "target", "type": "str"},

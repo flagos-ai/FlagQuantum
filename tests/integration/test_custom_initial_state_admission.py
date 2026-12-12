@@ -61,7 +61,7 @@ def test_custom_initial_state_refuses_before_compilation_or_execution(
 def test_input_admission_precedes_representation_selection(mode: str) -> None:
     circuit = fq.Circuit(1, inputs=torch.tensor([0, 1], dtype=torch.complex128))
     with pytest.raises(CapabilityError, match="custom initial states"):
-        fq.run(circuit, options=fq.ExecutionOptions(mode=mode))
+        fq.run(circuit, options=fq.ExecutionOptions(method=mode))
 
 
 def test_direct_state_preserves_complex_input_and_input_gradients() -> None:

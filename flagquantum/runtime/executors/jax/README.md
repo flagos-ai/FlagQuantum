@@ -21,7 +21,15 @@ Representation-specific modules do not belong in this directory root. Move a
 helper into a subpackage when only that representation consumes it; do not add
 a forwarding module at the old path.
 
-For local execution, start with `kernel.py`. For MPS circuit lowering and the
+For local model execution, start with `kernel.py`. For the
+unified `ExecutionOptions(backend="jax")` statevector entry, see
+`statevector/local.py`: it bridges Torch gate-matrix gradients to the JAX
+matrix-program evolution owned by Simulation. Run
+`pytest tests/api_contract/test_simulation_routes.py -q` for forward, replay,
+precision and optimizer-update checks. The unified route is unbatched and
+single-device; it does not change the expert distributed routes.
+
+For MPS circuit lowering and the
 nearest-neighbor CX fast-path decision, start with `mps/lowering.py`. The latter
 may recognize and lower circuit structure, but delegates tensor initialization,
 updates, contraction, and observable evaluation to Simulation. Same-wire gate

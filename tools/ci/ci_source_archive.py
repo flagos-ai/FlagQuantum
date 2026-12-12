@@ -548,7 +548,7 @@ def _source_artifact_zip(url: str, token: str, deadline: float, size: int) -> by
     """Bound parallel range reads and verify the assembled archive downstream."""
     if not 0 < size <= 128 * 1024 * 1024:
         raise ValueError("Source artifact size exceeds its byte limit")
-    block = 4 * 1024 * 1024
+    block = 256 * 1024
     first, location = _source_artifact_range(url, token, deadline, 0, 0, size)
     print(f"Recovered first {len(first)} source artifact bytes", flush=True)
     if len(first) == size:
@@ -716,7 +716,9 @@ def download_source_artifact(
     base = f"{api.rstrip('/')}/repos/{repository}/actions"
     print("Verifying source artifact workflow identity", flush=True)
     run = json.loads(
-        _source_artifact_bytes(f"{base}/runs/{run_id}", token, deadline, 1048576)
+        _source_artifact_bytes(
+            f"{base}/runs/{run_id}/attempts/{attempt}", token, deadline, 1048576
+        )
     )
     if (
         not isinstance(run, dict)

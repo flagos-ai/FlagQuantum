@@ -53,7 +53,7 @@ def test_reset_program_keeps_mixed_channel_and_named_outputs() -> None:
 def _options(**changes: Any) -> fq.ExecutionOptions:
     return replace(
         fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             backend="torch",
             device="cpu",
             precision="complex128",
@@ -265,7 +265,7 @@ def test_unsupported_arguments_fail_before_treating_them_as_contracts() -> None:
 @pytest.mark.parametrize(
     "changes",
     [
-        {"mode": "density_matrix"},
+        {"method": "density_matrix"},
         {"allow_approximate": True},
         {"allow_backend_fallback": True},
         {"batch_size": 2},

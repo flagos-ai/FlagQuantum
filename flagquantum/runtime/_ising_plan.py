@@ -101,7 +101,7 @@ def plan_ising(
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     if (
-        resolved.mode not in {"auto", "density_matrix"}
+        resolved.method not in {"auto", "density_matrix"}
         or resolved.backend not in {"auto", "pytorch"}
         or resolved.device.split(":", 1)[0] not in {"auto", "cpu", "flagos"}
         or resolved.target not in {"auto", "state", "expectation"}
@@ -134,7 +134,7 @@ def plan_ising(
         raise CapabilityError("Ising execution requires world_size=1")
     resolved = replace(
         resolved,
-        mode="density_matrix",
+        method="density_matrix",
         backend="pytorch",
         device="cpu" if resolved.device == "auto" else resolved.device,
         target=(
@@ -146,7 +146,7 @@ def plan_ising(
     decision = {
         name: getattr(resolved, name)
         for name in (
-            "mode",
+            "method",
             "backend",
             "device",
             "target",
@@ -302,7 +302,7 @@ def validate_ising_payload(values: Mapping[str, Any]) -> dict[str, Any]:
     resolved = _validate_plan_options(values)
     sampled = values["version"] == "1.3"
     expected = ExecutionOptions(
-        mode="density_matrix",
+        method="density_matrix",
         backend="pytorch",
         device=resolved["device"],
         target=resolved["target"],
@@ -346,7 +346,7 @@ def validate_ising_payload(values: Mapping[str, Any]) -> dict[str, Any]:
     for name, concrete in resolved.items():
         value = requested[name]
         if value is None or (
-            name in {"mode", "backend", "device", "target"} and value == "auto"
+            name in {"method", "backend", "device", "target"} and value == "auto"
         ):
             continue
         if value != concrete:
@@ -514,7 +514,7 @@ def execute_ising_plan(plan: ExecutionPlan) -> ExecutionResult:
         value=torch.stack(values, dim=1) if values else None,
         measurements=tuple(measurements),
         runtime={
-            "mode": "density_matrix",
+            "method": "density_matrix",
             "backend": "pytorch",
             "device": str(state.device),
             "precision": "complex128",

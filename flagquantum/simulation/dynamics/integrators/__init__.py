@@ -21,9 +21,9 @@ from collections.abc import Callable, Mapping
 
 import torch
 
-from .crank_nicolson import _crank_nicolson_interval
-from .krylov import _krylov_exponential_interval
-from .runge_kutta import _runge_kutta_4_step
+from ..torch.integrators.crank_nicolson import _crank_nicolson_interval
+from ..torch.integrators.krylov import _krylov_exponential_interval
+from ..torch.integrators.runge_kutta import _runge_kutta_4_step
 
 RUNGE_KUTTA = "runge-kutta"
 CRANK_NICOLSON = "crank-nicolson"

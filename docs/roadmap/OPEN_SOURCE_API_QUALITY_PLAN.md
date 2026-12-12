@@ -120,7 +120,7 @@ obscures precedence and reproducibility. Use immutable shared options:
 
 ```python
 options = fq.ExecutionOptions(
-    mode="auto",
+    method="auto",
     backend="auto",
     device="auto",
     batch_size=1,
@@ -360,7 +360,7 @@ circuit = (
     .cx(0, 1)
 )
 options = fq.ExecutionOptions(
-    mode="auto",
+    method="auto",
     backend="auto",
     device="auto",
     batch_size=1,

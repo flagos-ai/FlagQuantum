@@ -173,7 +173,7 @@ def _validate_options(options: ExecutionOptions | None, ir: CircuitIR) -> None:
         raise CirqSimulatorExecutionError("options.backend must be 'cirq_simulator'")
     if options.device not in {None, "cpu"}:
         raise CirqSimulatorExecutionError("Cirq execution requires device='cpu'")
-    if options.mode not in {None, "auto", "statevector"}:
+    if options.method not in {None, "auto", "statevector"}:
         raise CirqSimulatorExecutionError(
             "Cirq execution supports mode='auto' or 'statevector'"
         )

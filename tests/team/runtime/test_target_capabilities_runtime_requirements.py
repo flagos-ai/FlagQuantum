@@ -48,7 +48,7 @@ def _requirements_from_existing_plan(plan: object) -> tuple[_Requirement, ...]:
     decision = payload["decision"]
     environment = payload["environment_requirements"]
     return (
-        _Requirement("execution.mode", decision["mode"]),
+        _Requirement("execution.mode", decision["method"]),
         _Requirement("device.kind", environment["device_kind"]),
         _Requirement("precision.effective", decision["precision"]),
         _Requirement("device.count", decision["world_size"]),
@@ -144,7 +144,7 @@ def test_existing_plan_adapter_keeps_requirements_separate_from_facts() -> None:
     plan = fq.plan(
         fq.Circuit(2).h(0).cx(0, 1),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             precision="complex128",
             memory_limit_bytes=4096,

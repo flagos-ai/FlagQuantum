@@ -507,10 +507,10 @@ def test_a_state_producing_mode_asked_for_on_a_noisy_program_is_refused(
     point = torch.tensor([0.4, -0.9], dtype=torch.float64)
     with pytest.raises(ValidationError, match="stable noisy execution supports"):
         gradient_module.metric_tensor(
-            noisy, point, options=fq.ExecutionOptions(mode=mode)
+            noisy, point, options=fq.ExecutionOptions(method=mode)
         )
     with pytest.raises(ValidationError, match="stable noisy execution supports"):
-        fq.run(noisy(point), options=fq.ExecutionOptions(mode=mode))
+        fq.run(noisy(point), options=fq.ExecutionOptions(method=mode))
 
 
 def test_the_stabilizer_mode_serves_no_state_and_is_not_approximated() -> None:
@@ -531,14 +531,14 @@ def test_the_stabilizer_mode_serves_no_state_and_is_not_approximated() -> None:
         gradient_module.metric_tensor(
             _GATE._witness_builder(witness),
             point,
-            options=fq.ExecutionOptions(mode="stabilizer"),
+            options=fq.ExecutionOptions(method="stabilizer"),
         )
     clifford = fq.Circuit(1, dtype=torch.complex128)
     clifford.h(0)
     clifford.ry(0, theta=0.4)
     message = ""
     with pytest.raises(CapabilityError) as refusal:
-        fq.run(clifford, options=fq.ExecutionOptions(mode="stabilizer", shots=100))
+        fq.run(clifford, options=fq.ExecutionOptions(method="stabilizer", shots=100))
     message = str(refusal.value)
     assert (
         "optional dependency" in message or "is not a Clifford gate" in message

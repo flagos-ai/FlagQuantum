@@ -71,7 +71,7 @@ def build_circuit(parameters):
             .ry(1, theta=parameters[2]).cx(1, 0))
 
 def loss(circuit):
-    return fq.run(circuit, options=fq.ExecutionOptions(mode="statevector"),
+    return fq.run(circuit, options=fq.ExecutionOptions(method="statevector"),
                   outputs=fq.expectation(fq.Z(0))).expectations[0]
 ```
 
@@ -312,7 +312,7 @@ def build_circuit(values):
 
 # The mode is chosen where the program is executed, not where it is differentiated.
 def loss(circuit):
-    return fq.run(circuit, options=fq.ExecutionOptions(mode="mps"),
+    return fq.run(circuit, options=fq.ExecutionOptions(method="mps"),
                   outputs=fq.expectation(fq.Z(0))).expectations[0]
 
 result = fq.gradient(build_circuit, parameters, loss, method="parameter_shift")

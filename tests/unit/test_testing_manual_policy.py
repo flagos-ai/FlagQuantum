@@ -52,6 +52,8 @@ NUMBER_WORDS = {
     "thirty-six": 36,
     "thirty-seven": 37,
     "thirty-eight": 38,
+    "thirty-nine": 39,
+    "forty": 40,
 }
 
 
