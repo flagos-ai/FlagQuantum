@@ -37,7 +37,7 @@ def test_native_construction_inspects_each_required_boundary_once(
     inspect = execution._program
     calls = 0
 
-    def observed(plan: fq.ExecutionPlan) -> CircuitIR:
+    def observed(plan: fq.ExecutionPlan) -> tuple[CircuitIR, str, str]:
         nonlocal calls
         calls += 1
         return inspect(plan)

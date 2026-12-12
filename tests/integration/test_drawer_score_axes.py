@@ -97,7 +97,7 @@ def run_fixed_page(
             )
     else:
         page = (
-            '<html><body><div id="content"></div>'
+            '<html><head><meta charset="utf-8"></head><body><div id="content"></div>'
             + prelude
             + f"<script>const xDomain = {json.dumps(selected_domains[0])};"
             + f"const yDomain = {json.dumps(selected_domains[1])};</script><script>"
@@ -119,7 +119,7 @@ def run_fixed_page(
         + "</script>"
     )
     path = tmp_path / ("fixed-native.html" if native else "fixed-source.html")
-    path.write_text(page.replace("</html>", script + "</html>"))
+    path.write_text(page.replace("</html>", script + "</html>"), encoding="utf-8")
     result = subprocess.run(
         [
             browser,

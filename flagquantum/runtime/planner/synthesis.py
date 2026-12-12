@@ -52,7 +52,8 @@ def _check_limits(limits: CircuitLimits, resources: ResourceEstimate) -> None:
 _UNBOUNDED_LIMITS = CircuitLimits()
 
 
-def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
+def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str, str]:
+    """Validate this call and return the canonical program and its checked identities."""
     if not isinstance(plan, ExecutionPlan):
         raise TypeError("inspection requires an existing ExecutionPlan from fq.plan")
     payload, sealed_program = _inspect_plan(plan)
@@ -88,6 +89,7 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
     program_fingerprint = fingerprints["program"]
     # Decode this freshly validated snapshot once. Independent public calls
     # still validate their own payload and all live controls below.
+    assert isinstance(program_fingerprint, str)
     del payload, fingerprints
     if plan.state_bytes != decision["state_bytes"]:
         raise ExecutionContractError(
@@ -229,7 +231,7 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
         raise ExecutionContractError(
             "execution.profile", "density execution needs a checked full reset"
         )
-    return actual, identity
+    return actual, identity, program_fingerprint
 
 
 def _controls(plan: ExecutionPlan, program: CircuitIR) -> str:
@@ -379,10 +381,10 @@ class CheckedExecution:
     numeric_formats: tuple[tuple[str, bool, int], ...] = ()
 
     def _check(self, plan: ExecutionPlan) -> CircuitIR:
-        program, identity = _program(plan)
+        program, identity, program_hash = _program(plan)
         if (
             identity != self._identity
-            or program.content_hash != self._program_hash
+            or program_hash != self._program_hash
             or _controls(plan, program) != self._controls_json
         ):
             raise ExecutionContractError(
@@ -505,7 +507,7 @@ def _inspect_execution_with_resources(
     """
     if not isinstance(limits, CircuitLimits):
         raise TypeError("limits must be CircuitLimits")
-    program, identity = _program(plan)
+    program, identity, program_hash = _program(plan)
     gates = None if basis is None else require_basis(basis)
     _check_basis(program, gates)
     layout = _layout(program, plan, coupling)
@@ -541,7 +543,7 @@ def _inspect_execution_with_resources(
         coupling,
         MappingProxyType(mapped),
         identity,
-        program.content_hash,
+        program_hash,
         _controls(plan, program),
     )
     return checked, resources
