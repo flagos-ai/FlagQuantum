@@ -1295,5 +1295,26 @@
     "may_copy_historical_layer_hierarchy": false,
     "may_duplicate_circuit_or_runtime_authority": false,
     "unsupported_behavior_fails_closed": true
+  },
+  "projected_artifact_compilation_candidate": {
+    "entrypoint": "flagquantum.compiler.artifacts.artifact_compilation.compile_circuit_artifact_for_target",
+    "explicit_evidence_version": "5.0",
+    "output": ["ProgramArtifactV3", "CompilationEvidenceBundleV5"],
+    "output_contract": "unlabeled_full_width_logical_order_samples_with_execution_request_shots",
+    "requires_snapshot_topology_binding": true,
+    "honors_explicit_layout_and_schedule_depth": true,
+    "operation_budget": "qualified_target_limits",
+    "legacy_per_stage_budget_overrides": "refused",
+    "default_path_change": false
+  },
+  "feedback_artifact_compilation_candidate": {
+    "entrypoint": "flagquantum.compiler.artifacts.artifact_compilation.compile_circuit_artifact_for_target",
+    "explicit_evidence_version": "feedback-1.0",
+    "artifact_schema": "flagquantum.projected_feedback_artifact.v1",
+    "requires_snapshot_topology_binding": true,
+    "verifier_requires_independent_source_artifact": true,
+    "verify_by_native_recompilation_before_provider_preview": true,
+    "provider_admission_and_paired_result_contract": "existing_projected_dynamic_deployment",
+    "default_path_change": false
   }
 }

@@ -29,6 +29,7 @@ from .http import (
     QuantumCloudTransport,
     UrllibTransport,
 )
+from .ibm import ibm_executor_target
 from .ionq import (
     IONQ_GATE_SETS,
     IonQProvider,
@@ -65,6 +66,7 @@ __all__ = (
     "braket_backend_profile",
     "build_result_metadata",
     "build_submission_receipt",
+    "ibm_executor_target",
     "ionq_backend_profile",
     "iqm_backend_profile",
     "preflight_submission",

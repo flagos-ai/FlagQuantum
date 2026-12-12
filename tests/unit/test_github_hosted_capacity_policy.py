@@ -779,6 +779,7 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         "prepare-source",
         "coverage-plan",
         "coverage-shard",
+        "package-installed",
         "browser-tests",
         "ftqc-reference",
         "graphviz-render",
@@ -801,6 +802,7 @@ def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
         str(step.get("run", "")) for step in _steps("ci.yml", "coverage")
     )
     assert "needs.coverage-shard.result" in commands
+    assert "needs.package-installed.result" in commands
     assert "needs.browser-tests.result" in commands
     assert "needs.ftqc-reference.result" in commands
     assert "needs.graphviz-render.result" in commands
@@ -1178,6 +1180,7 @@ def test_pr_gate_template_preserves_strict_checks_without_a_merge_queue() -> Non
         "cpu-core-3-12-tests",
         "cpu-runtime",
         "coverage-shard",
+        "package-installed",
         "browser-tests",
         "ftqc-reference",
         "graphviz-render",
@@ -1187,16 +1190,16 @@ def test_integration_aggregation_never_accepts_an_unsuccessful_suite(
     result: str, upstream: str
 ) -> None:
     job = (
-        "coverage"
-        if upstream
-        in ("coverage-shard", "browser-tests", "ftqc-reference", "graphviz-render")
-        else "cpu-core-3-12"
+        "cpu-core-3-12"
+        if upstream in ("cpu-core-3-12-tests", "cpu-runtime")
+        else "coverage"
     )
     command = _steps("ci.yml", job)[0]["run"]
     for name in (
         "cpu-core-3-12-tests",
         "cpu-runtime",
         "coverage-shard",
+        "package-installed",
         "browser-tests",
         "ftqc-reference",
         "graphviz-render",

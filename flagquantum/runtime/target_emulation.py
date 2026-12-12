@@ -63,6 +63,10 @@ import torch
 
 from flagquantum.compiler.artifacts.physical_plan import build_physical_circuit_plan
 from flagquantum.compiler.artifacts.target_conformance import verify_target_emission
+from flagquantum.compiler.artifacts.upstream_sample_artifact import (
+    _replay_upstream_sample_device,
+    _UpstreamSampleDeviceArtifact,
+)
 from flagquantum.compiler.formats.target_emission import (
     EMISSION_PROFILES,
     TargetEmissionProfile,
@@ -74,12 +78,16 @@ from flagquantum.compiler.lowering.native_gate_legalization import (
 from flagquantum.compiler.lowering.target_legalization import (
     legalize_circuit_for_target,
 )
+from flagquantum.compiler.optimization.routed_rotation_runs import (
+    compact_routed_target_for_simulation,
+)
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 from flagquantum.compiler.topology.routing import CouplingMap
 from flagquantum.compute.local.cpu_target_capabilities import (
     probe_local_cpu_target_capabilities,
 )
 from flagquantum.compute.remote.package import CloudBackendProfile
+from flagquantum.core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
 from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circuit_ir
 from flagquantum.core.measurement import lower_outputs, samples
 from flagquantum.core.noise import NoiseModel
@@ -96,6 +104,7 @@ from flagquantum.core.target_capabilities import (
     TargetIdentity,
 )
 from flagquantum.errors import ExecutionError
+from flagquantum.runtime.artifact_preflight import _preflight_target_text
 from flagquantum.runtime.execution import run as run_program
 from flagquantum.runtime.execution_plan import ExecutionPlan
 from flagquantum.runtime.options import ExecutionOptions
@@ -522,7 +531,7 @@ def _local_counts(measurement: MeasurementResult, *, shots: int) -> dict[str, in
             "local target emulation expects one unbatched samples tensor; "
             f"got shape {shape}"
         )
-    wires = tuple(measurement.wires)
+    wires = tuple(measurement.qubits)
     logical = measurement.metadata.get("fq_logical_wires")
     logical_wires = wires if logical is None else tuple(int(item) for item in logical)
     if len(logical_wires) != len(wires):
@@ -615,6 +624,70 @@ def _execute(
         counts=_local_counts(result.measurements[0], shots=shots),
         shots=shots,
         seed=seed,
+    )
+
+
+def _emulate_upstream_sample_device(
+    artifact: _UpstreamSampleDeviceArtifact,
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: CouplingMap | DirectedCouplingMap,
+    *,
+    expected_identity: str,
+    shots: int,
+    seed: int | None = None,
+    evaluated_at: datetime | None = None,
+) -> EmulatedExecutionRecord:
+    """Run a verified upstream sampling receipt through the local executor."""
+    if type(shots) is not int or shots <= 0:
+        raise ValueError("shots must be a positive integer")
+    replay = _replay_upstream_sample_device(
+        artifact,
+        source,
+        snapshot,
+        coupling,
+        expected_identity=expected_identity,
+        evaluated_at=evaluated_at,
+    )
+    _preflight_target_text(
+        replay.legalization.requirements,
+        profile="openqasm-3.0",
+        snapshot=snapshot,
+        shots=shots,
+        evaluated_at=evaluated_at,
+    )
+    program = replay.legalization.program
+    [measurement] = program.measurements
+    if measurement.shots is not None:
+        raise TargetEmulationError(
+            "upstream sample artifact shots belong to the execution request"
+        )
+    [request] = (
+        lower_outputs(
+            samples(replay.final_layout),
+            n_qubits=program.n_wires,
+            shots=shots,
+            seed=seed,
+        )
+        or ()
+    )
+    result = replace(
+        request,
+        metadata={
+            **request.metadata,
+            "fq_logical_wires": tuple(range(len(replay.final_layout))),
+            "fq_result_order": "logical_wire_order",
+        },
+    )
+    return _execute(
+        replace(program, measurements=(result,)),
+        precision=program.dtype,
+        shots=shots,
+        seed=seed,
+        memory_limit_bytes=None,
+        allow_approximate=False,
+        noise_model=None,
+        noise_source=NOISE_SOURCE_NONE,
     )
 
 
@@ -778,7 +851,7 @@ def emulate(
         seed=seed,
         diagnostic=diagnostic,
         noiseless=_execute(
-            legalization.program,
+            compact_routed_target_for_simulation(legalization),
             precision=precision,
             shots=shots,
             seed=seed,

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
+from ._pipeline_selection import _rust_pipeline_setting
 from .routing_cost import (
     _count_sabre_orientation_swaps,
     _is_routable_two_wire_gate,
@@ -365,6 +366,31 @@ def _plan_sabre_for_topology(
     return _select_sabre_trials(ir, coupling, baseline, cost=cost)
 
 
+def _plan_sabre_candidate(
+    ir: CircuitIR,
+    topology: _TopologyCostModel,
+    strategy: str,
+    *,
+    planner: (
+        Callable[[CircuitIR, _TopologyCostModel, tuple[int, ...]], SabrePlan] | None
+    ) = None,
+) -> SabrePlan:
+    if _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre":
+        from .upstream_sabre import _plan_upstream_sabre_candidate
+
+        native_plan = _plan_upstream_sabre_candidate(ir, topology, strategy)
+        if native_plan is not None:
+            return native_plan
+    initial_layout = (
+        plan_sabre_layout(ir, topology.weak_coupling)
+        if strategy == "sabre_layout"
+        else tuple(range(ir.n_wires))
+    )
+    if planner is None:
+        planner = _plan_sabre_for_topology
+    return planner(ir, topology, initial_layout)
+
+
 def _estimate_routing_cost(
     ir: CircuitIR,
     topology: _TopologyCostModel,
@@ -374,6 +400,19 @@ def _estimate_routing_cost(
     """Retain a planner's work beside its price for one compilation only."""
     if topology.n_qubits < ir.n_wires:
         raise ValueError("Coupling map has fewer qubits than the circuit.")
+
+    if (
+        topology.link_error_rates is not None
+        and strategy in LINK_ERROR_ROUTING_STRATEGIES
+    ):
+        from .calibrated_feedback import (
+            _estimate_calibrated_feedback,
+            _try_route_calibrated_feedback,
+        )
+
+        calibrated = _try_route_calibrated_feedback(ir, topology, strategy=strategy)
+        if calibrated is not None:
+            return _estimate_calibrated_feedback(ir, calibrated), None
 
     identity_layout = tuple(range(ir.n_wires))
     cache_before = topology.path_cache_info()
@@ -389,12 +428,7 @@ def _estimate_routing_cost(
             LINK_ERROR_ROUTING_STRATEGIES,
         )
         coupling = topology.weak_coupling
-        initial_layout = (
-            plan_sabre_layout(ir, coupling)
-            if strategy == "sabre_layout"
-            else identity_layout
-        )
-        plan = _plan_sabre_for_topology(ir, topology, initial_layout)
+        plan = _plan_sabre_candidate(ir, topology, strategy)
         direction_swap_count = _count_sabre_orientation_swaps(
             ir,
             topology,
@@ -501,8 +535,16 @@ def _select_routing_strategy(
         name: _estimate_routing_cost(ir, topology, strategy=name) for name in considered
     }
     candidates = {name: item[0] for name, item in estimates_and_plans.items()}
-    selected = min(
-        considered,
+    selected = _rank_routing_candidates(candidates)
+    return (
+        RoutingStrategySelection(selected_strategy=selected, candidates=candidates),
+        estimates_and_plans[selected][1],
+    )
+
+
+def _rank_routing_candidates(candidates: Mapping[str, RoutingCostEstimate]) -> str:
+    return min(
+        candidates,
         key=lambda name: (
             (
                 candidates[name].expected_link_faults
@@ -512,8 +554,4 @@ def _select_routing_strategy(
             candidates[name].planned_inserted_swap_count,
             candidates[name].estimated_instruction_count,
         ),
-    )
-    return (
-        RoutingStrategySelection(selected_strategy=selected, candidates=candidates),
-        estimates_and_plans[selected][1],
     )

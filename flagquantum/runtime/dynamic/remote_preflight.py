@@ -7,6 +7,7 @@ credential, provider, package, network, or task boundary is entered.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
@@ -15,6 +16,7 @@ from flagquantum.dynamic import DynamicCircuit
 from ...core.target_capabilities import (
     CapabilityMatchResult,
     CapabilityScope,
+    RequirementSet,
     TargetCapabilitySnapshot,
     TargetIdentity,
 )
@@ -121,15 +123,30 @@ def evaluate_dynamic_remote_preflight(
 
     if not isinstance(circuit, DynamicCircuit):
         raise TypeError("circuit must be a DynamicCircuit")
+    return _evaluate_dynamic_remote_preflight(
+        target=target,
+        snapshot=snapshot,
+        evaluated_at=evaluated_at,
+        derive_requirements=lambda: dynamic_remote_requirements(
+            circuit,
+            require_mid_circuit_measurements=require_mid_circuit_measurements,
+        ),
+    )
+
+
+def _evaluate_dynamic_remote_preflight(
+    *,
+    target: str,
+    snapshot: TargetCapabilitySnapshot | None,
+    evaluated_at: datetime | None,
+    derive_requirements: Callable[[], RequirementSet],
+) -> _DynamicRemotePreflightDecision:
     now = evaluated_at or datetime.now(timezone.utc)
     if not isinstance(now, datetime) or now.tzinfo is None:
         raise ValueError("evaluated_at must be a timezone-aware datetime")
     now = now.astimezone(timezone.utc)
     explicit_target, requested_identity = _explicit_target_identity(target)
-    requirements = dynamic_remote_requirements(
-        circuit,
-        require_mid_circuit_measurements=require_mid_circuit_measurements,
-    )
+    requirements = derive_requirements()
     candidate = snapshot or _missing_snapshot(requested_identity, evaluated_at=now)
     expected_identity = (
         candidate.target_identity

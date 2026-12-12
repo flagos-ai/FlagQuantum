@@ -30,18 +30,36 @@ def build_target_artifact(
         raise TypeError("target artifact requires a TargetEmissionResult")
     if not isinstance(conformance, TargetConformanceResult):
         raise TypeError("target artifact requires a TargetConformanceResult")
-    if any(item.shots is not None for item in legalization.program.measurements):
-        raise TargetArtifactError(
-            "target artifact shots belong to the execution request; "
-            "compile a program whose terminal samples request has shots=None"
-        )
+    _validate_artifact_measurements(legalization)
 
     verified = verify_target_emission(emission, legalization)
     if conformance != verified:
         raise TargetArtifactError(
             "target conformance evidence does not match the verified emission"
         )
+    return _build_verified_target_artifact(
+        legalization, emission, verified, producer=producer, physical_plan=physical_plan
+    )
 
+
+def _validate_artifact_measurements(legalization: TargetLegalizationResult) -> None:
+    if any(item.shots is not None for item in legalization.program.measurements):
+        raise TargetArtifactError(
+            "target artifact shots belong to the execution request; "
+            "compile a program whose terminal samples request has shots=None"
+        )
+
+
+def _build_verified_target_artifact(
+    legalization: TargetLegalizationResult,
+    emission: TargetEmissionResult,
+    conformance: TargetConformanceResult,
+    *,
+    producer: str,
+    physical_plan: PhysicalCircuitPlan | None,
+) -> ProgramArtifactV2 | ProgramArtifactV3:
+    """Build from conformance freshly produced by the same compiler call."""
+    _validate_artifact_measurements(legalization)
     topology = legalization.topology_legalization
     allocated = topology is not None and legalization.program.n_wires > (
         topology.source_program.n_wires
@@ -70,7 +88,7 @@ def build_target_artifact(
                 "encoding": "utf-8",
             },
             payload=emission.text,
-            circuit_content_hash=legalization.program.content_hash,
+            circuit_content_hash=emission.source_circuit_hash,
             requirements=legalization.requirements,
             target={"snapshot_id": legalization.target_snapshot_id},
             compilation={
@@ -102,7 +120,7 @@ def build_target_artifact(
             "encoding": "utf-8",
         },
         payload=emission.text,
-        circuit_content_hash=legalization.program.content_hash,
+        circuit_content_hash=emission.source_circuit_hash,
         requirements=legalization.requirements,
         target={"snapshot_id": legalization.target_snapshot_id},
         compilation={

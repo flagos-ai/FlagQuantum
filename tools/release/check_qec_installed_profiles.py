@@ -103,7 +103,15 @@ def _profile(artifact: Path, profile: str, reports: Path, label: str) -> None:
             # Satisfy the declared requirements with CPU Torch already installed,
             # as the existing sdist CI does; isolated PyPI builds can pull CUDA.
             _run(
-                [str(python), "-m", "pip", "install", "setuptools>=77.0.3", "wheel"],
+                [
+                    str(python),
+                    "-m",
+                    "pip",
+                    "install",
+                    "setuptools>=77.0.3",
+                    "wheel",
+                    "setuptools-rust==1.14.0",
+                ],
                 cwd=outside,
                 log=reports / f"{label}-build-tools.log",
             )

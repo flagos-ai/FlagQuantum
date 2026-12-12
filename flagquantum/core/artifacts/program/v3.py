@@ -106,11 +106,11 @@ class ProgramArtifactV3:
             owner="v3 parameter schema",
         )
         parameter_values = _strict_fields(
-            _thaw_v2(parameter_schema),
+            parameter_schema,
             expected={"binding", "parameters"},
             owner="v3 parameter schema",
         )
-        if parameter_values != {"binding": "fully_bound", "parameters": []}:
+        if parameter_values != {"binding": "fully_bound", "parameters": ()}:
             raise ValueError("v3 executable artifacts must be fully bound")
 
         result_schema = _strict_v2_value(
@@ -118,7 +118,7 @@ class ProgramArtifactV3:
             owner="v3 result schema",
         )
         result_values = _strict_fields(
-            _thaw_v2(result_schema),
+            result_schema,
             expected={
                 "kind",
                 "logical_wires",
@@ -134,10 +134,10 @@ class ProgramArtifactV3:
             result_values["kind"] != "samples"
             or result_values["ordering"] != "logical_wire_order"
             or result_values["shots_source"] != "execution_request"
-            or not isinstance(logical_wires, list)
+            or not isinstance(logical_wires, tuple)
             or not logical_wires
-            or logical_wires != list(range(len(logical_wires)))
-            or not isinstance(physical_slots, list)
+            or logical_wires != tuple(range(len(logical_wires)))
+            or not isinstance(physical_slots, tuple)
             or len(physical_slots) != len(logical_wires)
             or any(type(slot) is not int or slot < 0 for slot in physical_slots)
             or len(set(physical_slots)) != len(physical_slots)
@@ -156,13 +156,20 @@ class ProgramArtifactV3:
 
         body = self._identity_payload()
         structured = {key: value for key, value in body.items() if key != "payload"}
-        _strict_v2_value(structured, owner="v3 artifact", counter=[1])
+        _strict_v2_value(structured, owner="v3 artifact", counter=[1], freeze=False)
         _reject_sensitive_v2(structured, owner="v3 artifact")
-        expected_identity = hashlib.sha256(_canonical_json_bytes(body)).hexdigest()
+        body_bytes = _canonical_json_bytes(body)
+        expected_identity = hashlib.sha256(body_bytes).hexdigest()
         if self.artifact_identity and self.artifact_identity != expected_identity:
             raise ValueError("artifact_identity does not match canonical envelope")
         object.__setattr__(self, "artifact_identity", expected_identity)
-        if len(_canonical_json_bytes(self.to_dict())) > _V2_MAX_ENVELOPE_BYTES:
+        # The canonical envelope adds one ASCII field to the encoded body.
+        envelope_bytes = (
+            len(body_bytes) + len(b',"artifact_identity":""') + len(expected_identity)
+            if type(self) is ProgramArtifactV3
+            else len(_canonical_json_bytes(self.to_dict()))
+        )
+        if envelope_bytes > _V2_MAX_ENVELOPE_BYTES:
             raise ValueError("artifact envelope exceeds maximum UTF-8 bytes")
 
     def _identity_payload(self) -> dict[str, Any]:

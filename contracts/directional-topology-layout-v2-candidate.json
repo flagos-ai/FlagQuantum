@@ -24,6 +24,17 @@
     "none",
     "reverse_cx_h_conjugation"
   ],
+  "native_basis_reverse_cx": {
+    "scope": "private_native_compiler_migration_candidate",
+    "basis_alternatives": [
+      ["rz", "sx", "cx"],
+      ["rz", "rx", "cx"]
+    ],
+    "rewrite": "reverse_cx_h_conjugation",
+    "preserves_operator_phase": true,
+    "direction_proof": "four_matching_native_hadamard_words_and_one_reversed_cx",
+    "existing_h_word_preserved": true
+  },
   "pipeline": [
     "explicit_initial_placement_and_topology_routing",
     "native_gate_legalization",

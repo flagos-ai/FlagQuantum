@@ -18,6 +18,7 @@ from flagquantum.core._compilation_evidence import (
     read_compilation_evidence_bundle_json,
 )
 from flagquantum.core.artifacts.compilation import _v4 as v4
+from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from flagquantum.experimental.artifacts import (
     dump_compilation_evidence,
     load_compilation_evidence,
@@ -728,3 +729,19 @@ def test_layout_arrays_cannot_exceed_the_record_budget(field: str) -> None:
     plan = _bundle().physical_plan
     with pytest.raises(ValueError, match="record limit"):
         replace(plan, **{field: tuple(range(4097)), "plan_identity": ""})
+
+
+def test_projected_evidence_survives_public_load_and_dump():
+    bundle = CompilationEvidenceBundleV5(
+        producer="projected-compiler",
+        coupling=CouplingEvidence(2, ((0, 1),)),
+        receipt='{"schema":"sample-receipt"}',
+        executable=_DIGEST,
+    )
+
+    view = load_compilation_evidence(bundle.to_json())
+
+    assert view.version == bundle.version
+    assert view.identity == bundle.bundle_identity
+    assert view.producer == bundle.producer
+    assert dump_compilation_evidence(view) == bundle.to_json()

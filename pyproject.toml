@@ -14,7 +14,19 @@ authors = [
     {name = "FlagQuantum Team", email = "flagquantum@gmail.com"}
 ]
 license = "Apache-2.0 AND MIT AND LPPL-1.3c AND CDDL-1.0"
-license-files = ["LICENSE", "NOTICE", "flagquantum/drawer/tex/licenses/*.txt", "flagquantum/drawer/_assets/licenses/*.txt", "third_party/openfermion/LICENSE", "third_party/openfermion/NOTICE", "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE"]
+license-files = [
+    "LICENSE",
+    "NOTICE",
+    "flagquantum/drawer/tex/licenses/*.txt",
+    "flagquantum/drawer/_assets/licenses/*.txt",
+    "third_party/openfermion/LICENSE",
+    "third_party/openfermion/NOTICE",
+    "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE",
+    "flagquantum/compiler/native_pipeline/LICENSE",
+    "flagquantum/compiler/native_pipeline/LICENSE-mimalloc.txt",
+    "flagquantum/compiler/native_pipeline/vendor/qiskit/LICENSE.txt",
+    "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE",
+]
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 dependencies = [
@@ -179,7 +191,23 @@ flagquantum-benchmark = "flagquantum._benchmark_cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["flagquantum*"]
-exclude = ["tests*", "docs*", "scripts*", "examples*"]
+exclude = [
+    "tests*", "docs*", "scripts*", "examples*",
+    "flagquantum.compiler.rust", "flagquantum.compiler.rust.*",
+    "flagquantum.compiler.native_pipeline", "flagquantum.compiler.native_pipeline.*",
+    "flagquantum.qec.decoders.csrc", "flagquantum.qec.decoders.csrc.*",
+    "flagquantum.simulation.kernels.native_cpu.csrc",
+    "flagquantum.simulation.kernels.native_cpu.csrc.*",
+    "flagquantum.simulation.stabilizer.csrc", "flagquantum.simulation.stabilizer.csrc.*",
+]
+
+# Keep native build inputs in the sdist. The wheel records their licenses in
+# dist-info and carries only the compiled extensions and runtime resources.
+[tool.setuptools.exclude-package-data]
+"flagquantum.compiler" = ["rust/*", "native_pipeline/*"]
+"flagquantum.qec.decoders" = ["csrc/*"]
+"flagquantum.simulation.kernels.native_cpu" = ["csrc/*"]
+"flagquantum.simulation.stabilizer" = ["csrc/*"]
 
 [tool.setuptools.package-data]
 flagquantum = [
@@ -206,40 +234,77 @@ version = {attr = "flagquantum.version.__version__"}
 build = "cp310-*"
 skip = "*-musllinux_*"
 build-frontend = {name = "pip", args = ["--no-build-isolation"]}
+before-all = "rustup toolchain install 1.89.0 --profile minimal"
 before-build = [
-    "python -m pip install --upgrade setuptools wheel",
+    "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0",
     "python -m pip install 'torch>=2.10,<2.11'",
 ]
 before-test = "python -m pip install 'torch>=2.14,<2.15'"
 test-requires = ["stim>=1.16,<2"]
-test-sources = ["tools/validation/verify_installed_sparse_blossom.py"]
+test-sources = [
+    "tools/validation/verify_installed_native_compiler.py",
+    "tools/validation/verify_installed_sparse_blossom.py",
+]
 test-command = [
     "python -c \"import flagquantum as fq; from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); assert fq.Circuit(2).h(0).cx(0, 1).state().shape[-1] == 4\"",
+    "python tools/validation/verify_installed_native_compiler.py",
     "python tools/validation/verify_installed_sparse_blossom.py",
 ]
 
+[tool.cibuildwheel.environment]
+FQ_BUILD_RUST_COMPILER = "1"
+FQ_BUILD_UPSTREAM_COMPILER = "1"
+RUSTUP_TOOLCHAIN = "1.89.0"
+CARGO_PROFILE_RELEASE_OPT_LEVEL = "s"
+CARGO_PROFILE_RELEASE_STRIP = "symbols"
+
 [tool.cibuildwheel.linux]
+inherit.environment = "append"
 archs = ["x86_64"]
 manylinux-x86_64-image = "manylinux_2_28"
+before-all = """
+set -e
+if command -v rustup >/dev/null; then
+    rustup toolchain install 1.89.0 --profile minimal
+else
+    curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs -o /tmp/flagquantum-rustup.sh
+    sh /tmp/flagquantum-rustup.sh -y --no-modify-path --profile minimal --default-toolchain 1.89.0
+fi
+"""
 before-build = [
-    "python -m pip install --upgrade setuptools wheel",
+    "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0 auditwheel==6.8.2",
     "python -m pip install 'torch>=2.10,<2.11' --index-url https://download.pytorch.org/whl/cpu",
 ]
 before-test = "python -m pip install 'torch>=2.14,<2.15' --index-url https://download.pytorch.org/whl/cpu"
-repair-wheel-command = "auditwheel repair --exclude libc10.so --exclude libtorch.so --exclude libtorch_cpu.so --exclude libtorch_python.so -w {dest_dir} {wheel}"
+# Strip bundled ELF libraries before patching their load paths, then apply
+# the same deterministic wheel compression used for the macOS release.
+repair-wheel-command = [
+    'auditwheel repair --strip --exclude libc10.so --exclude libtorch.so --exclude libtorch_cpu.so --exclude libtorch_python.so -w {dest_dir} {wheel}',
+    'python "{project}/tools/release/compress_wheel.py" "{dest_dir}"',
+]
+
+[tool.cibuildwheel.linux.environment]
+PATH = "$HOME/.cargo/bin:$PATH"
 
 [tool.cibuildwheel.macos]
+inherit.environment = "append"
+# Have Apple's linker omit local symbols while it lays out the Mach-O.
+# Older Cargo symbol stripping produces a misaligned LINKEDIT on macOS 27.
+environment = { CARGO_PROFILE_RELEASE_STRIP = "none", RUSTFLAGS = "-Clink-arg=-Wl,-x" }
 archs = ["native"]
 # PyTorch remains an external runtime dependency. Bundling its dylibs would
 # turn a small FlagQuantum wheel into another copy of PyTorch.
-repair-wheel-command = "delocate-wheel --require-archs {delocate_archs} --no-sanitize-rpaths --ignore-missing-dependencies -e libc10 -e libtorch -e libtorch_cpu -e libtorch_python -e libomp -w {dest_dir} {wheel}"
+repair-wheel-command = [
+    'delocate-wheel --require-archs {delocate_archs} --no-sanitize-rpaths --ignore-missing-dependencies -e libc10 -e libtorch -e libtorch_cpu -e libtorch_python -e libomp -w {dest_dir} {wheel}',
+    'python "{project}/tools/release/compress_wheel.py" "{dest_dir}"',
+]
 
 [tool.cibuildwheel.windows]
 archs = ["AMD64"]
 # Exercise serial extension scheduling even when the caller requests parallelism.
 config-settings = {"--build-option" = "build_ext --parallel 2"}
 before-build = [
-    "python -m pip install --upgrade setuptools wheel",
+    "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0",
     "python -m pip install \"torch>=2.10,<2.11\" --index-url https://download.pytorch.org/whl/cpu",
 ]
 before-test = "python -m pip install \"torch>=2.14,<2.15\" --index-url https://download.pytorch.org/whl/cpu"

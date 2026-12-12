@@ -10,7 +10,7 @@ import sys
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from numbers import Real
-from typing import Any
+from typing import Any, cast
 
 from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
@@ -22,6 +22,19 @@ from flagquantum.core.parameters import Parameter, ParameterExpression
 from flagquantum.errors import SerializationError, ValidationError
 
 IR_VERSION = "1.0"
+_CIRCUIT_IR_PAYLOAD_FIELDS = frozenset(
+    {
+        "kind",
+        "version",
+        "n_wires",
+        "dtype",
+        "shape",
+        "instructions",
+        "observables",
+        "measurements",
+        "metadata",
+    }
+)
 
 
 class IRValidationError(ValidationError):
@@ -622,18 +635,7 @@ class CircuitIR:
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "CircuitIR":
-        allowed = {
-            "kind",
-            "version",
-            "n_wires",
-            "dtype",
-            "shape",
-            "instructions",
-            "observables",
-            "measurements",
-            "metadata",
-        }
-        unknown = sorted(set(payload) - allowed)
+        unknown = sorted(set(payload) - _CIRCUIT_IR_PAYLOAD_FIELDS)
         if unknown:
             raise IRSerializationError(
                 "serialized CircuitIR contains unknown field(s): " + ", ".join(unknown)
@@ -724,7 +726,8 @@ def _encode_value(value: Any) -> Any:
 
 
 def _decode_value(value: Any) -> Any:
-    if isinstance(value, list):
+    # An immutable program artifact freezes JSON arrays as tuples.
+    if isinstance(value, (list, tuple)):
         return tuple(_decode_value(item) for item in value)
     if not isinstance(value, Mapping):
         return value
@@ -753,6 +756,98 @@ def _decode_value(value: Any) -> Any:
     return {str(key): _decode_value(item) for key, item in value.items()}
 
 
+def _has_plain_literal_encoding(value: object) -> bool:
+    """Recognize owned literals fixed by the encode/decode pair."""
+    kind = type(value)
+    if value is None or kind is str or kind is int or kind is bool:
+        return True
+    if type(value) is float:
+        return math.isfinite(value)
+    if type(value) is tuple:
+        return all(_has_plain_literal_encoding(item) for item in value)
+    if type(value) is dict:
+        # A reserved object key can make the decoder interpret a value as a tag.
+        return all(
+            type(key) is str
+            and not key.startswith("$")
+            and _has_plain_literal_encoding(item)
+            for key, item in value.items()
+        )
+    return False
+
+
+def _has_plain_instruction_encoding(instruction: Instruction) -> bool:
+    """Check the codec and constructor preconditions for a matrix-free row."""
+    if (
+        type(instruction) is not Instruction
+        or type(instruction.name) is not str
+        or canonical_opcode(instruction.name) != instruction.name
+        or instruction.matrix is not None
+        or type(instruction.wires) is not tuple
+        or any(type(wire) is not int or wire < 0 for wire in instruction.wires)
+        or len(set(instruction.wires)) != len(instruction.wires)
+        or type(instruction.params) is not dict
+        or type(instruction.metadata) is not dict
+        or not _has_plain_literal_encoding(instruction.params)
+        or not _has_plain_literal_encoding(instruction.metadata)
+    ):
+        return False
+    name = instruction.name
+    if name == "classical_xor":
+        # The classical-control validator also checks the constructor's XOR contract.
+        return not instruction.wires
+    if not instruction.wires or name in {
+        "selected_majorana_fermion",
+        "select_pauli_lcu",
+    }:
+        return False
+    schema = OPCODE_SCHEMAS.get(name)
+    if schema is None:
+        return (
+            name in {"measure", "reset"}
+            and instruction.metadata.get("is_dynamic") is True
+        )
+    if len(instruction.wires) != schema.arity:
+        return False
+    for parameter in schema.parameters:
+        angle = instruction.params.get(parameter)
+        if type(angle) not in (int, float):
+            return False
+        try:
+            if not math.isfinite(cast(int | float, angle)):
+                return False
+        except OverflowError:
+            return False
+    return True
+
+
+def _has_plain_circuit_encoding(program: CircuitIR) -> bool:
+    """Recognize the plain circuit codec subset before validating its data flow."""
+    return (
+        type(program) is CircuitIR
+        and type(program.version) is str
+        and program.version == IR_VERSION
+        and type(program.dtype) is str
+        and program.dtype in _IR_DTYPES
+        and type(program.n_wires) is int
+        and program.n_wires > 0
+        and type(program.shape) is tuple
+        and bool(program.shape)
+        and all(type(size) is int and size > 0 for size in program.shape)
+        and type(program.instructions) is tuple
+        and type(program.observables) is tuple
+        and not program.observables
+        and type(program.measurements) is tuple
+        and not program.measurements
+        and type(program.metadata) is dict
+        and _has_plain_literal_encoding(program.metadata)
+        and all(
+            _has_plain_instruction_encoding(instruction)
+            for instruction in program.instructions
+        )
+    )
+
+
 def _instruction_to_dict(item: Instruction) -> dict[str, Any]:
     return {
         "opcode": item.name,
@@ -761,6 +856,103 @@ def _instruction_to_dict(item: Instruction) -> dict[str, Any]:
         "matrix": _encode_value(item.matrix),
         "metadata": _encode_value(item.metadata),
     }
+
+
+def _untagged_wire_metadata(value: object) -> bool:
+    if type(value) is list:
+        return all(_untagged_wire_metadata(item) for item in value)
+    if type(value) is dict:
+        return all(
+            type(key) is str
+            and not key.startswith("$")
+            and _untagged_wire_metadata(item)
+            for key, item in value.items()
+        )
+    return _has_plain_literal_encoding(value) and type(value) is not tuple
+
+
+def _canonical_plain_gate_payload(row: object, width: int) -> bool:
+    if type(row) is not dict or row.keys() != {
+        "opcode",
+        "wires",
+        "params",
+        "matrix",
+        "metadata",
+    }:
+        return False
+    name, wires, params = row["opcode"], row["wires"], row["params"]
+    if (
+        type(name) is not str
+        or name in {"selected_majorana_fermion", "select_pauli_lcu"}
+        or type(wires) is not list
+        or not wires
+        or row["matrix"] is not None
+        or row["metadata"] != {}
+        or type(params) is not dict
+    ):
+        return False
+    schema = OPCODE_SCHEMAS.get(name)
+    if (
+        schema is None
+        or not schema.unitary
+        or len(wires) != schema.arity
+        or any(type(wire) is not int or not 0 <= wire < width for wire in wires)
+        or len(set(wires)) != len(wires)
+        or len(params) != len(schema.parameters)
+    ):
+        return False
+    for parameter in schema.parameters:
+        angle = params.get(parameter)
+        if type(angle) not in (float, int):
+            return False
+        try:
+            if not math.isfinite(cast(int | float, angle)):
+                return False
+        except OverflowError:
+            return False
+    return True
+
+
+def _canonical_plain_sampling_payload(payload: dict[str, Any]) -> bool:
+    """Validate a strict JSON snapshot for exact round-trip sampling semantics."""
+    if payload.keys() != _CIRCUIT_IR_PAYLOAD_FIELDS:
+        return False
+    width, shape = payload["n_wires"], payload["shape"]
+    instructions, measurements = payload["instructions"], payload["measurements"]
+    if (
+        payload["kind"] != "flagquantum.circuit_ir"
+        or payload["version"] != IR_VERSION
+        or payload["dtype"] not in _IR_DTYPES
+        or type(width) is not int
+        or width < 1
+        or type(shape) is not list
+        or not shape
+        or any(type(size) is not int or size < 1 for size in shape)
+        or payload["observables"] != []
+        or type(measurements) is not list
+        or type(instructions) is not list
+        or type(payload["metadata"]) is not dict
+        or not _untagged_wire_metadata(payload["metadata"])
+    ):
+        return False
+    if measurements:
+        row = measurements[0]
+        if (
+            len(measurements) != 1
+            or type(row) is not dict
+            or row.keys() != {"kind", "wires", "shots", "metadata"}
+            or row["kind"] != "samples"
+            or row["shots"] is not None
+            or row["metadata"] != {}
+            or type(row["wires"]) is not list
+            or len(row["wires"]) != width
+            or any(
+                type(wire) is not int or wire != index
+                for index, wire in enumerate(row["wires"])
+            )
+        ):
+            return False
+    return all(_canonical_plain_gate_payload(row, width) for row in instructions)
 
 
 def _instruction_from_dict(payload: Mapping[str, Any]) -> Instruction:

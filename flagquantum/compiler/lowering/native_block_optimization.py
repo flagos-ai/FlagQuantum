@@ -24,13 +24,14 @@ from ...errors import CompilationError
 from ..optimization._cz_blocks import (
     MatrixReader,
     RejectionReason,
-    _candidate,
     _collect_blocks,
     _equivalence_witness,
     _matrix,
     _numeric_matrix,
     _product,
+    _propose_candidate,
 )
+from ..optimization.two_qubit_optimization import Matrix
 from ..topology.routing import CouplingMap
 from ..topology.topology_legalization import (
     TopologyLegalizationError,
@@ -38,11 +39,14 @@ from ..topology.topology_legalization import (
     legalize_circuit_topology,
 )
 from .native_gate_legalization import (
+    NativeGateLegalizationError,
     NativeGateLegalizationResult,
     _native_descriptors,
     _supports,
     legalize_native_gates,
 )
+from .rust_static_pipeline import try_rust_static_pipeline
+from .schedule_legalization import ScheduleLegalizationError
 
 _REJECTION_REASONS: tuple[RejectionReason, ...] = (
     "not_lower_cz_cost",
@@ -151,6 +155,15 @@ def _safe_spectator(
     return matrix_reader(instruction, (pair[0], pair[1])) is not None
 
 
+def _uses_rust_source_blocks(topology: TopologyLegalizationResult) -> bool:
+    routing = topology.program.metadata.get("routing")
+    return (
+        topology.strategy == "rust_static"
+        and isinstance(routing, Mapping)
+        and routing.get("static_block_projection") is True
+    )
+
+
 def _native_matrix_reader(
     native: NativeGateLegalizationResult,
     *,
@@ -159,7 +172,7 @@ def _native_matrix_reader(
     snapshot: TargetCapabilitySnapshot,
     evaluated_at: datetime | None,
     max_added_operations: int,
-) -> MatrixReader:
+) -> tuple[MatrixReader, str]:
     if topology is None:
         if coupling_map is not None:
             raise NativeBlockOptimizationError("coupling map has no retained routing")
@@ -172,6 +185,11 @@ def _native_matrix_reader(
         raise NativeBlockOptimizationError(
             "native blocks require retained undirected routing"
         )
+    elif _uses_rust_source_blocks(topology):
+        source_hash = _verify_projected_baseline(
+            native, topology, coupling_map, snapshot, evaluated_at, max_added_operations
+        )
+        return _matrix_reader_from_baseline(native, topology), source_hash
     elif coupling_map is not None:
         try:
             replay = legalize_circuit_topology(
@@ -200,7 +218,16 @@ def _native_matrix_reader(
             raise NativeBlockOptimizationError(
                 "retained topology failed routing replay"
             )
-    _verify_native_baseline(native, snapshot, evaluated_at, max_added_operations)
+    source_hash = _verify_native_baseline(
+        native, snapshot, evaluated_at, max_added_operations
+    )
+    return _matrix_reader_from_baseline(native, topology), source_hash
+
+
+def _matrix_reader_from_baseline(
+    native: NativeGateLegalizationResult,
+    topology: TopologyLegalizationResult | None,
+) -> MatrixReader:
     decompositions = {item.instruction_index: item for item in native.decompositions}
     trusted: set[int] = set()
     native_index = 0
@@ -227,18 +254,99 @@ def _native_matrix_reader(
             )
         native_index += count
 
-    def read(
-        instruction: Instruction, pair: tuple[int, int]
-    ) -> list[list[complex]] | None:
-        if id(instruction) in trusted:
-            return (
-                _numeric_matrix(instruction, pair)
-                if topology is not None
-                else _matrix(instruction, pair)
-            )
-        return None
+    matrix_reader = _numeric_matrix if topology is not None else _matrix
+    cache: dict[tuple[int, tuple[int, int], int | float | None], Matrix | None] = {}
+
+    def read(instruction: Instruction, pair: tuple[int, int]) -> Matrix | None:
+        identity = id(instruction)
+        if identity not in trusted:
+            return None
+        theta = instruction.params.get("theta")
+        if instruction.name in {"rx", "rz"}:
+            if type(theta) not in (int, float):
+                return matrix_reader(instruction, pair)
+        elif instruction.name != "cz":
+            return matrix_reader(instruction, pair)
+        if topology is None and instruction.metadata:
+            return None
+        key = (identity, pair, theta if instruction.name != "cz" else None)
+        if key not in cache:
+            cache[key] = matrix_reader(instruction, pair)
+        return cache[key]
 
     return read
+
+
+def _verify_projected_baseline(
+    native: NativeGateLegalizationResult,
+    topology: TopologyLegalizationResult,
+    coupling_map: CouplingMap,
+    snapshot: TargetCapabilitySnapshot,
+    evaluated_at: datetime | None,
+    max_added_operations: int,
+) -> str:
+    try:
+        replay = try_rust_static_pipeline(
+            topology.source_program,
+            snapshot=snapshot,
+            evaluated_at=evaluated_at,
+            coupling=coupling_map,
+            routing_strategy="auto",
+            initial_layout=None,
+            max_added_operations=max_added_operations,
+            max_routing_added_operations=topology.inserted_swap_count,
+            max_schedule_depth=None,
+            pipeline="sabre",
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "flagquantum.compiler._rust":
+            raise
+        raise NativeBlockOptimizationError(
+            "retained Rust projection requires the native compiler extension"
+        ) from error
+    except (
+        NativeGateLegalizationError,
+        ScheduleLegalizationError,
+        TopologyLegalizationError,
+    ) as error:
+        raise NativeBlockOptimizationError(
+            "retained Rust projection failed replay"
+        ) from error
+    if replay is None:
+        raise NativeBlockOptimizationError(
+            "retained Rust projection could not be replayed"
+        )
+    replay_topology, replay_native, _ = replay
+    if (
+        topology.program.content_hash != replay_topology.program.content_hash
+        or replace(
+            topology,
+            source_program=replay_topology.source_program,
+            program=replay_topology.program,
+        )
+        != replay_topology
+    ):
+        raise NativeBlockOptimizationError("retained Rust projection failed replay")
+    return _verify_native_replay(native, replay_native)
+
+
+def _check_native_input(
+    native: NativeGateLegalizationResult,
+    snapshot: TargetCapabilitySnapshot,
+    evaluated_at: datetime | None,
+    max_added_operations: int,
+) -> bool:
+    _budget(max_added_operations)
+    if native.target_snapshot_id != snapshot.snapshot_id:
+        raise NativeBlockOptimizationError("native baseline targets another snapshot")
+    if not _admitted_target(snapshot, evaluated_at):
+        return False
+    if (
+        len(native.program.instructions)
+        > len(native.source_program.instructions) + max_added_operations
+    ):
+        raise NativeBlockOptimizationError("native baseline already exceeds budget")
+    return True
 
 
 def optimize_native_blocks(
@@ -255,16 +363,9 @@ def optimize_native_blocks(
     A nonqualifying target has no stage. A qualifying target with no accepted
     rewrite retains the identical program instance. Neither case emits v4.
     """
-    _budget(max_added_operations)
-    if native.target_snapshot_id != snapshot.snapshot_id:
-        raise NativeBlockOptimizationError("native baseline targets another snapshot")
-    if not _admitted_target(snapshot, evaluated_at):
+    if not _check_native_input(native, snapshot, evaluated_at, max_added_operations):
         return None
-    source = native.program
-    limit = len(native.source_program.instructions) + max_added_operations
-    if len(source.instructions) > limit:
-        raise NativeBlockOptimizationError("native baseline already exceeds budget")
-    matrix_reader = _native_matrix_reader(
+    matrix_reader, _ = _native_matrix_reader(
         native,
         topology=topology,
         coupling_map=coupling_map,
@@ -272,6 +373,18 @@ def optimize_native_blocks(
         evaluated_at=evaluated_at,
         max_added_operations=max_added_operations,
     )
+    return _optimize_blocks(native, max_added_operations, matrix_reader)
+
+
+def _optimize_blocks(
+    native: NativeGateLegalizationResult,
+    max_added_operations: int,
+    matrix_reader: MatrixReader,
+    *,
+    use_rust_synthesis: bool = False,
+) -> NativeBlockOptimizationResult:
+    source = native.program
+    limit = len(native.source_program.instructions) + max_added_operations
     counts: dict[str, int] = dict.fromkeys(_REJECTION_REASONS, 0)
     replacements: dict[int, tuple[Instruction, ...]] = {}
     accepted: list[tuple[tuple[int, ...], tuple[int, int], complex, float]] = []
@@ -288,29 +401,18 @@ def optimize_native_blocks(
         identity_reader=matrix_reader,
     ):
         block = [source.instructions[index] for index in positions]
-        candidate = _candidate(
+        proposal = _propose_candidate(
             block,
             pair,
             max_output_operations=len(block) + limit - output_size,
             on_rejection=rejected,
             matrix_reader=matrix_reader,
+            use_rust_synthesis=use_rust_synthesis,
         )
-        if candidate is None:
+        if proposal is None:
             continue
-        before, after = _product(block, pair, matrix_reader=matrix_reader), _product(
-            candidate, pair
-        )
-        witness = (
-            None
-            if before is None or after is None
-            else _equivalence_witness(before, after)
-        )
-        if witness is None:
-            raise NativeBlockOptimizationError(
-                "accepted proposal lost its operator proof"
-            )
-        phase, residual = witness
-        accepted.append((positions, pair, phase, residual))
+        candidate = proposal.instructions
+        accepted.append((positions, pair, proposal.phase, proposal.residual))
         replacements[positions[0]] = candidate
         replacements.update((index, ()) for index in positions[1:])
         output_size += len(candidate) - len(block)
@@ -354,13 +456,13 @@ def optimize_native_blocks(
         source_program=source,
         program=program,
         source_content_hash=source_content_hash,
-        target_snapshot_id=snapshot.snapshot_id,
+        target_snapshot_id=native.target_snapshot_id,
         rewrites=rewrites,
         rejection_counts=counts,
         optimization_identity=_identity_from_hashes(
             source_content_hash,
             output_content_hash,
-            snapshot.snapshot_id,
+            native.target_snapshot_id,
             rewrites,
             counts,
         ),
@@ -392,7 +494,7 @@ def verify_native_block_optimization(
         )
     if not _admitted_target(snapshot, evaluated_at):
         raise NativeBlockOptimizationError("target does not admit native CZ blocks")
-    matrix_reader = _native_matrix_reader(
+    matrix_reader, source_hash = _native_matrix_reader(
         native,
         topology=topology,
         coupling_map=coupling_map,
@@ -400,9 +502,92 @@ def verify_native_block_optimization(
         evaluated_at=evaluated_at,
         max_added_operations=max_added_operations,
     )
-    if result.optimization_identity != _identity(
-        result.source_program,
-        result.program,
+    _verify_block_result(
+        result, native, matrix_reader, source_hash, max_added_operations
+    )
+
+
+def optimize_verified_native_blocks(
+    native: NativeGateLegalizationResult,
+    *,
+    snapshot: TargetCapabilitySnapshot,
+    evaluated_at: datetime | None = None,
+    max_added_operations: int = 256,
+    topology: TopologyLegalizationResult | None = None,
+    coupling_map: CouplingMap | None = None,
+) -> NativeBlockOptimizationResult | None:
+    """Synthesize and independently verify against one replayed native baseline."""
+    if not _check_native_input(native, snapshot, evaluated_at, max_added_operations):
+        return None
+    matrix_reader, source_hash = _native_matrix_reader(
+        native,
+        topology=topology,
+        coupling_map=coupling_map,
+        snapshot=snapshot,
+        evaluated_at=evaluated_at,
+        max_added_operations=max_added_operations,
+    )
+    result = _optimize_blocks(native, max_added_operations, matrix_reader)
+    # This proof is scoped to a single compilation and covers the same source
+    # through verification. A later artifact replay starts with a fresh reader.
+    if native.source_program.content_hash != native.source_content_hash or (
+        topology is not None
+        and topology.source_program.content_hash != topology.source_content_hash
+    ):
+        raise NativeBlockOptimizationError(
+            "native block input changed during compilation"
+        )
+    _verify_block_result(
+        result, native, matrix_reader, source_hash, max_added_operations
+    )
+    return result
+
+
+def _optimize_rust_projected_blocks(
+    native: NativeGateLegalizationResult,
+    topology: TopologyLegalizationResult,
+    *,
+    snapshot: TargetCapabilitySnapshot,
+    evaluated_at: datetime | None,
+    max_added_operations: int,
+) -> NativeBlockOptimizationResult | None:
+    """Verify rewrites of the native baseline produced in this compiler call."""
+    if not _uses_rust_source_blocks(topology) or not _check_native_input(
+        native, snapshot, evaluated_at, max_added_operations
+    ):
+        return None
+    matrix_reader = _matrix_reader_from_baseline(native, topology)
+    source_hash = native.program.content_hash
+    result = _optimize_blocks(
+        native, max_added_operations, matrix_reader, use_rust_synthesis=True
+    )
+    if (
+        native.source_program.content_hash != native.source_content_hash
+        or topology.source_program.content_hash != topology.source_content_hash
+    ):
+        raise NativeBlockOptimizationError(
+            "native block input changed during compilation"
+        )
+    _verify_block_result(
+        result, native, matrix_reader, source_hash, max_added_operations
+    )
+    return result
+
+
+def _verify_block_result(
+    result: NativeBlockOptimizationResult,
+    native: NativeGateLegalizationResult,
+    matrix_reader: MatrixReader,
+    replayed_source_hash: str,
+    max_added_operations: int,
+) -> None:
+    source = result.source_program
+    source_hash = source.content_hash
+    if source_hash != replayed_source_hash:
+        raise NativeBlockOptimizationError("native block source changed after replay")
+    if result.optimization_identity != _identity_from_hashes(
+        source_hash,
+        source_hash if result.program is source else result.program.content_hash,
         result.target_snapshot_id,
         result.rewrites,
         result.rejection_counts,
@@ -410,10 +595,9 @@ def verify_native_block_optimization(
         raise NativeBlockOptimizationError(
             "native block optimization identity is stale"
         )
-    source = result.source_program
-    if (
-        replace(result.program, instructions=source.instructions).content_hash
-        != source.content_hash
+    if result.program is not source and (
+        replace(result.program, instructions=()).content_hash
+        != replace(source, instructions=()).content_hash
     ):
         raise NativeBlockOptimizationError(
             "native block stage changed noninstruction semantics"
@@ -433,21 +617,29 @@ def _verify_native_baseline(
     snapshot: TargetCapabilitySnapshot,
     evaluated_at: datetime | None,
     max_added_operations: int,
-) -> None:
+) -> str:
     baseline = legalize_native_gates(
         native.source_program,
         snapshot=snapshot,
         evaluated_at=evaluated_at,
         max_added_operations=max_added_operations,
     )
+    return _verify_native_replay(native, baseline)
+
+
+def _verify_native_replay(
+    native: NativeGateLegalizationResult, baseline: NativeGateLegalizationResult
+) -> str:
+    source_hash = native.program.content_hash
     if (
         baseline.legalization_identity != native.legalization_identity
-        or baseline.program.content_hash != native.program.content_hash
+        or baseline.program.content_hash != source_hash
         or baseline.decompositions != native.decompositions
         or baseline.native_opcodes != native.native_opcodes
         or native.source_content_hash != native.source_program.content_hash
     ):
         raise NativeBlockOptimizationError("retained native baseline failed replay")
+    return source_hash
 
 
 def _verify_rewrite_operators(

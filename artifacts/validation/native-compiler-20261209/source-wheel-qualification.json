@@ -1,0 +1,60 @@
+{
+  "source_commit": "aafa077757c5781e99d34d560e8ba2a5218dedce",
+  "base_commit": "e6d0b07b25dafd680d658362de6d47f4430f42e0",
+  "replacement_qualified": false,
+  "scope": "macOS arm64 sdist-built wheel, release optimization s, wheel mimalloc, PyTorch 2.10.0 CPU. Fresh FlagQuantum virtualenv installation, existing local PyTorch dependencies linked individually. No Qiskit or Cirq SDK available. Cargo target cache reused. Source package contains compiler code from the recorded source revision.",
+  "artifacts": {
+    "flagquantum-0.4.0-cp310-abi3-macosx_11_0_arm64.whl": {
+      "bytes": 10018534,
+      "sha256": "d091840118aad035a9c3d8065bee1ae3e8419902e2c6b3f83b685668fa8980f8"
+    },
+    "flagquantum-0.4.0.tar.gz": {
+      "bytes": 5705497,
+      "sha256": "cf5f6921dec4179afcbf0e50cc285f6db8fb03963e7a69a3bf496b6b2c643444"
+    }
+  },
+  "distribution_checks_passed": true,
+  "wheel_record_verified": true,
+  "installed_sdk_free_smoke": "Static routing, dynamic feedback, serialization and simulation passed from an external working directory.",
+  "regression": {
+    "passed": 1168,
+    "skipped": 2,
+    "elapsed_seconds": 25.19
+  },
+  "reports": {
+    "source-wheel-static-15trials": {
+      "sha256": "33c467bc09b71c7f40695f081d5a2d6538b620e67b64b9908e603a5765498ff5",
+      "complete": true,
+      "case_count": 15,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 0.8112325458992539,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.1034724909441145
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9080364692436154,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.0373712266441868
+        }
+      }
+    },
+    "source-wheel-dynamic-15trials": {
+      "sha256": "510d7eb8f3294d3afe508ff78e629eb83fb5f1e9139e1c772e0d1686eaa388c9",
+      "complete": true,
+      "case_count": 15,
+      "timings": {
+        "compilation_ms": {
+          "median_native_over_qiskit": 0.7247285870637099,
+          "wins_or_ties": 15,
+          "maximum_native_over_qiskit": 0.982368624008139
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9674467381363934,
+          "wins_or_ties": 14,
+          "maximum_native_over_qiskit": 1.0140132611169728
+        }
+      }
+    }
+  }
+}

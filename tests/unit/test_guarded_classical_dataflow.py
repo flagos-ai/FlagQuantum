@@ -252,11 +252,14 @@ def test_scoped_guard_alias_and_nested_snapshots_match_native_contract(
         )
 
 
-def test_guarded_dataflow_exports_and_typed_route_refuses_merge() -> None:
+def test_guarded_dataflow_exports_and_round_trips_through_typed_program() -> None:
     from examples.algorithms.binary_field_arithmetic import FieldOperation
     from flagquantum.compiler.lowering.reversible_phase import lower_reversible_phase
-    from flagquantum.core.ir.program.lowering import circuit_to_program
-    from flagquantum.core.ir.program.model import UNSUPPORTED_WITH_DIAGNOSTICS
+    from flagquantum.core.ir.program.lowering import (
+        circuit_to_program,
+        program_to_circuit,
+    )
+    from flagquantum.core.ir.program.model import SUPPORTED_EXACT
     from flagquantum.dynamic import DynamicCircuit
     from flagquantum.runtime.dynamic.conformance import (
         LOCAL_TRAJECTORY_FEATURES,
@@ -275,9 +278,13 @@ def test_guarded_dataflow_exports_and_typed_route_refuses_merge() -> None:
     )
     assert assess_dynamic_features(circuit, LOCAL_TRAJECTORY_FEATURES).compatible
     assert "if (c[0] == true) { c[0] = c[0] ^ true; }" in export_dynamic_qasm3(circuit)
-    conversion = circuit_to_program(circuit.to_ir())
-    assert conversion.state == UNSUPPORTED_WITH_DIAGNOSTICS
-    assert "conditional" in conversion.diagnostics[0].message
+    source = circuit.to_ir()
+    conversion = circuit_to_program(source)
+    assert conversion.state == SUPPORTED_EXACT
+    assert conversion.record is not None
+    restored = program_to_circuit(conversion.record)
+    assert restored.state == SUPPORTED_EXACT
+    assert restored.canonical_payload == source.to_dict()
     assert lower_reversible_phase(circuit.to_ir()).n_bits == 1
 
 

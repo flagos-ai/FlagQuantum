@@ -15,6 +15,7 @@ from typing import Any
 from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.dynamic import DynamicCircuit
 
+from ...core.ir.circuit import CircuitIR
 from ...core.target_capabilities import (
     CapabilityBlocker,
     CapabilityFact,
@@ -37,7 +38,7 @@ from ...core.target_capabilities import (
 )
 from ._conditions import instruction_condition_clauses
 from .conformance import DynamicFeatureSet
-from .deployment import _dynamic_program_ir_blockers
+from .deployment import _circuit_program_ir_blockers
 
 DYNAMIC_REMOTE_EXTENSION = "org.flagquantum.dynamic-remote-v1"
 DYNAMIC_REMOTE_EXTENSION_VERSION = "1.0"
@@ -96,11 +97,11 @@ def _dynamic_blocker(code: str, message: str) -> CapabilityBlocker:
 
 
 def _requirements_payload(
-    circuit: DynamicCircuit,
+    circuit: CircuitIR,
     *,
     require_mid_circuit_measurements: bool,
 ) -> dict[str, Any]:
-    instructions = tuple(circuit.to_ir().instructions)
+    instructions = circuit.instructions
     measured_bits: set[int] = set()
     repeated_measurement = False
     conditional_gates: set[str] = set()
@@ -116,7 +117,8 @@ def _requirements_payload(
         clauses = instruction_condition_clauses(instruction)
         if not clauses:
             continue
-        conditional_gates.add(instruction.name)
+        if instruction.name != "classical_xor":
+            conditional_gates.add(instruction.name)
         disjunctive = disjunctive or len(clauses) > 1
         maximum_condition_bits = max(
             maximum_condition_bits,
@@ -150,7 +152,21 @@ def dynamic_remote_requirements(
         raise TypeError("circuit must be a DynamicCircuit")
     if type(require_mid_circuit_measurements) is not bool:
         raise TypeError("require_mid_circuit_measurements must be a boolean")
-    ir_blockers = _dynamic_program_ir_blockers(circuit)
+    return _dynamic_remote_requirements_from_ir(
+        circuit.to_ir(),
+        require_mid_circuit_measurements=require_mid_circuit_measurements,
+    )
+
+
+def _dynamic_remote_requirements_from_ir(
+    circuit: CircuitIR,
+    *,
+    require_mid_circuit_measurements: bool,
+    admit_straight_line: bool = False,
+) -> RequirementSet:
+    ir_blockers = _circuit_program_ir_blockers(
+        circuit, admit_straight_line=admit_straight_line
+    )
     if ir_blockers:
         raise ValueError(
             "dynamic remote requirements require an exact Program IR round trip: "
@@ -160,11 +176,35 @@ def dynamic_remote_requirements(
         circuit,
         require_mid_circuit_measurements=require_mid_circuit_measurements,
     )
+    assignments = tuple(
+        instruction
+        for instruction in circuit.instructions
+        if instruction.name == "classical_xor"
+    )
+    classical_requirements: tuple[CapabilityRequirement, ...] = ()
+    if assignments:
+        capabilities = ["xor"]
+        if any(instruction_condition_clauses(op) for op in assignments):
+            capabilities.append("guarded_xor")
+        if require_mid_circuit_measurements:
+            capabilities.append("assigned_readout")
+        classical_requirements = (
+            CapabilityRequirement(
+                name="dynamic.classical_assignments",
+                operator=ComparisonOperator.CONTAINS_ALL,
+                value=tuple(capabilities),
+                strength=RequirementStrength.MANDATORY,
+                source=RequirementSource.RUNTIME_PROTOCOL,
+                minimum_evidence_level=EvidenceLevel.OBSERVABLE,
+                accepted_exposures=(FactExposure.OBSERVED,),
+            ),
+        )
     if not any(
         (
             required["mid_circuit_measurement"],
             required["reset"],
             required["classical_feed_forward"],
+            assignments,
         )
     ):
         raise ValueError("circuit does not contain dynamic execution semantics")
@@ -182,12 +222,13 @@ def dynamic_remote_requirements(
             CapabilityRequirement(
                 name="qubits.logical_capacity",
                 operator=ComparisonOperator.AT_LEAST,
-                value=circuit.n_qubits,
+                value=circuit.n_wires,
                 strength=RequirementStrength.MANDATORY,
                 source=RequirementSource.COMPILER,
                 minimum_evidence_level=EvidenceLevel.BASIC,
                 accepted_exposures=(FactExposure.DECLARED, FactExposure.OBSERVED),
             ),
+            *classical_requirements,
         ),
         extensions={
             DYNAMIC_REMOTE_EXTENSION: {

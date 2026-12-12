@@ -2,7 +2,10 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime
+from os import getpid
+from threading import local
+from typing import TYPE_CHECKING, Any
 
 from flagquantum.compiler.artifacts.routing_evidence import (
     DEPLOYMENT_PACKAGE_SCHEMA,
@@ -14,15 +17,29 @@ from flagquantum.compiler.artifacts.routing_evidence import (
 from flagquantum.compute.remote.package import DeploymentPackage
 from flagquantum.dynamic import DynamicCircuit
 
-from ...core.ir.levels import (
-    SUPPORTED_EXACT,
-    circuit_to_program,
-    program_to_circuit,
+from ...core._artifacts import CircuitArtifactBindingResult, ProgramArtifactV2
+from ...core.ir.circuit import CircuitIR
+from ...core.ir.levels import SUPPORTED_EXACT
+from ...core.ir.program.lowering import (
+    _admits_straight_line_circuit,
+    _roundtrip_circuit_program,
 )
 from ...errors import CapabilityError
 from ._conditions import classical_width, instruction_condition_clauses
 from .dialects.openqasm3 import export_dynamic_qasm3_for_backend
 from .routing import route_dynamic_circuit
+
+if TYPE_CHECKING:
+    from ...compiler.artifacts.upstream_static_compilation import (
+        _PreparedUpstreamCompiler,
+    )
+    from ...core.artifacts._feedback import (
+        FeedbackCompilationArtifact,
+        _ValidatedUpstreamFeedbackDevice,
+    )
+    from ...core.target_capabilities import TargetCapabilitySnapshot
+    from .projected_deployment import _ProjectedDynamicTarget
+    from .remote_sealing import _ProjectedFeedbackTopology
 
 
 @dataclass(frozen=True)
@@ -48,13 +65,20 @@ class DynamicBackendCompatibility:
 def _dynamic_program_ir_blockers(circuit: DynamicCircuit) -> tuple[str, ...]:
     """Return typed blockers unless the dynamic IR lowers and restores exactly."""
 
-    lowered = circuit_to_program(circuit.to_ir())
-    if lowered.state != SUPPORTED_EXACT or lowered.record is None:
+    return _circuit_program_ir_blockers(circuit.to_ir())
+
+
+def _circuit_program_ir_blockers(
+    program: CircuitIR, *, admit_straight_line: bool = False
+) -> tuple[str, ...]:
+    if admit_straight_line and _admits_straight_line_circuit(program):
+        return ()
+    lowered, restored = _roundtrip_circuit_program(program)
+    if restored is None:
         codes = tuple(diagnostic.code for diagnostic in lowered.diagnostics)
         return tuple(
             f"dynamic_program_ir_lowering_failed:{code}" for code in codes
         ) or ("dynamic_program_ir_lowering_failed:missing_record",)
-    restored = program_to_circuit(lowered.record)
     if restored.state != SUPPORTED_EXACT:
         codes = tuple(diagnostic.code for diagnostic in restored.diagnostics)
         return tuple(
@@ -168,16 +192,31 @@ def _require_dynamic_compatibility(
     return compatibility
 
 
+def _validate_deployment_builder(circuit: DynamicCircuit) -> None:
+    if circuit.bsz != 1 or circuit._inputs is not None:
+        raise ValueError(
+            "dynamic hardware deployment requires one circuit with the default "
+            "|0...0> initial state"
+        )
+    if circuit.parameter_names:
+        raise ValueError("dynamic deployment requires all parameters to be bound")
+
+
 def create_dynamic_deployment_package(
-    circuit: DynamicCircuit,
+    circuit: (
+        DynamicCircuit | CircuitIR | ProgramArtifactV2 | CircuitArtifactBindingResult
+    ),
     *,
     backend: Any,
     name: str = "flagquantum_dynamic_job",
     shots: int = 1024,
     metadata: Mapping[str, Any] | None = None,
+    compiled_artifact: "FeedbackCompilationArtifact | None" = None,
 ) -> DeploymentPackage:
     """Build a deployable package for a dynamic circuit on a given backend.
 
+    A qualified projected target accepts a canonical CircuitIR directly,
+    or a trusted source artifact and its independently replayable compilation.
     A dynamic circuit carries control flow, so the backend has to support it:
     compatibility is assessed before and again after routing, because a
     coupling map that cannot host the circuit's conditionals would otherwise
@@ -195,13 +234,32 @@ def create_dynamic_deployment_package(
     """
     if int(shots) <= 0:
         raise ValueError("shots must be a positive integer")
-    if circuit.bsz != 1 or circuit._inputs is not None:
-        raise ValueError(
-            "dynamic hardware deployment requires one circuit with the default "
-            "|0...0> initial state"
+    from .projected_deployment import (
+        _create_projected_dynamic_deployment_package,
+        _ProjectedDynamicTarget,
+    )
+
+    if compiled_artifact is not None and isinstance(backend, str):
+        backend = _resolve_feedback_artifact_target(backend)
+    if isinstance(backend, _ProjectedDynamicTarget):
+        return _create_projected_dynamic_deployment_package(
+            circuit,
+            backend,
+            name=name,
+            shots=int(shots),
+            metadata=metadata,
+            compiled_artifact=compiled_artifact,
         )
-    if circuit.parameter_names:
-        raise ValueError("dynamic deployment requires all parameters to be bound")
+    if compiled_artifact is not None or isinstance(
+        circuit, (ProgramArtifactV2, CircuitArtifactBindingResult)
+    ):
+        raise TypeError(
+            "compiled feedback deployment requires a qualified projected target"
+        )
+    if isinstance(circuit, CircuitIR):
+        raise TypeError("CircuitIR deployment requires a qualified projected target")
+
+    _validate_deployment_builder(circuit)
     compatibility = _require_dynamic_compatibility(
         circuit, backend, stage="before_routing"
     )
@@ -273,22 +331,117 @@ def create_dynamic_deployment_package(
 
 
 def deploy_dynamic_circuit(
-    circuit: DynamicCircuit,
+    circuit: (
+        DynamicCircuit | CircuitIR | ProgramArtifactV2 | CircuitArtifactBindingResult
+    ),
     provider: Any,
     *,
     backend: Any,
     name: str = "flagquantum_dynamic_job",
     shots: int = 1024,
     metadata: Mapping[str, Any] | None = None,
+    compiled_artifact: "FeedbackCompilationArtifact | None" = None,
 ) -> Any:
-    package = create_dynamic_deployment_package(
-        circuit,
-        backend=backend,
-        name=name,
-        shots=shots,
-        metadata=metadata,
+    """Submit through a provider or an active qualified feedback target.
+
+    A transported compilation may be submitted with provider=None and the
+    target name returned by a provider qualification context.
+    """
+    from .projected_deployment import (
+        _ProjectedDynamicTarget,
+        _run_projected_dynamic_deployment,
     )
-    return provider.run(package)
+
+    if compiled_artifact is not None and isinstance(backend, str):
+        backend = _resolve_feedback_artifact_target(backend)
+        if provider is None:
+            provider = backend.adapter
+    if isinstance(backend, _ProjectedDynamicTarget):
+        if provider is not backend.adapter:
+            raise CapabilityError("projected_dynamic_deployment_adapter_mismatch")
+        return _run_projected_dynamic_deployment(
+            circuit,
+            backend,
+            name=name,
+            shots=int(shots),
+            metadata=metadata,
+            compiled_artifact=compiled_artifact,
+        )
+    return provider.run(
+        create_dynamic_deployment_package(
+            circuit,
+            backend=backend,
+            name=name,
+            shots=shots,
+            metadata=metadata,
+            compiled_artifact=compiled_artifact,
+        )
+    )
+
+
+def _resolve_feedback_artifact_target(name: str) -> "_ProjectedDynamicTarget":
+    from .projected_execution import _resolve_qualified_projected_target
+
+    target = _resolve_qualified_projected_target(name)
+    if target is None:
+        raise CapabilityError("compiled feedback requires its qualified target context")
+    return target
+
+
+_prepared_feedback_state = local()
+
+
+def _prepare_projected_feedback(
+    snapshot: "TargetCapabilitySnapshot",
+    coupling: "_ProjectedFeedbackTopology",
+    evaluated_at: datetime | None,
+) -> "_PreparedUpstreamCompiler":
+    from ...compiler.artifacts.upstream_static_compilation import (
+        _prepare_upstream_compiler,
+    )
+
+    # Compilation resources are mutable and confined to the calling thread.
+    key = (getpid(), snapshot.snapshot_id, coupling.topology_identity, evaluated_at)
+    previous: (
+        tuple[tuple[int, str, str, datetime | None], _PreparedUpstreamCompiler] | None
+    ) = getattr(_prepared_feedback_state, "compiler", None)
+    if previous is not None and previous[0] == key:
+        return previous[1]
+    compiler = _prepare_upstream_compiler(
+        snapshot, coupling, evaluated_at=evaluated_at, feedback=True
+    )
+    _prepared_feedback_state.compiler = key, compiler
+    return compiler
+
+
+def _compile_projected_feedback_program(
+    source: CircuitIR,
+    snapshot: "TargetCapabilitySnapshot",
+    coupling: "_ProjectedFeedbackTopology",
+    *,
+    evaluated_at: datetime | None,
+    initial_layout: tuple[int, ...] | None,
+) -> "_ValidatedUpstreamFeedbackDevice":
+    from ...compiler.artifacts.upstream_feedback_artifact import (
+        _compile_validated_upstream_feedback_device,
+    )
+
+    compiler = _prepare_projected_feedback(snapshot, coupling, evaluated_at)
+    return _compile_validated_upstream_feedback_device(
+        source, compiler, initial_layout=initial_layout
+    )
+
+
+def _read_projected_feedback_source(
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult,
+) -> CircuitIR:
+    from ...compiler.artifacts.artifact_compilation import (
+        _read_bound_circuit_artifact,
+        _resolve_circuit_artifact_lineage,
+    )
+
+    bound, _, _ = _resolve_circuit_artifact_lineage(source)
+    return _read_bound_circuit_artifact(bound)
 
 
 __all__ = (

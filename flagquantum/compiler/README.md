@@ -25,6 +25,212 @@ importable at their existing paths. Deployment packaging is owned by
 [`flagquantum.compute.remote`](../compute/remote/). Bounded Pauli products and
 product-formula schedules are implemented in [`lowering/`](lowering/).
 
+## Rust compiler wheel
+
+FlagQuantum composes its Rust compilation stages and adapts CircuitIR in
+[native_pipeline/src/](native_pipeline/src/). The pinned upstream Rust
+crates live in [native_pipeline/vendor/qiskit/](native_pipeline/vendor/qiskit/).
+See the [upstream provenance notes](../../docs/development/COMPILER_UPSTREAM_REUSE.md)
+for the source revision and license.
+
+The single-qubit run pass in [`optimization/`](optimization/) can multiply a
+run's matrices through the private PyO3 extension built from [`rust/`](rust/).
+The existing Python pass handles run selection, gate emission, and equivalence
+checks. Builds without the extension use the Python matrix product.
+
+For routed RX/RZ/CZ targets, ideal emulation batches bound physical rotation
+runs after native CZ block optimization and verification. The Rust kernel
+compares a merged rotation word and an Euler word, keeps a strictly shorter
+word, and checks the absolute matrix residual. CZ gates delimit the runs on
+their two wires. Measurements, controls, and custom annotations are boundaries.
+The versioned emission and the noisy execution use the verified target program
+so their instruction lineage and channels describe the emitted gates.
+
+Release wheels build both Rust compiler extensions and the C/C++ extensions
+through `cibuildwheel`. The installed-wheel smoke test exercises the default
+compiler with static routing, mid-circuit measurement, and classical feedback
+in a runtime without Qiskit or Cirq.
+
+To build a wheel from the source distribution, install Rust 1.89 and the
+Python build dependencies. Use the same Torch build floor as the release
+wheels. Given an activated build environment and a downloaded source archive:
+
+```bash
+uv pip install 'torch>=2.10,<2.11' 'setuptools>=77.0.3' setuptools-rust==1.14.0 wheel
+uv build --no-build-isolation --wheel flagquantum-0.4.0.tar.gz
+```
+
+The upstream extension statically links mimalloc for its Rust allocations.
+On macOS the wheel build selects dynamic pthread keys so the extension can
+share a process with Qiskit. Direct Cargo builds use the system allocator
+unless the `wheel-mimalloc` feature is enabled.
+
+On macOS arm64, the mixed `cp310-abi3` wheel has been exercised on CPython
+3.10, 3.11, and 3.12 with PyTorch 2.10. The verification loaded both Rust and
+both C++ extensions and covered static sampling and dynamic feedback,
+including device text readback and execution.
+
+The target snapshot supplies the native gate descriptors. This path can emit
+`rx`, `rz`, `sx`, `x`, `cx`, and `cz`. It requires `rz`, either `rx`
+or `sx`, and a supported entangling gate. A directed coupling map describes
+directed CX links. An undirected map can be used with bidirectional CX or CZ.
+When several supported gate families are declared, the compiler prefers SX
+for single-qubit synthesis and CZ on undirected links. The selected basis is
+shared by compilation and independent replay. A target may declare additional
+operations without requiring this compiler to emit them.
+
+The upstream candidate accepts bound one- and two-qubit matrix operations in
+static inputs and feedback branches. It checks their shape, finite entries,
+and unitarity with the existing `1e-9` tolerance. The native adapter maps both
+matrix axes from CircuitIR operand order to the compiler's local basis order.
+Target-aware Rust synthesis then emits native gates. Static qualification
+applies the recorded global phase when comparing operators. Dynamic
+qualification checks the compiled branch against its logical result and
+classical measurement order.
+
+To build the candidate with profile-guided optimization, use a native host
+toolchain and provide the `llvm-profdata` executable compatible with that
+toolchain. Run the following from the checkout with the same build
+dependencies installed.
+
+```bash
+python flagquantum/compiler/native_pipeline/tools/build_pgo_wheel.py \
+  --out-dir dist --llvm-profdata /path/to/llvm-profdata
+```
+
+The builder compiles an instrumented extension from the locked Cargo sources,
+trains it on deterministic static and feedback circuits, and invokes the
+ordinary mixed wheel build with the merged profile. Training calls the native
+compiler directly and uses no external quantum SDK. The profiling workloads
+are independent of the fixed performance fixtures. Both phases run with
+temporary host build directories.
+
+Use `native_pipeline/tools/audit_qualification.py` to check reports from the
+fixed static, feedback, sampling, and source-recompilation runs. The auditor
+cross-checks fixture hashes, case coverage, physical payloads, replay
+receipts, and performance stages. Its summary records the public handoff
+observations separately from the candidate measurements.
+
+Install the wheel in a fresh environment with PyTorch, then run
+`python -I /path/to/FlagQuantum/tools/validation/verify_installed_rust_compiler.py`
+from outside the checkout. The smoke check verifies both native extensions,
+observes the Rust kernel through the standalone optimizer and checks the
+statevectors from both the optimizer and the public compile entry in an
+environment without Qiskit or Cirq.
+
+## Native compiler source layout
+
+FlagQuantum owns the compiler entry points, CircuitIR integration, wire and
+readout semantics, and artifact contracts. The Rust pipeline and its binding
+live in `native_pipeline/src/` and build into the private `_native_compiler`
+extension. Selected Rust sources from Qiskit 2.6.2 are bundled under
+`native_pipeline/vendor/qiskit/` with their license and pinned source revision.
+The native compiler uses those sources at build time and runs without the
+Qiskit or Cirq Python SDK. See the repository NOTICE for attribution.
+
+## Static Rust target pipeline
+
+Set `FQ_RUST_STATIC_PIPELINE=1` with a mixed wheel to exercise the static
+pipeline through the existing target legalization and circuit-artifact compiler.
+The initial profile accepts fully bound H, X, RX, RY, RZ, U3, CX, CZ, and SWAP
+instructions on same-width undirected coupling maps, with automatic routing
+and identity initial placement. The Rust call routes the circuit, lowers the
+routed operations to RX/RZ/CZ, compacts each source-local rotation recipe, and
+schedules the final instructions.
+
+A build containing `_native_compiler` uses native compilation by default
+through the existing compiler entry. Published wheels and source distributions include
+the extension by default. A development checkout uses the existing Rust build
+flags to include it. The native pipeline routes a wire-dependency
+graph with the Qiskit
+2.6.2 SABRE decay preset (seed 19, up to 20 trials). The private routing
+probe ranks forward SWAP count to reproduce the upstream trace. The device
+compiler compares the SABRE trials with a persistent-layout candidate and
+ranks forward and restoration SWAPs together. On up to eight wires a bounded
+exact search can shorten the known restoration.
+It also accepts explicit bound two-qubit unitary matrices. Rust synthesizes
+them to RX/RZ/CZ, verifies the complete local matrix including the recovered
+phase, and compacts block-local diagonal rotations. It emits the native word
+through the device artifact's global-phase equivalence contract.
+
+The router consumes ordered FlagQuantum wire operands. Gate matrices stay in
+the FlagQuantum basis. The pass emits forward SWAPs, physical operands, and
+the pre-restoration layout. The compiler separately restores the layout
+before creating target artifacts.
+
+The installed native backend also provides the optimizer through `fq.compile`
+and `flagquantum.compiler.compile` for calls without a target or topology.
+Optimization levels, custom passes, and the runtime configuration use the
+existing compile arguments. Calls with `optimize=False` retain source lowering.
+Level 2 also folds known classical values and removes stores overwritten before
+any read. The logical feedback pass preserves measurements and the final
+classical register, including bits unused by later quantum gates.
+
+The native backend uses the upstream planner through the manual
+topology compiler and its routing estimates on connected, static circuits with
+one- and two-qubit unitary instructions and wire-scoped ordering barriers.
+Barriers retain their position relative to their operands and create no routing
+interactions. Native SABRE ranks its existing swap
+and layout trials by forward, direction-repair, and output restoration SWAPs.
+For tied estimates it favors lower scheduled physical depth, with restoration
+SWAP count as an upper bound on the depth added at the output.
+On an undirected device, fixed-layout routing also searches from the final
+layout. Reversing that route moves its restoration SWAPs to the physical
+prefix, preserving identity at both ends. The compiler selects that route
+only when its full SWAP count and scheduled depth both meet or improve on
+the forward route.
+Explicit `sabre_layout` also considers a reverse SABRE trace starting at the
+requested output layout. For compact undirected straight-line programs a
+bounded SWAP search can refine that trace or refine a fixed-layout route.
+Refinements preserve the fixed input assignment when required and restore the
+caller's output order. They are used only when fewer SWAPs are emitted. An adjacent program keeps its initial assignment and receives
+any required direction repair. Automatic selection prices the resulting plan and
+can reuse it during emission.
+
+With optimization enabled, the manual topology compiler runs the native
+optimizer before and after routing. A bare coupling map has no target gate
+basis, so this path keeps explicit two-qubit gates visible to the router and
+subsequent device translation. Placed synthesis honors classical guards and
+barriers, and accepts only local rewrites within the device's direction and
+link-cost constraints. The placement of retained routing SWAPs is preserved
+when unconditional inverse pairs cancel on disjoint operations. User-supplied
+passes run at both stages.
+
+The compiler crate pins `rand` and `rand_pcg` to the Qiskit reference versions
+to reproduce trial seeds and tie breaking. Their licenses are MIT OR
+Apache-2.0. The dependencies are scoped to the Rust crate with `rand` default
+features disabled and require no runtime SDK. A replacement must preserve
+the seeded route traces and can be made behind the router's internal trial
+seed and tie-selection calls.
+
+The compiler adapts the Rust result to the existing routed, native-gate, and
+schedule records. The artifact compiler still verifies layout lineage,
+reparses the emitted OpenQASM, and binds the resulting executable artifact to
+the original input. The current profile carries individual source instruction
+lineage. Collective KAK synthesis and rotation fusion across source records
+remain integration work for this pipeline.
+
+The private `collect_static_two_qubit_blocks` kernel forms pre-routing blocks
+with exact FlagQuantum-order matrices and retains every member's source index.
+It uses wire-local block ownership adapted from the Apache-2.0
+[rustworkx bicolor collector](https://github.com/Qiskit/rustworkx/blob/0.18.1/rustworkx-core/src/dag_algo.rs).
+The collected matrices can be fed into the experimental device profile as
+explicit unitaries. The input artifact then identifies that consolidated
+circuit. For an original circuit with supported named gates, the same
+profile verifies source membership and per-wire order before routing the
+grouped interactions. It projects every operation back to its original
+source index. The existing native block stage can then resynthesize bounded
+groups in Rust and records approved CZ reductions through v4 lineage.
+Input artifact identities and the v4 membership limit are preserved.
+
+The private [direct source-block experiment](artifacts/static_block_compilation.py)
+accepts an original CircuitIR or circuit artifact and compiles whole logical
+blocks. Its in-process evidence links the original source to the routed plan
+and the executable. It verifies ordered members, exact block matrices, native
+lowering, and artifact conformance during replay. The optional physical cleanup
+uses Rust rotation and two-qubit peephole passes before emission. Existing
+serialized evidence and compilation dispatch keep their current contracts.
+
 `optimization/local_unitary_synthesis.py` composes existing Euler/KAK, exact
 scalar and controlled-rotation owners for explicit one/two-qubit matrix leaves.
 It preserves absolute complex phase, including when the matrix is controlled,
@@ -1874,3 +2080,20 @@ there before changing this search.
 reduces repeated commutation queries inside one sweep while retaining the existing
 partition, logical counters and mutable-operand boundaries. Its development
 measurements include slower controls and do not certify production performance.
+
+### Native dynamic SABRE candidate
+
+The installed native backend selects Rust feedback routing at the
+existing dynamic routing entry. The outer search tracks quantum dependencies
+and measurement writes and condition reads. Consecutive gates testing the
+same classical bit and value share one routed branch and restore the branch's
+entry layout before the join. The OpenQASM 3 emitter preserves those blocks.
+The outer route restores the original logical layout, including for final
+samples. The target must accept a guarded SWAP when a branch uses one.
+
+The candidate covers undirected coupling maps and bound single-bit feedback
+with one- and two-wire operations. The existing dynamic route handles inputs
+outside that subset. The integration tests compare both branch outcomes and
+classical destinations, check read-before-overwrite ordering, and verify the
+sealed OpenQASM 3 deployment package for an admitted target. The branch-local
+search compares shared routing with routing each guarded gate independently.

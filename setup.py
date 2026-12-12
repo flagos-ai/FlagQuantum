@@ -24,6 +24,78 @@ _SPARSE_BLOSSOM_NAME = "flagquantum.qec.decoders._sparse_blossom"
 _EMBEDDED_STIM_CSRCDIR = Path("flagquantum/simulation/stabilizer/csrc")
 _SPARSE_BLOSSOM_CSRCDIR = Path("flagquantum/qec/decoders/csrc")
 _BUILD_EMBEDDED_STIM = os.environ.get("FQ_BUILD_EMBEDDED_STIM") == "1"
+# An unpacked source distribution has root package metadata. Keep editable
+# checkout builds usable in locked development images without Rust.
+_FROM_SDIST = Path(__file__).with_name("PKG-INFO").is_file()
+_RUST_DEFAULT = "1" if _FROM_SDIST else "0"
+_BUILD_RUST_COMPILER = os.environ.get("FQ_BUILD_RUST_COMPILER", _RUST_DEFAULT) == "1"
+_BUILD_UPSTREAM_COMPILER = (
+    os.environ.get("FQ_BUILD_UPSTREAM_COMPILER", _RUST_DEFAULT) == "1"
+)
+
+rust_compiler_options: dict[str, Any] = {}
+if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
+    try:
+        from setuptools_rust import RustExtension
+    except ModuleNotFoundError as exc:
+        if exc.name != "setuptools_rust":
+            raise
+        # The setuptools PEP 517 dependency hook executes the egg_info command.
+        # A build without isolation must provide this dependency itself.
+        if "egg_info" not in sys.argv[1:]:
+            raise RuntimeError(
+                "Install setuptools-rust==1.14.0 when building without isolation"
+            ) from exc
+        rust_compiler_options["setup_requires"] = ["setuptools-rust==1.14.0"]
+    else:
+        rust_environment = os.environ.copy()
+        if _FROM_SDIST:
+            rust_environment.setdefault("CARGO_PROFILE_RELEASE_OPT_LEVEL", "s")
+        if _FROM_SDIST and "SOURCE_DATE_EPOCH" in rust_environment:
+            # PEP 517 extracts each sdist into a different temporary directory.
+            # Normalize paths in every crate, including build scripts and FFI dependencies.
+            encoded_rustflags = rust_environment.get("CARGO_ENCODED_RUSTFLAGS")
+            if encoded_rustflags is None:
+                encoded_rustflags = "\x1f".join(rust_environment.get("RUSTFLAGS", "").split())
+            source_remap = f"--remap-path-prefix={Path(__file__).resolve().parent}=/flagquantum"
+            rust_environment["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
+                flag for flag in (encoded_rustflags, source_remap) if flag
+            )
+            rust_environment.pop("RUSTFLAGS", None)
+        rustc_flags = ()
+        if sys.platform == "darwin":
+            # Let the linker omit local symbols while laying out LINKEDIT.
+            rust_environment["CARGO_PROFILE_RELEASE_STRIP"] = "none"
+            rustc_flags = ("-Clink-arg=-Wl,-x",)
+            for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+                flags = f"CFLAGS_{target}"
+                # Use pthread keys so the allocator can coexist with Qiskit's copy.
+                rust_environment[flags] = (
+                    f"{rust_environment.get(flags, '')} -DMI_HAS_TLS_SLOT=0".strip()
+                )
+        rust_extensions = []
+        if _BUILD_RUST_COMPILER:
+            rust_extensions.append(
+                RustExtension(
+                    "flagquantum.compiler._rust",
+                    path="flagquantum/compiler/rust/Cargo.toml",
+                    cargo_manifest_args=["--locked"],
+                    rustc_flags=rustc_flags,
+                    env=rust_environment,
+                )
+            )
+        if _BUILD_UPSTREAM_COMPILER:
+            rust_extensions.append(
+                RustExtension(
+                    "flagquantum.compiler._native_compiler",
+                    path="flagquantum/compiler/native_pipeline/Cargo.toml",
+                    cargo_manifest_args=["--locked"],
+                    features=["wheel-mimalloc"],
+                    rustc_flags=rustc_flags,
+                    env=rust_environment,
+                )
+            )
+        rust_compiler_options["rust_extensions"] = rust_extensions
 
 
 class _BuildPython(build_py):
@@ -33,6 +105,16 @@ class _BuildPython(build_py):
         for generated in (Path(self.build_lib) / "flagquantum").rglob("*.py"):
             if generated.resolve() not in expected:
                 generated.unlink()
+        # The wheel staging directory can be reused after a mixed build.
+        compiler = Path(self.build_lib) / "flagquantum/compiler"
+        for enabled, name in (
+            (_BUILD_RUST_COMPILER, "_rust"),
+            (_BUILD_UPSTREAM_COMPILER, "_native_compiler"),
+        ):
+            if not enabled:
+                for extension in compiler.glob(f"{name}.*"):
+                    if extension.suffix in {".so", ".pyd"}:
+                        extension.unlink()
         if _BUILD_EMBEDDED_STIM:
             marker = (
                 Path(self.build_lib)
@@ -115,12 +197,12 @@ elif sys.platform == "darwin":
         ["-lomp"] if TORCH_USES_OPENMP else []
     )
 else:
+    # The kernels use torch::stable::parallel_for for threaded execution.
+    # Enable their SIMD directives without linking a second OpenMP runtime.
     CPP_FLAGS = ["-O3", "-g0", "-std=c++17"] + (
-        ["-fopenmp"] if TORCH_USES_OPENMP else []
+        ["-fopenmp-simd"] if TORCH_USES_OPENMP else []
     )
-    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../../torch/lib"] + (
-        ["-fopenmp"] if TORCH_USES_OPENMP else []
-    )
+    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../../torch/lib"]
 
 CPP_FLAGS.extend(
     [
@@ -394,4 +476,5 @@ setup(
         "build_py": _BuildPython,
     },
     options={"bdist_wheel": {"py_limited_api": "cp310"}},
+    **rust_compiler_options,
 )

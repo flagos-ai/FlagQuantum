@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
-from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
 from ...core.runtime_config import RuntimeConfig, get_runtime_config
 from ..optimization.optimization_levels import (
@@ -21,6 +21,14 @@ from ..topology.routing import (
     _route_automatically,
     record_post_routing_optimization,
 )
+
+
+def _lower_source(circuit_or_ir: Any) -> tuple[CircuitIR, tuple[Instruction, ...]]:
+    from .deferred_operations import lower_deferred_operations
+    from .select_lowering import lower_select_program
+
+    ir = lower_select_program(ensure_circuit_ir(circuit_or_ir), "dense")
+    return ir, lower_deferred_operations(ir.instructions)
 
 
 def compile_circuit(
@@ -40,6 +48,18 @@ def compile_circuit(
     passes: Mapping[str, PassBinding] | None = None,
     optimize_program: Callable[[Any, int, Mapping[str, PassBinding] | None], CircuitIR],
     route_program: Callable[..., CircuitIR],
+    optimize_routed_program: (
+        Callable[
+            [
+                CircuitIR,
+                CouplingMap | DirectedCouplingMap | LinkErrorRates,
+                int,
+                Mapping[str, PassBinding] | None,
+            ],
+            CircuitIR,
+        ]
+        | None
+    ) = None,
 ) -> CircuitIR:
     """Lower a circuit and compose the supplied optimization and routing stages."""
 
@@ -50,15 +70,11 @@ def compile_circuit(
             "admitted passes would not run, so the request is refused rather than "
             "answered with the program unchanged"
         )
-    from .deferred_operations import lower_deferred_operations
-    from .select_lowering import lower_select_program
-
-    ir = lower_select_program(ensure_circuit_ir(circuit_or_ir), "dense")
-    ir = replace(ir, instructions=lower_deferred_operations(ir.instructions))
+    ir, instructions = _lower_source(circuit_or_ir)
     selected_config = config or get_runtime_config()
     metadata = dict(ir.metadata)
     metadata["runtime_config"] = selected_config.to_manifest()
-    ir = replace(ir, metadata=metadata)
+    ir = replace(ir, instructions=instructions, metadata=metadata)
     if optimize:
         ir = optimize_program(ir, optimization_level, passes)
     if coupling_map is not None:
@@ -81,7 +97,11 @@ def compile_circuit(
         else:
             ir = route_program(ir, coupling, strategy=routing_strategy)
         if optimize:
-            ir = optimize_program(ir, optimization_level, passes)
+            ir = (
+                optimize_program(ir, optimization_level, passes)
+                if optimize_routed_program is None
+                else optimize_routed_program(ir, coupling, optimization_level, passes)
+            )
         ir = record_post_routing_optimization(ir)
         if strategy_selection is not None:
             metadata = dict(ir.metadata)

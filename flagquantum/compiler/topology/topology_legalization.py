@@ -59,9 +59,21 @@ def _legalization_identity(
     topology_identity: str,
     strategy: str,
 ) -> str:
+    return _legalization_identity_from_hashes(
+        source.content_hash, routed.content_hash, snapshot, topology_identity, strategy
+    )
+
+
+def _legalization_identity_from_hashes(
+    source_hash: str,
+    routed_hash: str,
+    snapshot: TargetCapabilitySnapshot,
+    topology_identity: str,
+    strategy: str,
+) -> str:
     payload = {
-        "source_content_hash": source.content_hash,
-        "routed_content_hash": routed.content_hash,
+        "source_content_hash": source_hash,
+        "routed_content_hash": routed_hash,
         "target_snapshot_id": snapshot.snapshot_id,
         "topology_identity": topology_identity,
         "strategy": strategy,
@@ -263,10 +275,11 @@ def legalize_circuit_topology(
         raise TopologyLegalizationError("router emitted invalid direction semantics")
 
     topology_identity = deterministic_coupling.topology_identity
+    source_hash = source.content_hash
     return TopologyLegalizationResult(
         source_program=source,
         program=routed,
-        source_content_hash=source.content_hash,
+        source_content_hash=source_hash,
         target_snapshot_id=snapshot.snapshot_id,
         topology_identity=topology_identity,
         strategy=selected_strategy,
@@ -274,9 +287,9 @@ def legalize_circuit_topology(
         routed_instruction_count=len(routed.instructions),
         inserted_swap_count=inserted_swap_count,
         final_logical_to_physical=final_layout,
-        legalization_identity=_legalization_identity(
-            source,
-            routed,
+        legalization_identity=_legalization_identity_from_hashes(
+            source_hash,
+            routed.content_hash if routed is not source else source_hash,
             snapshot,
             topology_identity,
             selected_strategy,

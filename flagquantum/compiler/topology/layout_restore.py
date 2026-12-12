@@ -158,6 +158,15 @@ def plan_restore_swaps(
             qubits.
     """
 
+    from .sabre import _NativeSabrePlan
+
+    # Native plans price the same restore that will be emitted.
+    if isinstance(plan, _NativeSabrePlan) and plan._restore_topology == (
+        coupling.n_qubits,
+        coupling.edges,
+    ):
+        return plan._restoration
+
     replayed = tuple(
         (plan.swaps[index][0], plan.swaps[index][1], plan.swap_anchors[index])
         for index in range(len(plan.swaps) - 1, -1, -1)

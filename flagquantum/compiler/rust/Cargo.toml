@@ -1,0 +1,21 @@
+[package]
+name = "flagquantum-compiler"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+num-complex = "0.4.6"
+pyo3 = { version = "0.27", features = ["abi3-py310", "extension-module", "num-complex"] }
+rand = { version = "=0.10.3", default-features = false }
+rand_pcg = "=0.10.2"
+
+[profile.release]
+# Older Rust strip implementations can misalign the macOS 27 LINKEDIT pool.
+strip = "none"

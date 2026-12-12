@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 import torch
 
+from flagquantum import Circuit
 from flagquantum.compiler.artifacts.artifact_compilation import (
     ArtifactCompilationError,
     ArtifactCompilationResult,
@@ -191,13 +192,79 @@ def test_automatic_target_artifact_has_v4_lineage_and_independent_operator(
     )
 
 
+def test_rust_static_pipeline_routes_and_verifies_the_device_artifact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._rust")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "1")
+    source = CircuitIR(
+        3,
+        (
+            Instruction("u3", (0,), params={"theta": 0.42, "phi": -0.23, "lbd": 0.19}),
+            Instruction("cx", (0, 2)),
+            Instruction("ry", (2,), params={"theta": -0.54}),
+            Instruction("cz", (2, 1)),
+        ),
+        dtype="complex128",
+    )
+    compiled = _compile(source, routed=True)
+    legal = compiled.legalization
+    assert legal.topology_legalization is not None
+    assert legal.topology_legalization.strategy == "rust_static"
+    assert legal.topology_legalization.inserted_swap_count > 0
+    assert legal.topology_legalization.final_logical_to_physical == (0, 1, 2)
+    assert legal.schedule.program is legal.program
+    assert {gate.name for gate in legal.program} <= {"rx", "rz", "cz"}
+    expected, actual = _operator(source), _operator(legal.program)
+    phase = torch.trace(actual.conj().T @ expected) / len(expected)
+    torch.testing.assert_close(expected, phase * actual, atol=1e-11, rtol=0)
+    bundle = build_compilation_evidence_bundle(
+        compiled, snapshot=_snapshot(), producer="rust-static-test"
+    )
+    decoded = read_compilation_evidence_bundle_json(bundle.to_json())
+    assert decoded == bundle
+    verify_compilation_evidence_bundle(decoded, compiled, snapshot=_snapshot())
+
+
+@pytest.mark.parametrize(("control", "target", "index"), [(2, 0, 4), (0, 2, 1)])
+def test_rust_routing_restores_flagquantum_basis_and_result_bit_order(
+    monkeypatch: pytest.MonkeyPatch, control: int, target: int, index: int
+) -> None:
+    pytest.importorskip("flagquantum.compiler._rust")
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "1")
+    source = CircuitIR(
+        3,
+        (
+            Instruction("x", (control,)),
+            Instruction("cx", (control, target)),
+            Instruction("x", (control,)),
+        ),
+        dtype="complex128",
+    )
+    compiled = _compile(source, routed=True)
+    legal = compiled.legalization
+    assert legal.topology_legalization is not None
+    assert legal.topology_legalization.strategy == "rust_static"
+    assert legal.topology_legalization.inserted_swap_count > 0
+    assert legal.topology_legalization.final_logical_to_physical == (0, 1, 2)
+    expected = torch.zeros(8, dtype=torch.complex128)
+    expected[index] = 1
+    actual = _operator(legal.program)[:, 0]
+    torch.testing.assert_close(actual, actual[index] * expected, atol=1e-11, rtol=0)
+    assert abs(abs(actual[index]) - 1) < 1e-11
+    circuit = Circuit.from_ir(legal.program)
+    assert circuit.counts(8, generator=torch.Generator().manual_seed(3)) == [
+        {f"{index:03b}": 8}
+    ]
+
+
 def test_identity_replacement_does_not_change_target_or_artifact_consumers() -> None:
     source = CircuitIR(
         2, (Instruction("swap", (0, 1)), Instruction("cx", (1, 0))), dtype="complex128"
     )
     optimized = _compile(source)
     with patch(
-        "flagquantum.compiler.lowering.target_legalization.optimize_native_blocks",
+        "flagquantum.compiler.lowering.target_legalization.optimize_verified_native_blocks",
         return_value=None,
     ):
         baseline = _compile(source)
@@ -226,7 +293,7 @@ def test_no_accepted_rewrite_preserves_legacy_artifact_bytes_and_identities() ->
     source = CircuitIR(2, (Instruction("cz", (0, 1)),), dtype="complex128")
     enabled = _compile(source)
     with patch(
-        "flagquantum.compiler.lowering.target_legalization.optimize_native_blocks",
+        "flagquantum.compiler.lowering.target_legalization.optimize_verified_native_blocks",
         return_value=None,
     ):
         baseline = _compile(source)
@@ -514,7 +581,7 @@ def test_runtime_accepts_v4_without_recompilation_or_evidence_mutation() -> None
     assert isinstance(bundle, CompilationEvidenceBundleV4)
     before = bundle.to_json()
     with patch(
-        "flagquantum.compiler.lowering.target_legalization.optimize_native_blocks",
+        "flagquantum.compiler.lowering.target_legalization.optimize_verified_native_blocks",
         side_effect=AssertionError("Runtime must remain read-only"),
     ):
         verify_compilation_evidence_handoff(

@@ -332,6 +332,10 @@ def test_build_backend_supports_spdx_license_metadata() -> None:
         "third_party/openfermion/LICENSE",
         "third_party/openfermion/NOTICE",
         "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE",
+        "flagquantum/compiler/native_pipeline/LICENSE",
+        "flagquantum/compiler/native_pipeline/LICENSE-mimalloc.txt",
+        "flagquantum/compiler/native_pipeline/vendor/qiskit/LICENSE.txt",
+        "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE",
     ]
     package_data = project["tool"]["setuptools"]["package-data"]["flagquantum"]
     assert "drawer/_assets/*.pl" in package_data
@@ -363,7 +367,10 @@ def _build_ext_command(
 
     captured: dict[str, Any] = {}
     source = (ROOT / "setup.py").read_text(encoding="utf-8")
-    namespace: dict[str, object] = {"__name__": "fq_setup_probe"}
+    namespace: dict[str, object] = {
+        "__name__": "fq_setup_probe",
+        "__file__": str(ROOT / "setup.py"),
+    }
     patched = (
         mock.patch.object(torch, "__file__", str(torch_file))
         if torch_file is not None

@@ -1,0 +1,87 @@
+{
+  "source_commit": "670c68f6223a8c9185fe83017cf4ee1ba6494217",
+  "base_commit": "e6d0b07b25dafd680d658362de6d47f4430f42e0",
+  "replacement_qualified": false,
+  "scope": "macOS arm64 source-built wheel overlay. Fifteen interleaved measured trials plus one warmup per cohort. Existing SDK-free dependencies and unmodified Rust source-wheel binary reused for timing. Compilation, independent verification, device emission/readback and simulation are timed. Main dynamic results fail XOR admission and are excluded from valid speed comparisons.",
+  "benchmarks": {
+    "scalar-fastpath-static-15trials": {
+      "artifact": "scalar-fastpath-static-15trials.json.gz",
+      "sha256": "8aa17c54959d85a11986e6d2f062f1cc47e9816301eb43040c9845bbcffdb63f",
+      "ratios": {
+        "full_compile_ms": {
+          "median": 0.8090840578813387,
+          "maximum": 1.0939937003400582,
+          "wins_or_ties": 13
+        },
+        "end_to_end_ms": {
+          "median": 0.9086326074528351,
+          "maximum": 1.0350158693603517,
+          "wins_or_ties": 14
+        }
+      },
+      "complete": true
+    },
+    "scalar-fastpath-dynamic-15trials": {
+      "artifact": "scalar-fastpath-dynamic-15trials.json.gz",
+      "sha256": "6099280394376f95110217ade42d997bdac8d1938a3dd6ce3ee30f13bb074830",
+      "ratios": {
+        "compilation_ms": {
+          "median": 0.8745850689458512,
+          "maximum": 1.112747370182683,
+          "wins_or_ties": 12
+        },
+        "end_to_end_ms": {
+          "median": 0.9818904865485404,
+          "maximum": 1.0246340971793775,
+          "wins_or_ties": 13
+        }
+      },
+      "complete": true
+    },
+    "scalar-fastpath-dynamic-repeat-15trials": {
+      "artifact": "scalar-fastpath-dynamic-repeat-15trials.json.gz",
+      "sha256": "62fc9106a9618ddb6c8b8cea5031bafdba58847cd472df3444cfc45b801dfb22",
+      "ratios": {
+        "compilation_ms": {
+          "median": 0.881993510660244,
+          "maximum": 1.0922288243662934,
+          "wins_or_ties": 12
+        },
+        "end_to_end_ms": {
+          "median": 0.9750411269774139,
+          "maximum": 1.010253760700134,
+          "wins_or_ties": 13
+        }
+      },
+      "complete": true
+    },
+    "scalar-fastpath-paired-codec": {
+      "artifact": "scalar-fastpath-paired-codec.json.gz",
+      "sha256": "1cbf76dce53f901d9abc8bc9674f5d8e7ff54433d848a3164264a11879a42570",
+      "median_ratio": 0.8439351714061528,
+      "maximum_ratio": 0.8655331991712772,
+      "scope": "Paired alternating snapshot codec benchmark on frozen scalar instruction trees from all 15 fixture cases. Forty batches of sixty calls per implementation. This isolates snapshot traversal and does not measure compiler end-to-end speed."
+    }
+  },
+  "regression": {
+    "passed": 1169,
+    "skipped": 2,
+    "seconds": 23.17
+  },
+  "limitations": [
+    "No end-to-end improvement claim from the snapshot microbenchmark.",
+    "Dynamic repeat timing is slower relative to Qiskit than the earlier source-wheel run. Per-case performance gates remain open.",
+    "Platform CI is pending."
+  ],
+  "wheel": {
+    "bytes": 10018681,
+    "sha256": "ca23b2a07e7fcc9df2fbca08e953a19c6bc44d168b43b2f81bd41f43a3da3d0a",
+    "record_verified": true,
+    "installed_sdk_free_smoke_passed": true,
+    "scope": "Checkout build with both Rust extensions explicitly enabled. Local PyTorch dependencies and Cargo target cache reused."
+  },
+  "rust_diagnostics": {
+    "artifact": "rust-callchain-stages.json.gz",
+    "sha256": "2b134fa784e50d87296476616fb00956bac700525ca80855f95f627650df595f"
+  }
+}

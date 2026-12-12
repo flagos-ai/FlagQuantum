@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from ._v2 import CompilationEvidenceBundleV2
     from ._v3 import CompilationEvidenceBundleV3
     from ._v4 import CompilationEvidenceBundleV4
+    from ._v5 import CompilationEvidenceBundleV5
 
 
 def read_compilation_evidence_bundle_json(
@@ -27,6 +28,7 @@ def read_compilation_evidence_bundle_json(
     | CompilationEvidenceBundleV2
     | CompilationEvidenceBundleV3
     | CompilationEvidenceBundleV4
+    | CompilationEvidenceBundleV5
 ):
     """Decode a bundle while rejecting duplicate JSON keys at every depth."""
 
@@ -64,6 +66,10 @@ def read_compilation_evidence_bundle_json(
         from ._v4 import CompilationEvidenceBundleV4
 
         return CompilationEvidenceBundleV4.from_dict(decoded)
+    if version == "5.0":
+        from ._v5 import CompilationEvidenceBundleV5
+
+        return CompilationEvidenceBundleV5.from_dict(decoded)
     raise ValueError(f"unsupported compilation evidence version {version!r}")
 
 

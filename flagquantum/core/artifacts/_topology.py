@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+PROJECTED_TOPOLOGY = "org.flagquantum.projected-topology-v1"
+
 
 def topology_identity(
     qubit_count: int, edges: tuple[tuple[int, int], ...], *, directed: bool = False

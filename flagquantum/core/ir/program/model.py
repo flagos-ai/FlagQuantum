@@ -112,6 +112,8 @@ class Operation:
         parameters: Declared parameter name to the `scalar` value binding it.
         literal: The compile constant, present only on `CONSTANT_OPCODE`.
         condition_clauses: Disjunction of conjunctions over boolean SSA values.
+            For ``bool_select``, choose the first operand if true and the
+            second operand if false.
         callee: Same-module function name, present only for a finite call.
         register_type: Destination descriptor for a join, allocation or classical cast.
         workspace_dirty: Explicit borrowing flag for allocation or release.
@@ -334,7 +336,7 @@ def opcode_signature(
         return OpcodeSignature(opcode, parameters=("theta",))
     if opcode in {"bool_zero", "bool_one"}:
         return OpcodeSignature(opcode, result_kinds=("bool",))
-    if opcode == "bool_xor":
+    if opcode in {"bool_xor", "bool_select"}:
         return OpcodeSignature(
             opcode, operand_kinds=("bool", "bool"), result_kinds=("bool",)
         )

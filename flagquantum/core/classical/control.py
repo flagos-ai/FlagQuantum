@@ -118,6 +118,8 @@ def validate_classical_control(
             raise ValidationError("dynamic instruction qubit is outside the circuit")
 
         metadata = instruction.metadata
+        if not metadata and instruction.name not in ("measure", "classical_xor"):
+            continue
         if instruction.name == "classical_xor":
             operation = parse_classical_xor(instruction)
             clauses = instruction_condition_clauses(instruction)

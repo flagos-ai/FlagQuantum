@@ -1,4 +1,5 @@
 import random
+from os import environ
 from unittest.mock import patch
 
 import pytest
@@ -191,9 +192,12 @@ def test_sabre_uses_fewer_swaps_than_the_shortest_path_strategies() -> None:
 
     routing = sabre.metadata["routing"]
     assert routing["strategy"] == "sabre"
-    with patch(
-        "flagquantum.compiler.topology.sabre._select_sabre_trials",
-        side_effect=lambda program, coupling, baseline: baseline,
+    with (
+        patch.dict(environ, {"FQ_RUST_STATIC_PIPELINE": "0"}),
+        patch(
+            "flagquantum.compiler.topology.sabre._select_sabre_trials",
+            side_effect=lambda program, coupling, baseline: baseline,
+        ),
     ):
         original = route_to_topology(program, coupling, strategy="sabre")
     assert original.metadata["routing"]["inserted_swap_count"] == 30
@@ -233,8 +237,11 @@ def test_sabre_plan_is_reproducible_and_places_every_instruction_once() -> None:
         for instruction in first
         if instruction.metadata.get("routing_phase") == "final_restore"
     ]
-    with patch(
-        "flagquantum.compiler.topology.sabre.choose_layer_swaps", return_value=None
+    with (
+        patch.dict(environ, {"FQ_RUST_STATIC_PIPELINE": "0"}),
+        patch(
+            "flagquantum.compiler.topology.sabre.choose_layer_swaps", return_value=None
+        ),
     ):
         previous = route_to_topology(program, coupling, strategy="sabre")
     assert sum(op.metadata.get("routing_phase") == "forward" for op in previous) == 26
@@ -343,9 +350,12 @@ def test_sabre_uses_a_bounded_number_of_swaps_on_a_larger_device() -> None:
 
     routed = route_to_topology(program, coupling, strategy="sabre")
 
-    with patch(
-        "flagquantum.compiler.topology.sabre._select_sabre_trials",
-        side_effect=lambda program, coupling, baseline: baseline,
+    with (
+        patch.dict(environ, {"FQ_RUST_STATIC_PIPELINE": "0"}),
+        patch(
+            "flagquantum.compiler.topology.sabre._select_sabre_trials",
+            side_effect=lambda program, coupling, baseline: baseline,
+        ),
     ):
         original = route_to_topology(program, coupling, strategy="sabre")
     assert original.metadata["routing"]["inserted_swap_count"] == 92

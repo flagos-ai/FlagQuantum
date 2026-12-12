@@ -36,6 +36,13 @@ def compile(
 ) -> Any:
     """Compile a circuit with FlagQuantum or one named installed compiler.
 
+    For an offline FlagQuantum target, supply a mapping with a ``coupling_map``
+    and ``basis_gates``. A ``LinkErrorRates`` coupling map supplies calibrated
+    errors for native layout scoring. Optional ``target_qubits`` fixes the
+    routing layout. The returned circuit restores the original logical qubit
+    order. If supplying an initial state, initialize any additional physical
+    qubits to zero.
+
     Examples:
         >>> import flagquantum as fq
         >>> fq.compile(fq.Circuit(2).h(0).cx(0, 1)).n_wires
@@ -44,6 +51,61 @@ def compile(
 
     ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     if compiler is None or compiler == "flagquantum":
+        dynamic = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
+        if dynamic is not None and isinstance(target, str):
+            prepared = dynamic._resolve_qualified_projected_target(target)
+            if prepared is not None:
+                from .core.classical.control import is_classical_control_instruction
+
+                if dynamic._is_projected_feedback_view(ir) or any(
+                    instruction.metadata
+                    and is_classical_control_instruction(instruction)
+                    for instruction in ir.instructions
+                ):
+                    if getattr(program, "_inputs", None) is not None:
+                        raise ValueError(
+                            "dynamic hardware deployment requires the default |0...0> initial state"
+                        )
+                    return dynamic._compile_projected_dynamic(
+                        ir, prepared, target_qubits
+                    )
+        if dynamic is not None and dynamic._is_projected_feedback_view(ir):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled feedback circuit requires its qualified target"
+            )
+        projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
+        qualified = (
+            None
+            if projected is None
+            else projected._resolve_qualified_projected_static_target(target)
+        )
+        if projected is not None and qualified is not None:
+            return projected._compile_projected_static(ir, qualified, target_qubits)
+        if projected is not None and projected._is_projected_sampling_view(ir):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled sampling circuit requires its qualified target"
+            )
+        if (
+            target is not None
+            and projected is not None
+            and projected._is_projected_unitary_view(ir)
+        ):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled unitary circuit requires its qualified target"
+            )
+        if (
+            isinstance(target, Mapping)
+            and {"coupling_map", "basis_gates"} <= target.keys()
+        ):
+            from .compiler._native_target import compile_native_target
+
+            return compile_native_target(ir, target, target_qubits)
         if target is not None or target_qubits is not None:
             raise ValueError(
                 "fq.compile target selection requires a named external compiler; "
@@ -368,13 +430,34 @@ def run(
 
     from .circuit import Circuit
     from .core.classical.control import is_classical_control_instruction
+    from .core.ir.circuit import CircuitIR
     from .dynamic import DynamicCircuit
 
     provider_name, separator, _ = (target or "").partition(":")
     terminal_measurement: Any | None = None
+    projected = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
+    qualified_target = (
+        None
+        if projected is None
+        else projected._resolve_qualified_projected_target(target)
+    )
+    feedback_view = projected is not None and projected._is_projected_feedback_view(
+        program_or_plan
+    )
+    if feedback_view and qualified_target is None:
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled feedback circuit requires its qualified target")
     if isinstance(program_or_plan, Circuit):
         dynamic_ir = program_or_plan.to_ir()
-        if any(map(is_classical_control_instruction, dynamic_ir.instructions)):
+    elif qualified_target is not None and isinstance(program_or_plan, CircuitIR):
+        dynamic_ir = program_or_plan
+    else:
+        dynamic_ir = None
+    if dynamic_ir is not None:
+        if feedback_view or any(
+            map(is_classical_control_instruction, dynamic_ir.instructions)
+        ):
             if (
                 separator == ":"
                 and provider_name.lower() == "quafu"
@@ -388,26 +471,93 @@ def run(
                     outputs=outputs,
                 )
             if terminal_measurement is None:
-                preflight = import_module(
-                    ".runtime.dynamic.remote_preflight", __package__
-                )
-                preflight_circuit = (
-                    program_or_plan
-                    if isinstance(program_or_plan, DynamicCircuit)
-                    else cast(
+                dynamic_program: DynamicCircuit | CircuitIR
+                if isinstance(program_or_plan, Circuit) and not isinstance(
+                    program_or_plan, DynamicCircuit
+                ):
+                    dynamic_program = cast(
                         DynamicCircuit,
                         DynamicCircuit.from_ir(
                             dynamic_ir, **dict(program_or_plan.circuit_param)
                         ),
                     )
+                else:
+                    dynamic_program = cast(
+                        "DynamicCircuit | CircuitIR", program_or_plan
+                    )
+                if projected is not None and qualified_target is not None:
+                    if compiler not in (None, "flagquantum"):
+                        raise TypeError(
+                            "qualified dynamic execution selects the native compiler"
+                        )
+                    if options is not None or noise_model is not None:
+                        raise TypeError(
+                            "options and noise_model are local execution inputs"
+                        )
+                    return cast(
+                        "ExecutionResult",
+                        projected._execute_projected_dynamic(
+                            dynamic_program,
+                            qualified_target,
+                            outputs=outputs,
+                            shots=shots,
+                            name=name,
+                            target_qubits=target_qubits,
+                        ),
+                    )
+                preflight = import_module(
+                    ".runtime.dynamic.remote_preflight", __package__
                 )
+                assert isinstance(dynamic_program, DynamicCircuit)
                 preflight.require_dynamic_remote_preflight(
-                    preflight_circuit, target=target
+                    dynamic_program, target=target
                 )
             else:
                 program_or_plan = terminal_measurement.unitary_ir
 
     remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
+
+    static_projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
+    if (
+        static_projected is not None
+        and terminal_measurement is None
+        and compiler in (None, "flagquantum")
+    ):
+        qualified = static_projected._resolve_qualified_projected_static_target(target)
+        if qualified is not None:
+            if options is not None or noise_model is not None:
+                raise TypeError("options and noise_model are local execution inputs")
+            if isinstance(remote_program, ExecutionPlan):
+                raise TypeError(
+                    "qualified static execution requires an uncompiled circuit"
+                )
+            source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+                remote_program
+            )
+            return cast(
+                "ExecutionResult",
+                static_projected._execute_projected_static(
+                    source,
+                    qualified,
+                    outputs=outputs,
+                    shots=shots,
+                    name=name,
+                    target_qubits=target_qubits,
+                ),
+            )
+
+    if static_projected is not None and static_projected._is_projected_sampling_view(
+        program_or_plan
+    ):
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled sampling circuit requires its qualified target")
+    if static_projected is not None and static_projected._is_projected_unitary_view(
+        program_or_plan
+    ):
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled unitary circuit requires its qualified target")
 
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
         from flagquantum.compute.remote.compute.execution import execute_jiuding

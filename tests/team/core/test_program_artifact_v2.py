@@ -101,6 +101,21 @@ def test_v2_circuit_constructor_matches_golden_fixture_and_round_trips() -> None
     assert read_program_artifact_json(artifact.to_json()) == artifact
 
 
+def test_v2_serialization_detaches_nested_scalar_metadata() -> None:
+    metadata = {"values": ["label", 3, 0.25, True, None], "nested": {"count": 2}}
+    artifact = ProgramArtifactV2.from_circuit_ir(
+        _circuit(metadata=metadata), producer="core-serialization-tests"
+    )
+    identity = artifact.artifact_identity
+    snapshot = artifact.to_dict()
+    snapshot["payload"]["metadata"]["values"].append("changed")
+    snapshot["payload"]["metadata"]["nested"]["count"] = 9
+
+    assert artifact.to_dict()["payload"]["metadata"] == metadata
+    assert artifact.artifact_identity == identity
+    assert read_program_artifact_json(artifact.to_json()) == artifact
+
+
 def test_v2_circuit_derives_symbolic_parameter_schema() -> None:
     artifact = ProgramArtifactV2.from_circuit_ir(
         _circuit(symbolic=True), producer="phase32-core-tests"

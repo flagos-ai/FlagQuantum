@@ -46,7 +46,10 @@ class ProgramArtifactV2:
     version: str = PROGRAM_ARTIFACT_V2_VERSION
 
     def __post_init__(self) -> None:
-        from flagquantum.core.ir.circuit import CircuitIR
+        from flagquantum.core.ir.circuit import (
+            CircuitIR,
+            _canonical_plain_sampling_payload,
+        )
         from flagquantum.core.target_capabilities import RequirementSet
 
         if self.version != PROGRAM_ARTIFACT_V2_VERSION:
@@ -68,6 +71,7 @@ class ProgramArtifactV2:
             )
 
         circuit = None
+        circuit_values = None
         if is_circuit:
             if not isinstance(self.payload, Mapping):
                 raise TypeError("circuit-ir-1.0 payload must be a mapping")
@@ -81,9 +85,12 @@ class ProgramArtifactV2:
             payload_bytes = _canonical_json_bytes(
                 circuit_values, maximum_bytes=_V2_MAX_PAYLOAD_BYTES
             )
-            circuit = CircuitIR.from_dict(circuit_values)
-            if circuit.to_dict() != circuit_values:
-                raise ValueError("circuit-ir-1.0 payload is not canonical CircuitIR")
+            if not _canonical_plain_sampling_payload(circuit_values):
+                circuit = CircuitIR.from_dict(circuit_values)
+                if circuit.to_dict() != circuit_values:
+                    raise ValueError(
+                        "circuit-ir-1.0 payload is not canonical CircuitIR"
+                    )
         else:
             if type(self.payload) is not str or not self.payload:
                 raise TypeError("executable artifact payload must be non-empty text")
@@ -99,7 +106,7 @@ class ProgramArtifactV2:
             self.circuit_content_hash,
             owner="circuit_content_hash",
         )
-        if circuit is not None and circuit_hash != payload_digest:
+        if is_circuit and circuit_hash != payload_digest:
             raise ValueError("circuit_content_hash does not match CircuitIR payload")
 
         parameter_schema = _strict_v2_value(
@@ -123,8 +130,8 @@ class ProgramArtifactV2:
             raise ValueError("parameter schema parameters must be sorted and unique")
 
         if is_circuit:
-            assert circuit is not None
-            names = list(_parameter_names(circuit))
+            # The strictly checked plain sampling representation is fully bound.
+            names = [] if circuit is None else list(_parameter_names(circuit))
             expected_binding = "symbolic" if names else "fully_bound"
             if parameters != names or binding != expected_binding:
                 raise ValueError("parameter schema does not match CircuitIR payload")
@@ -200,7 +207,11 @@ class ProgramArtifactV2:
         object.__setattr__(self, "parameter_schema", parameter_schema)
         object.__setattr__(self, "result_schema", result_schema)
 
-        body = self._identity_payload()
+        body = (
+            self._identity_payload(circuit_values=circuit_values)
+            if type(self) is ProgramArtifactV2
+            else self._identity_payload()
+        )
         structured = {key: value for key, value in body.items() if key != "payload"}
         entry_counter = [1]
         _strict_v2_value(
@@ -209,14 +220,26 @@ class ProgramArtifactV2:
             counter=entry_counter,
         )
         _reject_sensitive_v2(structured, owner="v2 artifact")
-        expected_identity = hashlib.sha256(_canonical_json_bytes(body)).hexdigest()
+        body_bytes = _canonical_json_bytes(body)
+        expected_identity = hashlib.sha256(body_bytes).hexdigest()
         if self.artifact_identity and self.artifact_identity != expected_identity:
             raise ValueError("artifact_identity does not match canonical envelope")
         object.__setattr__(self, "artifact_identity", expected_identity)
-        if len(_canonical_json_bytes(self.to_dict())) > _V2_MAX_ENVELOPE_BYTES:
+        # The canonical envelope adds exactly one field to this nonempty
+        # object. Reuse the bytes that supplied the identity digest.
+        envelope_bytes = (
+            len(body_bytes) + len(b',"artifact_identity":""') + len(expected_identity)
+            if type(self) is ProgramArtifactV2
+            else len(_canonical_json_bytes(self.to_dict()))
+        )
+        if envelope_bytes > _V2_MAX_ENVELOPE_BYTES:
             raise ValueError("artifact envelope exceeds maximum UTF-8 bytes")
 
-    def _identity_payload(self) -> dict[str, Any]:
+    def _identity_payload(
+        self,
+        *,
+        circuit_values: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         requirements = self.requirements
         return {
             "schema": "flagquantum.program_artifact",
@@ -224,7 +247,9 @@ class ProgramArtifactV2:
             "kind": self.kind.value,
             "producer": self.producer,
             "profile": _thaw_v2(self.profile),
-            "payload": _thaw_v2(self.payload),
+            "payload": (
+                _thaw_v2(self.payload) if circuit_values is None else circuit_values
+            ),
             "payload_sha256": self.payload_sha256,
             "circuit_content_hash": self.circuit_content_hash,
             "requirements": (None if requirements is None else requirements.to_dict()),

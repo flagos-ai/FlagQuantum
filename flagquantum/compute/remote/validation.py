@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from flagquantum.core._artifacts import (
     CircuitArtifactBindingResult,
@@ -16,6 +16,7 @@ from flagquantum.core._compilation_evidence import CompilationEvidenceBundle
 from flagquantum.core._compilation_evidence_v2 import CompilationEvidenceBundleV2
 from flagquantum.core._compilation_evidence_v3 import CompilationEvidenceBundleV3
 from flagquantum.core._compilation_evidence_v4 import CompilationEvidenceBundleV4
+from flagquantum.core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from flagquantum.core.target_capabilities import (
     CapabilityMatchResult,
     TargetCapabilitySnapshot,
@@ -23,6 +24,19 @@ from flagquantum.core.target_capabilities import (
 from flagquantum.errors import ExecutionError
 from flagquantum.runtime.artifact_preflight import preflight_executable_artifact
 from flagquantum.runtime.compilation_evidence import verify_compilation_evidence_handoff
+
+if TYPE_CHECKING:
+    from flagquantum.compiler.artifacts.upstream_static_compilation import (
+        _UpstreamSampleCompilation,
+    )
+
+_DeploymentEvidence = (
+    CompilationEvidenceBundle
+    | CompilationEvidenceBundleV2
+    | CompilationEvidenceBundleV3
+    | CompilationEvidenceBundleV4
+    | CompilationEvidenceBundleV5
+)
 
 
 @dataclass(frozen=True)
@@ -39,6 +53,7 @@ class ArtifactDeploymentDryRun:
         | CompilationEvidenceBundleV2
         | CompilationEvidenceBundleV3
         | CompilationEvidenceBundleV4
+        | CompilationEvidenceBundleV5
         | None
     ) = field(
         default=None,
@@ -109,6 +124,7 @@ def prepare_artifact_deployment(
         | CompilationEvidenceBundleV2
         | CompilationEvidenceBundleV3
         | CompilationEvidenceBundleV4
+        | CompilationEvidenceBundleV5
         | None
     ) = None,
     provider: str,
@@ -117,6 +133,67 @@ def prepare_artifact_deployment(
     evaluated_at: datetime | None = None,
 ) -> ArtifactDeploymentDryRun:
     """Build a side-effect-free handoff after target and capability checks."""
+    request, _ = _prepare_artifact_deployment(
+        artifact,
+        snapshot=snapshot,
+        source=source,
+        compilation_evidence=compilation_evidence,
+        provider=provider,
+        target_id=target_id,
+        shots=shots,
+        evaluated_at=evaluated_at,
+        expected_producer_identity=None,
+    )
+    return request
+
+
+def _prepare_attested_projected_deployment(
+    artifact: ProgramArtifactV3,
+    *,
+    snapshot: TargetCapabilitySnapshot,
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    compilation_evidence: CompilationEvidenceBundleV5,
+    provider: str,
+    target_id: str,
+    shots: int,
+    expected_producer_identity: str,
+    evaluated_at: datetime | None = None,
+) -> tuple[ArtifactDeploymentDryRun, _UpstreamSampleCompilation]:
+    """Receive a compilation identity authenticated independently of the artifact."""
+    if not isinstance(compilation_evidence, CompilationEvidenceBundleV5):
+        raise TypeError("attested projected deployment requires version 5 evidence")
+    if (
+        not isinstance(expected_producer_identity, str)
+        or not expected_producer_identity
+    ):
+        raise ValueError("attested projected deployment requires a producer identity")
+    request, replay = _prepare_artifact_deployment(
+        artifact,
+        snapshot=snapshot,
+        source=source,
+        compilation_evidence=compilation_evidence,
+        provider=provider,
+        target_id=target_id,
+        shots=shots,
+        evaluated_at=evaluated_at,
+        expected_producer_identity=expected_producer_identity,
+    )
+    assert replay is not None
+    return request, replay
+
+
+def _prepare_artifact_deployment(
+    artifact: ProgramArtifactV2 | ProgramArtifactV3,
+    *,
+    snapshot: TargetCapabilitySnapshot,
+    source: ProgramArtifactV2 | CircuitArtifactBindingResult | None,
+    compilation_evidence: _DeploymentEvidence | None,
+    provider: str,
+    target_id: str,
+    shots: int,
+    evaluated_at: datetime | None,
+    expected_producer_identity: str | None,
+) -> tuple[ArtifactDeploymentDryRun, _UpstreamSampleCompilation | None]:
 
     if not isinstance(artifact, (ProgramArtifactV2, ProgramArtifactV3)):
         raise TypeError("artifact must be a ProgramArtifactV2 or ProgramArtifactV3")
@@ -143,12 +220,36 @@ def prepare_artifact_deployment(
     if (source is None) != (compilation_evidence is None):
         raise ValueError("source and compilation_evidence must be supplied together")
     if isinstance(artifact, ProgramArtifactV3) and not isinstance(
-        compilation_evidence, CompilationEvidenceBundleV3
+        compilation_evidence, (CompilationEvidenceBundleV3, CompilationEvidenceBundleV5)
     ):
         raise ValueError(
             "ProgramArtifactV3 deployment requires matching version 3 evidence"
         )
-    if compilation_evidence is not None:
+    replay = None
+    if isinstance(compilation_evidence, CompilationEvidenceBundleV5):
+        from flagquantum.compiler.artifacts.projected_handoff import (
+            verify_projected_handoff,
+        )
+        from flagquantum.errors import CompilationError
+
+        if not isinstance(artifact, ProgramArtifactV3) or source is None:
+            raise ExecutionError(
+                "projected evidence requires a V3 executable and its source"
+            )
+        try:
+            replay = verify_projected_handoff(
+                compilation_evidence,
+                source,
+                artifact,
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                expected_producer_identity=expected_producer_identity,
+            )
+        except CompilationError as exc:
+            raise ExecutionError(
+                f"projected deployment evidence failed: {exc}"
+            ) from exc
+    elif compilation_evidence is not None:
         assert source is not None
         verify_compilation_evidence_handoff(
             compilation_evidence,
@@ -156,7 +257,7 @@ def prepare_artifact_deployment(
             artifact,
             snapshot=snapshot,
         )
-    return ArtifactDeploymentDryRun(
+    request = ArtifactDeploymentDryRun(
         artifact=artifact,
         provider=provider,
         target_id=target_id,
@@ -164,6 +265,7 @@ def prepare_artifact_deployment(
         capability_match=match,
         compilation_evidence=compilation_evidence,
     )
+    return request, replay
 
 
 __all__ = ("ArtifactDeploymentDryRun", "prepare_artifact_deployment")

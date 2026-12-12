@@ -5,12 +5,17 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
+from math import pi, tau
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
-from ..lowering.operand_semantics import _operand_symmetry, _reverse_cx_rewrite
+from ..lowering.operand_semantics import (
+    _operand_symmetry,
+    _reverse_cx_native_word,
+    _reverse_cx_rewrite,
+)
 from .directed_topology import DirectedCouplingMap
 
 
@@ -174,16 +179,28 @@ def legalize_directed_cx(
             raise DirectionLegalizationError(
                 f"directed CX edge {control}->{target} is unavailable"
             )
-        if not {"h", "cx"} <= native:
+        if "cx" not in native:
             raise DirectionLegalizationError(
-                "reverse-CX legalization requires target-native h and cx gates"
+                "reverse-CX legalization requires native CX"
             )
-        # Each replacement carries the native instruction's metadata, so the
-        # provenance of the reversed gate survives the rewrite and the five
-        # instructions that replace it can be traced back to one source gate.
-        for ordinal, (name, wires) in enumerate(_reverse_cx_rewrite(control, target)):
+        if "h" in native:
+            word = [
+                Instruction(name, wires)
+                for name, wires in _reverse_cx_rewrite(control, target)
+            ]
+        elif "rz" in native and native.intersection(("sx", "rx")):
+            pulse = "sx" in native
+            word = _reverse_cx_native_word(control, target, pulse=pulse)
+            if pulse:
+                # RZ(theta + 2pi) supplies the minus sign for exact conjugation.
+                word[0] = replace(word[0], params={"theta": pi / 2 + tau})
+        else:
+            raise DirectionLegalizationError(
+                "reverse-CX legalization requires native H or native RZ with SX or RX"
+            )
+        for ordinal, replacement in enumerate(word):
             emit(
-                Instruction(name, wires, metadata=dict(instruction.metadata)),
+                replace(replacement, metadata=instruction.metadata),
                 native_index=native_index,
                 ordinal=ordinal,
                 rewrite="reverse_cx_h_conjugation",

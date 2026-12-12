@@ -28,7 +28,8 @@ under-restored.
 
 from __future__ import annotations
 
-from typing import Any
+from math import isfinite
+from typing import Any, cast
 
 from flagquantum.core.classical.dataflow import parse_classical_xor
 from flagquantum.core.ir.circuit import (
@@ -36,6 +37,7 @@ from flagquantum.core.ir.circuit import (
     Instruction,
     IRSerializationError,
     IRValidationError,
+    _has_plain_circuit_encoding,
 )
 
 from ....errors import ValidationError
@@ -55,6 +57,7 @@ from .model import (
     ConditionRef,
     FunctionRecord,
     LevelConversion,
+    OpcodeSignature,
     Operation,
     ProgramRecord,
     ValueRef,
@@ -111,17 +114,28 @@ def classify_public_circuit(program: Any) -> LevelConversion:
                 ),
             ),
         )
-    conditional = any(
-        "conditions" in instruction.metadata
-        or "condition_clauses" in instruction.metadata
-        for instruction in program.instructions
+    blocker = _classical_lowering_blocker(program)
+    if blocker is not None:
+        return blocker
+    return LevelConversion(
+        state=SUPPORTED_EXACT,
+        level=PUBLIC_LEVEL,
+        canonical_payload=program.to_dict(),
     )
+
+
+def _classical_lowering_blocker(program: CircuitIR) -> LevelConversion | None:
     try:
         validate_classical_control(
             program.instructions,
             n_qubits=program.n_wires,
         )
     except (TypeError, ValidationError) as exc:
+        conditional = any(
+            "conditions" in instruction.metadata
+            or "condition_clauses" in instruction.metadata
+            for instruction in program.instructions
+        )
         diagnostic = (
             _diagnostic(
                 "level.conditional_instruction",
@@ -139,10 +153,7 @@ def classify_public_circuit(program: Any) -> LevelConversion:
             diagnostics=(diagnostic,),
         )
     for index, instruction in enumerate(program.instructions):
-        if instruction.metadata.get("guarded_effect") or (
-            instruction.name == "classical_xor"
-            and instruction_condition_clauses(instruction)
-        ):
+        if instruction.metadata.get("guarded_effect"):
             return LevelConversion(
                 state=UNSUPPORTED_WITH_DIAGNOSTICS,
                 level=PUBLIC_LEVEL,
@@ -169,11 +180,7 @@ def classify_public_circuit(program: Any) -> LevelConversion:
                     ),
                 ),
             )
-    return LevelConversion(
-        state=SUPPORTED_EXACT,
-        level=PUBLIC_LEVEL,
-        canonical_payload=program.to_dict(),
-    )
+    return None
 
 
 def _condition_identity(condition: ConditionRef) -> tuple[str, int, bool]:
@@ -272,6 +279,18 @@ def _lower_instructions(
                     Operation("bool_xor", operands=(value, source), results=(result,))
                 )
                 value = result
+            condition = _lower_conditions(instruction, classical_values)
+            if condition:
+                result = builder.define("bool")
+                operations.append(
+                    Operation(
+                        "bool_select",
+                        operands=(value, classical_values[operation.target]),
+                        results=(result,),
+                        condition_clauses=condition,
+                    )
+                )
+                value = result
             classical_values[operation.target] = value
             continue
         signature = opcode_signature(instruction.name, arity=len(instruction.wires))
@@ -348,7 +367,12 @@ def circuit_to_program(program: Any) -> LevelConversion:
     payload is copied into the graph: the graph is derived from the instructions,
     and `program_to_circuit` re-derives the instructions from the graph.
     """
-    classification = classify_public_circuit(program)
+    return _lower_classified_circuit(program, classify_public_circuit(program))
+
+
+def _lower_classified_circuit(
+    program: Any, classification: LevelConversion
+) -> LevelConversion:
     if classification.state != SUPPORTED_EXACT:
         return LevelConversion(
             state=classification.state,
@@ -375,6 +399,154 @@ def circuit_to_program(program: Any) -> LevelConversion:
         record=record,
         canonical_payload=classification.canonical_payload,
     )
+
+
+def _same_literal(left: object, right: object) -> bool:
+    """Compare only built-in values with no custom equality or conversion."""
+    kind = type(left)
+    if kind is not type(right):
+        return False
+    if type(left) is dict and type(right) is dict:
+        return (
+            all(type(key) is str for key in left)
+            and all(type(key) is str for key in right)
+            and left.keys() == right.keys()
+            and all(_same_literal(value, right[key]) for key, value in left.items())
+        )
+    if type(left) is tuple and type(right) is tuple:
+        return len(left) == len(right) and all(
+            _same_literal(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return (
+        left is None or kind is str or kind is bool or kind is int or kind is float
+    ) and left == right
+
+
+def _same_lowering_input(source: CircuitIR, restored: CircuitIR) -> bool:
+    if (
+        type(source) is not CircuitIR
+        or source.n_wires != restored.n_wires
+        or len(source.instructions) != len(restored.instructions)
+    ):
+        return False
+    return all(
+        type(left) is Instruction
+        and left.name == right.name
+        and left.wires == right.wires
+        and left.matrix is None
+        and right.matrix is None
+        and _same_literal(left.params, right.params)
+        and _same_literal(left.metadata, right.metadata)
+        for left, right in zip(source.instructions, restored.instructions, strict=True)
+    )
+
+
+def _restore_exact_lowering_input(
+    program: CircuitIR, classification: LevelConversion
+) -> CircuitIR | None:
+    payload = classification.canonical_payload
+    if classification.state != SUPPORTED_EXACT or payload is None:
+        return None
+    try:
+        restored = CircuitIR.from_dict(payload)
+    except (
+        IRValidationError,
+        IRSerializationError,
+        AttributeError,
+        KeyError,
+        TypeError,
+    ):
+        return None
+    if _same_lowering_input(program, restored) and restored.to_dict() == payload:
+        return restored
+    return None
+
+
+def _admits_straight_line_circuit(program: CircuitIR) -> bool:
+    """Prove that canonical lowering would produce a well-typed single block.
+
+    This check is for local callers that need admission but no graph to hand
+    off. Classification checks definition order and canonical classical guards.
+    With distinct qubits and matching signatures, lowering consumes each current
+    qubit once and gives its successor a fresh value. Measurement and XOR are
+    the only producers of the classical slots this lowering can read.
+    """
+    restored: CircuitIR | None
+    if _has_plain_circuit_encoding(program):
+        if _classical_lowering_blocker(program) is not None:
+            return False
+        restored = program
+    else:
+        restored = _restore_exact_lowering_input(
+            program, classify_public_circuit(program)
+        )
+        if restored is None:
+            return False
+    signatures: dict[str, OpcodeSignature | None] = {}
+    for instruction in restored.instructions:
+        name = instruction.name
+        if name == "classical_xor":
+            # The classifier checks XOR sources and destination before lowering.
+            continue
+        if name in {"any", "kraus"}:
+            return False
+        if name not in signatures:
+            signatures[name] = opcode_signature(name)
+        signature = signatures[name]
+        arity = len(instruction.wires)
+        qubits = ("qubit",) * arity
+        results = (*qubits, "bool") if name == "measure" else qubits
+        if (
+            signature is None
+            or signature.operand_kinds != qubits
+            or signature.result_kinds != results
+            or len(set(instruction.wires)) != arity
+        ):
+            return False
+        for parameter in signature.parameters:
+            literal = instruction.params.get(parameter)
+            if type(literal) not in (int, float):
+                return False
+            try:
+                if not isfinite(cast(int | float, literal)):
+                    return False
+            except OverflowError:
+                return False
+    return True
+
+
+def _roundtrip_circuit_program(
+    program: CircuitIR,
+) -> tuple[LevelConversion, LevelConversion | None]:
+    """Verify a local round trip using one typed graph when the codec is exact."""
+    classification = classify_public_circuit(program)
+    payload = classification.canonical_payload
+    restored = _restore_exact_lowering_input(program, classification)
+    if restored is not None:
+        # Build the graph from the decoded snapshot, even if the caller still
+        # owns mutable metadata.
+        lowered = _lower_classified_circuit(restored, classification)
+        if lowered.record is None:
+            return lowered, None
+        diagnostics = verify_program_record(lowered.record)
+        if diagnostics:
+            restored_result = LevelConversion(
+                state=INVALID_INPUT,
+                level=LEVEL_PROGRAM,
+                diagnostics=diagnostics,
+            )
+        else:
+            restored_result = LevelConversion(
+                state=SUPPORTED_EXACT,
+                level=PUBLIC_LEVEL,
+                canonical_payload=payload,
+            )
+        return lowered, restored_result
+
+    lowered = _lower_classified_circuit(program, classification)
+    if lowered.record is None:
+        return lowered, None
+    return lowered, program_to_circuit(lowered.record)
 
 
 def program_to_circuit(record: Any) -> LevelConversion:

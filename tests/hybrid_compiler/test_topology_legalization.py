@@ -191,13 +191,13 @@ def test_auto_reuses_only_its_own_plan_with_unchanged_evidence(
         with (
             patch.object(
                 routing_strategy,
-                "_plan_sabre_for_topology",
-                wraps=routing_strategy._plan_sabre_for_topology,
+                "_plan_sabre_candidate",
+                wraps=routing_strategy._plan_sabre_candidate,
             ) as selection_search,
             patch.object(
                 routing_emission,
-                "_plan_sabre_for_topology",
-                wraps=routing_emission._plan_sabre_for_topology,
+                "_plan_sabre_candidate",
+                wraps=routing_emission._plan_sabre_candidate,
             ) as emission_search,
         ):
             result = legalize_circuit_topology(
@@ -220,6 +220,9 @@ def test_auto_reuses_only_its_own_plan_with_unchanged_evidence(
 def test_auto_retains_replanning_when_search_records_path_cache_activity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # This covers the Python router's release valve, whose shortest-path lookups
+    # write evidence on the public topology cache.
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "0")
     monkeypatch.setattr(sabre, "STALLED_SWAP_LIMIT_PER_WIRE", 0)
     source = fq.Circuit(4).h(0).cx(0, 3).cx(0, 2).ry(3, theta=0.21).cx(3, 1).to_ir()
     with patch.object(
