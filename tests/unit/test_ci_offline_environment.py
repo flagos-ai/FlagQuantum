@@ -537,6 +537,7 @@ def test_coverage_aggregation_uses_the_producers_locked_environment() -> None:
         "prepare-source",
         "coverage-plan",
         "coverage-shard",
+        "package-installed",
         "browser-tests",
         "ftqc-reference",
         "graphviz-render",
@@ -545,6 +546,7 @@ def test_coverage_aggregation_uses_the_producers_locked_environment() -> None:
     commands = [step.get("run", "") for step in aggregate["steps"]]
     assert (
         "test '${{ needs.coverage-shard.result }}' = success && "
+        "test '${{ needs.package-installed.result }}' = success && "
         "test '${{ needs.browser-tests.result }}' = success && "
         "test '${{ needs.ftqc-reference.result }}' = success && "
         "test '${{ needs.graphviz-render.result }}' = success"

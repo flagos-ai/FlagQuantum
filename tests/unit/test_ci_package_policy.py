@@ -113,6 +113,33 @@ def test_clean_install_checks_do_not_import_the_checkout() -> None:
     assert workflow.rfind("pushd /tmp", 0, sdist_check) > wheel_check
 
 
+def test_coverage_gate_consumes_the_sdist_native_compiler_test_data() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    package = workflow["jobs"]["package-installed"]
+    coverage = workflow["jobs"]["coverage"]
+    measure = next(
+        step
+        for step in package["steps"]
+        if step.get("name") == "Measure native compiler and feedback coverage"
+    )
+    upload = next(
+        step
+        for step in package["steps"]
+        if step.get("with", {}).get("path") == measure["env"]["COVERAGE_FILE"]
+    )
+    download = next(
+        step
+        for step in coverage["steps"]
+        if step.get("with", {}).get("name") == upload["with"]["name"]
+    )
+    assert "package-installed" in coverage["needs"]
+    assert "coverage" in measure["if"] and upload["if"] == measure["if"]
+    assert "from flagquantum.compiler import _native_compiler, _rust" in measure["run"]
+    assert upload["with"]["include-hidden-files"] is True
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert download["with"]["digest-mismatch"] == "error"
+
+
 def test_qec_real_installation_acceptance_is_a_required_package_step() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]

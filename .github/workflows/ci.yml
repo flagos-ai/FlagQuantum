@@ -3022,6 +3022,32 @@ jobs:
           /tmp/fq-sdist/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
           /tmp/fq-sdist/bin/python "$GITHUB_WORKSPACE/tools/validation/verify_installed_native_compiler.py"
           popd
+      - name: Measure native compiler and feedback coverage
+        if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage')
+        timeout-minutes: 5
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/.coverage.native-compiler
+        run: |
+          python=/tmp/fq-sdist/bin/python
+          "$python" -m pip install 'pytest>=7,<10' 'coverage>=7.10,<8'
+          installed="$("$python" -c 'import sysconfig; print(sysconfig.get_path("platlib"))')"
+          # Use the binaries built from this sdist with the checkout's relative source paths.
+          cp "$installed"/flagquantum/compiler/{_native_compiler,_rust}.abi3.so flagquantum/compiler/
+          "$python" -c 'from flagquantum.compiler import _native_compiler, _rust'
+          "$python" -m coverage run -m pytest -q \
+            tests/team/compiler/test_upstream_targetless.py \
+            tests/team/compiler/test_upstream_manual_routing.py \
+            tests/team/compiler/test_upstream_manual_feedback.py \
+            tests/team/compiler/test_calibrated_manual_feedback.py \
+            tests/integration/test_artifact_compilation_pipeline.py
+      - uses: ./.github/actions/upload-artifact
+        if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage')
+        timeout-minutes: 6
+        with:
+          name: native-compiler-coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/.coverage.native-compiler
+          include-hidden-files: true
+          if-no-files-found: error
 
   package-qec-installed:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'package-qec-installed') }}
@@ -3650,6 +3676,7 @@ jobs:
         prepare-source,
         coverage-plan,
         coverage-shard,
+        package-installed,
         browser-tests,
         ftqc-reference,
         graphviz-render,
@@ -3668,7 +3695,7 @@ jobs:
       queue: max
     steps:
       - name: Require every coverage shard to pass
-        run: test '${{ needs.coverage-shard.result }}' = success && test '${{ needs.browser-tests.result }}' = success && test '${{ needs.ftqc-reference.result }}' = success && test '${{ needs.graphviz-render.result }}' = success
+        run: test '${{ needs.coverage-shard.result }}' = success && test '${{ needs.package-installed.result }}' = success && test '${{ needs.browser-tests.result }}' = success && test '${{ needs.ftqc-reference.result }}' = success && test '${{ needs.graphviz-render.result }}' = success
       - *source_job_stage
       - *source_transport_1
       - *source_transport_2
@@ -3781,11 +3808,28 @@ jobs:
                   raise SystemExit(f"invalid coverage input {name}: {error}") from error
           print(f"Validated all {count} coverage inputs")
           PY
+      - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 4
+        with:
+          digest-mismatch: error
+          name: native-compiler-coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/fq-native-compiler-coverage
       - name: Combine coverage shards
         env:
           FQ_COVERAGE_INPUTS: ${{ steps.coverage-data.outputs.path }}
         run: |
-          python -m coverage combine "$FQ_COVERAGE_INPUTS"
+          native="$RUNNER_TEMP/fq-native-compiler-coverage/.coverage.native-compiler"
+          python - "$native" <<'PY'
+          import sys
+
+          from coverage import CoverageData
+
+          data = CoverageData(basename=sys.argv[1])
+          data.read()
+          if data.has_arcs() or not data.lines("flagquantum/compiler/_native_target.py"):
+              raise SystemExit("Missing native compiler line coverage")
+          PY
+          python -m coverage combine "$FQ_COVERAGE_INPUTS" "$native"
           python -m coverage xml
       - name: Enforce coverage policy
         run: python tools/ci/check_coverage.py
