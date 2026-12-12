@@ -652,7 +652,7 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     recipients = [
         row["runner"] for row in rows if row["runner"] != "flagquantum-core-qualified"
     ]
-    assert len(recipients) == len(set(recipients)) == 80
+    assert len(recipients) == len(set(recipients)) == 79
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
