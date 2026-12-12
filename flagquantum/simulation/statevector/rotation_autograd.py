@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import Instruction
 
     from ...circuit import Circuit
+    from .local import _StatevectorWorkspace
 
 
 class _Context(Protocol):
@@ -191,7 +192,7 @@ def _apply_ry_rotation(*args: object) -> torch.Tensor:
 
 
 def try_apply_ry_rotation(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     instruction: Instruction,
     output: torch.Tensor,
     matrix: torch.Tensor,

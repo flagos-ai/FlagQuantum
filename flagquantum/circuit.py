@@ -27,7 +27,14 @@ from flagquantum.compiler.construction.composition import (
     copy_instruction,
     powered_instructions,
 )
+from flagquantum.compiler.construction.dynamic import (
+    append_dynamic_instruction,
+    conditional_instruction,
+    measurement_instruction,
+    reset_instruction,
+)
 from flagquantum.compiler.construction.gate_methods import install_gate_method
+from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
     MAX_POWER_REPEATS,
@@ -37,7 +44,7 @@ from flagquantum.core.operators.schema import (
 
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
-from .errors import ValidationError
+from .errors import CapabilityError, ValidationError
 
 if TYPE_CHECKING:
     from flagquantum.core.measurement import OutputRequest
@@ -61,6 +68,15 @@ if TYPE_CHECKING:
     from .simulation.stabilizer.measurement_sampler import CompiledMeasurementSampler
 else:
     _BuiltinGateMethods = object
+
+
+def _statevector_instructions(
+    instructions: Sequence[Instruction],
+) -> tuple[Instruction, ...]:
+    """Check static instructions and materialize deferred gates."""
+    from .compiler.lowering.deferred_operations import lower_deferred_operations
+
+    return lower_deferred_operations(instructions)
 
 
 class _CircuitOperation(Protocol):
@@ -102,8 +118,7 @@ def _composition_source(other: Any) -> tuple[int, Any, tuple[Instruction, ...]]:
         # `CircuitIR.n_wires` is a frozen payload key, so it keeps its spelling.
         return other.n_wires, other.metadata.get("batch_size", 1), other.instructions
     raise TypeError(
-        "Circuit.compose accepts a Circuit or a CircuitIR, got "
-        f"{type(other).__name__}"
+        f"Circuit.compose accepts a Circuit or a CircuitIR, got {type(other).__name__}"
     )
 
 
@@ -322,6 +337,76 @@ class Circuit(_BuiltinGateMethods):
         self._instructions.append(instruction)
         self._invalidate_execution_cache(instructions_changed=True)
         return self
+
+    def _append_dynamic(self, instruction: Instruction) -> Circuit:
+        append_dynamic_instruction(
+            self._instructions, instruction, n_qubits=self.n_qubits
+        )
+        self._invalidate_execution_cache(instructions_changed=True)
+        return self
+
+    def measure(self, qubit: int, *, classical_bit: int | None = None) -> Circuit:
+        """Measure a qubit here and store its result in a classical bit.
+
+        The destination defaults to the qubit index.
+        """
+        return self._append_dynamic(
+            measurement_instruction(qubit, classical_bit=classical_bit)
+        )
+
+    def reset(self, qubit: int) -> Circuit:
+        """Reset a qubit to the computational zero state at this point."""
+        return self._append_dynamic(reset_instruction(qubit))
+
+    def conditional(
+        self,
+        name: str,
+        qubits: Iterable[int] | int,
+        *,
+        classical_bit: int | None = None,
+        equals: int = 1,
+        conditions: Mapping[int, int] | None = None,
+        any_of: Iterable[Mapping[int, int]] | None = None,
+        params: Mapping[str, Any] | None = None,
+        matrix: Any | None = None,
+    ) -> Circuit:
+        """Append a gate controlled by previously defined classical bits.
+
+        Args:
+            name: Opcode of the gate to append.
+            qubits: Qubits the gate acts on.
+            classical_bit: A single bit to test against `equals`.
+            equals: Expected value of `classical_bit`.
+            conditions: Mapping of bits to values that must all match.
+            any_of: Two or more such mappings, any one of which may match.
+            params: Gate parameters.
+            matrix: Explicit matrix for an opcode without an operator schema.
+
+        Raises:
+            ValidationError: If a condition reads an undefined bit, contains an
+                invalid value, or uses more than one condition spelling.
+
+        Examples:
+            Copy a mid-circuit measurement into the state of another qubit.
+
+            >>> import flagquantum as fq
+            >>> circuit = fq.Circuit(2).h(0).measure(0, classical_bit=0)
+            >>> _ = circuit.conditional("x", 1, classical_bit=0)
+            >>> fq.run(circuit, shots=8).samples.shape
+            torch.Size([8, 2])
+        """
+        return self._append_dynamic(
+            conditional_instruction(
+                name,
+                qubits,
+                classical_bit=classical_bit,
+                equals=equals,
+                conditions=conditions,
+                any_of=any_of,
+                params=params,
+                matrix=matrix,
+            )
+        )
 
     def any(
         self,
@@ -817,9 +902,11 @@ class Circuit(_BuiltinGateMethods):
         return _initial_state(self)
 
     def _statevector_instructions(self) -> tuple[Instruction, ...]:
-        from .compiler.lowering.deferred_operations import lower_deferred_operations
-
-        return lower_deferred_operations(self._instructions)
+        if any(map(is_classical_control_instruction, self._instructions)):
+            raise CapabilityError(
+                "dynamic circuits require fq.experimental.dynamic.run_dynamic(..., shots=...)"
+            )
+        return _statevector_instructions(self._instructions)
 
     def state(self, *, refresh: bool = False) -> torch.Tensor:
         from .simulation.statevector.local import state

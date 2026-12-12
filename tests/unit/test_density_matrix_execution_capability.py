@@ -461,7 +461,7 @@ def test_a_declared_gradient_requirement_is_not_a_post_condition_here() -> None:
     assert result.expectations[0].requires_grad is False
 
 
-def test_a_mid_circuit_measurement_is_not_expressible_on_this_route() -> None:
+def test_density_matrix_route_rejects_mid_circuit_measurement() -> None:
     """The entry names the absence, and the operator vocabulary is where it lives."""
 
     from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
@@ -469,8 +469,9 @@ def test_a_mid_circuit_measurement_is_not_expressible_on_this_route() -> None:
     opcodes = set(OPERATOR_SCHEMAS)
     assert "measure" not in opcodes
     assert "reset" not in opcodes
-    assert "measure" not in dir(fq.Circuit)
-    assert "reset" not in dir(fq.Circuit)
+    circuit = fq.Circuit(2).measure(0, classical_bit=0).reset(0)
+    with pytest.raises(CapabilityError, match="dynamic planning supports mode"):
+        fq.run(circuit, shots=1, options=fq.ExecutionOptions(method="density_matrix"))
 
 
 def test_the_entry_does_not_claim_an_unverified_accelerator() -> None:

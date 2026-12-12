@@ -5,13 +5,20 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING, Any
 
 import torch
 
-from flagquantum.core.ir.circuit import IR_VERSION, CircuitIR, IRSerializationError
+from flagquantum.core.ir.circuit import (
+    IR_VERSION,
+    CircuitIR,
+    IRSerializationError,
+    MeasurementNode,
+    _measurement_from_dict,
+)
 
+from ..core.classical.control import is_classical_control_instruction
 from ..core.contracts import (
     CapabilityContract,
     EstimatedResources,
@@ -23,6 +30,7 @@ from ..version import __version__
 
 if TYPE_CHECKING:
     from ..core.ir.program.model import ProgramRecord
+    from ..simulation.statevector._plan_cache import _StatevectorPlanCache
     from .execution_plan import ExecutionPlan, LayerPlan
     from .options import ExecutionOptions
     from .options_resolver import ResolvedExecutionOptions
@@ -34,6 +42,7 @@ NOISE_EXTENSION_KIND = "noise_model"
 NOISE_EXTENSION_VERSION = "1.0"
 _COMPILER_PIPELINE = "flagquantum.compiler.stable.v1"
 _FINGERPRINT_NAMES = ("program", "options", "environment", "compiler")
+_IMMUTABLE_GATE_PARAMETERS = (int, float, complex, bool, str, type(None))
 _DECISION_FIELDS = {
     "method",
     "backend",
@@ -69,6 +78,17 @@ class ExecutionPlanContractError(PlanningError):
     def __init__(self, reason_code: str, message: str):
         super().__init__(f"{reason_code}: {message}")
         self.reason_code = reason_code
+
+
+@dataclass(frozen=True)
+class _LocalStatevectorExecution:
+    seal: str | None
+    layers: tuple[LayerPlan, ...]
+    compiler: Mapping[str, str]
+    payload: Mapping[str, Any]
+    requests: tuple[MeasurementNode, ...]
+    program: CircuitIR
+    cache: _StatevectorPlanCache
 
 
 def canonical_json(payload: object, *, indent: int | None = None) -> str:
@@ -153,6 +173,7 @@ def attach_execution_contract(
     resolved_options: ResolvedExecutionOptions,
     noise_model: Any | None = None,
     preserve_program_instructions: bool = False,
+    input_extension: dict[str, object] | None = None,
 ) -> ExecutionPlan:
     """Attach one immutable canonical payload to an internally built plan."""
 
@@ -181,18 +202,21 @@ def attach_execution_contract(
     }
     environment = _environment_requirements(decision)
     compiler = _compiler_identity()
+    program_payload = executable_program.to_dict()
     fingerprints = {
-        "program": executable_program.content_hash,
+        "program": canonical_hash(program_payload),
         "options": canonical_hash(resolved),
         "environment": canonical_hash(environment),
         "compiler": canonical_hash(compiler),
     }
     extensions = [] if noise_model is None else [_noise_extension(noise_model)]
+    if input_extension is not None:
+        extensions.append(input_extension)
     payload: dict[str, object] = {
         "schema": EXECUTION_PLAN_SCHEMA,
         "version": EXECUTION_PLAN_VERSION,
         "identity": "",
-        "program": executable_program.to_dict(),
+        "program": program_payload,
         "requested_options": requested_options.to_dict(),
         "resolved_options": resolved,
         "fingerprints": fingerprints,
@@ -201,7 +225,13 @@ def attach_execution_contract(
         "extensions": extensions,
     }
     payload["identity"] = _identity(payload, compiler=compiler)
-    return replace(plan, _contract_payload_json=canonical_json(payload))
+    sealed = replace(plan, _contract_payload_json=canonical_json(payload))
+    if _uses_local_statevector_execution(payload, executable_program):
+        requests = tuple(
+            _measurement_from_dict(item) for item in program_payload["measurements"]
+        )
+        _remember_local_statevector(sealed, payload, requests, executable_program)
+    return sealed
 
 
 def plan_to_dict(plan: ExecutionPlan) -> dict[str, object]:
@@ -215,12 +245,17 @@ def plan_to_json(plan: ExecutionPlan, *, indent: int | None = None) -> str:
 def plan_from_dict(payload: Mapping[str, Any]) -> ExecutionPlan:
     """Restore a plan without replanning and verify every identity component."""
 
-    normalized = validate_plan_payload(payload)
+    normalized, program = _inspect_plan_payload(
+        payload, compiler_identity=_compiler_identity()
+    )
     if normalized["version"] in ("1.1", "1.2", "1.3"):
         from ._ising_plan import restore_ising_plan
 
         return restore_ising_plan(normalized)
-    program = CircuitIR.from_dict(normalized["program"])
+    assert program is not None
+    is_local_statevector = _uses_local_statevector_execution(normalized, program)
+    if not is_local_statevector:
+        program = CircuitIR.from_dict(normalized["program"])
     decision = normalized["decision"]
 
     from .execution_plan import ExecutionPlan
@@ -296,7 +331,107 @@ def plan_from_dict(payload: Mapping[str, Any]) -> ExecutionPlan:
                 ),
             ),
         )
+    if is_local_statevector and plan.noisy_execution_plan is None:
+        _remember_local_statevector(
+            plan, normalized, program.measurements, _canonical_program(program, plan)
+        )
     return plan
+
+
+def _uses_local_statevector_execution(
+    payload: Mapping[str, Any], program: CircuitIR
+) -> bool:
+    decision = payload["decision"]
+    return (
+        decision["method"] == "statevector"
+        and decision["backend"] == "pytorch"
+        and decision["world_size"] == 1
+        and not any(
+            item["kind"] == NOISE_EXTENSION_KIND for item in payload["extensions"]
+        )
+        and not any(map(is_classical_control_instruction, program.instructions))
+    )
+
+
+def _remember_local_statevector(
+    plan: ExecutionPlan,
+    payload: Mapping[str, Any],
+    requests: tuple[MeasurementNode, ...],
+    program: CircuitIR,
+) -> None:
+    from ..simulation.statevector._plan_cache import (
+        _StatevectorCudaRuntime,
+        _StatevectorPlanCache,
+    )
+
+    decision = payload["decision"]
+    is_cuda = str(decision["device"]).partition(":")[0] == "cuda"
+    cuda = None
+    if is_cuda:
+        from ..compute.local.pytorch import (
+            capture_cuda_graph,
+            cuda_current_stream,
+            cuda_stream_is_capturing,
+        )
+
+        cuda = _StatevectorCudaRuntime(
+            cuda_current_stream, cuda_stream_is_capturing, capture_cuda_graph
+        )
+    owned_program = None
+    if (
+        is_cuda
+        and decision["precision"] == "complex64"
+        and decision["batch_size"] == 1
+        and not payload["extensions"]
+        and all(
+            instruction.matrix is None
+            and not instruction.metadata
+            and all(
+                type(name) is str and type(value) in _IMMUTABLE_GATE_PARAMETERS
+                for name, value in instruction.params.items()
+            )
+            for instruction in program.instructions
+        )
+    ):
+        # Instruction construction copies the parameter mapping. Keep this
+        # copy private so Circuit and LayerPlan edits cannot change a capture.
+        owned_program = replace(
+            program,
+            instructions=tuple(
+                replace(instruction) for instruction in program.instructions
+            ),
+        )
+        program = owned_program
+
+    # Keep live layer tensors for autograd and the sealed readout instructions
+    # for result normalization. This attachment is outside the public schema.
+    object.__setattr__(
+        plan,
+        "_local_statevector_execution",
+        _LocalStatevectorExecution(
+            plan._contract_payload_json,
+            plan.layers,
+            _compiler_identity(),
+            {key: value for key, value in payload.items() if key != "program"},
+            requests,
+            program,
+            _StatevectorPlanCache(owned_program=owned_program, cuda=cuda),
+        ),
+    )
+
+
+def local_statevector_execution(
+    plan: ExecutionPlan,
+) -> _LocalStatevectorExecution | None:
+    prepared = plan._local_statevector_execution
+    if (
+        prepared is not None
+        and prepared.seal is plan._contract_payload_json
+        and prepared.layers is plan.layers
+        and prepared.compiler == _compiler_identity()
+    ):
+        return prepared
+    return None
 
 
 def plan_from_json(text: str) -> ExecutionPlan:

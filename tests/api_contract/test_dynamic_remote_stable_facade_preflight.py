@@ -61,6 +61,7 @@ def _declared_snapshot(
     )
 
 
+@pytest.mark.parametrize("builder", [fq.Circuit, DynamicCircuit])
 @pytest.mark.parametrize(
     "target",
     (
@@ -73,6 +74,7 @@ def _declared_snapshot(
 )
 def test_stable_remote_dynamic_targets_fail_before_external_boundaries(
     monkeypatch: pytest.MonkeyPatch,
+    builder: type[fq.Circuit],
     target: str,
 ) -> None:
     imported: list[str] = []
@@ -89,9 +91,11 @@ def test_stable_remote_dynamic_targets_fail_before_external_boundaries(
     monkeypatch.setattr(fq_api, "compile", reject_compile)
     before = torch.random.get_rng_state()
 
+    circuit = builder(2).h(0).measure(0, classical_bit=0)
+    circuit.conditional("x", 1, classical_bit=0)
     with pytest.raises(fqe.CapabilityError) as raised:
         fq.run(
-            _feedback_program(),
+            circuit,
             compiler="qsteed",
             target=target,
             shots=128,
@@ -214,6 +218,37 @@ def test_qualified_dynamic_execution_preserves_direct_circuit_ir(
             fq.run(source, compiler="qiskit", target=target, shots=8)
     with pytest.raises(TypeError, match="requires both compiler and target"):
         fq.run(source, target=target, shots=8)
+
+
+def test_qualified_dynamic_execution_accepts_the_unified_circuit_builder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot = _declared_snapshot()
+    profile = CloudBackendProfile(
+        provider=snapshot.target_identity.provider,
+        name="iqm-test-device",
+        n_qubits=8,
+    )
+    qualified = _ProjectedDynamicTarget(profile, snapshot, object(), _AT)
+    circuit = fq.Circuit(2).h(0).measure(0, classical_bit=0)
+    circuit.conditional("x", 1, classical_bit=0)
+    expected = circuit.to_ir().content_hash
+    marker = object()
+
+    def execute_dynamic(source, destination, **kwargs):
+        assert isinstance(source, DynamicCircuit)
+        assert source.to_ir().content_hash == expected
+        assert destination is qualified
+        return marker
+
+    monkeypatch.setattr(
+        projected_execution, "_execute_projected_dynamic", execute_dynamic
+    )
+    with projected_execution._bind_qualified_projected_target(qualified):
+        assert (
+            fq.run(circuit, target=snapshot.target_identity.target_id, shots=8)
+            is marker
+        )
 
 
 def test_local_dynamic_execution_and_static_remote_dispatch_are_not_reclassified(

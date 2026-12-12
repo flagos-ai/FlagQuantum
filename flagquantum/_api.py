@@ -191,8 +191,7 @@ def run(
 
         Run a dynamic circuit through the same stable entry point:
 
-        >>> from flagquantum.dynamic import DynamicCircuit
-        >>> dynamic = DynamicCircuit(2).h(0).measure(0, classical_bit=0)
+        >>> dynamic = fq.Circuit(2).h(0).measure(0, classical_bit=0)
         >>> _ = dynamic.conditional("x", 1, classical_bit=0)
         >>> fq.run(dynamic, shots=8).samples.shape
         torch.Size([8, 2])
@@ -429,11 +428,13 @@ def run(
             noise_model=noise_model,
         )
 
+    from .circuit import Circuit
+    from .core.classical.control import is_classical_control_instruction
+    from .core.ir.circuit import CircuitIR
+    from .dynamic import DynamicCircuit
+
     provider_name, separator, _ = (target or "").partition(":")
     terminal_measurement: Any | None = None
-    dynamic_circuit_type = import_module(
-        ".runtime.dynamic.circuit", __package__
-    ).DynamicCircuit
     projected = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
     qualified_target = (
         None
@@ -447,24 +448,16 @@ def run(
         from .errors import CapabilityError
 
         raise CapabilityError("compiled feedback circuit requires its qualified target")
-    dynamic_ir = None
-    if isinstance(program_or_plan, dynamic_circuit_type):
-        dynamic_ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
-            program_or_plan
-        )
-    elif qualified_target is not None:
-        from .core.ir.circuit import CircuitIR
-
-        if isinstance(program_or_plan, CircuitIR):
-            dynamic_ir = program_or_plan
+    if isinstance(program_or_plan, Circuit):
+        dynamic_ir = program_or_plan.to_ir()
+    elif qualified_target is not None and isinstance(program_or_plan, CircuitIR):
+        dynamic_ir = program_or_plan
+    else:
+        dynamic_ir = None
     if dynamic_ir is not None:
-        classical_control = import_module(".core.classical.control", __package__)
-        has_dynamic_semantics = feedback_view or any(
-            instruction.metadata
-            and classical_control.is_classical_control_instruction(instruction)
-            for instruction in dynamic_ir.instructions
-        )
-        if has_dynamic_semantics:
+        if feedback_view or any(
+            map(is_classical_control_instruction, dynamic_ir.instructions)
+        ):
             if (
                 separator == ":"
                 and provider_name.lower() == "quafu"
@@ -478,6 +471,20 @@ def run(
                     outputs=outputs,
                 )
             if terminal_measurement is None:
+                dynamic_program: DynamicCircuit | CircuitIR
+                if isinstance(program_or_plan, Circuit) and not isinstance(
+                    program_or_plan, DynamicCircuit
+                ):
+                    dynamic_program = cast(
+                        DynamicCircuit,
+                        DynamicCircuit.from_ir(
+                            dynamic_ir, **dict(program_or_plan.circuit_param)
+                        ),
+                    )
+                else:
+                    dynamic_program = cast(
+                        "DynamicCircuit | CircuitIR", program_or_plan
+                    )
                 if projected is not None and qualified_target is not None:
                     if compiler not in (None, "flagquantum"):
                         raise TypeError(
@@ -490,7 +497,7 @@ def run(
                     return cast(
                         "ExecutionResult",
                         projected._execute_projected_dynamic(
-                            program_or_plan,
+                            dynamic_program,
                             qualified_target,
                             outputs=outputs,
                             shots=shots,
@@ -501,17 +508,13 @@ def run(
                 preflight = import_module(
                     ".runtime.dynamic.remote_preflight", __package__
                 )
+                assert isinstance(dynamic_program, DynamicCircuit)
                 preflight.require_dynamic_remote_preflight(
-                    program_or_plan,
-                    target=target,
+                    dynamic_program, target=target
                 )
             else:
                 program_or_plan = terminal_measurement.unitary_ir
 
-    # The runtime-loaded DynamicCircuit check above obscures the earlier
-    # narrowing from static type checkers.  At this boundary, native Ising and
-    # Lindblad inputs have already returned or failed closed, while a dynamic
-    # program has either passed preflight or been normalized to CircuitIR.
     remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
 
     static_projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
@@ -598,7 +601,7 @@ def run(
 
         output = validate_azure_output(remote_program, outputs)
         source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
-            remote_program
+            program_or_plan
         )
         return execute_azure(
             source,
@@ -639,7 +642,7 @@ def run(
     if compiler is None:
         return execute_quafu(
             import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
-                remote_program
+                program_or_plan
             ),
             output=output,
             compiler=None,
@@ -650,7 +653,7 @@ def run(
             terminal_measurement=terminal_measurement,
         )
     compiled = compile(
-        remote_program,
+        program_or_plan,
         compiler=compiler,
         target=target,
         target_qubits=target_qubits,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import torch
@@ -18,6 +17,7 @@ from .options_resolver import circuit_execution_constraints, resolve_execution_o
 
 if TYPE_CHECKING:
     from .execution_plan import ExecutionPlan
+    from .execution_plan_contract import _LocalStatevectorExecution
 
 
 def validate_input_program(program: CircuitIR) -> None:
@@ -134,10 +134,7 @@ def plan_initial_state(
     from ..circuit import Circuit
     from .distributed.backend_policy import resolve_distributed_backend_policy
     from .execution_plan_contract import (
-        _compiler_identity,
-        _identity,
         attach_execution_contract,
-        canonical_json,
         initial_state_extension,
     )
     from .planner import _validated_plan_program, plan_advanced
@@ -198,42 +195,51 @@ def plan_initial_state(
     )
     if internal.analysis is None or internal.analysis.n_qubits != source.n_wires:
         raise CapabilityError("external initial_state cannot introduce work qubits")
-    plan = attach_execution_contract(
+    return attach_execution_contract(
         internal,
         program=source,
         requested_options=options or ExecutionOptions(),
         resolved_options=resolved,
+        input_extension=initial_state_extension(),
     )
-    payload = plan.to_dict()
-    payload["extensions"] = [initial_state_extension()]
-    payload["identity"] = _identity(payload, compiler=_compiler_identity())
-    return replace(plan, _contract_payload_json=canonical_json(payload))
 
 
-def bind_initial_state(plan: ExecutionPlan, state: object) -> torch.Tensor:
+def bind_initial_state(
+    plan: ExecutionPlan,
+    state: object,
+    *,
+    prepared: _LocalStatevectorExecution | None = None,
+) -> torch.Tensor:
     """Validate per-call data, preflight the minimum budget, then own one copy."""
     from .execution_plan_contract import (
         ExecutionPlanContractError,
+        _require_mapping,
         has_initial_state_extension,
         plan_execution_program,
     )
 
-    if not has_initial_state_extension(plan.to_dict()):
+    payload = prepared.payload if prepared is not None else plan.to_dict()
+    if not has_initial_state_extension(payload):
         raise CapabilityError("this plan does not accept external initial_state")
     if state is None:
         raise ValidationError(
             "this ExecutionPlan requires initial_state on every execution"
         )
-    program = plan_execution_program(plan)
-    if program.content_hash != plan.program_fingerprint:
+    program = prepared.program if prepared is not None else plan_execution_program(plan)
+    fingerprints = _require_mapping(
+        "ExecutionPlan.fingerprints", payload["fingerprints"]
+    )
+    if program.content_hash != fingerprints["program"]:
         raise ExecutionPlanContractError(
             "program_fingerprint_mismatch",
             "gate bindings changed after planning; run the source Circuit to create a new plan",
         )
-    tensor = _validate_tensor(state, n_qubits=program.n_wires, precision=plan.precision)
-    decision = plan.to_dict()["decision"]
+    decision = payload["decision"]
     if not isinstance(decision, Mapping):  # validated by the existing plan codec
         raise ValidationError("initial_state plan decision must be a mapping")
+    tensor = _validate_tensor(
+        state, n_qubits=program.n_wires, precision=str(decision["precision"])
+    )
     if plan.state_bytes != decision["state_bytes"]:
         raise ValidationError(
             "initial_state plan state_bytes differs from its sealed decision"

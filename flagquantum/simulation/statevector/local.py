@@ -1,14 +1,14 @@
-"""Local statevector numerical execution with Circuit-owned caches."""
+"""Local statevector numerical execution."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from numbers import Number
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 import torch
 
-from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.statevector.dense_fusion_cpu import (
     _cpu_cx_rzz_swap_fusion_enabled,
 )
@@ -24,16 +24,19 @@ from flagquantum.simulation.statevector.program import (
 )
 
 from ...core.operators.schema import canonical_opcode
-from ...core.runtime_config import runtime_config
+from ...core.runtime_config import RuntimeConfig, runtime_config
 from ..gate_matrix import gate_matrix as _gate_matrix
 from ..kernels.native_cpu.permutation import native_cpu_cx_rzz_swap_available
 from ..kernels.native_cpu.rotation import native_cpu_hadamard_controlled_phase_available
+from ._local_plan import run_local_statevector
+from ._plan_cache import _CXSequenceMasks, _fused_constant_matrix
 from .batching import (
     _cpu_statevector_batch_budget_for_program,
     _cpu_statevector_batch_chunk_size,
     _cpu_statevector_batch_chunk_size_for,
     _execute_statevector_batch_windows,
     _gate_parameters,
+    _initial_state,
     _prepare_batched_rotation_matrices,
     _statevector_batch_input,
 )
@@ -116,16 +119,50 @@ from .program import (
     _StatevectorCZGraphStep,
     _StatevectorHadamardControlledPhaseGraphStep,
 )
+from .statistics import _StatevectorExecutionStatistics
 
 if TYPE_CHECKING:
     from ...circuit import Circuit
 
 
+@dataclass
+class _StatevectorWorkspace:
+    """Scratch storage for one IR execution."""
+
+    n_qubits: int
+    bsz: int
+    device: torch.device
+    dtype: torch.dtype
+    runtime_config: RuntimeConfig
+    _inputs: torch.Tensor | None = None
+    _initial_state_workspace: torch.Tensor | None = None
+    _initial_state_batch_window_workspace: torch.Tensor | None = None
+    _backend_programs: dict[tuple[object, ...], tuple[_StatevectorProgramStep, ...]] = (
+        field(default_factory=dict)
+    )
+    _statevector_constant_parameters: dict[
+        tuple[int, str, torch.dtype, int], torch.Tensor
+    ] = field(default_factory=dict)
+    _statevector_cx_masks: dict[
+        tuple[tuple[int, ...], tuple[int, ...], str],
+        _CXSequenceMasks,
+    ] = field(default_factory=dict)
+    _statevector_fused_matrices: dict[
+        tuple[int, str, torch.dtype, int], torch.Tensor
+    ] = field(default_factory=dict)
+    _last_statevector_runtime: _StatevectorExecutionStatistics = field(
+        default_factory=_StatevectorExecutionStatistics
+    )
+
+    def initial_state(self) -> torch.Tensor:
+        return _initial_state(self)
+
+
 def _cx_sequence_masks(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorCXSequenceStep,
     device: torch.device,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> _CXSequenceMasks:
     key = (step.controls, step.targets, str(device))
     cached = circuit._statevector_cx_masks.get(key)
     if cached is None:
@@ -144,39 +181,8 @@ def _cx_sequence_masks(
     return cached
 
 
-def _fused_constant_matrix(
-    circuit: Circuit,
-    step: _StatevectorFusedGateStep,
-    state: torch.Tensor,
-    parameter_bindings: tuple[torch.Tensor, ...] | None,
-) -> torch.Tensor | None:
-    cacheable = (
-        len(step.wires) == 1
-        and parameter_bindings is None
-        and all(
-            instruction.matrix is None
-            and all(isinstance(value, Number) for value in instruction.params.values())
-            for instruction in step.instructions
-        )
-    )
-    if not cacheable:
-        return None
-    key = (id(step), str(state.device), state.dtype, int(state.shape[0]))
-    cached = circuit._statevector_fused_matrices.get(key)
-    if cached is None:
-        cached = _fused_gate_matrix(
-            step,
-            bsz=state.shape[0],
-            device=state.device,
-            dtype=state.dtype,
-            parameter_bindings=None,
-        ).detach()
-        circuit._statevector_fused_matrices[key] = cached
-    return cached
-
-
 def _controlled_phase_decomposition_matrix(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorControlledPhaseDecompositionStep,
     state: torch.Tensor,
 ) -> torch.Tensor:
@@ -199,7 +205,7 @@ def _controlled_phase_decomposition_matrix(
 
 
 def _controlled_phase_graph_factors(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: (
         _StatevectorControlledPhaseGraphStep
         | _StatevectorHadamardControlledPhaseGraphStep
@@ -279,7 +285,7 @@ def _apply_gate_matrix(
 
 
 def _apply_fused_gate_step(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorFusedGateStep,
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -323,9 +329,12 @@ def _apply_fused_gate_step(
             )
             return result
 
-    constant_matrix = _fused_constant_matrix(circuit, step, state, parameter_bindings)
+    constant_matrix = _fused_constant_matrix(
+        step, state, parameter_bindings, circuit._statevector_fused_matrices
+    )
     if (
         constant_matrix is not None
+        and len(step.wires) == 1
         and state.is_cuda
         and state.dtype == torch.complex64
         and _triton_single_qubit_matrix_enabled()
@@ -380,7 +389,7 @@ def _apply_fused_gate_step(
 
 
 def _fused_step_matrix(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorFusedGateStep,
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -391,7 +400,9 @@ def _fused_step_matrix(
     if matrix is None:
         matrix = rx_ry_rz_matrices.get(id(step))
     if matrix is None:
-        matrix = _fused_constant_matrix(circuit, step, state, parameter_bindings)
+        matrix = _fused_constant_matrix(
+            step, state, parameter_bindings, circuit._statevector_fused_matrices
+        )
     if matrix is None:
         matrix = _fused_gate_matrix(
             step,
@@ -436,7 +447,7 @@ def _batched_kronecker_product(
 
 
 def _apply_disjoint_dense_step(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorDisjointDenseStep,
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -482,7 +493,7 @@ def _apply_disjoint_dense_step(
 
 
 def _dense_region_matrix(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     region: _StatevectorDenseRegion,
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -508,7 +519,7 @@ def _dense_region_matrix(
 
 
 def _apply_cx_sequence(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorCXSequenceStep,
     state: torch.Tensor,
 ) -> torch.Tensor:
@@ -549,7 +560,7 @@ def _apply_cx_sequence(
 
 
 def _apply_cross_wire_diagonal_step(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorCrossWireDiagonalStep,
     state: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -572,7 +583,7 @@ def _apply_cross_wire_diagonal_step(
         else:
             wires = region.wires
             constant_matrix = _fused_constant_matrix(
-                circuit, region, state, parameter_bindings
+                region, state, parameter_bindings, circuit._statevector_fused_matrices
             )
             if constant_matrix is None:
                 matrix = _fused_gate_matrix(
@@ -592,7 +603,7 @@ def _apply_cross_wire_diagonal_step(
 
 
 def _execute_statevector_program(
-    circuit: Circuit,
+    circuit: Circuit | _StatevectorWorkspace,
     program: Sequence[_StatevectorProgramStep],
     output: torch.Tensor,
     parameter_bindings: tuple[torch.Tensor, ...] | None,
@@ -906,11 +917,20 @@ def _execute_statevector_program(
 
 
 def state(circuit: Circuit, *, refresh: bool = False) -> torch.Tensor:
-    """Execute one Circuit through the Simulation-owned statevector loop."""
+    """Execute one Circuit and retain its current state."""
 
     if circuit._state_cache is not None and not refresh:
         return circuit._state_cache
     instructions = circuit._statevector_instructions()
+    output = _execute_statevector(circuit, instructions)
+    circuit._state_cache = output
+    return output
+
+
+def _execute_statevector(
+    circuit: Circuit | _StatevectorWorkspace,
+    instructions: Sequence[Instruction],
+) -> torch.Tensor:
     with runtime_config(circuit.runtime_config):
         binding_source = getattr(circuit, "_parameter_bindings", None)
         parameter_bindings = None if binding_source is None else binding_source.values()
@@ -1002,7 +1022,6 @@ def state(circuit: Circuit, *, refresh: bool = False) -> torch.Tensor:
             circuit._last_statevector_runtime = product_runtime
             circuit._last_statevector_runtime["batched_rx_ry_rz_regions"] = 0
             circuit._last_statevector_runtime["batched_rotation_sequence_regions"] = 0
-            circuit._state_cache = output
             return output
         (
             batch_size,
@@ -1101,6 +1120,8 @@ def state(circuit: Circuit, *, refresh: bool = False) -> torch.Tensor:
             enable_cpu_swap_sequence,
             "triton_swap_sequence",
             enable_triton_swap_sequence,
+            "swap_sequence_fusion_bounds",
+            swap_sequence_fusion_bounds,
             "cpu_hadamard_controlled_phase",
             enable_cpu_hadamard_controlled_phase,
             "cpu_cx_rzz_swap",
@@ -1199,44 +1220,7 @@ def state(circuit: Circuit, *, refresh: bool = False) -> torch.Tensor:
                 ),
             )
             runtime["statevector_batch_assembly"] = assembly
-    circuit._state_cache = output
     return output
-
-
-def run_local_statevector(
-    program: CircuitIR,
-    *,
-    batch_size: int,
-    device: torch.device,
-    dtype: torch.dtype,
-) -> torch.Tensor:
-    """Execute validated IR on one resolved device without Runtime policy."""
-
-    if not isinstance(program, CircuitIR):
-        raise TypeError("program must be a CircuitIR")
-    if batch_size < 1:
-        raise ValueError("batch_size must be positive")
-
-    if (
-        batch_size == 1
-        and device.type == "cpu"
-        and dtype == torch.complex128
-        and "construction_basis_workspace_prefix" in program.metadata
-    ):
-        from .basis_workspace import compact_workspace_state
-
-        compact = compact_workspace_state(program)
-        if compact is not None:
-            return compact
-
-    from ...circuit import Circuit
-
-    return Circuit.from_ir(
-        program,
-        bsz=batch_size,
-        device=device,
-        dtype=dtype,
-    ).state()
 
 
 __all__ = ("run_local_statevector", "state")

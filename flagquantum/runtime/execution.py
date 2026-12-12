@@ -618,6 +618,8 @@ def _run_statevector_mode(
     plan_options: dict[str, Any],
     provided_execution_plan: ExecutionPlan | None,
 ) -> tuple[Any, ExecutionPlan]:
+    initial_state = options.pop("_initial_state", None)
+    cache = options.pop("_statevector_cache", None)
     accuracy_requirement = options.pop("accuracy_requirement", None)
     precision_plan = options.pop("precision_plan", None)
     numerical_contracts = _validate_flagos_statevector(
@@ -639,11 +641,17 @@ def _run_statevector_mode(
     else:
         from ..simulation.statevector.local import run_local_statevector
 
+        state_options = (
+            {} if initial_state is None else {"initial_state": initial_state}
+        )
+        if cache is not None:
+            state_options["cache"] = cache
         result = run_local_statevector(
             execution_ir,
             batch_size=int(options.get("bsz", 1)),
             device=resolve_device(options.get("device")),
             dtype=options["dtype"],
+            **state_options,
         )
 
     execution_plan = provided_execution_plan or build_plan(

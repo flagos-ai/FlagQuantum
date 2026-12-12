@@ -5,9 +5,12 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-from collections.abc import Callable
+from _thread import LockType
+from collections.abc import Callable, Iterable
 from contextlib import nullcontext
+from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 from time import perf_counter
 from typing import Protocol
 
@@ -337,3 +340,81 @@ class CUDAPlatformRuntime:
 
 
 __all__ = ("CPUPlatformRuntime", "CUDAPlatformRuntime")
+
+
+_CUDA_GRAPH_PAGEABLE_COPY = (
+    "Cannot copy between CPU and CUDA tensors during CUDA graph capture "
+    "unless the CPU tensor is pinned."
+)
+
+
+def cuda_current_stream(device: torch.device) -> torch.cuda.Stream:
+    return torch.cuda.current_stream(device)
+
+
+def cuda_stream_is_capturing(device: torch.device) -> bool:
+    with torch.cuda.device(device):
+        return torch.cuda.is_current_stream_capturing()
+
+
+@dataclass(frozen=True)
+class CUDAGraphReplay:
+    graph: torch.cuda.CUDAGraph
+    stream: torch.cuda.Stream
+    output: torch.Tensor
+    _lock: LockType = field(default_factory=Lock, repr=False, compare=False)
+
+    def replay(self) -> torch.Tensor:
+        caller = torch.cuda.current_stream(self.output.device)
+        with self._lock, torch.cuda.stream(self.stream):
+            self.graph.replay()
+            result = self.output.clone()
+        caller.wait_stream(self.stream)
+        result.record_stream(caller)
+        return result
+
+
+def capture_cuda_graph(
+    device: torch.device,
+    inputs: Iterable[torch.Tensor],
+    execute: Callable[[], torch.Tensor],
+) -> CUDAGraphReplay | None:
+    """Capture execution or return None after a verified recoverable refusal."""
+    with torch.cuda.device(device):
+        create_stream: _CUDAStreamFactory = torch.cuda.Stream
+        stream = create_stream(device=device, priority=0)
+        stream.wait_stream(cuda_current_stream(device))
+        for tensor in inputs:
+            tensor.record_stream(stream)
+        graph = torch.cuda.CUDAGraph()
+        failure = None
+        output = None
+        # Restore the caller stream even if capture_end raises.
+        with torch.cuda.stream(stream):
+            try:
+                with torch.cuda.graph(
+                    graph, stream=stream, capture_error_mode="thread_local"
+                ):
+                    try:
+                        output = execute()
+                    except RuntimeError as error:
+                        failure = error
+            except RuntimeError as cleanup_error:
+                if failure is not None:
+                    raise failure from cleanup_error
+                raise
+            if failure is not None:
+                if not str(failure).startswith(_CUDA_GRAPH_PAGEABLE_COPY):
+                    raise failure
+                try:
+                    still_capturing = torch.cuda.is_current_stream_capturing()
+                    if not still_capturing:
+                        stream.synchronize()
+                except RuntimeError as health_error:
+                    raise failure from health_error
+                if still_capturing:
+                    raise failure
+                failure.__traceback__ = None
+                return None
+    assert output is not None
+    return CUDAGraphReplay(graph, stream, output)

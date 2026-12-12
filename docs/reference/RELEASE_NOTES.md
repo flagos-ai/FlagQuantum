@@ -33,6 +33,11 @@ Benchmark claims require audited artifacts and are not inferred from this file.
 
 ## Unreleased
 
+- `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
+  dynamic circuits executed through `fq.run`. The existing
+  `flagquantum.dynamic.DynamicCircuit` remains compatible.
+  See the [API change](../api-changes/FQ-CIRCUIT-DYNAMIC-CONSTRUCTION-20261207.md).
+
 - Unified simulation route selection uses existing `ExecutionOptions.backend`
   and `device` fields. Torch routes retain existing CPU/CUDA/FlagOS integration
   and internal C++ CPU optimizations. `jax` with `cpu` or `cuda` now executes
