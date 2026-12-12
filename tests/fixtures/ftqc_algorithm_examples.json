@@ -342,6 +342,9 @@
     "tests/unit/test_factorized_controlled_not.py",
     "tests/unit/test_drawer_tensor_network.py"
   ],
+  "fault_tolerant_execution": [
+    "tests/unit/test_fault_tolerant_execution.py"
+  ],
   "field_addition_catalog": [
     "tests/unit/test_field_addition_file_audit.py",
     "tests/unit/test_field_polynomial_file_audit.py",

@@ -78,18 +78,28 @@ def test_tle_flagos_does_not_silently_run_torch(fallback, monkeypatch):
     def unavailable(device):
         raise PlatformUnavailableError("test platform is unavailable")
 
-    monkeypatch.setattr(
-        "flagquantum.compute.local.resolve_platform_device", unavailable
-    )
-    with pytest.raises(CapabilityError, match="FlagOS TLE kernels"):
-        fq.run(
-            fq.Circuit(1).h(0),
-            options=fq.ExecutionOptions(
-                backend="triton",
-                device="flagos",
-                allow_backend_fallback=fallback,
-            ),
+    with monkeypatch.context() as patch:
+        # Resolve the registry while the real platform resolver is still visible.
+        patch.setattr(
+            "flagquantum.runtime.backend_registry.resolve_platform_device", unavailable
         )
+        patch.setattr("flagquantum.compute.local.resolve_platform_device", unavailable)
+        with pytest.raises(CapabilityError, match="FlagOS TLE kernels"):
+            fq.run(
+                fq.Circuit(1).h(0),
+                options=fq.ExecutionOptions(
+                    backend="triton",
+                    device="flagos",
+                    allow_backend_fallback=fallback,
+                ),
+            )
+
+    result = fq.run(
+        fq.Circuit(1).x(0), options=fq.ExecutionOptions(backend="torch", device="cpu")
+    )
+    torch.testing.assert_close(
+        result.statevector(), torch.tensor([[0, 1]], dtype=torch.complex64)
+    )
 
 
 def test_jax_executor_can_be_replaced_without_changing_public_consumer(monkeypatch):
