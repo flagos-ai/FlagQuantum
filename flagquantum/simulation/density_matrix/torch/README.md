@@ -1,11 +1,21 @@
-# Density Matrix: torch
+# Torch density-matrix numerics
 
-Reserved for torch-specific numerical implementation of density_matrix.
+This package contains the existing exact Torch implementation, moved without
+changing gate/channel semantics, precision policy, sampling or differentiation.
 
-Status: reserved layout only. This directory does not register a backend, enable
-a route, or certify hardware support. Existing implementations remain at their
-current paths until a separately tested migration moves them.
+- `evolution.py` owns state construction, circuit evolution, dynamic classical
+  ensembles, channel application, partial traces and Z expectations.
+- `measurement.py` owns terminal measurement adapters and instrument weights.
+- `reduction.py` owns compensated complex reductions and projection products.
+- `repeated_reset.py` owns the checked repeated-reset shortcut.
 
-Consume Core semantics; keep device activation in Compute and execution
-lifecycle in Runtime. Do not add forwarding modules or public exports just to
-populate this directory. See the [layout policy](../../README.md#backend-implementation-locations) for ownership and verification requirements.
+Catalog authorization remains in `../dispatch.py`; kernel definitions and launch
+implementations remain in `simulation/kernels/`. These modules consume Core
+semantics and do not select resources or organize Runtime execution.
+
+The density-matrix package retains its published entry points. Runtime, Circuit
+and algorithm consumers retain that package seam so replacing the numerical
+implementation continues to work. Framework-specific imports remain inside the
+implementation package.
+JAX and Triton directories retain their documented reserved status; this move
+adds no supported framework/device combinations.

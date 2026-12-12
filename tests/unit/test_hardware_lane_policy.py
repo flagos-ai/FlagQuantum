@@ -43,7 +43,7 @@ PREINSTALLED_A800_CPU_ROUTE = A800_CPU_ROUTE.replace(
 
 QUALIFIED_RUNTIME_CPU_ROUTE = A800_CPU_ROUTE.replace(
     '\'["self-hosted","linux","x64","flagquantum-cpu"]\'',
-    '(matrix.runner == \'flagquantum-a800-cpu\' && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-bw1100-cpu","flagquantum-core-qualified"]\')',
+    'format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)',
 )
 
 QUALIFIED_CORE_CPU_ROUTE = A800_CPU_ROUTE.replace(
@@ -85,7 +85,7 @@ PROVISIONED_COVERAGE_CPU_ROUTE = COVERAGE_CPU_ROUTE.replace(
     '"flagquantum-cpu"]', '"flagquantum-cpu","flagquantum-a800-cpu"]'
 )
 
-HEAVY_COVERAGE_CPU_ROUTE = '${{ fromJSON(\n  (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository)\n  && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)\n    || matrix.a800 && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\'\n    || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\'\n) }}'
+HEAVY_COVERAGE_CPU_ROUTE = '${{ fromJSON(\n  (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository)\n  && (matrix.runner && format(\'["self-hosted","linux","x64","flagquantum-cpu","{0}"]\', matrix.runner)\n    || \'["self-hosted","linux","x64","flagquantum-cpu"]\') || \'["ubuntu-latest"]\'\n) }}'
 
 TRUSTED_CPU_ROUTE = (
     "${{ (github.event_name != 'pull_request' || "
@@ -100,6 +100,8 @@ ENTRY_CPU_ROUTE = TRUSTED_CPU_ROUTE.replace(
 PORTABLE_CPU_ROUTE = TRUSTED_CPU_ROUTE.replace(
     "flagquantum-a100-cpu", "flagquantum-cpu-general"
 )
+FOCUSED_SAME_REPO_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.locked && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["self-hosted","linux","x64","flagquantum-cpu-general"]\') || \'["ubuntu-latest"]\') }}'
+
 
 # The files that ask a host for its device state. They cannot share the
 # constant: every tool here is a self-contained script, and a script under
@@ -264,6 +266,7 @@ def _allows_untrusted_code(
             ENTRY_CPU_ROUTE,
             TRUSTED_CPU_ROUTE.replace("flagquantum-a100-cpu", "flagquantum-bw1100-cpu"),
             PORTABLE_CPU_ROUTE,
+            FOCUSED_SAME_REPO_ROUTE,
             A800_CPU_ROUTE,
             PREINSTALLED_A800_CPU_ROUTE,
             MC550_CPU_ROUTE,
@@ -440,7 +443,15 @@ def test_pull_requests_only_reach_provisioned_or_guarded_jobs() -> None:
                     continue
                 if name == "local-gpu.yml" and job in manual_pool_inputs:
                     pool_input = manual_pool_inputs[job]
-                    assert definition.get("if") == "${{ inputs." + pool_input + " }}"
+                    source_guard = (
+                        "!cancelled() && needs.prepare-source.result == 'success' && "
+                        if job == "validate-mc550-pool"
+                        else ""
+                    )
+                    assert (
+                        definition.get("if")
+                        == "${{ " + source_guard + f"inputs.{pool_input}" + " }}"
+                    )
                     inputs = yaml.safe_load(path.read_text())[True][
                         "workflow_dispatch"
                     ]["inputs"]
@@ -538,6 +549,8 @@ def test_dedicated_cpu_lanes_require_the_approved_source_route() -> None:
         "cpu-runtime": QUALIFIED_RUNTIME_CPU_ROUTE,
         "coverage-shard": HEAVY_COVERAGE_CPU_ROUTE,
         "triton-optional": MC550_CPU_ROUTE,
+        "distributed-cpu-shard": QUALIFIED_CORE_CPU_ROUTE,
+        "jax-optional": QUALIFIED_CORE_CPU_ROUTE,
     }
     reaching = frozenset({"pull_request"})
     for name, route in routes.items():

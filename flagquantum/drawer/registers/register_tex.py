@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from math import isfinite
 
 from flagquantum.core.operators.pauli import decode_controlled_pauli
 from flagquantum.drawer.circuits.latex_drawer import _as_ir
@@ -15,6 +16,7 @@ class GateSymbol:
     label: str
     controls: tuple[int, ...] = ()
     rotate: bool = False
+    ports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -22,12 +24,47 @@ class RegisterLayout:
     """Geometry and symbols for one circuit panel, in millimetres."""
 
     columns: Sequence[float]
-    symbols: Mapping[str, GateSymbol]
+    symbols: Mapping[str | tuple[str, str], GateSymbol]
     labels: Mapping[int, str]
     buses: tuple[int, ...] = ()
     workspace_pairs: tuple[str, str] | None = None
     origin: float = 0
     end: float | None = None
+    gap_before: tuple[int, float] | None = None
+    grouped_qubits: tuple[tuple[int, ...], ...] = ()
+    bus_labels: Mapping[int, str] | None = None
+
+
+def _register_rows(
+    width: int, layout: RegisterLayout, row_spacing: float
+) -> dict[int, float]:
+    gap_qubit, gap_mm = layout.gap_before or (width, 0.0)
+    if layout.gap_before is not None and (
+        not 0 <= gap_qubit < width or not isfinite(gap_mm) or gap_mm < 0
+    ):
+        raise ValueError(
+            "A register gap requires an in-range qubit and a finite nonnegative size."
+        )
+    rows = {
+        qubit: (
+            -row_spacing * qubit - gap_mm
+            if qubit >= gap_qubit
+            else -row_spacing * qubit
+        )
+        for qubit in range(width)
+    }
+    grouped: set[int] = set()
+    for group in layout.grouped_qubits:
+        if len(group) < 2:
+            raise ValueError("A grouped register requires at least two qubits.")
+        for qubit in group:
+            if qubit not in rows or qubit in grouped:
+                raise ValueError(
+                    "Grouped register qubits must be in range and disjoint."
+                )
+            grouped.add(qubit)
+            rows[qubit] = rows[group[0]]
+    return rows
 
 
 def register_circuit_tex(
@@ -48,14 +85,19 @@ def register_circuit_tex(
         panels.append(comparison)
     for panel_index, (panel, spec) in enumerate(panels):
         ir = _as_ir(panel)
+        wire_rows = _register_rows(ir.n_wires, spec, row_spacing)
         gates = list(zip(spec.columns, ir.instructions, strict=True))
         end = spec.end if spec.end is not None else max(spec.columns) + 2
         if spec is not layout:
             left_end = layout.end if layout.end is not None else max(layout.columns) + 2
             separator = left_end + 0.36 * (spec.origin - left_end)
-            source += rf"\node at ({separator},{-row_spacing}) {{\(=\)}};" + "\n"
+            equality_row = -row_spacing
+            if spec.grouped_qubits:
+                separator = (left_end + spec.origin) / 2
+                equality_row = (max(wire_rows.values()) + min(wire_rows.values())) / 2
+            source += rf"\node at ({separator},{equality_row}) {{\(=\)}};" + "\n"
         for wire, label in spec.labels.items():
-            row = -row_spacing * wire
+            row = wire_rows.get(wire, -row_spacing * wire)
             source += rf"""
 \draw ({spec.origin},{row}) -- ({end},{row});
 \node[left] at ({spec.origin},{row}) {{{label}}};
@@ -68,9 +110,15 @@ def register_circuit_tex(
                     + "\n"
                 )
             if wire in spec.buses:
+                bus_label = spec.bus_labels.get(wire) if spec.bus_labels else None
+                bus_x = spec.origin + (4 if bus_label else 1.6)
+                if bus_label:
+                    source += (
+                        rf"\node[above,inner sep=.55mm,font=\fontsize{{6}}{{7}}\selectfont] "
+                        rf"at ({bus_x - 0.65},{row + 1.0}) {{{bus_label}}};" + "\n"
+                    )
                 source += (
-                    rf"\draw ({spec.origin + 1.6},{row}) ++(-.4mm,-.9mm) -- ++(.8mm,1.8mm);"
-                    + "\n"
+                    rf"\draw ({bus_x},{row}) ++(-.4mm,-.9mm) -- ++(.8mm,1.8mm);" + "\n"
                 )
         if spec.workspace_pairs is not None:
             start_name, stop_name = spec.workspace_pairs
@@ -82,20 +130,27 @@ def register_circuit_tex(
                     bits = "".join(
                         str(bit) for _, bit in gate.metadata["quantum_controls"]
                     )
-                    name = f'c{bits}{gate.metadata["target_gate"]}'
+                    name = f"c{bits}{gate.metadata['target_gate']}"
                 if name == start_name:
                     if wire in starts:
                         raise ValueError("Overlapping workspace lifetimes.")
                     starts[wire] = column
                 elif name == stop_name:
                     start = starts.pop(wire)
-                    row = -row_spacing * wire
+                    row = wire_rows.get(wire, -row_spacing * wire)
                     source += rf"\draw ({start},{row}) -- ({column},{row});" + "\n"
             if starts:
                 raise ValueError("Workspace lifetime has no closing instruction.")
 
         for step, (column, gate) in enumerate(gates):
-            symbol = spec.symbols.get(gate.name)
+            variant = gate.params.get("target_gate")
+            symbol = (
+                spec.symbols.get((gate.name, variant))
+                if isinstance(variant, str)
+                else None
+            )
+            if symbol is None:
+                symbol = spec.symbols.get(gate.name)
             if symbol is None:
                 controls = gate.metadata.get("quantum_controls")
                 pattern = (
@@ -112,9 +167,11 @@ def register_circuit_tex(
                 symbol = GateSymbol(
                     r"$\oplus$" if pauli == "X" else "$Z$", tuple(map(int, bits))
                 )
-            rows = [-row_spacing * wire for wire in gate.wires]
+            rows = [wire_rows[wire] for wire in gate.wires]
             controls = rows[: len(symbol.controls)]
-            targets = rows[len(controls) :]
+            port_end = len(controls) + len(symbol.ports)
+            ports = rows[len(controls) : port_end]
+            targets = rows[port_end:]
             if not targets:
                 raise ValueError(f"No drawing target for {gate.name}.")
             middle = (min(targets) + max(targets)) / 2
@@ -128,6 +185,9 @@ def register_circuit_tex(
                 source += (
                     rf"\draw ({column},{min(rows)}) -- ({column},{max(rows)});" + "\n"
                 )
+            for row, label in zip(ports, symbol.ports, strict=True):
+                source += source_link(key, column, row, 5, 3.5) + "\n"
+                source += rf"\node[box] at ({column},{row}) {{{label}}};" + "\n"
             for row, bit in zip(controls, symbol.controls, strict=True):
                 fill = "black" if bit else "white"
                 source += (

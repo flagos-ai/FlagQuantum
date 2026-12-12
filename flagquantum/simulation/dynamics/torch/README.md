@@ -1,11 +1,14 @@
-# Dynamics: torch
+# Torch dynamics numerics
 
-Reserved for torch-specific numerical implementation of dynamics.
+The integrators/ package owns the Torch Runge-Kutta, Crank-Nicolson and Krylov
+numerical steps. Shared integrator names, order, restart/substep policy and
+interval dispatch remain in dynamics/integrators/. Dispatch passes the current
+policy explicitly; the kernels do not select resources or execution policy.
 
-Status: reserved layout only. This directory does not register a backend, enable
-a route, or certify hardware support. Existing implementations remain at their
-current paths until a separately tested migration moves them.
+Lindblad evolution, generators and adjoints currently remain at their published
+locations under dynamics/lindblad/. Rydberg and Ising numerical implementations
+also retain their existing locations. Their later migration must preserve public
+signatures, serialized identities and numerical replacement seams.
 
-Consume Core semantics; keep device activation in Compute and execution
-lifecycle in Runtime. Do not add forwarding modules or public exports just to
-populate this directory. See the [layout policy](../../README.md#backend-implementation-locations) for ownership and verification requirements.
+JAX and Triton retain their reserved locations. This migration does not add
+framework/device support. Triton/TLE kernels belong in simulation/kernels/triton/.

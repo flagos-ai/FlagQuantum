@@ -5,7 +5,7 @@ TLE/FlagTree implementers should start with the
 code locations, ownership, device interoperability gaps and completion criteria.
 
 The CPU route conformance tests live in `tests/api_contract/test_simulation_routes.py`.
-The four accelerator routes use `tests/gpu/test_simulation_routes.py` on real
+The accelerator routes use `tests/gpu/test_simulation_routes.py` on real
 hardware. Each selected lane fails if its prerequisites are missing. Running
 without a selected lane allows unavailable routes to skip for developer use.
 
@@ -14,16 +14,25 @@ without a selected lane allows unavailable routes to skip for developer use.
 | `torch:cuda` | CUDA PyTorch and a CUDA GPU |
 | `jax:cuda` | CUDA PyTorch, CUDA JAX and a CUDA GPU |
 | `torch:flagos` | Torch-FL and its supported vendor runtime/device |
+| `triton:cuda` | CUDA PyTorch, upstream Triton and an NVIDIA GPU |
 | `triton:flagos` | Torch-FL plus FlagTree owning the Triton namespace; active target with TLE load support |
 
-Run each lane in its own process, from the repository root:
+Run each lane in its own process, from the repository root. To verify the
+native Triton route with CUDA PyTorch and upstream Triton:
+
+```bash
+FQ_SIMULATION_ROUTE=triton:cuda FQ_SIMULATION_DEVICE=cuda:0 \
+  python -m pytest tests/gpu/test_simulation_routes.py -q -rA
+```
+
+For the FlagOS/TLE route, activate its vendor environment and run:
 
 ```bash
 FQ_SIMULATION_ROUTE=triton:flagos FQ_SIMULATION_DEVICE=flagos:0 \
   python -m pytest tests/gpu/test_simulation_routes.py -q -rA
 ```
 
-Repeat for the other three route values, selecting a device of the corresponding
+Repeat for the other route values, selecting a device of the corresponding
 family. On hosts with multiple accelerators, repeat with index 1 to check device
 ownership. Do not treat skipped routes as passing evidence. These tests cover
 nonadjacent reversed wires, complex phase gates, forward state, first-order

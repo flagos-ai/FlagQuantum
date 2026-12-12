@@ -97,8 +97,9 @@ fork job reads that Git ref with its read-only token.
    `ci-approved-fork/<PR number>/<fork owner>/<fork repository>/<full head SHA>`
    pointing to that exact head commit.
 2. Start or approve a new `pull_request` run for that revision. The source
-   preparation job logs the selected route. Jobs assigned exclusively to
-   GitHub-hosted runners and the separate GPU workflow keep their usual routing.
+   preparation job logs the selected route. Affected CPU shards and other
+   dual-route CPU jobs use that decision. Fork entry jobs, hosted-only
+   acceptance checks, and the GPU workflow keep their own routing.
 3. Delete the approval tag after validation. A new fork commit needs a new
    review and a matching tag.
 
@@ -306,7 +307,7 @@ distributed setup.
 
 ### Attributing A Failure To A Change
 
-CI here runs on pull requests only, so a run reports every failure in the tree,
+The local check reports every failure in the tree,
 including ones `main` already had. Nothing in the check output separates the two,
 and re-running the same identifiers against a pristine base by hand is the only
 way to tell whether a change broke something.
@@ -594,11 +595,11 @@ SDK, reference, rendering, and QEC checks. Documentation-only PRs run source
 preparation and style validation. Unknown, incomplete, and non-PR scopes select
 the full graph. `CI complete` requires every selected job to pass and every
 unselected job to be skipped intentionally. Live branch protection is unchanged.
-A full nightly run and manual dispatch cover the complete matrix. See
+Weekly CI and manual dispatch cover the complete matrix. See
 [the PR and main policy](CI_MERGE_QUEUE.md).
 
 GPU and multi-node tiers must run on explicitly provisioned environments.
-The checked-in `ci.yml` defines thirty-nine jobs (before matrix expansion):
+The checked-in `ci.yml` defines forty jobs (before matrix expansion):
 
 - `plan`: reads the complete pull-request file list and publishes the selected
   job categories. It falls back to the full graph when scope cannot be proven;
@@ -728,8 +729,8 @@ FlagQuantum install happen once per framework instead of once per version. This
 preserves the certified compatibility matrix while reducing runner cold starts
 and the serial queue behind the `light-b` and `light-c` capacity buckets.
 
-GitHub-hosted jobs share eight repository-wide concurrency buckets across
-workflow runs. Trusted self-hosted CPU jobs use independent run and matrix
+GitHub-hosted jobs use eight shared concurrency buckets, four for ordinary PR
+quality checks, and dedicated groups for ordinary PR source publication and hygiene. Trusted self-hosted CPU jobs use independent run and matrix
 indices, so these hosted admission limits do not serialize the CPU pool.
 Superseding a run of the same pull request cancels the older run. Already-merged
 main revisions retain their lightweight installed-wheel acceptance run.
@@ -755,10 +756,9 @@ Trusted manual CI runs use the same qualified CPU pool and 128-partition coverag
 plan as same-repository pull requests. Fork pull requests retain hosted runners
 and 16 partitions. Manual runs continue to include slow tests; the runner choice
 does not change the collected selection, time limits, or coverage thresholds.
-Source preparation uses the generic CPU pool. Source hygiene runs on a hosted
-runner to download its pre-commit hooks.
-Dependency-bound and supply-chain checks retain the general CPU pool.
-Fork PRs use hosted runners.
+Same-repository source planning uses the A100 CPU entry pool. GPU dispatch
+controllers use the ordinary A100 CPU pool. Source publication, source hygiene,
+and fork entry jobs use hosted runners.
 
 The generic CPU pool includes isolated MC550, BW1100, and A800 services.
 MC550 services use four CPU time units and 16 GiB per slot, with a 64-CPU parent
@@ -780,12 +780,11 @@ by estimated duration. Batches contain at most 16 tests, so a large untimed file
 can use several runners instead of creating one long tail. The plan's union is the original marker selection. Raw
 coverage is written outside the source tree, then combined before the unchanged
 coverage policy runs. Unmeasured tests receive the same positive default weight.
-Pull requests run complete smoke/unit coverage once on
-Python 3.12. Full validation adds Python 3.10 and 3.11 compatibility smoke
-and complete smoke/unit coverage on all supported interpreters. The
-integration tier runs once on Python 3.12, in parallel with its unit suite,
-because it proves repository runtime behavior rather than interpreter
-compatibility.
+The scheduled CPU matrix runs the complete Python 3.12 smoke/unit suite
+and the Runtime integration partitions. Weekly compatibility validation adds
+Python 3.10 and 3.11. Ordinary PRs run the smoke suite and affected tests on
+Python 3.12.
+
 Only the ordinary smoke, unit, integration, and coverage phases are
 parallelized: `torchrun` and `distributed_launch` remain explicit serial
 workflow steps on Python 3.12 so xdist never creates a second process topology
@@ -793,9 +792,7 @@ inside a launched rank. Both parallel phases report their fifty slowest tests
 to keep the next optimization grounded in measured durations.
 
 The full P5 optimizer-trajectory and autograd conformance tests carry both
-`integration` and `slow`. On pull requests they run once in the Python 3.12
-`cpu-runtime` integration tier; the instrumented coverage phase excludes `slow`
-to avoid repeating the same 96-119 second proofs. Manual full CI runs the
+`integration` and `slow`. The daily CPU-safe tier includes these tests. Full CI runs the
 complete coverage selector, including those tests, so its coverage artifact
 and package floors still measure their production paths.
 
@@ -853,11 +850,11 @@ tiers, with its CUDA and Torch-FL `flagos:0` tests GPU-marked portability
 evidence that does not certify a domestic accelerator or provider-internal
 route.
 
-`scheduled-hardware.yml` is the explicit self-hosted GPU and manual multi-node
+`scheduled-hardware.yml` is the explicit weekly and manual self-hosted GPU and multi-node
 entrypoint. A skipped hardware test remains wiring information only, never
 execution proof.
 
-`cpu-nightly.yml` schedules the existing CPU nightly tier on weekdays at 11:00
+`cpu-nightly.yml` schedules the existing CPU nightly tier daily at 11:00
 UTC and supports explicit maintainer dispatch. It uses a hosted Ubuntu runner,
 the existing isolated Python/CPU Torch actions, native test extras and the
 policy-owned FTQC references. Native reference imports are checked before
@@ -877,7 +874,7 @@ dispatch verification from an actual complete hosted-suite result.
 | PR distributed/audit/benchmark | Pull requests that touch distributed planning/runtime metadata, audit, benchmark JSON, or release gates. | `python tools/ci/ci_tier.py pr-distributed` | Only for distributed/audit/benchmark changes. | CPU distributed semantics plus benchmark contract and release-gate validation; not capacity evidence. |
 | Nightly CPU | Scheduled nightly CPU-safe validation or explicit maintainer request. | `python tools/ci/ci_tier.py nightly` | No | Broad non-benchmark, non-accelerator, non-multinode health. |
 | GPU scheduled | Scheduled/manual job on an explicit accelerator runner. | `python tools/ci/ci_tier.py gpu-scheduled` | No | Accelerator-backed behavior for selected tests, including the Triton kernels that need a device; not multi-node or release evidence by itself. |
-| Multi-node scheduled/manual | Manual dispatch on the launch host, which is the node that can reach its peer over ssh. | `python tools/ci/ci_tier.py multinode-scheduled` | No | One workload partitioned across two nodes on one revision; release claims still require audit payloads. |
+| Multi-node scheduled/manual | Weekly or manual dispatch on the launch host, which can reach its peer over SSH. | `python tools/ci/ci_tier.py multinode-scheduled` | No | One workload partitioned across two nodes on one revision; release claims still require audit payloads. |
 | Release | Release candidate validation before promoting benchmark payloads or publishing release notes. | `python tools/ci/ci_tier.py release` | Release only | Full non-performance-benchmark pytest coverage plus benchmark audit and scalability release scan. |
 
 ## Path Classification Mapping
@@ -910,8 +907,8 @@ multi-node evidence plus benchmark audit and release payload validation.
 CPU distributed tests are not scalability evidence and must not be used as release-grade scalability evidence.
 ### Local GPU gates
 
-`.github/workflows/local-gpu.yml` runs on every branch push, pull request, and
-manual dispatch, without path filters. Its one-GPU behavior job requires
+`.github/workflows/local-gpu.yml` plans every pull request and runs from a weekly schedule or
+manual dispatch. Its one-GPU behavior job requires
 `a800-171`, and its two-GPU correctness/autograd job requires `a800-172`, in
 addition to `self-hosted`, `linux`, `gpu`, and `flagquantum-local`. Both consume
 their run's verified source artifact and restore the complete tree. Confirm
@@ -1207,11 +1204,11 @@ never become a skipped required check when a run is cancelled.
 Network-dependent SDK jobs share hosted groups 1, 2, 4, and 7. Fork PR runtime,
 Python 3.12 unit tests, and Python compatibility checks use hosted groups 3, 5,
 and 6 respectively. Trusted core/runtime jobs use independent self-hosted groups.
-The core `quality` job keeps group 0; its style, provenance, and evidence-origin
-jobs use groups 1, 2, and 3. Linux package jobs use groups 4/5, while Windows/macOS
-builds use groups 3/5. Development containers retain groups 6/7. Those builds
-cannot occupy the core quality group. The
-repository-wide hosted ceiling remains eight.
+For full CI, the `quality`, style, provenance, and evidence-origin jobs use
+shared groups 0 through 3. For ordinary PRs, each of these four jobs has a
+dedicated concurrency group so scheduled regressions and full PR matrices
+cannot hold those slots. Linux package jobs use shared groups 4/5, Windows and
+macOS builds use groups 3/5, and development containers use groups 6/7.
 
 CI and GPU artifact uploads retry a transient service failure at most twice,
 within a six-minute upload step budget. Each retry replaces only that job
@@ -1459,41 +1456,55 @@ Set `FLAGQUANTUM_CHROME` to a local Chrome executable to run the offline drawer 
 
 ### PR, full-suite and scheduled validation
 
-Ordinary pull requests use the complete changed-path list to select native core,
-runtime, distributed CPU and affected optional integrations. Runtime and simulator
-implementation changes retain native execution regressions; they no longer select
-every provider SDK, FTQC oracle and renderer solely because they are execution
-code. Core IR, compiler and public API changes still select downstream consumers.
-Explicit FTQC, synthesis, drawer, notebook and SDK changes retain their matching
-checks. Unknown paths, infrastructure changes and incomplete diff discovery
-select the complete CI graph. Selected failures still fail `CI complete`.
+| Trigger | Validation |
+| --- | --- |
+| Ordinary pull request | Source hygiene, package and smoke checks, affected CPU tests, and affected SDK, distributed, or GPU jobs. Prose changes use source and style checks. |
+| Push to `main` | Installed-wheel smoke in `main-smoke.yml`. |
+| Daily on `main` | The CPU nightly workflow runs the complete CPU-safe tier, including slow tests. CI additionally runs the Python 3.12 unit, Runtime, distributed CPU, native chemistry and package jobs. Monday's weekly CI includes those jobs. |
+| Weekly on `main` | The complete CI matrix adds Python and dependency bounds, SDKs, reference tests, coverage, and platform wheels. The scheduled hardware workflows exercise single- and two-GPU gates, the configured multi-node route, and the FlagOS CUDA and Ascend lanes. |
 
-Apply `ci:run-full-test-suite` to a PR to select every CI job category, including
-coverage, dependency bounds, platform wheels and full slow coverage acceptances.
-Adding or removing the label replans the current revision. Pushes to `main`, the
-daily CI schedule and manual dispatch use the complete graph. The full graph
-reuses the existing isolated environments, locked CPU images, exact reference
-artifacts and duration-balanced partitions. No package manager migration is
-required to reuse those caches.
+The PR planner reads the complete base-to-head change list, including both
+paths of renames. It selects changed CPU test files plus smoke and domain
+contracts for `pr-focused-tests`. A local JAX executor change selects the
+simulation route and execution-plan contracts, the JAX SDK check, and the
+applicable GPU gate. The CPU test files are balanced into at most five jobs using the existing
+pytest duration hints.
 
-The Local GPU Gate uses its own lightweight hosted planner. Execution contracts,
-accelerator implementations and hardware tests automatically select the existing
-one- and two-GPU regressions. Unrelated prose and ordinary unit-test changes do
-not allocate GPU runners. Either `gpu` or `ci:run-full-test-suite` requests GPU
-validation explicitly. Daily scheduled and manual runs also select both gates.
-The existing accelerator concurrency group serializes hardware use; no label
-permits a test failure to pass. Large frozen hardware campaigns remain manual.
+Ordinary PRs have a budget of 50 executing jobs. The CI workflow uses at most
+25, with the other slots reserved for GPU orchestration and bounded failover,
+OpenFermion, and installed-wheel smoke. Shared IR or public entry-point changes,
+unknown scope, CI and dependency infrastructure, and plans that require a larger
+validation matrix select the complete CI graph. Selected failures still fail
+`CI complete`. Label a PR `ci:run-full-test-suite` for explicit full validation
+or `gpu` to request the GPU gate. Label changes replan the current revision.
 
-The complete CPU nightly tier runs every day, including slow tests, with pip
-download caching keyed by dependency policy and frozen source inventory. It
-retains private environments and dependency consistency checks. Existing weekly
-hardware work remains in `scheduled-hardware.yml`.
+Trusted same-repository PRs use the qualified shared pool and pinned coverage
+image for affected CPU tests supported by that environment, JAX and distributed
+CPU regressions. The broader `flagquantum-cpu-general` pool serves affected test
+files that need extra SDKs and both result aggregators. Fork source planning
+and publication use hosted runners, and approved fork revisions can use the
+self-hosted affected CPU pools. The Ubuntu package build retains its hosted
+baseline.
 
-For example, change `flagquantum/runtime/executors/local.py`: the default PR
-selects core/runtime/distributed regressions and GPU validation, while unrelated
-cloud SDK and renderer suites wait for the complete graph. To request those
-before merging, apply `ci:run-full-test-suite` in the PR labels menu. A docs-only
-PR skips GPU allocation; applying `gpu` explicitly exercises the hardware gate.
+Ordinary PRs build the Linux wheel and run its clean-environment smoke test on
+the same Ubuntu 22.04 job, in the source and fast-check concurrency group. This
+keeps the wheel smoke out of the bulk manylinux and compatibility queue. Daily
+and weekly validation retain the separate installed-wheel ABI matrix and sdist
+cold-install checks.
+
+The ordinary-job performance target is a 10-minute P95 from job start to
+completion, including setup and report upload. Check that target in Actions,
+with queue time and total PR feedback time measured separately. Failure
+timeouts remain separate from this performance objective. Manual dispatch still
+supports full compatibility validation and dedicated hardware campaigns.
+
+The local GPU workflow evaluates changed paths for PRs and publishes one pair
+of verified source packs. Dispatched workers download those packs from the
+publisher's exact run and attempt. They still verify the artifact digest and
+the required source commit. Standalone hardware dispatches publish their own
+source. The three-minute hardware admission window starts when the GPU job
+appears. Exhausting the worker startup deadline does not trigger another
+attempt on a different GPU pool.
 
 ### Bounded recovery during selected jobs
 

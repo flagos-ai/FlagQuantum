@@ -250,8 +250,7 @@ def test_original_optimization_workloads_receive_only_their_finite_budgets(
         ]
         assert len(owners) == 2
         assert all(rows[i]["timeout-minutes"] == 120 for i in owners)
-        assert all(rows[i]["a800"] is True for i in owners)
-        assert all(rows[i]["runner"] == "" for i in owners)
+        assert all(rows[i]["runner"] == "flagquantum-core-qualified" for i in owners)
         assert all(
             rows[i]["timeout-minutes"] == 60 for i in range(count) if i not in owners
         )
@@ -367,13 +366,17 @@ def test_only_indivisible_measured_heavy_cases_use_qualified_cpu_pool(
     ]
     for row in rows:
         nodes = verify_plan(tmp_path / "plan", row["shard"]).read_text().splitlines()
-        assert row["a800"] is (expected and nodes == [heavy])
+        assert row["runner"] == (
+            "flagquantum-core-qualified"
+            if expected and nodes == [heavy]
+            else "flagquantum-bw1100-cpu"
+        )
         assert row["timeout-minutes"] == 60
 
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "mixed-output"))
     assert write_plan((heavy, ordinary), tmp_path / "mixed-plan", 1) == 1
     mixed = json.loads((tmp_path / "mixed-output").read_text().split("matrix=", 1)[1])
-    assert mixed["include"][0]["a800"] is False
+    assert mixed["include"][0]["runner"] == "flagquantum-bw1100-cpu"
 
 
 def test_serial_embedding_cases_keep_complete_sole_workloads_on_qualified_slots(
@@ -413,10 +416,8 @@ def test_serial_embedding_cases_keep_complete_sole_workloads_on_qualified_slots(
     for node, runner in targets.items():
         assert selected[node]["runner"] == "flagquantum-bw1100-cpu"
         assert selected[node]["exclusive"] is True
-        assert selected[node]["a800"] is False
         assert selected[node]["timeout-minutes"] == 60
-    assert selected[maxwell]["a800"] is True
-    assert selected[maxwell]["runner"] == ""
+    assert selected[maxwell]["runner"] == "flagquantum-core-qualified"
 
 
 @pytest.mark.parametrize("missing", ["profile", "slot"])
@@ -466,7 +467,6 @@ def test_mixed_partition_retains_original_routing_without_unused_qualification(
     ][0]
     assert row["runner"] == "flagquantum-bw1100-cpu"
     assert row["exclusive"] is False
-    assert row["a800"] is False
 
 
 def test_wide_state_oracle_keeps_complete_selection_on_larger_memory_pool(
@@ -497,9 +497,8 @@ def test_wide_state_oracle_keeps_complete_selection_on_larger_memory_pool(
     }
     assert set(selected) == {(node,), (ordinary,)}
     row = selected[(node,)]
-    assert row["runner"] == ""
+    assert row["runner"] == "flagquantum-a800-cpu"
     assert row["exclusive"] is True
-    assert row["a800"] is True
     assert row["timeout-minutes"] == 60
     assert selected[(ordinary,)]["runner"] == "flagquantum-bw1100-cpu"
 
