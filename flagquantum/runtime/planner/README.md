@@ -73,3 +73,13 @@ JSON replay checks:
 python -m pytest tests/integration/test_custom_initial_state_admission.py \
   tests/api_contract/test_dynamic_execution_planning.py -q
 ```
+
+## Synthesis execution checks
+
+Synthesis plan inspection retains the identity and program fingerprint after
+validating the sealed Runtime payload and the actual instruction layers. When
+execution returns that same plan object, result verification reuses the
+inspection within the call. A different result plan receives its own inspection,
+and each later call validates the current mutable controls, layers, layout and
+costs again. The shared-plan mutation and distinct-plan cases are covered by
+`tests/team/services/test_synthesis_plan_checks.py`.
