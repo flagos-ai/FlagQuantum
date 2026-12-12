@@ -8,7 +8,7 @@ on:
     paths:
       - .github/workflows/main-smoke.yml
       - tests/smoke/test_smoke_baseline.py
-      - tools/check_main_smoke_qec_wheel.py
+      - tools/release/check_main_smoke_qec_wheel.py
       - examples/qec/ai_predecoder.py
 
 permissions:
@@ -53,7 +53,7 @@ jobs:
       - name: Build and inspect the wheel
         run: |
           python -m build --wheel --no-isolation
-          python tools/verify_distribution_artifacts.py dist
+          python tools/release/verify_distribution_artifacts.py dist
       - name: Install and smoke-test the wheel in a clean runtime
         shell: bash
         run: |
@@ -64,14 +64,14 @@ jobs:
           "$smoke_python" -m pip install pytest
           "$smoke_python" -m pip install --no-deps dist/*.whl
           "$smoke_python" -m pip check
-          cp tests/smoke/test_smoke_baseline.py tools/check_main_smoke_qec_wheel.py \
+          cp tests/smoke/test_smoke_baseline.py tools/release/check_main_smoke_qec_wheel.py \
             examples/qec/ai_predecoder.py "$smoke_dir/"
           cd "$smoke_dir"
           "$smoke_python" -I - <<'PYTHON'
           import sys
           from pathlib import Path
           import flagquantum as fq
-          from flagquantum.simulation.native_cpu import adjoint
+          from flagquantum.simulation.kernels.native_cpu import adjoint
 
           assert Path(fq.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
           assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR)

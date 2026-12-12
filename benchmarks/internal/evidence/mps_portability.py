@@ -18,10 +18,10 @@ from pathlib import Path
 
 import torch
 import torch.distributed as dist
+from flagquantum_validation import require_mps_portability
 
 import flagquantum as fq
 import flagquantum.experimental.distributed as fqxd
-from flagquantum.testing import require_mps_portability
 
 
 def _runtime_snapshot() -> dict[str, str]:
@@ -31,7 +31,9 @@ def _runtime_snapshot() -> dict[str, str]:
         raise RuntimeError(
             "FLAGQUANTUM_SOURCE_COMMIT and FLAGQUANTUM_ENVIRONMENT_SHA256 are required"
         )
-    digest = hashlib.sha256(f"{source_commit}:{environment_sha256}".encode()).hexdigest()
+    digest = hashlib.sha256(
+        f"{source_commit}:{environment_sha256}".encode()
+    ).hexdigest()
     return {
         "source_commit": source_commit,
         "environment_sha256": environment_sha256,
@@ -98,7 +100,10 @@ def main() -> None:
     dist.init_process_group("nccl", device_id=device)
     rank, world = dist.get_rank(), dist.get_world_size()
     snapshot = _runtime_snapshot()
-    checkpoint_root = Path(tempfile.gettempdir()) / f"fq-issue096-{os.environ.get('TORCHELASTIC_RUN_ID', 'run')}"
+    checkpoint_root = (
+        Path(tempfile.gettempdir())
+        / f"fq-issue096-{os.environ.get('TORCHELASTIC_RUN_ID', 'run')}"
+    )
     placement = {
         "rank": rank,
         "local_rank": local_rank,
@@ -189,7 +194,9 @@ def main() -> None:
                     "torch": torch.__version__,
                     "cuda": torch.version.cuda,
                     "nccl": torch.cuda.nccl.version(),
-                    "driver": os.environ.get("NVIDIA_DRIVER_VERSION", "record_with_launcher"),
+                    "driver": os.environ.get(
+                        "NVIDIA_DRIVER_VERSION", "record_with_launcher"
+                    ),
                     "fabric": os.environ.get("FLAGQUANTUM_FABRIC", "unspecified"),
                     "dtype": "complex64",
                 },
@@ -207,9 +214,15 @@ def main() -> None:
                     "optimizer": True,
                     "checkpoint_restart_completed": resumed.start_step == args.steps,
                     "full_mps_materialization": False,
-                    "numerical_parity_passed": bool(reference.get("numerical_parity_passed")),
-                    "capacity_parity_passed": bool(reference.get("capacity_parity_passed")),
-                    "stability_parity_passed": bool(reference.get("stability_parity_passed")),
+                    "numerical_parity_passed": bool(
+                        reference.get("numerical_parity_passed")
+                    ),
+                    "capacity_parity_passed": bool(
+                        reference.get("capacity_parity_passed")
+                    ),
+                    "stability_parity_passed": bool(
+                        reference.get("stability_parity_passed")
+                    ),
                     "parity": reference["parity"],
                     "reference_artifact_sha256": reference["artifact_sha256"],
                 },

@@ -6,14 +6,14 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.codegen.arithmetic import (
+from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
     adjoint_value_candidate,
     schedule_arithmetic,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
-from flagquantum.compiler.registers._fourier_kernels import borrowed_sum_xor
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
+from flagquantum.compiler.registers.phase._fourier_kernels import borrowed_sum_xor
 from flagquantum.core.ir import CircuitIR, Instruction
 from tests.team.compiler.test_construction_borrowed_input_bits import candidate
 

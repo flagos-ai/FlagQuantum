@@ -5,13 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from tools.validate_split_real_imag_device_double_single_evidence import (
+from tools.validation.validate_split_real_imag_device_double_single_evidence import (
     evidence_errors,
 )
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-ARTIFACT = ROOT / "artifacts/split_real_imag_device_double_single_a800_20260825.json"
+ARTIFACT = (
+    ROOT
+    / "artifacts/validation/split_real_imag_device_double_single_a800_20260825.json"
+)
 
 
 def _payload() -> dict[str, object]:

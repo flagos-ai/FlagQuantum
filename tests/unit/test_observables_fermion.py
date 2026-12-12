@@ -14,8 +14,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.errors import CapabilityError
-from flagquantum.observables import (
+from flagquantum.core.operators.fermion import FermionOperator, FermionTerm
+from flagquantum.core.operators.observable import (
     Observable,
     X,
     annihilate,
@@ -24,7 +24,7 @@ from flagquantum.observables import (
     number,
     parity_encoding,
 )
-from flagquantum.observables.fermion import FermionOperator, FermionTerm
+from flagquantum.errors import CapabilityError
 
 pytestmark = pytest.mark.unit
 
@@ -622,7 +622,7 @@ def test_parity_encoding_refuses_a_zero_mode_request() -> None:
 
 
 def test_the_observables_namespace_exposes_the_fermionic_algebra() -> None:
-    from flagquantum import observables
+    from flagquantum.core.operators import fermion as observables
 
     assert observables.jordan_wigner is jordan_wigner
     assert observables.parity_encoding is parity_encoding

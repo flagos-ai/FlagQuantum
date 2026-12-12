@@ -52,7 +52,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+
 from ...errors import CompilationError
 from .directed_topology import DirectedCouplingMap
 from .routing import CouplingMap

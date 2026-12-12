@@ -37,7 +37,7 @@ while separating per-call data. Reuse the existing
 [options resolver](../../flagquantum/runtime/options_resolver.py),
 [planner](../../flagquantum/runtime/planner/README.md),
 [accepted-plan executor](../../flagquantum/runtime/plan_execution.py) and
-[synthesis workflow](../../flagquantum/services/synthesis.py). Do not introduce a
+[synthesis workflow](../../flagquantum/synth/_workflow.py). Do not introduce a
 second IR, resolver, registry, request envelope or numerical engine.
 
 ## First correction and current supported workflow

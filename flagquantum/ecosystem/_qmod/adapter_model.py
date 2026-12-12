@@ -9,10 +9,13 @@ from decimal import Decimal
 from operator import eq, ge, gt, le, lt, ne
 from typing import NoReturn
 
-from ...compiler._construction.semantics.numeric_expression import WordExpression
-from ...compiler._hybrid.model import (
+from flagquantum.compiler.construction.semantics.numeric_expression import (
+    WordExpression,
+)
+from flagquantum.compiler.frontends.structured.model import (
     HybridProgram,
 )
+
 from ...compiler.lowering import _pauli_schedule
 from .angles import REAL_LITERAL
 from .cscope import QaoaWorkflow

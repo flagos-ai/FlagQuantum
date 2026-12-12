@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ...core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ..contracts import (
     InteropConversionError,
     InteropConversionIssue,

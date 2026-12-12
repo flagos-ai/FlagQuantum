@@ -7,10 +7,12 @@ from typing import Any
 
 import torch
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
+
 from ...core.runtime_config import get_runtime_config
+from .._sample_counts import _counts_from_indices
 from ..gate_matrix import gate_matrix, parameter_tensor
-from ..kernel_dispatch import _opt_in_environment_flag
 from ..matrices import GATE_MAT_DICT
 from ..statevector.operations import _apply_matrix
 from .canonical import move_orthogonality_center as _move_orthogonality_center
@@ -25,6 +27,10 @@ from .factorization import (
 from .models import MPSConfig, MPSTruncationRecord
 from .one_site_dispatch import _apply_mps_one_site, _mps_two_site_rollout_enabled
 from .planning import MPSPlanningMixin
+from .two_site_dispatch import (
+    _apply_cataloged_mps_two_site,
+    _mps_two_site_implementation,
+)
 
 
 class MPSState(MPSPlanningMixin):
@@ -711,20 +717,12 @@ class MPSState(MPSPlanningMixin):
         if type(shots) is not int or shots <= 0:
             raise ValueError("sample shots must be a positive integer")
         if format == "index":
-            return self._sample_indices(shots, generator=generator)
+            from .sampling import sample_mps_indices
+
+            return sample_mps_indices(self, shots, generator=generator)
         from .sampling import sample_mps_bits
 
         return sample_mps_bits(self, shots, generator=generator)
-
-    def _sample_indices(
-        self,
-        shots: int,
-        *,
-        generator: torch.Generator | None = None,
-    ) -> torch.Tensor:
-        from .sampling import sample_mps_indices
-
-        return sample_mps_indices(self, shots, generator=generator)
 
     def _qubit_probabilities(self, qubit: int) -> torch.Tensor:
         from .wire_probability_dispatch import _mps_wire_probabilities
@@ -754,18 +752,7 @@ class MPSState(MPSPlanningMixin):
         if format not in ("bin", "int"):
             raise ValueError("counts format must be 'bin' or 'int'.")
         samples = self.sample(shots, generator=generator, format="index")
-        outputs: list[dict[str | int, int]] = []
-        for row in samples:
-            unique, counts = torch.unique(row, return_counts=True)
-            batch_counts: dict[str | int, int] = {}
-            for key, count in zip(unique.tolist(), counts.tolist(), strict=True):
-                index = int(key)
-                out_key: str | int = (
-                    index if format == "int" else f"{index:0{self.n_qubits}b}"
-                )
-                batch_counts[out_key] = int(count)
-            outputs.append(batch_counts)
-        return outputs
+        return _counts_from_indices(samples, self.n_qubits, format)
 
     def apply_instruction(
         self,
@@ -1059,15 +1046,15 @@ class MPSState(MPSPlanningMixin):
         triton_enabled = _mps_two_site_rollout_enabled()
         if (
             triton_enabled
-            and left.is_cuda
-            and left.dtype == torch.complex64
             and not requires_grad
             and not reverse
             and contraction_volume >= 2**12
+            and (implementation := _mps_two_site_implementation(left, matrix, right))
+            is not None
         ):
-            from .two_site_dispatch import _apply_cataloged_mps_two_site
-
-            fused = _apply_cataloged_mps_two_site(left, matrix, right)
+            fused = _apply_cataloged_mps_two_site(
+                left, matrix, right, implementation=implementation
+            )
             self._split_pair(
                 fused.reshape(self.bsz, left.shape[1], 2, 2, right.shape[3]),
                 int(left_qubit),
@@ -1125,22 +1112,23 @@ class MPSState(MPSPlanningMixin):
             flat_right = right.reshape(bond_count * batch, middle_dim, 2, right_dim)
             flat_gates = gates.reshape(bond_count * batch, 4, 4)
             volume = bond_count * batch * left_dim * middle_dim * right_dim
-            use_triton = (
-                _opt_in_environment_flag("FQ_TRITON_MPS_TWO_SITE")
-                and flat_left.is_cuda
-                and flat_left.dtype == torch.complex64
+            if (
+                _mps_two_site_rollout_enabled()
                 and not (
                     flat_left.requires_grad
                     or flat_gates.requires_grad
                     or flat_right.requires_grad
                 )
                 and volume >= 2**18
-            )
-            if use_triton:
-                from .two_site_dispatch import _apply_cataloged_mps_two_site
-
+                and (
+                    implementation := _mps_two_site_implementation(
+                        flat_left, flat_gates, flat_right
+                    )
+                )
+                is not None
+            ):
                 matrix = _apply_cataloged_mps_two_site(
-                    flat_left, flat_gates, flat_right
+                    flat_left, flat_gates, flat_right, implementation=implementation
                 )
                 self.triton_two_site_regions += bond_count
             else:

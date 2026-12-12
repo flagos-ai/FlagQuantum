@@ -20,6 +20,7 @@ from flagquantum.compiler.lowering.target_legalization import (
     legalize_circuit_for_target,
 )
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+from flagquantum.compute.remote.validation import prepare_artifact_deployment
 from flagquantum.core._artifacts import ProgramArtifactV2
 from flagquantum.core._compilation_evidence import (
     read_compilation_evidence_bundle_json,
@@ -37,7 +38,6 @@ from flagquantum.core.target_capabilities import (
     TargetCapabilitySnapshot,
     TargetIdentity,
 )
-from flagquantum.deployment.artifact_dry_run import prepare_artifact_deployment
 from flagquantum.errors import ExecutionError
 from flagquantum.runtime.compilation_evidence import (
     verify_compilation_evidence_handoff,
@@ -272,7 +272,7 @@ def test_invalid_layout_disconnected_graph_and_missing_h_fail_closed() -> None:
         _legalize(source, DirectedCouplingMap(3, ((0, 1), (1, 2))), (0, 0, 2))
     with pytest.raises(TargetLegalizationError, match="No coupling path"):
         _legalize(source, DirectedCouplingMap(3, ((0, 1),)), (0, 1, 2))
-    with pytest.raises(TargetLegalizationError, match="target-native h and cx"):
+    with pytest.raises(TargetLegalizationError, match="requires native H or native RZ"):
         _legalize(
             CircuitIR(2, (Instruction("cx", (0, 1)),), dtype="complex128"),
             DirectedCouplingMap(2, ((1, 0),)),

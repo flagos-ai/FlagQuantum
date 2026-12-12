@@ -116,7 +116,7 @@ def _review_plan(circuit: fq.Circuit, *, gradients: bool = False) -> fq.Executio
     if _contains_tensor(tuple(item.params for item in program.instructions)):
         raise CapabilityError("review does not capture tensor literals")
     requested = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="cpu",
         require_gradients=gradients,

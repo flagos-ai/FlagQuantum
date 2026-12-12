@@ -16,10 +16,10 @@ from flagquantum.core.ir import IRValidationError
 from flagquantum.core.ir.program.lowering import circuit_to_program
 from flagquantum.core.ir.program.physical import IsingContext, IsingExchange
 from flagquantum.core.ising import IsingBraidProgram
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.core.rydberg import RydbergProgram
 from flagquantum.errors import CapabilityError
-from flagquantum.operators import SuperOperator
-from flagquantum.simulation.ising_braid import (
+from flagquantum.simulation.dynamics.ising.braid import (
     _exchange_unitary,
     _fusion_matrices,
     evolve_ising_braid,

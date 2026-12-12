@@ -7,12 +7,12 @@ import torch
 
 import flagquantum as fq
 from benchmarks.synthesis.verification import classical_apply, encode
-from flagquantum.compiler._construction.codegen.arithmetic import (
+from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
     _emit_arithmetic,
 )
-from flagquantum.compiler._construction.frontend.program import capture_program
+from flagquantum.compiler.frontends.python.program import capture_program
 from flagquantum.core.ir import CircuitIR
 from tests.team.compiler.test_construction_python_program import program_definition
 

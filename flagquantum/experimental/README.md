@@ -12,7 +12,7 @@ single authoritative implementation rather than a copy.
 
 Two things set this package apart from the other target domains. First,
 `flagquantum/experimental/**` is not assigned to any team in
-`team-ownership.toml`, so `check_team_scope.py` rejects a domain team here;
+`config/team-ownership.toml`, so `check_team_scope.py` rejects a domain team here;
 treat changes as integration changes. Second, the three reserved modules
 (`planning`, `execution`, `mps`) are deliberate empty markers that reserve a
 namespace and record where the supported equivalent lives. They must not grow
@@ -23,7 +23,7 @@ implementations.
 baseline lists the package, not its unstable contents. Keep it that way. A name
 reached through this package stays unstable by design, and promoting one to the
 Stable Core surface is an API change proposal, not an edit here. Run
-`python tools/check_capability_maturity.py` before adding a name.
+`python tools/validation/check_capability_maturity.py` before adding a name.
 
 ## What guards this surface
 
@@ -105,8 +105,8 @@ To add, move, or remove an unstable name:
 
    ```bash
    python -m pytest tests/api_contract/test_experimental_namespace_contract.py -q
-   python tools/check_capability_maturity.py
-   python tools/ci_tier.py pr-default
+   python tools/validation/check_capability_maturity.py
+   python tools/ci/ci_tier.py pr-default
    ```
 
 Do not add an implementation to this package. If a capability is stable enough
@@ -141,3 +141,14 @@ result = run_stim_matching_experiment(
 )
 assert result.logical_failures == 0
 ```
+
+
+### Direct experimental submodules
+
+`controlled_pauli.py` and `qec.py` are existing direct imports used by shipped
+examples. They remain outside the nine root-discoverable namespaces; this
+relocation does not add names to `experimental.__all__` or its machine contract.
+Controlled-operation name decoding belongs to Core Operators, dense Pauli matrix
+construction to Simulation, and fixed-shot matching execution to QEC Execution.
+Only these existing experimental entry points stay here. They remain unstable
+and carry no compatibility guarantee.

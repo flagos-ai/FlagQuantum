@@ -12,17 +12,18 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from flagquantum_validation import InMemoryRemoteTarget
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
-import flagquantum.remote as fqr
+import flagquantum.compute.remote as fqr
+import flagquantum.compute.remote.package as fqd_package
 import flagquantum.runtime as fqrt
-from flagquantum.deployment import CloudBackendProfile
+import flagquantum.runtime.planner.deployment as fqd_deployment
+from flagquantum.compute.remote import HttpQuantumProvider, QuafuProvider
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.ecosystem.extensions import ProviderExtension
-from flagquantum.remote import HttpQuantumProvider, QuafuProvider
-from flagquantum.runtime.result import ExecutionResult
+from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.target_execution import TargetExecutionResult
-from flagquantum.testing import InMemoryRemoteTarget
 
 pytestmark = pytest.mark.unit
 
@@ -34,7 +35,7 @@ def _local_package(*, provider: str = "local", shots: int = 8):
         n_qubits=2,
         is_simulator=provider == "local",
     )
-    return fqd.create_deployment_package(
+    return fqd_deployment.create_deployment_package(
         fq.Circuit(2).x(0), backend=backend, shots=shots
     )
 
@@ -97,7 +98,9 @@ def test_deployment_result_validation_only_seals_identity_and_shot_accounting() 
         fqr.validate_deployment_result(with_extra_native_metadata)
         is with_extra_native_metadata
     )
-    with pytest.raises(fqd.DeploymentPackageIdentityError, match="shots do not match"):
+    with pytest.raises(
+        fqd_package.DeploymentPackageIdentityError, match="shots do not match"
+    ):
         fqr.validate_deployment_result(replace(result, shots=result.shots + 1))
 
 

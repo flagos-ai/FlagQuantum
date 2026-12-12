@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-import flagquantum.kernels.flagtree as provider
+import flagquantum.simulation.kernels.flagtree as provider
 
 pytestmark = pytest.mark.unit
 
@@ -173,3 +173,40 @@ def test_tle_control_unpack_rejects_cpu_before_capability_probe(monkeypatch) -> 
             bit_position=0,
             compressed_start=0,
         )
+
+
+@pytest.mark.parametrize("target", ["cuda", "hip", "iluvatar", "mthreads"])
+def test_flagos_uses_concrete_target_and_preserves_index(monkeypatch, target):
+    from contextlib import contextmanager
+
+    import flagquantum.compute.local as local
+
+    selected = []
+
+    @contextmanager
+    def device_context(device):
+        selected.append(device)
+        yield
+
+    monkeypatch.setattr(local, "resolve_platform_device", lambda device: device)
+    monkeypatch.setattr(
+        torch, "flagos", SimpleNamespace(device=device_context), raising=False
+    )
+    monkeypatch.setattr(
+        provider,
+        "import_module",
+        lambda _: SimpleNamespace(
+            driver=SimpleNamespace(
+                active=SimpleNamespace(
+                    get_current_target=lambda: SimpleNamespace(backend=target)
+                )
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        provider,
+        "require_flagtree_tle_primitive",
+        lambda primitive, *, backend: backend,
+    )
+    assert provider.require_flagos_tle("flagos:1") == target
+    assert selected == ["flagos:1"]

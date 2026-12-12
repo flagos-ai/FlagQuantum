@@ -47,10 +47,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from operator import eq
 from types import MappingProxyType
 from typing import cast
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...errors import CapabilityError, CompilationError
 from .optimization_levels import (
     DEFAULT_OPTIMIZATION_LEVEL,
@@ -132,10 +134,6 @@ def _validated_declaration(
             )
         resolved.append(candidate)
     return tuple(resolved)
-
-
-def _validated_program(program: object) -> CircuitIR:
-    return ensure_circuit_ir(program)
 
 
 def _expect_ir(function: Callable[..., object], result: object, name: str) -> CircuitIR:
@@ -576,7 +574,7 @@ class PassManager:
                 declared dependencies are unsatisfiable.
         """
 
-        return _AnalysisRun(self.registry).value(name, _validated_program(program))
+        return _AnalysisRun(self.registry).value(name, ensure_circuit_ir(program))
 
     def calls(self, program: CircuitIR, sequence: Sequence[str]) -> Mapping[str, int]:
         """Run ``sequence`` and report how often each analysis was computed.
@@ -587,7 +585,7 @@ class PassManager:
         """
 
         resolved = self.registry.resolve_sequence(sequence)
-        ir = _validated_program(program)
+        ir = ensure_circuit_ir(program)
         run = _AnalysisRun(self.registry)
         for name, spec in resolved:
             ir = self._applied(name, spec, ir, run)
@@ -604,7 +602,7 @@ class PassManager:
         """
 
         resolved = self.registry.resolve_sequence(sequence)
-        ir = _validated_program(program)
+        ir = ensure_circuit_ir(program)
         run = _AnalysisRun(self.registry)
         for name, spec in resolved:
             ir = self._applied(name, spec, ir, run)
@@ -632,8 +630,19 @@ class PassManager:
             ValueError: ``max_rounds`` is not positive.
         """
 
+        return self._to_fixed_point(program, sequence, max_rounds=max_rounds)
+
+    def _to_fixed_point(
+        self,
+        program: CircuitIR,
+        sequence: Sequence[str],
+        *,
+        max_rounds: int | None = None,
+        before_round: PassFunction | None = None,
+        equivalent: Callable[[CircuitIR, CircuitIR], bool] = eq,
+    ) -> CircuitIR:
         resolved = self.registry.resolve_sequence(sequence)
-        ir = _validated_program(program)
+        ir = ensure_circuit_ir(program)
         limit = len(ir) + 1 if max_rounds is None else int(max_rounds)
         if limit <= 0:
             raise ValueError("max_rounds must be positive")
@@ -643,9 +652,11 @@ class PassManager:
         run = _AnalysisRun(self.registry)
         for _ in range(limit):
             previous = ir
+            if before_round is not None:
+                ir = before_round(ir)
             for name, spec in resolved:
                 ir = self._applied(name, spec, ir, run)
-            if ir == previous:
+            if equivalent(ir, previous):
                 return ir
         raise CompilationError(
             "compiler optimization passes did not reach a fixed point"

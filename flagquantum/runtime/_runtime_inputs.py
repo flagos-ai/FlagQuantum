@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from ..core.ir import CircuitIR, MeasurementNode
-from ..core.operator_schema import get_operator_schema
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
+from flagquantum.core.operators.schema import get_operator_schema
+
 from ..core.parameters import (
     Parameter,
     ParameterExpression,
@@ -25,6 +26,7 @@ from .options_resolver import circuit_execution_constraints, resolve_execution_o
 
 if TYPE_CHECKING:
     from .execution_plan import ExecutionPlan
+    from .execution_plan_contract import _LocalStatevectorExecution
 
 
 def parameter_names(program: CircuitIR) -> tuple[str, ...]:
@@ -81,11 +83,38 @@ def validate_runtime_decision(
     program: CircuitIR, decision: Mapping[str, object], resolved: Mapping[str, object]
 ) -> None:
     validate_runtime_program(program)
+    backend = str(decision["backend"])
+    device = str(decision["device"])
+    allowed = {
+        "torch": {"cpu", "cuda", "flagos"},
+        "pytorch": {"cpu", "cuda", "flagos"},
+        "jax": {"cpu", "cuda"},
+        "triton": {"cuda", "flagos"},
+    }
+    if backend not in allowed or device.split(":", 1)[0] not in allowed[backend]:
+        raise CapabilityError(
+            "runtime input plan has an unsupported backend/device route"
+        )
+    requested_backend = resolved["backend"]
+    if requested_backend not in ("auto", backend) and not (
+        backend in {"torch", "pytorch"} and requested_backend in {"torch", "pytorch"}
+    ):
+        raise ValidationError(
+            "runtime input backend decision disagrees with resolved backend"
+        )
+    if resolved["device"] not in ("auto", device):
+        raise ValidationError(
+            "runtime input device decision disagrees with resolved device"
+        )
     try:
-        validate_input_decision(program, decision, resolved)
+        validate_input_decision(
+            program,
+            {**decision, "backend": "pytorch", "device": "cpu"},
+            {**resolved, "backend": "pytorch", "device": "cpu"},
+        )
     except CapabilityError as error:
         raise CapabilityError(
-            "runtime inputs require exact unbatched CPU PyTorch statevector execution"
+            "runtime inputs require exact unbatched Torch, JAX or Triton statevector execution"
         ) from error
     limit = decision["memory_limit_bytes"]
     state_bytes = decision["state_bytes"]
@@ -153,10 +182,7 @@ def plan_runtime_inputs(
     from ..circuit import Circuit
     from .distributed.backend_policy import resolve_distributed_backend_policy
     from .execution_plan_contract import (
-        _compiler_identity,
-        _identity,
         attach_execution_contract,
-        canonical_json,
         runtime_inputs_extension,
     )
     from .planner import _validated_plan_program, plan_advanced
@@ -190,9 +216,9 @@ def plan_runtime_inputs(
         program_constraints=circuit_execution_constraints(circuit),
     )
     if (
-        resolved.mode not in ("auto", "statevector")
-        or resolved.backend not in ("auto", "pytorch")
-        or resolved.device not in ("auto", "cpu")
+        resolved.method not in ("auto", "statevector")
+        or resolved.backend not in ("auto", "pytorch", "torch", "jax", "triton")
+        or resolved.device.split(":", 1)[0] not in ("auto", "cpu", "cuda", "flagos")
         or resolved.target not in ("auto", "state")
         or resolved.batch_size != 1
         or resolved.shots is not None
@@ -201,8 +227,17 @@ def plan_runtime_inputs(
         or resolve_distributed_backend_policy().effective_world_size != 1
     ):
         raise CapabilityError(
-            "runtime inputs require exact unbatched CPU PyTorch statevector execution"
+            "runtime inputs require exact unbatched Torch, JAX or Triton statevector execution"
         )
+    from .simulation_routes import validate_simulation_route
+
+    validate_simulation_route(
+        resolved.backend,
+        resolved.device,
+        program=source,
+        options=resolved,
+        world_size=1,
+    )
     checked = _checked_inputs(
         source,
         values,
@@ -229,31 +264,37 @@ def plan_runtime_inputs(
     )
     if internal.analysis is None or internal.analysis.n_qubits != source.n_wires:
         raise CapabilityError("runtime input planning cannot introduce work qubits")
-    plan = attach_execution_contract(
+    return attach_execution_contract(
         internal,
         program=source,
         requested_options=options or ExecutionOptions(),
         resolved_options=resolved,
+        input_extension=runtime_inputs_extension(source),
     )
-    payload = plan.to_dict()
-    payload["extensions"] = [runtime_inputs_extension(source)]
-    payload["identity"] = _identity(payload, compiler=_compiler_identity())
-    return replace(plan, _contract_payload_json=canonical_json(payload))
 
 
-def bind_runtime_inputs(plan: ExecutionPlan, inputs: object) -> CircuitIR:
+def bind_runtime_inputs(
+    plan: ExecutionPlan,
+    inputs: object,
+    *,
+    prepared: _LocalStatevectorExecution | None = None,
+) -> CircuitIR:
     """Return one attempt's numerical IR, preserving tensors and the sealed plan."""
     from .execution_plan_contract import (
         ExecutionPlanContractError,
+        _require_mapping,
         has_runtime_inputs_extension,
         plan_execution_program,
     )
 
-    payload = plan.to_dict()
+    payload = prepared.payload if prepared is not None else plan.to_dict()
     if not has_runtime_inputs_extension(payload):
         raise CapabilityError("this plan does not accept runtime inputs")
-    program = plan_execution_program(plan)
-    if program.content_hash != plan.program_fingerprint:
+    program = prepared.program if prepared is not None else plan_execution_program(plan)
+    fingerprints = _require_mapping(
+        "ExecutionPlan.fingerprints", payload["fingerprints"]
+    )
+    if program.content_hash != fingerprints["program"]:
         raise ExecutionPlanContractError(
             "program_fingerprint_mismatch",
             "live layers differ from the sealed symbolic template",
@@ -268,7 +309,7 @@ def bind_runtime_inputs(plan: ExecutionPlan, inputs: object) -> CircuitIR:
     checked = _checked_inputs(
         program,
         inputs,
-        precision=plan.precision,
+        precision=str(decision["precision"]),
         gradients=bool(decision["require_gradients"]),
     )
     return _bind_program(program, checked)

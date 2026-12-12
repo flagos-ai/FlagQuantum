@@ -8,15 +8,33 @@ import torch
 import flagquantum as fq
 from benchmarks.synthesis.native_workloads import NativeWorkload
 from flagquantum.core.ir import CircuitIR
-from flagquantum.services import _synthesis_execution as execution
+from flagquantum.runtime.execution_plan_contract import (
+    ExecutionPlanContractError,
+    canonical_json,
+    plan_program,
+    plan_to_dict,
+)
+from flagquantum.runtime.planner import synthesis as execution
 
 pytestmark = pytest.mark.integration
+
+
+def test_decoded_plan_is_detached_and_payload_is_revalidated() -> None:
+    plan = fq.plan(fq.Circuit(1, dtype=torch.complex128).h(0))
+    original = plan_program(plan)
+    original.metadata["caller_change"] = True
+    assert "caller_change" not in plan_program(plan).metadata
+    payload = plan_to_dict(plan)
+    payload["program"]["metadata"]["tampered"] = True
+    object.__setattr__(plan, "_contract_payload_json", canonical_json(payload))
+    with pytest.raises(ExecutionPlanContractError):
+        plan_program(plan)
 
 
 def test_native_construction_inspects_each_required_boundary_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    inspect = execution._program_identity
+    inspect = execution._program
     calls = 0
 
     def observed(plan: fq.ExecutionPlan) -> tuple[CircuitIR, str, str]:
@@ -24,7 +42,7 @@ def test_native_construction_inspects_each_required_boundary_once(
         calls += 1
         return inspect(plan)
 
-    monkeypatch.setattr(execution, "_program_identity", observed)
+    monkeypatch.setattr(execution, "_program", observed)
     workload = NativeWorkload("qaoa")
     program = workload.build()
     # Initial admission and final product validation remain separate checks;
@@ -60,4 +78,18 @@ def test_same_object_and_detached_circuit_mutations_are_rejected() -> None:
     assert isinstance(shared_metadata, dict)
     shared_metadata["changed"] = True
     with pytest.raises(ValueError, match="circuit changed"):
+        _ = program.execution
+
+
+def test_program_inspection_rechecks_live_plan_between_public_accesses() -> None:
+    program = NativeWorkload("arithmetic").build()
+    plan = program.execution
+    original = plan.state_bytes
+    object.__setattr__(plan, "state_bytes", original + 16)
+    with pytest.raises(execution.ExecutionContractError, match="allocation"):
+        _ = program.execution
+    object.__setattr__(plan, "state_bytes", original)
+    assert program.execution is plan
+    object.__setattr__(plan, "layers", ())
+    with pytest.raises(execution.ExecutionContractError, match="layers"):
         _ = program.execution

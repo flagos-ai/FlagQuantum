@@ -20,16 +20,16 @@ cap it was given. A cell whose observed bond never reaches its cap was not
 truncated, so its spread measures floating-point noise and says nothing about
 agreement under approximation. Reading such a cell as evidence of agreement is
 the specific error this sweep exists to prevent: at the defaults of
-``examples/vqe_switch_sv_mps_tn.py`` (depth 2, ``max_bond`` 16) the bond reaches
+``examples/training/vqe_switch_sv_mps_tn.py`` (depth 2, ``max_bond`` 16) the bond reaches
 only 4, so the spread it reports is complex64 epsilon.
 
 Examples
 --------
 Measure the checked-in grid and seal it. The payload is a single-device result,
-so it belongs under ``benchmarks/results/local/``::
+so it belongs under ``artifacts/benchmarks/local/``::
 
     python benchmarks/representation_agreement_sweep.py \
-        --output benchmarks/results/local/representation_agreement_cpu_grid.json
+        --output artifacts/benchmarks/local/representation_agreement_cpu_grid.json
 
 A fast subgrid, which is what the conformance test drives::
 
@@ -175,7 +175,7 @@ def _expectation(
 def energy(target: Any, n_qubits: int) -> torch.Tensor:
     """Open-boundary transverse-field Ising energy.
 
-    This is the observable ``examples/vqe_switch_sv_mps_tn.py`` trains, so a
+    This is the observable ``examples/training/vqe_switch_sv_mps_tn.py`` trains, so a
     cell of this sweep measures the same quantity the single-point result
     reports.
     """
@@ -579,9 +579,9 @@ def truncated_derivative_error(
         "step_consistent": stable,
         "samples": samples,
         "max_abs_error": max(errors) if usable and errors else None,
-        "max_relative_error": max(errors) / scale
-        if usable and errors and scale
-        else None,
+        "max_relative_error": (
+            max(errors) / scale if usable and errors and scale else None
+        ),
         "interpretation": (
             "local numerical probe only; step consistency does not prove differentiability"
             if usable

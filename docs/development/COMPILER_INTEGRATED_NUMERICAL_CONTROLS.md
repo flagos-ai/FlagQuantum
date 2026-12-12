@@ -12,7 +12,7 @@ native Python overhead rather than porting another upstream algorithm.
 
 ## Source isolation and independent acceptance
 
-The [complete archive](evidence/compiler-integrated-numerical-controls.json)
+The [complete archive](../../artifacts/validation/compiler-integrated-numerical-controls.json)
 retains the exact driver, source hashes, paired outputs, metrics, adapter audits,
 raw timing samples and separate Python allocation observations. Candidate code is
 integrated main above. For each baseline observation, only
@@ -86,8 +86,8 @@ Expected: independent gates remain unchanged. Existing same-wire and two-qubit
 folds retain their operator, phase, parameter and validation contracts.
 
 ```sh
-python tools/ci_tier.py pr-default
-python tools/ci_tier.py pr-runtime
+python tools/ci/ci_tier.py pr-default
+python tools/ci/ci_tier.py pr-runtime
 ```
 
 To reproduce the archived experiment, use its exact source pins and driver,

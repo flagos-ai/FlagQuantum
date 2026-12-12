@@ -517,7 +517,7 @@ import flagquantum as fq
 
 result = fq.run(
     fq.Circuit(3).x(1),
-    options=fq.ExecutionOptions(mode="stabilizer", shots=8, seed=7),
+    options=fq.ExecutionOptions(method="stabilizer", shots=8, seed=7),
     outputs=fq.samples(),
 )
 assert result.samples is not None

@@ -7,7 +7,7 @@ construction may be appropriate when teaching an existing algorithm API.
 Direct Circuit construction may be a justified comparison. Inspect the
 purpose before deciding to rewrite any of these cases.
 
-Regenerate with `python -m tools.synthesis_notebook_audit --write`.
+Regenerate with `python -m tools.docs.synthesis_notebook_audit --write`.
 Acceptance evidence and upstream provenance are not modified.
 
 Screened: **212** accepted Notebooks. Editorial completion is tracked

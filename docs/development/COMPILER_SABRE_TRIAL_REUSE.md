@@ -37,7 +37,7 @@ API, default, result field or serialized schema.
 
 ## Complete inspected quality screen
 
-The [archive](evidence/sabre-trial-reuse-screen.json) records integrated base
+The [archive](../../artifacts/validation/sabre-trial-reuse-screen.json) records integrated base
 `1dc11c0a5607f32a89032ca779f8c37d1b79e07e`, measured source hashes, the exact
 driver and all attempts. SDKBench remains unchanged at
 `9aa9260920984e2ca05bcb293abb885fccd9c144`. Three already inspected nonces each
@@ -69,14 +69,14 @@ check complete operators; widths eight and twelve check three probes only.
 Identity endpoint layouts and coupling-edge legality are required throughout.
 Operation sequences are deduplicated by exact JSON SHA-256 into bounded payload
 files; the index retains every original row and digest. The
-[independent replay](evidence/sabre-trial-reuse-replay.json) reconstructs original
+[independent replay](../../artifacts/validation/sabre-trial-reuse-replay.json) reconstructs original
 report bytes and rechecks all 540 outputs in a fresh process without importing
 FlagQuantum, Qiskit or Cirq. This proves the recorded checks, not universal
 operator equivalence for larger widths.
 
 ## Verification and admission
 
-The [plan comparison](evidence/sabre-trial-reuse-plan-parity.json) loads the exact
+The [plan comparison](../../artifacts/validation/sabre-trial-reuse-plan-parity.json) loads the exact
 integrated selector and compares 80 constructed CX programs across widths
 6/8/12/16, line/grid topologies and ten seeds. Every complete `SabrePlan` is
 identical; each restored circuit also passes an exact GF(2) full-operator check.
@@ -119,7 +119,7 @@ remains deferred; no kernel upgrade, reboot or service restart is needed or
 authorized. A successful quality screen alone cannot admit the experimental
 selector or establish SDK superiority.
 
-The [resource observations](evidence/sabre-trial-reuse-resources.json) retain two
+The [resource observations](../../artifacts/validation/sabre-trial-reuse-resources.json) retain two
 warmups, seven samples in rotating three-variant order, separate traced Python
 peaks and planner call counts. The first diagnostic overlapped default-tier
 tests; it is preserved but excluded from latency interpretation. The separate
@@ -140,7 +140,7 @@ removing repeated routing alone does not satisfy resource admission. The
 12-wire case has no quality gain and its close timing is not a demonstrated
 speedup. Keep the native-cost consumer experimental.
 
-The required full `python tools/ci_tier.py pr-default` attempt reached roughly
+The required full `python tools/ci/ci_tier.py pr-default` attempt reached roughly
 41 percent before its explicit 300-second deadline. Its process group was
 terminated; it is not a passing full-tier result. Focused checks above are the
 completed local evidence. Ruff and mypy pass the changed source modules; full

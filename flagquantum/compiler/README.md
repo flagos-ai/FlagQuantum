@@ -5,8 +5,8 @@ share `CircuitIR` where their entry points require it.
 
 | Stage | Implementation | Output |
 | --- | --- | --- |
-| Source capture and adaptation | [`_construction/`](_construction/) and [`_hybrid/`](_hybrid/) | Internal `HybridProgram` |
-| Circuit construction and lowering | [`_construction/codegen/`](_construction/codegen/README.md) and [`_hybrid/`](_hybrid/) | `CircuitIR` or a template with bindings |
+| Source capture and adaptation | [`frontends/python/`](frontends/python/) and [`frontends/structured/`](frontends/structured/) | Internal `HybridProgram` |
+| Circuit construction and lowering | [`construction/codegen/`](construction/codegen/README.md) and [`frontends/structured/`](frontends/structured/) | `CircuitIR` or a template with bindings |
 | Circuit optimization | [`optimization/`](optimization/) | Optimized `CircuitIR` |
 | Target adaptation | [`lowering/`](lowering/) and [`topology/`](topology/) | Target-legal circuit and scheduling evidence, as required by the selected path |
 | Code generation and interchange | [`formats/`](formats/) | OpenQASM, QCIS, or QIR text |
@@ -14,16 +14,264 @@ share `CircuitIR` where their entry points require it.
 
 [`pipeline.py`](pipeline.py) exposes the native circuit entries and forwards
 orchestration to [lowering/pipeline.py](lowering/pipeline.py). `registers/`
-provides shared register decompositions. `_torch/` owns the PyTorch frontend
-capture and training compilation. Python source capture, verification, analysis,
-semantics, scheduling and gate emission are organized under
-[`_construction/`](_construction/README.md#responsibility-directories). Retired
+provides shared register decompositions. `frontends/torch/` owns the PyTorch frontend
+capture and training compilation. Source capture lives in [`frontends/`](frontends/README.md). Construction
+verification, analysis, semantics, scheduling, and gate emission live under
+[`construction/`](construction/PROFILE.md#responsibility-directories). Retired
 private imports and their authoritative replacements are listed in the
-[construction migration](_construction/README.md#retired-private-imports).
+[construction migration](construction/PROFILE.md#retired-private-imports).
 Documented compiler entry modules remain
 importable at their existing paths. Deployment packaging is owned by
-[`flagquantum.deployment`](../deployment/). Bounded Pauli products and
+[`flagquantum.compute.remote`](../compute/remote/). Bounded Pauli products and
 product-formula schedules are implemented in [`lowering/`](lowering/).
+
+## Rust compiler wheel
+
+FlagQuantum composes its Rust compilation stages and adapts CircuitIR in
+[native_pipeline/src/](native_pipeline/src/). The pinned upstream Rust
+crates live in [native_pipeline/vendor/qiskit/](native_pipeline/vendor/qiskit/).
+See the [upstream provenance notes](../../docs/development/COMPILER_UPSTREAM_REUSE.md)
+for the source revision and license.
+
+The single-qubit run pass in [`optimization/`](optimization/) can multiply a
+run's matrices through the private PyO3 extension built from [`rust/`](rust/).
+The existing Python pass handles run selection, gate emission, and equivalence
+checks. Builds without the extension use the Python matrix product.
+
+For routed RX/RZ/CZ targets, ideal emulation batches bound physical rotation
+runs after native CZ block optimization and verification. The Rust kernel
+compares a merged rotation word and an Euler word, keeps a strictly shorter
+word, and checks the absolute matrix residual. CZ gates delimit the runs on
+their two wires. Measurements, controls, and custom annotations are boundaries.
+The versioned emission and the noisy execution use the verified target program
+so their instruction lineage and channels describe the emitted gates.
+
+Release wheels build both Rust compiler extensions and the C/C++ extensions
+through `cibuildwheel`. The installed-wheel smoke test exercises the default
+compiler with static routing, mid-circuit measurement, and classical feedback
+in a runtime without Qiskit or Cirq.
+
+To build a wheel from the source distribution, install Rust 1.89 and the
+Python build dependencies. Use the same Torch build floor as the release
+wheels. Given an activated build environment and a downloaded source archive:
+
+```bash
+uv pip install 'torch>=2.10,<2.11' 'setuptools>=77.0.3' setuptools-rust==1.14.0 wheel
+uv build --no-build-isolation --wheel flagquantum-0.4.0.tar.gz
+```
+
+The upstream extension statically links mimalloc for its Rust allocations.
+On macOS the wheel build selects dynamic pthread keys so the extension can
+share a process with Qiskit. Direct Cargo builds use the system allocator
+unless the `wheel-mimalloc` feature is enabled.
+
+On macOS arm64, the mixed `cp310-abi3` wheel has been exercised on CPython
+3.10, 3.11, and 3.12 with PyTorch 2.10. The verification loaded both Rust and
+both C++ extensions and covered static sampling and dynamic feedback,
+including device text readback and execution.
+
+The target snapshot supplies the native gate descriptors. This path can emit
+`rx`, `rz`, `sx`, `x`, `cx`, and `cz`. It requires `rz`, either `rx`
+or `sx`, and a supported entangling gate. A directed coupling map describes
+directed CX links. An undirected map can be used with bidirectional CX or CZ.
+When several supported gate families are declared, the compiler prefers SX
+for single-qubit synthesis and CZ on undirected links. The selected basis is
+shared by compilation and independent replay. A target may declare additional
+operations without requiring this compiler to emit them.
+
+The upstream candidate accepts bound one- and two-qubit matrix operations in
+static inputs and feedback branches. It checks their shape, finite entries,
+and unitarity with the existing `1e-9` tolerance. The native adapter maps both
+matrix axes from CircuitIR operand order to the compiler's local basis order.
+Target-aware Rust synthesis then emits native gates. Static qualification
+applies the recorded global phase when comparing operators. Dynamic
+qualification checks the compiled branch against its logical result and
+classical measurement order.
+
+To build the candidate with profile-guided optimization, use a native host
+toolchain and provide the `llvm-profdata` executable compatible with that
+toolchain. Run the following from the checkout with the same build
+dependencies installed.
+
+```bash
+python flagquantum/compiler/native_pipeline/tools/build_pgo_wheel.py \
+  --out-dir dist --llvm-profdata /path/to/llvm-profdata
+```
+
+The builder compiles an instrumented extension from the locked Cargo sources,
+trains it on deterministic static and feedback circuits, and invokes the
+ordinary mixed wheel build with the merged profile. Training calls the native
+compiler directly and uses no external quantum SDK. The profiling workloads
+are independent of the fixed performance fixtures. Both phases run with
+temporary host build directories.
+
+Use `native_pipeline/tools/audit_qualification.py` to check reports from the
+fixed static, feedback, sampling, and source-recompilation runs. The auditor
+cross-checks fixture hashes, case coverage, physical payloads, replay
+receipts, and performance stages. Its summary records the public handoff
+observations separately from the candidate measurements.
+
+Install the wheel in a fresh environment with PyTorch, then run
+`python -I /path/to/FlagQuantum/tools/validation/verify_installed_rust_compiler.py`
+from outside the checkout. The smoke check verifies both native extensions,
+observes the Rust kernel through the standalone optimizer and checks the
+statevectors from both the optimizer and the public compile entry in an
+environment without Qiskit or Cirq.
+
+## Native compiler source layout
+
+FlagQuantum owns the compiler entry points, CircuitIR integration, wire and
+readout semantics, and artifact contracts. The Rust pipeline and its binding
+live in `native_pipeline/src/` and build into the private `_native_compiler`
+extension. Selected Rust sources from Qiskit 2.6.2 are bundled under
+`native_pipeline/vendor/qiskit/` with their license and pinned source revision.
+The native compiler uses those sources at build time and runs without the
+Qiskit or Cirq Python SDK. See the repository NOTICE for attribution.
+
+## Static Rust target pipeline
+
+Set `FQ_RUST_STATIC_PIPELINE=1` with a mixed wheel to exercise the static
+pipeline through the existing target legalization and circuit-artifact compiler.
+The initial profile accepts fully bound H, X, RX, RY, RZ, U3, CX, CZ, and SWAP
+instructions on same-width undirected coupling maps, with automatic routing
+and identity initial placement. The Rust call routes the circuit, lowers the
+routed operations to RX/RZ/CZ, compacts each source-local rotation recipe, and
+schedules the final instructions.
+
+A build containing `_native_compiler` uses native compilation by default
+through the existing compiler entry. Published wheels and source distributions include
+the extension by default. A development checkout uses the existing Rust build
+flags to include it. The native pipeline routes a wire-dependency
+graph with the Qiskit
+2.6.2 SABRE decay preset (seed 19, up to 20 trials). The private routing
+probe ranks forward SWAP count to reproduce the upstream trace. The device
+compiler compares the SABRE trials with a persistent-layout candidate and
+ranks forward and restoration SWAPs together. On up to eight wires a bounded
+exact search can shorten the known restoration.
+It also accepts explicit bound two-qubit unitary matrices. Rust synthesizes
+them to RX/RZ/CZ, verifies the complete local matrix including the recovered
+phase, and compacts block-local diagonal rotations. It emits the native word
+through the device artifact's global-phase equivalence contract.
+
+The router consumes ordered FlagQuantum wire operands. Gate matrices stay in
+the FlagQuantum basis. The pass emits forward SWAPs, physical operands, and
+the pre-restoration layout. The compiler separately restores the layout
+before creating target artifacts.
+
+The installed native backend also provides the optimizer through `fq.compile`
+and `flagquantum.compiler.compile` for calls without a target or topology.
+Optimization levels, custom passes, and the runtime configuration use the
+existing compile arguments. Calls with `optimize=False` retain source lowering.
+Level 2 also folds known classical values and removes stores overwritten before
+any read. The logical feedback pass preserves measurements and the final
+classical register, including bits unused by later quantum gates.
+
+The native backend uses the upstream planner through the manual
+topology compiler and its routing estimates on connected, static circuits with
+one- and two-qubit unitary instructions and wire-scoped ordering barriers.
+Barriers retain their position relative to their operands and create no routing
+interactions. Native SABRE ranks its existing swap
+and layout trials by forward, direction-repair, and output restoration SWAPs.
+For tied estimates it favors lower scheduled physical depth, with restoration
+SWAP count as an upper bound on the depth added at the output.
+On an undirected device, fixed-layout routing also searches from the final
+layout. Reversing that route moves its restoration SWAPs to the physical
+prefix, preserving identity at both ends. The compiler selects that route
+only when its full SWAP count and scheduled depth both meet or improve on
+the forward route.
+Explicit `sabre_layout` also considers a reverse SABRE trace starting at the
+requested output layout. For compact undirected straight-line programs a
+bounded SWAP search can refine that trace or refine a fixed-layout route.
+Refinements preserve the fixed input assignment when required and restore the
+caller's output order. They are used only when fewer SWAPs are emitted. An adjacent program keeps its initial assignment and receives
+any required direction repair. Automatic selection prices the resulting plan and
+can reuse it during emission.
+
+With optimization enabled, the manual topology compiler runs the native
+optimizer before and after routing. A bare coupling map has no target gate
+basis, so this path keeps explicit two-qubit gates visible to the router and
+subsequent device translation. Placed synthesis honors classical guards and
+barriers, and accepts only local rewrites within the device's direction and
+link-cost constraints. The placement of retained routing SWAPs is preserved
+when unconditional inverse pairs cancel on disjoint operations. User-supplied
+passes run at both stages.
+
+The compiler crate pins `rand` and `rand_pcg` to the Qiskit reference versions
+to reproduce trial seeds and tie breaking. Their licenses are MIT OR
+Apache-2.0. The dependencies are scoped to the Rust crate with `rand` default
+features disabled and require no runtime SDK. A replacement must preserve
+the seeded route traces and can be made behind the router's internal trial
+seed and tie-selection calls.
+
+The compiler adapts the Rust result to the existing routed, native-gate, and
+schedule records. The artifact compiler still verifies layout lineage,
+reparses the emitted OpenQASM, and binds the resulting executable artifact to
+the original input. The current profile carries individual source instruction
+lineage. Collective KAK synthesis and rotation fusion across source records
+remain integration work for this pipeline.
+
+The private `collect_static_two_qubit_blocks` kernel forms pre-routing blocks
+with exact FlagQuantum-order matrices and retains every member's source index.
+It uses wire-local block ownership adapted from the Apache-2.0
+[rustworkx bicolor collector](https://github.com/Qiskit/rustworkx/blob/0.18.1/rustworkx-core/src/dag_algo.rs).
+The collected matrices can be fed into the experimental device profile as
+explicit unitaries. The input artifact then identifies that consolidated
+circuit. For an original circuit with supported named gates, the same
+profile verifies source membership and per-wire order before routing the
+grouped interactions. It projects every operation back to its original
+source index. The existing native block stage can then resynthesize bounded
+groups in Rust and records approved CZ reductions through v4 lineage.
+Input artifact identities and the v4 membership limit are preserved.
+
+The private [direct source-block experiment](artifacts/static_block_compilation.py)
+accepts an original CircuitIR or circuit artifact and compiles whole logical
+blocks. Its in-process evidence links the original source to the routed plan
+and the executable. It verifies ordered members, exact block matrices, native
+lowering, and artifact conformance during replay. The optional physical cleanup
+uses Rust rotation and two-qubit peephole passes before emission. Existing
+serialized evidence and compilation dispatch keep their current contracts.
+
+`optimization/local_unitary_synthesis.py` composes existing Euler/KAK, exact
+scalar and controlled-rotation owners for explicit one/two-qubit matrix leaves.
+It preserves absolute complex phase, including when the matrix is controlled,
+and emits named gates without matrix atoms or extra work. This is continuous
+rotation synthesis, not arbitrary Clifford+T approximation. Run
+`python -m examples.algorithms.local_rotation_array` for an SDK-free array
+consumer through `circuit.append(op)`, or
+`python -m pytest tests/unit/test_local_unitary_synthesis.py -q` for the local
+operator, wire-order, degeneracy and small-interaction checks. Larger local
+matrices still require a separately owned decomposition.
+
+The explicit fixed-unitary library constructors in
+`formats/legacy_fixed_gate_factories.py` feed the existing typed library resolver.
+Their source names are data identifiers and resolve to native gate functions.
+Run `python -m pytest tests/unit/test_legacy_fixed_gate_factories.py -q` in the
+locked reference environment to check the serialized-library-to-append path.
+`formats/legacy_bookkeeping_factories.py` supplies the existing Allocate, Free,
+Split, Join and Cast bodies through the same resolver. Its focused consumer is
+`tests/unit/test_legacy_bookkeeping_factories.py`, including explicit clean and
+borrowed ownership and full complex workspace restoration.
+`formats/legacy_exchange_factories.py` supplies Identity, bit/word Swap and
+CSwap through the same interface. Run `tests/unit/test_legacy_exchange_factories.py`
+to exercise exact synthesis, complex append execution and isolated helper names.
+`formats/legacy_rotation_factories.py` supplies all eight basic rotation
+constructors. Its focused consumer is `tests/unit/test_legacy_rotation_factories.py`.
+`formats/legacy_conjunction_factories.py` supplies And, MultiAnd and the latter's
+serialized Adjoint dependency. Create its explicit catalog per compilation, then
+use the existing resolver and `circuit.append(op)` consumer. Run
+`tests/unit/test_legacy_conjunction_factories.py` for exact source feedback, all
+small branch histories, complex amplitudes and live-output ownership.
+`formats/legacy_word_factories.py` supplies Xor, XorK, BitwiseNot and the
+self-contained OnEach dependency. Its constant encoder is supplied by the
+Ecosystem boundary, reusing the existing Simulation codec. Run
+`tests/unit/test_legacy_word_factories.py` for all original constructors, encoded
+constant boundaries, source-comparable bit order and complete coherent states.
+`formats/symbolic_parameters.py` shares owned expression conversion with the SDK
+adapter, while `registers/primitives/` retains angle and phase execution recipes.
+
+The internal [register package guide](registers/README.md) maps arithmetic,
+modular arithmetic, finite fields, lookup, control and the other register
+domains to their owning subpackages and focused tests.
 
 Transform quantum programs while preserving their numerical meaning,
 measurement behavior, and required gradients. The design direction is one
@@ -34,6 +282,11 @@ execution; Simulation supplies numerical kernels; Compute and Remote adapt
 resources. Compiler does not run the program.
 
 ## Root modules and implementation ownership
+
+[Operands](operands/README.md) owns shared physical value types and views.
+[Resource analysis](resource_analysis/README.md) owns component traces, logical
+costs, and reporting. [Component libraries](formats/component_library/README.md)
+owns the interchange codecs and resolution for serialized component libraries.
 
 Compiler owns the documented expert import paths in this table. Use the stage
 implementation for algorithm changes. The root `pipeline.py` keeps the `compile`
@@ -48,7 +301,6 @@ owners.
 | [basis_translation.py](basis_translation.py) | [lowering/basis_translation.py](lowering/basis_translation.py) |
 | [layout.py](layout.py) | [topology/layout.py](topology/layout.py) |
 | [layout_planning.py](layout_planning.py) | [topology/layout_planning.py](topology/layout_planning.py) |
-| [module_builder.py](module_builder.py) | [_torch/module_builder.py](_torch/module_builder.py) |
 | [noise.py](noise.py) | [lowering/noise.py](lowering/noise.py) |
 | [openqasm.py](openqasm.py) | [formats/openqasm.py](formats/openqasm.py) |
 | [openqasm_import.py](openqasm_import.py) | [formats/openqasm_import.py](formats/openqasm_import.py) |
@@ -58,23 +310,31 @@ owners.
 | [qcis.py](qcis.py) | [formats/qcis.py](formats/qcis.py) |
 | [qir.py](qir.py) | [formats/qir.py](formats/qir.py) |
 | [resource_estimation.py](resource_estimation.py) | [optimization/resource_estimation.py](optimization/resource_estimation.py) |
-| [routing.py](routing.py) | [topology/routing.py](topology/routing.py), [topology/routing_strategy.py](topology/routing_strategy.py), [topology/routing_emission.py](topology/routing_emission.py), [topology/link_error_rates.py](topology/link_error_rates.py), [topology/sabre.py](topology/sabre.py) |
+| [routing.py](routing.py) | [topology/routing.py](topology/routing.py), [topology/routing_strategy.py](topology/routing_strategy.py), [topology/routing_emission.py](topology/routing_emission.py), [topology/link_error_rates.py](topology/link_error_rates.py), [topology/sabre.py](topology/sabre.py), [topology/layout_restore.py](topology/layout_restore.py) |
 | [select_lowering.py](select_lowering.py) | [lowering/select_lowering.py](lowering/select_lowering.py) |
-| [training.py](training.py) | [_torch/training.py](_torch/training.py) |
 | [translate.py](translate.py) | [formats/translate.py](formats/translate.py) |
 
-The 18 forwarding modules in this table preserve documented expert imports.
+The 16 forwarding modules in this table preserve documented expert imports.
 `pipeline.py` also preserves the existing entry signatures and replacement hooks.
 Compiler owns their compatibility scope. Retirement requires an approved public
 import migration and its declared target version.
 
 Private root imports have been retired after repository consumers migrated.
+The former `module_builder.py` and `training.py` files were private Runtime-to-Compiler
+integration boundaries, not expert API additions. Runtime now imports the same
+three approved symbols directly from their Torch frontend owners; the exact
+importer/name restrictions remain in architecture policy. Unused private stage
+reexports and the unused `_registry_admitting` wrapper are also removed.
+
+The live `_optimize_to_fixed_point` helper binds the public registry factory for
+`optimize` and post-routing optimization. That dependency injection is actual
+entry-point behavior, not an old import adapter.
 
 | Retired root modules | Authoritative implementation |
 | --- | --- |
 | `_arithmetic_kernels.py`, `_fourier_kernels.py` | Same filenames under `registers/` |
 | `_pauli_products.py`, `_pauli_schedule.py` | Same filenames under `lowering/` |
-| `_fixed_word.py`, `_phase_factors.py`, `_phase_polynomial.py`, `_sparse_predicate.py` | Same filenames under `_construction/semantics/` |
+| `_fixed_word.py`, `_phase_factors.py`, `_phase_polynomial.py`, `_sparse_predicate.py` | Same filenames under `construction/semantics/` |
 
 For local contributor workflows and dependency boundaries, see
 [optimization/README.md](optimization/README.md) and
@@ -88,23 +348,23 @@ checked by `tests/team/compiler/test_implementation_import_boundaries.py`.
 
 Additional contributor workflows are documented in
 [formats/README.md](formats/README.md), [topology/README.md](topology/README.md),
-[registers/README.md](registers/README.md), and [_torch/README.md](_torch/README.md).
+[registers/README.md](registers/README.md), and [frontends/torch/README.md](frontends/torch/README.md).
 
 The private hybrid stages also have explicit implementation owners.
 
 | Existing hybrid entry or helper | Implementation owner |
 | --- | --- |
-| `_hybrid.specialize.specialize_program`, `TraceGate`, `SpecializedTrace` | [_hybrid/specialize.py](_hybrid/specialize.py) |
-| `_hybrid.specialize` input metadata and signature helpers | [_hybrid/runtime_inputs.py](_hybrid/runtime_inputs.py), with direct aliases at the old path |
-| `_hybrid.SpecializationError`, `_hybrid.specialize.SpecializationError` | [_hybrid/diagnostics.py](_hybrid/diagnostics.py) |
-| `_hybrid.lower_dynamic_program` | [_hybrid/dynamic/program.py](_hybrid/dynamic/program.py), with entry aliases in `_hybrid/dynamic_lowering.py` |
+| `frontends._structured.specialize.specialize_program`, `TraceGate`, `SpecializedTrace` | [frontends/structured/specialize.py](frontends/structured/specialize.py) |
+| `frontends._structured.specialize` input metadata and signature helpers | [frontends/structured/runtime_inputs.py](frontends/structured/runtime_inputs.py) |
+| `frontends._structured.SpecializationError`, `frontends._structured.specialize.SpecializationError` | [frontends/structured/diagnostics.py](frontends/structured/diagnostics.py) |
+| `frontends._structured.lower_dynamic_program` | [frontends/structured/dynamic/program.py](frontends/structured/dynamic/program.py) |
 
-The [hybrid contributor guide](_hybrid/README.md#input-validation-and-specialization-ownership)
+The [hybrid contributor guide](frontends/structured/README.md#input-validation-and-specialization-ownership)
 describes the shared input boundary and its local accepted/rejected workflow.
 
 ## Reusable Module frontend
 
-[Module capture](_torch/module_builder.py) owns the private entry approved in
+[Module capture](frontends/torch/_module_builder.py) owns the private entry approved in
 [the lowering contract](../../docs/development/MODULE_REUSABLE_EXECUTION_CONTRACT.md).
 It replaces Runtime's capture with canonical CircuitIR placeholders plus the
 existing Torch FX binding graph. The graph is an ephemeral classical artifact,
@@ -141,9 +401,9 @@ for the current measurements and limits; archived measurements are not rewritten
 From the repository root:
 
 ```bash
-python -m examples.compiler_optimize
-python -m examples.target_aware_compilation
-python -m examples.compiler_synthesis
+python -m examples.circuits.compiler.compiler_optimize
+python -m examples.circuits.compiler.target_aware_compilation
+python -m examples.circuits.compiler.compiler_synthesis
 ```
 
 The first example checks optimization against the original circuit, prints the
@@ -179,11 +439,11 @@ gaps. It is a progress guarantee for connected operands, not an optimality claim
 
 ### Export a synthesized circuit and prepare an offline deployment
 
-Run [the Bell-state `@qfunc` example](../../examples/synthesis_offline_deployment.py)
+Run [the Bell-state `@qfunc` example](../../examples/synthesis/synthesis_offline_deployment.py)
 from the repository root.
 
 ```bash
-python -m examples.synthesis_offline_deployment
+python -m examples.synthesis.synthesis_offline_deployment
 ```
 
 The example prints standalone OpenQASM 3, then a `DeploymentPackage` for the
@@ -193,11 +453,11 @@ builds the package locally without credentials or a provider submission.
 
 ### Save and reload a routed executable and its evidence
 
-Run [the routed artifact example](../../examples/routed_artifact_preflight.py)
+Run [the routed artifact example](../../examples/circuits/compiler/routed_artifact_preflight.py)
 from the repository root, choosing a directory for the JSON handoff.
 
 ```bash
-python -m examples.routed_artifact_preflight --output-dir /tmp/fq-routed-artifact
+python -m examples.circuits.compiler.routed_artifact_preflight --output-dir /tmp/fq-routed-artifact
 ```
 
 The example starts with `fq.Circuit(2).rx(...).ry(...).cx(0, 1)`, using
@@ -240,7 +500,7 @@ python -m pytest -q tests/integration/test_routed_artifact_preflight_example.py 
 | Commutation rules and the block partition | [commutation.py](optimization/commutation.py) |
 | Cancellation across a proven commuting gap | [commutation_cancellation.py](optimization/commutation_cancellation.py) |
 | Diagonal gates before a measurement | [diagonal_before_measure.py](optimization/diagonal_before_measure.py) |
-| Connectivity and routing | [coupling.py](topology/coupling.py), [directed_topology.py](topology/directed_topology.py), [routing.py](topology/routing.py), [routing_strategy.py](topology/routing_strategy.py), [routing_emission.py](topology/routing_emission.py), [routing_cost.py](topology/routing_cost.py), [link_error_rates.py](topology/link_error_rates.py), [sabre.py](topology/sabre.py), [topology_legalization.py](topology/topology_legalization.py) |
+| Connectivity and routing | [coupling.py](topology/coupling.py), [directed_topology.py](topology/directed_topology.py), [routing.py](topology/routing.py), [routing_strategy.py](topology/routing_strategy.py), [routing_emission.py](topology/routing_emission.py), [routing_cost.py](topology/routing_cost.py), [link_error_rates.py](topology/link_error_rates.py), [sabre.py](topology/sabre.py), [layout_restore.py](topology/layout_restore.py), [topology_legalization.py](topology/topology_legalization.py) |
 | Qubit layouts and the layout restore | [layout.py](topology/layout.py) |
 | Initial placement on a device | [layout_planning.py](topology/layout_planning.py) |
 | Native-gate and target requirements | [native_gate_legalization.py](lowering/native_gate_legalization.py), [target_legalization.py](lowering/target_legalization.py) |
@@ -253,13 +513,13 @@ python -m pytest -q tests/integration/test_routed_artifact_preflight_example.py 
 | Two-qubit block splitting | [two_qubit_optimization.py](optimization/two_qubit_optimization.py) |
 | Two-qubit KAK angles and entangler cost | [two_qubit_synthesis.py](optimization/two_qubit_synthesis.py) |
 | State-preparation ladders from amplitudes | [state_preparation_synthesis.py](optimization/state_preparation_synthesis.py) |
-| The runnable path through all three synthesis entry points | `python -m examples.compiler_synthesis` |
+| The runnable path through all three synthesis entry points | `python -m examples.circuits.compiler.compiler_synthesis` |
 | Dependency scheduling | [schedule_legalization.py](lowering/schedule_legalization.py) |
 | Emission and round-trip checks | [target_emission.py](formats/target_emission.py), [target_conformance.py](artifacts/target_conformance.py) |
 | OpenQASM interchange | [openqasm.py](formats/openqasm.py), [openqasm_gates.py](formats/openqasm_gates.py), [openqasm_import.py](formats/openqasm_import.py) |
-| Structured hybrid programs | [_hybrid/](_hybrid/README.md) |
-| Measurement-feedback traversal and CircuitIR emission | [_hybrid/dynamic/program.py](_hybrid/dynamic/program.py) |
-| Measurement predicates and condition-partitioned values | [_hybrid/dynamic/expressions.py](_hybrid/dynamic/expressions.py) |
+| Structured hybrid programs | [frontends/structured/](frontends/structured/README.md) |
+| Measurement-feedback traversal and CircuitIR emission | [frontends/structured/dynamic/program.py](frontends/structured/dynamic/program.py) |
+| Measurement predicates and condition-partitioned values | [frontends/structured/dynamic/expressions.py](frontends/structured/dynamic/expressions.py) |
 | Static resource estimation | [resource_estimation.py](optimization/resource_estimation.py) |
 | QIR base-profile emission | [qir.py](formats/qir.py) |
 
@@ -627,7 +887,7 @@ anything, and it does not read arbitrary third-party OpenQASM.
 `openqasm_gates.py` holds the gate spellings both directions read. `openqasm.py`
 emits, `openqasm_import.py` parses, and `target_conformance.py` checks an
 emission against an expected program; the three share one table, so a spelling
-one direction accepts and the other writes cannot appear. `tools/check_openqasm_import_contract.py`
+one direction accepts and the other writes cannot appear. `tools/validation/check_openqasm_import_contract.py`
 reads [openqasm-import-v1-candidate.json](../../contracts/openqasm-import-v1-candidate.json)
 against the shipped importer: the refusal vocabulary, the version lanes, the
 exposed signature, the root additions, and a reader for every declared rule.
@@ -1275,6 +1535,397 @@ where the idle slots are a workspace that the inverse routing SWAPs clean.
 migration constraints. [Testing policy](../../docs/development/TESTING.md)
 defines the additional checks for each change.
 
+[Classical vector wrappers](../../docs/development/COMPONENT_CLASSICAL_VECTORS.md) construct typed integer preparations/effects around an existing component, using the existing Program builder and an explicit classical evaluator callback; numerical contraction remains in Simulation.
+
+## Exact physical operation statistics
+
+`formats._physical_operation_statistics.PhysicalOperationStatistics` projects
+validated KMX records and native counter pairs into read-only primitive counts.
+It retains conditional opcode identity and all 129 exact rotation levels.
+`formats.kmx_operation_counts` reuses this projection for its existing CLI.
+These counts remain separate from analytical resource estimates.
+
+```python
+from flagquantum.compiler.formats.kmx.kmx_circuit import read_kmx_circuit
+from flagquantum.compiler.formats.kmx.operation_statistics import PhysicalOperationStatistics
+
+counts = PhysicalOperationStatistics.from_circuit(
+    read_kmx_circuit("CCX q0 q1 q2\nZ_POW q0 0.25\n")
+)
+assert (counts.num_toffoli_like, counts.num_t_like) == (1, 1)
+```
+
+Run `tests/unit/test_physical_operation_statistics.py` and the existing
+`tests/unit/test_kmx_operation_counts.py` after a projection change. Simulation
+owns actual lane counters. Compiler receives primitive snapshots and performs
+no numerical execution. Full source disposition and acceptance are in
+`docs/development/OPERATION_STATISTICS_AUDIT.md`.
+
+### Scalar physical operand projections
+
+`artifacts.operand_identity` owns the single immutable physical identity.
+Its `physical_word` preserves the original 29-bit payload and high-three-bit
+family tag. Register identities keep their plain uint32 index.
+`diagnostic_text` leaves existing repr intact, and `conjugated_by_h()` exchanges
+classical Z/X identities and Boolean ket values with the same payload.
+`artifacts._operand_tags` supplies shared tag metadata and execution capacities.
+KMB and register format validators consume those declarations.
+
+```python
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
+
+bit = OperandIdentity(OperandKind.CLASSICAL, 17)
+xbit = bit.conjugated_by_h()
+assert xbit.physical_word == (4 << 29) | 17
+assert xbit.diagnostic_text == "xb17"
+assert xbit.conjugated_by_h() == bit
+```
+
+Run `tests/unit/test_physical_operand_projection.py` with the existing identity,
+array, word, KMB and register tests after changes. The existing typed binders
+carry these identities to `circuit.append(op)`. Complete original-file mapping,
+source formatting adaptations, execution counts and remaining boundaries are
+in `docs/development/SCALAR_IDENTITY_AUDIT.md`.
+
+### Physical operand union domains
+
+Private `artifacts._operand_views` retains source union admission, constant
+restrictions, default sentinels, raw casts and context-dependent diagnostics.
+`OperandDomain` records the static context. Values remain existing
+`OperandIdentity` instances. Normal typed register binding reuses mixed-domain
+admission before dispatching to the existing emitters and `circuit.append(op)`.
+
+```python
+from flagquantum.compiler.operands._operand_views import (
+    OperandDomain, admit_operand_identity, cast_operand_word,
+)
+from flagquantum.compiler.operands.operand_identity import OperandIdentity, OperandKind
+
+qubit = OperandIdentity(OperandKind.QUANTUM, 17)
+assert admit_operand_identity(qubit, OperandDomain.Z_OPERAND) is qubit
+word = qubit.physical_word
+assert bool(cast_operand_word(word, OperandDomain.Z_OPERAND, OperandKind.BOOLEAN))
+assert not bool(cast_operand_word(word, OperandDomain.MIXED_OPERAND, OperandKind.BOOLEAN))
+```
+
+Run `tests/unit/test_operand_union_views.py` with the existing identity, array,
+broadcast, condition-scope and shared erasure regressions after changing this
+boundary. The complete fourteen-file mapping and raw/effective guard accounting
+are recorded in `docs/development/OPERAND_UNION_AUDIT.md`.
+
+### Physical operand array views
+
+`artifacts.operand_array.OperandArray` owns immutable physical identities and
+retains owners across range views. Reverse and clamped prefix/suffix transforms
+preserve static hints. `repeat_false` uses one cell with zero physical stride.
+Private `artifacts._array_views` owns source constructor contexts, truthful type
+hints, metadata recomputation, compact copying and checked family projections.
+The existing register binders consume these same values through normal append.
+
+```python
+from flagquantum.compiler.operands.operand_array import OperandArray
+from flagquantum.compiler.registers.layout.operand_word import bind_operand_array
+
+word = bind_operand_array(range(5)).reversed().skip(1).keep(2)
+assert [item.value for item in word] == [3, 2]
+assert len(OperandArray.repeat_false(1_000_000)._owner) == 1
+```
+
+Run `tests/unit/test_operand_array_views.py` with the existing operand/broadcast
+suite. `docs/development/OPERAND_ARRAY_VIEW_AUDIT.md` maps all twelve source files
+and distinguishes native ownership adaptation, source predicate defects, raw
+pointer casts, physical counts and analytical models.
+
+### Raw physical register diagnostics
+
+`formats.kmb.KmxRegister` owns the immutable name and ordered q/b members.
+Its `diagnostic_text` preserves literal field contents and order, independently
+of the escaped KMX wire encoding. Existing mutable builder columns and Program
+register declaration adapters retain their responsibilities.
+
+```python
+from flagquantum.compiler.formats.kmb import KmxRegister
+
+register = KmxRegister("word", (("q", 1), ("b", 0), ("q", 1)))
+assert register.diagnostic_text == 'KmxRegister{.name="word", .contents={q1, b0, q1, }}'
+```
+
+Run `tests/unit/test_physical_register_data.py`. The complete source mapping,
+raw untyped-sentinel boundary and resource evidence are recorded in
+`docs/development/REGISTER_DATA_AUDIT.md`.
+
+### Aligned physical word storage
+
+`artifacts._word_storage` owns bounded physical integer pointers and spans over
+aligned retained bytes. `artifacts._word_arena` owns growable stable chunks,
+reservations, rewinding, source-order copies and explicit moves. The ten KMB
+operand columns use these owners through the existing mutable circuit builder.
+Simulation owns numerical execution. Typed immutable operand identities and
+arrays retain their existing authority.
+
+Run `tests/unit/test_physical_word_storage.py` for the shortest contribution
+path. Include the KMX/KMB and mutable-builder tests for format changes.
+`docs/development/PHYSICAL_WORD_STORAGE_AUDIT.md` maps complete source methods,
+replacement tests, host-memory adaptations, resource observations and measured
+construction overhead.
+
+`formats/_register_initialization.py` owns unresolved physical initialization
+text, its uint32 register indices, declared-width Core values, normalized text
+and ordered comma grammar. Ecosystem binds those records to circuit registers.
+Simulation owns all random draws and numerical initialization. Run
+`tests/unit/test_physical_initialization_text.py` for complete locked-source
+format conformance and actual command-binding replacement.
+
+`formats/legacy_arithmetic_factories.py` binds complete addition and negation
+constructors to existing typed arithmetic owners. Bookkeeping Always retains
+the already resolved child closure. Run `tests/unit/test_legacy_arithmetic_factories.py`
+for source gate, phase, output ownership and measured erasure conformance.
+
+`formats/legacy_subtraction_factories.py` binds both subtraction declarations.
+`formats/legacy_fanout_factories.py` reuses the source fanout tree for signed
+prefix extension. Symbolic Cast metadata stays logical until physical binding.
+Run `tests/unit/test_legacy_subtraction_factories.py` for complete dependency checks.
+
+The same arithmetic catalogue resolves the complete CAdd constructor group
+through `registers/arithmetic/controlled_addition_component.py`. Its directly
+serialized And dependencies retain numeric binary control normalization at the
+format boundary. Run `tests/unit/test_legacy_controlled_addition_factories.py`
+for constructor, exact source stream, complex branch and resource checks.
+
+ControlledAddOrSubtract uses the same arithmetic catalogue and existing
+conditional addition owner. Its positive scalar Controlled(BitwiseNot) dependency
+uses exact per-catalogue child context and the existing controlled word owner.
+Run `tests/unit/test_legacy_conditional_addition_factories.py` and the word factory
+suite for the complete constructor closure and explicit generic-control limits.
+
+`formats/legacy_comparison_factories.py` binds the fourteen comparison constructors
+and their private half helper through existing comparison component owners.
+`legacy_sign_extension_factories.py` supplies signed directional prefix views.
+`legacy_multi_control_factories.py` supplies literal X/Z and the scoped scalar
+Pauli ControlledViaAnd dependency. Z/CZ reuse the fixed-gate factory. Run
+`tests/unit/test_legacy_comparison_factories.py` and the corresponding sign and
+multi-control factory tests. Full scope and retained source/admission gaps are in
+`docs/development/RESOLVER_COMPARISON_AUDIT.md`.
+
+Partition, Split2 and Join2 constructors use
+formats/legacy_partition_factories.py and existing storage views. Grouped
+CtrlSpecAnd constructors use formats/legacy_predicate_factories.py and the
+existing control predicate owner, composing the existing specialized adjoint
+resolver. Run tests/unit/test_legacy_partition_factories.py and
+tests/unit/test_legacy_predicate_factories.py for source gate/phase conformance.
+Proposal 120 preserves symbolic shapes only in logical declarations.
+See docs/development/RESOLVER_PARTITION_PREDICATE_AUDIT.md for complete scope,
+independent primitive/model accounts and original codec failures.
+
+Structured ControlledViaAnd constructor orchestration is owned by
+formats/legacy_controlled_factories.py. It delegates positive child semantics to
+an injected Program/ControlAdder provider and grouped predicates to the existing
+control owner. The default fixed X/Y/Z/H providers and nested constructor recipes
+retain exact source controls, phases and erasure. Run
+tests/unit/test_legacy_controlled_factories.py for provider replacement,
+name collisions, grouped controls and raw measurement branch checks. Generic
+serialized child dispatch remains partial. See
+docs/development/RESOLVER_CONTROLLED_AUDIT.md for scope and primitive/model
+resource separation.
+
+Atomic GlobalPhase library construction uses formats/legacy_scalar_factories.py.
+Its zero-port logical signature materializes through the existing scalar phase
+recipe on one owned clean carrier, then frees that carrier. Symbolic expressions
+reuse the approved parameter path. Its positive control is the existing ZPow
+constructor. Run tests/unit/test_legacy_scalar_factories.py and the existing
+source-binding and scalar primitive tests. Actual carrier gates/work and the
+original zero-cost model are separated in
+docs/development/RESOLVER_SCALAR_AUDIT.md.
+
+SU2RotationGate constructors use formats/legacy_su2_factories.py and the existing
+SU2 angle formulas, scalar owner and Rx/Rz constructors. The typed four-call
+chain retains exact global phase and symbolic parameters. Run
+tests/unit/test_legacy_su2_factories.py and the accepted SU2 geometry/source-binding
+suites. The original composite wire format loses isolated zero-port scalar
+occurrences. Native resolution rejects detectable nonzero counted omissions.
+Run tests/unit/test_legacy_disconnected_scalar.py for the unchanged source
+round-trip counterexample. See docs/development/RESOLVER_SU2_AUDIT.md.
+
+OnEach constructor adaptation references the resolver-owned real child closure.
+The existing component_graph namespace helper can retain external child names
+while isolating locally constructed Split/Join helpers. No child body or helper
+closure is copied into the wrapper. The final module verifier checks the complete
+closure. tests/unit/test_legacy_on_each_factories.py covers a full SU2 child,
+exact scalar phase, reversed bindings and restored carrier work. See
+docs/development/RESOLVER_ON_EACH_AUDIT.md for remaining signature/storage gaps.
+
+Power constructor adaptation uses formats/legacy_power_factories.py and the
+existing component_power owner. The wrapper retains every THRU register and
+repeated typed call while the resolver owns the real child and all helpers.
+Symbolic declarations and source wire normalization are checked independently
+from finite execution. tests/unit/test_legacy_power_factories.py covers nested
+word/SU2 children, zero-port scalar occurrences and every small CZPow history.
+See docs/development/RESOLVER_POWER_AUDIT.md for precise execution boundaries.
+
+The complete modular-addition constructor family delegates to the existing four
+modular component owners through formats/legacy_modular_addition_factories.py.
+ModAddK retains its source model-only declaration. Source ModAdd wire signatures
+lose Montgomery modulus metadata and remain explicitly refused at the existing
+signature check. Direct native ModAdd construction remains available. See
+RESOLVER_MODULAR_ADDITION_AUDIT.md and the complete original modular file audit
+for source-domain, phase, workspace and analytical-model boundaries.
+
+ModNeg, CModNeg, ModSub and CModSub constructor adaptation uses
+formats/legacy_modular_subtraction_factories.py and the four existing modular
+graph owners. It retains binary activation values, typed MSB ports, exact AddK
+adjoints and symbolic declarations. The complete source-loader and exterior-domain
+failures remain observable. See RESOLVER_MODULAR_SUBTRACTION_AUDIT.md and
+tests/unit/test_legacy_modular_subtraction_factories.py.
+
+`formats/legacy_modular_multiplication_factories.py` assigns the complete modular
+product constructor family to existing doubling, controlled multiplication,
+single-window, through-core and directional Montgomery graph owners. Symbolic
+constructors remain declarations. The original window wire loses modulus
+metadata and fails the exact signature check, as recorded in
+`docs/development/RESOLVER_MODULAR_MULTIPLICATION_AUDIT.md`.
+
+`formats/legacy_modular_inverse_factories.py` assigns the complete nine-class
+Kaliski chain to the existing six step owners, iteration, algorithm and wrapper.
+Constructor metadata preserves word ordering and retained history ownership.
+Steps 1 through 5 accept original wire descriptors. Modulus-bearing signatures
+retain the original codec mismatch and refuse it, as documented in
+`docs/development/RESOLVER_MODULAR_INVERSE_AUDIT.md`.
+
+`formats/legacy_product_model_factories.py` supplies all eight original integer
+and fixed-point product declarations. The unchanged roots lack primitive
+bodies, so physical lowering refuses these declarations. Existing executable
+paper constructions and independent cost owners retain their own evidence.
+`docs/development/RESOLVER_PRODUCT_MODELS_AUDIT.md` records the exact directional
+ports, symbolic codec limits and separate execution/model responsibilities.
+
+`formats/legacy_contiguous_index_factories.py` preserves the complete original
+THRU triangular-index declaration. The source root has no primitive body.
+Existing square/add construction and its independent cost model retain their
+own execution evidence. See `docs/development/RESOLVER_CONTIGUOUS_INDEX_AUDIT.md`.
+
+`formats/legacy_trigonometric_factories.py` reuses the existing arcsine and
+arctangent declaration owners for both complete source constructors. Original
+roots remain bodyless, with numerical, foreign and independent paper/lookup
+execution evidence retained by their existing owners. See
+`docs/development/RESOLVER_TRIGONOMETRIC_AUDIT.md`.
+
+`formats/legacy_permutation_factories.py` binds the complete cycle and permutation
+constructors through the sorting declaration and component owners. Original
+integer-array wire paths retain exact bounded MSB signatures and typed physical
+Programs. Symbolic dimensions retain declarations. Original Shaped/ragged-array
+codec failures remain explicit in `RESOLVER_PERMUTATION_AUDIT.md`.
+
+The complete sorting constructor adapter in formats/legacy_sorting_factories.py
+reuses comparison and sorting declaration/component owners. Source directional
+array ports and retained comparison histories survive wire import, and existing
+bound Programs support circuit.append(op). Symbolic and non-power-of-two merge
+declarations retain explicit execution refusal. See
+../../docs/development/RESOLVER_SORTING_AUDIT.md for physical/model costs and the
+remaining zero-length and zero-width identity gaps.
+
+The list constructor adapters independently own HasDuplicates, SortInPlace and
+SymmetricDifference metadata translation. They reuse existing sorting signatures
+and the literal duplicate graph. Source model-only roots retain bodyless
+Programs. Existing native physical sort/set networks keep their separate
+acceptance and measured inventories. See ../../docs/development/RESOLVER_LIST_AUDIT.md
+for exact ports, symbolic declarations and source erasure boundaries.
+
+formats/legacy_hamming_weight_factories.py reuses Hamming resource-width and
+compression-tree owners. Logical junk/output ownership, symbolic lower bounds
+and original empty-junk failures are recorded in
+../../docs/development/RESOLVER_HAMMING_WEIGHT_AUDIT.md. The concrete bound Program
+continues through the existing circuit.append(op) entry.
+The same table now resolves outer Adjoint through compilation-scoped exact
+Hamming recipes, with an optional explicit inverse owner for unrelated children.
+Empty logical junk ownership and source failures remain distinct; see
+../../docs/development/HAMMING_INVERSE_CONSTRUCTOR.md.
+
+
+`formats/legacy_grid_inverse_sqrt_factories.py` binds both original grid
+inverse-root declarations through `registers/fixed_point/grid_inverse_sqrt_signature.py`.
+Algorithms reuses that signature owner for concrete model calls; Ecosystem owns
+conversion of supplied coefficient banks. Original roots remain bodyless and
+cannot silently select independent polynomial/Newton execution. Focused checks:
+`python -m pytest tests/unit/test_legacy_grid_inverse_sqrt_factories.py`.
+See `docs/development/GRID_INVERSE_SQRT_SOURCE_BINDING.md` for complete source,
+complex branch, work ownership and separate measured/model evidence.
+
+
+`registers/phase/grid_qvr_declaration.py` retains the original grid QVR opaque
+word and fresh Rz(theta) resource child using the existing allocator and rotation
+record. `formats/legacy_grid_qvr_factories.py` binds its original source wire;
+it preserves a bodyless declaration instead of choosing a numerical phase.
+Algorithms keeps the separately selected absolute-phase emitter. Drawer retains
+the original root label. Run `python -m pytest tests/unit/test_grid_qvr_source.py`;
+see `docs/development/GRID_QVR_FILE_AUDIT.md` for the complete source disposition.
+
+
+`formats/legacy_grid_kinetic_factories.py` reconstructs the original per-electron
+SumOfSquares/QVR/Free chain from shallow metadata. Actual stored source graphs
+remain handled by the existing resolver. Both routes share typed signatures;
+the original bodyless leaves and clean Free semantics remain explicit.
+Algorithms retains its separately specified compute/phase/uncompute operation.
+Run `python -m pytest tests/unit/test_grid_kinetic_source.py tests/unit/test_grid_kinetic_branches.py`;
+see `docs/development/GRID_KINETIC_FILE_AUDIT.md` for whole-source and channel evidence.
+
+
+`formats/legacy_grid_potential_factories.py` reconstructs concrete original
+pair/total potential call chains and keeps data conversion at the Ecosystem
+boundary. Custom integer banks enter the existing QROM owner; source addition,
+Cast, bodyless polynomial/Newton/QVR and clean Free semantics are preserved.
+`formats/grid_potential_graph.py` uses the same recipe to retain symbolic
+coordinate/precision lookup bodies and their static banks in the existing
+ComponentLibrary input graph. Partial dimension bindings retain that graph;
+concrete bindings rebuild a Program through the existing resolver. Symbolic
+input graphs are not executable Programs. Symbolic resource-query coverage
+remains separate. See `docs/development/GRID_POTENTIAL_FILE_AUDIT.md`.
+Run `python -m pytest tests/unit/test_grid_potential_source.py tests/unit/test_grid_potential_branches.py`.
+
+### Ordered modular constructor metadata
+
+`formats/symbolic_modular_library.py` builds the complete ordered addition,
+constant/scaled addition, negation and subtraction root libraries. It reuses
+`ComponentProgramBuilder` and `component_entry_from_program`; private addition
+and subtraction recipes own their separate source formulas. The shared private
+builder pairs calls with constructor declarations rather than encoding symbols
+in function names or introducing another IR.
+
+Use `modular_component_library("CModAdd", unsigned_register_type(3), p)` to inspect
+a known-width symbolic root. Constructor expressions and port connections stay
+in the existing `ComponentLibrary`. An unbound library grants no physical
+execution, and the legacy Montgomery writer still refuses lost modulus fields.
+Concrete libraries use the existing modular factories and register binder.
+Normal application execution remains `circuit.append(op)`.
+
+Run `tests/unit/test_symbolic_modular_library.py` for source connections and
+physical owner replacement, and `test_modular_catalog_libraries.py` for operation
+object consumers. The complete domain and evidence boundary is documented in
+`docs/development/SYMBOLIC_MODULAR_GRAPH_AUDIT.md`.
+
+### Kaliski and product constructor graphs
+
+`formats/inverse_modular_library.py` retains the source-defined ordering,
+exchange, arithmetic, iteration, implementation and public inverse graphs.
+`formats/_inverse_iteration_library.py` owns the separate layer recipes.
+`formats/product_modular_library.py` retains word doubling and constant-product
+roots. These use the shared typed builder and metadata exporter; public inverse
+inlining and reversal reuse existing Compiler engines with explicit leaf maps.
+
+For example, `inverse_modular_component_library("KaliskiModInverse", 4, p)`
+preserves an unbound modulus in the existing ComponentLibrary. The `uncompute`
+direction takes matching logical history rather than claiming it is clean work.
+Concrete artifacts feed existing constructor factories and physical owners.
+Unbound declarations cannot execute. The symbolic product graph keeps the
+original positive reciprocal expression; rebuilding with bound integer values
+selects the original concrete negative-inverse branch. Constructor data is not
+encoded in function names, and model estimates do not become primitive counts.
+
+Run `test_inverse_modular_library.py` and `test_product_modular_library.py` for
+complete source endpoints, source generic adjoints/inlining and SDK-free native
+registry consumers. See `docs/development/INVERSE_PRODUCT_ORDERED_GRAPH_AUDIT.md`
+for source domain witnesses, missing original erasure recipes and the distinct
+resource accounts. The application entry remains `circuit.append(op)`.
+
 ## Bounded construction matrices
 
 Private construction `qreg.unitary` verification owns finite unitary matrices on
@@ -1284,7 +1935,7 @@ indices; matrix operands retain their declared most-significant-first order.
 The control may be borrowed, but data must be writable. Source adapters must
 still implement their own admission and cannot infer support from this profile.
 
-`_construction/unitary.py` preserves the established one/two-qubit decomposition.
+`construction/unitary.py` preserves the established one/two-qubit decomposition.
 The three-qubit path uses complex Givens elimination, diagonal phases and Gray-path
 two-level rotations. Both paths verify matrix reconstruction at absolute error
 1e-12 and emit registered gates, including phase corrections under a control;
@@ -1368,13 +2019,13 @@ no terms, repetitions or time literals are removed.
 
 ## Shared Boolean phase factors
 
-`_construction/semantics/_phase_factors.py` owns the former Qmod cube-selection algorithm. It accepts
+`construction/semantics/_phase_factors.py` owns the former Qmod cube-selection algorithm. It accepts
 syntax access/rewrite callbacks and resolved logical locations; the Qmod adapter
 and native phase capture both reuse it. Three-to-six distinct signed bit literals
 form a cube, and at most eight unique cubes are shared. It does not own syntax,
 allocate physical storage, execute states or select Runtime backends.
 
-Native `_construction/frontend/phase_factors.py` adapts AST nodes and emits predicate graphs
+Native `frontends/python/phase_factors.py` adapts AST nodes and emits predicate graphs
 through the existing exact WordExpression compiler. Existing checked locals,
 compute, phase, uncompute and release effects own lifetime verification. Only a
 phase-expansion budget refusal admits this alternative. Small expressions retain
@@ -1429,3 +2080,20 @@ there before changing this search.
 reduces repeated commutation queries inside one sweep while retaining the existing
 partition, logical counters and mutable-operand boundaries. Its development
 measurements include slower controls and do not certify production performance.
+
+### Native dynamic SABRE candidate
+
+The installed native backend selects Rust feedback routing at the
+existing dynamic routing entry. The outer search tracks quantum dependencies
+and measurement writes and condition reads. Consecutive gates testing the
+same classical bit and value share one routed branch and restore the branch's
+entry layout before the join. The OpenQASM 3 emitter preserves those blocks.
+The outer route restores the original logical layout, including for final
+samples. The target must accept a guarded SWAP when a branch uses one.
+
+The candidate covers undirected coupling maps and bound single-bit feedback
+with one- and two-wire operations. The existing dynamic route handles inputs
+outside that subset. The integration tests compare both branch outcomes and
+classical destinations, check read-before-overwrite ordering, and verify the
+sealed OpenQASM 3 deployment package for an admitted target. The branch-local
+search compares shared routing with routing each guarded gate independently.

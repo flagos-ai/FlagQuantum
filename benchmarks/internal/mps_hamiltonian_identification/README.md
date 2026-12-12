@@ -22,4 +22,4 @@ establish a uniquely identified Hamiltonian.
 [Experiment guide and measured results](EXPERIMENT.md) preserves GPU commands,
 compiled and site-sharded paths, historical measurements, and their scope.
 Probe parallelism and site-sharded capacity are different execution semantics;
-use the [benchmark evidence policy](../../results/README.md) when making claims.
+use the [benchmark evidence policy](../../../artifacts/benchmarks/README.md) when making claims.

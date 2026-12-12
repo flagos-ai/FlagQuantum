@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import torch
 
-from ...core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from .state import MPSState
 
 

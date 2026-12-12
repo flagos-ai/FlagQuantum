@@ -5,11 +5,11 @@ public Python predicate workflow; these owned records are contributor evidence.
 """
 
 import flagquantum as fq
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,
@@ -18,7 +18,7 @@ from flagquantum.compiler._hybrid.model import (
     Value,
     ValueId,
 )
-from flagquantum.services._synthesis_registers import synthesize_registers
+from flagquantum.synth._program import synthesize_registers
 
 
 def less(x: int, y: int) -> bool:

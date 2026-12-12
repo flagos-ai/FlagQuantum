@@ -55,20 +55,14 @@ def test_fixed_rank_two_site_routes_inference_by_default_but_preserves_fallbacks
     monkeypatch,
 ) -> None:
     catalog_routes = []
-    require_cataloged_kernel = two_site_dispatch._require_mps_projected_two_site_kernel
+    load_launcher = two_site_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type, dtype):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        two_site_dispatch,
-        "_require_mps_projected_two_site_kernel",
-        capture_catalog_route,
+        two_site_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     left = torch.randn(2, 3, 2, 5, device="cuda", dtype=torch.complex64)
     gate = torch.randn(2, 4, 4, device="cuda", dtype=torch.complex64)

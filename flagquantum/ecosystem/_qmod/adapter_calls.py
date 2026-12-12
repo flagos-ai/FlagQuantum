@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from ...compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     register_width,
 )
-from ...compiler._hybrid.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Value,
 )
+
 from .adapter_model import (
     MAX_HELPER_EXPANSIONS,
     _bound_helper,

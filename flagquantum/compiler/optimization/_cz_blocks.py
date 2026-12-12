@@ -9,10 +9,12 @@ ordered basis, so reversed operands retain their control/target meaning.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from importlib import import_module
 from typing import Literal
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..lowering.basis_translation import translate
 from ._cz_local_cleanup import compact_native_cz_locals
 from .commutation_cancellation import merge_commuting_rotations
@@ -31,6 +33,13 @@ RejectionReason = Literal[
     "instruction_growth_rejected",
 ]
 MatrixReader = Callable[[Instruction, tuple[int, int]], Matrix | None]
+
+
+@dataclass(frozen=True)
+class _CZProposal:
+    instructions: tuple[Instruction, ...]
+    phase: complex
+    residual: float
 
 
 def _matrix(instruction: Instruction, pair: tuple[int, int]) -> Matrix | None:
@@ -92,14 +101,15 @@ def _verified(source: Matrix, candidate: Matrix) -> bool:
     return _equivalence_witness(source, candidate) is not None
 
 
-def _candidate(
+def _propose_candidate(
     block: Sequence[Instruction],
     pair: tuple[int, int],
     *,
     max_output_operations: int | None = None,
     on_rejection: Callable[[RejectionReason], None] | None = None,
     matrix_reader: MatrixReader = _matrix,
-) -> tuple[Instruction, ...] | None:
+    use_rust_synthesis: bool = False,
+) -> _CZProposal | None:
     def reject(reason: RejectionReason) -> None:
         if on_rejection is not None:
             on_rejection(reason)
@@ -127,9 +137,26 @@ def _candidate(
     if product is None:
         reject("synthesis_unavailable")
         return None
-    candidate = synthesize_two_qubit(
-        product, qubits=pair, entangler="cz", z_rotation="rz", pulse_opcode="rx"
-    )
+    if use_rust_synthesis:
+        try:
+            [(word, _)] = import_module(".._rust", __package__).synthesize_static_cz(
+                [product]
+            )
+        except ValueError:
+            reject("synthesis_unavailable")
+            return None
+        candidate: tuple[Instruction, ...] | None = tuple(
+            Instruction(
+                ("rx", "rz", "cz")[gate],
+                (pair[left], pair[right]) if gate == 2 else (pair[left],),
+                {} if gate == 2 else {"theta": angle},
+            )
+            for gate, left, right, angle in word
+        )
+    else:
+        candidate = synthesize_two_qubit(
+            product, qubits=pair, entangler="cz", z_rotation="rz", pulse_opcode="rx"
+        )
     if candidate is None or any(item.name not in _BASIS for item in candidate):
         reject("synthesis_unavailable")
         return None
@@ -153,10 +180,32 @@ def _candidate(
     ).instructions
     # Bounded numerical synthesis is a proposal, not its own acceptance oracle.
     reconstructed = _product(candidate, pair)
-    if reconstructed is None or not _verified(product, reconstructed):
+    witness = (
+        None if reconstructed is None else _equivalence_witness(product, reconstructed)
+    )
+    if witness is None:
         reject("residual_rejected")
         return None
-    return candidate
+    phase, residual = witness
+    return _CZProposal(candidate, phase, residual)
+
+
+def _candidate(
+    block: Sequence[Instruction],
+    pair: tuple[int, int],
+    *,
+    max_output_operations: int | None = None,
+    on_rejection: Callable[[RejectionReason], None] | None = None,
+    matrix_reader: MatrixReader = _matrix,
+) -> tuple[Instruction, ...] | None:
+    proposal = _propose_candidate(
+        block,
+        pair,
+        max_output_operations=max_output_operations,
+        on_rejection=on_rejection,
+        matrix_reader=matrix_reader,
+    )
+    return None if proposal is None else proposal.instructions
 
 
 def _collect_blocks(

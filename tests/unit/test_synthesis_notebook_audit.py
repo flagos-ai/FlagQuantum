@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import synthesis_notebook_audit as audit
+from tools.docs import synthesis_notebook_audit as audit
 
 pytestmark = pytest.mark.unit
 

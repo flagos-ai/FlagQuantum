@@ -7,14 +7,17 @@ from functools import lru_cache
 
 import torch
 
-from ..kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernels.catalog.schema import KernelDirection
-from ..simulation.kernel_dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.catalog.schema import KernelDirection
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-MEAS-001-A"
 _DISPATCH_AMPLITUDES_PER_STATE = 1 << 24
@@ -91,14 +94,12 @@ def _require_statevector_probability_kernel(
 def _apply_cataloged_statevector_probabilities(state: torch.Tensor) -> torch.Tensor:
     """Execute MEAS-001 after exact catalog authorization."""
 
-    _require_statevector_probability_kernel(
+    implementation = _require_statevector_probability_kernel(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
         direction="backward" if state.requires_grad else "forward",
     )
-    from ..kernels.triton.statevector_measurement import statevector_probabilities
-
-    return statevector_probabilities(state)
+    return _load_cataloged_tensor_kernel(implementation)(state)
 
 
 def _try_apply_cataloged_statevector_probabilities(

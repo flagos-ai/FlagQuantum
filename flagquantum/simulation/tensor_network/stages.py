@@ -7,7 +7,9 @@ from typing import Any
 
 import torch
 
-from ..real_imag_kernels import complex_einsum_pair
+from flagquantum.simulation.kernels.real_imag import complex_einsum_pair
+from flagquantum.simulation.kernels.triton.numerics import LayoutBMMRankError
+
 from .models import (
     CompiledTNContractionBucket,
     CompiledTNContractionStage,
@@ -197,9 +199,8 @@ def einsum_pair_by_labels_with_fallback(
             ),
             False,
         )
-    except ValueError as error:
-        if "supports at most 8 axes per group" not in str(error):
-            raise
+    except LayoutBMMRankError:
+        pass
     unique = tuple(dict.fromkeys(normalized_left + normalized_right))
     remap = {label: index for index, label in enumerate(unique)}
     if len(remap) > 52:

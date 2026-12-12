@@ -18,7 +18,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, NoReturn
 
-from ...core.ir import CircuitIR, Instruction, MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, MeasurementNode
+
 from ...errors import CompilationError
 from .openqasm import emit_openqasm
 from .openqasm_gates import FIXED_GATES, PARAMETERIZED_GATES

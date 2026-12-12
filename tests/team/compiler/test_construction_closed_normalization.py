@@ -6,10 +6,10 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.registers import (
     schedule_register_program,
 )
-from flagquantum.compiler._construction.frontend.program import capture_program
+from flagquantum.compiler.frontends.python.program import capture_program
 from tests.team.compiler.test_construction_python_program import program_definition
 
 pytestmark = pytest.mark.unit

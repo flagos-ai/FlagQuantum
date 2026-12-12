@@ -5,12 +5,12 @@ from itertools import product
 import pytest
 
 from benchmarks.synthesis.verification import classical_apply, encode
-from flagquantum.compiler._construction.codegen.arithmetic import (
+from flagquantum.compiler.construction.codegen.arithmetic import (
     Schedule,
     _emit_arithmetic,
 )
-from flagquantum.compiler._construction.verification.profile import uint_type
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler.construction.verification.profile import uint_type
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,

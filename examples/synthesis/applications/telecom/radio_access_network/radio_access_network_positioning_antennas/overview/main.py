@@ -22,7 +22,7 @@ def run_example() -> None:
         "; residual penalty:",
         best.penalty,
     )
-    print(plot_results(workflow, Path("artifacts/development/radio-access-network")))
+    print(plot_results(workflow, Path("artifacts/validation/radio-access-network")))
 
 
 if __name__ == "__main__":

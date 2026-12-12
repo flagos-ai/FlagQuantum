@@ -28,8 +28,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
-from flagquantum.noise import depolarizing_channel
+import flagquantum.core.noise as fqn_noise
+from flagquantum.core.operators.channels import depolarizing_channel
 from flagquantum.runtime.executors.statevector import (
     BatchedStatevectorTrajectoryResult,
     run_noisy_statevector,
@@ -69,7 +69,7 @@ def _seeded_pair() -> (
     tuple[BatchedStatevectorTrajectoryResult, BatchedStatevectorTrajectoryResult]
 ):
     circuit = fq.Circuit(2).h(0).cx(0, 1)
-    model = fqn.NoiseModel().add("cx", depolarizing_channel(0.2))
+    model = fqn_noise.NoiseModel().add("cx", depolarizing_channel(0.2))
     serial = run_noisy_statevector(
         circuit,
         model,

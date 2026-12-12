@@ -18,7 +18,7 @@ additional recovery campaign is admitted by this report.
   parts retain 164 completed processes (41 warm-ups, 123 measurements), one
   monitor failure and 27 unattempted slots. The original 663-file inventory is
   unchanged byte for byte. Its collector is also unchanged.
-- [Continuation evidence](evidence/ftqc_mixed_cpu_continuation_20261025.json)
+- [Continuation evidence](../../artifacts/validation/ftqc_mixed_cpu_continuation_20261025.json)
   retains the new manifest, all 28 producer/watchdog records, the separate probe,
   raw file digests, seven new three-measurement median groups and the combined
   48-point ledger. Every point names its campaign. No completed original
@@ -124,7 +124,7 @@ import flagquantum as fq
 circuit = fq.Circuit(2).h(0).cx(0, 1).t(0).h(0).h(1)
 for mode in ("statevector", "mps", "tensor_network"):
     options = fq.ExecutionOptions(
-        mode=mode, device="cpu", precision="complex128",
+        method=mode, device="cpu", precision="complex128",
         allow_approximate=False, allow_backend_fallback=False,
     )
     probabilities = fq.run(

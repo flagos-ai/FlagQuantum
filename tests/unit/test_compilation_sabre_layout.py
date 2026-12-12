@@ -1,4 +1,5 @@
 import random
+from os import environ
 from unittest.mock import patch
 
 import pytest
@@ -81,11 +82,14 @@ def test_sabre_layout_is_never_worse_than_sabre_routing(
         gate_count=4 * rows * columns,
     )
 
-    # Preserve the previous single-trial regression values while verifying that
-    # the stronger search never sacrifices one of those known layouts.
-    with patch(
-        "flagquantum.compiler.topology.sabre._select_sabre_trials",
-        side_effect=lambda program, coupling, baseline: baseline,
+    # Pin the Python single-trial oracle. The selected backend is still used
+    # below for the same SWAP budgets and topology assertions.
+    with (
+        patch.dict(environ, {"FQ_RUST_STATIC_PIPELINE": "0"}),
+        patch(
+            "flagquantum.compiler.topology.sabre._select_sabre_trials",
+            side_effect=lambda program, coupling, baseline: baseline,
+        ),
     ):
         original_sabre = route_to_topology(program, coupling, strategy="sabre")
         original_layout = route_to_topology(program, coupling, strategy="sabre_layout")

@@ -29,7 +29,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 and older
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[2]
-_CENSUS_PATH = _ROOT / "tools" / "census_wire_vocabulary.py"
+_CENSUS_PATH = _ROOT / "tools" / "architecture" / "census_wire_vocabulary.py"
 _CONTRACT_PATH = _ROOT / "contracts" / "qubit-vocabulary-contract.toml"
 
 _SPEC = importlib.util.spec_from_file_location("census_wire_vocabulary", _CENSUS_PATH)
@@ -222,7 +222,7 @@ def test_the_repository_scan_separates_the_three_populations() -> None:
     # The unchanged _pauli_letters helper now lives in the private
     # stabilizer/_validation.py module, which this public-module census excludes.
     # Canonical names and compatibility aliases above retain their exact counts.
-    assert len(scanned.internal) == 251
+    assert len(scanned.internal) == 270
     assert scanned.aliases and scanned.internal
     aliases = {site.identifier: site.replacement for site in scanned.aliases}
     assert aliases["flagquantum/observables/__init__.py::Z::wire"] == "qubit"

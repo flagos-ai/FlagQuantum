@@ -5,6 +5,153 @@ compiler must reuse useful upstream work while preserving FlagQuantum IR,
 dependency direction, layout contracts, and independent correctness checks.
 Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
+## Native compiler integration in PR #1400
+
+### December 9 local qualification
+
+The call-chain follow-up at `670c68f6223a8c9185fe83017cf4ee1ba6494217`
+adds exact scalar dispatch to the existing immutable-artifact snapshot codec.
+Alternating paired measurements on frozen instruction trees from all 15 cases
+give a median snapshot-time ratio of 0.844 and a maximum of 0.866. These isolated
+codec results do not establish an end-to-end speedup. The serialization regression
+covers detached nested scalar metadata and stable artifact identity. The complete
+SDK-free regression passes 1,169 tests with two skips in 23.17 seconds.
+
+The 15-trial static three-way repeat gives median compilation and end-to-end
+ratios of 0.809 and 0.909 against Qiskit 2.6.2, with 14/15 end-to-end wins or ties
+and a maximum ratio of 1.035. All native output identities match the preceding
+source-wheel run, and gate counts and depths remain at or below Qiskit. Two dynamic
+repeats give median compilation ratios of 0.875 and 0.882, and end-to-end ratios
+of 0.982 and 0.975. Each dynamic repeat has 13/15 end-to-end wins or ties, with
+maximum ratios of 1.025 and 1.010. These dynamic measurements are slower relative
+to Qiskit than the preceding source-wheel run. Per-case timing qualification
+remains open. Main continues to fail XOR admission in the dynamic harness.
+
+Diagnostic Rust timers cover DAG construction, initialization, routing,
+translation, optimization, alternate-route selection, input parsing, and output
+packing across 120 executions. Input parsing and output packing have cross-case
+median times of 0.040 ms and 0.003 ms. The pipeline median is 1.903 ms. Instrumented
+timings include timer and stderr overhead, and nested stages overlap. All temporary
+Rust probes were removed before performance qualification.
+
+The updated macOS arm64 wheel is 10,018,681 bytes and includes both Rust and
+C/C++ extensions. Its installed SDK-free smoke covers static routing, dynamic
+feedback, serialization, and simulation. Existing local PyTorch dependencies and
+Cargo caches were reused. Linux and Windows qualification remains pending in CI.
+[Snapshot and call-chain evidence](../../artifacts/validation/native-compiler-20261209/scalar-snapshot-summary.json)
+
+The source distribution was subsequently built into a macOS arm64 wheel and
+installed in a separate virtual environment. Existing local PyTorch dependencies
+were linked individually, and Cargo reused its target cache. SDK-free static
+routing, feedback, serialization, and execution passed from outside the checkout.
+The source-built wheel passed 1,168 regression tests with two skips in 25.19
+seconds. Both distribution content checks and wheel RECORD verification passed.
+The wheel is 10,018,534 bytes and the source distribution is 5,705,497 bytes.
+
+Sequential 15-trial interleaved measurements on the full cohort gave static
+median compilation and end-to-end ratios of 0.811 and 0.908 against Qiskit.
+Dynamic ratios were 0.725 and 0.967. Static end-to-end wins remain 13/15,
+with a maximum ratio of 1.037. Dynamic wins remain 14/15, with a maximum ratio
+of 1.014. Static quality metrics remain at or below Qiskit throughout. The
+dynamic slow case changed from adder ladder to DNN line across runs, while
+native compilation was faster in all 15 dynamic cases. Per-case timing
+qualification and platform CI remain pending.
+[Source-build qualification](../../artifacts/validation/native-compiler-20261209/source-wheel-qualification.json)
+
+The follow-up at `50ec4b58e37a93ca9d92fc593bc615ffb36631fb` passes verified canonical sampling payloads directly
+to Rust, avoiding reconstruction of the full Python instruction sequence. The
+snapshot remains detached and hash-checked. Noncanonical inputs use the existing
+validated CircuitIR reader. Directed placements, wider devices, and tampered
+source identities have regression coverage.
+
+Diagnostic stage snapshots across all 15 cases match initialization resource
+counts and depth. Before the route selection adjustment, 13 final outputs also
+match those resource metrics. QFT ladder's two extra gates originate in the
+depth-ranked route choice. Requiring a finalist to preserve total gate count
+alongside CZ count and depth restores 78 gates and depth 47. QAOA ladder retains
+52 CZ gates versus Qiskit's 54. Every static case now has total gates, CZ count,
+total depth, and two-qubit depth at or below Qiskit's values. Resource snapshots
+alone do not prove gate-word equality.
+
+The complete macOS arm64 wheel is 10,018,667 bytes and contains both Rust
+extensions and the C/C++ extensions. Its RECORD hashes were verified. The
+extracted wheel passed 1,168 SDK-free regression tests with two skips, including
+compilation, simulation, dynamic feedback, and device artifact readback.
+
+| Native / Qiskit, wheel run | Static | Dynamic feedback |
+| --- | ---: | ---: |
+| Median compilation time | 0.813 | 0.718 |
+| Median end-to-end time | 0.906 | 0.959 |
+| End-to-end wins or ties | 13/15 | 14/15 |
+| Maximum end-to-end ratio | 1.043 | 1.031 |
+
+An earlier independent static repeat measured a 0.935 median end-to-end ratio
+and 1.082 maximum. Per-case timing parity and Linux/Windows qualification
+remain open. The table uses an uncontended static wheel confirmation following
+the regression and dynamic runs. Main still fails classical XOR admission in the dynamic
+harness. Evidence includes the diagnostic snapshots, source-overlay repeats,
+and final wheel runs.
+[Follow-up evidence](../../artifacts/validation/native-compiler-20261209/direct-payload-summary.json)
+
+The previous qualification below used a rebuilt Rust extension and existing
+C/C++ extensions. Its historical measurements remain available for comparison.
+
+The candidate includes main at `e6d0b07b25dafd680d658362de6d47f4430f42e0`.
+The fixed 15-case cohort was rerun against that source and Qiskit 2.6.2 using
+RX/RZ/CZ, seed 19, independent verification, and FlagQuantum simulation.
+Static trials use one warmup and five interleaved measurements. Dynamic
+feedback uses six interleaved measurements and 128 shots.
+
+| Native / Qiskit | Static | Dynamic feedback |
+| --- | ---: | ---: |
+| Median compilation time | 0.935 | 0.723 |
+| Median end-to-end time | 0.980 | 0.968 |
+| End-to-end wins or ties | 10/15 | 13/15 |
+| Maximum end-to-end ratio | 1.072 | 1.027 |
+
+Static CZ counts and depth never exceed Qiskit's results in this cohort.
+QAOA ladder uses 52 CZ gates versus 54. QFT ladder uses 80 total gates versus
+78, with equal CZ count and depth 37 versus 47. Main produces no verified
+dynamic result in this harness because its classical XOR admission fails.
+The replacement gate remains open.
+
+A bounded multi-route experiment increased the static median end-to-end ratio
+to 1.138, with six wins or ties and a maximum ratio of 1.513. Its source changes
+were removed after evaluation. The existing two-finalist route strategy remains
+in use.
+
+The current SDK-free source snapshot and rebuilt Rust extension passed 1,168
+regression tests with two skips. These runs use macOS arm64, release
+optimization level `s`, wheel mimalloc, and existing C/C++ extensions. A complete
+wheel rebuild and Linux/Windows qualification remain pending. Compressed raw
+reports and source identities are retained in
+[the local qualification evidence](../../artifacts/validation/native-compiler-20261209/summary.json).
+
+PR CI reference jobs failed during a 746,713,350-byte artifact transfer before
+test execution. A transfer attempt previously consumed the entire shared
+540-second deadline, preventing a useful resume. Each curl attempt now has a
+120-second bound while preserving the overall deadline, resumable bytes,
+redirect refresh, and SHA-256 verification. All 40 reference-environment tests
+pass, including a new timeout-resume case. Hosted packaging jobs failed before
+runner assignment and have no build logs, so platform packaging remains
+unverified.
+
+FlagQuantum owns CircuitIR semantics, wire order, layout, and readout mapping.
+The code in native_pipeline/src orchestrates the Rust compilation stages and
+converts circuit data internally. Applications use the FlagQuantum compiler API
+and CircuitIR throughout. The native path runs without either Python SDK.
+[Native pipeline](../../flagquantum/compiler/native_pipeline/src)
+
+The build bundles selected Qiskit 2.6.2 Rust crates in vendor/qiskit. The pinned
+revision and NOTICE document their source and license. Adapted components,
+including SABRE routing and CZ-basis synthesis, retain source attribution.
+[Vendored sources](../../flagquantum/compiler/native_pipeline/vendor/qiskit)
+· [Pinned revision](../../flagquantum/compiler/native_pipeline/vendor/qiskit/UPSTREAM_REVISION)
+· [NOTICE](../../NOTICE)
+
+The following audit covers earlier changes and their validation. Its dependency
+and packaging statements refer to those changes.
+
 ## Inspected sources
 
 The routing implementation was inspected directly at these release revisions on
@@ -199,7 +346,7 @@ print(compiled.metadata["routing"]["mapping_restored"])
 # True
 ```
 
-For a larger executable workflow, use `python -m examples.target_aware_compilation`.
+For a larger executable workflow, use `python -m examples.circuits.compiler.target_aware_compilation`.
 The path is `single_device_fast_path`; no distributed capability is added.
 
 This recovery port does not establish lower CZ counts, shorter compiled depth,

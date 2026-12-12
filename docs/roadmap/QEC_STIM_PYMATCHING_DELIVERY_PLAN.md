@@ -17,7 +17,7 @@ SDK and no-SDK installed acceptance passed. Full smoke/unit acceptance accounts
 for 21,162 passed and 344 runtime-skipped nodes; full integration accounts for
 12,183 passed and 276 runtime-skipped nodes. Completed records were merged
 without repeating completed tests. The per-configuration and source evidence is
-recorded in [the acceptance artifact](../../artifacts/development/qec_sdk_free_memory_export_20261119.json).
+recorded in [the acceptance artifact](../../artifacts/validation/qec_sdk_free_memory_export_20261119.json).
 
 ## Toric distance implementation candidate — 2026-11-18
 
@@ -33,7 +33,7 @@ consume captured original noisy text; exporting that text still requires the
 SDK. Recorded logical residuals are observations, not suppression or threshold
 claims. Final-head regressions and automatic CI remain publication gates;
 actual-main acceptance requires a separately authorized merge.
-See [the configuration records](../../artifacts/development/qec_toric_distance_acceptance_20261118.json).
+See [the configuration records](../../artifacts/validation/qec_toric_distance_acceptance_20261118.json).
 
 
 Status: phase one accepted; continuing compatibility/performance delivery,
@@ -1139,12 +1139,13 @@ Ruff, Black and strict Mypy passed for 11 Python files. Broad smoke/unit passed
 approved 2,400/3,600-second budgets. The owned temporary CPU extension was removed
 by inode and SHA-256 after testing. All 96 upstream files remain byte-identical;
 1,170 package members match source, wheel, sdist and installed artifacts.
-Final-head example, PR checks/review and actual-main acceptance remain separate
-publication gates. FTS-04/R03 and FTS-07/R08 remain partial;
-FTS-02/R04/M0-M5 remain unchanged. No research, performance, threshold or complete
-parity claim is added. Next: publish this qualified candidate, complete its
-actual-main acceptance, then propose arbitrary-data file writing and review the
-remaining pinned upstream inventory.
+[PR #1126](https://github.com/flagos-ai/FlagQuantum/pull/1126) merged this
+feature as `1afa810819bef16491375e65dabe2c25f371ce17`. The main revision passed
+[Main smoke](https://github.com/flagos-ai/FlagQuantum/actions/runs/42965731635).
+The [installed acceptance in #1127](https://github.com/flagos-ai/FlagQuantum/pull/1127)
+recorded 62 passing tests and one SDK-reference skip in a profile without Stim
+Python. The end-to-end example decoded 64 shots in four batches.
+FTS-04/R03 and FTS-07/R08 remain partially complete.
 
 ## Caller-owned shot-data writing candidate — 2026-11-11
 

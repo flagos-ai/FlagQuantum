@@ -7,8 +7,14 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any
 
-from ....kernels.catalog import KernelRequest, match_kernel_implementations
-from ....kernels.provenance import triton_compiler_provenance
+from flagquantum.simulation.kernels.catalog import (
+    KernelImplementation,
+    KernelRequest,
+    match_kernel_implementations,
+)
+from flagquantum.simulation.kernels.dispatch import _find_cataloged_kernel
+from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
+
 from .environment import mode
 
 
@@ -27,8 +33,18 @@ class KernelDecision:
     compiler_identity_status: str | None = None
     integration_path: str | None = None
     semantic_id: str | None = None
-    implementation_id: str | None = None
+    implementation: KernelImplementation | None = field(default=None, repr=False)
     catalog_mismatches: tuple[str, ...] = ()
+
+    @property
+    def implementation_id(self) -> str | None:
+        return self.implementation.implementation_id if self.implementation else None
+
+    def require_implementation(self) -> KernelImplementation:
+        """Return the entry selected for an accelerated launch."""
+        if self.implementation is None:
+            raise RuntimeError(f"No catalog implementation selected for {self.feature}")
+        return self.implementation
 
     @property
     def accelerated(self) -> bool:
@@ -234,12 +250,9 @@ def select_cataloged_triton_kernel(
     """
 
     match = match_kernel_implementations(request)
-    candidate_ids = {
-        candidate.implementation.implementation_id for candidate in match.candidates
-    }
-    catalog_supported = implementation_id in candidate_ids
+    implementation = _find_cataloged_kernel(match, implementation_id)
     mismatch_codes: tuple[str, ...] = ()
-    if not catalog_supported:
+    if implementation is None:
         rejection = next(
             (
                 rejection
@@ -258,7 +271,7 @@ def select_cataloged_triton_kernel(
     decision = select_triton_kernel(
         feature,
         requested=requested,
-        supported=runtime_supported and catalog_supported,
+        supported=runtime_supported and implementation is not None,
         available=available,
         device_runtime_provider=device_runtime_provider,
         device_type=request.device,
@@ -268,7 +281,7 @@ def select_cataloged_triton_kernel(
     return replace(
         decision,
         semantic_id=request.semantic_id,
-        implementation_id=implementation_id if decision.accelerated else None,
+        implementation=implementation if decision.accelerated else None,
         catalog_mismatches=mismatch_codes,
     )
 

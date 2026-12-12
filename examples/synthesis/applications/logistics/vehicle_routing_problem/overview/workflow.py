@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import torch
 
-from flagquantum.algorithms import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
 
 from . import problem, quantum
 

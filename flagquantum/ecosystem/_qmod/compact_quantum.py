@@ -7,10 +7,11 @@ from collections.abc import Mapping
 from itertools import groupby
 from typing import TYPE_CHECKING
 
+from flagquantum.compiler.construction.composition import controlled_instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ...compiler.optimization.state_preparation_synthesis import _synthesize_real_state
-from ...core._composition import controlled_instruction
 from ...core.controlled import _clean_mcx_instructions
-from ...core.ir import Instruction
 from .basis_regions import (
     Effect,
     Frame,
@@ -518,7 +519,7 @@ def candidate_tape(
 
 
 def emit_compact_region(owner: _Adapt, tape: Tape) -> None:
-    from ...compiler._construction.codegen.gate_tape import pack_gate_templates
+    from flagquantum.compiler.construction.codegen.gate_tape import pack_gate_templates
 
     token = owner.syntax.name
     ports = tuple(

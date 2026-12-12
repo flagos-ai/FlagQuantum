@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from flagquantum.testing import require_mps_numerical_certification
+from flagquantum_validation import require_mps_numerical_certification
 
 
 def main():

@@ -263,7 +263,7 @@ def test_the_automatic_choice_is_always_accepted_by_deployment() -> None:
     candidate set without the deployment contract accepting its plan.
     """
 
-    from flagquantum.deployment.routing_evidence import (
+    from flagquantum.compiler.artifacts.routing_evidence import (
         DeploymentRoutingEvidenceError,
         validate_deployment_routing_plan,
     )
@@ -449,15 +449,7 @@ def test_strategy_imports_preserve_records_and_serialized_evidence(
 
 @pytest.mark.parametrize(
     "name",
-    (
-        "_estimate_routing_cost",
-        "_estimate_swap_plan",
-        "_plan_sabre_for_topology",
-        "_select_routing_strategy",
-        "_count_sabre_orientation_swaps",
-        "_plan_sabre_trial",
-        "_select_sabre_trials",
-    ),
+    ("_select_routing_strategy",),
 )
 def test_retained_private_routing_helpers_are_canonical_aliases(name: str) -> None:
     from flagquantum.compiler.topology import routing, routing_strategy

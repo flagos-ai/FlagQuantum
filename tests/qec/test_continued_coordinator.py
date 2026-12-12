@@ -58,7 +58,7 @@ def options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> run.Options:
         "a800-172",
         tmp_path / "study",
         archive.ROOT
-        / "docs/development/evidence/qec_ai_ising_a800_20261025/requirements.lock",
+        / "artifacts/validation/qec_ai_ising_a800_20261025/requirements.lock",
     )
 
 
@@ -299,7 +299,7 @@ def test_source_package_refuses_old_score_arrays(
 ) -> None:
     root = tmp_path / "source"
     monkeypatch.setattr(archive, "ROOT", root)
-    evidence = root / "docs/development/evidence"
+    evidence = root / "artifacts/validation"
     for name in ("manifest.json", "results.json", "choices.json", "audit.json"):
         path = evidence / "qec_ai_ising_a800_20261025/a800_172" / name
         path.parent.mkdir(parents=True, exist_ok=True)

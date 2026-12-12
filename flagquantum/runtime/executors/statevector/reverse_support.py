@@ -9,7 +9,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR, _normalize_angle
+from flagquantum.core.ir.circuit import CircuitIR, _normalize_angle
+
 from ...builder_compilation import CompiledInstruction
 from .environment import get_bool
 from .kernel_dispatch import KernelDispatchEvidence

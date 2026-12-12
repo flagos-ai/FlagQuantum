@@ -4,22 +4,22 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._construction.codegen.register_expansion import (
+from flagquantum.compiler.construction.codegen.register_expansion import (
     expand_register_calls,
 )
-from flagquantum.compiler._construction.frontend.program import capture_program
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     verify_register_program,
 )
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler.frontends.python.program import capture_program
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Operation,
     Region,
     Value,
     ValueId,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from tests.team.compiler.test_construction_python_program import program_definition
 from tests.team.compiler.test_construction_register_calls import chain, identity
 

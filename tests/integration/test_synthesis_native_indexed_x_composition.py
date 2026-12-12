@@ -8,16 +8,16 @@ import torch
 import flagquantum as fq
 from flagquantum import synth
 from flagquantum.compiler import ResourceEstimate
-from flagquantum.compiler._construction.codegen.registers import (
+from flagquantum.compiler.construction.codegen.registers import (
     RegisterCandidate,
     schedule_register_program,
 )
-from flagquantum.compiler._construction.frontend.python import _QuantumFunction
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     Constraints,
     select_register_program,
 )
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
 from tests.integration.test_synthesis_native_exact_numbers import definition
 from tests.register_program_cases import Registers
 

@@ -12,10 +12,15 @@ import torch
 
 import flagquantum as fq
 import flagquantum.runtime as runtime
-from flagquantum.runtime.result import MeasurementResult
-from tools import public_api_snapshot
+from flagquantum.runtime.results import MeasurementResult
+from tools.architecture import public_api_snapshot
 
 pytestmark = pytest.mark.unit
+
+
+_RUNTIME_CUTOVER_EXPORTS = tuple(
+    json.loads(public_api_snapshot.NAMESPACE_CUTOVER.read_text())["runtime_exports"]
+)
 
 
 @pytest.fixture
@@ -24,7 +29,9 @@ def admission(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "terminal_instrument_sampling"
     ]
     contract["implementation_required"] = False
-    monkeypatch.setattr(runtime, "__all__", tuple(contract["namespace_prefix"]))
+    monkeypatch.setattr(
+        runtime, "__all__", (*contract["namespace_prefix"], *_RUNTIME_CUTOVER_EXPORTS)
+    )
     monkeypatch.setattr(
         runtime,
         "_EXPORTS",
@@ -63,7 +70,11 @@ def test_activation_requires_the_exact_runtime_only_entry(
 ) -> None:
     admission["implementation_required"] = True
     assert public_api_snapshot._validate_terminal_instrument_admission(admission)
-    monkeypatch.setattr(runtime, "__all__", (*runtime.__all__, "sample_terminal"))
+    monkeypatch.setattr(
+        runtime,
+        "__all__",
+        (*admission["namespace_prefix"], "sample_terminal", *_RUNTIME_CUTOVER_EXPORTS),
+    )
     monkeypatch.setattr(runtime, "sample_terminal", declared_entry, raising=False)
     assert public_api_snapshot._validate_terminal_instrument_admission(admission) == []
 
@@ -83,7 +94,11 @@ def test_root_alias_is_not_admitted_even_when_runtime_entry_is_correct(
     admission: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     admission["implementation_required"] = True
-    monkeypatch.setattr(runtime, "__all__", (*runtime.__all__, "sample_terminal"))
+    monkeypatch.setattr(
+        runtime,
+        "__all__",
+        (*admission["namespace_prefix"], "sample_terminal", *_RUNTIME_CUTOVER_EXPORTS),
+    )
     monkeypatch.setattr(runtime, "sample_terminal", declared_entry, raising=False)
     monkeypatch.setattr(fq, "sample_terminal", declared_entry, raising=False)
     assert any(
@@ -126,7 +141,11 @@ def test_signature_drift_cannot_be_hidden_by_a_contract_edit(
 ) -> None:
     admission["implementation_required"] = True
     admission["signature"] = signature
-    monkeypatch.setattr(runtime, "__all__", (*runtime.__all__, "sample_terminal"))
+    monkeypatch.setattr(
+        runtime,
+        "__all__",
+        (*admission["namespace_prefix"], "sample_terminal", *_RUNTIME_CUTOVER_EXPORTS),
+    )
     monkeypatch.setattr(runtime, "sample_terminal", declared_entry, raising=False)
     assert any(
         "signature differs" in error

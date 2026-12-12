@@ -7,7 +7,8 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from ....core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+
 from .errors import NonlocalMPSCompilationError
 
 

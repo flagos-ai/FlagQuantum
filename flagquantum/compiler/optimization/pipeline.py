@@ -3,22 +3,33 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import Any
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+import torch
+
+from flagquantum.core.ir.circuit import (
+    CircuitIR,
+    Instruction,
+    MeasurementNode,
+    ObservableNode,
+    ensure_circuit_ir,
+)
+
+from ...core.runtime_config import RuntimeConfig
 from .commutation import _reuse_commutation_analysis
 from .optimization_levels import DEFAULT_OPTIMIZATION_LEVEL, optimization_level_stages
 from .pass_manager import PassBinding, PassManager, PassRegistry
 from .pass_registry import default_pass_registry
 
 
-def _as_ir(circuit_or_ir: Any) -> CircuitIR:
-    return ensure_circuit_ir(circuit_or_ir)
-
-
 def _with_recorded_level(
-    ir: CircuitIR, level: int, admitted: tuple[str, ...] = ()
+    ir: CircuitIR,
+    level: int,
+    admitted: tuple[str, ...] = (),
+    *,
+    instructions: tuple[Instruction, ...] | None = None,
+    runtime_config: RuntimeConfig | None = None,
 ) -> CircuitIR:
     """Record the level the caller asked for, so the request is readable.
 
@@ -34,10 +45,16 @@ def _with_recorded_level(
     """
 
     metadata = dict(ir.metadata)
+    if runtime_config is not None:
+        metadata["runtime_config"] = runtime_config.to_manifest()
     metadata["optimization"] = {"level": level}
     if admitted:
         metadata["admitted_passes"] = list(admitted)
-    return replace(ir, metadata=metadata)
+    return replace(
+        ir,
+        instructions=ir.instructions if instructions is None else instructions,
+        metadata=metadata,
+    )
 
 
 def _registry_admitting(
@@ -89,7 +106,7 @@ def _optimize_to_fixed_point(
     """
 
     stages = optimization_level_stages(optimization_level)
-    ir = _as_ir(circuit_or_ir)
+    ir = ensure_circuit_ir(circuit_or_ir)
     admitted = tuple((passes or {}).keys())
     sequence = (*stages, *admitted)
     if not sequence:
@@ -98,4 +115,84 @@ def _optimize_to_fixed_point(
         optimized = PassManager(
             _registry_admitting(passes, registry_factory=registry_factory)
         ).to_fixed_point(ir, sequence)
+    return _with_recorded_level(optimized, optimization_level, admitted)
+
+
+def _same_round_value(left: object, right: object) -> bool:
+    """Compare a native round without scalar coercion or losing autograd identity."""
+    if left is right:
+        return True
+    if isinstance(left, torch.Tensor) or isinstance(right, torch.Tensor):
+        return (
+            isinstance(left, torch.Tensor)
+            and isinstance(right, torch.Tensor)
+            and not (left.requires_grad or right.requires_grad)
+            and left.dtype == right.dtype
+            and left.device == right.device
+            and torch.equal(left, right)
+        )
+    if type(left) is type(right) and isinstance(
+        left, (CircuitIR, Instruction, MeasurementNode, ObservableNode)
+    ):
+        return all(
+            _same_round_value(getattr(left, field.name), getattr(right, field.name))
+            for field in fields(left)
+        )
+    if isinstance(left, Mapping) and isinstance(right, Mapping):
+        return left.keys() == right.keys() and all(
+            _same_round_value(left[key], right[key]) for key in left
+        )
+    if isinstance(left, (list, tuple)) and type(left) is type(right):
+        assert isinstance(right, (list, tuple))
+        return len(left) == len(right) and all(
+            _same_round_value(a, b) for a, b in zip(left, right, strict=True)
+        )
+    comparison = left == right
+    all_equal = getattr(comparison, "all", None)
+    return bool(all_equal() if callable(all_equal) else comparison)
+
+
+def _optimize_native_with_passes(
+    source: CircuitIR,
+    passes: Mapping[str, PassBinding],
+    runtime_config: RuntimeConfig,
+    *,
+    optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
+    registry_factory: Callable[[], PassRegistry] = default_pass_registry,
+    optimize_instructions: (
+        Callable[[CircuitIR, int], tuple[Instruction, ...]] | None
+    ) = None,
+    record_runtime_config: bool = True,
+) -> CircuitIR:
+    """Run one native optimization stage before the admitted passes each round."""
+    from .upstream_targetless import _optimized_instructions
+
+    transform = optimize_instructions or _optimized_instructions
+    admitted = tuple(passes)
+    manager = PassManager(
+        _registry_admitting(passes, registry_factory=registry_factory)
+    )
+    if record_runtime_config:
+        source = replace(
+            source,
+            metadata={
+                **source.metadata,
+                "runtime_config": runtime_config.to_manifest(),
+            },
+        )
+    optimized_instructions: tuple[Instruction, ...] | None = None
+
+    def optimize_round(program: CircuitIR) -> CircuitIR:
+        nonlocal optimized_instructions
+        if optimized_instructions is not None and _same_round_value(
+            program.instructions, optimized_instructions
+        ):
+            # A metadata-only pass does not require another synthesis of the same gates.
+            return program
+        optimized_instructions = transform(program, optimization_level)
+        return replace(program, instructions=optimized_instructions)
+
+    optimized = manager._to_fixed_point(
+        source, admitted, before_round=optimize_round, equivalent=_same_round_value
+    )
     return _with_recorded_level(optimized, optimization_level, admitted)

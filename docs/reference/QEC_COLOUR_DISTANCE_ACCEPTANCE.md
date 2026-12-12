@@ -64,4 +64,4 @@ python -m examples.qec.colour_distance_acceptance 15 z
 In an embedded build with Stim 1.16.0, the JSON reports `"status": "passed"`,
 `"distance": 15` and `"syndrome_reproduced": 64`.
 
-Raw per-configuration evidence: [JSON](../../artifacts/development/qec_colour_distance_acceptance_20261118.json).
+Raw per-configuration evidence: [JSON](../../artifacts/validation/qec_colour_distance_acceptance_20261118.json).

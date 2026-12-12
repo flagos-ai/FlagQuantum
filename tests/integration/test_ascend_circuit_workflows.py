@@ -13,9 +13,10 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as noise
-from flagquantum.algorithms import transverse_field_ising
-from flagquantum.core.operator_schema import OPERATOR_SCHEMAS
+from flagquantum.algorithms.many_body.spin import transverse_field_ising
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators import channels
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 from flagquantum.qec import DetectorErrorModel, get_decoder
 from flagquantum.qec.decoders._ai.predecoder import Predecoder
 from flagquantum.qec.decoders._ai.training import Trainer
@@ -57,7 +58,7 @@ def activate_ascend() -> Iterator[None]:
 
 def _options(mode: str, device: str, dtype: torch.dtype) -> fq.ExecutionOptions:
     return fq.ExecutionOptions(
-        mode=mode,
+        method=mode,
         device=device,
         precision=str(dtype).split(".")[-1],
         allow_backend_fallback=False,
@@ -107,7 +108,7 @@ def test_autograd(mode: str, dtype: torch.dtype) -> None:
 def test_seeded_samples(mode: str, dtype: torch.dtype) -> None:
     circuit = fq.Circuit(3, dtype=dtype).h(0).cx(0, 1).cx(1, 2)
     options = fq.ExecutionOptions(
-        mode=mode,
+        method=mode,
         device="flagos:0",
         precision=str(dtype).split(".")[-1],
         shots=64,
@@ -208,14 +209,14 @@ def test_explicit_sampling_generator(dtype: torch.dtype) -> None:
 @pytest.mark.parametrize("name", NOISE_FACTORIES)
 def test_noise_channel(name: str, dtype: torch.dtype) -> None:
     def execute(device: str) -> torch.Tensor:
-        channel = getattr(noise, name)(
+        channel = getattr(channels, name)(
             *NOISE_FACTORIES[name], dtype=dtype, device=device
         )
         two_wire = name == "two_qubit_depolarizing_channel"
         circuit = fq.Circuit(2, device=device, dtype=dtype).h(0).ry(1, 0.31).cx(0, 1)
         if not two_wire:
             circuit.x(1)
-        model = noise.NoiseModel().add("cx" if two_wire else "x", channel)
+        model = NoiseModel().add("cx" if two_wire else "x", channel)
         return fq.run(
             circuit,
             noise_model=model,

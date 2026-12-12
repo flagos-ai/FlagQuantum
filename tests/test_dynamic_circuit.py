@@ -10,11 +10,11 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.deployment as deployment
+import flagquantum.compute.remote.package as deployment_package
 import flagquantum.errors as fqe
 from flagquantum.compiler import CouplingMap
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.deployment import CloudBackendProfile
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.experimental.controlled_pauli import (
     controlled_pauli,
@@ -476,7 +476,7 @@ def test_dynamic_deployment_package_is_sealed_and_provider_submittable() -> None
         metadata={"experiment": "bell-feedback"},
     )
 
-    assert deployment.validate_deployment_package(package) is package
+    assert deployment_package.validate_deployment_package(package) is package
     assert package.qasm_version == 3.0
     assert package.shots == 256
     assert package.metadata["dynamic_circuit"] is True
@@ -490,17 +490,17 @@ def test_dynamic_deployment_package_is_sealed_and_provider_submittable() -> None
 
     tampered = replace(package, qasm=package.qasm + "// tampered\n")
     with pytest.raises(
-        deployment.DeploymentPackageIdentityError,
+        deployment_package.DeploymentPackageIdentityError,
         match="QASM",
     ):
-        deployment.validate_deployment_package(tampered)
+        deployment_package.validate_deployment_package(tampered)
 
     class RecordingProvider:
         def __init__(self):
             self.package = None
 
         def run(self, submitted):
-            deployment.validate_deployment_package(submitted)
+            deployment_package.validate_deployment_package(submitted)
             self.package = submitted
             return {"task_id": "dynamic-1", "shots": submitted.shots}
 
@@ -640,7 +640,7 @@ def test_dynamic_deployment_routes_to_backend_topology_and_seals_evidence() -> N
 
     assert not report.compatible
     assert "dynamic_capability_fact_missing:mid_circuit_measurement" in report.blockers
-    assert deployment.validate_deployment_package(package) is package
+    assert deployment_package.validate_deployment_package(package) is package
     assert package.metadata["compiled"] is True
     routing = package.metadata["routing_plan"]
     assert routing["inserted_swap_count"] == 2

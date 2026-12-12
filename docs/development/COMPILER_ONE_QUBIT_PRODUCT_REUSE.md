@@ -57,7 +57,7 @@ capacity, cross-SDK results, or a superiority claim. The initial eager-product
 prototype made singleton processing approximately 18% slower and was rejected;
 the final path avoids that multiplication, with a focused regression test.
 
-The [raw samples and source fingerprint](evidence/one-qubit-product-reuse-development.json)
+The [raw samples and source fingerprint](../../artifacts/validation/one-qubit-product-reuse-development.json)
 are retained. Reproduce from a checkout containing the parent Git revision:
 
 ```bash

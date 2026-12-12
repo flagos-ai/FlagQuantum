@@ -31,14 +31,14 @@ def run_example() -> None:
         *(
             sum(row.count for row in values)
             for values in (workflow.optimized, workflow.uniform)
-        )
+        ),
     )
     print("Five lowest observed penalized costs:", workflow.optimized[:5])
     print("Best actually observed:", best)
     print("Observed sets:", selected_sets(workflow.model, best.decisions))
     print("Exact minimum words:", workflow.classical)
     print("One exact solution:", selected_sets(workflow.model, workflow.classical[0]))
-    path = Path("artifacts/development/set-cover")
+    path = Path("artifacts/validation/set-cover")
     print(draw_trace(workflow, path / "cost-trace.png"))
     print(draw_histogram(workflow, path / "cost-histogram.png"))
 

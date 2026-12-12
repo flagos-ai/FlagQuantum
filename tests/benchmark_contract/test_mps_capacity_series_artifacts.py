@@ -11,11 +11,11 @@ import pytest
 
 from benchmarks.audit_results import audit_paths
 from flagquantum.runtime.observability.evidence import verify_evidence_artifact
-from tools.sanitize_public_evidence import sanitize_text
+from tools.release.sanitize_public_evidence import sanitize_text
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
 ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / "artifacts/development/mps_capacity_series_20261023"
+DATA = ROOT / "artifacts/validation/mps_capacity_series_20261023"
 SOURCE_COMMIT = "4f23154fe9d944ce3f1e801701d59150138b3bd0"
 
 

@@ -54,8 +54,11 @@ def test_qiskit_gate_requires_both_complete_certified_lanes(result: str) -> None
         in commands["run"]
     )
     gate = jobs["qiskit-optional"]
-    assert gate["if"] == "${{ !cancelled() }}"
-    assert gate["needs"] == "qiskit-compat"
+    assert gate["if"] == (
+        "${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), "
+        "'qiskit-optional') }}"
+    )
+    assert gate["needs"] == ["plan", "qiskit-compat"]
     command = gate["steps"][0]["run"].replace(
         "${{ needs.qiskit-compat.result }}", result
     )
@@ -149,7 +152,7 @@ def test_hosted_wheel_cache_does_not_restore_installed_environments() -> None:
         "runner.arch",
         "py312",
         "matrix.qiskit",
-        "dependency-policy.toml",
+        "config/dependency-policy.toml",
     ):
         assert component in cache["with"]["key"]
     assert "restore-keys" not in cache["with"]

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 import torch
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 _S = 2**-0.5
 

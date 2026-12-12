@@ -15,7 +15,12 @@ operator vocabulary the repository already owns.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from ..diagnostics import LevelDiagnostic, _diagnostic
+from .call_verifier import call_signature, has_call_profile, verify_call_structure
+from .kraus import kraus_error
+from .matrix import matrix_error
 from .model import (
     CONSTANT_OPCODE,
     MEASURE_OPCODE,
@@ -24,11 +29,14 @@ from .model import (
     VALUE_KINDS,
     BlockRecord,
     FunctionRecord,
+    OpcodeSignature,
     Operation,
     ProgramRecord,
     ValueRef,
     opcode_signature,
 )
+from .register_verifier import validate_register_declaration, verify_register_block
+from .scalar import scalar_literal_error
 
 __all__ = ("verify_program_record",)
 
@@ -48,20 +56,49 @@ def verify_program_record(record: ProgramRecord) -> tuple[LevelDiagnostic, ...]:
     """
     from .physical import is_physical_record, verify_physical_program
 
-    if is_physical_record(record):
+    call_profile = has_call_profile(record)
+    if is_physical_record(record) and not call_profile:
         return verify_physical_program(record)
-    diagnostics: list[LevelDiagnostic] = []
+    diagnostics: list[LevelDiagnostic] = (
+        verify_call_structure(record) if call_profile else []
+    )
+    callees = (
+        {function.name: function for function in record.functions}
+        if call_profile
+        else None
+    )
     if not record.functions:
         diagnostics.append(
             _diagnostic("program.function_arity", "a program record needs one function")
         )
     for function in record.functions:
-        diagnostics.extend(_verify_function(function))
+        diagnostics.extend(_verify_function(function, callees))
     return tuple(diagnostics)
 
 
-def _verify_function(function: FunctionRecord) -> list[LevelDiagnostic]:
+def _verify_function(
+    function: FunctionRecord, callees: Mapping[str, FunctionRecord] | None = None
+) -> list[LevelDiagnostic]:
     diagnostics: list[LevelDiagnostic] = []
+    if function.basis_vector is not None and function.blocks:
+        diagnostics.append(
+            _diagnostic(
+                "program.register_type", "basis descriptor requires a declaration"
+            )
+        )
+    if not function.blocks and function.registers is not None:
+        if function.entry != "entry":
+            diagnostics.append(
+                _diagnostic(
+                    "program.entry_missing",
+                    "a declaration requires the default entry name",
+                )
+            )
+        try:
+            validate_register_declaration(function)
+        except (ValueError, TypeError) as exc:
+            diagnostics.append(_diagnostic("program.register_type", str(exc)))
+        return diagnostics
     if not function.blocks:
         diagnostics.append(
             _diagnostic(
@@ -87,7 +124,11 @@ def _verify_function(function: FunctionRecord) -> list[LevelDiagnostic]:
 
     arguments = {block.name: block.arguments for block in function.blocks}
     for block in function.blocks:
-        diagnostics.extend(_verify_block(block, arguments, known))
+        signatures, register_diagnostics = verify_register_block(
+            function, block, callees or {}
+        )
+        diagnostics.extend(register_diagnostics)
+        diagnostics.extend(_verify_block(block, arguments, known, callees, signatures))
     return diagnostics
 
 
@@ -95,6 +136,8 @@ def _verify_block(
     block: BlockRecord,
     arguments: dict[str, tuple[ValueRef, ...]],
     known: set[str],
+    callees: Mapping[str, FunctionRecord] | None = None,
+    register_signatures: Mapping[int, OpcodeSignature] | None = None,
 ) -> list[LevelDiagnostic]:
     """Verify one block, including the values its operations define and consume."""
 
@@ -157,14 +200,29 @@ def _verify_block(
         for value in edge.values:
             consumers[value] = consumers.get(value, 0) + 1
 
-    owned, operation_diagnostics = _verify_operations(block, consumers)
+    for value in block.return_values or ():
+        consumers[value] = consumers.get(value, 0) + 1
+    owned, operation_diagnostics = _verify_operations(
+        block, consumers, callees, register_signatures
+    )
+    defined = set((*block.arguments, *owned))
+    for value in block.return_values or ():
+        if value not in defined:
+            diagnostics.append(
+                _diagnostic(
+                    "program.value_undefined", f"return uses undefined {value!r}"
+                )
+            )
     diagnostics.extend(operation_diagnostics)
     diagnostics.extend(_verify_linearity(block, owned, consumers))
     return diagnostics
 
 
 def _verify_operations(
-    block: BlockRecord, consumers: dict[ValueRef, int]
+    block: BlockRecord,
+    consumers: dict[ValueRef, int],
+    callees: Mapping[str, FunctionRecord] | None = None,
+    register_signatures: Mapping[int, OpcodeSignature] | None = None,
 ) -> tuple[tuple[ValueRef, ...], list[LevelDiagnostic]]:
     """Type every operation, and return the linear values the block owns.
 
@@ -180,7 +238,34 @@ def _verify_operations(
     live = set(block.arguments)
     results: list[ValueRef] = []
     for position, operation in enumerate(block.operations):
-        signature = opcode_signature(operation.opcode)
+        error = (
+            matrix_error(operation.matrix, len(operation.operands))
+            if operation.opcode == "any"
+            else (
+                "only explicit unitary leaves may carry matrix data"
+                if operation.matrix is not None
+                else None
+            )
+        )
+        if error is not None:
+            diagnostics.append(_diagnostic("program.matrix_invalid", error))
+        channel_error = (
+            kraus_error(operation.kraus, len(operation.operands))
+            if operation.opcode == "kraus"
+            else (
+                "only channel leaves may carry Kraus data"
+                if operation.kraus is not None
+                else None
+            )
+        )
+        if channel_error is not None:
+            diagnostics.append(_diagnostic("program.matrix_invalid", channel_error))
+        signature = (
+            call_signature(operation, callees)
+            if operation.opcode == "call" and callees is not None
+            else opcode_signature(operation.opcode, arity=len(operation.operands))
+        )
+        signature = (register_signatures or {}).get(position, signature)
         if signature is None:
             diagnostics.append(
                 _diagnostic(
@@ -190,7 +275,9 @@ def _verify_operations(
                 )
             )
             continue
-        diagnostics.extend(_verify_operation_shape(block, position, operation))
+        diagnostics.extend(
+            _verify_operation_shape(block, position, operation, signature)
+        )
         diagnostics.extend(_verify_conditions(block, position, operation, live))
         bound = tuple(value for _, value in operation.parameters)
         for value in (*operation.operands, *bound):
@@ -227,9 +314,25 @@ def _verify_conditions(
 
     clauses = operation.condition_clauses
     if not clauses:
+        if operation.opcode == "bool_select":
+            return [
+                _diagnostic(
+                    "program.condition_target", "bool_select requires a condition"
+                )
+            ]
         return []
     diagnostics: list[LevelDiagnostic] = []
-    if operation.opcode in {CONSTANT_OPCODE, MEASURE_OPCODE, RESET_OPCODE}:
+    if operation.opcode in {
+        "call",
+        "split_register",
+        "join_register",
+        CONSTANT_OPCODE,
+        MEASURE_OPCODE,
+        RESET_OPCODE,
+        "bool_zero",
+        "bool_one",
+        "bool_xor",
+    }:
         diagnostics.append(
             _diagnostic(
                 "program.condition_target",
@@ -294,11 +397,16 @@ def _verify_conditions(
 
 
 def _verify_operation_shape(
-    block: BlockRecord, position: int, operation: Operation
+    block: BlockRecord,
+    position: int,
+    operation: Operation,
+    signature: OpcodeSignature | None = None,
 ) -> list[LevelDiagnostic]:
     """Type one operation against its opcode signature, ignoring liveness."""
 
-    signature = opcode_signature(operation.opcode)
+    signature = signature or opcode_signature(
+        operation.opcode, arity=len(operation.operands)
+    )
     assert signature is not None  # caller checked; narrows for the type checker
     diagnostics: list[LevelDiagnostic] = []
     if len(operation.operands) != signature.arity:
@@ -376,6 +484,10 @@ def _verify_operation_shape(
                 "constant without stating its value",
             )
         )
+    elif operation.opcode == CONSTANT_OPCODE:
+        error = scalar_literal_error(operation.literal)
+        if error is not None:
+            diagnostics.append(_diagnostic("program.result_kind", error))
     return diagnostics
 
 
@@ -426,7 +538,9 @@ def _verify_linearity(
                     f"{count} consumers",
                 )
             )
-        elif count == 0 and block.terminator == "branch":
+        elif count == 0 and (
+            block.terminator == "branch" or block.return_values is not None
+        ):
             diagnostics.append(
                 _diagnostic(
                     "value.linear_unconsumed",

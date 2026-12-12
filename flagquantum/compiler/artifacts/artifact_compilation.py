@@ -8,6 +8,9 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING, Literal, overload
+
+from flagquantum.core.ir.circuit import CircuitIR
 
 from ...core._artifacts import (
     ArtifactKind,
@@ -15,10 +18,10 @@ from ...core._artifacts import (
     ProgramArtifactV2,
     ProgramArtifactV3,
 )
-from ...core.ir import CircuitIR
+from ...core.artifacts.compilation._v5 import CompilationEvidenceBundleV5
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
-from ..formats.target_emission import TargetEmissionResult, emit_legalized_target
+from ..formats.target_emission import TargetEmissionResult
 from ..lowering.target_legalization import (
     TargetLegalizationResult,
     legalize_circuit_for_target,
@@ -26,8 +29,11 @@ from ..lowering.target_legalization import (
 from ..topology.coupling import CouplingMap
 from ..topology.directed_topology import DirectedCouplingMap
 from .physical_plan import PhysicalCircuitPlan, build_physical_circuit_plan
-from .target_artifact import build_target_artifact
-from .target_conformance import TargetConformanceResult, verify_target_emission
+from .target_artifact import _build_verified_target_artifact
+from .target_conformance import TargetConformanceResult, _emit_and_verify_target
+
+if TYPE_CHECKING:
+    from .projected_feedback_handoff import FeedbackCompilationArtifact
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -149,13 +155,13 @@ class ArtifactCompilationResult:
         target = self.executable_artifact.target
         if compilation is None or target is None:
             raise ValueError("executable artifact lacks compilation evidence")
+        program_hash = self.legalization.program.content_hash
         if (
-            self.emission.source_circuit_hash != self.legalization.program.content_hash
+            self.emission.source_circuit_hash != program_hash
             or self.emission.target_legalization_identity
             != self.legalization.legalization_identity
             or self.conformance.emission_identity != self.emission.emission_identity
-            or self.executable_artifact.circuit_content_hash
-            != self.legalization.program.content_hash
+            or self.executable_artifact.circuit_content_hash != program_hash
             or target["snapshot_id"] != self.legalization.target_snapshot_id
             or compilation["target_legalization_identity"]
             != self.legalization.legalization_identity
@@ -197,6 +203,7 @@ class ArtifactCompilationResult:
         object.__setattr__(self, "compilation_identity", expected)
 
 
+@overload
 def compile_circuit_artifact_for_target(
     artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
     *,
@@ -212,46 +219,133 @@ def compile_circuit_artifact_for_target(
     max_routing_added_operations: int = 256,
     max_direction_added_operations: int = 256,
     max_schedule_depth: int | None = None,
-) -> ArtifactCompilationResult:
-    """Compile a fully bound circuit artifact through every verified stage."""
+    evidence_version: None = None,
+) -> ArtifactCompilationResult: ...
 
-    binding = artifact if isinstance(artifact, CircuitArtifactBindingResult) else None
-    if binding is not None:
-        circuit_artifact = binding.bound_artifact
-        source_identity = binding.source_artifact_identity
-        binding_identity = binding.binding_identity
-    elif isinstance(artifact, ProgramArtifactV2):
-        circuit_artifact = artifact
-        source_identity = artifact.artifact_identity
-        binding_identity = None
-    else:
-        raise TypeError(
-            "artifact must be a ProgramArtifactV2 or CircuitArtifactBindingResult"
-        )
 
-    if (
-        circuit_artifact.kind is not ArtifactKind.CIRCUIT
-        or circuit_artifact.profile["name"] != "circuit-ir-1.0"
-    ):
-        raise ArtifactCompilationError(
-            "artifact compilation requires a circuit-ir-1.0 circuit artifact"
-        )
-    if (
-        circuit_artifact.parameter_schema["binding"] != "fully_bound"
-        or circuit_artifact.parameter_schema["parameters"]
-    ):
-        raise ArtifactCompilationError(
-            "artifact compilation requires a fully bound circuit artifact"
-        )
-    if not isinstance(circuit_artifact.payload, Mapping):
-        raise ArtifactCompilationError("circuit artifact payload must be a mapping")
-    circuit = CircuitIR.from_dict(circuit_artifact.payload)
-    if circuit.content_hash != circuit_artifact.circuit_content_hash:
-        raise ArtifactCompilationError(
-            "circuit artifact content does not match circuit_content_hash"
-        )
+@overload
+def compile_circuit_artifact_for_target(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    *,
+    backend: str,
+    profile: str,
+    snapshot: TargetCapabilitySnapshot,
+    producer: str,
+    evaluated_at: datetime | None = None,
+    coupling_map: CouplingMap | DirectedCouplingMap | None = None,
+    routing_strategy: str = "auto",
+    initial_layout: tuple[int, ...] | None = None,
+    max_native_added_operations: int = 256,
+    max_routing_added_operations: int = 256,
+    max_direction_added_operations: int = 256,
+    max_schedule_depth: int | None = None,
+    evidence_version: Literal["5.0"],
+) -> tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]: ...
+
+
+@overload
+def compile_circuit_artifact_for_target(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    *,
+    backend: str,
+    profile: str,
+    snapshot: TargetCapabilitySnapshot,
+    producer: str,
+    evaluated_at: datetime | None = None,
+    coupling_map: CouplingMap | DirectedCouplingMap | None = None,
+    routing_strategy: str = "auto",
+    initial_layout: tuple[int, ...] | None = None,
+    max_native_added_operations: int = 256,
+    max_routing_added_operations: int = 256,
+    max_direction_added_operations: int = 256,
+    max_schedule_depth: int | None = None,
+    evidence_version: Literal["feedback-1.0"],
+) -> FeedbackCompilationArtifact: ...
+
+
+def compile_circuit_artifact_for_target(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    *,
+    backend: str,
+    profile: str,
+    snapshot: TargetCapabilitySnapshot,
+    producer: str,
+    evaluated_at: datetime | None = None,
+    coupling_map: CouplingMap | DirectedCouplingMap | None = None,
+    routing_strategy: str = "auto",
+    initial_layout: tuple[int, ...] | None = None,
+    max_native_added_operations: int = 256,
+    max_routing_added_operations: int = 256,
+    max_direction_added_operations: int = 256,
+    max_schedule_depth: int | None = None,
+    evidence_version: Literal["5.0", "feedback-1.0"] | None = None,
+) -> (
+    ArtifactCompilationResult
+    | tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]
+    | FeedbackCompilationArtifact
+):
+    """Compile a fully bound circuit artifact through every verified stage.
+
+    Request evidence version 5.0 for a native OpenQASM 3 sampler executable and
+    its replay evidence. This contract requires a qualified coupling map and
+    one full-width computational-basis sample request in logical order. The
+    execution request supplies the shot count. Source placement and schedule
+    depth constraints apply to the native output. The separate operation
+    budgets belong to the default stage-by-stage compilation contract.
+    Request feedback-1.0 for a transferable native dynamic program. Its
+    provider qualification and shot binding take place at deployment.
+    """
+
+    circuit_artifact, source_identity, binding_identity = (
+        _resolve_circuit_artifact_lineage(artifact)
+    )
+    circuit = _read_bound_circuit_artifact(circuit_artifact)
 
     try:
+        if evidence_version in {"5.0", "feedback-1.0"}:
+            if (
+                str(backend).strip().lower() != "qasm"
+                or profile != "openqasm-3.0"
+                or not isinstance(coupling_map, (CouplingMap, DirectedCouplingMap))
+            ):
+                raise ArtifactCompilationError(
+                    "projected evidence requires a qualified OpenQASM 3 target and coupling map"
+                )
+            if routing_strategy != "auto" or (
+                max_native_added_operations,
+                max_routing_added_operations,
+                max_direction_added_operations,
+            ) != (256, 256, 256):
+                raise ArtifactCompilationError(
+                    "projected evidence requires automatic routing and uses target operation limits"
+                )
+            if evidence_version == "feedback-1.0":
+                from .projected_feedback_handoff import _compile_feedback_artifact
+
+                return _compile_feedback_artifact(
+                    artifact,
+                    circuit,
+                    snapshot,
+                    coupling_map,
+                    producer=producer,
+                    evaluated_at=evaluated_at,
+                    initial_layout=initial_layout,
+                    max_schedule_depth=max_schedule_depth,
+                )
+            return _compile_projected_artifact(
+                artifact,
+                circuit,
+                snapshot,
+                coupling_map,
+                producer=producer,
+                evaluated_at=evaluated_at,
+                initial_layout=initial_layout,
+                max_schedule_depth=max_schedule_depth,
+            )
+        if evidence_version is not None:
+            raise ArtifactCompilationError(
+                "unsupported artifact compilation evidence version"
+            )
         legalization = legalize_circuit_for_target(
             circuit,
             backend=backend,
@@ -265,21 +359,8 @@ def compile_circuit_artifact_for_target(
             max_direction_added_operations=max_direction_added_operations,
             max_schedule_depth=max_schedule_depth,
         )
-        physical_plan = build_physical_circuit_plan(
-            legalization,
-            coupling_map=coupling_map,
-        )
-        emission = emit_legalized_target(
-            physical_plan.legalization,
-            profile=profile,
-        )
-        conformance = verify_target_emission(emission, legalization)
-        executable = build_target_artifact(
-            legalization,
-            emission,
-            conformance,
-            producer=producer,
-            physical_plan=physical_plan,
+        physical_plan, emission, conformance, executable = _finish_target_artifact(
+            legalization, coupling_map=coupling_map, profile=profile, producer=producer
         )
     except CompilationError as error:
         raise ArtifactCompilationError(
@@ -296,6 +377,113 @@ def compile_circuit_artifact_for_target(
         conformance=conformance,
         executable_artifact=executable,
     )
+
+
+def _compile_projected_artifact(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+    circuit: CircuitIR,
+    snapshot: TargetCapabilitySnapshot,
+    coupling: CouplingMap | DirectedCouplingMap,
+    *,
+    producer: str,
+    evaluated_at: datetime | None,
+    initial_layout: tuple[int, ...] | None,
+    max_schedule_depth: int | None,
+) -> tuple[ProgramArtifactV3, CompilationEvidenceBundleV5]:
+    from .projected_handoff import _compile_projected_handoff
+
+    if len(circuit.measurements) != 1:
+        raise ArtifactCompilationError(
+            "evidence 5.0 requires one full-width sample request"
+        )
+    measurement = circuit.measurements[0]
+    if (
+        measurement.kind not in {"sample", "samples"}
+        or measurement.wires != tuple(range(circuit.n_wires))
+        or measurement.shots is not None
+        or measurement.metadata
+    ):
+        raise ArtifactCompilationError(
+            "evidence 5.0 requires one full-width sample request in logical order"
+        )
+    _, executable, evidence = _compile_projected_handoff(
+        artifact,
+        snapshot,
+        coupling,
+        producer=producer,
+        evaluated_at=evaluated_at,
+        initial_layout=initial_layout,
+        local_program=circuit,
+        max_schedule_depth=max_schedule_depth,
+    )
+    return executable, evidence
+
+
+def _resolve_circuit_artifact_lineage(
+    artifact: ProgramArtifactV2 | CircuitArtifactBindingResult,
+) -> tuple[ProgramArtifactV2, str, str | None]:
+    if isinstance(artifact, CircuitArtifactBindingResult):
+        return (
+            artifact.bound_artifact,
+            artifact.source_artifact_identity,
+            artifact.binding_identity,
+        )
+    if isinstance(artifact, ProgramArtifactV2):
+        return artifact, artifact.artifact_identity, None
+    raise TypeError(
+        "artifact must be a ProgramArtifactV2 or CircuitArtifactBindingResult"
+    )
+
+
+def _validate_bound_circuit_artifact(
+    circuit_artifact: ProgramArtifactV2,
+) -> Mapping[str, object]:
+    if (
+        circuit_artifact.kind is not ArtifactKind.CIRCUIT
+        or circuit_artifact.profile["name"] != "circuit-ir-1.0"
+    ):
+        raise ArtifactCompilationError(
+            "artifact compilation requires a circuit-ir-1.0 circuit artifact"
+        )
+    if (
+        circuit_artifact.parameter_schema["binding"] != "fully_bound"
+        or circuit_artifact.parameter_schema["parameters"]
+    ):
+        raise ArtifactCompilationError(
+            "artifact compilation requires a fully bound circuit artifact"
+        )
+    if not isinstance(circuit_artifact.payload, Mapping):
+        raise ArtifactCompilationError("circuit artifact payload must be a mapping")
+    return circuit_artifact.payload
+
+
+def _read_bound_circuit_artifact(circuit_artifact: ProgramArtifactV2) -> CircuitIR:
+    circuit = CircuitIR.from_dict(_validate_bound_circuit_artifact(circuit_artifact))
+    if circuit.content_hash != circuit_artifact.circuit_content_hash:
+        raise ArtifactCompilationError(
+            "circuit artifact content does not match circuit_content_hash"
+        )
+    return circuit
+
+
+def _finish_target_artifact(
+    legalization: TargetLegalizationResult,
+    *,
+    coupling_map: CouplingMap | DirectedCouplingMap | None,
+    profile: str,
+    producer: str,
+) -> tuple[
+    PhysicalCircuitPlan,
+    TargetEmissionResult,
+    TargetConformanceResult,
+    ProgramArtifactV2 | ProgramArtifactV3,
+]:
+    plan = build_physical_circuit_plan(legalization, coupling_map=coupling_map)
+    emission, conformance = _emit_and_verify_target(plan.legalization, profile=profile)
+    executable = _build_verified_target_artifact(
+        legalization, emission, conformance, producer=producer, physical_plan=plan
+    )
+    return plan, emission, conformance, executable
 
 
 __all__ = (

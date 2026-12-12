@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import math
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .one_qubit_optimization import Matrix, _instruction_matrix, _matmul
 from .one_qubit_synthesis import _principal, _zyz_angles
 

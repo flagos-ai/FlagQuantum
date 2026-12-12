@@ -11,10 +11,13 @@ from typing import Any, cast
 
 import torch
 
-from ..compute.cpu_target_capabilities import (
+from flagquantum.compute.local.cpu_target_capabilities import (
     probe_local_cpu_target_capabilities,
 )
-from ..core.ir import CircuitIR, MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
+from flagquantum.runtime.results import ExecutionResult
+
+from ..core.classical.control import is_classical_control_instruction
 from ..core.runtime_config import RuntimeConfig
 from ..core.target_capabilities import (
     CapabilityRequirement,
@@ -28,7 +31,6 @@ from ..core.target_capabilities import (
     TargetIdentity,
 )
 from ..errors import CapabilityError, ExecutionError, FlagQuantumError
-from .dynamic._conditions import instruction_is_dynamic
 from .execution_plan import ExecutionPlan
 from .execution_plan_contract import (
     ExecutionPlanContractError,
@@ -38,9 +40,9 @@ from .execution_plan_contract import (
     _validate_plan_environment_payload,
     has_initial_state_extension,
     has_runtime_inputs_extension,
+    local_statevector_execution,
 )
 from .measurements import validate_measurements
-from .result import ExecutionResult
 from .target_capability_matching import (
     CandidateProvenance,
     RouteIntent,
@@ -281,9 +283,8 @@ def execute_plan(
 
     from .execution import _normalize_execution_output, run_native
 
-    # Standalone plan readers authenticate independently and would duplicate
-    # embedded dense matrices. Reuse one validated snapshot within this attempt.
-    payload = execution_plan.to_dict()
+    prepared = local_statevector_execution(execution_plan)
+    payload = prepared.payload if prepared is not None else execution_plan.to_dict()
     _validate_plan_environment_payload(payload)
     bound_program = None
     named_inputs_required = has_runtime_inputs_extension(payload)
@@ -296,7 +297,7 @@ def execute_plan(
             raise CapabilityError("inputs and initial_state cannot be combined yet")
         from ._runtime_inputs import bind_runtime_inputs
 
-        bound_program = bind_runtime_inputs(execution_plan, inputs)
+        bound_program = bind_runtime_inputs(execution_plan, inputs, prepared=prepared)
     input_required = has_initial_state_extension(payload)
     if initial_state is not None and not input_required:
         raise CapabilityError(
@@ -306,7 +307,9 @@ def execute_plan(
     if input_required:
         from ._initial_state import bind_initial_state
 
-        owned_input = bind_initial_state(execution_plan, initial_state)
+        owned_input = bind_initial_state(
+            execution_plan, initial_state, prepared=prepared
+        )
     native_profile = payload["version"] in ("1.1", "1.2", "1.3")
     if native_profile != (execution_plan.analysis is None):
         raise ExecutionPlanContractError(
@@ -338,11 +341,16 @@ def execute_plan(
         raise ExecutionPlanContractError(
             "identity_mismatch", "decision batch_size must be a positive integer"
         )
-    source_ir = CircuitIR.from_dict(
-        _require_mapping("ExecutionPlan.program", payload["program"])
+    source_ir = (
+        prepared.program
+        if prepared is not None
+        else CircuitIR.from_dict(
+            _require_mapping("ExecutionPlan.program", payload["program"])
+        )
     )
-    if any(
-        instruction_is_dynamic(instruction) for instruction in source_ir.instructions
+    if prepared is None and any(
+        is_classical_control_instruction(instruction)
+        for instruction in source_ir.instructions
     ):
         if decision["device"] == "cpu" and decision["backend"] == "pytorch":
             _require_local_cpu_capabilities(
@@ -424,15 +432,16 @@ def execute_plan(
             str(decision["backend"]),
             str(decision["precision"]),
         )
-    execution_ir = (
-        bound_program
-        if bound_program is not None
-        else _canonical_program(source_ir, execution_plan)
-    )
+    if bound_program is not None:
+        execution_ir = bound_program
+    elif prepared is not None:
+        execution_ir = prepared.program
+    else:
+        execution_ir = _canonical_program(source_ir, execution_plan)
     noise_model = _noise_model_from_payload(payload)
-    requests = tuple(source_ir.measurements)
+    requests = prepared.requests if prepared is not None else source_ir.measurements
     validate_measurements(requests, n_qubits=source_ir.n_wires)
-    mode = str(decision["mode"])
+    mode = str(decision["method"])
     if (
         mode == "density_matrix"
         and noise_model is None
@@ -471,6 +480,68 @@ def execute_plan(
         real_dtype="float64" if precision == "complex128" else "float32",
         jax_enable_x64=precision == "complex128",
     )
+    if decision["backend"] in {"jax", "triton"}:
+        if owned_input is not None or noise_model is not None:
+            raise CapabilityError(
+                "unified JAX/TLE execution does not accept external states or noise"
+            )
+        from .executors.jax.statevector.local import execute_local_jax
+        from .executors.statevector.triton_local import execute_local_triton
+
+        execute_local = (
+            execute_local_jax if decision["backend"] == "jax" else execute_local_triton
+        )
+        state = execute_local(
+            execution_ir,
+            device=str(decision["device"]),
+            precision=precision,
+        )
+        provider_metadata: dict[str, object] = {}
+        if decision["backend"] == "triton":
+            if str(decision["device"]).split(":", 1)[0] == "cuda":
+                from flagquantum.simulation.kernels.provenance import (
+                    triton_compiler_provenance,
+                )
+
+                distribution, _, _, _ = triton_compiler_provenance()
+                provider_metadata["compiler_distribution"] = distribution or "unknown"
+                provider_metadata["compiler_target"] = "cuda"
+                engine = "triton_cuda_statevector"
+            else:
+                from flagquantum.simulation.kernels.flagtree import require_flagos_tle
+
+                provider_metadata["compiler_distribution"] = "flagtree"
+                provider_metadata["compiler_target"] = require_flagos_tle(
+                    str(decision["device"])
+                )
+                engine = "triton_tle_statevector"
+        else:
+            engine = "jax_statevector"
+            from .executors.jax.statevector.local import require_jax_device
+
+            selected = require_jax_device(str(decision["device"]))
+            provider_metadata["jax_platform"] = str(selected.platform)
+            provider_metadata["jax_device_id"] = int(selected.id)
+        result = _normalize_execution_output(
+            state,
+            execution_plan,
+            source_ir=source_ir,
+            requests=requests,
+            mode=mode,
+            stamp_local_engine=False,
+        )
+        return replace(
+            result,
+            runtime={
+                **dict(result.runtime),
+                "simulation_engine": engine,
+                **provider_metadata,
+                "backend": str(decision["backend"]),
+                "device": str(state.device),
+                "distribution_semantics": "single_device_fast_path",
+                "scalability_claim_allowed": False,
+            },
+        )
     executor = _admitted_executor(str(decision["backend"]))
     if executor is not None:
         if noise_model is not None:
@@ -493,14 +564,14 @@ def execute_plan(
             selected_config=selected_config,
         )
     try:
-        noisy_options: dict[str, object] = {}
+        execution_options: dict[str, object] = {}
         if mode == "noisy_mps":
             assert noisy_plan is not None and noisy_plan.trajectory is not None
             element_bytes = torch.empty(
                 (), dtype=getattr(torch, precision)
             ).element_size()
             denominator = batch_size * source_ir.n_wires * 2 * element_bytes
-            noisy_options = {
+            execution_options = {
                 "trajectories": noisy_plan.trajectory.count,
                 "seed": noisy_plan.trajectory.seed,
                 "min_trajectories": noisy_plan.trajectory.min_count,
@@ -511,18 +582,12 @@ def execute_plan(
                     isqrt(execution_plan.state_bytes // denominator),
                 ),
             }
-        execution_source: Circuit | CircuitIR = execution_ir
         if owned_input is not None:
-            from ..circuit import Circuit
-
-            execution_source = Circuit.from_ir(
-                execution_ir,
-                inputs=owned_input,
-                dtype=getattr(torch, precision),
-                device="cpu",
-            )
+            execution_options["_initial_state"] = owned_input
+        if prepared is not None and bound_program is None:
+            execution_options["_statevector_cache"] = prepared.cache
         output, returned_plan = run_native(
-            execution_source,
+            execution_ir,
             noise_model=noise_model,
             mode=mode,
             return_plan=True,
@@ -536,7 +601,7 @@ def execute_plan(
             output_target=targets[str(decision["target"])],
             require_gradients=bool(decision["require_gradients"]),
             allow_approximate=bool(decision["allow_approximate"]),
-            **noisy_options,
+            **execution_options,
         )
     except FlagQuantumError:
         raise

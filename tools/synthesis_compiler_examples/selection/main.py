@@ -3,13 +3,13 @@
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     Constraints,
     select_arithmetic,
 )
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
-from flagquantum.services._synthesis_execution import inspect_execution
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.runtime.planner.synthesis import inspect_execution
 
 
 def addition(x: int, y: int) -> int:
@@ -49,6 +49,7 @@ def main() -> None:
             input_names=("x", "y"),
             preparation=preparation,
             constraints=Constraints(limits),
+            objective="depth",
         )
         assert report.selected is not None and report.selected.target is not None
         row = report.selected
@@ -72,7 +73,7 @@ def main() -> None:
         plan = fq.plan(
             row.target.submitted,
             options=fq.ExecutionOptions(
-                mode="statevector",
+                method="statevector",
                 backend="torch",
                 device="cpu",
                 precision="complex128",

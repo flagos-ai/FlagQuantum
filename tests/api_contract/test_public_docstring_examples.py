@@ -11,10 +11,6 @@ import pytest
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.algorithms.arithmetic import (
-    adder_circuit,
-    adder_qubits,
-)
 from flagquantum.algorithms.chemistry import (
     coupler_hardware_efficient_ansatz,
     double_excitation,
@@ -24,17 +20,17 @@ from flagquantum.algorithms.chemistry import (
     uccsd_excitations,
     uccsd_factors,
 )
-from flagquantum.algorithms.chemistry_integrals import (
+from flagquantum.algorithms.chemistry.molecular import (
+    HartreeFockSolution,
+    MolecularHamiltonian,
+    create_molecular_hamiltonian,
+)
+from flagquantum.algorithms.chemistry.molecular.integrals import (
     MolecularGeometry,
     MolecularIntegrals,
     molecular_integrals,
 )
-from flagquantum.algorithms.cobyla import CobylaOptimizer
-from flagquantum.algorithms.core import Hamiltonian
-from flagquantum.algorithms.data_encoding import (
-    amplitude_encode,
-    angular_encode,
-)
+from flagquantum.algorithms.error_mitigation.folding import fold_program
 from flagquantum.algorithms.fermion.density import (
     one_body_density_observables,
     two_body_density_observables,
@@ -47,28 +43,35 @@ from flagquantum.algorithms.fermion.stabilizer import (
     reduce_stabilizers,
 )
 from flagquantum.algorithms.fermion.symmetry import discover_z_parities
-from flagquantum.algorithms.folding import fold_program
 from flagquantum.algorithms.logical_resources import (
     estimate_logical_resources,
     surface_code_qubits_per_logical,
 )
-from flagquantum.algorithms.molecular import (
-    HartreeFockSolution,
-    MolecularHamiltonian,
-    create_molecular_hamiltonian,
-)
-from flagquantum.algorithms.nelder_mead import NelderMeadOptimizer
-from flagquantum.algorithms.solvers import Ansatz, VQESolver, vqe_objective
-from flagquantum.algorithms.spsa import SPSAOptimizer
-from flagquantum.algorithms.trotter import (
+from flagquantum.algorithms.many_body.trotter import (
     pauli_exponential_circuit,
     trotter_circuit,
 )
-from flagquantum.algorithms.variational import (
+from flagquantum.algorithms.optimization.classical.cobyla import CobylaOptimizer
+from flagquantum.algorithms.optimization.classical.nelder_mead import (
+    NelderMeadOptimizer,
+)
+from flagquantum.algorithms.optimization.classical.spsa import SPSAOptimizer
+from flagquantum.algorithms.optimization.qaoa import (
     maxcut_hamiltonian,
     run_qaoa,
 )
+from flagquantum.algorithms.optimization.solvers import Ansatz, VQESolver, vqe_objective
+from flagquantum.algorithms.primitives.arithmetic import (
+    adder_circuit,
+    adder_qubits,
+)
+from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
+from flagquantum.algorithms.quantum_ml.encoding import (
+    amplitude_encode,
+    angular_encode,
+)
 from flagquantum.compiler import Layout, LinkErrorRates, optimize
+from flagquantum.compiler.construction.operator_registration import register_operator
 from flagquantum.compiler.openqasm_import import (
     import_openqasm,
     import_openqasm_to_ir,
@@ -76,6 +79,14 @@ from flagquantum.compiler.openqasm_import import (
 from flagquantum.compiler.resource_estimation import estimate_resources
 from flagquantum.compiler.translate import translate
 from flagquantum.core.ising import IsingBraidProgram
+from flagquantum.core.operators.boson import BosonOperator
+from flagquantum.core.operators.boson import position as boson_position
+from flagquantum.core.operators.fermion import (
+    FermionOperator,
+    jordan_wigner,
+    parity_encoding,
+)
+from flagquantum.core.operators.superoperator import SuperOperator
 from flagquantum.drawer import ClassicalLayer, LatexFigure, draw_hybrid, draw_latex
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.ecosystem.cirq import run as run_cirq
@@ -85,15 +96,6 @@ from flagquantum.ecosystem.qcis import import_qcis
 from flagquantum.ecosystem.qiskit import run as run_qiskit
 from flagquantum.ecosystem.simulators import recommend as recommend_simulator
 from flagquantum.experimental.qec import run_stim_matching_experiment
-from flagquantum.lindblad import plan as plan_lindblad_evolution
-from flagquantum.observables.boson import BosonOperator
-from flagquantum.observables.boson import position as boson_position
-from flagquantum.observables.fermion import (
-    FermionOperator,
-    jordan_wigner,
-    parity_encoding,
-)
-from flagquantum.operators import SuperOperator, register_operator
 from flagquantum.qec import (
     BeliefPropagationOsdDecoder,
     CssCode,
@@ -137,14 +139,27 @@ from flagquantum.qec.execution.shot_data import (
     write_shot_data_file,
 )
 from flagquantum.runtime import planner
+from flagquantum.runtime.evolution import plan as plan_lindblad_evolution
 from flagquantum.runtime.executors.statevector import gather_distributed_statevector
-from flagquantum.simulation.lindblad import evolve_density_matrix
-from flagquantum.simulation.lindblad_adjoint import adjoint_gradient
+from flagquantum.simulation.dynamics.lindblad.adjoint import adjoint_gradient
+from flagquantum.simulation.dynamics.lindblad.evolution import evolve_density_matrix
 from flagquantum.simulation.pauli import exponential_pauli_operator
 from flagquantum.simulation.stabilizer import pauli_readout
 from flagquantum.simulation.unitary import get_unitary
 
 pytestmark = pytest.mark.unit
+
+REFERENCE_DOCTEST_MODULES = (
+    "flagquantum.algorithms.optimization.kxor.instance",
+    "flagquantum.algorithms.primitives.phase_estimation_window",
+    "flagquantum.algorithms.primitives.prepared_state_reflection",
+    "flagquantum.compiler.resource_analysis.logical_width",
+    "flagquantum.drawer.resources.call_graph",
+    "flagquantum.drawer.resources.flame_graph",
+    "flagquantum.drawer.registers.register_score_data",
+    "flagquantum.simulation.numerics.qsp_fft_complement",
+    "flagquantum.simulation.numerics.qsp_optimization",
+)
 
 # Every entry whose docstrings carry examples. `fq.plan` and `planner.plan` are
 # different functions that document different things, so both are listed. The
@@ -403,7 +418,7 @@ def test_every_module_with_examples_is_covered() -> None:
     docstring written in a module outside that list would look tested while
     nothing ran it. Adding the module's public entry to ``ENTRIES`` is the fix.
     """
-    covered = {entry.__module__ for entry in ENTRIES}
+    covered = {entry.__module__ for entry in ENTRIES} | set(REFERENCE_DOCTEST_MODULES)
     batch_owner = importlib.import_module("flagquantum.qec.adapters.pymatching")
     assert batch_owner.__file__ is not None
     assert batch_owner.PyMatchingDecoder.decode_batch is PyMatchingDecoder.decode_batch
@@ -471,8 +486,54 @@ def test_every_module_with_examples_is_covered() -> None:
         == Path(owner.__file__).resolve()
     )
     covered.add(owner.__name__)
+    import json
+
+    manifest = json.loads(
+        (
+            _REPOSITORY_ROOT
+            / "docs/development/migration/independent-structure-moves.json"
+        ).read_text()
+    )
+    for entry in ENTRIES:
+        for row in manifest["moves"]:
+            previous = Path(row["old"]).with_suffix("").parts
+            previous_module = ".".join(
+                previous[:-1] if previous[-1] == "__init__" else previous
+            )
+            if entry.__module__ != previous_module or entry.__name__ not in row.get(
+                "symbols", ()
+            ):
+                continue
+            current = Path(row["new"]).with_suffix("").parts
+            owner = importlib.import_module(
+                ".".join(current[:-1] if current[-1] == "__init__" else current)
+            )
+            assert getattr(owner, entry.__name__) is entry
+            assert owner.__file__ is not None
+            if inspect.isclass(entry):
+                tree = ast.parse(Path(owner.__file__).read_text())
+                assert any(
+                    isinstance(node, ast.ClassDef) and node.name == entry.__name__
+                    for node in tree.body
+                )
+            else:
+                assert (
+                    Path(entry.__code__.co_filename).resolve()
+                    == Path(owner.__file__).resolve()
+                )
+            covered.add(owner.__name__)
     uncovered = sorted(_modules_with_examples() - covered)
 
     assert (
         uncovered == []
     ), f"docstring examples in modules that no doctest entry runs: {uncovered}"
+
+
+@pytest.mark.ftqc_reference
+@pytest.mark.parametrize("name", REFERENCE_DOCTEST_MODULES)
+def test_reference_module_docstrings_execute(name: str) -> None:
+    pytest.importorskip("numpy")
+    module = importlib.import_module(name)
+    result = doctest.testmod(module)
+    assert result.attempted > 0
+    assert result.failed == 0

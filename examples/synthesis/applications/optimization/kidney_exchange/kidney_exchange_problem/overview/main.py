@@ -21,7 +21,7 @@ def run_example() -> None:
     print("Donor/patient table:")
     for donor, row in enumerate(best.rows, start=1):
         print(f"donor{donor}:", row)
-    print(plot_results(workflow, Path("artifacts/development/kidney-exchange")))
+    print(plot_results(workflow, Path("artifacts/validation/kidney-exchange")))
 
 
 if __name__ == "__main__":

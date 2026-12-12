@@ -6,13 +6,14 @@ import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from ...compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     MAX_PREPARED_AMPLITUDES,
     register_width,
 )
-from ...compiler._hybrid.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Value,
 )
+
 from ...compiler.lowering import _pauli_schedule
 from .adapter_model import (
     _INTRINSICS,

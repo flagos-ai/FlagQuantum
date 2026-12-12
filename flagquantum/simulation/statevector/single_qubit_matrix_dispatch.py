@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import torch
 
-from ...kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernel_dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-001-B"
 
@@ -33,10 +38,11 @@ def _single_qubit_matrix_kernel_match(
     )
 
 
+@lru_cache(maxsize=8)
 def _require_single_qubit_matrix_kernel(
     *, device_type: str, dtype: str
 ) -> KernelImplementation:
-    """Return the differentiable implementation or fail closed on catalog drift."""
+    """Resolve a device and dtype against the immutable kernel catalog."""
 
     return _require_cataloged_kernel(
         _single_qubit_matrix_kernel_match(device_type=device_type, dtype=dtype),
@@ -54,11 +60,11 @@ def _apply_cataloged_single_qubit_matrix(
 ) -> torch.Tensor:
     """Execute the differentiable matrix kernel after catalog authorization."""
 
-    _require_single_qubit_matrix_kernel(
+    implementation = _require_single_qubit_matrix_kernel(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from ...kernels.triton import single_qubit_matrix
+    single_qubit_matrix = _load_cataloged_tensor_kernel(implementation)
 
     return single_qubit_matrix(
         state,

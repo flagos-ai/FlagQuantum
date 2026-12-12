@@ -41,8 +41,10 @@ runs:
   using: composite
   steps:
   - id: first
+    env:
+      FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS: "100000"
     if: ${{ !cancelled() }}
-    uses: actions/upload-artifact@v4
+    uses: ./.github/actions/upload-artifact/with-timeout
     continue-on-error: true
     with:
       name: ${{ inputs.name }}
@@ -53,8 +55,10 @@ runs:
       overwrite: ${{ inputs.overwrite }}
       include-hidden-files: ${{ inputs.include-hidden-files }}
   - id: second
-    if: ${{ !cancelled() && steps.first.outcome == 'failure' }}
-    uses: actions/upload-artifact@v4
+    env:
+      FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS: "100000"
+    if: ${{ !cancelled() && (steps.first.outcome == 'failure' || steps.first.outcome == 'cancelled') }}
+    uses: ./.github/actions/upload-artifact/with-timeout
     continue-on-error: true
     with:
       name: ${{ inputs.name }}
@@ -65,8 +69,10 @@ runs:
       overwrite: 'true'
       include-hidden-files: ${{ inputs.include-hidden-files }}
   - id: third
-    if: ${{ !cancelled() && steps.second.outcome == 'failure' }}
-    uses: actions/upload-artifact@v4
+    env:
+      FQ_ARTIFACT_ATTEMPT_TIMEOUT_MS: "100000"
+    if: ${{ !cancelled() && (steps.second.outcome == 'failure' || steps.second.outcome == 'cancelled') }}
+    uses: ./.github/actions/upload-artifact/with-timeout
     with:
       name: ${{ inputs.name }}
       path: ${{ inputs.path }}

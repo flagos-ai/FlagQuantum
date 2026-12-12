@@ -10,14 +10,22 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tools import run_mps_capacity_series as series
+from tools.validation import run_mps_capacity_series as series
 
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("inherited_index", [False, True])
 def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inherited_index: bool,
 ) -> None:
+    runner_index = tmp_path / "runner.index"
+    index_bytes = b"external runner index must remain untouched\n"
+    if inherited_index:
+        runner_index.write_bytes(index_bytes)
+        monkeypatch.setenv("GIT_INDEX_FILE", str(runner_index))
     workflow = (
         Path(__file__).resolve().parents[2] / ".github/workflows/scheduled-hardware.yml"
     )
@@ -56,7 +64,7 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
     for directory in (source, target, temporary):
         directory.mkdir()
     env = dict(
-        os.environ,
+        {key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"},
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CONFIG_GLOBAL=os.devnull,
         RUNNER_TEMP=str(temporary),
@@ -104,6 +112,8 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
     assert (
         run(["bash", "-eo", "pipefail", "-c", restore], target, False).returncode != 0
     )
+    if inherited_index:
+        assert runner_index.read_bytes() == index_bytes
 
 
 @pytest.mark.parametrize("world", [1, 2, 4, 8, 16])

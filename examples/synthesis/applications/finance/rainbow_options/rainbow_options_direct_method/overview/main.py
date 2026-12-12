@@ -5,7 +5,7 @@ from pathlib import Path
 from .model import FRACTION_BITS, SOURCE_PRICE
 from .workflow import Pricing, run_pricing
 
-OUTPUT = Path("artifacts/development/rainbow-direct")
+OUTPUT = Path("artifacts/validation/rainbow-direct")
 
 
 def report(result: Pricing) -> None:

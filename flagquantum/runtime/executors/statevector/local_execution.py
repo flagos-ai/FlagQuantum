@@ -8,7 +8,8 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from ....core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+
 from ....simulation.statevector.index_basis import _basis_offset, _wire_mask
 from ....simulation.statevector.operations import (
     _apply_diagonal_gate_eager,

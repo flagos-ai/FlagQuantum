@@ -14,6 +14,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from threading import Lock
 
+from flagquantum.core.artifacts._topology import topology_identity
+
 # Dense distance-matrix entry for a physical qubit pair with no coupling path.
 # A coupling map is a graph, so most pairs of a production device are far
 # apart but still reachable; this value is reserved for genuine disconnection.
@@ -228,6 +230,10 @@ class CouplingMap:
     def neighbors(self, qubit: int) -> tuple[int, ...]:
         qubit = self._validate_qubit(qubit)
         return self._adjacency[qubit]
+
+    @property
+    def topology_identity(self) -> str:
+        return topology_identity(self.n_qubits, self.edges)
 
     def has_edge(self, left: int, right: int) -> bool:
         left = self._validate_qubit(left)

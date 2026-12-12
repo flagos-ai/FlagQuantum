@@ -8,7 +8,7 @@ over a small grid so CI enforces the invariant across a regime rather than at a
 point.
 
 The subgrid is deliberately small: the checked-in artifact under
-``artifacts/development/representation_agreement_precision/`` carries the full grid, and this
+``artifacts/validation/representation_agreement_precision/`` carries the full grid, and this
 file's job is to fail when the invariant breaks, not to reproduce the payload.
 """
 
@@ -231,7 +231,7 @@ def test_recorded_precision_grids_compare_the_same_complete_workload() -> None:
     """The published comparison separates arithmetic from bond truncation."""
     root = (
         Path(__file__).resolve().parents[2]
-        / "artifacts/development/representation_agreement_precision"
+        / "artifacts/validation/representation_agreement_precision"
     )
     records = [
         json.loads((root / f"{dtype}.json").read_text())
@@ -791,7 +791,7 @@ def test_the_producer_refuses_to_seal_a_measurement_of_another_tree() -> None:
 
 CONFORMANCE_ARTIFACTS = (
     Path(__file__).resolve().parents[2]
-    / "artifacts/development/representation_conformance_cpu_20261028"
+    / "artifacts/validation/representation_conformance_cpu_20261028"
 )
 
 

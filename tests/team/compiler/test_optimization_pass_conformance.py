@@ -99,7 +99,7 @@ from flagquantum.compiler.optimization.two_qubit_optimization import (
 )
 from flagquantum.compiler.optimization.zero_state_reset import remove_zero_state_resets
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.operator_schema import get_operator_schema
+from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.runtime.dynamic import DynamicCircuit, run_dynamic
 
 pytestmark = pytest.mark.unit
@@ -398,6 +398,29 @@ _CASE_FAMILY: dict[str, Callable[[], list[CircuitIR]]] = {
 
 def _state(program: CircuitIR) -> torch.Tensor:
     return fq.Circuit.from_ir(program).state().reshape(-1)
+
+
+def _instructions_equal(
+    left: tuple[Instruction, ...], right: tuple[Instruction, ...]
+) -> bool:
+    """Compare a program exactly, including matrix-valued instructions."""
+
+    if len(left) != len(right):
+        return False
+    for first, second in zip(left, right, strict=True):
+        if (
+            first.name != second.name
+            or first.wires != second.wires
+            or first.params != second.params
+            or first.metadata != second.metadata
+        ):
+            return False
+        if first.matrix is None or second.matrix is None:
+            if first.matrix is not second.matrix:
+                return False
+        elif not torch.equal(first.matrix, second.matrix):
+            return False
+    return True
 
 
 def _shares(program: CircuitIR) -> dict[tuple[int, ...], float]:
@@ -1059,7 +1082,7 @@ def test_optimize_is_a_fixed_point_that_never_grows_and_preserves_the_state() ->
     for program in _unitary_cases():
         out = optimize(program)
         assert len(out) <= len(program), len(program)
-        assert optimize(out).instructions == out.instructions
+        assert _instructions_equal(optimize(out).instructions, out.instructions)
         assert out.n_wires == program.n_wires
         difference = float(torch.max(torch.abs(_state(program) - _state(out))))
         assert difference <= _STATE_ATOL, difference

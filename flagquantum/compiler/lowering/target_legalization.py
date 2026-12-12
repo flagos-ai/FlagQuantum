@@ -7,7 +7,8 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...core.target_capabilities import (
     CapabilityMatchResult,
     CapabilityRequirement,
@@ -36,8 +37,8 @@ from ..topology.topology_legalization import (
 from .native_block_optimization import (
     NativeBlockOptimizationError,
     NativeBlockOptimizationResult,
-    optimize_native_blocks,
-    verify_native_block_optimization,
+    _optimize_rust_projected_blocks,
+    optimize_verified_native_blocks,
 )
 from .native_gate_legalization import (
     NativeGateLegalizationError,
@@ -50,9 +51,11 @@ from .operator_lowering import (
     OperatorLoweringRegistry,
     UnsupportedLoweringError,
 )
+from .rust_static_pipeline import try_rust_static_pipeline
 from .schedule_legalization import (
     CircuitSchedule,
     ScheduleLegalizationError,
+    _schedule_fresh_static_program,
     schedule_circuit_dependencies,
 )
 from .select_lowering import SELECT_REPORT, lower_select_program
@@ -183,10 +186,14 @@ def _legalization_identity(
     direction_legalization: DirectionLegalizationResult | None,
     schedule: CircuitSchedule,
     native_block_optimization: NativeBlockOptimizationResult | None = None,
+    *,
+    fresh_circuit_hash: str | None = None,
 ) -> str:
     payload = {
         "backend": backend,
-        "circuit_content_hash": ir.content_hash,
+        "circuit_content_hash": (
+            ir.content_hash if fresh_circuit_hash is None else fresh_circuit_hash
+        ),
         "requirement_set_id": requirements.requirement_set_id,
         "target_snapshot_id": snapshot.snapshot_id,
         "native_gate_legalization_identity": (
@@ -244,50 +251,77 @@ def legalize_circuit_for_target(
     """
 
     source_ir = lower_select_program(ensure_circuit_ir(program), "unitary_ladder")
-    topology_legalization = None
-    if coupling_map is not None:
-        try:
-            topology_legalization = legalize_circuit_topology(
-                source_ir,
-                coupling_map=coupling_map,
-                snapshot=snapshot,
-                strategy=routing_strategy,
-                max_added_operations=max_routing_added_operations,
-                initial_layout=initial_layout,
-            )
-        except TopologyLegalizationError as error:
-            raise TargetLegalizationError(str(error)) from error
-        source_ir = topology_legalization.program
     try:
-        native_gate_legalization = legalize_native_gates(
+        rust_result = try_rust_static_pipeline(
             source_ir,
             snapshot=snapshot,
             evaluated_at=evaluated_at,
+            coupling=coupling_map,
+            routing_strategy=routing_strategy,
+            initial_layout=initial_layout,
             max_added_operations=max_added_operations,
+            max_routing_added_operations=max_routing_added_operations,
+            max_schedule_depth=max_schedule_depth,
         )
-    except NativeGateLegalizationError as error:
+    except (
+        NativeGateLegalizationError,
+        TopologyLegalizationError,
+        ScheduleLegalizationError,
+    ) as error:
         raise TargetLegalizationError(str(error)) from error
-    ir = native_gate_legalization.program
-    native_block_optimization = None
-    if coupling_map is None or (
-        isinstance(coupling_map, CouplingMap)
-        and topology_legalization is not None
-        and topology_legalization.allocation_identity is None
-        and topology_legalization.initial_logical_to_physical
-        == tuple(range(ir.n_wires))
-    ):
+    rust_schedule = None
+    if rust_result is not None:
+        topology_legalization, native_gate_legalization, rust_schedule = rust_result
+        ir = native_gate_legalization.program
         try:
-            native_block_optimization = optimize_native_blocks(
+            native_block_optimization = _optimize_rust_projected_blocks(
                 native_gate_legalization,
+                topology_legalization,
                 snapshot=snapshot,
                 evaluated_at=evaluated_at,
                 max_added_operations=max_added_operations,
-                topology=topology_legalization,
-                coupling_map=coupling_map,
             )
-            if native_block_optimization is not None:
-                verify_native_block_optimization(
-                    native_block_optimization,
+        except NativeBlockOptimizationError as error:
+            raise TargetLegalizationError(str(error)) from error
+        if native_block_optimization is not None and native_block_optimization.rewrites:
+            ir = native_block_optimization.program
+            rust_schedule = None
+        direction_legalization = None
+    else:
+        topology_legalization = None
+        if coupling_map is not None:
+            try:
+                topology_legalization = legalize_circuit_topology(
+                    source_ir,
+                    coupling_map=coupling_map,
+                    snapshot=snapshot,
+                    strategy=routing_strategy,
+                    max_added_operations=max_routing_added_operations,
+                    initial_layout=initial_layout,
+                )
+            except TopologyLegalizationError as error:
+                raise TargetLegalizationError(str(error)) from error
+            source_ir = topology_legalization.program
+        try:
+            native_gate_legalization = legalize_native_gates(
+                source_ir,
+                snapshot=snapshot,
+                evaluated_at=evaluated_at,
+                max_added_operations=max_added_operations,
+            )
+        except NativeGateLegalizationError as error:
+            raise TargetLegalizationError(str(error)) from error
+        ir = native_gate_legalization.program
+        native_block_optimization = None
+        if coupling_map is None or (
+            isinstance(coupling_map, CouplingMap)
+            and topology_legalization is not None
+            and topology_legalization.allocation_identity is None
+            and topology_legalization.initial_logical_to_physical
+            == tuple(range(ir.n_wires))
+        ):
+            try:
+                native_block_optimization = optimize_verified_native_blocks(
                     native_gate_legalization,
                     snapshot=snapshot,
                     evaluated_at=evaluated_at,
@@ -295,22 +329,53 @@ def legalize_circuit_for_target(
                     topology=topology_legalization,
                     coupling_map=coupling_map,
                 )
-                ir = native_block_optimization.program
-        except NativeBlockOptimizationError as error:
-            raise TargetLegalizationError(str(error)) from error
-    direction_legalization = None
-    if isinstance(coupling_map, DirectedCouplingMap):
-        try:
-            direction_legalization = legalize_directed_cx(
-                ir,
-                coupling_map=coupling_map,
-                snapshot=snapshot,
-                native_opcodes=native_gate_legalization.native_opcodes,
-                max_added_operations=max_direction_added_operations,
-            )
-        except DirectionLegalizationError as error:
-            raise TargetLegalizationError(str(error)) from error
-        ir = direction_legalization.program
+                if native_block_optimization is not None:
+                    ir = native_block_optimization.program
+            except NativeBlockOptimizationError as error:
+                raise TargetLegalizationError(str(error)) from error
+        direction_legalization = None
+        if isinstance(coupling_map, DirectedCouplingMap):
+            try:
+                direction_legalization = legalize_directed_cx(
+                    ir,
+                    coupling_map=coupling_map,
+                    snapshot=snapshot,
+                    native_opcodes=native_gate_legalization.native_opcodes,
+                    max_added_operations=max_direction_added_operations,
+                )
+            except DirectionLegalizationError as error:
+                raise TargetLegalizationError(str(error)) from error
+            ir = direction_legalization.program
+    return _finalize_target_legalization(
+        ir,
+        backend=backend,
+        snapshot=snapshot,
+        registry=registry,
+        evaluated_at=evaluated_at,
+        max_schedule_depth=max_schedule_depth,
+        topology_legalization=topology_legalization,
+        native_gate_legalization=native_gate_legalization,
+        direction_legalization=direction_legalization,
+        native_block_optimization=native_block_optimization,
+        rust_schedule=rust_schedule,
+    )
+
+
+def _finalize_target_legalization(
+    ir: CircuitIR,
+    *,
+    backend: str,
+    snapshot: TargetCapabilitySnapshot,
+    registry: OperatorLoweringRegistry,
+    evaluated_at: datetime | None,
+    max_schedule_depth: int | None,
+    topology_legalization: TopologyLegalizationResult | None,
+    native_gate_legalization: NativeGateLegalizationResult,
+    direction_legalization: DirectionLegalizationResult | None = None,
+    native_block_optimization: NativeBlockOptimizationResult | None = None,
+    rust_schedule: CircuitSchedule | None = None,
+    fresh_circuit_hash: str | None = None,
+) -> TargetLegalizationResult:
     normalized_backend = str(backend).strip().lower()
     opcodes = tuple(sorted({item.name for item in ir.instructions}))
     try:
@@ -334,11 +399,21 @@ def legalize_circuit_for_target(
         )
 
     try:
-        schedule = schedule_circuit_dependencies(
-            ir,
-            target_snapshot_id=snapshot.snapshot_id,
-            max_depth=max_schedule_depth,
-        )
+        if rust_schedule is not None:
+            schedule = rust_schedule
+        elif fresh_circuit_hash is not None:
+            schedule = _schedule_fresh_static_program(
+                ir,
+                target_snapshot_id=snapshot.snapshot_id,
+                max_depth=max_schedule_depth,
+                fresh_circuit_hash=fresh_circuit_hash,
+            )
+        else:
+            schedule = schedule_circuit_dependencies(
+                ir,
+                target_snapshot_id=snapshot.snapshot_id,
+                max_depth=max_schedule_depth,
+            )
     except ScheduleLegalizationError as error:
         raise TargetLegalizationError(str(error)) from error
 
@@ -364,6 +439,7 @@ def legalize_circuit_for_target(
             direction_legalization,
             schedule,
             native_block_optimization,
+            fresh_circuit_hash=fresh_circuit_hash,
         ),
         native_block_optimization=native_block_optimization,
     )

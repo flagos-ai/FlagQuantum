@@ -8,7 +8,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+
 from ...errors import CompilationError
 
 
@@ -113,12 +114,12 @@ def _measurement_bit(instruction: Instruction, index: int) -> int | None:
 
 
 def _schedule_identity(
-    program: CircuitIR,
+    program_hash: str,
     target_snapshot_id: str,
     instructions: Iterable[ScheduledInstruction],
 ) -> str:
     payload = {
-        "circuit_content_hash": program.content_hash,
+        "circuit_content_hash": program_hash,
         "target_snapshot_id": target_snapshot_id,
         "instructions": [
             {
@@ -132,6 +133,66 @@ def _schedule_identity(
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _schedule_fresh_static_program(
+    program: CircuitIR,
+    *,
+    target_snapshot_id: str,
+    fresh_circuit_hash: str,
+    max_depth: int | None,
+) -> CircuitSchedule:
+    """Schedule a freshly hashed compiler output with qubit-only dependencies."""
+    if max_depth is not None and (type(max_depth) is not int or max_depth < 0):
+        raise ScheduleLegalizationError("max_depth must be a non-negative integer")
+    last_by_wire: dict[int, int] = {}
+    records: list[ScheduledInstruction] = []
+    layers: list[list[int]] = []
+    for index, instruction in enumerate(program.instructions):
+        if instruction.metadata or instruction.name == "measure":
+            return schedule_circuit_dependencies(
+                program,
+                target_snapshot_id=target_snapshot_id,
+                max_depth=max_depth,
+            )
+        predecessors = tuple(
+            sorted(
+                {
+                    predecessor
+                    for wire in instruction.wires
+                    if (predecessor := last_by_wire.get(wire)) is not None
+                }
+            )
+        )
+        layer = 1 + max((records[parent].layer for parent in predecessors), default=-1)
+        records.append(
+            ScheduledInstruction(
+                index, layer, predecessors, ("wire",) if predecessors else ()
+            )
+        )
+        if layer == len(layers):
+            layers.append([])
+        layers[layer].append(index)
+        for wire in instruction.wires:
+            last_by_wire[wire] = index
+    depth = len(layers)
+    if max_depth is not None and depth > max_depth:
+        raise ScheduleLegalizationError(
+            f"logical schedule depth {depth} exceeds maximum {max_depth}"
+        )
+    # Each qubit depends on its last use, so shared qubits force different layers.
+    return CircuitSchedule(
+        program=program,
+        target_snapshot_id=target_snapshot_id,
+        layers=tuple(map(tuple, layers)),
+        instructions=tuple(records),
+        depth=depth,
+        maximum_parallel_width=max(map(len, layers), default=0),
+        dynamic_dependency_count=0,
+        schedule_identity=_schedule_identity(
+            fresh_circuit_hash, target_snapshot_id, records
+        ),
+    )
 
 
 def schedule_circuit_dependencies(
@@ -253,7 +314,9 @@ def schedule_circuit_dependencies(
         depth=depth,
         maximum_parallel_width=max((len(layer) for layer in layers), default=0),
         dynamic_dependency_count=dynamic_dependency_count,
-        schedule_identity=_schedule_identity(ir, snapshot_id, immutable_records),
+        schedule_identity=_schedule_identity(
+            ir.content_hash, snapshot_id, immutable_records
+        ),
     )
 
 

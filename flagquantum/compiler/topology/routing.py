@@ -11,37 +11,25 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
-from ..lowering.operand_semantics import (
-    _require_multi_qubit_device_local as _require_multi_qubit_device_local,
-)
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ..optimization.ordering_barrier import is_ordering_barrier as is_ordering_barrier
+from ._pipeline_selection import _rust_pipeline_setting
 from .coupling import UNREACHABLE_DISTANCE as UNREACHABLE_DISTANCE
 from .coupling import CouplingMap as CouplingMap
+from .directed_topology import DirectedCouplingMap
 from .routing_cost import LinkErrorRates as LinkErrorRates
-from .routing_cost import (
-    _count_sabre_orientation_swaps as _count_sabre_orientation_swaps,
-)
 from .routing_cost import (
     _PricedDevice,
     _topology_cost_model,
     require_weight_reading_strategy,
 )
 from .routing_cost import (
-    _source_routing_counts as _source_routing_counts,
-)
-from .routing_cost import (
-    _TopologyCostModel as _TopologyCostModel,
-)
-from .routing_cost import (
     emitted_link_faults as emitted_link_faults,
 )
-from .routing_emission import _remap_instruction as _remap_instruction
 from .routing_emission import _route_persistent_layout as _route_persistent_layout
 from .routing_emission import _route_restore_after_each_gate
 from .routing_emission import _route_sabre as _route_sabre
-from .routing_emission import _routing_metadata as _routing_metadata
-from .routing_emission import _swap_instruction as _swap_instruction
 from .routing_emission import (
     record_post_routing_optimization as record_post_routing_optimization,
 )
@@ -64,15 +52,6 @@ from .routing_strategy import (
     RoutingStrategySelection as RoutingStrategySelection,
 )
 from .routing_strategy import (
-    _estimate_routing_cost as _estimate_routing_cost,
-)
-from .routing_strategy import (
-    _estimate_swap_plan as _estimate_swap_plan,
-)
-from .routing_strategy import (
-    _plan_sabre_for_topology as _plan_sabre_for_topology,
-)
-from .routing_strategy import (
     _select_routing_strategy as _select_routing_strategy,
 )
 from .routing_strategy import (
@@ -83,12 +62,6 @@ from .routing_strategy import (
 )
 from .sabre import (
     SabrePlan as SabrePlan,
-)
-from .sabre import (
-    _plan_sabre_trial as _plan_sabre_trial,
-)
-from .sabre import (
-    _select_sabre_trials as _select_sabre_trials,
 )
 from .sabre import (
     plan_restore_swaps as plan_restore_swaps,
@@ -109,8 +82,14 @@ def _route_automatically(
 ) -> tuple[CircuitIR, RoutingStrategySelection]:
     """Select and route using one call-local SABRE plan, without a global cache."""
     topology = _topology_cost_model(coupling_map, ir.n_wires, "select_routing_strategy")
-    selection, plan = _select_routing_strategy(ir, topology)
     selected_router = route_to_topology if route_program is None else route_program
+    if topology.link_error_rates is not None and selected_router is route_to_topology:
+        from .calibrated_feedback import _select_calibrated_feedback
+
+        calibrated = _select_calibrated_feedback(ir, topology)
+        if calibrated is not None:
+            return calibrated
+    selection, plan = _select_routing_strategy(ir, topology)
     if selected_router is not route_to_topology:
         routed = selected_router(ir, coupling_map, strategy=selection.selected_strategy)
     elif plan is None:
@@ -184,6 +163,36 @@ def route_to_topology(
     if topology.n_qubits < ir.n_wires:
         raise ValueError("Coupling map has fewer qubits than the circuit.")
     path_cache_before = topology.path_cache_info()
+    if (
+        strategy in {"restore_after_each_gate", "sabre"}
+        and isinstance(coupling_map, (CouplingMap, DirectedCouplingMap))
+        and (strategy == "sabre" or not topology.is_ordered)
+        and _rust_pipeline_setting("FQ_RUST_DYNAMIC_PIPELINE") == "sabre"
+    ):
+        if not topology.is_ordered:
+            from .dynamic_sabre import _try_route_dynamic_sabre
+
+            routed = _try_route_dynamic_sabre(
+                ir, topology, path_cache_before=path_cache_before
+            )
+            if routed is not None:
+                return routed
+        from .upstream_feedback_sabre import _try_route_upstream_feedback
+
+        routed = _try_route_upstream_feedback(
+            ir, topology, path_cache_before=path_cache_before
+        )
+        if routed is not None:
+            return routed
+    if (
+        topology.link_error_rates is not None
+        and strategy in LINK_ERROR_ROUTING_STRATEGIES
+    ):
+        from .calibrated_feedback import _try_route_calibrated_feedback
+
+        calibrated = _try_route_calibrated_feedback(ir, topology, strategy=strategy)
+        if calibrated is not None:
+            return calibrated
     if strategy == "persistent_layout":
         return _route_persistent_layout(
             ir,

@@ -77,7 +77,7 @@ supervisor with a 480-second process timeout; SDKBench's timer is unchanged.
 An intermediate invocation without the required import environment also failed
 before validation. Neither setup failure is counted as an acceptance.
 
-[Raw paired outputs, samples, profile and exact drivers](evidence/sabre-native-cost-evaluation.json)
+[Raw paired outputs, samples, profile and exact drivers](../../artifacts/validation/sabre-native-cost-evaluation.json)
 record the measured integration revision and source hashes. The benchmark-source
 hash identifies the uncommitted implementation measured at that revision.
 The subsequent parent report-size fix changes JSON formatting only.
@@ -121,7 +121,7 @@ separate completed checks. Full-checkout CI remains required before integration.
 
 ## Contemporaneous production control
 
-A subsequent [fixed diagnostic](evidence/sabre-native-cost-production-control.json)
+A subsequent [fixed diagnostic](../../artifacts/validation/sabre-native-cost-production-control.json)
 compares the reused experimental selector with the production default in the
 same process and source tree. The measured experiment source is
 `ffbc83e754522f127e4f80d0737f45544d70aef0`; its production `flagquantum/`
