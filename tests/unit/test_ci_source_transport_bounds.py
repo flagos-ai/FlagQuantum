@@ -31,11 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
     ],
 )
 def test_actual_helper_bootstrap_retries_transport_and_verifies_bytes(
-    workflow: str,
-    fault: str,
-    attempts: int,
-    error: type[Exception] | None,
-    tmp_path: Path,
+    workflow: str, fault: str, attempts: int, error: type[Exception] | None
 ) -> None:
     script = next(
         step["run"]
@@ -43,12 +39,7 @@ def test_actual_helper_bootstrap_retries_transport_and_verifies_bytes(
         for step in steps
         if step.get("id") == "source-incremental-retry"
     )
-    save_step = (
-        "with tempfile.NamedTemporaryFile"
-        if workflow == "ci.yml"
-        else "with tempfile.TemporaryDirectory"
-    )
-    bootstrap = script.split("\n", 1)[1].split(save_step, 1)[0]
+    bootstrap = script.split("\n", 1)[1].split("with tempfile.TemporaryDirectory", 1)[0]
     code = b"verified helper bytes\n"
     oid = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code).hexdigest()
     payload = json.dumps(
@@ -92,7 +83,6 @@ def test_actual_helper_bootstrap_retries_transport_and_verifies_bytes(
                 "GITHUB_GRAPHQL_URL": "https://example.test/graphql",
                 "GITHUB_SHA": "a" * 40,
                 "GH_TOKEN": "test-only",
-                "FQ_CI_SOURCE_OUTPUT": str(tmp_path / "source"),
             },
         ),
         patch("urllib.request.urlopen", request),
@@ -114,7 +104,7 @@ def _steps(workflow: str) -> list[list[dict[str, Any]]]:
     ]
 
 
-@pytest.mark.parametrize("workflow,expected", [("ci.yml", 39), ("local-gpu.yml", 6)])
+@pytest.mark.parametrize("workflow,expected", [("ci.yml", 43), ("local-gpu.yml", 6)])
 def test_every_source_handoff_has_one_bounded_independent_retry(
     workflow: str, expected: int
 ) -> None:

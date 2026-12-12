@@ -99,13 +99,11 @@ Reference-environment consumers use the exact producer artifact ID, verify its
 run, source SHA, attempt and complete SHA-256, then restore the sealed wheelhouse
 offline in the job-local Python environment. The large artifact uses resumable
 curl transport with HTTPS certificate validation and TLS 1.2 through runner
-proxies, with at most two retries under a size-aware shared deadline. The budget
-allows one second per 512 KiB plus five minutes for verification and extraction,
-capped at 30 minutes. Signed URLs pass through standard input and never appear
-in command arguments or logs. The system interpreter owns network transport.
-Python 3.12 owns installation and reference execution. Invoke the command as a
-module from the verified repository root to inspect its download, restore and
-pack operations.
+proxies, with at most two retries under a shared 540-second deadline. Signed
+URLs pass through standard input and never appear in command arguments or logs.
+The system interpreter owns network transport. Python 3.12 owns installation
+and reference execution. Invoke the command as a module from the verified
+repository root to inspect its download, restore and pack operations.
 
 A healthy range retains its connection while reads make progress. The shared
 75-second deadline and at-most-10-second socket timeout bound every attempt;
@@ -135,24 +133,15 @@ private and only verified read-only files are published atomically. Consumers
 retain independent job-local wheel installation and source restoration. Each
 account removes only its own archives older than 24 hours.
 
-Use the general Linux x64 CPU pool for portable jobs on trusted sources.
-FTQC and Graphviz reference consumers and lightweight final checks share this
-pool. GitHub-hosted jobs publish source and run SDK checks that need a stable
-external download path. The dependency-bound matrix uses the BW pool, where
-cold Python and dependency downloads have been validated.
-
-Reference jobs select a complete preinstalled Python 3.12 toolchain before
-creating an isolated environment. Administrators can provision the shared
-read-only cache under /opt/flagquantum-runners/tools/python-toolcache. The hosted
-source producer publishes the verified artifact ID, byte size, digest and
-Git blob for the recovery script. Reference jobs verify the recovery script
-and recover source without a separate query for the script or artifact
-listing. Reference jobs also reuse a provisioned root-owned Git object
-store at /opt/flagquantum-runners/tools/source-git/objects when available. The
-incremental pack and the shared baseline must still yield every object in the
-exact workflow commit before checkout. Each reference environment includes
-its frozen test plan in the same verified bundle. The matcher tests use the
-runner's bundled Node.js if it is not already available on PATH.
+The FTQC and Graphviz reference consumers use the existing A800 CPU runner pool
+for trusted jobs. Current-run measurements on the generic pool showed proxy
+failures before actions started and first-writer reference downloads exceeding
+540 seconds. A800 measurements restored the same producer artifact in 157.72
+seconds for one consumer and 219.60 seconds for 32 consumers sharing one
+network transfer. These measurements cover verified download and extraction.
+Independent offline installation and reference tests remain required for each
+job. Fork pull requests retain the GitHub-hosted fallback and its existing
+capacity buckets.
 
 Runtime partitions formerly pinned to A800 and distributed CPU shards use
 flagquantum-core-qualified, the shared pool with validated locked images.
@@ -161,11 +150,6 @@ coverage partitions use the same shared pool instead of an A800-specific
 matrix flag. The final coverage job also uses the qualified pool because it
 attaches the locked coverage image. The wide full-state oracle retains A800
 affinity for its larger memory budget. Ordinary coverage retains the BW pool
-because MC550 artifact uploads have not yet demonstrated reliable completion. Machine families must
-qualify the required profiles before joining cache-dependent pools; changing
-labels alone does not provision Python, Docker or locked images.
-
-Reference transport refreshes rejected signed URLs and resumes HTTPS downloads
-within size-aware deadlines capped at 30 minutes. Each job installs its own
-offline environment before testing. Fork requests retain the GitHub-hosted
-fallback and its existing capacity buckets.
+because MC550 artifact uploads have not yet demonstrated reliable completion.
+Machine families must qualify the required profiles before joining
+cache-dependent pools.

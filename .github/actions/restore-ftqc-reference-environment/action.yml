@@ -1,5 +1,5 @@
 name: Restore verified reference environment
-description: Restore this run's sealed wheelhouse, reference sources and test plan.
+description: Restore this run's sealed wheelhouse and reference sources without network installation.
 inputs:
   artifact-id:
     description: Artifact ID returned by the current run's reference producer.
@@ -38,9 +38,5 @@ runs:
           echo "Unknown reference artifact profile: $FQ_REFERENCE_PROFILE" >&2
           exit 1
         fi
-        test -f "$bundle_root/verified/plan/shard-0/selection.json"
-        plan_root="$(mktemp -d "$RUNNER_TEMP/fq-reference-plan.XXXXXX")"
-        mv "$bundle_root/verified/plan" "$plan_root/plan"
-        echo "FQ_PYTEST_SHARD_PLAN=$plan_root/plan" >> "$GITHUB_ENV"
         echo "FLAGQUANTUM_REQUIRE_FTQC_DEPENDENCIES=1" >> "$GITHUB_ENV"
         echo "PYTHONPATH=$(realpath ../ftqc-reference-env)" >> "$GITHUB_ENV"

@@ -12,7 +12,6 @@ import tarfile
 import threading
 import time
 import zipfile
-from contextlib import contextmanager
 from email.message import Message
 from http.client import HTTPMessage
 from pathlib import Path
@@ -23,7 +22,6 @@ from urllib.request import Request
 import pytest
 
 from tools.ci import ci_reference_environment as environment
-from tools.ci.pytest_shard import _write_shard_plan
 
 pytestmark = pytest.mark.unit
 
@@ -35,7 +33,7 @@ def isolate_runner_artifact_cache(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "fault", ("none", "tls", "slow", "location", "expired", "permanent", "unsafe")
+    "fault", ("none", "tls", "slow", "location", "permanent", "unsafe")
 )
 def test_reference_transfer_resumes_without_exposing_credentials(
     tmp_path: Path,
@@ -46,8 +44,6 @@ def test_reference_transfer_resumes_without_exposing_credentials(
     location_calls = 0
     output = tmp_path / "download.zip"
     signed_url = "https://blob.example/archive?secret=signed"
-    resumed = fault in {"tls", "slow", "expired"}
-    payload = b"first last" if resumed else b"first "
 
     class Opener:
         def open(self, request: Request, timeout: float) -> None:
@@ -56,9 +52,8 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             if fault == "location" and location_calls == 1:
                 raise TimeoutError("temporary location timeout")
             assert request.get_header("Authorization") == "Bearer private-token"
-            assert request.get_header("Cache-control") == "no-cache"
             headers = Message()
-            headers["Location"] = signed_url + str(location_calls)
+            headers["Location"] = signed_url
             raise HTTPError(request.full_url, 302, "Found", headers, None)
 
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -66,9 +61,7 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         calls += 1
         assert "private-token" not in str(arguments)
         assert "signed" not in str(arguments)
-        assert kwargs["input"] == "url = " + json.dumps(
-            signed_url + str(location_calls)
-        )
+        assert kwargs["input"] == "url = " + json.dumps(signed_url)
         assert arguments[arguments.index("--tls-max") + 1] == "1.2"
         assert arguments[arguments.index("--continue-at") + 1] == "-"
         assert "--http1.1" in arguments
@@ -82,12 +75,9 @@ def test_reference_transfer_resumes_without_exposing_credentials(
         status = 35 if fault == "tls" and calls == 1 else 0
         if fault == "slow" and calls == 1:
             status = 28
-        code = "206"
-        if fault == "expired" and calls == 1:
-            status, code = 22, "403"
         if fault == "permanent":
-            status, code = 22, "404"
-        return subprocess.CompletedProcess(arguments, status, code, signed_url)
+            status = 22
+        return subprocess.CompletedProcess(arguments, status, "", signed_url)
 
     monkeypatch.setattr(environment, "build_opener", lambda *args: Opener())
     monkeypatch.setattr(subprocess, "run", run)
@@ -111,7 +101,6 @@ def test_reference_transfer_resumes_without_exposing_credentials(
                 "private-token",
                 time.monotonic() + 60,
                 output,
-                len(payload),
             )
         assert signed_url not in str(error.value)
         assert calls == 1
@@ -121,31 +110,11 @@ def test_reference_transfer_resumes_without_exposing_credentials(
             "private-token",
             time.monotonic() + 540,
             output,
-            len(payload),
         )
+        resumed = fault in {"tls", "slow"}
         assert calls == (2 if resumed else 1)
-        assert output.read_bytes() == payload
+        assert output.read_bytes() == (b"first last" if resumed else b"first ")
         assert location_calls == (2 if resumed or fault == "location" else 1)
-
-
-@pytest.mark.parametrize(
-    ("size", "expected"),
-    (
-        (556_064_302, 1361),
-        (746_694_677, 1725),
-        (1024**3, 1800),
-    ),
-)
-def test_reference_artifact_timeout_covers_large_shared_archives(
-    size: int, expected: int
-) -> None:
-    assert environment._reference_artifact_timeout_seconds(size) == expected
-
-
-@pytest.mark.parametrize("size", (0, -1, True, 1.0))
-def test_reference_artifact_timeout_rejects_invalid_sizes(size: object) -> None:
-    with pytest.raises(ValueError, match="positive integer"):
-        environment._reference_artifact_timeout_seconds(size)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("fault", ("none", "checksum", "symlink", "interrupted"))
@@ -163,10 +132,9 @@ def test_reference_host_cache_coalesces_and_rejects_unverified_bytes(
     entered = threading.Event()
     release = threading.Event()
 
-    def fetch(url: str, token: str, deadline: float, output: Path, size: int) -> None:
+    def fetch(url: str, token: str, deadline: float, output: Path) -> None:
         nonlocal calls
         calls += 1
-        assert size == len(data)
         output.write_bytes(data)
         entered.set()
         assert release.wait(timeout=5)
@@ -300,12 +268,9 @@ def test_reference_download_checks_identity_and_archive_before_publication(
         assert token == "test-token"
         return json.dumps([] if fault == "metadata" else metadata).encode()
 
-    def read_archive(
-        url: str, token: str, deadline: float, output: Path, size: int
-    ) -> None:
+    def read_archive(url: str, token: str, deadline: float, output: Path) -> None:
         assert url.endswith("/actions/artifacts/7/zip")
         assert token == "test-token"
-        assert size == len(payload)
         if fault == "destination":
             destination.mkdir()
             (destination / "original").write_text("preserve")
@@ -325,71 +290,6 @@ def test_reference_download_checks_identity_and_archive_before_publication(
             assert not destination.exists()
         assert not (tmp_path / "escape").exists()
     assert not list(tmp_path.glob(".reference-download-*"))
-
-
-@pytest.mark.parametrize("fault", ("none", "pr_merge", "escape", "name", "run"))
-def test_plan_download_validates_current_run_and_paths(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
-) -> None:
-    sha = "a" * 40
-    for key, value in {
-        "GITHUB_SHA": sha,
-        "GITHUB_RUN_ID": "123",
-        "GITHUB_API_URL": "https://api.github.com",
-        "GITHUB_REPOSITORY": "flagos-ai/FlagQuantum",
-        "GH_TOKEN": "test-token",
-    }.items():
-        monkeypatch.setenv(key, value)
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("../escape" if fault == "escape" else "plan.json", "{}")
-    payload = buffer.getvalue()
-    name = f"reference-plan-{'b' * 40}" if fault == "name" else f"reference-plan-{sha}"
-    metadata = {
-        "id": 11,
-        "name": name,
-        "expired": False,
-        "size_in_bytes": len(payload),
-        "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
-        "workflow_run": {
-            "id": 124 if fault == "run" else 123,
-            "head_sha": "b" * 40 if fault == "pr_merge" else sha,
-        },
-    }
-
-    monkeypatch.setattr(
-        environment,
-        "_source_artifact_bytes",
-        lambda url, token, deadline, maximum: json.dumps(
-            {"total_count": 1, "artifacts": [metadata]}
-        ).encode(),
-    )
-
-    @contextmanager
-    def archive(
-        url: str,
-        token: str,
-        deadline: float,
-        output: Path,
-        size: int,
-        digest: str,
-    ):
-        assert url.endswith("/actions/artifacts/11/zip")
-        assert token == "test-token"
-        assert size == len(payload)
-        assert digest == metadata["digest"]
-        yield io.BytesIO(payload)
-
-    monkeypatch.setattr(environment, "_reference_archive", archive)
-    destination = tmp_path / "plan"
-    if fault in ("none", "pr_merge"):
-        environment.download_plan(f"reference-plan-{sha}", destination)
-        assert (destination / "plan.json").read_text() == "{}"
-    else:
-        with pytest.raises(ValueError):
-            environment.download_plan(f"reference-plan-{sha}", destination)
-        assert not destination.exists()
-        assert not (tmp_path / "escape").exists()
 
 
 @pytest.mark.parametrize(
@@ -470,34 +370,6 @@ def test_verified_bundle_replaces_previous_job_sources(
     environment.restore(bundle, destination, "full", install=False)
     assert (destination / "source.py").read_bytes() == b"new"
     assert not (destination / "stale.py").exists()
-
-
-def test_packed_plan_is_covered_by_the_reference_manifest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
-    monkeypatch.setenv("GITHUB_RUN_ID", "123")
-    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
-    source = tmp_path / "source"
-    source.mkdir()
-    reference_file = source / "reference.py"
-    reference_file.write_text("reference = True\n")
-    plan = tmp_path / "frozen-plan"
-    _write_shard_plan(plan, ("tests/test_reference.py::test_original",), count=1)
-    monkeypatch.setattr(
-        environment, "_profile_source_paths", lambda *args: [reference_file]
-    )
-    monkeypatch.setattr(environment, "_profile_requirements", lambda profile: "")
-    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
-
-    bundle = tmp_path / "bundle"
-    environment.pack(source, bundle, "full", plan=plan)
-    packed_shard = bundle / "plan/shard-0/nodes.txt"
-    assert packed_shard.read_text() == "tests/test_reference.py::test_original\n"
-    environment.restore(bundle, tmp_path / "restored", "full", install=False)
-    packed_shard.write_text("test_replacement\n")
-    with pytest.raises(ValueError, match="SHA-256"):
-        environment.restore(bundle, tmp_path / "restored", "full", install=False)
 
 
 def test_graphviz_sources_are_limited_to_the_frozen_inventory_and_assets(

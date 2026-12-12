@@ -199,48 +199,6 @@ def _download(
     )
 
 
-@pytest.mark.parametrize("corrupt", [False, True])
-def test_published_source_metadata_skips_redundant_api_lookups(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    bundle: dict[str, Any],
-    corrupt: bool,
-) -> None:
-    raw = _zip(bundle["members"])
-    published_sha = "0" * 64 if corrupt else hashlib.sha256(raw).hexdigest()
-
-    def metadata(*args: object) -> bytes:
-        pytest.fail("A consumer must not repeat prepare-source metadata lookups")
-
-    def fetch(url: str, token: str, deadline: float, size: int) -> bytes:
-        assert url == "https://api.github.com/repos/owner/repo/actions/artifacts/19/zip"
-        assert token == "fixture" and deadline > time.monotonic() and size == len(raw)
-        return raw
-
-    monkeypatch.setattr(source, "_source_artifact_bytes", metadata)
-    monkeypatch.setattr(source, "_source_artifact_zip", fetch)
-    output = tmp_path / "published source"
-    arguments = (
-        "https://api.github.com",
-        "owner/repo",
-        17,
-        2,
-        HEAD,
-        bundle["sha"],
-        "ci-source-incremental-17-1",
-        output,
-        "fixture",
-    )
-    published = (19, len(raw), f"sha256:{published_sha}")
-    if corrupt:
-        with pytest.raises(ValueError, match="SHA-256"):
-            source.download_source_artifact(*arguments, published_source=published)
-        assert not output.exists()
-    else:
-        source.download_source_artifact(*arguments, published_source=published)
-        assert (output / "source.pack").read_bytes() == bundle["pack"]
-
-
 @pytest.mark.parametrize(
     ("coverage", "artifact_key"),
     [
@@ -513,11 +471,7 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
     if tampered:
         metadata["text"] += "\nraise RuntimeError('must never execute')\n"
 
-    helper_queries = 0
-
     def query(request: source.Request, timeout: float) -> io.BytesIO:
-        nonlocal helper_queries
-        helper_queries += 1
         assert timeout == 10 and request.data is not None
         assert (
             json.loads(request.data)["variables"]["expression"]
@@ -563,11 +517,6 @@ def test_actual_precheckout_loader_verifies_blob_before_running_real_source_reco
         else:
             exec(compile(script, "pre-checkout-loader", "exec"), {})
             assert (output / "source.pack").read_bytes() == bundle["pack"]
-            retry = tmp_path / "second-loader-retry"
-            monkeypatch.setenv("FQ_CI_SOURCE_OUTPUT", str(retry))
-            exec(compile(script, "pre-checkout-loader", "exec"), {})
-            assert (retry / "source.pack").read_bytes() == bundle["pack"]
-            assert helper_queries == 1
     finally:
         sys.argv = original
 

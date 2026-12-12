@@ -68,7 +68,7 @@ def test_fork_revision_requires_an_exact_approval(
     prepare = jobs["prepare-source"]
     step = next(item for item in prepare["steps"] if item.get("id") == "cpu-runner")
     assert prepare["runs-on"] == "ubuntu-latest"
-    assert prepare["permissions"] == {"contents": "read", "actions": "read"}
+    assert prepare["permissions"] == {"contents": "read"}
     assert prepare["outputs"]["cpu-runner"] == "${{ steps.cpu-runner.outputs.route }}"
     assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
     assert all(

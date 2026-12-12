@@ -44,11 +44,8 @@ GPU_CONTROLLERS = frozenset(
     {"local-gpu.yml:dispatch-single", "local-gpu.yml:dispatch-pair"}
 )
 TRUSTED_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-cpu-general' || 'ubuntu-latest' }}"
+BW_CPU_ROUTE = "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
 A800_CPU_ROUTE = '${{ fromJSON((needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-a800-cpu"]\' || \'["ubuntu-latest"]\') }}'
-FULL_CPU_ROUTE = A800_CPU_ROUTE.replace(',"flagquantum-a800-cpu"', "")
-GENERAL_CPU_ROUTE = FULL_CPU_ROUTE.replace(
-    '"flagquantum-cpu"]', '"flagquantum-cpu-general"]'
-)
 BOUNDED_PYTEST_ADDOPTS = "-n 16 --dist=worksteal --durations=50"
 
 _MATRIX_REFERENCE = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
@@ -398,10 +395,7 @@ def test_dependency_bounds_retain_the_full_matrix_on_isolated_cpu_runners() -> N
     assert "python -m pytest tests/smoke tests/test_native_circuit.py -q" in commands
     assert "--print-floor" in commands
     assert "mypy --strict" in commands
-    assert definition["runs-on"] == (
-        "${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') "
-        "&& 'flagquantum-bw1100-cpu' || 'ubuntu-latest' }}"
-    )
+    assert definition["runs-on"] == BW_CPU_ROUTE
     assert "max-parallel" not in definition["strategy"]
     isolated = next(
         step
@@ -426,7 +420,7 @@ def test_reference_shards_use_independent_trusted_capacity() -> None:
     rows = job["strategy"]["matrix"]["include"]
     assert [row["shard"] for row in rows] == list(range(32))
     assert "max-parallel" not in job["strategy"]
-    assert job["runs-on"] == GENERAL_CPU_ROUTE
+    assert _normalized_route(job["runs-on"]) == _normalized_route(A800_CPU_ROUTE)
     assert all(
         row["hosted-bucket"] == (0, 1, 2, 3, 4, 6, 7)[row["shard"] % 7] for row in rows
     )
@@ -498,13 +492,6 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     )
     assert pack.count("python -m tools.ci.ci_reference_environment pack") == 1
     assert "--profile full" in pack
-    assert '--plan "$RUNNER_TEMP/fq-reference-plan"' in pack
-    graphviz_pack = next(
-        step["run"]
-        for step in producer["steps"]
-        if "--profile graphviz" in step.get("run", "")
-    )
-    assert '--plan "$RUNNER_TEMP/fq-graphviz-plan"' in graphviz_pack
     consumer = jobs["ftqc-reference"]["steps"]
     assert not any("pip install" in step.get("run", "") for step in consumer)
     actions = [step.get("uses") for step in consumer]
@@ -549,33 +536,12 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     assert 'if [ "$FQ_REFERENCE_PROFILE" = full ]' in download["run"]
     assert 'elif [ "$FQ_REFERENCE_PROFILE" = graphviz ]' in download["run"]
     assert "import graphviz, numpy, pydot, pytest, qualtran, torch" in download["run"]
-    assert '"$bundle_root/verified/plan/shard-0/selection.json"' in download["run"]
-    assert "FQ_PYTEST_SHARD_PLAN=$plan_root/plan" in download["run"]
-    for job_name in ("ftqc-reference", "graphviz-render"):
-        steps = jobs[job_name]["steps"]
-        bootstrap = next(
-            step
-            for step in steps
-            if step.get("run") == "bash tools/ci/select_reference_python.sh"
-        )
-        assert all(
-            not step.get("uses") or step["uses"].startswith("./") for step in steps
-        )
-        assert jobs[job_name]["runs-on"] == GENERAL_CPU_ROUTE
-        assert steps.index(bootstrap) < next(
-            i
-            for i, step in enumerate(steps)
-            if step.get("uses") == "./.github/actions/isolated-python"
-        )
-        assert all("download-plan" not in step.get("run", "") for step in steps)
-    node_bootstrap = next(
-        step["run"]
+    bootstrap = next(
+        step
         for step in consumer
-        if step.get("name") == "Verify JavaScript and notebook prerequisites"
+        if step.get("uses", "").startswith("actions/setup-python@")
     )
-    assert "externals/node24/bin" in node_bootstrap
-    assert "node --version" in node_bootstrap
-    assert '"$GITHUB_PATH"' in node_bootstrap
+    assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
     isolation = next(
         step
         for step in consumer
@@ -961,9 +927,7 @@ def test_container_builds_share_capacity_only_with_reference_shards() -> None:
     build_groups = _groups(publish)
     assert len(build_groups) == publish["strategy"]["max-parallel"] == 2
     reference = _document("ci.yml")["jobs"]["ftqc-reference"]
-    assert _normalized_route(GENERAL_CPU_ROUTE) == _normalized_route(
-        reference["runs-on"]
-    )
+    assert _normalized_route(A800_CPU_ROUTE) == _normalized_route(reference["runs-on"])
     assert _groups(reference) & build_groups == build_groups
     for name, job in _github_hosted_jobs("ci.yml").items():
         if name == "ftqc-reference":

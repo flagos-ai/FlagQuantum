@@ -262,11 +262,8 @@ def test_composite_action_timeouts_live_on_workflow_calls() -> None:
     import yaml
 
     root = Path(__file__).resolve().parents[2]
-    limits = {
-        "prepare-graphviz": 10,
-        "restore-ftqc-reference-environment": 35,
-    }
-    for name in limits:
+    names = ("prepare-graphviz", "restore-ftqc-reference-environment")
+    for name in names:
         action = yaml.safe_load(
             (root / ".github/actions" / name / "action.yml").read_text()
         )
@@ -275,28 +272,27 @@ def test_composite_action_timeouts_live_on_workflow_calls() -> None:
         document = yaml.safe_load((root / ".github/workflows" / workflow).read_text())
         for job in document["jobs"].values():
             for step in job.get("steps", []):
-                for name, limit in limits.items():
-                    if step.get("uses") == f"./.github/actions/{name}":
-                        assert 0 < step["timeout-minutes"] <= limit
+                if step.get("uses") in {f"./.github/actions/{n}" for n in names}:
+                    assert 0 < step["timeout-minutes"] <= 10
 
 
-def test_render_tests_are_parallel_shards_with_a_bounded_restore_budget() -> None:
+def test_render_tests_are_split_into_parallel_subten_minute_shards() -> None:
     import yaml
 
     root = Path(__file__).resolve().parents[2]
     document = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     job = document["jobs"]["graphviz-render"]
-    assert job["timeout-minutes"] == 60
+    assert job["timeout-minutes"] == 30
     assert all(
         label in job["runs-on"]
         for label in (
             '"self-hosted"',
             '"linux"',
             '"x64"',
-            '"flagquantum-cpu-general"',
+            '"flagquantum-cpu"',
+            '"flagquantum-a800-cpu"',
         )
     )
-    assert '"flagquantum-a800-cpu"' not in job["runs-on"]
     assert "ubuntu-latest" in job["runs-on"]
     restore = next(
         step
@@ -307,8 +303,6 @@ def test_render_tests_are_parallel_shards_with_a_bounded_restore_budget() -> Non
         "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}"
     )
     assert restore["with"]["profile"] == "graphviz"
-    render = next(step for step in job["steps"] if step.get("id") == "graphviz-tests")
-    assert render["timeout-minutes"] == 9
     assert all(
         step.get("uses") != "./.github/actions/prepare-graphviz"
         for step in job["steps"]
@@ -349,12 +343,8 @@ def test_render_tests_are_parallel_shards_with_a_bounded_restore_budget() -> Non
     )
     assert "--plan-shard --shard-count 6" in command
     assert "--shard-index ${{ matrix.shard }}" in command
-    action = yaml.safe_load(
-        (
-            root / ".github/actions/restore-ftqc-reference-environment/action.yml"
-        ).read_text()
-    )
-    assert "FQ_PYTEST_SHARD_PLAN=$plan_root/plan" in action["runs"]["steps"][0]["run"]
+    plan = next(step for step in job["steps"] if step.get("id") == "graphviz-tests")
+    assert plan["env"]["FQ_PYTEST_SHARD_PLAN"] == "${{ runner.temp }}/fq-graphviz-plan"
     assert "FQ_COVERAGE_SHARDS + ${{ matrix.coverage-shard }}" in command
 
     coverage = document["jobs"]["coverage"]
@@ -377,6 +367,9 @@ def test_graphviz_wheel_is_pinned_in_the_shared_reference_environment() -> None:
         for step in plan["steps"]
     )
     ftqc_reference = document["jobs"]["ftqc-reference"]
-    assert all(
-        step.get("uses") != "actions/setup-node@v6" for step in ftqc_reference["steps"]
+    node = next(
+        step
+        for step in ftqc_reference["steps"]
+        if step.get("uses") == "actions/setup-node@v6"
     )
+    assert node["with"] == {"node-version": "24"}

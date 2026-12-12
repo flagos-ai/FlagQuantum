@@ -23,7 +23,7 @@ from http.client import HTTPMessage, IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from typing import IO, Literal
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import Request, build_opener
 
 from tools.ci.ci_source_archive import (
@@ -87,23 +87,6 @@ _GRAPHVIZ_SOURCE_PATHS = (
     "qualtran/bloqs/mcmt/and_bloq.py",
     "qualtran/bloqs/swap_network/cswap_approx.py",
 )
-_REFERENCE_ARTIFACT_METADATA_SECONDS = 60
-_REFERENCE_ARTIFACT_RESTORE_GRACE_SECONDS = 300
-_REFERENCE_ARTIFACT_MINIMUM_BYTES_PER_SECOND = 512 * 1024
-_REFERENCE_ARTIFACT_MAX_SECONDS = 1800
-
-
-def _reference_artifact_timeout_seconds(size: int) -> int:
-    """Budget a transfer at the slowest supported rate plus local restore time."""
-    if type(size) is not int or size <= 0:
-        raise ValueError("Reference artifact size must be a positive integer")
-    transfer_seconds = (
-        size + _REFERENCE_ARTIFACT_MINIMUM_BYTES_PER_SECOND - 1
-    ) // _REFERENCE_ARTIFACT_MINIMUM_BYTES_PER_SECOND
-    return min(
-        _REFERENCE_ARTIFACT_MAX_SECONDS,
-        _REFERENCE_ARTIFACT_RESTORE_GRACE_SECONDS + transfer_seconds,
-    )
 
 
 class _ReferenceArtifactLocation(_SourceArtifactRedirect):
@@ -120,23 +103,13 @@ class _ReferenceArtifactLocation(_SourceArtifactRedirect):
         return None
 
 
-def _download_archive(
-    url: str, token: str, deadline: float, output: Path, size: int
-) -> None:
+def _download_archive(url: str, token: str, deadline: float, output: Path) -> None:
     """Resume bounded curl transfers without exposing signed URLs or credentials."""
-    transfer_budget = max(
-        180,
-        _reference_artifact_timeout_seconds(size)
-        - _REFERENCE_ARTIFACT_RESTORE_GRACE_SECONDS,
-    )
     for attempt in range(3):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Reference artifact transport deadline exceeded")
-        request = Request(
-            url,
-            headers={"Authorization": f"Bearer {token}", "Cache-Control": "no-cache"},
-        )
+        request = Request(url, headers={"Authorization": f"Bearer {token}"})
         try:
             with build_opener(_ReferenceArtifactLocation()).open(
                 request, timeout=min(10.0, remaining)
@@ -166,7 +139,6 @@ def _download_archive(
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Reference artifact transport deadline exceeded")
-        attempt_budget = min(remaining, transfer_budget)
         result = subprocess.run(
             [
                 "curl",
@@ -184,7 +156,7 @@ def _download_archive(
                 "10",
                 "--max-time",
                 # Leave time for fresh signed URLs and resumed transfers.
-                str(max(1, int(attempt_budget))),
+                str(max(1, int(min(180.0, remaining)))),
                 "--speed-limit",
                 "1024",
                 "--speed-time",
@@ -192,24 +164,21 @@ def _download_archive(
                 "--continue-at",
                 "-",
                 "--max-filesize",
-                str(size),
-                "--write-out",
-                "%{http_code}",
+                str(1024**3),
                 "--output",
                 str(output),
             ],
             input="url = " + json.dumps(location),
             text=True,
             capture_output=True,
-            timeout=attempt_budget + 1,
+            timeout=min(180.0, remaining) + 1,
         )
         if result.returncode == 0:
-            if output.stat().st_size != size:
-                raise ValueError("Reference artifact download size differs")
             return
-        signed_url_rejected = result.returncode == 22 and result.stdout == "403"
-        reset_or_timeout = result.returncode in {5, 6, 7, 18, 28, 35, 52, 55, 56, 92}
-        if attempt == 2 or not (signed_url_rejected or reset_or_timeout):
+        if (
+            result.returncode not in {5, 6, 7, 18, 28, 35, 52, 55, 56, 92}
+            or attempt == 2
+        ):
             raise RuntimeError(
                 f"Reference artifact curl transfer failed (exit {result.returncode})"
             )
@@ -357,39 +326,6 @@ def _verify_archive(stream: IO[bytes], size: int, digest: str) -> None:
     stream.seek(0)
 
 
-def _extract_plan_archive(stream: IO[bytes], destination: Path) -> None:
-    """Extract a bounded test plan without accepting links or escaping paths."""
-    with zipfile.ZipFile(stream) as archive:
-        entries = archive.infolist()
-        names = [entry.filename for entry in entries]
-        if (
-            not entries
-            or len(entries) > 512
-            or len(names) != len(set(names))
-            or sum(entry.file_size for entry in entries) > 32 * 1024**2
-        ):
-            raise ValueError("CI plan artifact members exceed their limits")
-        for entry in entries:
-            path = Path(entry.filename)
-            mode = stat.S_IFMT(entry.external_attr >> 16)
-            if (
-                not path.parts
-                or path.is_absolute()
-                or ".." in path.parts
-                or "\\" in entry.filename
-                or mode not in (0, stat.S_IFREG, stat.S_IFDIR)
-                or bool(entry.flag_bits & 1)
-                or entry.file_size > 32 * 1024**2
-            ):
-                raise ValueError("CI plan artifact member escapes its destination")
-            if entry.is_dir():
-                continue
-            target = destination / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(entry) as source, target.open("wb") as output:
-                shutil.copyfileobj(source, output)
-
-
 @contextmanager
 def _reference_archive(
     url: str,
@@ -403,7 +339,7 @@ def _reference_archive(
 ) -> Iterator[IO[bytes]]:
     """Stream a verified archive and coalesce self-hosted Linux downloads."""
     if os.environ.get("RUNNER_ENVIRONMENT") != "self-hosted" or sys.platform != "linux":
-        _download_archive(url, token, deadline, output, size)
+        _download_archive(url, token, deadline, output)
         with output.open("rb") as stream:
             _verify_archive(stream, size, digest)
             yield stream
@@ -414,7 +350,7 @@ def _reference_archive(
                 prefix=".reference-", dir=cache
             ) as temporary:
                 staged = Path(temporary) / "archive.zip"
-                _download_archive(url, token, deadline, staged, size)
+                _download_archive(url, token, deadline, staged)
                 with staged.open("rb") as stream:
                     _verify_archive(stream, size, digest)
                 staged.chmod(0o444)
@@ -438,92 +374,6 @@ def _reference_archive(
     with stream:
         print("Using SHA-256 verified host reference artifact", flush=True)
         yield stream
-
-
-def download_plan(name: str, output: Path) -> None:
-    """Download one exact test-plan artifact without an external Action."""
-    sha = os.environ["GITHUB_SHA"]
-    if (
-        not re.fullmatch(rf"(?:reference|graphviz)-plan-{re.escape(sha)}", name)
-        or output.exists()
-        or output.is_symlink()
-    ):
-        raise ValueError("Invalid CI plan artifact identity or existing destination")
-    token = os.environ["GH_TOKEN"]
-    run_id = int(os.environ["GITHUB_RUN_ID"])
-    api = os.environ["GITHUB_API_URL"].rstrip("/")
-    repository = os.environ["GITHUB_REPOSITORY"]
-    address = urlsplit(api)
-    if (
-        address.scheme != "https"
-        or not address.netloc
-        or address.username
-        or address.password
-        or address.query
-        or address.fragment
-        or not token
-    ):
-        raise ValueError("CI plan artifact API must use safe authenticated HTTPS")
-    base = f"{api}/repos/{repository}/actions"
-    deadline = time.monotonic() + _REFERENCE_ARTIFACT_METADATA_SECONDS
-    listing = json.loads(
-        _source_artifact_bytes(
-            f"{base}/runs/{run_id}/artifacts?per_page=2&name={quote(name, safe='')}",
-            token,
-            deadline,
-            1048576,
-        )
-    )
-    if (
-        not isinstance(listing, dict)
-        or listing.get("total_count") != 1
-        or not isinstance(listing.get("artifacts"), list)
-        or len(listing["artifacts"]) != 1
-        or not isinstance(listing["artifacts"][0], dict)
-    ):
-        raise ValueError("CI plan artifact selector is missing or ambiguous")
-    artifact = listing["artifacts"][0]
-    identifier = artifact.get("id")
-    digest = artifact.get("digest")
-    size = artifact.get("size_in_bytes")
-    workflow = artifact.get("workflow_run")
-    # PR artifacts report the branch head here, whereas GITHUB_SHA identifies
-    # the tested merge commit. The exact run and merge-SHA artifact name bind
-    # this handoff; the archive digest independently verifies its contents.
-    if (
-        artifact.get("name") != name
-        or type(identifier) is not int
-        or identifier <= 0
-        or artifact.get("expired") is not False
-        or type(size) is not int
-        or not 0 < size <= 32 * 1024**2
-        or not isinstance(digest, str)
-        or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
-        or not isinstance(workflow, dict)
-        or workflow.get("id") != run_id
-    ):
-        raise ValueError("CI plan artifact identity or integrity metadata differs")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".plan-download-", dir=output.parent
-    ) as temporary:
-        root = Path(temporary)
-        archive_path = root / "plan.zip"
-        staged = root / "verified"
-        staged.mkdir()
-        with _reference_archive(
-            f"{base}/artifacts/{identifier}/zip",
-            token,
-            time.monotonic() + _reference_artifact_timeout_seconds(size),
-            archive_path,
-            size,
-            digest,
-        ) as stream:
-            _extract_plan_archive(stream, staged)
-        if output.exists() or output.is_symlink():
-            raise ValueError("CI plan artifact destination appeared during download")
-        staged.rename(output)
-    print(f"Downloaded and SHA-256 verified {name}", flush=True)
 
 
 def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
@@ -551,10 +401,8 @@ def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
         or not token
     ):
         raise ValueError("Reference artifact API must use safe authenticated HTTPS")
-    metadata_deadline = time.monotonic() + _REFERENCE_ARTIFACT_METADATA_SECONDS
-    metadata = json.loads(
-        _source_artifact_bytes(base, token, metadata_deadline, 1048576)
-    )
+    deadline = time.monotonic() + 540
+    metadata = json.loads(_source_artifact_bytes(base, token, deadline, 1048576))
     if not isinstance(metadata, dict) or not isinstance(
         metadata.get("workflow_run"), dict
     ):
@@ -581,7 +429,6 @@ def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
     ):
         raise ValueError("Reference artifact identity or integrity metadata differs")
     output.parent.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + _reference_artifact_timeout_seconds(size)
     with tempfile.TemporaryDirectory(
         prefix=".reference-download-", dir=output.parent
     ) as temporary:
@@ -636,15 +483,9 @@ def download(identifier: int, output: Path, profile: ArtifactProfile) -> None:
     print("Reference artifact SHA-256 verified and restored", flush=True)
 
 
-def pack(
-    source: Path, output: Path, profile: ArtifactProfile, *, plan: Path | None = None
-) -> None:
+def pack(source: Path, output: Path, profile: ArtifactProfile) -> None:
     """Seal the already installed versions and sources for one consumer profile."""
     output.mkdir(parents=True, exist_ok=False)
-    if plan is not None:
-        if not (plan / "shard-0/selection.json").is_file():
-            raise ValueError("The reference test plan is missing its manifest")
-        shutil.copytree(plan, output / "plan")
     requirements = output / "requirements.txt"
     requirements.write_text(_profile_requirements(profile))
     wheels = output / "wheels"
@@ -801,36 +642,25 @@ def restore(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "operation", choices=("pack", "restore", "download", "download-plan")
-    )
+    parser.add_argument("operation", choices=("pack", "restore", "download"))
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--sources", type=Path)
-    parser.add_argument("--plan", type=Path)
     parser.add_argument("--artifact-id", type=int)
-    parser.add_argument("--artifact-name")
     parser.add_argument(
         "--profile",
         choices=("full", "graphviz"),
+        required=True,
         type=_artifact_profile,
     )
     args = parser.parse_args()
     if args.operation == "download":
         if args.artifact_id is None:
             parser.error("download requires --artifact-id")
-        if args.profile is None:
-            parser.error("download requires --profile")
         download(args.artifact_id, args.bundle, args.profile)
-    elif args.operation == "download-plan":
-        if args.artifact_name is None:
-            parser.error("download-plan requires --artifact-name")
-        download_plan(args.artifact_name, args.bundle)
     elif args.sources is None:
         parser.error("pack and restore require --sources")
-    elif args.profile is None:
-        parser.error("pack and restore require --profile")
     elif args.operation == "pack":
-        pack(args.sources, args.bundle, args.profile, plan=args.plan)
+        pack(args.sources, args.bundle, args.profile)
     else:
         restore(args.bundle, args.sources, args.profile)
 

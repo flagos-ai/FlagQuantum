@@ -103,10 +103,6 @@ PORTABLE_CPU_ROUTE = TRUSTED_CPU_ROUTE.replace(
 FOCUSED_SAME_REPO_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.locked && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["self-hosted","linux","x64","flagquantum-cpu-general"]\') || \'["ubuntu-latest"]\') }}'
 
 
-PORTABLE_CPU_ARRAY_ROUTE = A800_CPU_ROUTE.replace(
-    '"flagquantum-cpu"]', '"flagquantum-cpu-general"]'
-)
-
 # The files that ask a host for its device state. They cannot share the
 # constant: every tool here is a self-contained script, and a script under
 # `tools/` cannot import a sibling module. The copies therefore have to be held
@@ -271,7 +267,6 @@ def _allows_untrusted_code(
             TRUSTED_CPU_ROUTE.replace("flagquantum-a100-cpu", "flagquantum-bw1100-cpu"),
             PORTABLE_CPU_ROUTE,
             FOCUSED_SAME_REPO_ROUTE,
-            PORTABLE_CPU_ARRAY_ROUTE,
             A800_CPU_ROUTE,
             PREINSTALLED_A800_CPU_ROUTE,
             MC550_CPU_ROUTE,
