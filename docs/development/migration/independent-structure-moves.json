@@ -34357,7 +34357,7 @@
     {
       "group": "simulation",
       "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators/runge_kutta.py",
+      "new": "flagquantum/simulation/dynamics/torch/integrators/runge_kutta.py",
       "symbols": [
         "_runge_kutta_4_step"
       ],
@@ -34368,7 +34368,7 @@
     {
       "group": "simulation",
       "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators/krylov.py",
+      "new": "flagquantum/simulation/dynamics/torch/integrators/krylov.py",
       "symbols": [
         "_krylov_exponential_interval"
       ],
@@ -34379,7 +34379,7 @@
     {
       "group": "simulation",
       "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators/crank_nicolson.py",
+      "new": "flagquantum/simulation/dynamics/torch/integrators/crank_nicolson.py",
       "symbols": [
         "_crank_nicolson_interval",
         "_crank_nicolson_step"
