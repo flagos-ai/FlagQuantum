@@ -55,7 +55,7 @@ def test_public_samples_use_the_replacement(
 ) -> None:
     result = fq.run(
         fq.Circuit(3).x(1),
-        options=fq.ExecutionOptions(mode="stabilizer", shots=8, seed=7),
+        options=fq.ExecutionOptions(method="stabilizer", shots=8, seed=7),
         outputs=fq.samples(),
     )
     assert result.samples is not None
@@ -71,7 +71,7 @@ def test_public_counts_use_the_same_replacement(
 ) -> None:
     result = fq.run(
         fq.Circuit(3).x(1),
-        options=fq.ExecutionOptions(mode="stabilizer", shots=8, seed=7),
+        options=fq.ExecutionOptions(method="stabilizer", shots=8, seed=7),
         outputs=fq.counts(),
     )
     assert result.measurements[0].value[0] == {"010": 8}
@@ -84,7 +84,7 @@ def test_t_refuses_before_numerical_preparation(
     with pytest.raises(CapabilityError, match="Clifford"):
         fq.run(
             fq.Circuit(3).t(0),
-            options=fq.ExecutionOptions(mode="stabilizer", shots=8, seed=7),
+            options=fq.ExecutionOptions(method="stabilizer", shots=8, seed=7),
             outputs=fq.samples(),
         )
     assert prepared == []
@@ -96,7 +96,7 @@ def test_controlled_h_refuses_before_numerical_preparation(
     with pytest.raises(CapabilityError, match="Clifford"):
         fq.run(
             fq.Circuit(3).ch(0, 1),
-            options=fq.ExecutionOptions(mode="stabilizer", shots=8, seed=7),
+            options=fq.ExecutionOptions(method="stabilizer", shots=8, seed=7),
             outputs=fq.samples(),
         )
     assert prepared == []

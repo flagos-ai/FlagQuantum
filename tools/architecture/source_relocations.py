@@ -145,7 +145,9 @@ def relocation_errors(repository_root: Path) -> tuple[str, ...]:
         current = repository_root / new
         previous = (
             source_path(repository_root, old)
-            if row.get("partial") and row.get("compatibility") != "none"
+            if row.get("partial")
+            and row.get("compatibility") != "none"
+            and _module(old) != _module(new)
             else repository_root / old
         )
         if not current.is_file():

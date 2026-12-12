@@ -33,7 +33,7 @@ ATOMIC_TEST_MODULES = frozenset(
 )
 # Original embedding reports used 1.09 CPU cores out of twelve admitted.
 # Map only independently verified complete workloads to the existing BW pool;
-# keep Maxwell on A800 because its original run actually used seven cores.
+# keep parallel workloads on the shared pool with locked CPU images.
 # The named slots below retain qualification provenance, not scheduler affinity.
 _EMBEDDING_TEST = "tests/integration/test_synthesis_projection_embedding_notebook.py::"
 _SERIAL_BW_RUNNERS: dict[str, str] = {
@@ -183,7 +183,7 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             if len(nodes) == 1 and nodes[0] in bw_runners
             else ""
         )
-        a800 = (
+        parallel = (
             len(nodes) == 1
             and (
                 hints.get(nodes[0], default) >= 300.0
@@ -192,7 +192,12 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
             )
             and nodes[0] not in bw_runners
         )
-        if not runner and not a800:
+        if parallel:
+            runner = "flagquantum-core-qualified"
+        if nodes == [_WIDE_STATE_ORACLE]:
+            # This complete state oracle needs the larger A800 memory budget.
+            runner = "flagquantum-a800-cpu"
+        if not runner:
             # MC550 coverage uploads repeatedly failed after successful pytest
             # runs, so ordinary coverage work stays on the BW pool.
             runner = "flagquantum-bw1100-cpu"
@@ -213,7 +218,6 @@ def write_plan(nodeids: tuple[str, ...], directory: Path, requested: int) -> int
                     LONG_TEST_TIMEOUT_MINUTES.get(nodes[0], 0) * 60,
                 )
                 >= EXCLUSIVE_TEST_SECONDS,
-                "a800": a800,
                 "runner": runner,
                 "timeout-minutes": max(
                     DEFAULT_TIMEOUT_MINUTES,

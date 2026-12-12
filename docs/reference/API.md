@@ -44,7 +44,7 @@ Run the complete CPU example with
 import flagquantum as fq
 
 circuit = fq.Circuit(n_qubits=2).h(0).cx(0, 1)
-options = fq.ExecutionOptions(mode="auto", precision="complex64")
+options = fq.ExecutionOptions(method="auto", precision="complex64")
 plan = fq.plan(circuit, options=options)
 result = fq.run(plan)
 
@@ -460,7 +460,7 @@ def loss_in(mode):
     def loss(circuit):
         result = fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=fq.expectation(fq.Z(0)),
         )
         return result.expectations[0]
@@ -726,7 +726,7 @@ result = fq.run(restored)
 
 The versioned model payload and its SHA-256 identity are verified as part of
 the plan. The first public alpha candidate supports stable noisy planning for
-`mode="auto"` and `mode="density_matrix"`; unsupported mode combinations fail
+`method="auto"` and `method="density_matrix"`; unsupported mode combinations fail
 during planning.
 
 `probabilities` computes an exact joint marginal over the requested qubits.

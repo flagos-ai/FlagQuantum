@@ -38,8 +38,8 @@ def build(theta):
 
 model = fq.Module(
     build, n_parameters=1, init=torch.tensor([0.2]),
-    policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(
-        backend="jax", mode="statevector", allow_backend_fallback=False,
+    policy=fq.RuntimePolicy(options=fq.ExecutionOptions(
+        backend="jax", method="statevector", allow_backend_fallback=False,
     )),
 )
 optimizer = torch.optim.Adam(model.parameters(), lr=0.03)

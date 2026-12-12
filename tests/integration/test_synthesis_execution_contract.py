@@ -54,7 +54,7 @@ def test_execution_contract_example_runs_as_documented() -> None:
 
 def _options(precision: str = "complex128") -> fq.ExecutionOptions:
     return fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision=precision,

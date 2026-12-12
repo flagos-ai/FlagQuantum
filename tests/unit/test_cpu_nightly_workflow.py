@@ -30,7 +30,7 @@ def _workflow() -> dict[str, Any]:
 def test_nightly_native_scheduling_and_permissions() -> None:
     document = _workflow()
     assert set(document["on"]) == {"schedule", "workflow_dispatch"}
-    assert document["on"]["schedule"] == [{"cron": "0 11 * * 1-5"}]
+    assert document["on"]["schedule"] == [{"cron": "0 11 * * *"}]
     assert document["permissions"] == {"contents": "read"}
     assert document["concurrency"]["cancel-in-progress"] == "false"
     assert document["concurrency"]["queue"] == "max"

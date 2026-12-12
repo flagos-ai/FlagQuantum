@@ -110,7 +110,7 @@ def run_managed_quafu_simulator(
     result = run(
         program,
         options=ExecutionOptions(
-            mode="auto",
+            method="auto",
             device="cpu",
             shots=shots,
             seed=seed,

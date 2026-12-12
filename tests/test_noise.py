@@ -198,7 +198,7 @@ def test_stable_density_noise_supports_counts_and_z_expectation():
     counts = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="density_matrix",
+            method="density_matrix",
             shots=32,
             seed=5,
         ),
@@ -207,7 +207,7 @@ def test_stable_density_noise_supports_counts_and_z_expectation():
     )
     expectation = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="density_matrix"),
+        options=fq.ExecutionOptions(method="density_matrix"),
         outputs=fq.expectation(fq.Z(0)),
         noise_model=model,
     )

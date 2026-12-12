@@ -62,7 +62,7 @@ from flagquantum.dynamic import DynamicCircuit
 
 program = fq.Circuit(1).h(0).t(0).h(0)
 options = fq.ExecutionOptions(
-    mode="statevector", device="cpu", precision="complex128"
+    method="statevector", device="cpu", precision="complex128"
 )
 probabilities = fq.run(
     program, outputs=fq.probabilities([0]), options=options

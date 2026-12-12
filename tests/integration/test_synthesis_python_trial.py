@@ -38,7 +38,7 @@ def configured(x: int, scale: int) -> int:
 
 def _options(mode: str = "statevector") -> fq.ExecutionOptions:
     return fq.ExecutionOptions(
-        mode=mode,
+        method=mode,
         backend="torch",
         device="cpu",
         precision="complex128",

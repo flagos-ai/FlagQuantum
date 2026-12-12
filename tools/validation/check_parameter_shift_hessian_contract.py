@@ -204,7 +204,7 @@ def _point(width: int) -> torch.Tensor:
 def _scalar(circuit: Any, mode: str) -> torch.Tensor:
     result = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode=mode),
+        options=fq.ExecutionOptions(method=mode),
         outputs=fq.expectation(fq.Z(0)),
     )
     return result.expectations[0].reshape(()).to(torch.float64)

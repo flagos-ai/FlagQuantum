@@ -206,7 +206,7 @@ def test_dedicated_lindblad_api_reuses_execution_options_and_output_selectors() 
             fq.expectation(fq.X(0), name="x"),
         ),
         options=fq.ExecutionOptions(
-            mode="density_matrix", device="cpu", precision="complex64"
+            method="density_matrix", device="cpu", precision="complex64"
         ),
     )
 

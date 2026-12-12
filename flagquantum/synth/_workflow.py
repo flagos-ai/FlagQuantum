@@ -916,7 +916,7 @@ def _complete(
     )
     options = ExecutionOptions(
         memory_limit_bytes=memory_limit_bytes,
-        mode="density_matrix" if mixed else "mps" if exact_mps else "statevector",
+        method="density_matrix" if mixed else "mps" if exact_mps else "statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

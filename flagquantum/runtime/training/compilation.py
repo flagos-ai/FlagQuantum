@@ -168,7 +168,7 @@ def _training_exclusion(
         return "module_override_not_certified"
     if module.policy.backend != "pytorch":
         return "explicit_backend"
-    if module.policy.mode != "statevector" or module._parallel_plan is not None:
+    if module.policy.method != "statevector" or module._parallel_plan is not None:
         return "representation_or_parallelism_not_certified"
     if module.policy.correctness_debug:
         return "correctness_debug_requires_eager"

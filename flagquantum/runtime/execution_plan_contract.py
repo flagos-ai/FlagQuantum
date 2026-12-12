@@ -35,7 +35,7 @@ NOISE_EXTENSION_VERSION = "1.0"
 _COMPILER_PIPELINE = "flagquantum.compiler.stable.v1"
 _FINGERPRINT_NAMES = ("program", "options", "environment", "compiler")
 _DECISION_FIELDS = {
-    "mode",
+    "method",
     "backend",
     "device",
     "target",
@@ -165,7 +165,7 @@ def attach_execution_contract(
     )
     device = _resolve_planned_device(resolved_options.device, backend=backend)
     decision = {
-        "mode": plan.state_mode,
+        "method": plan.state_mode,
         "backend": backend,
         "device": device,
         "target": resolved_options.target,
@@ -250,7 +250,7 @@ def plan_from_dict(payload: Mapping[str, Any]) -> ExecutionPlan:
         recommended_mode=str(decision["recommended_mode"]),
         world_size=int(decision["world_size"]),
         shardable_wires=tuple(range(max(0, program.n_wires - 1))),
-        state_mode=str(decision["mode"]),
+        state_mode=str(decision["method"]),
         user_tier=(
             "production_distributed"
             if int(decision["world_size"]) > 1
@@ -548,6 +548,21 @@ def _validate_plan_environment_payload(payload: Mapping[str, Any]) -> None:
 
     decision = payload["decision"]
     backend = str(decision["backend"])
+    if backend in {"jax", "triton"}:
+        from .options_resolver import ResolvedExecutionOptions
+        from .simulation_routes import validate_simulation_route
+
+        resolved = dict(payload["resolved_options"])
+        resolved.pop("sources", None)
+        resolved.pop("schema", None)
+        resolved.pop("version", None)
+        validate_simulation_route(
+            backend,
+            str(decision["device"]),
+            program=CircuitIR.from_dict(payload["program"]),
+            options=ResolvedExecutionOptions(**resolved, sources=()),
+            world_size=int(decision["world_size"]),
+        )
 
     from .backend_registry import get_backend_capabilities
 
@@ -779,6 +794,10 @@ def _resolved_mapping(resolved: ResolvedExecutionOptions) -> dict[str, object]:
 
 
 def _resolve_planned_device(device: str, *, backend: str) -> str:
+    if backend == "jax" and device.startswith("cpu:"):
+        # Unified admission has already verified the index on the JAX runtime.
+        # The Torch bridge uses host tensors even when JAX has several CPU devices.
+        return device
     from .backend_registry import resolve_device
 
     try:
@@ -854,7 +873,7 @@ def _require_mapping(name: str, value: object) -> dict[str, Any]:
 
 
 def _validate_decision(decision: Mapping[str, object]) -> None:
-    if decision["mode"] not in {
+    if decision["method"] not in {
         "statevector",
         "mps",
         "tensor_network",
@@ -862,7 +881,7 @@ def _validate_decision(decision: Mapping[str, object]) -> None:
         "stabilizer",
     }:
         raise ExecutionPlanContractError(
-            "identity_mismatch", f"invalid planned mode {decision['mode']!r}"
+            "identity_mismatch", f"invalid planned method {decision['method']!r}"
         )
     for name in ("backend", "device", "target", "precision", "recommended_mode"):
         if not isinstance(decision[name], str) or not decision[name]:

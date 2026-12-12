@@ -33010,7 +33010,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/measurements.py",
-      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "new": "flagquantum/simulation/density_matrix/torch/measurement.py",
       "symbols": [
         "_draw_probability_indices",
         "_DensityMatrixTarget"
@@ -33035,7 +33035,7 @@
     {
       "group": "density-instrument-numerics",
       "old": "flagquantum/runtime/_terminal_instruments.py",
-      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "new": "flagquantum/simulation/density_matrix/torch/measurement.py",
       "symbols": [
         "_instrument_probabilities"
       ],
@@ -33118,7 +33118,7 @@
     },
     {
       "old": "flagquantum/simulation/density_matrix.py",
-      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "new": "flagquantum/simulation/density_matrix/torch/evolution.py",
       "symbols": [
         "_resolve_device",
         "_resolve_density_dtype",
@@ -33137,7 +33137,8 @@
         "expectation_z_density"
       ],
       "group": "density-matrix-package",
-      "same_import_path": true
+      "same_import_path": false,
+      "compatibility": "none"
     },
     {
       "old": "flagquantum/simulation/density_matrix_dispatch.py",
@@ -34356,7 +34357,7 @@
     {
       "group": "simulation",
       "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators/runge_kutta.py",
+      "new": "flagquantum/simulation/dynamics/torch/integrators/runge_kutta.py",
       "symbols": [
         "_runge_kutta_4_step"
       ],
@@ -34367,7 +34368,7 @@
     {
       "group": "simulation",
       "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators/krylov.py",
+      "new": "flagquantum/simulation/dynamics/torch/integrators/krylov.py",
       "symbols": [
         "_krylov_exponential_interval"
       ],
@@ -34378,7 +34379,7 @@
     {
       "group": "simulation",
       "old": "flagquantum/simulation/lindblad_integrators.py",
-      "new": "flagquantum/simulation/dynamics/integrators/crank_nicolson.py",
+      "new": "flagquantum/simulation/dynamics/torch/integrators/crank_nicolson.py",
       "symbols": [
         "_crank_nicolson_interval",
         "_crank_nicolson_step"
@@ -34592,7 +34593,7 @@
     },
     {
       "old": "flagquantum/simulation/density_reduction.py",
-      "new": "flagquantum/simulation/density_matrix/reduction.py",
+      "new": "flagquantum/simulation/density_matrix/torch/reduction.py",
       "symbols": [
         "_pairwise_complex_sum",
         "_pairwise_complex_trace"
@@ -39971,6 +39972,15 @@
       "new": "flagquantum/algorithms/optimization/classical/spsa.py",
       "symbols": [],
       "compatibility": "none"
+    },
+    {
+      "group": "density-matrix-published-package",
+      "old": "flagquantum/simulation/density_matrix.py",
+      "new": "flagquantum/simulation/density_matrix/__init__.py",
+      "symbols": [],
+      "same_import_path": true,
+      "compatibility": "published package namespace retained; numerical definitions live under torch",
+      "partial": true
     }
   ],
   "retired_namespace_parents": [

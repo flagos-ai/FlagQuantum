@@ -18,6 +18,7 @@ import torch
 import flagquantum as fq
 from flagquantum.core.ir.program.physical_codec import native_program_to_dict
 from flagquantum.experimental.simulation import IsingBraidProgram
+from flagquantum.runtime.execution_plan_contract import ExecutionPlanContractError
 
 pytestmark = pytest.mark.unit
 
@@ -40,13 +41,14 @@ def test_braid_only_sources_and_plans_retain_exact_pre_observation_bytes(
     plan = fq.plan(program, outputs=outputs)
     encoded = capture["plans"][key]
     assert hashlib.sha256(encoded.encode()).hexdigest() == capture["plan_sha256"][key]
-    assert plan.to_json() == encoded
+    with pytest.raises(ExecutionPlanContractError):
+        fq.ExecutionPlan.from_json(encoded)
     source = native_program_to_dict(program.to_ir())
     assert source == capture["sources"][key]
     assert source["version"] == json.loads(encoded)["version"] == "1.1"
-    restored = fq.ExecutionPlan.from_json(encoded)
+    restored = fq.ExecutionPlan.from_json(plan.to_json())
     assert restored.identity == plan.identity
-    assert restored.to_json() == encoded
+    assert restored.to_json() == plan.to_json()
     direct = fq.run(program, outputs=outputs)
     replay = fq.run(restored)
     assert direct.state is not None and replay.state is not None

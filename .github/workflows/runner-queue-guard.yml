@@ -1,0 +1,26 @@
+name: Runner queue deadline
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: flagquantum-gh-0
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Cancel runs with expired self-hosted admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/ci/runner_queue_guard.py

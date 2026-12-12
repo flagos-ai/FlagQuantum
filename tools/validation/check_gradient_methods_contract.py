@@ -160,7 +160,7 @@ class _Counter:
         self.calls += 1
         result = fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode=self.mode),
+            options=fq.ExecutionOptions(method=self.mode),
             outputs=fq.expectation(fq.Z(0)),
             noise_model=self.noise,
         )
@@ -216,7 +216,7 @@ def _vocabulary_errors(contract: dict[str, Any]) -> list[str]:
         errors.append("gradient methods must not declare adjoint as a method")
 
     modes = list(contract.get("serving_modes", ()))
-    implemented_modes = sorted(runtime_options._MODES)
+    implemented_modes = sorted(runtime_options._METHODS)
     if modes != implemented_modes:
         errors.append(
             f"gradient methods serving_modes drifted: contract={modes}, "
@@ -241,15 +241,15 @@ def _vocabulary_errors(contract: dict[str, Any]) -> list[str]:
         errors.append(
             "gradient methods method_vocabulary does not name the implementation"
         )
-    if taxonomy.get("mode_vocabulary") != "flagquantum/runtime/options.py::_MODES":
+    if taxonomy.get("mode_vocabulary") != "flagquantum/runtime/options.py::_METHODS":
         errors.append(
             "gradient methods mode_vocabulary does not name the implementation"
         )
 
     fields = runtime_options.ExecutionOptions.__dataclass_fields__
-    if "mode" not in fields:
+    if "method" not in fields:
         errors.append(
-            "gradient methods: ExecutionOptions no longer carries a mode field"
+            "gradient methods: ExecutionOptions no longer carries a method field"
         )
     if "noise" in fields or "noise_model" in fields:
         errors.append(
@@ -278,7 +278,7 @@ def _vocabulary_errors(contract: dict[str, Any]) -> list[str]:
         errors.append(f"gradient methods unreachable_modes are now reachable: {lost}")
     for mode in contract.get("unreachable_modes", ()):
         try:
-            fq.ExecutionOptions(mode=mode)
+            fq.ExecutionOptions(method=mode)
         except ValidationError:
             continue
         except BaseException as error:
@@ -768,7 +768,7 @@ def _reframing_errors(contract: dict[str, Any]) -> list[str]:
         def loss(circuit: fq.Circuit) -> torch.Tensor:
             return fq.run(
                 circuit,
-                options=fq.ExecutionOptions(mode=mode),
+                options=fq.ExecutionOptions(method=mode),
                 outputs=fq.expectation(fq.Z(0)),
                 noise_model=noise,
             ).expectations[0]

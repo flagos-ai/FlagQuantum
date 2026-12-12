@@ -1068,3 +1068,27 @@ sequence fusion in `statevector/dense_fusion_cpu.py`; program records in
 `statevector/program.py`. Stabilizer annotated text lives in
 `stabilizer/_circuit_text.py`. Local execution and engine modules retain
 their real dependencies and public entry points, without unused private aliases.
+
+## Backend implementation locations
+
+Each numerical method reserves torch/, jax/ and triton/ implementation locations:
+statevector, density_matrix, mps, tensor_network, stabilizer, dynamics and
+pauli_propagation. Existing JAX implementations stay in place. Other existing
+method modules remain authoritative until explicitly migrated with tests.
+Classical arithmetic, encoding, basis and shared numerics retain their own
+responsibilities; they are not additional simulation route families.
+
+These directories establish code ownership, not a Cartesian support matrix.
+README-only reservations add no exports, dispatch or capabilities. Do not infer
+support from directory existence. Follow Runtime admission and the
+[route maintenance guide](../../docs/development/SIMULATION_ROUTE_MAINTENANCE.md).
+
+Torch and JAX locations own method-level numerical implementations. Triton
+locations own program composition and numerical autograd; every Triton/TLE
+kernel definition and launch stays under kernels/triton/. Compute owns device
+activation and physical device resolution; Runtime owns lifecycle and plans.
+
+When filling a reserved location, use existing Core contracts, remove replaced
+implementation rather than creating forwarding layers, run the method's focused
+numerical/gradient tests, and update admission plus route documentation if support
+changes. Accelerator promotion requires a passing selected hardware lane.
