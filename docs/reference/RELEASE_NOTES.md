@@ -1,5 +1,21 @@
 # FlagQuantum Release Notes
 
+## RuntimePolicy options rename
+
+Use `fq.RuntimePolicy(options=options)` and `policy.options`. The previous
+`execution_options` constructor parameter, attribute and serialized policy key
+are removed without aliases. Recreate policies/checkpoints using that key.
+See [the authorized change](../api-changes/FQ-RUNTIME-POLICY-OPTIONS-20261210.md).
+
+
+## Simulation selector rename
+
+ExecutionOptions.method replaces mode; ExecutionPlan.method and
+RuntimePolicy.method use the same name. The old keyword/property and serialized
+selector are removed without aliases. Recreate old saved plans from source.
+Backend, device, defaults and numerical behavior remain unchanged. See
+[the authorized change](../api-changes/FQ-SIMULATION-METHOD-20261210.md).
+
 Release notes describe user-visible behavior and support-boundary changes.
 Benchmark claims require audited artifacts and are not inferred from this file.
 
@@ -21,6 +37,18 @@ Benchmark claims require audited artifacts and are not inferred from this file.
   dynamic circuits executed through `fq.run`. The existing
   `flagquantum.dynamic.DynamicCircuit` remains compatible.
   See the [API change](../api-changes/FQ-CIRCUIT-DYNAMIC-CONSTRUCTION-20261207.md).
+
+- Unified simulation route selection uses existing `ExecutionOptions.backend`
+  and `device` fields. Torch routes retain existing CPU/CUDA/FlagOS integration
+  and internal C++ CPU optimizations. `jax` with `cpu` or `cuda` now executes
+  noiseless single-device unbatched statevectors through `fq.run`; scalar CPU
+  runtime inputs support first-order training and plan replay. JAX MPS/TN retain
+  their existing expert entry points. Triton FlagOS executes complex64 matrix
+  state evolution and its adjoint with FlagTree TLE loads; matrix construction
+  and matrix VJPs use Torch. It checks the concrete compiler target behind
+  FlagOS without assuming CUDA. Dedicated hardware tests cover all four
+  accelerator routes and fail on missing prerequisites when selected explicitly.
+  Hardware certification remains pending; this change makes no performance claims.
 
 - The package layout now uses the domain-owned modules directly. Imports from
   the old top-level deployment, Lindblad, noise, observables, operators,
@@ -385,7 +413,7 @@ are otherwise unchanged.
   tensor whose index order is the order the caller named, and `Tr(O rho)` read off
   the matrix agrees with `fq.expectation(O)` on the same qubits. Every execution mode
   answers the same matrix; a statevector route refuses above ten qubits and names
-  `options=fq.ExecutionOptions(mode='density_matrix')` as the cheaper route, and a
+  `options=fq.ExecutionOptions(method='density_matrix')` as the cheaper route, and a
   noise model carrying a readout rule is refused by name because readout confusion is
   applied to outcomes after the state. `Circuit.noisy_density_matrix` now reads the
   circuit's dtype the way `Circuit.density_matrix` already did, so the two no longer

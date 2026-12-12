@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 import torch
+
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.statevector.dense_fusion_cpu import (
     _cpu_cx_rzz_swap_fusion_enabled,
@@ -17,7 +18,6 @@ from flagquantum.simulation.statevector.diagonal_cpu import (
 from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
     _apply_diagonal_matrix,
 )
-
 from flagquantum.simulation.statevector.program import (
     _StatevectorCXSequenceRZZSwapStep,
     _StatevectorSwapSequenceStep,
@@ -29,7 +29,7 @@ from ..gate_matrix import gate_matrix as _gate_matrix
 from ..kernels.native_cpu.permutation import native_cpu_cx_rzz_swap_available
 from ..kernels.native_cpu.rotation import native_cpu_hadamard_controlled_phase_available
 from ._local_plan import run_local_statevector
-from ._plan_cache import _CXSequenceMasks
+from ._plan_cache import _CXSequenceMasks, _fused_constant_matrix
 from .batching import (
     _cpu_statevector_batch_budget_for_program,
     _cpu_statevector_batch_chunk_size,
@@ -86,7 +86,6 @@ from .operations import (
     _cpu_single_wire_elementwise_enabled,
     _cx_sequence_permutation_index,
     _diagonal_region,
-    _fused_constant_matrix,
     _fused_gate_matrix,
     _StatevectorCrossWireDiagonalStep,
     _StatevectorCXSequenceStep,

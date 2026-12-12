@@ -43,10 +43,10 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - the 3.10 interpreter
     import tomli as tomllib
 import torch
-from flagquantum.errors import CapabilityError
-from tools.architecture.source_relocations import source_path
 
 import flagquantum as fq
+from flagquantum.errors import CapabilityError
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.unit
 
@@ -189,7 +189,7 @@ def test_asking_for_the_mode_selects_the_density_matrix_route() -> None:
     program = _channel_circuit()
     result = fq.run(
         program,
-        options=fq.ExecutionOptions(mode="density_matrix"),
+        options=fq.ExecutionOptions(method="density_matrix"),
         outputs=fq.probabilities(),
     )
     assert result.plan.state_mode == "density_matrix"
@@ -201,12 +201,12 @@ def test_auto_selects_the_route_exactly_when_the_program_carries_a_channel() -> 
 
     noisy = fq.run(
         _channel_circuit(),
-        options=fq.ExecutionOptions(mode="auto"),
+        options=fq.ExecutionOptions(method="auto"),
         outputs=fq.probabilities(),
     )
     clean = fq.run(
         fq.Circuit(2).h(0).cx(0, 1),
-        options=fq.ExecutionOptions(mode="auto"),
+        options=fq.ExecutionOptions(method="auto"),
         outputs=fq.probabilities(),
     )
     assert noisy.plan.state_mode == "density_matrix"
@@ -225,13 +225,13 @@ def test_a_carrier_of_a_channel_is_refused_by_name_on_other_routes(mode: str) ->
     with pytest.raises(Exception) as caught:
         fq.run(
             _channel_circuit(),
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=fq.probabilities(),
         )
     message = str(caught.value)
-    assert "mode='auto', mode='density_matrix', or mode='stabilizer'" in message, (
-        message
-    )
+    assert (
+        "mode='auto', mode='density_matrix', or mode='stabilizer'" in message
+    ), message
 
 
 def test_a_channel_free_program_uses_the_same_engine_as_the_runtime() -> None:
@@ -279,7 +279,7 @@ def test_the_exact_route_carries_a_gradient_in_both_precisions() -> None:
         parameter = torch.tensor(theta, dtype=torch.float64, requires_grad=True)
         run = fq.run(
             fq.Circuit(1).ry(0, parameter),
-            options=fq.ExecutionOptions(mode="density_matrix", precision=precision),
+            options=fq.ExecutionOptions(method="density_matrix", precision=precision),
             outputs=fq.expectation(fq.Z(0)),
         )
         (gradient,) = torch.autograd.grad(run.expectations[0].sum(), parameter)
@@ -325,7 +325,7 @@ def test_the_readout_ceiling_is_lower_than_the_storage_ceiling() -> None:
     with pytest.raises(ValueError) as caught:
         fq.run(
             program,
-            options=fq.ExecutionOptions(mode="density_matrix"),
+            options=fq.ExecutionOptions(method="density_matrix"),
             outputs=fq.probabilities(),
         )
     assert "max_marginal_wires" in str(caught.value)
@@ -343,7 +343,7 @@ def test_a_limit_the_dense_state_cannot_meet_is_refused() -> None:
 
     program = fq.Circuit(4).h(0).cx(0, 1)
     needed = fq.plan(
-        program, options=fq.ExecutionOptions(mode="density_matrix")
+        program, options=fq.ExecutionOptions(method="density_matrix")
     ).state_bytes
 
     for limit in (1, needed // 64, needed // 2, needed - 1):
@@ -351,7 +351,7 @@ def test_a_limit_the_dense_state_cannot_meet_is_refused() -> None:
             fq.run(
                 program,
                 options=fq.ExecutionOptions(
-                    mode="density_matrix", memory_limit_bytes=limit
+                    method="density_matrix", memory_limit_bytes=limit
                 ),
                 outputs=fq.probabilities(),
             )
@@ -364,7 +364,7 @@ def test_a_limit_the_dense_state_cannot_meet_is_refused() -> None:
 
     at_the_limit = fq.run(
         program,
-        options=fq.ExecutionOptions(mode="density_matrix", memory_limit_bytes=needed),
+        options=fq.ExecutionOptions(method="density_matrix", memory_limit_bytes=needed),
         outputs=fq.probabilities(),
     )
     assert at_the_limit.probabilities.shape == (1, 16)
@@ -376,7 +376,7 @@ def test_an_undeclared_limit_enforces_nothing() -> None:
     program = fq.Circuit(4).h(0).cx(0, 1)
     result = fq.run(
         program,
-        options=fq.ExecutionOptions(mode="density_matrix"),
+        options=fq.ExecutionOptions(method="density_matrix"),
         outputs=fq.probabilities(),
     )
     assert result.plan.to_dict()["decision"]["memory_limit_bytes"] is None
@@ -400,7 +400,7 @@ def test_the_limit_binds_a_plan_that_was_saved_and_restored() -> None:
     program = _channel_circuit()
     plan = fq.plan(
         program,
-        options=fq.ExecutionOptions(mode="density_matrix", memory_limit_bytes=1),
+        options=fq.ExecutionOptions(method="density_matrix", memory_limit_bytes=1),
     )
     assert plan.state_bytes > 1
 
@@ -420,11 +420,11 @@ def test_the_precision_decides_what_the_limit_has_to_cover() -> None:
     program = fq.Circuit(4).h(0).cx(0, 1)
     narrow = fq.plan(
         program,
-        options=fq.ExecutionOptions(mode="density_matrix", precision="complex64"),
+        options=fq.ExecutionOptions(method="density_matrix", precision="complex64"),
     ).state_bytes
     wide = fq.plan(
         program,
-        options=fq.ExecutionOptions(mode="density_matrix", precision="complex128"),
+        options=fq.ExecutionOptions(method="density_matrix", precision="complex128"),
     ).state_bytes
 
     assert narrow == 4**4 * 8
@@ -433,7 +433,7 @@ def test_the_precision_decides_what_the_limit_has_to_cover() -> None:
     fq.run(
         program,
         options=fq.ExecutionOptions(
-            mode="density_matrix", precision="complex128", memory_limit_bytes=wide
+            method="density_matrix", precision="complex128", memory_limit_bytes=wide
         ),
         outputs=fq.probabilities(),
     )
@@ -441,7 +441,7 @@ def test_the_precision_decides_what_the_limit_has_to_cover() -> None:
         fq.run(
             program,
             options=fq.ExecutionOptions(
-                mode="density_matrix",
+                method="density_matrix",
                 precision="complex128",
                 memory_limit_bytes=narrow,
             ),
@@ -455,7 +455,7 @@ def test_a_declared_gradient_requirement_is_not_a_post_condition_here() -> None:
 
     result = fq.run(
         fq.Circuit(1).ry(0, 0.4),
-        options=fq.ExecutionOptions(mode="density_matrix", require_gradients=True),
+        options=fq.ExecutionOptions(method="density_matrix", require_gradients=True),
         outputs=fq.expectation(fq.Z(0)),
     )
     assert result.expectations[0].requires_grad is False
@@ -471,7 +471,7 @@ def test_density_matrix_route_rejects_mid_circuit_measurement() -> None:
     assert "reset" not in opcodes
     circuit = fq.Circuit(2).measure(0, classical_bit=0).reset(0)
     with pytest.raises(CapabilityError, match="dynamic planning supports mode"):
-        fq.run(circuit, shots=1, options=fq.ExecutionOptions(mode="density_matrix"))
+        fq.run(circuit, shots=1, options=fq.ExecutionOptions(method="density_matrix"))
 
 
 def test_the_entry_does_not_claim_an_unverified_accelerator() -> None:
@@ -490,7 +490,7 @@ def test_the_run_route_refuses_an_undeclared_device_at_admission() -> None:
         with pytest.raises(Exception) as caught:
             fq.run(
                 fq.Circuit(1).h(0),
-                options=fq.ExecutionOptions(mode="density_matrix", device=device),
+                options=fq.ExecutionOptions(method="density_matrix", device=device),
                 outputs=fq.probabilities(),
             )
         assert "backend_unavailable" in str(caught.value)
@@ -538,14 +538,14 @@ def test_the_limit_binds_a_scene_level_noise_model_too() -> None:
     program = fq.Circuit(4).h(0).cx(0, 1)
     model = NoiseModel().add("cx", depolarizing_channel(0.2))
     needed = fq.plan(
-        program, options=fq.ExecutionOptions(mode="density_matrix")
+        program, options=fq.ExecutionOptions(method="density_matrix")
     ).state_bytes
 
     with pytest.raises(CapabilityError) as caught:
         fq.run(
             program,
             options=fq.ExecutionOptions(
-                mode="density_matrix", memory_limit_bytes=needed - 1
+                method="density_matrix", memory_limit_bytes=needed - 1
             ),
             noise_model=model,
             outputs=fq.probabilities(),
@@ -554,7 +554,7 @@ def test_the_limit_binds_a_scene_level_noise_model_too() -> None:
 
     admitted = fq.run(
         program,
-        options=fq.ExecutionOptions(mode="density_matrix", memory_limit_bytes=needed),
+        options=fq.ExecutionOptions(method="density_matrix", memory_limit_bytes=needed),
         noise_model=model,
         outputs=fq.probabilities(),
     )

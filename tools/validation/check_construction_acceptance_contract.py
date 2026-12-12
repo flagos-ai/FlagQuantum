@@ -45,7 +45,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 and older
 import flagquantum as fq
 from flagquantum.core.ir import IR_VERSION, CircuitIR
 from flagquantum.core.operators.schema import _SCHEMAS
-from flagquantum.runtime.options import _MODES
+from flagquantum.runtime.options import _METHODS
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "contracts" / "construction-acceptance-contract.toml"
@@ -549,7 +549,7 @@ def _mode_partition_errors(contract: dict[str, Any]) -> list[str]:
     modes = contract.get("modes", {})
     serving = list(modes.get("serving", ()))
     refused = list(modes.get("refused", ()))
-    measured = set(_MODES)
+    measured = set(_METHODS)
     if serving and refused and set(serving) & set(refused):
         errors.append(
             f"modes.serving and modes.refused overlap: {sorted(set(serving) & set(refused))}"
@@ -584,7 +584,7 @@ def _correction_errors(contract: dict[str, Any]) -> list[str]:
         "CircuitIR.n_qubits": hasattr(instance, "n_qubits"),
         "CircuitIR.semantic_fingerprint": hasattr(instance, "semantic_fingerprint"),
         "ExecutionOptions(mode='distributed_statevector')": "distributed_statevector"
-        in _MODES,
+        in _METHODS,
         "cross-mode agreement": False,
     }
     for row in contract.get("plan_corrections", ()):

@@ -160,7 +160,7 @@ def test_all_16_basis_amplitudes_have_exact_marked_sign_and_clean_workspace(
                     options=fq.ExecutionOptions(
                         precision="complex128",
                         device="cpu",
-                        mode="statevector",
+                        method="statevector",
                         backend="torch",
                     ),
                 )

@@ -24,7 +24,7 @@ inline = fq.Circuit(2).h(0).cx(0, 1).depolarizing(0, 0.01).depolarizing(1, 0.01)
 exact = fq.run(
     circuit,
     noise_model=noise,
-    options=fq.ExecutionOptions(mode="density_matrix"),
+    options=fq.ExecutionOptions(method="density_matrix"),
     outputs=fq.expectation(fq.Z(0) + fq.Z(1)),
 )
 exact_z = exact.expectation()

@@ -158,7 +158,7 @@ class ExecutionPlan:
 
     Produced by the planner and consumed by the executors, so it is the one
     object both sides agree on: the analysis and layer split describe the
-    circuit, and the mode, world size and state mode describe the decision
+    circuit, and the method, world size and state method describe the decision
     taken about it. Frozen because it records a decision already made -- a
     consumer that could edit it could contradict the plan it is executing.
 
@@ -215,8 +215,8 @@ class ExecutionPlan:
         return str(self._contract_section("fingerprints")["compiler"])
 
     @property
-    def mode(self) -> str:
-        return str(self._contract_section("decision")["mode"])
+    def method(self) -> str:
+        return str(self._contract_section("decision")["method"])
 
     @property
     def backend(self) -> str:
@@ -344,7 +344,7 @@ class ExecutionPlan:
                     "options_fingerprint": self.options_fingerprint,
                     "environment_fingerprint": self.environment_fingerprint,
                     "compiler_fingerprint": self.compiler_fingerprint,
-                    "mode": self.mode,
+                    "method": self.method,
                     "backend": self.backend,
                     "device": self.device,
                     "target": self.target,

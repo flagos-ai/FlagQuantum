@@ -15,6 +15,7 @@ from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
 
 from ..gate_matrix import gate_matrix as _gate_matrix
 from ..kernels.native_cpu.rotation import fused_static_clifford_layer_
+from ._plan_cache import _fused_constant_matrix
 from .clifford_matching import apply_native_clifford_matching
 from .controlled_phase import (
     _apply_controlled_phase_graph_cpu,
@@ -30,7 +31,6 @@ from .operations import (
     _cx_sequence_permutation_index,
     _diagonal_region,
     _environment_flag,
-    _fused_constant_matrix,
     _fused_gate_matrix,
 )
 from .program import (

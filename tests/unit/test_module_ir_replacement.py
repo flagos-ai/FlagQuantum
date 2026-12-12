@@ -43,7 +43,7 @@ def module(
         init=torch.tensor([0.23, -0.31]),
         dtype=dtype,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend=backend, mode=mode),
+            options=fq.ExecutionOptions(backend=backend, method=mode),
             observable="z_sum",
             observable_qubits=qubits,
         ),
@@ -191,7 +191,7 @@ def test_signature_invalidation_and_current_error_refusal():
     model(x[:3])
     assert model._builder_compile_count == 2
     model.set_runtime_policy(
-        fq.RuntimePolicy(execution_options=fq.ExecutionOptions(backend="jax"))
+        fq.RuntimePolicy(options=fq.ExecutionOptions(backend="jax"))
     )
     model(x[:3])
     assert model._builder_compile_count == 3
@@ -226,7 +226,7 @@ def test_explicit_casts_and_relu_boundary_keep_torch_vjp():
         1,
         init=torch.tensor([0.2]),
         dtype=torch.float64,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(backend="jax")),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(backend="jax")),
     )
     x = torch.tensor([[-0.2], [0.0], [0.3]], dtype=torch.float64, requires_grad=True)
     value = model(x)
@@ -305,9 +305,7 @@ def test_explicit_matrix_is_refused_or_uses_the_authorized_torch_fallback(opcode
         model(x)
     model.set_runtime_policy(
         fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
-                backend="jax", allow_backend_fallback=True
-            ),
+            options=fq.ExecutionOptions(backend="jax", allow_backend_fallback=True),
             observable="z_sum",
             observable_qubits=(0,),
         )
@@ -352,7 +350,7 @@ def test_hamiltonian_value_changes_rebuild_only_the_quantum_kernel_and_keep_fall
         dtype=torch.float64,
         hamiltonian=hamiltonian,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend="jax"),
+            options=fq.ExecutionOptions(backend="jax"),
             observable="hamiltonian",
         ),
     )
@@ -373,9 +371,7 @@ def test_hamiltonian_value_changes_rebuild_only_the_quantum_kernel_and_keep_fall
         model(x)
     model.set_runtime_policy(
         fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
-                backend="jax", allow_backend_fallback=True
-            ),
+            options=fq.ExecutionOptions(backend="jax", allow_backend_fallback=True),
             observable="hamiltonian",
         )
     )
@@ -452,7 +448,7 @@ def test_subclass_build_lifecycle_is_not_bypassed_by_the_warm_binding_path():
                 dtype=torch.float64,
                 init=torch.tensor([0.23, -0.31]),
                 policy=fq.RuntimePolicy(
-                    execution_options=fq.ExecutionOptions(backend="jax"),
+                    options=fq.ExecutionOptions(backend="jax"),
                     observable="z_sum",
                     observable_qubits=(0, 1),
                 ),

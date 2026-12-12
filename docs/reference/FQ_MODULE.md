@@ -70,7 +70,7 @@ layer = fq.Module(
     batched_circuit, 2, dtype=torch.float64,
     init=torch.tensor([0.2, -0.3], dtype=torch.float64),
     policy=fq.RuntimePolicy(
-        execution_options=fq.ExecutionOptions(backend="jax")),
+        options=fq.ExecutionOptions(backend="jax")),
 )
 optimizer = torch.optim.Adam(layer.parameters(), lr=0.03)
 for step in range(4):

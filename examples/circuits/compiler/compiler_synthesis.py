@@ -37,7 +37,7 @@ ENTANGLER = "cx"
 TARGET_BASIS = frozenset({Z_ROTATION, PULSE, ENTANGLER})
 
 OPTIONS = fq.ExecutionOptions(
-    mode="statevector",
+    method="statevector",
     backend="pytorch",
     device="cpu",
     precision="complex128",

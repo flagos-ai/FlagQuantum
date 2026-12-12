@@ -7,6 +7,7 @@ from itertools import chain
 from typing import TYPE_CHECKING
 
 import torch
+
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.runtime_config import get_runtime_config, runtime_config
 

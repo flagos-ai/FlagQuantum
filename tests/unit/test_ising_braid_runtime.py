@@ -124,10 +124,10 @@ def test_snapshot_capture_covers_source_matrix_names_and_output_order() -> None:
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("mode", "statevector"),
-        ("mode", "mps"),
-        ("mode", "tensor_network"),
-        ("mode", "stabilizer"),
+        ("method", "statevector"),
+        ("method", "mps"),
+        ("method", "tensor_network"),
+        ("method", "stabilizer"),
         ("backend", "jax"),
         ("backend", "tensorflow"),
         ("device", "cuda"),

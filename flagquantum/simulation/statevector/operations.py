@@ -6,6 +6,7 @@ import os
 from collections.abc import Sequence
 
 import torch
+
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.operators.schema import canonical_opcode
 
@@ -37,10 +38,7 @@ from .index_basis import (
     _zero_basis_local_indices,
 )
 from .matrix_autograd import apply_gate_matrix_bmm, apply_single_qubit_matrix
-from .program import (
-    _has_constant_fused_operands,
-    _StatevectorControlledPhaseDecompositionStep,
-)
+from .program import _StatevectorControlledPhaseDecompositionStep
 from .program import (
     _StatevectorCrossWireDiagonalStep as _StatevectorCrossWireDiagonalStep,
 )
@@ -700,6 +698,12 @@ def _apply_matrix(
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
 ) -> torch.Tensor:
     wires = tuple(wires)
+    if state.is_cuda and matrix.ndim == 3:
+        from .forward_variant_dispatch import _try_apply_batched_matrix
+
+        dispatched = _try_apply_batched_matrix(state, matrix, wires, n_wires)
+        if dispatched is not None:
+            return dispatched
     if (
         len(wires) == 1
         and state.device.type == "flagos"
@@ -929,6 +933,12 @@ def _apply_fixed_permutation(
 ) -> torch.Tensor:
     """Apply fixed basis permutations without constructing gate matrices."""
 
+    if state.is_cuda and name in {"cx", "swap"}:
+        from .forward_variant_dispatch import _try_apply_packed_permutation
+
+        dispatched = _try_apply_packed_permutation(state, name, wires, n_wires)
+        if dispatched is not None:
+            return dispatched
     tensor = state.reshape((state.shape[0],) + (2,) * n_wires)
     if name == "x":
         return torch.flip(tensor, dims=(int(wires[0]) + 1,)).reshape(state.shape)
@@ -1020,32 +1030,6 @@ def _gate_parameter_tensor(
         complex_dtype=state.dtype,
         direct_values=direct_values,
     )
-
-
-def _fused_constant_matrix(
-    step: _StatevectorFusedGateStep,
-    state: torch.Tensor,
-    parameter_bindings: tuple[torch.Tensor, ...] | None,
-    cache: dict[tuple[int, str, torch.dtype, int], torch.Tensor] | None,
-) -> torch.Tensor | None:
-    if (
-        cache is None
-        or parameter_bindings is not None
-        or not _has_constant_fused_operands(step)
-    ):
-        return None
-    key = (id(step), str(state.device), state.dtype, int(state.shape[0]))
-    cached = cache.get(key)
-    if cached is None:
-        cached = _fused_gate_matrix(
-            step,
-            bsz=state.shape[0],
-            device=state.device,
-            dtype=state.dtype,
-            parameter_bindings=None,
-        ).detach()
-        cache[key] = cached
-    return cached
 
 
 def _fused_gate_matrix(

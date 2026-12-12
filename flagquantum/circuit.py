@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import torch
+
 from flagquantum.compiler.construction.circuit import (
     _embedded_input_state,
     bind_instructions,

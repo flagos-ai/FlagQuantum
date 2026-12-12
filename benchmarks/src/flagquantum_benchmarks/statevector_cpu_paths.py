@@ -606,7 +606,7 @@ def _run_marginal_case(
     circuit = _BUILDERS[case.name](
         n_qubits=n_qubits, layers=layers, batch_size=batch_size, seed=seed
     )
-    options = fq.ExecutionOptions(mode="statevector")
+    options = fq.ExecutionOptions(method="statevector")
     request = fq.probabilities(qubits)
     reference = _direct_marginal_probabilities(circuit.state(), qubits)
 

@@ -209,7 +209,7 @@ def test_module_routes_incomplete_release_evidence_to_native_local_mps():
         builder,
         1,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(mode="mps"),
+            options=fq.ExecutionOptions(method="mps"),
             observable_qubits=(0,),
         ),
     )

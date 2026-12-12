@@ -7,6 +7,7 @@ from numbers import Number
 from typing import TYPE_CHECKING
 
 import torch
+
 from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import _parameter_batch_window

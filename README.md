@@ -4,7 +4,7 @@
 <p><strong>Quantum computing, built for learning.</strong></p>
 <p>A PyTorch-first framework for differentiable quantum computing and quantum AI.</p>
 
-[Qubit ordering](#qubit-ordering-qubit-0-is-the-most-significant-bit) · [Quick start](#install-and-train-your-first-quantum-model) · [Documentation](docs/README.md) · [Wiki](https://github.com/flagos-ai/FlagQuantum/wiki) · [Examples](examples/README.md)
+[Qubit ordering](#qubit-ordering-qubit-0-is-the-most-significant-bit) · [Quick start](#install-and-train-your-first-quantum-model) · [Backends and devices](#simulation-backends-and-devices) · [Documentation](docs/README.md) · [Wiki](https://github.com/flagos-ai/FlagQuantum/wiki) · [Examples](examples/README.md)
 
 </div>
 
@@ -166,6 +166,107 @@ For a complete classical–quantum model, follow the
 the `flagquantum` package only, so `examples/` comes from a clone of this
 repository: `git clone https://github.com/flagos-ai/FlagQuantum.git` and run the
 examples from that working copy.
+
+## Simulation backends and devices
+
+The [agreed interface design](docs/api-changes/FQ-SIMULATION-BACKEND-DEVICE-20261209.md)
+separates two choices: `backend` selects
+the numerical execution implementation, and `device` selects the execution
+environment. `method` selects the simulation algorithm, such as `statevector`,
+`mps`, or `tensor_network`; its availability depends on the selected route.
+Use `method` in options and serialized plans. The previous `mode` selector
+is no longer accepted; recreate saved plans that use the old field.
+
+> [!NOTE]
+> Pass `backend` and `device` through `fq.ExecutionOptions`, not as additional
+> `fq.run` keywords. Torch routes use existing device integrations. The unified
+> JAX route currently admits noiseless, single-device, unbatched statevector
+> execution, with CPU scalar runtime inputs and first-order gradients. Existing
+> JAX expert interfaces remain available for other representations.
+> The `triton`/`cuda` route uses CUDA PyTorch and upstream Triton. It can run without
+> Torch-FL or FlagTree. The `triton`/`flagos` route runs complex64 matrix state evolution
+> through FlagTree TLE loads, including reverse state evolution for first-order
+> gradients. It supports noiseless, single-device, unbatched statevector execution
+> without shots; gate-matrix construction and matrix VJPs use Torch.
+> CUDA and FlagOS require their corresponding installed runtimes and hardware.
+> CPU tests do not certify accelerator execution.
+
+| `backend` | `device` | Execution route |
+| --- | --- | --- |
+| `torch` | `cpu` | PyTorch CPU, including eligible FlagQuantum C++ kernel optimizations |
+| `torch` | `cuda` | PyTorch CUDA |
+| `torch` | `flagos` | Torch-FL |
+| `triton` | `cuda` | Native Triton on NVIDIA CUDA |
+| `triton` | `flagos` | Triton-TLE |
+| `jax` | `cpu` | JAX CPU |
+| `jax` | `cuda` | JAX CUDA, with a compatible JAX installation and GPU |
+
+### Native Triton on CUDA
+
+With CUDA PyTorch and upstream Triton installed, select the CUDA route explicitly.
+The initial scope is noiseless, single-device `complex64` statevector simulation
+with batch size one, without shots. Use `cuda:1` to select another GPU.
+
+```python
+import flagquantum as fq
+
+circuit = fq.Circuit(2, dtype="complex64").h(0).cx(0, 1)
+options = fq.ExecutionOptions(
+    backend="triton", device="cuda:0", method="statevector"
+)
+result = fq.run(circuit, options=options)
+assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
+```
+
+From a source checkout, run
+`python -m examples.simulation.routes.triton_cuda_statevector --device cuda:0`
+to verify the forward result, gradient, SGD update and serialized plan replay.
+The [simulation route examples](examples/simulation/routes/README.md) cover the
+other backend and device combinations.
+
+```python
+options = fq.ExecutionOptions(backend="jax", device="cpu", method="statevector")
+result = fq.run(fq.Circuit(2).h(0).cx(0, 1), options=options)
+assert result.statevector().shape == (1, 4)
+```
+
+The convention has three backend names (`torch`, `triton`, `jax`) and three
+device names (`cpu`, `cuda`, `flagos`), with the implemented combinations above.
+Unsupported new built-in combinations fail explicitly; existing vendor routes,
+`pytorch` aliases and third-party backend registrations remain compatible. In particular,
+`jax` with `flagos` requires a separately implemented and validated JAX device
+integration before it can be added.
+
+FlagQuantum's C++ CPU extension remains part of the `torch`/`cpu` route, rather
+than a separate `cpp` backend. It uses PyTorch tensors and the PyTorch gradient
+integration. Eligible operations use validated C++ kernels; other operations
+use general PyTorch CPU operators. Internal diagnostic and disable controls
+allow developers to inspect and compare the implementations.
+
+`flagos` is the logical device entry for the FlagOS integration; device adaptation
+resolves the actual hardware and runtime. The `triton`/`flagos` route specifically
+means a TLE implementation. Compiling ordinary Triton source with FlagTree alone
+does not establish TLE execution.
+
+The FlagOS adapter activates Torch-FL and preserves the requested device index.
+TLE admission queries the active FlagTree compiler target and checks its `load`
+primitive; it never maps every FlagOS device to CUDA. Missing vendor support
+raises a capability error before execution. Runtime evidence records the compiler
+distribution and target. JAX evidence records its platform and device ID.
+See [hardware route acceptance](tests/gpu/SIMULATION_ROUTES.md) for dedicated
+lanes covering forward execution, gradients, optimizer updates and plan replay.
+TLE/FlagTree completion follows the [implementation handoff](docs/development/TLE_FLAGTREE_HANDOFF.md),
+which maps the existing code boundaries, remaining device work and acceptance
+criteria. The TLE route remains experimental pending real hardware validation.
+See [route scope and maintenance](docs/development/SIMULATION_ROUTE_MAINTENANCE.md)
+for the verification baseline, ownership and contributor checks.
+
+JAX remains an optional numerical backend behind the shared circuit and model
+interfaces. Existing PyTorch/JAX data and gradient bridges allow supported JAX
+workloads to participate in PyTorch training. Each route must declare its
+supported simulation methods, operations, precision, and gradient capabilities.
+An explicit route request must report missing capabilities; switching to another
+route requires explicit permission through execution policy and must be recorded.
 
 ## Same circuit. Different execution targets.
 

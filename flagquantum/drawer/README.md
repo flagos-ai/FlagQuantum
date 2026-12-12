@@ -77,6 +77,21 @@ parameters. Missing tools and failed compilation raise actionable errors and
 never substitute another renderer or circuit. Bundle export refuses to overwrite
 existing files with different contents.
 
+## Register layouts for paper figures
+
+Import `GateSymbol` and `RegisterLayout` from
+`flagquantum.drawer.registers.register_tex` and pass the layout to
+`circuit.draw(format="latex", layout=layout)`. The layout uses millimetres.
+`grouped_qubits` places disjoint groups on their first qubit's row. Label
+that row and include it in `buses` to show a bus mark. `bus_labels` adds
+text beside the mark. `gap_before=(qubit, millimetres)` adds clearance
+above a row. `GateSymbol.ports` labels operands between the leading controls
+and trailing targets. A symbol keyed by `(instruction_name, target_gate)`
+takes precedence over a symbol keyed by the instruction name alone.
+
+The Controlled SELECT, Qubitized Walk, and Unary Iteration examples in
+`examples/circuits/` check their circuit amplitudes before writing TeX.
+
 ## Explicit hybrid architecture
 
 ```python

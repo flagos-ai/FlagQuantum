@@ -26,7 +26,8 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _module_tree(module: str) -> ast.Module:
-    source = _REPOSITORY_ROOT.joinpath(*module.split(".")).with_suffix(".py")
+    base = _REPOSITORY_ROOT.joinpath(*module.split("."))
+    source = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
     return ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
 
 
@@ -83,6 +84,20 @@ def test_current_catalog_is_valid_and_preserves_maturity() -> None:
     assert maturity_by_id["FQKI-TRITON-MEAS-001-A"] == "provisional"
     assert maturity_by_id["FQKI-TRITON-MEAS-002-A"] == "provisional"
     assert maturity_by_id["FQKI-TRITON-MEAS-003-A"] == "provisional"
+    for implementation_id in (
+        "FQKI-TRITON-SV-022-A",
+        "FQKI-TRITON-SV-023-A",
+        "FQKI-TRITON-SV-002-B",
+        "FQKI-TRITON-SV-021-A",
+    ):
+        assert maturity_by_id[implementation_id] == "experimental"
+    for implementation in IMPLEMENTATIONS:
+        if implementation.implementation_id in {
+            "FQKI-TRITON-SV-002-B",
+            "FQKI-TRITON-SV-021-A",
+        }:
+            assert implementation.dtypes == ("complex64", "complex128")
+            assert implementation.precision is None
     assert maturity_by_id["FQKI-FLAGTREE-SV-001-A"] == "experimental"
     assert maturity_by_id["FQKI-FLAGTREE-SV-006-A"] == "experimental"
     assert maturity_by_id["FQKI-FLAGTREE-SV-007-A"] == "experimental"
@@ -100,7 +115,10 @@ def test_cataloged_implementation_symbols_exist_without_importing_providers() ->
             node.name for node in tree.body if isinstance(node, ast.FunctionDef)
         }
         assert implementation.symbol in functions
-        assert implementation.symbol in _literal_all(tree)
+        if implementation.module.rsplit(".", 1)[-1].startswith("_"):
+            assert implementation.symbol not in _literal_all(tree)
+        else:
+            assert implementation.symbol in _literal_all(tree)
 
 
 def test_catalog_covers_every_triton_wrapper() -> None:
@@ -111,6 +129,7 @@ def test_catalog_covers_every_triton_wrapper() -> None:
         (implementation.module, implementation.symbol)
         for implementation in IMPLEMENTATIONS
         if implementation.provider == "triton"
+        and not implementation.module.rsplit(".", 1)[-1].startswith("_")
     }
     exported: set[tuple[str, str]] = set()
     for source in sorted(triton_directory.rglob("*.py")):
@@ -138,12 +157,17 @@ def test_catalog_covers_every_triton_wrapper() -> None:
         )
 
     assert cataloged == exported
+    assert _literal_all(
+        _module_tree("flagquantum.simulation.kernels.triton.statevector.batched_matrix")
+    ) == {"apply"}
 
 
 @pytest.mark.parametrize(
     ("implementation_id", "direction", "matches"),
     (
         ("FQKI-TRITON-SV-010-A", "forward", True),
+        ("FQKI-TRITON-SV-022-A", "forward", True),
+        ("FQKI-TRITON-SV-023-A", "forward", True),
         ("FQKI-TRITON-MPS-003-A", "forward", True),
         ("FQKI-TRITON-MPS-003-A", "backward", False),
         ("FQKI-TRITON-NUM-001-A", "backward", True),
@@ -165,13 +189,54 @@ def test_catalog_matches_only_the_verified_arithmetic(
         direction=direction,
         precision=implementation.precision,
     )
-    assert match_kernel_implementations(request).matched == matches
+    result = match_kernel_implementations(request)
+    assert (
+        implementation in {item.implementation for item in result.candidates}
+    ) == matches
     requested_fp64 = replace(implementation.precision, compute_dtype="float64")
     result = match_kernel_implementations(replace(request, precision=requested_fp64))
     assert not result.matched
-    (rejected,) = result.rejections
-    assert rejected.implementation == implementation
+    rejected = next(
+        item for item in result.rejections if item.implementation == implementation
+    )
     assert {reason.code for reason in rejected.mismatches} == {"precision"}
+
+
+@pytest.mark.parametrize("qubits, catalog_id", [(1, "022"), (2, "023")])
+@pytest.mark.parametrize(
+    "dtype, compute, accumulator, representation, arithmetic, suffix",
+    [
+        ("complex64", "float32", "float32", "native_complex", "native", "A"),
+        ("complex128", "float64", "float64", "native_complex", "native", "B"),
+        ("complex64", "float32", "float64", "native_complex", "native", "C"),
+        ("complex64", "float32", "float32", "native_complex", "double_single", "D"),
+        (
+            "complex64",
+            "float32",
+            "float32",
+            "double_single_high_low",
+            "double_single",
+            "E",
+        ),
+    ],
+)
+def test_batched_matrix_selects_exact_precision(
+    qubits, catalog_id, dtype, compute, accumulator, representation, arithmetic, suffix
+):
+    request = KernelRequest(
+        semantic_id=f"statevector.apply.batched_matrix_{qubits}q.local",
+        device="cuda",
+        dtype=dtype,
+        layout="flat_statevector_batched_matrix",
+        direction="forward",
+        precision=KernelPrecision(
+            (dtype, dtype), dtype, compute, accumulator, representation, arithmetic
+        ),
+    )
+    result = match_kernel_implementations(request)
+    assert [
+        candidate.implementation.implementation_id for candidate in result.candidates
+    ] == [f"FQKI-TRITON-SV-{catalog_id}-{suffix}"]
 
 
 def test_cataloged_simulation_launches_use_registered_entry_points() -> None:

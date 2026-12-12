@@ -20,7 +20,7 @@ def _bell() -> fq.Circuit:
 
 
 def test_plan_identity_is_deterministic_and_exposes_final_decision() -> None:
-    options = fq.ExecutionOptions(mode="statevector", precision="complex64")
+    options = fq.ExecutionOptions(method="statevector", precision="complex64")
 
     first = fq.plan(_bell(), options=options)
     second = fq.plan(_bell(), options=options)
@@ -28,7 +28,7 @@ def test_plan_identity_is_deterministic_and_exposes_final_decision() -> None:
     assert first.identity == second.identity
     assert len(first.identity) == 64
     assert first.schema_version == "1.0"
-    assert first.mode == "statevector"
+    assert first.method == "statevector"
     assert first.backend == "pytorch"
     assert first.target == "auto"
     assert first.batch_size == 1
@@ -37,7 +37,7 @@ def test_plan_identity_is_deterministic_and_exposes_final_decision() -> None:
 
 
 def test_plan_json_round_trip_preserves_identity_and_execution() -> None:
-    plan = fq.plan(_bell(), options=fq.ExecutionOptions(mode="statevector"))
+    plan = fq.plan(_bell(), options=fq.ExecutionOptions(method="statevector"))
 
     restored = type(plan).from_json(plan.to_json())
     result = fq.run(restored)
@@ -81,7 +81,7 @@ def test_plan_payload_unknown_field_and_version_fail_closed() -> None:
 
 
 def test_run_plan_does_not_replan_or_recompile(monkeypatch: pytest.MonkeyPatch) -> None:
-    plan = fq.plan(_bell(), options=fq.ExecutionOptions(mode="statevector"))
+    plan = fq.plan(_bell(), options=fq.ExecutionOptions(method="statevector"))
 
     def forbidden(*args, **kwargs):
         raise AssertionError("planner/compiler must not run for fq.run(plan)")
@@ -104,7 +104,7 @@ def test_run_noisy_plan_uses_planned_lowering(
     noise_model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.25))
     plan = fq.plan(
         fq.Circuit(1).x(0),
-        options=fq.ExecutionOptions(mode="density_matrix"),
+        options=fq.ExecutionOptions(method="density_matrix"),
         noise_model=noise_model,
     )
     restored = type(plan).from_json(plan.to_json())
@@ -140,7 +140,7 @@ def test_plan_rejects_changed_world_size_before_execution(
 
 
 def test_automatic_and_explicit_plan_paths_are_equivalent() -> None:
-    options = fq.ExecutionOptions(mode="statevector")
+    options = fq.ExecutionOptions(method="statevector")
     circuit = _bell()
 
     explicit_plan = fq.plan(circuit, options=options)
@@ -180,3 +180,22 @@ def test_plan_with_sampling_request_executes_without_runtime_override() -> None:
     assert first.samples is not None
     assert first.samples.shape == (1, 16, 2)
     assert torch.equal(first.samples, second.samples)
+
+
+def test_method_is_the_only_plan_selector_property() -> None:
+    plan = fq.plan(fq.Circuit(1), options=fq.ExecutionOptions(method="statevector"))
+    assert plan.method == "statevector"
+    assert not hasattr(plan, "mode")
+    assert "method" in plan.to_dict()["decision"]
+    assert "mode" not in plan.to_dict()["decision"]
+
+
+def test_old_plan_selector_payload_is_rejected() -> None:
+    plan = fq.plan(fq.Circuit(1), options=fq.ExecutionOptions(method="statevector"))
+    payload = copy.deepcopy(plan.to_dict())
+    payload["decision"]["mode"] = payload["decision"].pop("method")
+
+    with pytest.raises(ExecutionPlanContractError) as error:
+        type(plan).from_dict(payload)
+
+    assert error.value.reason_code == "identity_mismatch"

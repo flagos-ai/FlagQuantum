@@ -40,7 +40,7 @@ def test_cpu_statevector_user_example_runs_end_to_end() -> None:
 def test_cpu_statevector_golden_path_is_compiled_executed_and_observable() -> None:
     circuit = fq.Circuit(2).h(0).h(0).h(0).cx(0, 1)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="cpu",
         precision="complex128",
@@ -239,7 +239,7 @@ def test_cpu_statevector_rejects_a_tampered_plan_before_execution(
     plan = fq.plan(
         fq.Circuit(1).h(0),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             backend="pytorch",
             device="cpu",
             allow_backend_fallback=False,

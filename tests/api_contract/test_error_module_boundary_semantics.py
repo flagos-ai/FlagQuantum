@@ -68,7 +68,7 @@ def test_validation_and_capability_failures_are_stage_specific() -> None:
     with pytest.raises(fqe.CapabilityError):
         fq.plan(
             fq.Circuit(1),
-            options=fq.ExecutionOptions(backend="jax"),
+            options=fq.ExecutionOptions(backend="jax", device="cpu", method="mps"),
         )
     with pytest.raises(TypeError):
         fq.plan(object())  # type: ignore[arg-type]

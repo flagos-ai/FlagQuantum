@@ -19,6 +19,8 @@ def test_qec_fixture_restores_threads_after_success_and_failure(tmp_path: Path) 
     qec.mkdir()
     shutil.copyfile(root / "tests/qec/conftest.py", qec / "conftest.py")
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    # Set the starting allocation after PyTorch has inspected CPU affinity.
+    (tmp_path / "conftest.py").write_text("import torch\ntorch.set_num_threads(3)\n")
     (qec / "test_context.py").write_text(
         "import torch\n"
         "assert torch.get_num_threads() == 3\n"

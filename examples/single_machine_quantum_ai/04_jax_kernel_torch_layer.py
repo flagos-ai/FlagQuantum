@@ -77,9 +77,9 @@ def main() -> None:
         n_parameters=5,
         init=torch.linspace(-0.2, 0.2, steps=5),
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(
+            options=fq.ExecutionOptions(
                 backend="jax",
-                mode=args.mode,
+                method=args.mode,
                 allow_backend_fallback=False,
             ),
             observable="hamiltonian",

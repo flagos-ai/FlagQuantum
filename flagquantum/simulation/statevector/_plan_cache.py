@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING, Protocol
 
 import torch
 
+from . import operations
+from .program import _has_constant_fused_operands, _StatevectorFusedGateStep
+
 if TYPE_CHECKING:
     from ...core.ir.circuit import CircuitIR, Instruction
     from .program import _StatevectorProgramStep
@@ -137,3 +140,29 @@ class _StatevectorPlanCache:
 
     def __getstate__(self) -> dict[str, object]:
         return {"owned_program": self.owned_program, "cuda": self.cuda}
+
+
+def _fused_constant_matrix(
+    step: _StatevectorFusedGateStep,
+    state: torch.Tensor,
+    parameter_bindings: tuple[torch.Tensor, ...] | None,
+    cache: dict[tuple[int, str, torch.dtype, int], torch.Tensor] | None,
+) -> torch.Tensor | None:
+    if (
+        cache is None
+        or parameter_bindings is not None
+        or not _has_constant_fused_operands(step)
+    ):
+        return None
+    key = (id(step), str(state.device), state.dtype, int(state.shape[0]))
+    cached = cache.get(key)
+    if cached is None:
+        cached = operations._fused_gate_matrix(
+            step,
+            bsz=state.shape[0],
+            device=state.device,
+            dtype=state.dtype,
+            parameter_bindings=None,
+        ).detach()
+        cache[key] = cached
+    return cached

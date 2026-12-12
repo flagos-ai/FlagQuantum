@@ -19,6 +19,7 @@ from flagquantum.compiler.artifacts.compilation_evidence import (
     build_compilation_evidence_bundle,
 )
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+from flagquantum.compute.remote.validation import prepare_artifact_deployment
 from flagquantum.core._artifacts import (
     ProgramArtifactV2,
     ProgramArtifactV3,
@@ -40,7 +41,6 @@ from flagquantum.core.target_capabilities import (
     TargetCapabilitySnapshot,
     TargetIdentity,
 )
-from flagquantum.compute.remote.validation import prepare_artifact_deployment
 
 
 def _target_snapshot(evaluated_at: datetime) -> TargetCapabilitySnapshot:
@@ -174,7 +174,7 @@ def run_example(output_dir: Path) -> None:
             )
 
     options = fq.ExecutionOptions(
-        backend="pytorch", device="cpu", mode="statevector", precision="complex128"
+        backend="pytorch", device="cpu", method="statevector", precision="complex128"
     )
     physical = (
         fq.run(imported.to_circuit(), options=options).statevector().reshape(2, 2, 2)

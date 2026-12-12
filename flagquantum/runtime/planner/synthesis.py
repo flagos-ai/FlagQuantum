@@ -63,8 +63,8 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
     assert isinstance(fingerprints, Mapping)
     if (
         plan.analysis is None
-        or decision["mode"] not in {"statevector", "density_matrix", "mps"}
-        or plan.state_mode != decision["mode"]
+        or decision["method"] not in {"statevector", "density_matrix", "mps"}
+        or plan.state_mode != decision["method"]
         or decision["backend"] not in {"torch", "pytorch"}
         or decision["device"] != "cpu"
         or type(plan.world_size) is not int
@@ -76,7 +76,7 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
         or decision["allow_approximate"]
         or decision["allow_backend_fallback"]
         or (
-            decision["mode"] in {"statevector", "mps"}
+            decision["method"] in {"statevector", "mps"}
             and plan.noisy_execution_plan is not None
         )
         or payload["extensions"]
@@ -121,7 +121,7 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
                 "execution.layers",
                 "layer order or qubit summary differs from the canonical program",
             )
-    if decision["mode"] == "density_matrix":
+    if decision["method"] == "density_matrix":
         noisy = plan.noisy_execution_plan
         if noisy is None or noisy.evolution != "exact_channel":
             raise ExecutionContractError(
@@ -145,7 +145,7 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
             )
     else:
         actual = _canonical_program(sealed_program, plan)
-    if decision["mode"] == "mps":
+    if decision["method"] == "mps":
         from flagquantum.runtime.planner.estimates import (
             estimate_mps_bytes,
             exact_basis_mps_bond,
@@ -190,13 +190,13 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
         )
     expected_reset = (
         amplitude_damping_channel(1.0, dtype=torch.complex128, device="cpu").kraus
-        if decision["mode"] == "density_matrix"
+        if decision["method"] == "density_matrix"
         else ()
     )
     resets = 0
     for gate in actual.instructions:
         if (
-            decision["mode"] == "density_matrix"
+            decision["method"] == "density_matrix"
             and gate.name == "amplitude_damping"
             and len(gate.wires) == 1
             and gate.params == {"gamma": 1.0}
@@ -225,7 +225,7 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str]:
                 "execution.profile",
                 "require registered static unitaries with explicit gate semantics",
             )
-    if decision["mode"] == "density_matrix" and resets == 0:
+    if decision["method"] == "density_matrix" and resets == 0:
         raise ExecutionContractError(
             "execution.profile", "density execution needs a checked full reset"
         )

@@ -51,7 +51,7 @@ def validate_input_decision(
     """Reject even rehashed plans whose marker contradicts the admitted scope."""
     validate_input_program(program)
     if (
-        decision["mode"] != "statevector"
+        decision["method"] != "statevector"
         or decision["backend"] != "pytorch"
         or decision["device"] != "cpu"
         or decision["batch_size"] != 1
@@ -60,7 +60,7 @@ def validate_input_decision(
         or decision["allow_approximate"] is not False
         or decision["allow_backend_fallback"] is not False
         or resolved["shots"] is not None
-        or resolved["mode"] not in ("auto", "statevector")
+        or resolved["method"] not in ("auto", "statevector")
         or resolved["backend"] not in ("auto", "pytorch")
         or resolved["device"] not in ("auto", "cpu")
         or program.metadata.get("batch_size", 1) != 1
@@ -167,7 +167,7 @@ def plan_initial_state(
         program_constraints=circuit_execution_constraints(circuit),
     )
     if (
-        resolved.mode not in ("auto", "statevector")
+        resolved.method not in ("auto", "statevector")
         or resolved.backend not in ("auto", "pytorch")
         or resolved.device not in ("auto", "cpu")
         or resolved.target not in ("auto", "state")

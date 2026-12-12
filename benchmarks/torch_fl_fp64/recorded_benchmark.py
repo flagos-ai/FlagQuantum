@@ -65,7 +65,7 @@ def initial(n, depth):
 
 def execute(parameters, n, depth, mode, target):
     return fq.run(circuit(parameters, n, depth),
-        options=fq.ExecutionOptions(mode=mode, device=target, precision='complex128',
+        options=fq.ExecutionOptions(method=mode, device=target, precision='complex128',
                                     allow_backend_fallback=False),
         outputs=fq.expectation(fq.Z(0)))
 

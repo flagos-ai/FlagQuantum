@@ -177,7 +177,7 @@ def _validate_options(options: ExecutionOptions | None, ir: CircuitIR) -> None:
         raise PennyLaneLightningExecutionError(
             "PennyLane Lightning execution requires device='cpu'"
         )
-    if options.mode not in {None, "auto", "statevector"}:
+    if options.method not in {None, "auto", "statevector"}:
         raise PennyLaneLightningExecutionError(
             "PennyLane Lightning execution supports mode='auto' or 'statevector'"
         )

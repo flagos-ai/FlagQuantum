@@ -77,7 +77,7 @@ def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
         )
         if backend == "jax":
             policy = fq.RuntimePolicy(
-                execution_options=fq.ExecutionOptions(backend="jax"),
+                options=fq.ExecutionOptions(backend="jax"),
                 observable="z_sum",
                 observable_qubits=tuple(range(case.width)),
             )
@@ -119,9 +119,7 @@ def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
             context = (
                 torch.no_grad()
                 if _demand == "no_grad"
-                else torch.inference_mode()
-                if _demand == "inference"
-                else nullcontext()
+                else torch.inference_mode() if _demand == "inference" else nullcontext()
             )
             with context:
                 value = function(parameters, features).reshape(())

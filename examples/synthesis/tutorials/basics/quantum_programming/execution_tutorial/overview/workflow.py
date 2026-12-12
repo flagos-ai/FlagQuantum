@@ -76,7 +76,7 @@ def square_counts(program: synth.Program, shots: int) -> dict[tuple[int, int], i
     x, y = program.registers["x"], program.registers["y"]
     result = fq.run(
         program.circuit,
-        options=fq.ExecutionOptions(mode="statevector", shots=shots, seed=SEED),
+        options=fq.ExecutionOptions(method="statevector", shots=shots, seed=SEED),
         outputs=fq.counts((*x, *y)),
     )
     return {
@@ -116,7 +116,7 @@ def noisy_ghz(
     model = gate_noise(circuit, profile)
     prepared = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="density_matrix"),
+        options=fq.ExecutionOptions(method="density_matrix"),
         outputs=fq.density_matrix(),
         noise_model=model,
     )
@@ -125,7 +125,7 @@ def noisy_ghz(
     observed = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="density_matrix", shots=DEFAULT_SHOTS, seed=SEED
+            method="density_matrix", shots=DEFAULT_SHOTS, seed=SEED
         ),
         outputs=(fq.counts(), fq.probabilities()),
         noise_model=model,
@@ -138,14 +138,14 @@ def noisy_ghz(
 
 
 def ideal_state(program: synth.Program) -> torch.Tensor:
-    result = fq.run(program.circuit, options=fq.ExecutionOptions(mode="statevector"))
+    result = fq.run(program.circuit, options=fq.ExecutionOptions(method="statevector"))
     return cast(torch.Tensor, result.statevector()).reshape(-1)
 
 
 def mps_counts(program: synth.Program) -> dict[str | int, int]:
     result = fq.run(
         program.circuit,
-        options=fq.ExecutionOptions(mode="mps", shots=DEFAULT_SHOTS, seed=SEED),
+        options=fq.ExecutionOptions(method="mps", shots=DEFAULT_SHOTS, seed=SEED),
         outputs=fq.counts(),
     )
     return cast(dict[str | int, int], result.counts[0])

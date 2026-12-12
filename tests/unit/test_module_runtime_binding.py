@@ -48,7 +48,7 @@ def test_named_template_adam_and_checkpoint_recovery(
     source = fq.Circuit(1, bsz=batch, dtype=torch.complex128).ry(
         0, theta * theta + 0.25 * theta + bias
     )
-    policy = fq.RuntimePolicy(execution_options=fq.ExecutionOptions(mode=mode))
+    policy = fq.RuntimePolicy(options=fq.ExecutionOptions(method=mode))
 
     def make_model() -> fq.Module:
         return fq.Module(
@@ -174,7 +174,7 @@ def test_hybrid_model_uses_normal_pytorch_training(mode: str, batch: int) -> Non
         parameters={"angle": (), "scale": ()},
         init={"angle": 0.3, "scale": 0.7},
         dtype=torch.float64,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(mode=mode)),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(method=mode)),
     )
     model = torch.nn.Sequential(encoder, quantum)
     reference = [

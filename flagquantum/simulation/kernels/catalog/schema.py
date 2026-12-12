@@ -41,6 +41,7 @@ class KernelPrecision:
     compute_dtype: str
     accumulator_dtype: str | None = None
     representation: str = "native_complex"
+    arithmetic: str = "native"
 
     def __post_init__(self) -> None:
         if not self.operand_dtypes or not all(
@@ -49,6 +50,7 @@ class KernelPrecision:
                 self.output_dtype,
                 self.compute_dtype,
                 self.representation,
+                self.arithmetic,
             )
         ):
             raise ValueError(

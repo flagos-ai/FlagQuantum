@@ -193,7 +193,7 @@ def _exact_mps_bond(
     zero_initial_state: bool = False,
 ) -> int | None:
     if (
-        resolved.mode == "mps"
+        resolved.method == "mps"
         and not resolved.allow_approximate
         and not has_noise
         and not is_dynamic
@@ -233,7 +233,7 @@ def _mps_storage_policy(
     )
     if (
         has_noise
-        and resolved.mode == "auto"
+        and resolved.method == "auto"
         and resolved.allow_approximate
         and resolved.memory_limit_bytes is not None
         and estimate_density_bytes(

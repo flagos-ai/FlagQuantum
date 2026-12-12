@@ -59,9 +59,9 @@ def test_local_fast_paths_use_stable_options_without_distributed_setup():
     circuit = fq.Circuit(3)
     circuit.h(0).rx(1, theta=0.2).cx(0, 2)
 
-    state_result = circuit.run(options=fq.ExecutionOptions(mode="statevector"))
-    mps_result = circuit.run(options=fq.ExecutionOptions(mode="mps"))
-    tn_result = circuit.run(options=fq.ExecutionOptions(mode="tensor_network"))
+    state_result = circuit.run(options=fq.ExecutionOptions(method="statevector"))
+    mps_result = circuit.run(options=fq.ExecutionOptions(method="mps"))
+    tn_result = circuit.run(options=fq.ExecutionOptions(method="tensor_network"))
     state = state_result.to_statevector()
     mps = mps_result.to_statevector()
     tn = tn_result.to_statevector()

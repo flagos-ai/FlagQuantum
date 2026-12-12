@@ -1150,6 +1150,18 @@
       "runner": "fq-mc550-121-cpu16",
       "run": 47324675296,
       "job": 145012660584
+    },
+    {
+      "selector": "fq-h100-2-1-cpu03-cache-validation",
+      "runner": "fq-h100-2-1-cpu03",
+      "run": 48724473156,
+      "job": 149778542791
+    },
+    {
+      "selector": "fq-h800-27-1-cpu01-cache-validation",
+      "runner": "fq-h800-27-1-cpu01",
+      "run": 48724473156,
+      "job": 149778542539
     }
   ]
 }

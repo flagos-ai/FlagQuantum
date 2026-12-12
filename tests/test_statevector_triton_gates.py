@@ -1,18 +1,18 @@
 from contextlib import contextmanager
 from weakref import ref
 
-import flagquantum.simulation.statevector.cx_sequence_dispatch as cx_sequence_dispatch
-import flagquantum.simulation.statevector.ry_rz_dispatch as ry_rz_dispatch
-import flagquantum.simulation.statevector.single_qubit_matrix_dispatch as single_qubit_matrix_dispatch
-import flagquantum.simulation.statevector.two_qubit_matrix_dispatch as two_qubit_matrix_dispatch
 import pytest
 import torch
-from flagquantum.errors import ExecutionError
 
 import flagquantum as fq
 import flagquantum.simulation.statevector.batching as statevector_batching
+import flagquantum.simulation.statevector.cx_sequence_dispatch as cx_sequence_dispatch
 import flagquantum.simulation.statevector.local as local_statevector
+import flagquantum.simulation.statevector.ry_rz_dispatch as ry_rz_dispatch
+import flagquantum.simulation.statevector.single_qubit_matrix_dispatch as single_qubit_matrix_dispatch
+import flagquantum.simulation.statevector.two_qubit_matrix_dispatch as two_qubit_matrix_dispatch
 from flagquantum.compute.local.pytorch import _CUDA_GRAPH_PAGEABLE_COPY
+from flagquantum.errors import ExecutionError
 from flagquantum.runtime.execution_plan_contract import local_statevector_execution
 from flagquantum.simulation.statevector import _local_plan as statevector_plan
 from flagquantum.simulation.statevector.operations import _apply_matrix
@@ -681,7 +681,7 @@ def test_sealed_cuda_graph_plan_owns_constant_operands_after_reload(
     circuit.ry(0, 0.31).rz(0, 0.23).ry(2, -0.42).rz(2, 0.29)
     circuit.cx(0, 1).cx(2, 3)
     circuit.ry(0, 0.47).rz(0, 0.14).ry(2, 0.37).rz(2, -0.29)
-    plan = fq.plan(circuit, options=fq.ExecutionOptions(mode="statevector"))
+    plan = fq.plan(circuit, options=fq.ExecutionOptions(method="statevector"))
     restored = fq.ExecutionPlan.from_json(plan.to_json())
 
     with torch.inference_mode():
@@ -719,7 +719,7 @@ def _constant_cuda_graph_plan(monkeypatch: pytest.MonkeyPatch) -> fq.ExecutionPl
     circuit.ry(0, 0.31).rz(0, 0.21).ry(2, -0.24).rz(2, 0.38)
     circuit.cx(0, 1).cx(2, 3)
     circuit.ry(0, -0.42).rz(0, 0.18).ry(2, 0.37).rz(2, -0.29)
-    return fq.plan(circuit, options=fq.ExecutionOptions(mode="statevector"))
+    return fq.plan(circuit, options=fq.ExecutionOptions(method="statevector"))
 
 
 def test_cuda_graph_pageable_copy_reuses_eager_preparation(

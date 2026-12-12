@@ -22,6 +22,35 @@ _COMPLEX64_FP32_ACCUMULATION = KernelPrecision(
 )
 
 
+_COMPLEX128_FP64 = KernelPrecision(
+    operand_dtypes=("complex128", "complex128"),
+    output_dtype="complex128",
+    compute_dtype="float64",
+    accumulator_dtype="float64",
+)
+_COMPLEX64_FP64_ACCUMULATION = KernelPrecision(
+    operand_dtypes=("complex64", "complex64"),
+    output_dtype="complex64",
+    compute_dtype="float32",
+    accumulator_dtype="float64",
+)
+_COMPLEX64_DOUBLE_SINGLE = KernelPrecision(
+    operand_dtypes=("complex64", "complex64"),
+    output_dtype="complex64",
+    compute_dtype="float32",
+    accumulator_dtype="float32",
+    arithmetic="double_single",
+)
+_SPLIT_DOUBLE_SINGLE = KernelPrecision(
+    operand_dtypes=("complex64", "complex64"),
+    output_dtype="complex64",
+    compute_dtype="float32",
+    accumulator_dtype="float32",
+    representation="double_single_high_low",
+    arithmetic="double_single",
+)
+
+
 def _triton(
     implementation_id: str,
     semantic_id: str,
@@ -29,6 +58,7 @@ def _triton(
     symbol: str,
     *,
     layouts: tuple[str, ...],
+    dtypes: tuple[str, ...] = ("complex64",),
     directions: tuple[KernelDirection, ...] = ("forward",),
     addressing: tuple[str, ...] = ("local",),
     maturity: KernelMaturity = "experimental",
@@ -43,7 +73,7 @@ def _triton(
         module=f"flagquantum.simulation.kernels.triton.{module}",
         symbol=symbol,
         devices=("cuda",),
-        dtypes=("complex64",),
+        dtypes=dtypes,
         layouts=layouts,
         directions=directions,
         addressing=addressing,
@@ -393,6 +423,104 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         internal_fallback=True,
         precision=_COMPLEX64_FP32_ACCUMULATION,
         backward_precision=_COMPLEX64_FP32_ACCUMULATION,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-022-A",
+        "statevector.apply.batched_matrix_1q.local",
+        "statevector.batched_matrix._single",
+        "apply_1q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_COMPLEX64_FP32_ACCUMULATION,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-022-B",
+        "statevector.apply.batched_matrix_1q.local",
+        "statevector.batched_matrix._double",
+        "apply_fp64_1q",
+        layouts=("flat_statevector_batched_matrix",),
+        dtypes=("complex128",),
+        precision=_COMPLEX128_FP64,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-022-C",
+        "statevector.apply.batched_matrix_1q.local",
+        "statevector.batched_matrix._double",
+        "apply_fp64_accum_1q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_COMPLEX64_FP64_ACCUMULATION,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-022-D",
+        "statevector.apply.batched_matrix_1q.local",
+        "statevector.batched_matrix._double_single",
+        "apply_double_single_1q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_COMPLEX64_DOUBLE_SINGLE,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-022-E",
+        "statevector.apply.batched_matrix_1q.local",
+        "statevector.batched_matrix._double_single",
+        "apply_double_single_split_1q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_SPLIT_DOUBLE_SINGLE,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-023-A",
+        "statevector.apply.batched_matrix_2q.local",
+        "statevector.batched_matrix._single",
+        "apply_2q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_COMPLEX64_FP32_ACCUMULATION,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-023-B",
+        "statevector.apply.batched_matrix_2q.local",
+        "statevector.batched_matrix._double",
+        "apply_fp64_2q",
+        layouts=("flat_statevector_batched_matrix",),
+        dtypes=("complex128",),
+        precision=_COMPLEX128_FP64,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-023-C",
+        "statevector.apply.batched_matrix_2q.local",
+        "statevector.batched_matrix._double",
+        "apply_fp64_accum_2q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_COMPLEX64_FP64_ACCUMULATION,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-023-D",
+        "statevector.apply.batched_matrix_2q.local",
+        "statevector.batched_matrix._double_single",
+        "apply_double_single_2q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_COMPLEX64_DOUBLE_SINGLE,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-023-E",
+        "statevector.apply.batched_matrix_2q.local",
+        "statevector.batched_matrix._double_single",
+        "apply_double_single_split_2q",
+        layouts=("flat_statevector_batched_matrix",),
+        precision=_SPLIT_DOUBLE_SINGLE,
+    ),
+    _triton(
+        "FQKI-TRITON-SV-002-B",
+        "statevector.apply.cnot.local",
+        "statevector.permutation",
+        "apply_cx_inplace",
+        layouts=("flat_statevector",),
+        dtypes=("complex64", "complex128"),
+    ),
+    _triton(
+        "FQKI-TRITON-SV-021-A",
+        "statevector.apply.swap.local",
+        "statevector.permutation",
+        "apply_swap_inplace",
+        layouts=("flat_statevector",),
+        dtypes=("complex64", "complex128"),
     ),
     _flagtree(
         "FQKI-FLAGTREE-SV-001-A",

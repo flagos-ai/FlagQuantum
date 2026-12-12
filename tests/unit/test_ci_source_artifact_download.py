@@ -163,7 +163,7 @@ def _responses(bundle: dict[str, Any], name: str, raw: bytes) -> dict[str, bytes
 
 
 def _reply(url: str, replies: dict[str, bytes]) -> bytes:
-    if url.endswith("/runs/17"):
+    if url.endswith("/runs/17/attempts/2"):
         return replies["run"]
     if "/runs/17/artifacts?" in url:
         return replies["listing"]
@@ -544,7 +544,7 @@ class _RangeResponse(io.BytesIO):
 def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 4 * 1024 * 1024
+    block = 256 * 1024
     original = b"".join(bytes([i]) * block for i in range(9)) + b"original tail"
     calls: list[tuple[int, int]] = []
     lock = threading.Lock()
@@ -595,7 +595,7 @@ def test_ranges_keep_completed_bytes_retry_only_a_broken_range_and_strip_credent
 def test_range_requests_never_exceed_eight_in_flight(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 4 * 1024 * 1024
+    block = 256 * 1024
     original = b"".join(bytes([i]) * block for i in range(16))
     barrier = threading.Barrier(8)
     lock = threading.Lock()
@@ -998,7 +998,7 @@ def test_incomplete_redirect_bytes_do_not_advance_the_archive_offset(
 def test_slow_first_payload_does_not_serialize_other_ranges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    block = 4 * 1024 * 1024
+    block = 256 * 1024
     original = b"".join(bytes([i]) * block for i in range(4))
     another_payload_started = threading.Event()
     lock = threading.Lock()
