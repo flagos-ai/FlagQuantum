@@ -31,6 +31,17 @@ The public workflow uses `flagquantum.synth.qfunc` and
 Consumers import the authoritative modules directly. Former private lowering
 aliases were retired under the [parent migration](../PROFILE.md#retired-private-imports).
 
+## Arithmetic allocation traces
+
+Candidates record ordered, disjoint half-open instruction spans covering the
+complete circuit, including external XOR writes, copies and phase operations.
+Schedule events have their own ordered, non-overlapping instruction ranges.
+Event ranges can overlap classification spans because they group operations by
+value lifecycle. Ownership transitions record value and scratch acquisitions
+and releases, including scratch held across the terminal XOR event pair.
+`replay_allocation_trace` validates the instruction boundaries, wire ownership,
+final cleanup and peak workspace.
+
 ## Make and verify a small change
 
 For a preparation change, start with `preparation._uniform_interval` and the

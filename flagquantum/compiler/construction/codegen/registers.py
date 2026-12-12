@@ -17,10 +17,13 @@ import torch
 from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     BoundArithmetic,
+    InstructionRole,
+    InstructionSpan,
     Schedule,
     ScheduleEvent,
     _borrowed_sum_candidate,
     _copy,
+    _ownership_transitions,
     adjoint_value_candidate,
 )
 from flagquantum.compiler.construction.codegen.boolean import (
@@ -710,24 +713,45 @@ def schedule_register_program(
                 if boolean is not None:
                     # Track individual ladder qubits, including cubes with multiple controls.
                     trace: list[ScheduleEvent] = []
+                    spans: list[InstructionSpan] = []
                     live_scratch: set[int] = set()
-                    for gate in boolean.circuit.instructions:
-                        if gate.wires[-1] in boolean.workspace:
-                            wire = gate.wires[-1]
+                    flipped_inputs: set[int] = set()
+                    scratch_wires = set(boolean.workspace)
+                    output_wires = set(output)
+                    for index, gate in enumerate(boolean.circuit.instructions):
+                        target = gate.wires[-1]
+                        role: InstructionRole
+                        if target in scratch_wires:
+                            uncomputing = target in live_scratch
                             action: Literal["compute", "uncompute"] = (
-                                "uncompute" if wire in live_scratch else "compute"
+                                "uncompute" if uncomputing else "compute"
                             )
-                            live_scratch.symmetric_difference_update((wire,))
                             trace.append(
                                 ScheduleEvent(
                                     action,
                                     boolean.source_result,
                                     (),
-                                    (wire,),
-                                    len(live_scratch),
+                                    (target,),
+                                    len(live_scratch) + int(not uncomputing),
                                     1,
+                                    index,
+                                    index + 1,
                                 )
                             )
+                            live_scratch.symmetric_difference_update((target,))
+                            role = action
+                        elif target in output_wires:
+                            role = "xor_write"
+                        else:
+                            role = (
+                                "uncompute" if target in flipped_inputs else "compute"
+                            )
+                            flipped_inputs.symmetric_difference_update((target,))
+                        spans.append(
+                            InstructionSpan(
+                                index, index + 1, role, boolean.source_result
+                            )
+                        )
                     segment = ArithmeticCandidate(
                         boolean.circuit,
                         scheduling,
@@ -735,6 +759,10 @@ def schedule_register_program(
                         tuple(trace),
                         len(boolean.workspace),
                         0,
+                        instruction_spans=tuple(spans),
+                        ownership_transitions=_ownership_transitions(
+                            trace, persistent_scratch=True
+                        ),
                         implementation="boolean",
                         implementation_rules=(
                             (boolean.source_result, "bounded_anf_xor"),

@@ -12,7 +12,9 @@ from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
     _emit_arithmetic,
+    _ownership_transitions,
     lower_arithmetic,
+    replay_allocation_trace,
     schedule_arithmetic,
 )
 from flagquantum.compiler.construction.verification.profile import uint_type
@@ -168,6 +170,9 @@ def test_fixed_workload_has_real_workspace_gate_tradeoff(
     assert len(recomputed.circuit.instructions) <= clean_ops
     assert retained.recomputations == 0 < recomputed.recomputations
     for candidate in (retained, recomputed):
+        replay = replay_allocation_trace(candidate)
+        assert replay.peak_workspace == candidate.peak_workspace
+        assert not replay.live_allocations and not replay.live_scratch
         block = candidate.lifetimes.program.body.blocks[0]
         io = 2 * width + block.operations[-1].operands[0].type.parameters[0]
         # Re-emitting at the measured capacity succeeds; this is actual binding
@@ -213,6 +218,32 @@ def test_allocation_trace_requires_available_inverse_dependencies(
     assert not active and not occupied
     assert peak == candidate.peak_workspace
     assert candidate == _candidate(2, strategy)
+
+
+def test_allocation_trace_rejects_incomplete_instruction_coverage() -> None:
+    candidate = _candidate(1, "recompute")
+    with pytest.raises(ValueError, match="cover the generated arithmetic block"):
+        replay_allocation_trace(replace(candidate, instruction_spans=()))
+
+
+def test_allocation_trace_rejects_reversed_event_boundaries() -> None:
+    candidate = _candidate(1, "recompute")
+    instruction_count = len(candidate.circuit.instructions)
+    events = tuple(
+        replace(
+            event,
+            instruction_start=instruction_count - event.instruction_stop,
+            instruction_stop=instruction_count - event.instruction_start,
+        )
+        for event in candidate.events
+    )
+    reordered = replace(
+        candidate, events=events, ownership_transitions=_ownership_transitions(events)
+    )
+    with pytest.raises(
+        ValueError, match="schedule event instruction spans must be ordered"
+    ):
+        replay_allocation_trace(reordered)
 
 
 @pytest.mark.parametrize("width", [1, 2, 3])
