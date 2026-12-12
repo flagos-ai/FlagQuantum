@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from flagquantum.circuit import Circuit
-from flagquantum.core.operator_schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
+from flagquantum.core.operators.schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
 from flagquantum.dynamic import DynamicCircuit
 
 pytestmark = pytest.mark.unit
@@ -64,7 +64,7 @@ def test_gate_typing_does_not_change_runtime_method_ownership() -> None:
     assert "h" not in DynamicCircuit.__dict__
     assert "cx" not in DynamicCircuit.__dict__
     assert "rx" not in DynamicCircuit.__dict__
-    assert Circuit.h.__module__ == "flagquantum.core._gate_methods"
+    assert Circuit.h.__module__ == "flagquantum.compiler.construction.gate_methods"
     assert DynamicCircuit.h is Circuit.h
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import math
 import random
+from collections.abc import Iterable
 from unittest.mock import patch
 
 import pytest
@@ -34,20 +35,18 @@ def _absolute_choice(
         moved = [
             edge[1] if x == edge[0] else edge[0] if x == edge[1] else x for x in layout
         ]
-        basic = math.fsum(
+        basic = sum(
             distances[moved[wires[i][0]]][moved[wires[i][1]]] for i in front
         ) / len(front)
-        ahead = (
-            math.fsum(
-                sabre.LOOKAHEAD_DECAY**k
-                * distances[moved[wires[i][0]]][moved[wires[i][1]]]
-                for k, i in enumerate(extended)
-            )
-            * sabre.LOOKAHEAD_WEIGHT
-            / len(extended)
-            if extended
-            else 0.0
-        )
+        ahead = 0.0
+        if extended:
+            weight = 1.0
+            for index in extended:
+                ahead += (
+                    weight * distances[moved[wires[index][0]]][moved[wires[index][1]]]
+                )
+                weight *= sabre.LOOKAHEAD_DECAY
+            ahead = sabre.LOOKAHEAD_WEIGHT * ahead / len(extended)
         costs[edge] = basic + ahead
     return min(costs, key=costs.__getitem__) if costs else None
 
@@ -97,6 +96,52 @@ def test_equal_cost_candidates_choose_first_edge_and_empty_candidates_return_non
         sabre._relative_score_swap(set(), ((0, 2),), [0], [], [0, 1, 2], distances)
         is None
     )
+
+
+@pytest.mark.parametrize("seed", [None, 0, 7])
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+@pytest.mark.parametrize("sequential_sum", [False, True])
+def test_endpoint_incidence_preserves_cross_edges_and_rounding_ties(
+    seed: int | None, offset: int, sequential_sum: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sequential_sum:
+
+        def ordered_sum(values: Iterable[float]) -> float:
+            total = 0.0
+            for value in values:
+                total += value
+            return total
+
+        monkeypatch.setattr(sabre, "sum", ordered_sum, raising=False)
+        monkeypatch.setitem(_absolute_choice.__globals__, "sum", ordered_sum)
+    # A complete graph makes every candidate tie. One symmetric perturbation
+    # exercises absolute fallback at the rounding boundary, with repeated terms
+    # and both operand orientations sharing the proposed SWAP's endpoints.
+    perturbed = 1.0 + offset * math.ulp(1.0)
+    distances = tuple(
+        tuple(
+            0.0 if a == b else perturbed if {a, b} == {0, 3} else 1.0 for b in range(4)
+        )
+        for a in range(4)
+    )
+    pairs = ((0, 1), (1, 0), (0, 3), (3, 2), (2, 1))
+    candidates = set(itertools.combinations(range(4), 2))
+    for placement in itertools.permutations(range(4)):
+        arguments = (
+            candidates,
+            pairs,
+            [0, 1, 2] * 7,
+            [4, 3, 2, 1] * 5,
+            list(placement),
+            distances,
+        )
+        actual = sabre._relative_score_swap(
+            *arguments, tie_rng=None if seed is None else random.Random(seed)
+        )
+        expected = _absolute_choice(
+            *arguments, tie_rng=None if seed is None else random.Random(seed)
+        )
+        assert actual == expected
 
 
 @pytest.mark.parametrize("seed", range(12))

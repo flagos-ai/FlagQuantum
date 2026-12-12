@@ -61,7 +61,7 @@ device residency, device memory, operator, gradient, and numerical evidence
 from the logical FlagOS device.
 
 The exact development harness is frozen in
-[`ci/flagos_cuda_reference.lock.json`](../../ci/flagos_cuda_reference.lock.json).
+[`tools/ci/flagos_cuda_reference.lock.json`](../../tools/ci/flagos_cuda_reference.lock.json).
 Its v2 schema pins the container digest, Python and PyTorch runtime identity,
 Torch-FL package and source commit, the complete wheel build recipe, profile,
 dtypes, depths, and claim boundary. Strict validation compares measured
@@ -73,7 +73,7 @@ Torch-FL's CUDA backend provides the executable reference path. In a fresh
 Torch-FL CUDA environment, run:
 
 ```bash
-python tools/validate_flagos_cuda_reference.py
+python tools/validation/validate_flagos_cuda_reference.py
 ```
 
 or enable the opt-in integration test:
@@ -96,7 +96,7 @@ NVIDIA A800, Torch-FL commit
 `2e00b393cf80088706b460a187aef185d3a283f4`, and PyTorch `2.11.0+cu130`.
 All 21 P0 requirements were observed, and the complex64/complex128 depth scan
 passed at depths 8/32/128. The complete immutable result is recorded in
-[`artifacts/flagos_cuda_reference_a800_20260824.json`](../../artifacts/flagos_cuda_reference_a800_20260824.json).
+[`artifacts/validation/flagos_cuda_reference_a800_20260824.json`](../../artifacts/validation/flagos_cuda_reference_a800_20260824.json).
 This remains CUDA reference evidence rather than domestic-card certification.
 
 The manually triggered
@@ -107,7 +107,7 @@ container, pinned Torch-FL wheel, and identity environment. The workflow does
 not manufacture those identity fields from the repository lock; missing or
 different provisioner metadata fails closed. The job runs bounded focused
 tests, emits a raw JSON artifact, and applies
-[`tools/validate_flagos_reference_evidence.py`](../../tools/validate_flagos_reference_evidence.py).
+[`tools/validation/validate_flagos_reference_evidence.py`](../../tools/validation/validate_flagos_reference_evidence.py).
 The ordinary CPU CI also validates the checked-in artifact so documentation or
 capability changes cannot silently promote it into hardware certification.
 

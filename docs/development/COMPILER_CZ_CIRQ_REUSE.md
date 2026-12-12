@@ -67,14 +67,14 @@ not depth, duration, fidelity or hardware performance.
 
 The rejected interaction-kernel ports were exploratory temporary experiments;
 their per-seed counts and residuals are retained in
-[fixed-pulse evidence](evidence/cirq-cz-fixed-pulse-probe.json) and
-[arbitrary-RX evidence](evidence/cirq-cz-native-rx-probe.json). They are not
+[fixed-pulse evidence](../../artifacts/validation/cirq-cz-fixed-pulse-probe.json) and
+[arbitrary-RX evidence](../../artifacts/validation/cirq-cz-native-rx-probe.json). They are not
 independently replayable release evidence: their exploratory implementation is
 not shipped. They justify investigating local cleanup rather than enabling an
 inferior interaction kernel, not a conclusion about upstream compiler quality.
 
 The implemented cleanup has a retained runnable probe and
-[per-seed results](evidence/cirq-cz-local-cleanup-probe.json). All fifty cases
+[per-seed results](../../artifacts/validation/cirq-cz-local-cleanup-probe.json). All fifty cases
 reduce the emitted instruction count, retain the CZ count and pass complete
 4x4 operator comparison at `1e-11`. To reproduce it:
 

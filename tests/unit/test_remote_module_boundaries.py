@@ -1,9 +1,9 @@
 import pytest
+from flagquantum_validation import InMemoryRemoteTarget
 
-import flagquantum.deployment as deployment
-import flagquantum.remote as remote
-from flagquantum.remote.qpu import braket, calibration, http, quafu
-from flagquantum.testing import InMemoryRemoteTarget
+import flagquantum.compute.remote as remote
+from flagquantum.compute.remote.qpu import braket, calibration, http, quafu
+from flagquantum.runtime.planner import deployment
 
 pytestmark = pytest.mark.unit
 

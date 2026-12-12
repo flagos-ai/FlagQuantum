@@ -10,10 +10,10 @@ import torch
 
 import flagquantum as fq
 from flagquantum.compiler import compile as compile_program
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
 from flagquantum.compiler.layout import remove_layout_restore
 from flagquantum.compiler.topology.coupling import CouplingMap
-from flagquantum.services._synthesis_execution import (
+from flagquantum.runtime.planner.synthesis import (
     ExecutionContractError,
     inspect_execution,
 )
@@ -30,7 +30,7 @@ def main() -> None:
     )
     program = remove_layout_restore(routed)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

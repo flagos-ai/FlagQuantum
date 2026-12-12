@@ -8,23 +8,23 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.compiler._construction.codegen.arithmetic import schedule_arithmetic
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.codegen.arithmetic import schedule_arithmetic
+from flagquantum.compiler.construction.scheduling.selection import (
     Constraints,
     ConstructionBudget,
     select_arithmetic,
 )
-from flagquantum.compiler._construction.scheduling.target import (
+from flagquantum.compiler.construction.scheduling.target import (
     PHASE_BASIS,
     Target,
     compile_target,
 )
-from flagquantum.compiler._construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.construction.verification.constraints import CircuitLimits
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.compiler.topology.coupling import CouplingMap
 from flagquantum.core.ir import Instruction
 from flagquantum.errors import PlanningError
-from flagquantum.services.synthesis import SynthesisError, _complete
+from flagquantum.synth._workflow import SynthesisError, _complete
 from tests.synthesis_workflow_helpers import check_state
 
 pytestmark = pytest.mark.integration
@@ -160,7 +160,7 @@ def test_all_16_basis_amplitudes_have_exact_marked_sign_and_clean_workspace(
                     options=fq.ExecutionOptions(
                         precision="complex128",
                         device="cpu",
-                        mode="statevector",
+                        method="statevector",
                         backend="torch",
                     ),
                 )

@@ -9,7 +9,8 @@ from typing import Any
 
 import torch
 
-from ....compute import resolve_platform_device
+from flagquantum.compute.local import resolve_platform_device
+
 from ....core.parameters import Parameter, ParameterExpression
 from ....simulation.numerics.double_single import (
     DoubleSingleTensor,
@@ -180,7 +181,7 @@ def _gate_error(device: torch.device) -> float:
         for angle in (-100.0, -math.pi, -0.7, 0.0, 0.7, math.pi, 100.0):
             reference_angle = torch.tensor(angle, dtype=torch.float64)
             pair = DoubleSingleTensor.from_float64(reference_angle).to(device)
-            from ....core.ir import Instruction
+            from flagquantum.core.ir.circuit import Instruction
 
             instruction = Instruction(name=name, wires=wires, params={"theta": pair})
             matrix, _ = encode_device_double_single_matrix(

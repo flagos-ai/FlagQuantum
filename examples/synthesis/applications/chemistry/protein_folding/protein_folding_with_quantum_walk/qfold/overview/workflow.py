@@ -77,7 +77,7 @@ def sample(program: Program) -> dict[tuple[int, int], int]:
     registers = (*program.registers["phi"], *program.registers["psi"])
     result = fq.run(
         program.circuit,
-        options=fq.ExecutionOptions(mode="statevector", shots=SHOTS, seed=SEED),
+        options=fq.ExecutionOptions(method="statevector", shots=SHOTS, seed=SEED),
         outputs=fq.counts(registers),
     )
     return {

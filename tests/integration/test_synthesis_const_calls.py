@@ -6,13 +6,13 @@ import pytest
 
 import flagquantum as fq
 from flagquantum import _api, synth
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import ConstructionBudget
-from flagquantum.compiler._construction.scheduling.target import Target
-from flagquantum.compiler._construction.verification.register_profile import (
+from flagquantum.compiler.construction.scheduling.selection import ConstructionBudget
+from flagquantum.compiler.construction.scheduling.target import Target
+from flagquantum.compiler.construction.verification.register_profile import (
     register_type,
 )
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.model import (
     QUANTUM_EFFECT,
     Block,
     HybridProgram,
@@ -22,7 +22,7 @@ from flagquantum.compiler._hybrid.model import (
     ValueId,
 )
 from flagquantum.errors import PlanningError
-from flagquantum.services._synthesis_registers import synthesize_registers
+from flagquantum.synth._program import synthesize_registers
 from tests.register_program_cases import Registers
 from tests.synthesis_workflow_helpers import check_state
 from tools.synthesis_compiler_examples.const_calls.main import const_composition
@@ -233,7 +233,7 @@ def test_nested_phase_cannot_bypass_target_guard_and_unused_phase_does_not_restr
     p.emit("qreg.allocate", x)
     p.emit("qreg.allocate", y)
     p.emit("qreg.call", x, y, out, callee="value_call")
-    from flagquantum.compiler._construction.scheduling.selection import (
+    from flagquantum.compiler.construction.scheduling.selection import (
         select_register_program,
     )
 

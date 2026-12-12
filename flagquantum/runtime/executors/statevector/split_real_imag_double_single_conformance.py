@@ -9,7 +9,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ....core.parameters import Parameter
 from .split_real_imag import (
     _complex128_pauli_expectation,

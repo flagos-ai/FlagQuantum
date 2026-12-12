@@ -6,7 +6,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ...core.target_capabilities import (
     CapabilityRequirement,
     ComparisonOperator,
@@ -133,7 +134,8 @@ def run_compiler_pass_conformance(extension: Any) -> ConformanceReport:
 
     # Imported here rather than at module scope because admission reaches the
     # Compiler, and importing this package must not load the Compiler.
-    from ...compiler.pass_manager import EXTENSION_PASS_PREFIX
+    from flagquantum.compiler.optimization.pass_manager import EXTENSION_PASS_PREFIX
+
     from .pass_admission import IR_CAPABILITY, check_pass_admission
 
     checks = [check_manifest_serialization(extension)]

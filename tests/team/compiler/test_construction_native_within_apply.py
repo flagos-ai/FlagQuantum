@@ -8,8 +8,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler._construction.frontend.program import capture_program
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.program import capture_program
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.synth import (
     Const,
     Output,
@@ -204,7 +204,7 @@ def scheduled_phase(x: Output[QBit], y: Output[QBit]) -> None:
 
 
 def test_cleanup_schedules_agree_on_state_and_report_different_widths() -> None:
-    from flagquantum.compiler._construction.scheduling.selection import (
+    from flagquantum.compiler.construction.scheduling.selection import (
         select_register_program,
     )
 

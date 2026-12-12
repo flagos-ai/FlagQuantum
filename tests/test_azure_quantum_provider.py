@@ -6,8 +6,8 @@ from types import ModuleType, SimpleNamespace
 import pytest
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
-from flagquantum.remote import AzureQuantumProvider, azure_backend_profile
+import flagquantum.runtime.planner.deployment as fqd_deployment
+from flagquantum.compute.remote import AzureQuantumProvider, azure_backend_profile
 
 pytestmark = [pytest.mark.unit, pytest.mark.azure]
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,7 +79,7 @@ def _provider():
 
 def _package(provider):
     circuit = fq.Circuit(2).h(0).cx(0, 1)
-    return fqd.create_deployment_package(
+    return fqd_deployment.create_deployment_package(
         circuit,
         backend=provider.backend,
         shots=5,
@@ -147,7 +147,7 @@ def test_azure_status_and_cancellation_use_job_lifecycle() -> None:
 
 def test_azure_preflight_rejects_openqasm_2_before_compilation() -> None:
     provider, target, compiled = _provider()
-    package = fqd.create_deployment_package(
+    package = fqd_deployment.create_deployment_package(
         fq.Circuit(2).h(0).cx(0, 1),
         backend=provider.backend,
         shots=5,

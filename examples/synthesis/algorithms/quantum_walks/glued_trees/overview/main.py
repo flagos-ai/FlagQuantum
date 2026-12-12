@@ -15,7 +15,7 @@ def run_example() -> None:
         rows = run_range(qubits)
         for row in rows:
             print(row)
-        path = Path("artifacts/development/glued-trees") / f"exit-{qubits}.png"
+        path = Path("artifacts/validation/glued-trees") / f"exit-{qubits}.png"
         print(plot_walk(qubits, rows, path))
 
 

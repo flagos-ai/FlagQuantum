@@ -6,7 +6,7 @@ import pytest
 
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.drawer import draw
-from flagquantum.drawer.text_drawer import TextDrawer
+from flagquantum.drawer.circuits.text_drawer import TextDrawer
 
 pytestmark = pytest.mark.unit
 
@@ -38,7 +38,7 @@ def test_mpl_options_can_be_reused_without_mutation() -> None:
     matplotlib.use("Agg")
     from matplotlib import pyplot as plt
 
-    from flagquantum.drawer.mpl_drawer import draw_mpl
+    from flagquantum.drawer.circuits.mpl_drawer import draw_mpl
 
     program = CircuitIR(n_wires=2, instructions=(Instruction("h", (0,)),))
     wire_order = [0]

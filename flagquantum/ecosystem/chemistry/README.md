@@ -93,7 +93,7 @@ import openfermion
 import torch
 import flagquantum as fq
 from flagquantum.ecosystem.chemistry.molecular_data import from_openfermion_molecular_data
-from flagquantum.algorithms.chemistry_domain.problem import fermion_hamiltonian
+from flagquantum.algorithms.chemistry.models.problem import fermion_hamiltonian
 from flagquantum.algorithms.fermion.encoding import encode_fermion
 from flagquantum.algorithms.fermion.observables import to_observable
 
@@ -120,8 +120,8 @@ edit this adapter and its rejection/replacement tests, then run:
 ```bash
 python -m pytest tests/unit/test_molecular_data_boundary.py tests/integration/test_molecular_data_isolation.py -q
 python -m pytest tests/unit/test_openfermion_conversion.py -k molecular_data -q
-python tools/check_architecture.py
-python tools/check_dependency_policy.py
+python tools/architecture/check_architecture.py
+python tools/architecture/check_dependency_policy.py
 ```
 
 The native boundary tests run without NumPy or OpenFermion. Real-upstream tests

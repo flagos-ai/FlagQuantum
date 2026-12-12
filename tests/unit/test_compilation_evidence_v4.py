@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from flagquantum.core import _compilation_evidence_v4 as v4
 from flagquantum.core._compilation_evidence import (
     CompilationEvidenceBundle,
     CouplingEvidence,
@@ -18,6 +17,7 @@ from flagquantum.core._compilation_evidence import (
     _coupling_identity,
     read_compilation_evidence_bundle_json,
 )
+from flagquantum.core.artifacts.compilation import _v4 as v4
 from flagquantum.experimental.artifacts import (
     dump_compilation_evidence,
     load_compilation_evidence,
@@ -380,7 +380,7 @@ def test_nested_membership_budget_applies_before_record_construction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     payload = _unsealed()
-    monkeypatch.setattr(v4, "_MAX_RECORDS", 1)
+    monkeypatch.setattr(v4, "_MAX_BLOCK_MEMBERSHIPS", 1)
     with pytest.raises(ValueError, match="nested block memberships"):
         _read(payload)
 
@@ -534,7 +534,7 @@ def test_direct_construction_and_reader_apply_the_same_membership_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original = _reducing_bundle()
-    monkeypatch.setattr(v4, "_MAX_RECORDS", 50)
+    monkeypatch.setattr(v4, "_MAX_BLOCK_MEMBERSHIPS", 50)
     with pytest.raises(ValueError, match="nested block memberships"):
         replace(original.physical_plan, plan_identity="")
     with pytest.raises(ValueError, match="nested block memberships"):

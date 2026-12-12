@@ -130,11 +130,11 @@ hints and device names are diagnostic only and do not promote maturity.
 | --- | --- | --- |
 | `tests/unit/test_platform_runtime.py` | CPU lifecycle; CUDA discovery logic; FlagOS lazy loading, public memory/stream/event/identity adaptation; no automatic unknown-vendor classification | Real CUDA/FlagOS/domestic execution |
 | `tests/team/compute/test_platform_consistency.py` | Three built-in runtimes satisfy current `PlatformRuntime` structure; CPU lifecycle consistency; existing SDK device-extension lifecycle without a second registry | Accelerator, kernel, communication, performance, or hardware support |
-| `artifacts/flagos_cuda_reference_a800_20260824.json` | Local `flagos:0` reference on NVIDIA A800 and CUDA-backed Torch-FL | Domestic cards, production performance, absence of host fallback |
-| `artifacts/flagos_workload_capability_f4_20260826.json` | Single-node 2/4/8-card complex64/complex128 statevector forward/training development evidence; full collective matrix exposes complex reduce-scatter gap | FlagCX routes, multinode, production/release certification |
-| `artifacts/flagos_statevector_capacity_f5_a800_20260827.json` | Same 32-qubit complex128 workload OOMs on single-card/replicated paths and completes on eight-rank sharding; physical NVIDIA A800 | Domestic hardware, backward/optimizer capacity, general scalability, FlagCX, absence of host staging |
-| `artifacts/flagos_transport_observability_f6_a800_20260827.json` | Single-node 2/4/8-rank four-collective correctness and logical residency for two complex dtypes | Inner communication implementation, FlagCX, host staging, performance, multinode |
-| `artifacts/split_real_imag_optimizer_a800_20260825.json` | Experimental explicit Double-Single SGD trajectory portability on native CUDA and FlagOS-on-CUDA | General FP64 equivalence, `torch.optim`, convergence, domestic cards, production support |
+| `artifacts/validation/flagos_cuda_reference_a800_20260824.json` | Local `flagos:0` reference on NVIDIA A800 and CUDA-backed Torch-FL | Domestic cards, production performance, absence of host fallback |
+| `artifacts/validation/flagos_workload_capability_f4_20260826.json` | Single-node 2/4/8-card complex64/complex128 statevector forward/training development evidence; full collective matrix exposes complex reduce-scatter gap | FlagCX routes, multinode, production/release certification |
+| `artifacts/validation/flagos_statevector_capacity_f5_a800_20260827.json` | Same 32-qubit complex128 workload OOMs on single-card/replicated paths and completes on eight-rank sharding; physical NVIDIA A800 | Domestic hardware, backward/optimizer capacity, general scalability, FlagCX, absence of host staging |
+| `artifacts/validation/flagos_transport_observability_f6_a800_20260827.json` | Single-node 2/4/8-rank four-collective correctness and logical residency for two complex dtypes | Inner communication implementation, FlagCX, host staging, performance, multinode |
+| `artifacts/validation/split_real_imag_optimizer_a800_20260825.json` | Experimental explicit Double-Single SGD trajectory portability on native CUDA and FlagOS-on-CUDA | General FP64 equivalence, `torch.optim`, convergence, domestic cards, production support |
 | `tests/test_domestic_single_card_certification.py` | Fail-closed candidate fields and expected P0–P5 stages | An existing checked-in real domestic-card pass |
 | `capability-maturity.toml` and generated Known Limitations | Claim ceilings and evidence references | Inferences beyond each capability's scope |
 
@@ -152,7 +152,7 @@ Remaining boundary debt:
    this round does not change that contract.
 2. Statevector, MPS, TN, training-state, and operator-backend code directly calls
    `torch.cuda` stream/event/memory/RNG/synchronization APIs. Per-file ceilings in
-   `architecture.toml` register the debt; unified PlatformRuntime calls have not
+   `config/architecture.toml` register the debt; unified PlatformRuntime calls have not
    replaced it.
 3. Simulation uses `Tensor.is_cuda` and Triton CUDA restrictions for kernel
    selection. This leaks no CUDA Python objects but embeds vendor classification

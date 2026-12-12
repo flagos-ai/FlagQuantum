@@ -19,7 +19,7 @@ def test_scaling_adapters_support_module_help_entrypoint():
             [
                 sys.executable,
                 "-m",
-                f"flagquantum.benchmarking.{name.removesuffix('.py')}",
+                f"flagquantum_benchmarks.{name.removesuffix('.py')}",
                 "--help",
             ],
             cwd=ROOT,

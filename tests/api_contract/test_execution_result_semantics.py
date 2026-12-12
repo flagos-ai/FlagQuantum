@@ -6,7 +6,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 
 pytestmark = pytest.mark.unit
 
@@ -45,7 +46,7 @@ def test_explicit_measurements_never_overwrite_program_measurements() -> None:
 
 def test_noise_model_is_verified_serialized_and_executed_from_the_plan() -> None:
     circuit = fq.Circuit(1).x(0)
-    noise_model = fqn.NoiseModel().add("x", fqn.bit_flip_channel(1.0))
+    noise_model = fqn_noise.NoiseModel().add("x", fqn_channels.bit_flip_channel(1.0))
 
     plan = fq.plan(circuit, noise_model=noise_model)
     payload = plan.to_dict()
@@ -68,9 +69,9 @@ def test_noise_model_is_verified_serialized_and_executed_from_the_plan() -> None
 
 def test_noisy_density_probability_measurement_uses_wire_order_and_readout() -> None:
     circuit = fq.Circuit(2).x(0)
-    noise_model = fqn.NoiseModel().add_readout(
+    noise_model = fqn_noise.NoiseModel().add_readout(
         0,
-        fqn.ReadoutError(((0.0, 1.0), (1.0, 0.0))),
+        fqn_noise.ReadoutError(((0.0, 1.0), (1.0, 0.0))),
     )
 
     result = fq.run(

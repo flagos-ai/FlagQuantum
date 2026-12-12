@@ -24,7 +24,7 @@ def context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[run.Options, dict[str, Any], list[str]]:
     root = tmp_path / "source"
-    evidence = root / "docs/development/evidence/qec_ai_ising_a800_20261025"
+    evidence = root / "artifacts/validation/qec_ai_ising_a800_20261025"
     anchor = evidence / "a800_172"
     anchor.mkdir(parents=True)
     (anchor / "manifest.json").write_text(

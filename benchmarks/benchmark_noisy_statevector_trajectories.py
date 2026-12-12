@@ -11,7 +11,8 @@ from pathlib import Path
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 import flagquantum.runtime as fqr
 
 
@@ -28,7 +29,7 @@ def _circuit(n_wires: int, depth: int, *, device: str) -> fq.Circuit:
 
 def _measure(
     circuit: fq.Circuit,
-    noise: fqn.NoiseModel,
+    noise: fqn_noise.NoiseModel,
     *,
     trajectories: int,
     trajectory_batch_size: int,
@@ -80,15 +81,17 @@ def main() -> None:
     parser.add_argument("--batch-sizes", type=int, nargs="+", default=(1, 8, 32, 64))
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--seed", type=int, default=20260806)
-    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument(
+        "--device", default="cuda" if torch.cuda.is_available() else "cpu"
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
 
     circuit = _circuit(args.n_wires, args.depth, device=args.device)
     noise = (
-        fqn.NoiseModel()
-        .add("ry", fqn.amplitude_damping_channel(0.002))
-        .add("cx", fqn.depolarizing_channel(0.005))
+        fqn_noise.NoiseModel()
+        .add("ry", fqn_channels.amplitude_damping_channel(0.002))
+        .add("cx", fqn_channels.depolarizing_channel(0.005))
     )
     rows = []
     reference = None

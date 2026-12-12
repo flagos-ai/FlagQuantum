@@ -44,7 +44,7 @@ process RSS.
 | 6-wire repetition, ring | 202.150 / 214.797 ms | 35,365,252 / 35,369,438 bytes |
 | 12-wire qft, grid | 659.488 / 661.228 ms | 35,364,945 / 35,365,480 bytes |
 
-[The exact archive](evidence/compiler-deferred-preview-rejected.json) retains the proposed source,
+[The exact archive](../../artifacts/validation/compiler-deferred-preview-rejected.json) retains the proposed source,
 measurement driver, every paired acceptance, source pins, raw timing samples and
 allocation observations. Both studies ran once, without case redraw or timing
 retry. No local test suite overlapped the measurements. On this shared macOS
@@ -78,7 +78,7 @@ process RSS.
 | 6-wire repetition, ring | 116.715 / 116.946 ms | 35,363,967 / 35,364,921 bytes |
 | 12-wire qft, grid | 561.775 / 558.735 ms | 35,364,605 / 35,365,897 bytes |
 
-[The exact archive](evidence/compiler-primitive-angle-rejected.json) retains the proposed source,
+[The exact archive](../../artifacts/validation/compiler-primitive-angle-rejected.json) retains the proposed source,
 measurement driver, every paired acceptance, source pins, raw timing samples and
 allocation observations. Both studies ran once, without case redraw or timing
 retry. No local test suite overlapped the measurements. On this shared macOS

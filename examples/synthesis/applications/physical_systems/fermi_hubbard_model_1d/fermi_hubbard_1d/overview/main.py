@@ -18,7 +18,7 @@ from .workflow import (
     vanishing_hopping,
 )
 
-DIRECTORY = Path("artifacts/development/fermi-hubbard-1d")
+DIRECTORY = Path("artifacts/validation/fermi-hubbard-1d")
 
 
 def run_example() -> None:

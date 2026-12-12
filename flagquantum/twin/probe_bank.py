@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Literal
 
-from ..core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
 _PROBE_BANK_SCHEMA = "flagquantum.twin_probe_bank.v2"
 _LOCAL_FAMILY = "local_pauli_readout"

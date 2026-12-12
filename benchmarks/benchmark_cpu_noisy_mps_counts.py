@@ -13,7 +13,8 @@ from pathlib import Path
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 from flagquantum.core.ir import MeasurementNode
 from flagquantum.runtime.execution import run_advanced
 
@@ -46,7 +47,7 @@ def main() -> None:
     if args.repeats <= 0 or args.trajectories <= 0 or args.shots <= 0:
         raise ValueError("repeats, trajectories, and shots must be positive")
 
-    model = fqn.NoiseModel().add("cx", fqn.depolarizing_channel(0.01))
+    model = fqn_noise.NoiseModel().add("cx", fqn_channels.depolarizing_channel(0.01))
     records = []
     for n_qubits in args.widths:
         print(f"benchmarking {n_qubits} qubits...", flush=True)

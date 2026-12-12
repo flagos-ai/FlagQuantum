@@ -62,7 +62,7 @@ remains mandatory. Other tests cover a genuine disjoint-pair decision, the
 exact eight-layer boundary, unresolved predecessor joins, input immutability,
 projection and pair budgets, full operators and delivered-cost nonregression.
 
-[Raw development rows](evidence/cirq-layer-lookahead-development.json) retain
+[Raw development rows](../../artifacts/validation/cirq-layer-lookahead-development.json) retain
 all 80 cases, source hashes, environment and diagnostic timing: widths 6, 8, 12
 and 16, line/grid topologies, ten deterministic seeds, and four times the width
 in CX instructions. All three alternatives pass exact full GF(2) operator,

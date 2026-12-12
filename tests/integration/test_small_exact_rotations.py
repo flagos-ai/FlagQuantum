@@ -9,7 +9,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.compiler import optimize
-from flagquantum.observables import X
+from flagquantum.core.operators.observable import X
 
 pytestmark = pytest.mark.integration
 
@@ -33,7 +33,7 @@ def test_small_entangled_amplitude_is_not_an_identity(
         compiled,
         outputs=[fq.probabilities()],
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             backend="pytorch",
             device="cpu",
             precision="complex128",
@@ -54,7 +54,7 @@ def test_small_entangled_amplitude_is_not_an_identity(
 @pytest.mark.parametrize("epsilon", [-1e-14, 1e-14, -1e-12, 1e-12])
 def test_small_complex_amplitude_and_phase_survive_folding(epsilon: float) -> None:
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="cpu",
         precision="complex128",
@@ -100,7 +100,7 @@ def test_nearly_canceling_rotations_keep_the_nonzero_residual() -> None:
         circuit,
         outputs=[fq.probabilities()],
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             backend="pytorch",
             device="cpu",
             precision="complex128",
@@ -140,7 +140,7 @@ def test_nearly_antidiagonal_rotations_preserve_small_diagonal(
         circuit,
         outputs=[fq.probabilities()],
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             backend="pytorch",
             device="cpu",
             precision="complex128",

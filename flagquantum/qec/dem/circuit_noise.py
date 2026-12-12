@@ -5,15 +5,18 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ...core.ir import CircuitIR
-from ...errors import CapabilityError
-from ...noise import KrausChannel, NoiseModel, bit_flip_channel, phase_flip_channel
-from ..circuits.memory import MemoryCircuit
-from ..execution.signatures import (
-    _gate_product_signatures,
-    _lowered_program,
-    _pauli_channel_terms,
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import (
+    KrausChannel,
+    bit_flip_channel,
+    phase_flip_channel,
 )
+from flagquantum.simulation.stabilizer._fault_signatures import _pauli_channel_terms
+
+from ...errors import CapabilityError
+from ..circuits.memory import MemoryCircuit
+from ..execution.signatures import _gate_product_signatures, _lowered_program
 from .construction import _GATE_BOUND_FAMILIES, _UNPLACEABLE_RULE_GATES, _pauli_fault
 from .matrices import Entry
 from .model import DemError

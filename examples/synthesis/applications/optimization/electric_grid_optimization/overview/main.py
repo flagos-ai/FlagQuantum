@@ -27,7 +27,7 @@ def run_example() -> None:
         "Separate exact constrained solution, solved after sampling:",
         workflow.reference,
     )
-    print(plot_results(workflow, Path("artifacts/development/electric-grid")))
+    print(plot_results(workflow, Path("artifacts/validation/electric-grid")))
 
 
 if __name__ == "__main__":

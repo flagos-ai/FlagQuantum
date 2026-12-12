@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import torch
 
-from ...kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernel_dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-001-B"
 
@@ -54,11 +57,11 @@ def _apply_cataloged_single_qubit_matrix(
 ) -> torch.Tensor:
     """Execute the differentiable matrix kernel after catalog authorization."""
 
-    _require_single_qubit_matrix_kernel(
+    implementation = _require_single_qubit_matrix_kernel(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from ...kernels.triton import single_qubit_matrix
+    single_qubit_matrix = _load_cataloged_tensor_kernel(implementation)
 
     return single_qubit_matrix(
         state,

@@ -90,7 +90,7 @@ retained as diagnostics and cannot establish a speedup. Extra trials generally
 cost more planning time. No memory, hardware or cross-SDK result is claimed.
 
 Raw rows, source fingerprint and machine details are retained in
-[evidence](evidence/sabre-routing-trials-development.json). Reproduce with:
+[evidence](../../artifacts/validation/sabre-routing-trials-development.json). Reproduce with:
 
 ```bash
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \

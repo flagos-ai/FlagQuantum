@@ -20,7 +20,7 @@ def run_example() -> None:
     )
     print(
         plot_experiment(
-            experiment, Path("artifacts/development/randomized_benchmarking")
+            experiment, Path("artifacts/validation/randomized_benchmarking")
         )
     )
 

@@ -11,10 +11,13 @@ from typing import Any, cast
 
 import torch
 
-from ..compute.cpu_target_capabilities import (
+from flagquantum.compute.local.cpu_target_capabilities import (
     probe_local_cpu_target_capabilities,
 )
-from ..core.ir import CircuitIR, MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
+from flagquantum.runtime.results import ExecutionResult
+
+from ..core.classical.control import is_classical_control_instruction
 from ..core.runtime_config import RuntimeConfig
 from ..core.target_capabilities import (
     CapabilityRequirement,
@@ -28,7 +31,6 @@ from ..core.target_capabilities import (
     TargetIdentity,
 )
 from ..errors import CapabilityError, ExecutionError, FlagQuantumError
-from .dynamic._conditions import instruction_is_dynamic
 from .execution_plan import ExecutionPlan
 from .execution_plan_contract import (
     ExecutionPlanContractError,
@@ -40,7 +42,6 @@ from .execution_plan_contract import (
     has_runtime_inputs_extension,
 )
 from .measurements import validate_measurements
-from .result import ExecutionResult
 from .target_capability_matching import (
     CandidateProvenance,
     RouteIntent,
@@ -342,7 +343,8 @@ def execute_plan(
         _require_mapping("ExecutionPlan.program", payload["program"])
     )
     if any(
-        instruction_is_dynamic(instruction) for instruction in source_ir.instructions
+        is_classical_control_instruction(instruction)
+        for instruction in source_ir.instructions
     ):
         if decision["device"] == "cpu" and decision["backend"] == "pytorch":
             _require_local_cpu_capabilities(
@@ -432,7 +434,7 @@ def execute_plan(
     noise_model = _noise_model_from_payload(payload)
     requests = tuple(source_ir.measurements)
     validate_measurements(requests, n_qubits=source_ir.n_wires)
-    mode = str(decision["mode"])
+    mode = str(decision["method"])
     if (
         mode == "density_matrix"
         and noise_model is None
@@ -471,6 +473,68 @@ def execute_plan(
         real_dtype="float64" if precision == "complex128" else "float32",
         jax_enable_x64=precision == "complex128",
     )
+    if decision["backend"] in {"jax", "triton"}:
+        if owned_input is not None or noise_model is not None:
+            raise CapabilityError(
+                "unified JAX/TLE execution does not accept external states or noise"
+            )
+        from .executors.jax.statevector.local import execute_local_jax
+        from .executors.statevector.triton_local import execute_local_triton
+
+        execute_local = (
+            execute_local_jax if decision["backend"] == "jax" else execute_local_triton
+        )
+        state = execute_local(
+            execution_ir,
+            device=str(decision["device"]),
+            precision=precision,
+        )
+        provider_metadata: dict[str, object] = {}
+        if decision["backend"] == "triton":
+            if str(decision["device"]).split(":", 1)[0] == "cuda":
+                from flagquantum.simulation.kernels.provenance import (
+                    triton_compiler_provenance,
+                )
+
+                distribution, _, _, _ = triton_compiler_provenance()
+                provider_metadata["compiler_distribution"] = distribution or "unknown"
+                provider_metadata["compiler_target"] = "cuda"
+                engine = "triton_cuda_statevector"
+            else:
+                from flagquantum.simulation.kernels.flagtree import require_flagos_tle
+
+                provider_metadata["compiler_distribution"] = "flagtree"
+                provider_metadata["compiler_target"] = require_flagos_tle(
+                    str(decision["device"])
+                )
+                engine = "triton_tle_statevector"
+        else:
+            engine = "jax_statevector"
+            from .executors.jax.statevector.local import require_jax_device
+
+            selected = require_jax_device(str(decision["device"]))
+            provider_metadata["jax_platform"] = str(selected.platform)
+            provider_metadata["jax_device_id"] = int(selected.id)
+        result = _normalize_execution_output(
+            state,
+            execution_plan,
+            source_ir=source_ir,
+            requests=requests,
+            mode=mode,
+            stamp_local_engine=False,
+        )
+        return replace(
+            result,
+            runtime={
+                **dict(result.runtime),
+                "simulation_engine": engine,
+                **provider_metadata,
+                "backend": str(decision["backend"]),
+                "device": str(state.device),
+                "distribution_semantics": "single_device_fast_path",
+                "scalability_claim_allowed": False,
+            },
+        )
     executor = _admitted_executor(str(decision["backend"]))
     if executor is not None:
         if noise_model is not None:

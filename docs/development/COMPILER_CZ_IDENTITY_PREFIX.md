@@ -45,7 +45,7 @@ the same complete target-artifact workflow; it is not a pristine historical
 compiler process or a registered formal participant profile. Pending pipeline
 integration and target-plan reuse changes are excluded.
 
-The [complete raw report](evidence/compiler-cz-identity-prefix.json) retains all
+The [complete raw report](../../artifacts/validation/compiler-cz-identity-prefix.json) retains all
 60 paired cases: QAOA, Ising, hopping, QFT and repetition; widths 6/8/12;
 line/ring/grid/sparse coupling; inspected nonce `01` repeated 32 times. Both
 variants pass all 120 independent acceptances with unchanged targets, caps and
@@ -71,7 +71,7 @@ verification pass. Existing rejection and budget scenarios remain in the
 
 An initial eager detector at source
 `94c838b0fb51088b4c6d39a32923c78e5ec734d2` checked every admitted member. Its
-[retained report](evidence/compiler-cz-identity-prefix-eager.json) has 120 accepted
+[retained report](../../artifacts/validation/compiler-cz-identity-prefix-eager.json) has 120 accepted
 application outputs but no CZ/depth improvement in those cases. Local median
 compilation intervals increased from 205.491 to 212.293 ms for Ising-8/line and
 744.284 to 761.648 ms for QFT-12/grid. That design was replaced with capacity-only
@@ -146,7 +146,7 @@ revision without conflicts. The combined production source is
 Earlier reports retain their original source pins and numerical observations.
 
 The unchanged collector-control runner produced a
-[new complete report](evidence/compiler-cz-identity-prefix-integrated.json):
+[new complete report](../../artifacts/validation/compiler-cz-identity-prefix-integrated.json):
 all 60 pairs / 120 independent acceptances pass, with the same one-case CZ
 improvement and 59 unchanged CZ/depth pairs. Two warmups and 21 alternating
 samples per variant give local historical-collector/prefix medians of
@@ -176,7 +176,7 @@ rerun at the combined source above. The diagnostic runner now records its
 existing-vocabulary `implementation_commit` as well as source/runner digests;
 this adds measurement provenance, not a production compiler setting.
 
-The [new application report](evidence/sabre-depth-after-identity-prefix.json)
+The [new application report](../../artifacts/validation/sabre-depth-after-identity-prefix.json)
 retains 120 workflow/input pairs / 240 independent acceptances across both
 ordinary-restored and target-artifact workflows. It has six lexicographic
 CZ-count/depth improvements, 114 unchanged pairs and no observed regression.
@@ -193,7 +193,7 @@ held-out behavior or SDK rankings. The policy remains disabled pending those
 checks; there is no special-case treatment of the QFT witness.
 
 
-The [rerun generic control](evidence/sabre-generic-depth-after-identity-prefix.json)
+The [rerun generic control](../../artifacts/validation/sabre-generic-depth-after-identity-prefix.json)
 also completes all 80 seeded CX cases at widths 6/8/12/16 on line/grid devices,
 using the existing exact GF(2) operator checks. Its reported logical two-qubit
 depth counts CX and SWAP equally, whereas the diagnostic selector expands each
@@ -214,7 +214,7 @@ tests. Historical reports retain their recorded runner hashes; they describe
 the runner revisions that actually produced them. Full synchronized CI remains
 required before merge.
 
-The [complete rerun after the import correction](evidence/compiler-cz-identity-prefix-import-validation.json)
+The [complete rerun after the import correction](../../artifacts/validation/compiler-cz-identity-prefix-import-validation.json)
 records implementation `90bd5c75f5b98d3109b10f5a71a877954f01db99` and the
 updated runner digest. All 60 pairs / 120 acceptances pass. Every normalized
 output hash, layout and non-timing/non-memory observation matches the prior

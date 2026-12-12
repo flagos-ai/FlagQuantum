@@ -9,7 +9,7 @@ import torch
 import flagquantum as fq
 import flagquantum.errors as fqe
 import flagquantum.training as fqt
-from flagquantum.models import HybridQuantumClassifier
+from flagquantum.algorithms.quantum_ml.models import HybridQuantumClassifier
 from flagquantum.runtime.execution_plan_contract import (
     ExecutionPlanContractError,
 )
@@ -68,7 +68,7 @@ def test_validation_and_capability_failures_are_stage_specific() -> None:
     with pytest.raises(fqe.CapabilityError):
         fq.plan(
             fq.Circuit(1),
-            options=fq.ExecutionOptions(backend="jax"),
+            options=fq.ExecutionOptions(backend="jax", device="cpu", method="mps"),
         )
     with pytest.raises(TypeError):
         fq.plan(object())  # type: ignore[arg-type]

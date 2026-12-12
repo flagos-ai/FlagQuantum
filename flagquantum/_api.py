@@ -13,16 +13,17 @@ from torch import Tensor
 if TYPE_CHECKING:
     from torch import Generator
 
+    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.core.measurement import OutputRequest
+    from flagquantum.core.noise import NoiseModel
+    from flagquantum.runtime.evolution import LindbladPlan
+    from flagquantum.runtime.results import ExecutionResult
+
     from .circuit import Circuit
-    from .core.ir import CircuitIR
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
-    from .lindblad import LindbladPlan
-    from .noise import NoiseModel
-    from .observables import OutputRequest
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.options import ExecutionOptions
-    from .runtime.result import ExecutionResult
     from .synth import Program as SynthesisProgram
 
 
@@ -41,7 +42,7 @@ def compile(
         2
     """
 
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     if compiler is None or compiler == "flagquantum":
         if target is not None or target_qubits is not None:
             raise ValueError(
@@ -59,7 +60,7 @@ def compile(
             raise ValueError("target must use the form 'provider:backend'")
         if provider_name.lower() != "quafu":
             raise ValueError(f"unsupported compiler target provider {provider_name!r}")
-        provider = import_module(".remote", __package__).QuafuProvider()
+        provider = import_module(".compute.remote", __package__).QuafuProvider()
         resolved_target = {
             "provider": "quafu",
             "backend": backend,
@@ -197,7 +198,7 @@ def run(
 
     # A synthesis product has already loaded its canonical owner. Ordinary
     # circuit execution must not import application services to identify it.
-    synthesis = sys.modules.get("flagquantum.services.synthesis")
+    synthesis = sys.modules.get("flagquantum.synth._workflow")
     if synthesis is not None and isinstance(program_or_plan, synthesis.Program):
         if type(program_or_plan) is not synthesis.Program:
             raise TypeError(
@@ -223,7 +224,7 @@ def run(
 
     # A created LindbladPlan has already loaded its module. Keep ordinary
     # circuit execution free of an eager dynamics import.
-    dynamics = sys.modules.get("flagquantum.lindblad._plan")
+    dynamics = sys.modules.get("flagquantum.runtime.evolution._plan")
     if dynamics is not None and isinstance(program_or_plan, dynamics.LindbladPlan):
         if any(
             value is not None
@@ -278,7 +279,9 @@ def run(
     # The module-presence test above excludes every LindbladPlan without importing
     # dynamics on the ordinary circuit path; express that lazy narrowing for typing.
     program_or_plan = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
-    import_module(".core.ir", __package__)._reject_native_circuit_input(program_or_plan)
+    import_module(".core.ir.circuit", __package__)._reject_native_circuit_input(
+        program_or_plan
+    )
 
     remote_requested = (
         compiler is not None or target is not None or target_qubits is not None
@@ -294,10 +297,12 @@ def run(
         selected_seed = getattr(options, "seed", None)
         measurements = None
         if outputs is not None:
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            measurements = import_module(".observables", __package__).lower_outputs(
+            measurements = import_module(
+                ".core.measurement", __package__
+            ).lower_outputs(
                 outputs,
                 # ``lower_outputs`` took the qubit spelling; ``CircuitIR.n_wires``
                 # keeps the old one because it is a frozen payload key.
@@ -315,10 +320,10 @@ def run(
                     "shots must be None when executing an ExecutionPlan; the plan "
                     "already fixes its shot count"
                 )
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            classical_control = import_module(".core.classical_control", __package__)
+            classical_control = import_module(".core.classical.control", __package__)
             is_dynamic = any(
                 classical_control.is_classical_control_instruction(instruction)
                 for instruction in ir.instructions
@@ -368,10 +373,10 @@ def run(
         ".runtime.dynamic.circuit", __package__
     ).DynamicCircuit
     if isinstance(program_or_plan, dynamic_circuit_type):
-        dynamic_ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+        dynamic_ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             program_or_plan
         )
-        classical_control = import_module(".core.classical_control", __package__)
+        classical_control = import_module(".core.classical.control", __package__)
         has_dynamic_semantics = any(
             classical_control.is_classical_control_instruction(instruction)
             for instruction in dynamic_ir.instructions
@@ -407,7 +412,7 @@ def run(
     remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
 
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
-        from .remote.compute.execution import execute_jiuding
+        from flagquantum.compute.remote.compute.execution import execute_jiuding
 
         return execute_jiuding(
             program_or_plan,
@@ -441,10 +446,13 @@ def run(
                 "Azure Quantum fq.run does not accept target_qubits; "
                 "the QIR target compiler owns physical mapping"
             )
-        from .remote.qpu.execution import execute_azure, validate_azure_output
+        from flagquantum.compute.remote.qpu.execution import (
+            execute_azure,
+            validate_azure_output,
+        )
 
         output = validate_azure_output(remote_program, outputs)
-        source = import_module(".core.ir", __package__).ensure_circuit_ir(
+        source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
             remote_program
         )
         return execute_azure(
@@ -475,14 +483,19 @@ def run(
             "target='azure:<target-id>'"
         )
 
-    from .remote.qpu.execution import execute_quafu, validate_quafu_output
-    from .remote.qpu.quafu import _validate_quafu_shots
+    from flagquantum.compute.remote.qpu.execution import (
+        execute_quafu,
+        validate_quafu_output,
+    )
+    from flagquantum.compute.remote.qpu.quafu import _validate_quafu_shots
 
     output = validate_quafu_output(remote_program, outputs)
     _validate_quafu_shots(target, shots)
     if compiler is None:
         return execute_quafu(
-            import_module(".core.ir", __package__).ensure_circuit_ir(remote_program),
+            import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+                remote_program
+            ),
             output=output,
             compiler=None,
             target=target,
@@ -719,8 +732,8 @@ def plan(
         from .runtime._ising_plan import plan_ising
 
         return plan_ising(program, options=options, outputs=outputs)
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
-    measurements = import_module(".observables", __package__).lower_outputs(
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
+    measurements = import_module(".core.measurement", __package__).lower_outputs(
         outputs,
         n_qubits=ir.n_wires,
         shots=getattr(options, "shots", None),

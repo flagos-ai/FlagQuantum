@@ -4,9 +4,15 @@ inputs:
   torch-spec:
     description: CPU PyTorch requirement to seed from the verified local wheel cache
     default: "torch>=2.13,<2.14"
+  inherit-installed-dependencies:
+    description: Allow the runner dependency overlay; disable when testing missing optional packages
+    default: "true"
   self-hosted-pypi-index:
     description: PyPI mirror for this job on self-hosted Linux runners
     default: ""
+  seed-wheel-responses:
+    description: Reuse validated immutable wheel responses without caching index metadata
+    default: "false"
 runs:
   using: composite
   steps:
@@ -14,7 +20,13 @@ runs:
       env:
         FQ_SELF_HOSTED_PYPI_INDEX: ${{ inputs.self-hosted-pypi-index }}
         FQ_TORCH_SPEC: ${{ inputs.torch-spec }}
+        FQ_INHERIT_INSTALLED_DEPENDENCIES: ${{ inputs.inherit-installed-dependencies }}
+        FQ_SEED_WHEEL_RESPONSES: ${{ inputs.seed-wheel-responses }}
       run: |
+        # Keep build and installer scratch space on the runner's job volume.
+        job_tmp="$(mktemp -d "$RUNNER_TEMP/fq-build.XXXXXX")"
+        export TMPDIR="$job_tmp"
+        echo "TMPDIR=$job_tmp" >> "$GITHUB_ENV"
         unset PYTHONPATH PYTHONHOME
         echo "PYTHONPATH=" >> "$GITHUB_ENV"
         echo "PYTHONHOME=" >> "$GITHUB_ENV"
@@ -30,7 +42,8 @@ runs:
         done
         echo "LD_LIBRARY_PATH=$library_path" >> "$GITHUB_ENV"
         export LD_LIBRARY_PATH="$library_path"
-        if [ "${FQ_RUNNER_KIND:-}" = cpu ] && [ -d "${FQ_BASE_ENV:-/unavailable}" ] && [ -x "${ACTIONS_RUNNER_HOOK_JOB_STARTED:-/unavailable}" ]; then
+        if [ "${FQ_INHERIT_INSTALLED_DEPENDENCIES:-true}" = true ] && \
+          [ "${FQ_RUNNER_KIND:-}" = cpu ] && [ -d "${FQ_BASE_ENV:-/unavailable}" ] && [ -x "${ACTIONS_RUNNER_HOOK_JOB_STARTED:-/unavailable}" ]; then
           FQ_JOB_PYTHON="$(command -v python)" FQ_JOB_VENV="$RUNNER_TEMP/fq-python" bash "$ACTIONS_RUNNER_HOOK_JOB_STARTED"
           if [ -d /opt/flagquantum-runners/tools/public-wheels ]; then
             if ! "$RUNNER_TEMP/fq-python/bin/python" -m pip install --no-index --no-deps \
@@ -49,7 +62,9 @@ runs:
           index="${FQ_SELF_HOSTED_PYPI_INDEX:-$index}"
           if [ "$index" != https://pypi.org/simple ]; then
             for package in filelock setuptools; do
-              if ! curl -fsSL --max-time 5 "${index%/}/$package/" | grep -F "$package-" >/dev/null; then
+              # A bounded index response can contain valid links before timeout.
+              metadata="$(curl -fsSL --max-time 5 "${index%/}/$package/" || true)"
+              if ! grep -F "$package-" <<< "$metadata" >/dev/null; then
                 echo "::warning::Configured PyPI mirror is missing $package; using official PyPI for this job."
                 index=https://pypi.org/simple
                 break
@@ -64,10 +79,14 @@ runs:
           echo "PIP_DEFAULT_TIMEOUT=60" >> "$GITHUB_ENV"
           echo "PIP_RETRIES=2" >> "$GITHUB_ENV"
           # Reuse wheel downloads across job-local virtual environments.
-          echo "PIP_CACHE_DIR=${PIP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pip}" >> "$GITHUB_ENV"
+          pip_cache="${PIP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pip}"
+          echo "PIP_CACHE_DIR=$pip_cache" >> "$GITHUB_ENV"
+          if [ "${FQ_SEED_WHEEL_RESPONSES:-false}" = true ] && [ -d "$wheel_cache/pip-http/http-v2" ]; then
+            python tools/ci/ci_pip_wheel_cache.py "$wheel_cache/pip-http" "$pip_cache"
+          fi
           echo "PIP_NO_CACHE_DIR=" >> "$GITHUB_ENV"
         fi
         echo "PIP_INDEX_URL=$index" >> "$GITHUB_ENV"
     - name: Measure CPU and memory limits and select pytest workers
       shell: bash
-      run: python -I tools/ci_cpu_budget.py
+      run: python -I tools/ci/ci_cpu_budget.py

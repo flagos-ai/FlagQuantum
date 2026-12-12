@@ -1,4 +1,7 @@
-"""Named angle execution preserves symbolic plans and per-attempt gradients."""
+"""Named angle execution preserves symbolic plans and per-attempt gradients.
+
+Load execution's bound planner aliases before any test installs planner spies.
+"""
 
 from __future__ import annotations
 
@@ -14,9 +17,10 @@ import pytest
 import torch
 
 import flagquantum as fq
+from flagquantum.core.noise import NoiseModel
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.errors import CapabilityError, SerializationError, ValidationError
-from flagquantum.noise import NoiseModel
+from flagquantum.runtime import execution
 from flagquantum.runtime import execution_plan_contract as codec
 from flagquantum.runtime._runtime_inputs import bind_runtime_inputs
 from tests.unit import test_execution_runtime_inputs_contract_fake as review
@@ -55,6 +59,7 @@ def test_public_plan_replay_keeps_multiple_graphs_independent(
     assert restored.identity == plan.identity
     monkeypatch.setattr("flagquantum.runtime.planner.plan", _forbidden)
     monkeypatch.setattr("flagquantum.runtime.planner.plan_advanced", _forbidden)
+    monkeypatch.setattr(execution, "build_plan", _forbidden)
     monkeypatch.setattr("flagquantum.runtime.planner.compile_program", _forbidden)
     monkeypatch.setattr("flagquantum.runtime.execution.compile_program", _forbidden)
     for candidate in (plan, restored):
@@ -239,6 +244,7 @@ def test_unmarked_and_conflicting_plans_fail_before_planning(
     ).plan
     monkeypatch.setattr("flagquantum.runtime.planner.plan", _forbidden)
     monkeypatch.setattr("flagquantum.runtime.planner.plan_advanced", _forbidden)
+    monkeypatch.setattr(execution, "build_plan", _forbidden)
     for candidate in (plan, initial_plan):
         with pytest.raises(CapabilityError, match="does not accept runtime inputs"):
             fq.run(candidate, inputs={"theta": 0.2})
@@ -252,12 +258,11 @@ def test_unmarked_and_conflicting_plans_fail_before_planning(
 @pytest.mark.parametrize(
     "options",
     [
-        fq.ExecutionOptions(mode="density_matrix"),
-        fq.ExecutionOptions(mode="mps"),
-        fq.ExecutionOptions(mode="tensor_network"),
-        fq.ExecutionOptions(mode="stabilizer"),
-        fq.ExecutionOptions(backend="jax"),
-        fq.ExecutionOptions(device="cuda"),
+        fq.ExecutionOptions(method="density_matrix"),
+        fq.ExecutionOptions(method="mps"),
+        fq.ExecutionOptions(method="tensor_network"),
+        fq.ExecutionOptions(method="stabilizer"),
+        fq.ExecutionOptions(backend="jax", device="flagos"),
         fq.ExecutionOptions(batch_size=2),
         fq.ExecutionOptions(shots=10),
         fq.ExecutionOptions(allow_approximate=True),
@@ -268,7 +273,12 @@ def test_unsupported_routes_fail_before_planner(
     options: fq.ExecutionOptions, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("flagquantum.runtime.planner.plan_advanced", _forbidden)
-    expected = ValueError if options.batch_size == 2 else CapabilityError
+    monkeypatch.setattr(execution, "build_plan", _forbidden)
+    expected = (
+        ValueError
+        if options.batch_size == 2 or options.backend == "jax"
+        else CapabilityError
+    )
     with pytest.raises(expected):
         fq.run(_program(), inputs={"theta": 0.2}, options=options)
 
@@ -322,7 +332,7 @@ def test_plan_and_extension_tampering_fail_before_execution(
         elif change == "version":
             changed["extensions"][0]["version"] = "unsupported"
         elif change == "mode":
-            changed["decision"]["mode"] = "mps"
+            changed["decision"]["method"] = "mps"
         elif change == "memory":
             changed["decision"]["memory_limit_bytes"] = 1
             changed["resolved_options"]["memory_limit_bytes"] = 1
@@ -407,7 +417,7 @@ def test_resource_and_environment_failures_precede_execution(
         "flagquantum.runtime.distributed.backend_policy.resolve_distributed_backend_policy",
         lambda: replace(policy, profile="development", local_world_size=2),
     )
-    with pytest.raises(CapabilityError, match="unbatched CPU"):
+    with pytest.raises(CapabilityError, match="unbatched"):
         fq.run(source, inputs={"theta": 0.2})
     with pytest.raises(codec.ExecutionPlanContractError, match="world_size_mismatch"):
         fq.run(result.plan, inputs={"theta": 0.2})

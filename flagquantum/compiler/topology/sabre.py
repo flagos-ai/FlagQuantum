@@ -43,8 +43,8 @@ The planner can start from a caller-supplied initial layout, and
 route the program, route the reversed program from the resulting layout, and
 adopt that layout as the next candidate whenever it lowers the total number of
 inserted SWAPs. A layout that starts away from the identity cannot be undone by
-replaying the forward SWAPs in reverse, so ``restore_swaps`` plans the explicit
-restore that returns every logical qubit to its own qubit.
+replaying the forward SWAPs in reverse, so ``layout_restore.restore_swaps`` plans
+the explicit restore that returns every logical qubit to its own qubit.
 
 A dependency is not only a shared qubit. A measurement writes classical state that
 no qubit records and a conditional reads it, so a conditional and the measurement
@@ -64,13 +64,16 @@ from __future__ import annotations
 import math
 import random
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..optimization.ordering_barrier import is_ordering_barrier
 from ._layer_lookahead import choose_layer_swaps
+from .layout_restore import plan_restore_swaps as plan_restore_swaps
+from .layout_restore import restore_swaps as restore_swaps
 
 if TYPE_CHECKING:
     from .routing import CouplingMap
@@ -269,7 +272,7 @@ def _relative_score_swap(
     if not ordered:
         return None
     terms: list[tuple[int, int, float]] = []
-    incidence: list[list[int]] = [[] for _ in layout]
+    incidence: list[list[tuple[int, float]]] = [[] for _ in layout]
     for indices, scale in (
         (front, 1.0 / len(front)),
         (extended, LOOKAHEAD_WEIGHT / len(extended) if extended else 0.0),
@@ -277,10 +280,11 @@ def _relative_score_swap(
         weight = 1.0
         for index in indices:
             first, second = (layout[wire] for wire in qubit_pairs[index])
-            term_id = len(terms)
-            terms.append((first, second, scale * weight))
-            incidence[first].append(term_id)
-            incidence[second].append(term_id)
+            coefficient = scale * weight
+            terms.append((first, second, coefficient))
+            if first != second:
+                incidence[first].append((second, coefficient))
+                incidence[second].append((first, coefficient))
             if indices is extended:
                 weight *= LOOKAHEAD_DECAY
     # All candidates share the omitted current-layout score. Near a rounding
@@ -291,16 +295,14 @@ def _relative_score_swap(
     best_score = 0.0
     for left, right in ordered:
         changes = []
-        for term_id in sorted(set(incidence[left]) | set(incidence[right])):
-            first, second, weight = terms[term_id]
-            moved_first = right if first == left else left if first == right else first
-            moved_second = (
-                right if second == left else left if second == right else second
-            )
-            changes.append(
-                weight
-                * (distances[moved_first][moved_second] - distances[first][second])
-            )
+        # Coupling distances are symmetric. An interaction touching both
+        # endpoints keeps its distance; every other incident term changes only
+        # its moved endpoint. Preserve one contribution per source term.
+        for moved, destination in ((left, right), (right, left)):
+            before, after = distances[moved], distances[destination]
+            for other, coefficient in incidence[moved]:
+                if other != destination:
+                    changes.append(coefficient * (after[other] - before[other]))
         score = math.fsum(changes)
         if best is None:
             best, best_score = (left, right), score
@@ -353,13 +355,35 @@ def _select_sabre_trials(
     cost: Callable[[SabrePlan], int] | None = None,
 ) -> SabrePlan:
     """Retain the single-trial route unless a bounded trial is strictly cheaper."""
-    best = baseline
-    if not best.swaps:
-        return best
+    if not baseline.swaps:
+        return baseline
+    return min(
+        _sabre_trial_costs(program, coupling, baseline, cost=cost),
+        key=lambda item: item[1],
+    )[0]
+
+
+def _sabre_trial_costs(
+    program: CircuitIR,
+    coupling: CouplingMap,
+    baseline: SabrePlan,
+    *,
+    cost: Callable[[SabrePlan], int] | None = None,
+) -> Iterator[tuple[SabrePlan, int]]:
+    """Yield completed trials once, preserving incumbent-based pruning and ties.
+
+    Consumers may inspect alternative plans without repeating search. A pruned
+    trial is absent, so this is not an enumeration of all equal-cost routes.
+    Dependencies and plans remain owned by this invocation.
+    """
     score = (
         cost if cost is not None else lambda plan: _restored_swap_count(plan, coupling)
     )
-    best_cost = score(best)
+    best_cost = score(baseline)
+    yield baseline, best_cost
+    if not baseline.swaps:
+        return
+    dependencies = _build_sabre_dependencies(program.instructions)
     for seed, use_layers in ((0, False), (1, False), (2, False), (None, True)):
         candidate = _plan_sabre_trial(
             program,
@@ -368,12 +392,65 @@ def _select_sabre_trials(
             tie_rng=random.Random(seed) if seed is not None else None,
             committed_swap_limit=best_cost,
             layer_lookahead=use_layers,
+            _dependencies=dependencies,
         )
         if candidate is not None:
             candidate_cost = score(candidate)
             if candidate_cost < best_cost:
-                best, best_cost = candidate, candidate_cost
-    return best
+                best_cost = candidate_cost
+            yield candidate, candidate_cost
+
+
+def _build_sabre_dependencies(
+    instructions: tuple[Instruction, ...],
+) -> tuple[list[list[int]], tuple[int, ...]]:
+    """Build read-only successors and initial indegrees for one source program."""
+    # One edge per (instruction, qubit) pair, so an instruction whose two qubits
+    # share a predecessor still reaches zero pending predecessors.
+    successors: list[list[int]] = [[] for _ in range(len(instructions))]
+    pending = [0] * len(instructions)
+    last_on_wire: dict[int, int] = {}
+    for index, instruction in enumerate(instructions):
+        wire_pair = instruction.wires
+        for wire in wire_pair:
+            previous = last_on_wire.get(wire)
+            if previous is not None:
+                successors[previous].append(index)
+                pending[index] += 1
+            last_on_wire[wire] = index
+
+    # Classical order is order that no qubit records. Per bit, a read follows the
+    # write it observes, and a write follows every read it would invalidate and
+    # the earlier write whose value it replaces. A bit no measurement ever writes
+    # contributes no edge, so a program without classical state keeps the
+    # qubit-only graph it had. Processing in program order keeps every edge
+    # forward, so the graph stays acyclic and the front layer still empties on
+    # every program.
+    last_writer: dict[int, int] = {}
+    # Readers on independent qubits have no quantum edge ordering them; keeping
+    # only the most recent reader would let a write overtake an earlier reader.
+    readers_since_write: dict[int, list[int]] = {}
+    for index, instruction in enumerate(instructions):
+        written, read = _classical_accesses(instruction)
+        for bit in read:
+            producer = last_writer.get(bit)
+            if producer is not None:
+                successors[producer].append(index)
+                pending[index] += 1
+        if written is not None:
+            predecessors = (
+                last_writer.get(written),
+                *readers_since_write.pop(written, ()),
+            )
+            for predecessor in predecessors:
+                if predecessor is not None:
+                    successors[predecessor].append(index)
+                    pending[index] += 1
+            last_writer[written] = index
+        for bit in read:
+            readers_since_write.setdefault(bit, []).append(index)
+
+    return successors, tuple(pending)
 
 
 def _plan_sabre_trial(
@@ -384,6 +461,7 @@ def _plan_sabre_trial(
     tie_rng: random.Random | None = None,
     committed_swap_limit: int | None = None,
     layer_lookahead: bool = False,
+    _dependencies: tuple[list[list[int]], tuple[int, ...]] | None = None,
 ) -> SabrePlan | None:
     """Run one search; prune only committed SWAPs that cannot beat the incumbent."""
 
@@ -447,49 +525,13 @@ def _plan_sabre_trial(
             f"{wire_pair[1]} of two-wire instruction {index}"
         )
 
-    # One edge per (instruction, qubit) pair, so an instruction whose two qubits
-    # share a predecessor still reaches zero pending predecessors.
-    successors: list[list[int]] = [[] for _ in range(count)]
-    pending = [0] * count
-    last_on_wire: dict[int, int] = {}
-    for index, wire_pair in enumerate(wires):
-        for wire in wire_pair:
-            previous = last_on_wire.get(wire)
-            if previous is not None:
-                successors[previous].append(index)
-                pending[index] += 1
-            last_on_wire[wire] = index
-
-    # Classical order is order that no qubit records. Per bit, a read follows the
-    # write it observes, and a write follows every read it would invalidate and
-    # the earlier write whose value it replaces. A bit no measurement ever writes
-    # contributes no edge, so a program without classical state keeps the
-    # qubit-only graph it had. Processing in program order keeps every edge
-    # forward, so the graph stays acyclic and the front layer still empties on
-    # every program.
-    last_writer: dict[int, int] = {}
-    # Readers on independent qubits have no quantum edge ordering them; keeping
-    # only the most recent reader would let a write overtake an earlier reader.
-    readers_since_write: dict[int, list[int]] = {}
-    for index, instruction in enumerate(instructions):
-        written, read = _classical_accesses(instruction)
-        for bit in read:
-            producer = last_writer.get(bit)
-            if producer is not None:
-                successors[producer].append(index)
-                pending[index] += 1
-        if written is not None:
-            predecessors = (
-                last_writer.get(written),
-                *readers_since_write.pop(written, ()),
-            )
-            for predecessor in predecessors:
-                if predecessor is not None:
-                    successors[predecessor].append(index)
-                    pending[index] += 1
-            last_writer[written] = index
-        for bit in read:
-            readers_since_write.setdefault(bit, []).append(index)
+    successors, initial_pending = (
+        _build_sabre_dependencies(instructions)
+        if _dependencies is None
+        else _dependencies
+    )
+    # Successors are read-only; each trial consumes its own remaining indegrees.
+    pending = list(initial_pending)
 
     logical_to_physical = list(placement)
     physical_to_logical = [0] * n_wires
@@ -734,172 +776,6 @@ def _plan_sabre_trial(
         swap_anchors=tuple(swap_anchors),
         initial_logical_to_physical=placement,
         final_logical_to_physical=tuple(logical_to_physical),
-    )
-
-
-def _restore_path(
-    start: int,
-    goal: int,
-    tree: list[list[int]],
-    active: list[bool],
-) -> list[int]:
-    """Return the remaining tree path from ``start`` to ``goal``, inclusive."""
-
-    previous = {start: -1}
-    queue: deque[int] = deque([start])
-    while queue:
-        node = queue.popleft()
-        if node == goal:
-            break
-        for neighbour in tree[node]:
-            if active[neighbour] and neighbour not in previous:
-                previous[neighbour] = node
-                queue.append(neighbour)
-    if goal not in previous:
-        raise ValueError(
-            f"layout restore has no coupling path from wire {start} to wire {goal}"
-        )
-    path = [goal]
-    while path[-1] != start:
-        path.append(previous[path[-1]])
-    path.reverse()
-    return path
-
-
-def restore_swaps(
-    layout: tuple[int, ...],
-    coupling: CouplingMap,
-) -> tuple[tuple[int, int], ...]:
-    """Plan the SWAPs that move every logical qubit of ``layout`` to its own qubit.
-
-    Replaying a forward plan in reverse only returns the layout that plan started
-    from, so a plan that started away from the identity layout needs an explicit
-    restore. The coupling graph is reduced to a spanning forest and one tree leaf
-    at a time is walked to its home qubit along the edges that are still active. A
-    leaf has at most one active edge, so a qubit that has already reached home is
-    never displaced.
-
-    Args:
-        layout: Physical qubit for each logical qubit.
-        coupling: Topology the restore SWAPs must respect.
-
-    Raises:
-        ValueError: If ``layout`` is not a permutation of the circuit qubits, or if
-            the coupling map has no spanning forest over them.
-    """
-
-    placement = tuple(layout)
-    n_wires = len(placement)
-    if sorted(placement) != list(range(n_wires)):
-        raise ValueError(
-            f"layout must be a permutation of the circuit wires, got {placement!r}"
-        )
-
-    adjacency: list[list[int]] = [[] for _ in range(n_wires)]
-    for left, right in coupling.edges:
-        if left < n_wires and right < n_wires:
-            adjacency[left].append(right)
-            adjacency[right].append(left)
-    parent = [-1] * n_wires
-    for root in range(n_wires):
-        if parent[root] != -1:
-            continue
-        parent[root] = root
-        queue: deque[int] = deque([root])
-        while queue:
-            node = queue.popleft()
-            for neighbour in sorted(adjacency[node]):
-                if parent[neighbour] == -1:
-                    parent[neighbour] = node
-                    queue.append(neighbour)
-    tree = [
-        [
-            neighbour
-            for neighbour in adjacency[node]
-            if parent[neighbour] == node or parent[node] == neighbour
-        ]
-        for node in range(n_wires)
-    ]
-
-    logical_to_physical = list(placement)
-    physical_to_logical = [0] * n_wires
-    for logical, physical in enumerate(logical_to_physical):
-        physical_to_logical[physical] = logical
-    swaps: list[tuple[int, int]] = []
-    active = [True] * n_wires
-    for _ in range(n_wires):
-        leaf = next(
-            (
-                node
-                for node in range(n_wires)
-                if active[node]
-                and sum(1 for neighbour in tree[node] if active[neighbour]) <= 1
-            ),
-            None,
-        )
-        if leaf is None:
-            raise ValueError("coupling map has no spanning forest over the circuit")
-        physical = logical_to_physical[leaf]
-        # The active tree stays fixed until this token reaches its leaf. Walk
-        # its unique path once; SWAPs move tokens, not the remaining tree edges.
-        path = _restore_path(physical, leaf, tree, active) if physical != leaf else ()
-        for step in path[1:]:
-            other = physical_to_logical[step]
-            logical_to_physical[leaf] = step
-            logical_to_physical[other] = physical
-            physical_to_logical[step] = leaf
-            physical_to_logical[physical] = other
-            swaps.append((physical, step) if physical < step else (step, physical))
-            physical = step
-        active[leaf] = False
-    return tuple(swaps)
-
-
-def plan_restore_swaps(
-    plan: SabrePlan,
-    coupling: CouplingMap,
-) -> tuple[tuple[int, int, int], ...]:
-    """Plan the SWAPs that return a planned program to the identity layout.
-
-    Replaying ``SabrePlan.swaps`` in reverse exactly undoes the forward SWAPs, so
-    it returns the layout the plan started from. That is the identity layout only
-    for a plan that started there. Two restores are therefore always available:
-    walk the plan's final layout home directly, or replay the forward SWAPs in
-    reverse and then walk the layout the plan started from home. The shorter one
-    is returned, so a plan that started from the identity layout pays no more
-    than its forward SWAPs.
-
-    Returns:
-        ``(left, right, anchor)`` triples in execution order. ``anchor`` is the
-        source instruction index a replayed forward SWAP was attributed to, or
-        ``SabrePlan.swap_anchors[0]`` for a swap of the tree walk.
-
-    Raises:
-        ValueError: If the coupling map has no spanning forest over the plan's
-            qubits.
-    """
-
-    replayed = tuple(
-        (plan.swaps[index][0], plan.swaps[index][1], plan.swap_anchors[index])
-        for index in range(len(plan.swaps) - 1, -1, -1)
-    )
-    if plan.swaps:
-        anchor = plan.swap_anchors[0]
-        unwound = plan.initial_logical_to_physical
-        candidate = replayed + tuple(
-            (left, right, anchor) for left, right in restore_swaps(unwound, coupling)
-        )
-        direct = tuple(
-            (left, right, anchor)
-            for left, right in restore_swaps(plan.final_logical_to_physical, coupling)
-        )
-        if len(direct) < len(candidate):
-            return direct
-        return candidate
-    anchor = plan.swap_anchors[0] if plan.swap_anchors else 0
-    return tuple(
-        (left, right, anchor)
-        for left, right in restore_swaps(plan.final_logical_to_physical, coupling)
     )
 
 

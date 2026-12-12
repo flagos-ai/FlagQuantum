@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ...circuit import Circuit
-from ...compiler.registers._fourier_kernels import qft_instructions
+from ...compiler.registers.phase._fourier_kernels import qft_instructions
 
 __all__ = ["append_qft", "qft"]
 
@@ -76,20 +76,22 @@ def qft(n_qubits: int, *, inverse: bool = False) -> Circuit:
     return forward.adjoint() if inverse else forward
 
 
-def _qft_circuit(n_qubits: int) -> Circuit:
+def _qft_circuit(n_qubits: int, *, with_reverse: bool = True) -> Circuit:
     """Build the forward transform on a fresh register of ``n_qubits`` qubits.
 
-    The sequence is the Hadamard and controlled-phase ladder followed by the bit-reversal
-    swaps. Qubit ``p`` takes a Hadamard and then the phases controlled by every more
-    significant qubit, with the phase between two qubits one position apart being ``pi/2``.
+    Each qubit controls phases on the earlier qubits in reverse order, then
+    receives its Hadamard. The optional swaps implement bit reversal.
 
     Args:
         n_qubits: The register width; the caller has already checked it is positive.
+        with_reverse: Include the terminal bit-reversal swaps.
 
     Returns:
         The forward transform, its qubits numbered ``0`` to ``n_qubits - 1``.
     """
     circuit = Circuit(n_qubits)
-    for instruction in qft_instructions(tuple(range(n_qubits))):
+    for instruction in qft_instructions(
+        tuple(range(n_qubits)), with_reverse=with_reverse
+    ):
         circuit.gate(instruction.name, instruction.wires, **instruction.params)
     return circuit

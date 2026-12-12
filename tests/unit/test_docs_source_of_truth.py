@@ -7,13 +7,17 @@ import pytest
 
 import flagquantum as fq
 import flagquantum.runtime as fqr
-from tools.evidence_provenance import ProvenanceUnavailableError, revision_resolves
+from tools.architecture.source_relocations import source_path
+from tools.release.evidence_provenance import (
+    ProvenanceUnavailableError,
+    revision_resolves,
+)
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
-    "docs_source_of_truth", ROOT / "tools/docs_source_of_truth.py"
+    "docs_source_of_truth", ROOT / "tools/docs/docs_source_of_truth.py"
 )
 assert SPEC and SPEC.loader
 DOCS = importlib.util.module_from_spec(SPEC)
@@ -81,13 +85,13 @@ def test_contract_mapping_rejects_file_only_and_missing_nodes():
 def test_large_benchmark_authority_uses_its_dedicated_audit() -> None:
     config = DOCS.load(ROOT / "docs/source_of_truth.json")
     assert config["externally_validated_authorities"]["benchmark_evidence"] == (
-        "python benchmarks/audit_results.py --input benchmarks/results"
+        "python benchmarks/audit_results.py --input artifacts/benchmarks"
     )
 
 
 def test_generated_capability_catalog_supports_goal_based_discovery():
     maturity = DOCS.tomllib.loads(
-        (ROOT / "capability-maturity.toml").read_text(encoding="utf-8")
+        (ROOT / "config" / "capability-maturity.toml").read_text(encoding="utf-8")
     )
     rendered = DOCS.render_capabilities(maturity)
     assert "## Find a capability by goal" in rendered
@@ -97,14 +101,14 @@ def test_generated_capability_catalog_supports_goal_based_discovery():
 
 
 def test_quick_start_label_names_what_the_target_is():
-    assert DOCS.quick_start_label("examples/quick_start.py") == "Run example"
+    assert DOCS.quick_start_label("examples/training/quick_start.py") == "Run example"
     assert (
         DOCS.quick_start_label("examples/distributed_statevector_topologies/run.sh")
         == "Run example"
     )
     assert DOCS.quick_start_label("docs/reference/API.md") == "Read guide"
     assert (
-        DOCS.quick_start_label("examples/quick_start.py", sentence_case=False)
+        DOCS.quick_start_label("examples/training/quick_start.py", sentence_case=False)
         == "quick example"
     )
     assert (
@@ -115,7 +119,7 @@ def test_quick_start_label_names_what_the_target_is():
 
 def test_rendered_catalog_never_calls_a_guide_an_example():
     maturity = DOCS.tomllib.loads(
-        (ROOT / "capability-maturity.toml").read_text(encoding="utf-8")
+        (ROOT / "config" / "capability-maturity.toml").read_text(encoding="utf-8")
     )
     rendered = DOCS.render_capabilities(maturity)
     for label in ("Run example", "quick example"):
@@ -143,7 +147,7 @@ def test_rendered_catalog_never_calls_a_guide_an_example():
 
 def test_detail_rows_link_their_own_capability():
     maturity = DOCS.tomllib.loads(
-        (ROOT / "capability-maturity.toml").read_text(encoding="utf-8")
+        (ROOT / "config" / "capability-maturity.toml").read_text(encoding="utf-8")
     )
     rendered = DOCS.render_capabilities(maturity)
     detail_targets = [
@@ -152,7 +156,7 @@ def test_detail_rows_link_their_own_capability():
         if line.startswith("- **Start:**")
     ]
     declared = {
-        str(capability["quick_start"])
+        source_path(ROOT, str(capability["quick_start"])).relative_to(ROOT).as_posix()
         for capability in maturity["capabilities"].values()
     }
     assert set(detail_targets) <= declared
@@ -200,3 +204,9 @@ def test_stable_document_example_executes():
     circuit.cx(0, 1)
     result = fqr.run_native(circuit)
     assert result is not None
+
+
+def test_quick_start_link_uses_current_owner_for_historical_manifest_path():
+    assert DOCS.root_link("examples/quick_start.py", "Run example") == (
+        "[Run example](../../examples/training/quick_start.py)"
+    )

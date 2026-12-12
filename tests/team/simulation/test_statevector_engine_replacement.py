@@ -35,7 +35,7 @@ class _FakeStatevectorEngine:
 
 def _options(*, batch_size: int = 1, require_gradients: bool = False):
     return fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="cpu",
         batch_size=batch_size,

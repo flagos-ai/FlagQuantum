@@ -142,7 +142,7 @@ def test_backend_compare_emits_a_non_release_payload_with_provenance() -> None:
     assert payload["non_release_evidence"] is True
     assert payload["release_gate_allowed"] is False
     assert payload["scalability_claim_allowed"] is False
-    # A probe whose payload cannot be dropped into benchmarks/results is not a
+    # A probe whose payload cannot be dropped into artifacts/benchmarks is not a
     # landable probe, so the fields the results contract requires are checked
     # here rather than discovered when a capture is landed.
     for field in (

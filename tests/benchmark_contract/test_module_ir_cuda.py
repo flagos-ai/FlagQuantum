@@ -13,7 +13,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from tools.sanitize_public_evidence import sanitize_text
+from tools.release.sanitize_public_evidence import sanitize_text
 
 pytestmark = [pytest.mark.gpu, pytest.mark.benchmark_contract]
 
@@ -61,7 +61,7 @@ def _model(backend):
         dtype=torch.float64,
         device="cuda:0",
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend=backend),
+            options=fq.ExecutionOptions(backend=backend),
             observable="z_sum",
             observable_qubits=(0, 1),
         ),

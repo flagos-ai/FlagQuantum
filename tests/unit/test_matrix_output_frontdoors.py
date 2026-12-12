@@ -12,10 +12,10 @@ import pytest
 import torch
 
 import flagquantum as fq
+from flagquantum.compute.remote import jobs
+from flagquantum.compute.remote.compute._native_job import NativeJiudingJobClient
+from flagquantum.compute.remote.compute.jiuding import JiudingClient
 from flagquantum.errors import CapabilityError
-from flagquantum.remote import jobs
-from flagquantum.remote.compute._native_job import NativeJiudingJobClient
-from flagquantum.remote.compute.jiuding import JiudingClient
 
 pytestmark = pytest.mark.unit
 
@@ -40,11 +40,13 @@ def test_root_qpu_routes_refuse_before_provider(
     monkeypatch: pytest.MonkeyPatch,
     target: str,
 ) -> None:
-    monkeypatch.setattr("flagquantum.remote.qpu.execution.QuafuProvider", _unexpected)
     monkeypatch.setattr(
-        "flagquantum.remote.qpu.execution.AzureQuantumProvider", _unexpected
+        "flagquantum.compute.remote.qpu.execution.QuafuProvider", _unexpected
     )
-    with pytest.raises(CapabilityError, match="flagquantum.lindblad"):
+    monkeypatch.setattr(
+        "flagquantum.compute.remote.qpu.execution.AzureQuantumProvider", _unexpected
+    )
+    with pytest.raises(CapabilityError, match="flagquantum.runtime.evolution"):
         fq.run(
             fq.Circuit(1),
             outputs=fq.expectation(torch.eye(2)),
@@ -120,7 +122,7 @@ import sys
 import flagquantum as fq
 assert 'torch' not in sys.modules
 from typing import get_type_hints
-from flagquantum.observables import OutputRequest, expectation
+from flagquantum.core.measurement import OutputRequest, expectation
 import torch
 assert fq.expectation is expectation
 assert get_type_hints(expectation)['observable'] == fq.Observable | torch.Tensor
@@ -157,7 +159,7 @@ def test_existing_api_checker_detects_unapproved_request_field_drift(
 ) -> None:
     from dataclasses import fields
 
-    from tools import public_api_snapshot
+    from tools.architecture import public_api_snapshot
 
     observable = next(
         field for field in fields(fq.OutputRequest) if field.name == "observable"

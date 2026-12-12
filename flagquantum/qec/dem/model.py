@@ -58,7 +58,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from flagquantum.noise import NoiseModel
+from flagquantum.core.noise import NoiseModel
 from flagquantum.qec.circuits.memory import MemoryCircuit
 from flagquantum.qec.codes import StabilizerCode
 from flagquantum.qec.codes._compat import _retain_module
@@ -809,7 +809,7 @@ class DetectorErrorModel:
         small-system test reference. The record is
         what selects the placement grammar: a
         `~flagquantum.qec.PhenomenologicalNoise` names round boundaries and check
-        readouts, and a `~flagquantum.noise.NoiseModel` names gates, whose faults
+        readouts, and a `~flagquantum.core.noise.NoiseModel` names gates, whose faults
         then sit after the gate each rule matched and are enumerated once per
         round rather than once at a boundary. The three Pauli data families are
         locations here as they are on the matrix route: the record's own fields

@@ -8,7 +8,7 @@ import flagquantum as fq
 from examples.synthesis.tutorials.basics.mcx.comparisons.circuit import (
     reference_circuit,
 )
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
 from flagquantum.ecosystem._qmod.source import load_qmod
@@ -21,7 +21,7 @@ def run_example() -> None:
     ).selected
     assert selected and selected.target
     options = fq.ExecutionOptions(
-        mode="mps",
+        method="mps",
         precision="complex128",
         allow_approximate=False,
         allow_backend_fallback=False,

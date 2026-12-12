@@ -85,13 +85,10 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".runtime.contracts", __name__), name)
     if name in {"TrainingResult", "train"}:
         return getattr(import_module(".runtime.training", __name__), name)
+    if name in {"I", "Observable", "X", "Y", "Z"}:
+        return getattr(import_module(".core.operators.observable", __name__), name)
     if name in {
-        "I",
-        "Observable",
         "OutputRequest",
-        "X",
-        "Y",
-        "Z",
         "counts",
         "density_matrix",
         "expectation",
@@ -99,9 +96,9 @@ def __getattr__(name: str) -> Any:
         "samples",
         "vn_entropy",
     }:
-        return getattr(import_module(".observables", __name__), name)
+        return getattr(import_module(".core.measurement", __name__), name)
     if name in {"submit", "restore_job"}:
-        return getattr(import_module(".remote.jobs", __name__), name)
+        return getattr(import_module(".compute.remote.jobs", __name__), name)
     if name in {"compile", "from_openqasm", "gradient", "plan", "run"} or name in {
         "jacobian",
         "jvp",

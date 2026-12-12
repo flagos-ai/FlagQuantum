@@ -16,7 +16,7 @@ pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
 def test_a800_parameter_broadcast_bucket_evidence_is_complete(
     filename, world_size, node_count
 ):
-    path = Path("benchmarks/results/local") / filename
+    path = Path("artifacts/benchmarks/local") / filename
     payload = json.loads(path.read_text())
     assert payload["schema"] == "flagquantum.mps_parameter_broadcast_ab.v1"
     assert payload["backend"] == "nccl"

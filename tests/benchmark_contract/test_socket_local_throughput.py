@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+import flagquantum_benchmarks as runners
+import flagquantum_benchmarks.socket_local_throughput as socket_throughput
 import pytest
-
-import flagquantum.benchmarking as runners
-import flagquantum.benchmarking.socket_local_throughput as socket_throughput
-from flagquantum.benchmarking.socket_local_throughput import (
+from flagquantum_benchmarks.socket_local_throughput import (
     latency_summary,
     parse_cpu_list,
     render_markdown,

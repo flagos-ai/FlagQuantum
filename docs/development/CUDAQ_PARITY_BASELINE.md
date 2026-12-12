@@ -45,7 +45,7 @@ They now carry the same status, because both stand on landed evidence.
 
 `benchmarks/cudaq_gradient_capability_probe.py` is `status = "measured"`. Its
 payload is
-`benchmarks/results/comparison/cudaq_gradient_capability_a800_20260930.json`. The
+`artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20260930.json`. The
 survey ran three times on each of two hosts on 2026-09-30 and returned a
 byte-identical capability record every time, so what it establishes is a property
 of the CUDA-Q release rather than of one installed wheel. Those hosts reached
@@ -54,11 +54,11 @@ CUDA-Q through different binary distributions — `cuda-quantum-cu12` on
 makes the agreement informative.
 
 `benchmarks/cudaq_backend_compare.py` is `status = "measured"`, which means a
-payload from a named machine is landed under `benchmarks/results/` with its
+payload from a named machine is landed under `artifacts/benchmarks/` with its
 source revision, container image, environment, and methodology recorded next to
 it, and `benchmarks/audit_results.py` accepts it. That payload is
-`benchmarks/results/comparison/cudaq_backend_compare_a800_20260930.json`, read in
-`benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md`. It was
+`artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20260930.json`, read in
+`artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md`. It was
 captured by hand on 2026-09-30 on both `jp-a800-172` and `jp-a800-171` against
 CUDA-Q 0.16.0.post1, from two different base images. Every FlagQuantum figure in it
 agreed across the two hosts to within 10 percent.
@@ -105,7 +105,7 @@ versions, organized into the twelve domains declared by `domain_order` in
 Out of scope:
 
 - performance and scale comparisons, which require an audited benchmark payload
-  in `benchmarks/results/`;
+  in `artifacts/benchmarks/`;
 - licensing or commercial terms of the CUDA-Q distribution;
 - the internal implementation of any CUDA-Q pass, kernel, or backend beyond what
   determines whether a capability exists and which dependency it rests on;
@@ -169,7 +169,7 @@ one does not close the other.
 
 ## How the baseline is consumed
 
-`tools/parity_matrix.py` validates `contracts/cudaq-parity-matrix.toml` against
+`tools/architecture/parity_matrix.py` validates `contracts/cudaq-parity-matrix.toml` against
 this document's existence, against `capability-maturity.toml`, and against the
 repository, then renders `docs/reference/CUDAQ_PARITY_MATRIX.md`. The generated
 document is the published scoreboard.

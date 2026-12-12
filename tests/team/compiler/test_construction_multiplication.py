@@ -2,9 +2,9 @@
 
 import pytest
 
-from flagquantum.compiler._construction.codegen.arithmetic import lower_arithmetic
-from flagquantum.compiler._construction.verification.profile import uint_type
-from flagquantum.compiler._hybrid.model import (
+from flagquantum.compiler.construction.codegen.arithmetic import lower_arithmetic
+from flagquantum.compiler.construction.verification.profile import uint_type
+from flagquantum.compiler.frontends.structured.model import (
     INDEX,
     Block,
     HybridProgram,
@@ -14,8 +14,10 @@ from flagquantum.compiler._hybrid.model import (
     Value,
     ValueId,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
-from flagquantum.compiler.registers._arithmetic_kernels import multiply_accumulate
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
+from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import (
+    multiply_accumulate,
+)
 from flagquantum.core.ir import CircuitIR
 
 pytestmark = pytest.mark.unit
@@ -319,7 +321,7 @@ def test_polynomial_cannot_reuse_a_live_product_as_later_scratch() -> None:
             Operation("qint.return", (result,)),
         ),
     )
-    from flagquantum.compiler._construction.codegen.arithmetic import _emit_arithmetic
+    from flagquantum.compiler.construction.codegen.arithmetic import _emit_arithmetic
 
     # The conservative multiplication fits, but this schedule needs one more qubit to retain
     # its result and finish the addition. It must fail without aliasing a result.

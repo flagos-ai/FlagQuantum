@@ -24,4 +24,4 @@ and precision fixed when comparing devices. A completed run is not by itself
 a release-grade scalability claim.
 
 [Capability catalog](../../docs/generated/CAPABILITIES.md) ·
-[Evidence policy](../../benchmarks/results/README.md)
+[Evidence policy](../../artifacts/benchmarks/README.md)

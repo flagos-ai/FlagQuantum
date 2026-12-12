@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ...core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
 
 
 def _annotated_stim_text(

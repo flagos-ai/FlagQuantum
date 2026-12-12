@@ -1,9 +1,8 @@
 """The registered strong-scaling entry point dispatches without eager execution."""
 
 import pytest
-
-from flagquantum.benchmarking import statevector_strong_scaling
-from flagquantum.benchmarking.registry import resolve
+from flagquantum_benchmarks import statevector_strong_scaling
+from flagquantum_benchmarks.registry import resolve
 
 pytestmark = pytest.mark.unit
 

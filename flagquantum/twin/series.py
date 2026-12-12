@@ -13,7 +13,8 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-from ..core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+
 from ._atomic import write_once
 from ._statistics import finite_shot_tv_radius, total_variation
 from .evidence import TwinEvidenceEnvelope

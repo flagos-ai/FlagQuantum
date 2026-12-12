@@ -15,7 +15,7 @@ opt-in selector so users can request a decision and inspect its evidence.
 
 ```python
 policy = fq.RuntimePolicy(
-    execution_options=fq.ExecutionOptions(backend="auto"),
+    options=fq.ExecutionOptions(backend="auto"),
 )
 model = fq.Module(build, n_parameters=2, policy=policy)
 result = model.execute(features)
@@ -84,10 +84,10 @@ through the public workflow.
   [execution plan](MODULE_TRAINING_EXECUTION_PLAN.md), with held-out circuits,
   cold time-to-result, input gradients, declared batches, and recovery.
 
-The existing [CPU matrix](../../artifacts/development/module_execution_demand_cpu_20261026/README.md)
+The existing [CPU matrix](../../artifacts/validation/module_execution_demand_cpu_20261026/README.md)
 records 19/50 proposed public-wrapper budgets and 0/50 default-accessibility
 budgets met at its producer revision. The
-[declared-batch comparison](../../artifacts/development/declared_batch_cpu_20261026/README.md)
+[declared-batch comparison](../../artifacts/validation/declared_batch_cpu_20261026/README.md)
 records repeated CPU timings and separate whole-JAX results. These are inputs
 to the review, with the existing performance gaps owned by #918 and #936.
 The proposed selector still needs reviewed budgets and fresh matched evidence

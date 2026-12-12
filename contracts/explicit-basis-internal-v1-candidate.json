@@ -17,15 +17,15 @@
     "immutable": true,
     "physical_model_owner": "caller; labels alone do not validate charges, fusion trees, invariant sectors or orthonormality"
   },
-  "existing_execution_boundary": "flagquantum.lindblad.plan/run; current Core binding, Simulation validation, Liouvillian, all three integrators and EvolutionResult retain their responsibilities",
+  "existing_execution_boundary": "flagquantum.runtime.evolution.plan/run; current Core binding, Simulation validation, Liouvillian, all three integrators and EvolutionResult retain their responsibilities",
   "proposed_api_delta": {
     "entry_points": [
-      "flagquantum.lindblad.plan",
-      "flagquantum.lindblad.run",
-      "flagquantum.lindblad.adjoint_gradient",
+      "flagquantum.runtime.evolution.plan",
+      "flagquantum.runtime.evolution.run",
+      "flagquantum.runtime.evolution.adjoint_gradient",
       "flagquantum.simulation.plan_density_matrix_evolution",
       "flagquantum.simulation.evolve_density_matrix",
-      "flagquantum.simulation.lindblad_adjoint.adjoint_gradient"
+      "flagquantum.simulation.dynamics.lindblad.adjoint.adjoint_gradient"
     ],
     "optional_keyword": "basis_labels",
     "default": null,

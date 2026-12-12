@@ -39,7 +39,7 @@ def model(mode: str, dtype: torch.dtype = torch.float64) -> fq.Module:
         init=torch.tensor([0.23, -0.31], dtype=dtype),
         dtype=dtype,
         policy=fq.RuntimePolicy(
-            execution_options=fq.ExecutionOptions(backend="jax", mode=mode),
+            options=fq.ExecutionOptions(backend="jax", method=mode),
             observable="z_sum",
             observable_qubits=(0, 1),
         ),
@@ -226,7 +226,7 @@ def test_bad_declared_batch_shape_is_refused() -> None:
     module = fq.Module(
         bad,
         1,
-        policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(backend="jax")),
+        policy=fq.RuntimePolicy(options=fq.ExecutionOptions(backend="jax")),
     )
     with pytest.raises(ValidationError, match="batch of 8"):
         module(torch.zeros(7))
@@ -253,7 +253,7 @@ def test_execute_batch_matches_torch_serial_values_and_vjps(
             init=torch.tensor([0.23, -0.31], dtype=torch.float64),
             dtype=torch.float64,
             policy=fq.RuntimePolicy(
-                execution_options=fq.ExecutionOptions(backend=backend, mode=mode),
+                options=fq.ExecutionOptions(backend=backend, method=mode),
                 observable="z_sum",
                 observable_qubits=(0, 1),
             ),

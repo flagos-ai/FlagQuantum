@@ -10,15 +10,15 @@ import torch
 
 import flagquantum as fq
 from flagquantum import _api, synth
-from flagquantum.compiler._construction.codegen.arithmetic import Schedule
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import (
+from flagquantum.compiler.construction.codegen.arithmetic import Schedule
+from flagquantum.compiler.construction.scheduling.selection import (
     select_register_program,
 )
-from flagquantum.compiler._construction.scheduling.target import Target
+from flagquantum.compiler.construction.scheduling.target import Target
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.ecosystem import InteropConversionError
 from flagquantum.errors import PlanningError
-from flagquantum.services._synthesis_registers import synthesize_registers
+from flagquantum.synth._program import synthesize_registers
 from tests.integration.test_construction_register_execution import _check
 from tests.register_program_cases import Registers, pressure
 from tests.synthesis_workflow_helpers import check_state

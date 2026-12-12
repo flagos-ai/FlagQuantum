@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 from flagquantum import synth
-from tools.public_api_snapshot import _validate_authorized_synthesis_classical
+from tools.architecture.public_api_snapshot import (
+    _validate_authorized_synthesis_classical,
+)
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +36,7 @@ def test_successor_and_predecessor_signatures_are_both_protected() -> None:
         ]
     )
     assert str(prior) == active["previous_synthesize_signature"]
-    assert synth.RX is __import__("flagquantum.services.synthesis", fromlist=["RX"]).RX
+    assert synth.RX is __import__("flagquantum.synth._workflow", fromlist=["RX"]).RX
     with pytest.raises(TypeError, match="captured"):
         synth.RX(0.3, None)
 

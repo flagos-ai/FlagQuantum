@@ -3,11 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import flagquantum_benchmarks as runners
+import flagquantum_benchmarks.batched_statevector_memory as memory_runner
 import pytest
-
-import flagquantum.benchmarking as runners
-import flagquantum.benchmarking.batched_statevector_memory as memory_runner
-from flagquantum.benchmarking.batched_statevector_memory import (
+from flagquantum_benchmarks.batched_statevector_memory import (
     SCHEMA,
     render_markdown,
     run_benchmark,
@@ -121,8 +120,8 @@ def test_small_isolated_memory_probe_records_time_rss_and_correctness() -> None:
 def test_checked_in_memory_artifact_is_complete_and_stable() -> None:
     path = (
         REPOSITORY_ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "batched_statevector_memory_cpu_arm64_20261001.json"
     )
@@ -144,8 +143,8 @@ def test_checked_in_memory_artifact_is_complete_and_stable() -> None:
 def test_checked_in_preallocation_artifact_uses_robust_memory_samples() -> None:
     path = (
         REPOSITORY_ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "batched_statevector_memory_preallocation_cpu_arm64_20261001.json"
     )
@@ -174,8 +173,8 @@ def test_checked_in_preallocation_artifact_uses_robust_memory_samples() -> None:
 def test_checked_in_preallocated_assembly_is_bounded_and_keeps_framework_lead() -> None:
     path = (
         REPOSITORY_ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "batched_statevector_preallocated_assembly_cpu_arm64_20261002.json"
     )
@@ -220,7 +219,7 @@ def test_checked_in_preallocated_assembly_is_bounded_and_keeps_framework_lead() 
 
 
 def test_checked_in_inplace_diagonal_graphs_are_faster_and_reproducible() -> None:
-    comparison = REPOSITORY_ROOT / "benchmarks" / "results" / "comparison"
+    comparison = REPOSITORY_ROOT / "artifacts" / "benchmarks" / "comparison"
     path = (
         comparison
         / "batched_statevector_inplace_diagonal_graphs_cpu_arm64_20261002.json"
@@ -281,8 +280,8 @@ def test_checked_in_inplace_diagonal_graphs_are_faster_and_reproducible() -> Non
 def test_checked_in_layout_lifetime_artifact_is_correct_stable_and_lower_rss() -> None:
     path = (
         REPOSITORY_ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "batched_statevector_layout_lifetime_cpu_arm64_20261001.json"
     )
@@ -311,8 +310,8 @@ def test_checked_in_layout_lifetime_artifact_is_correct_stable_and_lower_rss() -
 def test_checked_in_dense_width_artifact_records_speed_memory_and_framework() -> None:
     path = (
         REPOSITORY_ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / "batched_statevector_dense_width_cpu_arm64_20261002.json"
     )
@@ -348,7 +347,7 @@ def test_checked_in_dense_width_artifact_records_speed_memory_and_framework() ->
 
 
 def test_checked_in_terminal_fused_rotation_artifact_is_complete() -> None:
-    comparison = REPOSITORY_ROOT / "benchmarks" / "results" / "comparison"
+    comparison = REPOSITORY_ROOT / "artifacts" / "benchmarks" / "comparison"
     path = (
         comparison
         / "batched_statevector_terminal_fused_rotation_cpu_arm64_20261002.json"
@@ -401,7 +400,7 @@ def test_checked_in_terminal_fused_rotation_artifact_is_complete() -> None:
 
 
 def test_checked_in_pennylane_native_batch_artifact_is_fair_and_complete() -> None:
-    comparison = REPOSITORY_ROOT / "benchmarks" / "results" / "comparison"
+    comparison = REPOSITORY_ROOT / "artifacts" / "benchmarks" / "comparison"
     path = (
         comparison
         / "batched_statevector_pennylane_native_batch_cpu_arm64_20261002.json"

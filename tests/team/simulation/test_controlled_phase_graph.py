@@ -11,10 +11,10 @@ from collections.abc import Sequence
 
 import pytest
 import torch
+from flagquantum_benchmarks.simulator_workload_corpus import build_workload
 
 from flagquantum import Circuit
-from flagquantum.benchmarking.simulator_workload_corpus import build_workload
-from flagquantum.simulation.native_cpu.rotation import (
+from flagquantum.simulation.kernels.native_cpu.rotation import (
     native_cpu_hadamard_controlled_phase_available,
 )
 from flagquantum.simulation.statevector.controlled_phase import (

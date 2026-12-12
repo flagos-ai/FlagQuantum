@@ -32,7 +32,7 @@ CONTRACT_PATH = ROOT / "contracts" / "vn-entropy-output-contract.toml"
 
 
 def _load_gate() -> Any:
-    """Import ``tools/check_vn_entropy_output_contract.py`` by path.
+    """Import ``tools/validation/check_vn_entropy_output_contract.py`` by path.
 
     The checker is a script rather than an importable package member, so loading it by path is
     what keeps this test measuring the file the CI step runs.
@@ -40,7 +40,7 @@ def _load_gate() -> Any:
 
     spec = importlib.util.spec_from_file_location(
         "check_vn_entropy_output_contract",
-        ROOT / "tools" / "check_vn_entropy_output_contract.py",
+        ROOT / "tools" / "validation/check_vn_entropy_output_contract.py",
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -152,7 +152,7 @@ def test_a_route_that_disagrees_with_the_default_one_is_reported() -> None:
     def run(program: Any, **kwargs: Any) -> Any:
         result = original_run(program, **kwargs)
         options = kwargs.get("options")
-        if getattr(options, "mode", None) == "mps":
+        if getattr(options, "method", None) == "mps":
             return _FakeResult(result.vn_entropy * 0.5)
         return result
 

@@ -1,39 +1,36 @@
 """Which authority answers the fused complex-BMM route question, at each seam.
 
-``complex_einsum_pair`` answers "can the fused layout BMM run here?" with the
-gates its build declares: the equation shape table, a gradient requirement, the
-device, and ``complex64``. The kernel catalog is not consulted there. That is a
-decided position rather than an oversight: ``cudaq-parity-reconciliation.md``
-section 7.5 item D3 was ratified as "take MAIN's authorization and fallback, keep
-the catalog declaration surface", and the merged function is exactly those gates
-with ``_pair_contraction`` on every fallback. The earlier alternative — answer the
-device question from the catalog inside this function — was the branch's design
-and was not the one ratified.
+``complex_einsum_pair`` uses the measured equation, shape, gradient, CUDA and
+precision constraints described by item D3 in
+``cudaq-parity-reconciliation.md``. Within that rollout its executor loads the
+exact catalog record that matched the operands. The reference is
+``_pair_contraction``.
 
-The catalog declaration surface is not withdrawn, it is scoped. It is the
-authority for the tensor-network and density-matrix routes, which consult
+The catalog declaration surface is the authority for the tensor-network
+and density-matrix routes, which consult
 ``_layout_complex_bmm_declared``, ``_layout_complex_bmm_declared_for``,
 ``_operand_kernel_axis``, and ``_catalog_declares_kernel``; the replacement proof
 lives in ``tests/unit/test_tensor_network_catalog_route.py`` and
 ``tests/unit/test_density_matrix_catalog_dispatch.py``.
 
-These tests pin both halves: that the declaration answers for the operands it
-covers, and that declaring a CPU implementation does not move the layout-BMM route
-inside ``complex_einsum_pair``. Re-wiring the catalog into that function fails
-here, so it has to arrive as a proposal rather than as a merge detail.
+These tests pin the measured rollout and the catalog-backed launcher selection
+inside that window. The CPU declarations also exercise replacement through the
+shared layout-BMM boundary.
 """
 
 from __future__ import annotations
 
 import ast
 import inspect
+import sys
+from types import ModuleType
 
 import pytest
 import torch
 
-import flagquantum.simulation.kernel_dispatch as kernel_dispatch
-import flagquantum.simulation.real_imag_kernels as kernels_runtime
-from flagquantum.kernels.catalog import (
+import flagquantum.simulation.kernels.dispatch as kernel_dispatch
+import flagquantum.simulation.kernels.real_imag as kernels_runtime
+from flagquantum.simulation.kernels.catalog import (
     EVIDENCE,
     IMPLEMENTATIONS,
     SEMANTICS,
@@ -43,8 +40,13 @@ from flagquantum.kernels.catalog import (
     KernelRequest,
     match_kernel_implementations,
 )
-from flagquantum.simulation.complex_bmm_dispatch import _layout_complex_bmm_declared
-from flagquantum.simulation.real_imag_kernels import complex_einsum_pair
+from flagquantum.simulation.kernels.complex_bmm import (
+    _apply_cataloged_layout_complex_bmm,
+    _layout_complex_bmm_declared,
+    _layout_complex_bmm_implementation,
+)
+from flagquantum.simulation.kernels.real_imag import complex_einsum_pair
+from flagquantum.simulation.kernels.triton.numerics import LayoutBMMRankError
 
 pytestmark = pytest.mark.unit
 
@@ -55,7 +57,7 @@ _CPU_IMPLEMENTATIONS = tuple(
         implementation_id=f"FQKI-PYTORCH-NUM-002-{suffix}",
         semantic_id="numerics.matmul.complex_batched_layout",
         provider="pytorch",
-        module="flagquantum.kernels.pytorch.complex_bmm",
+        module="flagquantum.simulation.kernels.pytorch.complex_bmm",
         symbol="fused_cpu_layout_bmm",
         devices=("cpu",),
         dtypes=(dtype,),
@@ -87,7 +89,7 @@ def _declare_cpu_implementations(monkeypatch) -> None:
     """Add CPU records to the catalog the dispatcher actually reads.
 
     The declared-route question is asked through
-    ``flagquantum.simulation.kernel_dispatch._catalog_declares_kernel``, which is
+    ``flagquantum.simulation.kernels.dispatch._catalog_declares_kernel``, which is
     the one seam every fused contraction route in Simulation shares: the
     tensor-network, layout-BMM, and density-matrix callers all reach the catalog
     through it. Patching the catalog lookup there is what makes this a
@@ -188,6 +190,55 @@ def test_no_declared_record_covers_cpu_at_either_precision(
     assert not _layout_complex_bmm_declared(left, right)
 
 
+def test_layout_bmm_executes_the_selected_catalog_record(monkeypatch) -> None:
+    left, right = _operands()
+    _declare_cpu_implementations(monkeypatch)
+    selected = _layout_complex_bmm_implementation(left, right)
+    assert selected is not None
+    assert selected.implementation_id == _CPU_IMPLEMENTATIONS[0].implementation_id
+
+    calls = []
+
+    def launch(left, right, left_permutation, right_permutation, shapes):
+        calls.append((left_permutation, right_permutation, shapes))
+        return torch.bmm(left, right)
+
+    module = ModuleType(selected.module)
+    monkeypatch.setattr(module, selected.symbol, launch, raising=False)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    permutation = (0, 1, 2)
+    shapes = ((2,), (3,), (4,), (5,))
+    output = _apply_cataloged_layout_complex_bmm(
+        left, right, permutation, permutation, shapes, implementation=selected
+    )
+
+    torch.testing.assert_close(output, torch.bmm(left, right))
+    assert calls == [(permutation, permutation, shapes)]
+
+
+@pytest.mark.parametrize("error_type", [LayoutBMMRankError, ValueError])
+def test_layout_bmm_falls_back_only_for_an_explicit_rank_rejection(
+    monkeypatch, error_type
+) -> None:
+    left, right = _operands()
+    layout = kernels_runtime._canonical_bmm_layout(EQUATION, left, right)
+    assert layout is not None
+    implementation = _CPU_IMPLEMENTATIONS[0]
+    provider = ModuleType(implementation.module)
+
+    def reject_layout(*args):
+        raise error_type("supports at most 8 axes per group")
+
+    monkeypatch.setattr(provider, implementation.symbol, reject_layout, raising=False)
+    monkeypatch.setitem(sys.modules, provider.__name__, provider)
+    if error_type is ValueError:
+        with pytest.raises(ValueError, match="at most 8 axes"):
+            kernels_runtime._fused_layout_bmm(left, right, layout, implementation)
+    else:
+        output = kernels_runtime._fused_layout_bmm(left, right, layout, implementation)
+        torch.testing.assert_close(output, torch.einsum(EQUATION, left, right))
+
+
 def test_an_undeclared_device_can_never_reach_a_cataloged_implementation() -> None:
     left, right = _operands()
     on_meta = left.to(device="meta"), right.to(device="meta")
@@ -229,20 +280,15 @@ def test_non_complex_operands_bypass_the_catalog_entirely() -> None:
     assert complex_einsum_pair(EQUATION, left.real, right.real).dtype == torch.float32
 
 
-def test_the_layout_bmm_route_names_no_catalog_predicate() -> None:
-    """The same boundary read from the function rather than from a call.
-
-    ``complex_einsum_pair`` decides the device question itself, so it must not
-    name any part of the catalog declaration surface. The behavioural test above
-    is a reading of this host; this one holds wherever it runs, which is what
-    makes a re-wire visible on a host where the device gate would mask it.
-    """
+def test_the_layout_bmm_route_uses_a_selected_record() -> None:
+    """Execution consumes one catalog record after the local rollout checks."""
 
     tree = ast.parse(inspect.getsource(complex_einsum_pair))
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
         node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
     }
 
+    assert "_layout_complex_bmm_implementation" in names
     assert names.isdisjoint(
         {
             "_layout_complex_bmm_declared",

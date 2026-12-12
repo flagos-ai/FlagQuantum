@@ -28,8 +28,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.observables as observables
-from flagquantum.core.operator_schema import OPERATOR_SCHEMAS, get_operator_schema
+import flagquantum.core.measurement as observables_measurement
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, get_operator_schema
 from flagquantum.errors import CapabilityError, FlagQuantumError, ValidationError
 from flagquantum.simulation.stabilizer import (
     CLIFFORD_GATE_NAMES,
@@ -364,7 +364,7 @@ def test_a_program_carrying_lowered_measurement_nodes_is_refused() -> None:
     """
 
     base = fq.Circuit(2).h(0).cx(0, 1).to_ir()
-    nodes = observables.lower_outputs(fq.samples(), n_qubits=2, shots=10)
+    nodes = observables_measurement.lower_outputs(fq.samples(), n_qubits=2, shots=10)
     assert nodes
     lowered = dataclasses.replace(base, measurements=nodes)
     lowered.validate()

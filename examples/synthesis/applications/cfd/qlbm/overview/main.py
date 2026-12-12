@@ -6,7 +6,7 @@ from .model import SHOTS, active_magnitudes, schedule
 from .plots import save_marginal, save_reflection, save_schedule
 from .workflow import run_workflow
 
-FOLDER = Path("artifacts/development/qlbm")
+FOLDER = Path("artifacts/validation/qlbm")
 
 
 def main() -> None:

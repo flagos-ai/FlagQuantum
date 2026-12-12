@@ -10,7 +10,9 @@ import torch
 import flagquantum.simulation.statevector.clifford_matching as clifford_matching
 from flagquantum import Circuit
 from flagquantum.core import Instruction
-from flagquantum.simulation.native_cpu import native_cpu_clifford_matching_available
+from flagquantum.simulation.kernels.native_cpu import (
+    native_cpu_clifford_matching_available,
+)
 from flagquantum.simulation.statevector.clifford_matching import (
     _encode_clifford_phase_mapping,
     fuse_native_disjoint_clifford_matchings,

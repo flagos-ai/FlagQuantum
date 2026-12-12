@@ -43,7 +43,7 @@ The local default suite is not green; final delivery gates remain pending.
 
 ## Bounded local comparison
 
-[Protocol, observer and complete raw observations](evidence/qec_noise_channel_templates_20261026.json)
+[Protocol, observer and complete raw observations](../../artifacts/validation/qec_noise_channel_templates_20261026.json)
 pin exact main `ebc2f4985eaaa5e40b81f426dad4e872fa3f559b` and frozen
 implementation `3ec3d3e949d9717f2ad35601ece2ea660011453e`. Source and tests
 remain unchanged in the later evidence commit. Earlier private cold profiles

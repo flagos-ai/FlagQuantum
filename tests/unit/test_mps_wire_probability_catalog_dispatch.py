@@ -140,20 +140,14 @@ def test_mps_wire_probability_route_enforces_evidenced_window(monkeypatch) -> No
 def test_mps_wire_probability_runtime_uses_catalog(monkeypatch) -> None:
     monkeypatch.delenv("FQ_TRITON_MPS_WIRE_PROBABILITIES", raising=False)
     catalog_routes: list[str] = []
-    require_cataloged_kernel = probability_dispatch._require_mps_wire_probability_kernel
+    load_launcher = probability_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        probability_dispatch,
-        "_require_mps_wire_probability_kernel",
-        capture_catalog_route,
+        probability_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     torch.manual_seed(109)
     tensor = torch.randn(8, 1, 2, 1, device="cuda", dtype=torch.complex64)
@@ -167,7 +161,7 @@ def test_mps_wire_probability_runtime_uses_catalog(monkeypatch) -> None:
     torch.testing.assert_close(actual, expected, rtol=2e-5, atol=2e-6)
     stats = site_kernel_stats()
     assert stats["triton_qubit_probability_calls"] == 1
-    assert stats["wire_probability_fallback_calls"] == 0
+    assert stats["qubit_probability_fallback_calls"] == 0
     assert catalog_routes == ["FQKI-TRITON-MPS-007-A"]
     (route_event,) = site_kernel_cache_events()
     assert route_event["semantic_id"] == "mps.measurement.wire_probabilities.local"
@@ -197,12 +191,12 @@ def test_mps_wire_probability_kill_switch_uses_reference(monkeypatch) -> None:
     expected = expected / expected.sum(dim=-1, keepdim=True)
     reset_site_kernel_stats(clear_cache=True)
 
-    actual = state._wire_probabilities(0)
+    actual = state._qubit_probabilities(0)
 
     torch.testing.assert_close(actual, expected, rtol=2e-5, atol=2e-6)
     stats = site_kernel_stats()
     assert stats["triton_qubit_probability_calls"] == 0
-    assert stats["wire_probability_fallback_calls"] == 1
+    assert stats["qubit_probability_fallback_calls"] == 1
     assert site_kernel_cache_events() == ()
 
 
@@ -219,4 +213,4 @@ def test_public_mps_sampling_routes_each_wire(monkeypatch) -> None:
     assert torch.equal(samples, torch.zeros_like(samples))
     stats = site_kernel_stats()
     assert stats["triton_qubit_probability_calls"] == 3
-    assert stats["wire_probability_fallback_calls"] == 0
+    assert stats["qubit_probability_fallback_calls"] == 0

@@ -43,7 +43,7 @@ fourth is about the policy rather than the lanes, which is what made the
 `cotengra` probe above invisible to the second.
 
 What a lane runs is read from the `-m` expressions in the workflows and from the
-`tools/ci_tier.py` tiers they invoke, so a job whose selection lives in a tier is
+`tools/ci/ci_tier.py` tiers they invoke, so a job whose selection lives in a tier is
 seen too.
 """
 
@@ -57,15 +57,16 @@ from typing import NamedTuple
 
 import pytest
 
-from tools.check_dependency_policy import distribution_name, load_toml
-from tools.ci_tier import CI_TIERS
+from tests.unit.test_test_reachability_policy import _test_files
+from tools.architecture.check_dependency_policy import distribution_name, load_toml
+from tools.ci.ci_tier import CI_TIERS
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 CI_WORKFLOW = "ci.yml"
-POLICY = ROOT / "dependency-policy.toml"
+POLICY = ROOT / "config" / "dependency-policy.toml"
 # Where an opt-in device run is recorded, since no lane can supply its variable.
 MANUAL = ROOT / "docs/development/TESTING.md"
 
@@ -97,6 +98,13 @@ TOKEN = re.compile(r"[A-Za-z_]\w*")
 JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 NEW_KEY = re.compile(r"[A-Za-z_][\w-]*:")
 EXTRAS = re.compile(r"-e\s+['\"]\.\[([^\]]*)\]")
+TEST_ENVIRONMENT = re.compile(
+    r"pip install -r <\(python tools/(?:architecture/)?check_dependency_policy.py "
+    r"--print-test-environment ([\w-]+)\)"
+)
+RESTORED_TEST_ENVIRONMENT = re.compile(
+    r"uses:\s+\./\.github/actions/restore-([\w-]+)-environment\b"
+)
 QUOTED_EXPRESSION = re.compile(r'-m\s+"([^"]+)"')
 BARE_EXPRESSION = re.compile(r"-m\s+([A-Za-z_]\w*)")
 DISTRIBUTION = re.compile(r"[\w-]+")
@@ -113,7 +121,7 @@ def _distributions(requirements: list[str]) -> set[str]:
     return {distribution_name(requirement) for requirement in requirements}
 
 
-def _declared() -> tuple[dict[str, frozenset[str]], frozenset[str]]:
+def _declared() -> tuple[dict[str, frozenset[str]], frozenset[str], frozenset[str]]:
     """(distribution -> extras providing it, the core distributions).
 
     Aggregate extras (`all`, `interop-all`) are skipped: naming one would make a
@@ -122,7 +130,9 @@ def _declared() -> tuple[dict[str, frozenset[str]], frozenset[str]]:
     policy = load_toml(POLICY)
     aggregates = set(policy["aggregates"])
     providers: dict[str, set[str]] = {}
-    for extra, requirements in policy["extras"].items():
+    test_environments = policy.get("test_environments", {})
+    requirements_by_environment = policy["extras"] | test_environments
+    for extra, requirements in requirements_by_environment.items():
         if extra in aggregates:
             continue
         for distribution in _distributions(requirements):
@@ -130,10 +140,11 @@ def _declared() -> tuple[dict[str, frozenset[str]], frozenset[str]]:
     return (
         {name: frozenset(extras) for name, extras in providers.items()},
         frozenset(_distributions(policy["core"])),
+        frozenset(test_environments),
     )
 
 
-PROVIDERS, CORE = _declared()
+PROVIDERS, CORE, TEST_ENVIRONMENTS = _declared()
 
 
 def extras_for(name: str) -> frozenset[str]:
@@ -141,6 +152,8 @@ def extras_for(name: str) -> frozenset[str]:
     normalized = distribution_name(IMPORT_ALIASES.get(name, name))
     if normalized in CORE:
         return frozenset()
+    if normalized == "sympy":
+        return PROVIDERS.get(normalized, frozenset()) | frozenset({"cirq", "pennylane"})
     return PROVIDERS.get(normalized, frozenset())
 
 
@@ -229,7 +242,7 @@ def _job_blocks() -> list[tuple[str, str, str]]:
 
 
 def _tier_expressions(text: str) -> list[str]:
-    """The `-m` expressions of every `tools/ci_tier.py <tier>` this text invokes.
+    """The `-m` expressions of every `tools/ci/ci_tier.py <tier>` this text invokes.
 
     Read from the tier's command tuples rather than from their rendered text,
     which joins the arguments and loses the quoting around an expression.
@@ -273,7 +286,12 @@ def _installed_extras(text: str) -> frozenset[str]:
     distribution in the `dev` extra, so reading the whole line would credit the
     job with an extra it never asked for.
     """
-    extras: set[str] = set()
+    extras = set(TEST_ENVIRONMENT.findall(text)) & TEST_ENVIRONMENTS
+    extras.update(
+        environment
+        for environment in RESTORED_TEST_ENVIRONMENT.findall(text)
+        if environment in TEST_ENVIRONMENTS
+    )
     for line in _logical_lines(text):
         start = line.find("pip install")
         if start < 0:
@@ -285,7 +303,7 @@ def _installed_extras(text: str) -> frozenset[str]:
             )
         # A pinned package names the extra carrying it.
         for word in DISTRIBUTION.findall(command):
-            extras.update(extras_for(word))
+            extras.update(extras_for(word) - TEST_ENVIRONMENTS)
     if "./.github/actions/offline-cpu" in text:
         profile = re.search(r"(?m)^\s+profile: (\w+)-py", text)
         assert profile is not None
@@ -604,7 +622,7 @@ class Row(NamedTuple):
 
 def _audit() -> list[Row]:
     rows: list[Row] = []
-    for path in sorted((ROOT / "tests").rglob("test_*.py")):
+    for path in _test_files():
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
         relative = path.relative_to(ROOT).as_posix()
@@ -843,8 +861,8 @@ def test_the_lane_audit_reads_the_workflows_it_claims_to() -> None:
         }
     )
     assert coverage.expressions == (
-        "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton",
-        "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton",
+        "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render",
+        "(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render",
     )
     # A conjunction stays a conjunction: `and not qiskit` must not read as "any
     # of these names", which is what would hand a skipped test a clean bill.

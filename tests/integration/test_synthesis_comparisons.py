@@ -8,9 +8,9 @@ import torch
 import flagquantum as fq
 from flagquantum import synth
 from flagquantum.compiler import estimate_resources
-from flagquantum.compiler._construction.codegen.arithmetic import schedule_arithmetic
-from flagquantum.compiler._construction.frontend.python import capture
-from flagquantum.compiler._construction.scheduling.selection import ConstructionBudget
+from flagquantum.compiler.construction.codegen.arithmetic import schedule_arithmetic
+from flagquantum.compiler.construction.scheduling.selection import ConstructionBudget
+from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.ecosystem import InteropConversionError
 from flagquantum.runtime.execution_plan_contract import plan_execution_program
 from tests.synthesis_workflow_helpers import check_state
@@ -60,7 +60,7 @@ def candidate(function, strategy):
 def test_all_16_basis_inputs_and_both_xor_targets_on_real_cpu(strategy, function):
     lowered = candidate(function, strategy)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="torch",
         device="cpu",
         precision="complex128",

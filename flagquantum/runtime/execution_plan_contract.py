@@ -10,13 +10,14 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from flagquantum.core.ir.circuit import IR_VERSION, CircuitIR, IRSerializationError
+
 from ..core.contracts import (
     CapabilityContract,
     EstimatedResources,
     RequestedExecution,
     RuntimePlanContract,
 )
-from ..core.ir import IR_VERSION, CircuitIR, IRSerializationError
 from ..errors import PlanningError
 from ..version import __version__
 
@@ -34,7 +35,7 @@ NOISE_EXTENSION_VERSION = "1.0"
 _COMPILER_PIPELINE = "flagquantum.compiler.stable.v1"
 _FINGERPRINT_NAMES = ("program", "options", "environment", "compiler")
 _DECISION_FIELDS = {
-    "mode",
+    "method",
     "backend",
     "device",
     "target",
@@ -164,7 +165,7 @@ def attach_execution_contract(
     )
     device = _resolve_planned_device(resolved_options.device, backend=backend)
     decision = {
-        "mode": plan.state_mode,
+        "method": plan.state_mode,
         "backend": backend,
         "device": device,
         "target": resolved_options.target,
@@ -235,7 +236,8 @@ def plan_from_dict(payload: Mapping[str, Any]) -> ExecutionPlan:
         None,
     )
     if noise_extension is not None:
-        from ..noise import NoiseModel
+        from flagquantum.core.noise import NoiseModel
+
         from .planner import lower_noise_model
 
         noise_model = NoiseModel.from_dict(noise_extension["payload"])
@@ -248,7 +250,7 @@ def plan_from_dict(payload: Mapping[str, Any]) -> ExecutionPlan:
         recommended_mode=str(decision["recommended_mode"]),
         world_size=int(decision["world_size"]),
         shardable_wires=tuple(range(max(0, program.n_wires - 1))),
-        state_mode=str(decision["mode"]),
+        state_mode=str(decision["method"]),
         user_tier=(
             "production_distributed"
             if int(decision["world_size"]) > 1
@@ -435,6 +437,13 @@ def _validate_plan_payload(
     payload: Mapping[str, Any], *, compiler_identity: Mapping[str, str]
 ) -> dict[str, Any]:
     """Validate a historical data snapshot without authorizing its execution."""
+    return _inspect_plan_payload(payload, compiler_identity=compiler_identity)[0]
+
+
+def _inspect_plan_payload(
+    payload: Mapping[str, Any], *, compiler_identity: Mapping[str, str]
+) -> tuple[dict[str, Any], CircuitIR | None]:
+    """Retain the IR decoded during this validation, without cross-call reuse."""
     if not isinstance(payload, Mapping):
         raise TypeError("execution plan payload must be a mapping")
     values = dict(payload)
@@ -442,7 +451,7 @@ def _validate_plan_payload(
     if values["version"] in ("1.1", "1.2", "1.3"):
         from ._ising_plan import validate_ising_payload
 
-        return validate_ising_payload(values)
+        return validate_ising_payload(values), None
 
     program_payload = _require_mapping("program", values["program"])
     try:
@@ -514,7 +523,18 @@ def _validate_plan_payload(
         raise ExecutionPlanContractError(
             "unsupported_schema", "serialized ExecutionPlan must be a JSON object"
         )
-    return normalized
+    return normalized, program
+
+
+def _inspect_plan(plan: ExecutionPlan) -> tuple[dict[str, Any], CircuitIR]:
+    # Match the canonical transport ordering before decoding nested metadata.
+    snapshot = json.loads(canonical_json(_payload(plan)))
+    payload, program = _inspect_plan_payload(
+        snapshot, compiler_identity=_compiler_identity()
+    )
+    if program is None:
+        program = CircuitIR.from_dict(_require_mapping("program", payload["program"]))
+    return payload, program
 
 
 def validate_plan_environment(plan: ExecutionPlan) -> None:
@@ -528,6 +548,21 @@ def _validate_plan_environment_payload(payload: Mapping[str, Any]) -> None:
 
     decision = payload["decision"]
     backend = str(decision["backend"])
+    if backend in {"jax", "triton"}:
+        from .options_resolver import ResolvedExecutionOptions
+        from .simulation_routes import validate_simulation_route
+
+        resolved = dict(payload["resolved_options"])
+        resolved.pop("sources", None)
+        resolved.pop("schema", None)
+        resolved.pop("version", None)
+        validate_simulation_route(
+            backend,
+            str(decision["device"]),
+            program=CircuitIR.from_dict(payload["program"]),
+            options=ResolvedExecutionOptions(**resolved, sources=()),
+            world_size=int(decision["world_size"]),
+        )
 
     from .backend_registry import get_backend_capabilities
 
@@ -562,9 +597,7 @@ def _validate_plan_environment_payload(payload: Mapping[str, Any]) -> None:
 
 
 def plan_program(plan: ExecutionPlan) -> CircuitIR:
-    return CircuitIR.from_dict(
-        _require_mapping("ExecutionPlan.program", plan_to_dict(plan)["program"])
-    )
+    return _inspect_plan(plan)[1]
 
 
 def plan_execution_program(plan: ExecutionPlan) -> CircuitIR:
@@ -599,7 +632,7 @@ def _noise_model_from_payload(payload: Mapping[str, Any]) -> Any | None:
         )
     if not extensions:
         return None
-    from ..noise import NoiseModel
+    from flagquantum.core.noise import NoiseModel
 
     extension = _require_mapping("ExecutionPlan.extension", extensions[0])
     if extension["kind"] != NOISE_EXTENSION_KIND:
@@ -644,10 +677,12 @@ def _canonical_program(program: CircuitIR, plan: ExecutionPlan) -> CircuitIR:
 
 
 def _noise_extension(noise_model: Any) -> dict[str, object]:
-    from ..noise import NoiseModel
+    from flagquantum.core.noise import NoiseModel
 
     if not isinstance(noise_model, NoiseModel):
-        raise TypeError("noise_model must be a flagquantum.noise.NoiseModel or None")
+        raise TypeError(
+            "noise_model must be a flagquantum.core.noise.NoiseModel or None"
+        )
     return {
         "namespace": NOISE_EXTENSION_NAMESPACE,
         "kind": NOISE_EXTENSION_KIND,
@@ -736,7 +771,7 @@ def _validate_extensions(extensions: Sequence[object]) -> None:
         raise ExecutionPlanContractError(
             "extension_incompatible", "unsupported executable plan extension"
         )
-    from ..noise import NoiseModel
+    from flagquantum.core.noise import NoiseModel
 
     try:
         noise_model = NoiseModel.from_dict(
@@ -759,6 +794,10 @@ def _resolved_mapping(resolved: ResolvedExecutionOptions) -> dict[str, object]:
 
 
 def _resolve_planned_device(device: str, *, backend: str) -> str:
+    if backend == "jax" and device.startswith("cpu:"):
+        # Unified admission has already verified the index on the JAX runtime.
+        # The Torch bridge uses host tensors even when JAX has several CPU devices.
+        return device
     from .backend_registry import resolve_device
 
     try:
@@ -834,7 +873,7 @@ def _require_mapping(name: str, value: object) -> dict[str, Any]:
 
 
 def _validate_decision(decision: Mapping[str, object]) -> None:
-    if decision["mode"] not in {
+    if decision["method"] not in {
         "statevector",
         "mps",
         "tensor_network",
@@ -842,7 +881,7 @@ def _validate_decision(decision: Mapping[str, object]) -> None:
         "stabilizer",
     }:
         raise ExecutionPlanContractError(
-            "identity_mismatch", f"invalid planned mode {decision['mode']!r}"
+            "identity_mismatch", f"invalid planned method {decision['method']!r}"
         )
     for name in ("backend", "device", "target", "precision", "recommended_mode"):
         if not isinstance(decision[name], str) or not decision[name]:

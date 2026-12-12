@@ -1,5 +1,28 @@
 # A100 runner pool
 
+## Four GPU pairs deployed on 2026-12-10
+
+The eight A100-SXM4 40-GiB devices now have four independent runner entries:
+`fq-a100-gpu-pair-01` through `fq-a100-gpu-pair-04`, assigned physical devices
+0/1, 2/3, 4/5 and 6/7 respectively. All carry `flagquantum-a100-pair`; each has
+its own UID, credentials, home, log and local shared-memory workspace. The old
+`gpu08` service is stopped with autostart disabled to prevent overlapping use.
+The existing preparation script restores pair configuration on restart.
+
+Both complete GPU controllers prefer this capability pool, with A800-171 and
+A800-172 as alternatives. GitHub admits one job per runner, allowing four
+independent jobs. Selection filters physical devices by `FQ_GPU_ASSIGNED_DEVICES`
+before setting CUDA visibility. Pair attempts have independent workflow locks;
+A800 whole-host locks remain shared with their scheduled lanes. This is
+cooperative scheduling isolation, not a hostile-code device security boundary.
+All four pairs share one physical-host failure domain.
+
+Host scripts `configure-gpu-pairs.py`, `fix-pair-runtime.py` and
+`register-gpu-pairs.py` are installed under the existing runner bin directory.
+Registration accepts a short-lived token over stdin and retains credentials
+on persistent storage. Local application and job directories avoid the shared
+filesystem metadata latency observed during Git source recovery.
+
 The dedicated A100 node serves this repository with sixteen CPU runners named
 `fq-a100-cpu01` through `fq-a100-cpu16`, and one GPU runner named
 `fq-a100-gpu08`. Fourteen ordinary CPU registrations have the `flagquantum-a100-cpu` label.
@@ -17,9 +40,14 @@ HTTPS Git route without adding checkout credentials. Source restoration clears
 sparse checkout state, dirty files and files left by preceding jobs.
 
 Quality checks need full Git history for evidence provenance and retain the A100
-pool's existing authenticated Git transport. Coverage aggregation also retains that pool; manual source hygiene uses the entry pool. A800 CPU compatibility, smoke/unit, runtime, coverage and distributed contract
-jobs retain their dedicated label and verified source transport. The long suites
-use the measured A800 service budget rather than a two-worker general-pool slot;
+pool's existing authenticated Git transport. Coverage aggregation also retains
+that pool; manual source hygiene uses the entry pool. Reference correctness jobs
+use the general pool so their thirty-two shards can run without a seven-job
+cap. Coverage planning uses the explicitly provisioned BW1100 CPU pool, whose
+capacity avoids waiting behind the ten A800 CPU slots. A800 CPU compatibility,
+smoke/unit, runtime, coverage and distributed contract jobs retain their
+dedicated label and verified source transport. The long A800 suites use the
+measured A800 service budget rather than a two-worker general-pool slot;
 the eight A800 services per host each expose 12 CPU time units and 64 GiB,
 admitting six coverage workers or one eight-rank distributed launcher. The
 aggregate CPU ceiling remains 96 units per host. macOS,
@@ -54,10 +82,10 @@ A800 dedicated labels: those jobs depend on their original host environments.
 
 ## Linux prerequisites without hosted capacity
 
-For same-repository pull requests and trusted push/manual runs, the CI source
-producer, GPU source producer and source-hygiene checks use
-`flagquantum-a100-cpu-entry`. Installed-wheel main smoke, quality and coverage
-aggregation continue to use the fourteen ordinary `flagquantum-a100-cpu` slots. This pool already supplies private Unix
+For same-repository pull requests, CI and GPU planning use
+`flagquantum-a100-cpu-entry`. GPU dispatch controllers use
+`flagquantum-a100-cpu`. Source publication and source hygiene use hosted
+runners. The entry pool supplies private Unix
 accounts, workspaces, temporary directories and tool caches, and the Git
 transport needed for checkout. The general pool includes hosts whose HTTPS Git
 route is unreliable, so source checkout is not routed to that broader pool.
@@ -75,8 +103,9 @@ remain enforced. Main smoke retains its Torch 2.10 floor and runs outside the
 source checkout. Trusted concurrency groups include the workflow run identity;
 fork fallback retains its hosted capacity buckets.
 
-This removes the hosted source-preparation dependency for trusted CPU/GPU
-fan-out. Full CI still includes hosted CUDA-Q preparation, Ubuntu 22.04 GCC 11
+Trusted planning and GPU dispatch can begin on the self-hosted pool. The source
+publisher uploads the GPU packs once for its dispatched workers. Full CI
+still includes hosted CUDA-Q preparation, Ubuntu 22.04 GCC 11
 package certification, Linux wheel containers, macOS and Windows. Their
 platform/dependency contracts are retained, so hosted congestion can still delay
 complete CI. Existing queued runs keep the workflow revision with which they
@@ -112,7 +141,13 @@ claims additionally require exact-head CI, real source-artifact round trips,
 installed-wheel smoke and required GPU validation; the example alone does not
 certify runner isolation or performance.
 
-## Two reserved entry registrations
+## Shared entry registrations
+
+All sixteen A100 CPU registrations now carry `flagquantum-a100-cpu-entry`.
+The entry pool and existing CPU jobs share these physical slots. Adding
+the entry label preserves each registration's existing selectors.
+
+### Historical two-slot reservation
 
 The reservation partitions existing registrations; it creates no runner, Unix
 account, host, CPU affinity, memory quota, GPU access, or additional capacity.
@@ -134,8 +169,8 @@ After reviewing this PR, inspect the repository-scoped label plan with the
 existing authenticated `gh` CLI and Python 3.10 or later:
 
 ```bash
-python tools/configure_a100_entry_pool.py
-python tools/configure_a100_entry_pool.py --apply
+python tools/validation/configure_a100_entry_pool.py
+python tools/validation/configure_a100_entry_pool.py --apply
 ```
 
 Both reserved registrations must be online and idle. The default command only
@@ -182,9 +217,17 @@ runs the existing native circuit and backend regressions. GPU validation exercis
 existing eight-rank NCCL sharded forward and gradient differentials against dense
 references. These are correctness checks, not a scalability performance claim.
 
-Without `validate_pool=true`, the workflow retains its existing one- and two-GPU
-gates. A100 validation uses `flagquantum-accelerator-a100` and can run alongside
-A800 GPU work. A800 local and scheduled jobs retain `flagquantum-accelerator`
+The ordinary one- and two-GPU gates now use hosted bounded controllers. Both
+first use the four-pair A100 capability label, then try A800-171 and A800-172.
+GitHub assigns each A100 job to an available pair. Each attempt runs the full existing gate on
+the exact source revision. Admission is bounded to three minutes, and an
+assigned host waits at most one minute for idle physical devices. Infrastructure
+failures can switch hosts only after the previous run completes or cancellation
+is confirmed; scientific failures are terminal. Artifacts identify actual
+hardware, and CUDA/NCCL requirements remain in force. A100 pair attempts use
+independent per-ticket concurrency groups and can run alongside each other
+and A800 GPU work. The whole-host A100 runner stays stopped to prevent
+overlapping device assignments. A800 local and scheduled jobs retain `flagquantum-accelerator`
 because the multi-node lane occupies both A800 hosts. Scheduled single-host jobs
 are pinned to A800-172 so they cannot use the A100 host under the A800 lock.
 
@@ -301,7 +344,7 @@ are using them.
 On Linux with the optional SDK, a user can run:
 
 ```bash
-python -m examples.cudaq_bell_export
+python -m examples.ecosystem.cudaq_bell_export
 ```
 
 Expected output on each certified version:

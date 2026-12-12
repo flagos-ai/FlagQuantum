@@ -8,12 +8,26 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 
-from ...core.ir import CircuitIR
-from ...core.operator_schema import canonical_opcode
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.simulation.statevector.dense_fusion_cpu import (
+    _cpu_cx_rzz_swap_fusion_enabled,
+)
+from flagquantum.simulation.statevector.diagonal_cpu import (
+    _apply_disjoint_diagonal_regions_cpu,
+)
+from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
+    _apply_diagonal_matrix,
+)
+from flagquantum.simulation.statevector.program import (
+    _StatevectorCXSequenceRZZSwapStep,
+    _StatevectorSwapSequenceStep,
+)
+
+from ...core.operators.schema import canonical_opcode
 from ...core.runtime_config import runtime_config
 from ..gate_matrix import gate_matrix as _gate_matrix
-from ..native_cpu.permutation import native_cpu_cx_rzz_swap_available
-from ..native_cpu.rotation import native_cpu_hadamard_controlled_phase_available
+from ..kernels.native_cpu.permutation import native_cpu_cx_rzz_swap_available
+from ..kernels.native_cpu.rotation import native_cpu_hadamard_controlled_phase_available
 from .batching import (
     _cpu_statevector_batch_budget_for_program,
     _cpu_statevector_batch_chunk_size,
@@ -52,25 +66,11 @@ from .fusion_config import (
     _cpu_disjoint_dense_max_wires,
     _cpu_hadamard_controlled_phase_fusion_enabled,
 )
-from .measurement_ops import (
-    _expectation_from_operators as _expectation_from_operators,
-)
-from .measurement_ops import (
-    _expectation_pauli_string as _expectation_pauli_string,
-)
-from .measurement_ops import (
-    _expectation_z as _measurement_expectation_z,
-)
-from .measurement_ops import (
-    _sample_statevector as _sample_statevector,
-)
 from .operations import (
     _CPU_DISJOINT_DENSE_MAX_WIRES,
     _CX_SEQUENCE_GATHER_MINIMUM_LENGTH,
     _apply_cx_permutation,
     _apply_cx_sequence_gather,
-    _apply_diagonal_matrix,
-    _apply_disjoint_diagonal_regions_cpu,
     _apply_fixed_permutation,
     _apply_matrix,
     _apply_rx_rz_loop,
@@ -78,7 +78,6 @@ from .operations import (
     _apply_single_wire_matrix,
     _compile_statevector_program,
     _cpu_cross_wire_diagonal_fusion_enabled,
-    _cpu_cx_rzz_swap_fusion_enabled,
     _cpu_cx_sequence_gather_enabled,
     _cpu_disjoint_single_wire_fusion_enabled,
     _cpu_single_wire_elementwise_enabled,
@@ -86,7 +85,6 @@ from .operations import (
     _diagonal_region,
     _fused_gate_matrix,
     _StatevectorCrossWireDiagonalStep,
-    _StatevectorCXSequenceRZZSwapStep,
     _StatevectorCXSequenceStep,
     _StatevectorDenseRegion,
     _StatevectorDisjointDenseStep,
@@ -94,7 +92,6 @@ from .operations import (
     _StatevectorGateStep,
     _StatevectorProgramStep,
     _StatevectorRXRZLoopStep,
-    _StatevectorSwapSequenceStep,
     _triton_parameterized_single_qubit_matrix_enabled,
     _triton_ry_rz_pair_enabled,
     _triton_single_qubit_loop_enabled,
@@ -268,20 +265,11 @@ def _apply_gate_matrix(
     uses_diagonal_kernel: bool,
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
 ) -> torch.Tensor:
-    """Apply one already-built gate matrix with the kernel that fits it.
+    """Apply an already-built matrix through its admitted numerical kernel.
 
-    ``_apply_matrix`` lays the state out, permutes the gate's qubits to the front
-    and permutes back, which a single-qubit gate does not need.
-    ``_apply_diagonal_matrix`` keeps the layout but replaces the batched matmul
-    with an elementwise multiply, which only a diagonal matrix may take.
-
-    ``uses_diagonal_kernel`` says the matrix is known to be diagonal, so the
-    diagonal kernel is available here. It is not a preference: where the
-    elementwise single-qubit kernel applies as well, that kernel wins, because it
-    drops the layout permutation the diagonal kernel still pays for, and it
-    agrees with both of them to under an ulp on every shape measured. It is not
-    bitwise equal to either, which is why the switch licensing it is off by
-    default.
+    The diagonal flag expresses an established matrix property. The optional
+    elementwise CPU route stays behind its policy because it can differ from
+    bmm by an ulp; see the Statevector README for the layout and precision rules.
     """
 
     if _use_elementwise_single_wire(state, wires):
@@ -844,6 +832,16 @@ def _execute_statevector_program(
                 output = dispatched
                 continue
         carries_matrix = instruction.matrix is not None
+        if not carries_matrix and name == "ccx" and output.device.type == "cpu":
+            output = _apply_fixed_permutation(
+                output,
+                name,
+                instruction.wires,
+                circuit.n_qubits,
+                inplace=owns_output,
+            )
+            owns_output = True
+            continue
         if not carries_matrix and name in {"x", "cx", "swap"}:
             output = _apply_fixed_permutation(
                 output, name, instruction.wires, circuit.n_qubits
@@ -1203,12 +1201,6 @@ def state(circuit: Circuit, *, refresh: bool = False) -> torch.Tensor:
             runtime["statevector_batch_assembly"] = assembly
     circuit._state_cache = output
     return output
-
-
-def _expectation_z(circuit: Circuit, wires: tuple[int, ...]) -> torch.Tensor:
-    """Evaluate Z signs read from bit ``n_wires - 1 - wire``."""
-
-    return _measurement_expectation_z(circuit, wires)
 
 
 def run_local_statevector(
