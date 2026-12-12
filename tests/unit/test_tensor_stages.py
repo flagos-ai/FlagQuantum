@@ -1,6 +1,7 @@
 import pytest
 import torch
 
+from flagquantum.simulation.kernels.triton.numerics import LayoutBMMRankError
 from flagquantum.simulation.tensor_network.models import (
     PairContractionStep,
     TensorNetworkNode,
@@ -50,7 +51,7 @@ def test_pair_steps_and_compiled_stages_match_matmul():
 
 def test_pair_fallback_is_owned_by_simulation(monkeypatch):
     def reject_fused_layout(*args, **kwargs):
-        raise ValueError("layout-aware fused BMM supports at most 8 axes per group")
+        raise LayoutBMMRankError("test layout exceeds addressable rank")
 
     monkeypatch.setattr(
         "flagquantum.simulation.tensor_network.stages.einsum_pair_by_labels",

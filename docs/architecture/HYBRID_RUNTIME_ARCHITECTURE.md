@@ -32,7 +32,7 @@ layer = fq.Module(
     circuit_builder,
     n_parameters=2,
     policy=fq.RuntimePolicy(
-        execution_options=fq.ExecutionOptions(
+        options=fq.ExecutionOptions(
             backend="jax",
             allow_backend_fallback=True,
         ),

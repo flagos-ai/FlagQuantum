@@ -1,5 +1,7 @@
 # API Change Proposals
 
+- [Unified simulation backend and device selection](FQ-SIMULATION-BACKEND-DEVICE-20261209.md)
+
 One document per approved or proposed change to the Stable Core public API,
 named `FQ-<AREA>-<DATE>.md`. Each records the decision, authorization,
 compatibility analysis, and the evidence that the change is verified.

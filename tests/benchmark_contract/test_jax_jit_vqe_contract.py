@@ -6,8 +6,8 @@ import pytest
 pytestmark = pytest.mark.benchmark_contract
 
 RESULTS = (
-    Path("benchmarks/results/local/jax_jit_vqe_multidepth_a800.json"),
-    Path("benchmarks/results/local/jax_jit_vqe_20q_a800.json"),
+    Path("artifacts/benchmarks/local/jax_jit_vqe_multidepth_a800.json"),
+    Path("artifacts/benchmarks/local/jax_jit_vqe_20q_a800.json"),
 )
 
 

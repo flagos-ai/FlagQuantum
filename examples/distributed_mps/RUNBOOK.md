@@ -84,7 +84,7 @@ timeout --signal=TERM --kill-after=30s 2h \
 ```
 
 Keep generated payloads outside the source tree or publish a curated result
-under `benchmarks/results/` only after review and sanitization.
+under `artifacts/benchmarks/` only after review and sanitization.
 The current frozen capacity profile is not assumed to fail on four GPUs.
 If it completes, the emitted artifact correctly records no four-GPU capacity
 failure and the eight-GPU `capacity_gate` remains blocked. Select and freeze a

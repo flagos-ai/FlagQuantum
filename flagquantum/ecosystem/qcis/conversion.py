@@ -6,7 +6,8 @@ import math
 import re
 from typing import NoReturn
 
-from ...core.ir import CircuitIR, Instruction, MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, MeasurementNode
+
 from ..contracts import (
     InteropConversionError,
     InteropConversionIssue,

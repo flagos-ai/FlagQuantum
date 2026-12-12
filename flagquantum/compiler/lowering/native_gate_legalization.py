@@ -32,11 +32,11 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from functools import partial
 from typing import Any
 
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
-from ...core.operator_schema import canonical_opcode, get_operator_schema
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+
 from ...core.target_capabilities import (
     CapabilityRequirement,
     ComparisonOperator,
@@ -50,11 +50,6 @@ from ...core.target_capabilities import (
     match_target_capabilities,
 )
 from ...errors import CompilationError
-
-# `GateDecompositionRecord` is re-exported rather than defined here so that both
-# import paths name one class object.
-from ..basis_conversion import GateDecompositionRecord
-from ..basis_translation import translate
 from ..optimization.one_qubit_synthesis import (
     HALF_PI_PULSE_OPCODES,
     Z_ROTATION_OPCODES,
@@ -65,6 +60,11 @@ from ..optimization.two_qubit_synthesis import (
     SUPERCONTROLLED_ENTANGLERS,
     synthesize_two_qubit,
 )
+
+# `GateDecompositionRecord` is re-exported rather than defined here so that both
+# import paths name one class object.
+from .basis_conversion import GateDecompositionRecord
+from .basis_translation import translate
 
 
 class NativeGateLegalizationError(CompilationError):
@@ -98,11 +98,6 @@ class NativeGateLegalizationResult:
 class _NativeGateDescriptor:
     opcode: str
     parameters: frozenset[str]
-
-    def supports(self, instruction: Instruction) -> bool:
-        schema = get_operator_schema(instruction.name)
-        required = frozenset(schema.parameters if schema is not None else ())
-        return required <= self.parameters
 
 
 def _descriptor(raw: Any) -> _NativeGateDescriptor:
@@ -185,9 +180,15 @@ def _supports(
     descriptors: Mapping[str, tuple[_NativeGateDescriptor, ...]],
     instruction: Instruction,
 ) -> bool:
-    return any(
-        item.supports(instruction) for item in descriptors.get(instruction.name, ())
-    )
+    return _supports_opcode(descriptors, instruction.name)
+
+
+def _supports_opcode(
+    descriptors: Mapping[str, tuple[_NativeGateDescriptor, ...]], opcode: str
+) -> bool:
+    schema = get_operator_schema(opcode)
+    required = frozenset(schema.parameters if schema is not None else ())
+    return any(required <= item.parameters for item in descriptors.get(opcode, ()))
 
 
 def _z_rotation_opcode(
@@ -313,15 +314,15 @@ def _local_replacement(
 
 
 def _identity(
-    source: CircuitIR,
-    result: CircuitIR,
+    source_content_hash: str,
+    result_content_hash: str,
     snapshot: TargetCapabilitySnapshot,
     native_opcodes: tuple[str, ...],
     decompositions: tuple[GateDecompositionRecord, ...],
 ) -> str:
     payload = {
-        "source_content_hash": source.content_hash,
-        "result_content_hash": result.content_hash,
+        "source_content_hash": source_content_hash,
+        "result_content_hash": result_content_hash,
         "target_snapshot_id": snapshot.snapshot_id,
         "native_opcodes": native_opcodes,
         "decompositions": [
@@ -356,11 +357,14 @@ def legalize_native_gates(
     descriptors = _native_descriptors(snapshot, evaluated_at=evaluated_at)
     z_rotation = _z_rotation_opcode(descriptors)
     pulse_opcode = _half_pi_pulse_opcode(descriptors)
+    supported_opcodes = frozenset(
+        opcode for opcode in descriptors if _supports_opcode(descriptors, opcode)
+    )
 
     instructions: list[Instruction] = []
     records: list[GateDecompositionRecord] = []
     for index, instruction in enumerate(ir.instructions):
-        if _supports(descriptors, instruction):
+        if instruction.name in supported_opcodes:
             instructions.append(instruction)
             continue
         if instruction.matrix is not None:
@@ -377,7 +381,7 @@ def legalize_native_gates(
         else:
             replacement = translate(
                 instruction,
-                can_run=partial(_supports, descriptors),
+                can_run=lambda candidate: candidate.name in supported_opcodes,
                 z_rotation=z_rotation,
                 pulse_opcode=pulse_opcode,
             )
@@ -386,7 +390,7 @@ def legalize_native_gates(
                     f"instruction {instruction.name!r} is not native and has no verified decomposition"
                 )
         for item in replacement:
-            if not _supports(descriptors, item):
+            if item.name not in supported_opcodes:
                 raise NativeGateLegalizationError(
                     f"decomposition of {instruction.name!r} requires unsupported native gate {item.name!r}"
                 )
@@ -407,15 +411,23 @@ def legalize_native_gates(
     result = replace(ir, instructions=tuple(instructions)) if records else ir
     native_opcodes = tuple(sorted(descriptors))
     decompositions = tuple(records)
+    # Reuse within this identity construction only. Circuit tensors can mutate
+    # between calls, and result construction still validates the source afresh.
+    source_content_hash = ir.content_hash
+    result_content_hash = source_content_hash if result is ir else result.content_hash
     return NativeGateLegalizationResult(
         source_program=ir,
         program=result,
-        source_content_hash=ir.content_hash,
+        source_content_hash=source_content_hash,
         target_snapshot_id=snapshot.snapshot_id,
         native_opcodes=native_opcodes,
         decompositions=decompositions,
         legalization_identity=_identity(
-            ir, result, snapshot, native_opcodes, decompositions
+            source_content_hash,
+            result_content_hash,
+            snapshot,
+            native_opcodes,
+            decompositions,
         ),
     )
 

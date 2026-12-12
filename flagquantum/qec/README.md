@@ -48,6 +48,40 @@ result = run_repetition_memory_experiment(
 print(result.logical_error_rate)
 ```
 
+## Run a batch experiment with the bundled matcher
+
+Choose `decoder="sparse_blossom"` in `run_memory_experiment` or
+`run_stim_experiment` to decode a batch with FlagQuantum's bundled Sparse
+Blossom C++ solver. The experiment needs Stim for sampling. The solver is
+included in the FlagQuantum wheel and uses no PyMatching Python package.
+
+```python
+from flagquantum.qec import (
+    PhenomenologicalNoise,
+    RotatedSurfaceCode,
+    build_memory_circuit,
+)
+from flagquantum.qec.execution.experiments import run_memory_experiment
+
+memory = build_memory_circuit(RotatedSurfaceCode(distance=3), rounds=3)
+result = run_memory_experiment(
+    memory,
+    noise=PhenomenologicalNoise(data_flip=0.005, measurement_flip=0.005),
+    decoder="sparse_blossom",
+    shots=4096,
+    batch_size=1024,
+    seed=23,
+)
+print(result.logical_error_rate, result.confidence_interval)
+```
+
+The experiment samples the original noisy circuit, using Stim's graphlike DEM
+decomposition to choose matching weights. Uniform Pauli channels can be
+represented as equivalent depolarizing channels during DEM construction.
+The backend accepts one matching edge per detector pair and up to 64 logical
+observables. Unsupported graphs raise a capability error. Fixed-point edge
+weights can give very close paths equal matching cost.
+
 ## Declare a code and its detection layout
 
 The `codes` package holds the code records and `circuit.py` turns one into a memory
@@ -570,10 +604,12 @@ carries one X-type and one Z-type stabilizer, so the two check blocks are the sa
 matrix and the patch is read out in either basis; and a face on the triangle's
 edge spans four qubits while a face in its bulk spans six, so one data fault
 lights three detectors and the model is **not** graphlike — the matcher refuses it
-and the belief-propagation decoder answers it. The distance is searched for over
-the derived matrices exactly as it is for a code a caller writes, so the reported
-distance is a property of the patch and not of the logical string the record
-declares. At distance three that patch is the Steane code under a relabelling of
+and the belief-propagation decoder answers it. The distance is proved over the derived matrices by an exact syndrome
+trellis: prefixes sharing unfinished check parities retain only their minimum
+weight. For this self-dual one-logical-qubit code, odd kernel words are exactly
+the logical coset. The bounded live-check width makes distances through fifteen
+practical without skipping validation or assuming the requested distance. Wider
+frontiers and other code shapes retain the exact subset search. At distance three that patch is the Steane code under a relabelling of
 its wires; the family grows away from it, and either way nothing downstream can
 tell which route produced the record.
 
@@ -778,14 +814,15 @@ itself, since a readout is flipped in the basis it is read in.
 
 ## Bind a channel to a gate
 
-`flagquantum.noise.NoiseModel` is the second record the three entry points accept,
+`flagquantum.core.noise.NoiseModel` is the second record the three entry points accept,
 and which record you state is what selects the grammar. It names gates rather than
 round boundaries, and its fault follows the gate its rule matched, once per round
 that gate appears in. That is where upstream CUDA-Q places a channel bound to a
 named gate: the channel acts on the state the gate leaves behind.
 
 ```python
-from flagquantum.noise import NoiseModel, bit_flip_channel
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import bit_flip_channel
 from flagquantum.qec import DetectorErrorModel, RotatedSurfaceCode, build_memory_circuit
 
 circuit = build_memory_circuit(RotatedSurfaceCode(distance=3), rounds=3)
@@ -817,12 +854,12 @@ than dropped so the model cannot be silently thinner than the record.
 Two sentences in the paragraphs above are earlier readings, corrected here rather
 than left standing, and both corrections were read off the tree. The engine does
 execute one channel, but the merged sampler does not conjugate it:
-[channels.py](../noise/channels.py) declares `y_flip_channel`, and
+[channels.py](../core/operators/channels.py) declares `y_flip_channel`, and
 [sampling.py](execution/sampling.py) places each of the three data families as its own channel
 at the one data location, which is the reading the paragraph before this one states
 and the reason a pair rate is one draw at one family's rate rather than a
 conjugation around the engine's flip. And a fault placed after a named gate does
-have a location: `flagquantum.noise.NoiseModel` is a record the sampler accepts
+have a location: `flagquantum.core.noise.NoiseModel` is a record the sampler accepts
 beside `PhenomenologicalNoise`, and a gate-bound fault is placed immediately after
 the gate its rule matched -- the grammar the section below states. What the
 paragraph before this one keeps is the part that is still refused by name on both
@@ -1273,7 +1310,7 @@ parity-check matrices, [dem/text.py](dem/text.py) for the stim text reader,
 
 ```bash
 python -m pytest tests/qec -q
-python tools/check_architecture.py
+python tools/architecture/check_architecture.py
 ```
 
 Check syndrome histories, correction actions, and final logical outcomes for
@@ -1284,3 +1321,14 @@ separate statistical and scaling evidence.
 [Feedback modes and model boundaries](IMPLEMENTATION.md) explain the supported
 profiles. This reference experiment does not establish general FTQC or
 hard-real-time hardware feedback.
+
+## Internal aliases and frozen compatibility
+
+Internal callers import existing defining owners directly. Retire unused aliases
+only after checking frozen namespace, replacement-definition and pickle locators
+in the QEC historical-retirement contract and original fixtures. The
+[QEC alias record](../../docs/development/migration/qec-private-binding-retirement.md)
+itemizes the retained bindings.
+
+Internal algorithms use defining helper owners even when a frozen historical
+namespace must retain the same helper for serialized or published compatibility.

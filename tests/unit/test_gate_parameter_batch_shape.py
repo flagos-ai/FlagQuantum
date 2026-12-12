@@ -33,7 +33,7 @@ def _z_expectation(circuit, mode: str = "statevector") -> torch.Tensor:
     result = fq.run(
         circuit,
         outputs=fq.expectation(fq.Z(0)),
-        options=fq.ExecutionOptions(mode=mode),
+        options=fq.ExecutionOptions(method=mode),
     )
     return result.expectation().reshape(-1)
 

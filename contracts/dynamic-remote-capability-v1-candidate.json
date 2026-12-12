@@ -34,8 +34,8 @@
     "semantic_ir": "flagquantum.CircuitIR@1.0",
     "dynamic_feature_vocabulary": "flagquantum.runtime.dynamic.conformance.DynamicFeatureSet",
     "target_capability_authority": "flagquantum.core.target_capabilities",
-    "provider_projection": "flagquantum.deployment.CloudBackendProfile",
-    "provider_boundary": "flagquantum.remote.qpu",
+    "provider_projection": "flagquantum.compute.remote.package.CloudBackendProfile",
+    "provider_boundary": "flagquantum.compute.remote.qpu",
     "execution": "flagquantum.run",
     "result": "flagquantum.ExecutionResult"
   },

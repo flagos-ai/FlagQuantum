@@ -132,7 +132,7 @@ These are scoped small-sample observations, not a fixed failure-count contract.
 ## Collected bounded observations
 
 The clean producer was `d6deab509391bfdbd97ade7d92d05a18c41bdda6`.
-[All cell outcomes and raw successful reports](evidence/qec_compatibility_matrix_cpu_20261024.json)
+[All cell outcomes and raw successful reports](../../artifacts/validation/qec_compatibility_matrix_cpu_20261024.json)
 retain all four observations per completed cell, including warmup, source and
 versions, exact workload, thread settings and resource meaning. Collection
 commands retain their arguments with only the destination path normalized;

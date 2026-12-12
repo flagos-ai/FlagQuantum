@@ -10,17 +10,32 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from itertools import product
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import torch
 
-from ...core.ir import CircuitIR, MeasurementNode, ensure_circuit_ir
-from ...core.operator_schema import canonical_opcode, get_operator_schema
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circuit_ir
+from flagquantum.core.operators.channels import KrausChannel
+from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+from flagquantum.simulation.pauli_propagation.clifford import (
+    _ADJOINT_GATES,
+    _conjugate_step,
+)
+
 from ...errors import CapabilityError, FlagQuantumError, ValidationError
-from ...noise import KrausChannel
 from ._gate_expansions import GATE_EXPANSIONS, expand_gate
-from ._validation import _pauli_letters, _validate_seed, _validate_shots
+from ._validation import (
+    _bounded_stim_expansion,
+    _pauli_letters,
+    _validate_seed,
+    _validate_shots,
+    _validate_stim_experiment_source,
+)
+from ._validation import (
+    _validate_stim_reference as _validate_stim_reference,
+)
 
 # FlagQuantum opcode -> engine gate name. Only Clifford gates appear here, and
 # the mapping is total over the Clifford subset of the operator schema: an
@@ -115,63 +130,6 @@ _PAULI_MATRICES: dict[str, torch.Tensor] = {
 # A branch matrix comes from a channel the caller built, so it is compared against
 # a Pauli at the tolerance the channel class itself uses.
 _PAULI_TOLERANCE = 1e-6
-
-# The Pauli algebra the readout entry point works in. A tracked Pauli is one
-# letter per qubit plus a single `i`-power, so `i**phase * letters` is the
-# operator; the letters alone would lose every sign, because `X Z = -i Y`. The
-# product table is written out rather than generated from a closed form so a
-# reader can check each row against `X Z = -i Y` and `Z X = i Y`.
-_PAULI_PRODUCTS: dict[tuple[str, str], tuple[str, int]] = {
-    ("I", "I"): ("I", 0),
-    ("I", "X"): ("X", 0),
-    ("I", "Y"): ("Y", 0),
-    ("I", "Z"): ("Z", 0),
-    ("X", "I"): ("X", 0),
-    ("X", "X"): ("I", 0),
-    ("X", "Y"): ("Z", 1),
-    ("X", "Z"): ("Y", 3),
-    ("Y", "I"): ("Y", 0),
-    ("Y", "X"): ("Z", 3),
-    ("Y", "Y"): ("I", 0),
-    ("Y", "Z"): ("X", 1),
-    ("Z", "I"): ("Z", 0),
-    ("Z", "X"): ("Y", 1),
-    ("Z", "Y"): ("X", 3),
-    ("Z", "Z"): ("I", 0),
-}
-
-# A Clifford gate conjugates each single-qubit generator into a Pauli, so four
-# images describe it completely: `X` and `Z` on each qubit of its support, in
-# support order, each as `(letters, i-power)`. A one-qubit gate uses the first two
-# images and its support is one qubit long, so the last two are never read. A
-# two-letter image is read onto the support in order. `CX` sends `X_a` to
-# `X_a X_b` and `Z_b` to `Z_a Z_b`, which is why the control's `Z` is the one that
-# is left alone.
-_CLIFFORD_IMAGES: dict[str, tuple[tuple[str, int], ...]] = {
-    "I": (("X", 0), ("Z", 0), ("X", 0), ("Z", 0)),
-    "X": (("X", 0), ("Z", 2), ("X", 0), ("Z", 2)),
-    "Y": (("X", 2), ("Z", 2), ("X", 2), ("Z", 2)),
-    "Z": (("X", 2), ("Z", 0), ("X", 2), ("Z", 0)),
-    "H": (("Z", 0), ("X", 0), ("Z", 0), ("X", 0)),
-    "S": (("Y", 0), ("Z", 0), ("Y", 0), ("Z", 0)),
-    "S_DAG": (("Y", 2), ("Z", 0), ("Y", 2), ("Z", 0)),
-    "SQRT_X": (("X", 0), ("Y", 2), ("X", 0), ("Y", 2)),
-    "SQRT_X_DAG": (("X", 0), ("Y", 0), ("X", 0), ("Y", 0)),
-    "CX": (("XX", 0), ("ZI", 0), ("IX", 0), ("ZZ", 0)),
-    "CZ": (("XZ", 0), ("ZI", 0), ("ZX", 0), ("IZ", 0)),
-    "CY": (("XY", 0), ("ZI", 0), ("ZX", 0), ("ZZ", 0)),
-    "SWAP": (("IX", 0), ("IZ", 0), ("XI", 0), ("ZI", 0)),
-}
-
-# The four gates whose inverse is a different gate. Every other gate in
-# `_GATE_NAMES` is its own inverse, which is why this table is not a mirror of
-# the image table.
-_ADJOINT_GATES: dict[str, str] = {
-    "S": "S_DAG",
-    "S_DAG": "S",
-    "SQRT_X": "SQRT_X_DAG",
-    "SQRT_X_DAG": "SQRT_X",
-}
 
 # One engine instruction: its name, its target list, and its arguments. A gate, a
 # reset, a measurement, and a channel instruction name qubit indices as targets; a
@@ -336,6 +294,25 @@ def sample_stabilizer(
     ir, request = _sampling_request(program, qubits=qubits, shots=shots)
     validated_seed = _validate_seed(seed)
     instructions = _clifford_instructions(ir)
+    assert request.shots is not None
+    if Path(__file__).with_name("_embedded_stim_profile.txt").is_file():
+        try:
+            from ._embedded_sampler import _EmbeddedSampler
+
+            operations: tuple[_EngineOperation, ...] = tuple(
+                (gate, wires, None) for gate, wires in instructions
+            ) + (
+                ("M", request.wires, None),
+            )
+            embedded = _EmbeddedSampler(operations, validated_seed, len(request.wires))
+            return embedded.sample(request.shots, bit_packed=False).to(
+                dtype=torch.int64
+            )
+        except (ImportError, OSError) as error:
+            raise StabilizerDependencyError(
+                "the embedded stabilizer engine could not be loaded; "
+                "use a compatible FlagQuantum embedded build"
+            ) from error
     circuit = _engine_circuit(instructions, request.wires)
     sampler = circuit.compile_sampler(seed=validated_seed)
     samples = sampler.sample(shots=request.shots)
@@ -364,60 +341,6 @@ class PauliReadout:
     letters: str
     phase: int
     expectation: int
-
-
-def _multiply_paulis(
-    letters: str,
-    phase: int,
-    image: str,
-    image_phase: int,
-) -> tuple[str, int]:
-    """Return the product of two tensor-product Paulis as letters and `i`-power."""
-
-    product: list[str] = []
-    total = phase + image_phase
-    for one, two in zip(letters, image, strict=True):
-        letter, power = _PAULI_PRODUCTS[(one, two)]
-        product.append(letter)
-        total += power
-    return "".join(product), total % 4
-
-
-def _conjugate_step(
-    gate: str,
-    support: tuple[int, ...],
-    letters: str,
-    phase: int,
-) -> tuple[str, int]:
-    """Return the tracked Pauli after one Clifford gate is pushed across it.
-
-    Only the gate's own support changes. `G P G^dagger` is the product of the
-    images of the tracked letters on that support, because `G^dagger G` is the
-    identity and a letter outside the support is conjugated to itself. `Y` is
-    `i * X * Z`, so a tracked `Y` contributes a factor of `i` of its own on top
-    of both of its images. Reading the tracked letters directly is what makes the
-    walk cost one step per instruction rather than one per qubit.
-    """
-
-    images = _CLIFFORD_IMAGES[gate]
-    tracked = "".join(letters[wire] for wire in support)
-    conjugated = "I" * len(support)
-    conjugated_phase = 0
-    for position, letter in enumerate(tracked):
-        if letter in "XY":
-            conjugated, conjugated_phase = _multiply_paulis(
-                conjugated, conjugated_phase, *images[2 * position]
-            )
-        if letter in "ZY":
-            conjugated, conjugated_phase = _multiply_paulis(
-                conjugated, conjugated_phase, *images[2 * position + 1]
-            )
-        if letter == "Y":
-            conjugated_phase += 1
-    updated = list(letters)
-    for offset, wire in enumerate(support):
-        updated[wire] = conjugated[offset]
-    return "".join(updated), (phase + conjugated_phase) % 4
 
 
 def pauli_readout(
@@ -1013,7 +936,7 @@ def _prepare_noisy_measurements(
     terminal_qubits: Sequence[int] | None = None,
     seed: int | None = None,
 ) -> _PreparedMeasurements:
-    """Compile the existing positioned-noise grammar once; keep SDK state here."""
+    """Compile the positioned-noise grammar once behind the measurement boundary."""
 
     ir = _measurement_record_ir(program)
     validated_seed = _validate_seed(seed)
@@ -1031,38 +954,27 @@ def _prepare_noisy_measurements(
             "sampling requires at least one recorded measurement; the program "
             "records none and no terminal qubit was requested"
         )
+    columns = recorded + len(selected)
+    if Path(__file__).with_name("_embedded_stim_profile.txt").is_file():
+        try:
+            from ._embedded_sampler import _EmbeddedSampler
+
+            if selected:
+                operations += ((_MEASURE_ENGINE_NAME, selected, None),)
+            return _PreparedMeasurements(
+                _EmbeddedSampler(operations, validated_seed, columns), columns
+            )
+        except (ImportError, OSError) as error:
+            raise StabilizerDependencyError(
+                "the embedded stabilizer engine could not be loaded; "
+                "use a compatible FlagQuantum embedded build"
+            ) from error
     circuit = _noisy_engine_circuit(operations, selected)
-    sampler = circuit.compile_sampler(seed=validated_seed)
-    return _PreparedMeasurements(sampler, recorded + len(selected))
-
-
-def _bounded_stim_expansion(program: Any) -> int:
-    """Count repeated instructions before asking the SDK to expand them."""
-    count = 0
-    pending = [(program, 1)]
-    while pending:
-        body, multiplier = pending.pop()
-        for instruction in body:
-            if hasattr(instruction, "repeat_count"):
-                pending.append(
-                    (instruction.body_copy(), multiplier * instruction.repeat_count)
-                )
-            else:
-                count += multiplier
-            if count > 1_000_000:
-                raise CapabilityError(
-                    "Stim experiment exceeds 1,000,000 expanded instructions"
-                )
-    return count
+    return _PreparedMeasurements(circuit.compile_sampler(seed=validated_seed), columns)
 
 
 def _parse_stim_experiment(circuit_text: str) -> Any:
-    if not isinstance(circuit_text, str):
-        raise TypeError("circuit_text must be a string")
-    if not circuit_text.strip():
-        raise ValueError("circuit_text must not be empty")
-    if len(circuit_text.encode("utf-8")) > 1_048_576:
-        raise CapabilityError("Stim experiment exceeds 1 MiB of UTF-8 source")
+    _validate_stim_experiment_source(circuit_text)
     try:
         circuit = _stim().Circuit(circuit_text)
     except ValueError as error:
@@ -1080,72 +992,19 @@ def _parse_stim_experiment(circuit_text: str) -> Any:
     return circuit
 
 
-def _annotated_stim_text(
-    program: CircuitIR,
-    *,
-    terminal_qubits: tuple[int, ...],
-    detector_columns: tuple[tuple[int, ...], ...],
-    observable_columns: tuple[tuple[int, ...], ...],
-) -> str:
-    """Serialize and validate a positioned program with QEC-owned parity columns."""
-    text = _annotated_stim_source(
-        program,
-        terminal_qubits=terminal_qubits,
-        detector_columns=detector_columns,
-        observable_columns=observable_columns,
-    )
-    _parse_stim_experiment(text)
-    return text
-
-
-def _annotated_stim_source(
-    program: CircuitIR,
-    *,
-    terminal_qubits: tuple[int, ...],
-    detector_columns: tuple[tuple[int, ...], ...],
-    observable_columns: tuple[tuple[int, ...], ...],
-) -> str:
-    ir = _measurement_record_ir(program)
-    circuit = _noisy_engine_circuit(_noisy_operations(ir), terminal_qubits)
-    recorded = circuit.num_measurements
-    stim = _stim()
-    for kind, columns in (
-        ("DETECTOR", detector_columns),
-        ("OBSERVABLE_INCLUDE", observable_columns),
-    ):
-        for index, parity in enumerate(columns):
-            if any(column < 0 or column >= recorded for column in parity):
-                raise ValueError("parity column outside recorded measurements")
-            targets = [stim.target_rec(column - recorded) for column in parity]
-            if kind == "DETECTOR":
-                circuit.append(kind, targets)
-            else:
-                circuit.append(kind, targets, index)
-    lines = []
-    for instruction in circuit:
-        line = str(instruction)
-        if arguments := instruction.gate_args_copy():
-            # The SDK circuit printer rounds arguments; preserve their binary64 values.
-            prefix, suffix = line.split("(", 1)
-            values = ", ".join(map(repr, arguments))
-            line = f"{prefix}({values}){suffix.split(')', 1)[1]}"
-        lines.append(line)
-    return "\n".join(lines)
-
-
-def _validate_stim_reference(circuit: Any) -> None:
-    try:
-        circuit.without_noise().detector_error_model(allow_gauge_detectors=False)
-    except ValueError as error:
-        raise CapabilityError(
-            "Stim experiment has nondeterministic declared parities"
-        ) from error
-
-
 def _prepare_stim_experiment(
     circuit_text: str, *, seed: int | None
 ) -> tuple[_PreparedMeasurements, int, int]:
     """Prepare normalized flips from the original noisy circuit, not its DEM."""
+    if Path(__file__).with_name("_embedded_stim_profile.txt").is_file():
+        from ._embedded_sampler import _prepare_text_experiment
+
+        sampler, detectors, observables = _prepare_text_experiment(circuit_text, seed)
+        return (
+            _PreparedMeasurements(sampler, detectors + observables),
+            detectors,
+            observables,
+        )
     circuit = _parse_stim_experiment(circuit_text)
     _validate_stim_reference(circuit)
     sampler = circuit.compile_detector_sampler(seed=_validate_seed(seed))
@@ -1157,9 +1016,42 @@ def _prepare_stim_experiment(
     )
 
 
-def _stim_experiment_dem_text(circuit_text: str, *, decompose_errors: bool) -> str:
+def _stim_experiment_dem_text(
+    circuit_text: str,
+    *,
+    decompose_errors: bool,
+    normalize_uniform_pauli: bool = False,
+) -> str:
     """Keep exact SDK conversion refusals and normalize only missing shape."""
+    if Path(__file__).with_name("_embedded_stim_profile.txt").is_file():
+        from ._embedded_sampler import _text_experiment_dem
+
+        return _text_experiment_dem(
+            circuit_text, decompose_errors, normalize_uniform_pauli
+        )
     circuit = _parse_stim_experiment(circuit_text)
+    if normalize_uniform_pauli:
+        # Stim's exact DEM conversion understands uniform depolarization. The
+        # native gate-noise exporter can spell the same law as a Pauli channel.
+        normalized = _stim().Circuit()
+        depolarizing = {
+            "PAULI_CHANNEL_1": "DEPOLARIZE1",
+            "PAULI_CHANNEL_2": "DEPOLARIZE2",
+        }
+        for instruction in circuit.flattened():
+            gate = depolarizing.get(instruction.name)
+            if gate is not None:
+                probabilities = instruction.gate_args_copy()
+                if all(p == probabilities[0] for p in probabilities):
+                    normalized.append(
+                        gate,
+                        instruction.targets_copy(),
+                        math.fsum(probabilities),
+                        tag=instruction.tag,
+                    )
+                    continue
+            normalized.append(instruction)
+        circuit = normalized
     try:
         model = circuit.detector_error_model(
             decompose_errors=decompose_errors,

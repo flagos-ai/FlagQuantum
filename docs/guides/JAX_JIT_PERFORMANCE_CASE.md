@@ -44,7 +44,7 @@ CUDA_VISIBLE_DEVICES=0 python benchmarks/jax_jit_crossover.py \
   --wires 4,6,8,10,12 --layers 2 \
   --cold-repetitions 3 --steady-repetitions 10 \
   --device cuda:0 \
-  --output benchmarks/results/local/jax_jit_crossover_a800.json
+  --output artifacts/benchmarks/local/jax_jit_crossover_a800.json
 ```
 
 Plotting and publication-specific analysis are maintained outside the source

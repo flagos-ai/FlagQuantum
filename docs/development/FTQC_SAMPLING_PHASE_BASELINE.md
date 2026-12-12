@@ -151,7 +151,7 @@ selection, domestic-device allocation and licensed experimental data remain open
 
 ## Initial observations
 
-[All raw phase observations and provenance](evidence/ftqc_sampling_phases_20261024.json)
+[All raw phase observations and provenance](../../artifacts/validation/ftqc_sampling_phases_20261024.json)
 come from clean producer commit `50cc12056b68df9f424ccf538a28c469e27a1746`, with one fresh process
 per point and all 39 observations retained (nine labelled warmups). The producer
 code is unchanged by this subsequent evidence check-in. Platform: Apple M5,

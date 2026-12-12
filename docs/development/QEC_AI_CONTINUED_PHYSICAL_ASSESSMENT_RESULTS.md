@@ -12,7 +12,7 @@ Validation used one original-circuit sampler at seed 15000011, 32 calls of 4096 
 
 Only A800-172 collected the primary stream: seed 16000011, one sampler, exactly 1024 calls of 4096, all fifteen paths on the same 4194304 shots. The three seeds, raw/calibrated modes, horizons and host replay do not multiply that sample count. The matching pinned image used Python 3.12.13/Torch 2.13.0+cu130, FP32, no TF32/autocast, one Torch thread, eight CPUs, 16 GiB, no network, read-only source/whitelisted inputs and auto-removed task containers. No old primary or heldout arrays were mounted. The global 24-hour limit did not trigger; both task containers were removed after success.
 
-The [public evidence directory](evidence/qec_ai_continued_physical_20261025) retains all eighteen scientific JSONs byte-for-byte in `raw-metadata.tar.gz`, unchanged stage logs, a separate post-run audit, and archive/file inventories. Eleven smaller original scientific JSONs are also exposed directly; six stage plans with no trailing newline and the complete 1.96 MB primary manifest remain only in the byte-preserving archive. Full binary score/physical/prediction shards, inspected container metadata and private controller files remain in the verified local archives `/Users/baai/Documents/liuwei/qec-ai-continued-physical-20261025` and the original private host task directories. Binary predictions and weights are not included in the repository. This publication permits inspection of every registered count and selection; reproducing every bit requires those retained binaries and authorized inputs.
+The [public evidence directory](../../artifacts/validation/qec_ai_continued_physical_20261025) retains all eighteen scientific JSONs byte-for-byte in `raw-metadata.tar.gz`, unchanged stage logs, a separate post-run audit, and archive/file inventories. Eleven smaller original scientific JSONs are also exposed directly; six stage plans with no trailing newline and the complete 1.96 MB primary manifest remain only in the byte-preserving archive. Full binary score/physical/prediction shards, inspected container metadata and private controller files remain in the verified local archives `/Users/baai/Documents/liuwei/qec-ai-continued-physical-20261025` and the original private host task directories. Binary predictions and weights are not included in the repository. This publication permits inspection of every registered count and selection; reproducing every bit requires those retained binaries and authorized inputs.
 
 ## Calibration and validation choices
 
@@ -75,7 +75,7 @@ import json
 from pathlib import Path
 import tarfile
 
-base = Path('docs/development/evidence/qec_ai_continued_physical_20261025')
+base = Path('artifacts/validation/qec_ai_continued_physical_20261025')
 summary = json.loads((base / 'study/summary.json').read_text())
 with tarfile.open(base / 'raw-metadata.tar.gz') as archive:
     manifest = json.load(archive.extractfile('primary/manifest.json'))

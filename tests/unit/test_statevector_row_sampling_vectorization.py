@@ -335,13 +335,14 @@ def test_the_trajectory_batch_size_still_does_not_change_a_seeded_result(
 ) -> None:
     """The invariant the runtime documents, held on both paths."""
 
-    import flagquantum.noise as fqn
+    import flagquantum.core.noise as fqn_noise
+    import flagquantum.core.operators.channels as fqn_channels
     import flagquantum.runtime as fqr
 
     if switch_on:
         monkeypatch.setenv(SWITCH, "1")
     circuit = _noisy_circuit()
-    noise_model = fqn.NoiseModel().add("cx", fqn.bit_flip_channel(0.05))
+    noise_model = fqn_noise.NoiseModel().add("cx", fqn_channels.bit_flip_channel(0.05))
     results = [
         fqr.run_noisy_statevector(
             circuit,
@@ -365,7 +366,8 @@ def test_the_runtime_reaches_the_path_the_switch_selects(
 ) -> None:
     """The switch is wired to the runtime, not merely readable next to it."""
 
-    import flagquantum.noise as fqn
+    import flagquantum.core.noise as fqn_noise
+    import flagquantum.core.operators.channels as fqn_channels
     import flagquantum.runtime as fqr
 
     if switch_on:
@@ -387,7 +389,7 @@ def test_the_runtime_reaches_the_path_the_switch_selects(
     monkeypatch.setattr(
         noisy, "_sample_rows_by_inverse_cdf", record("inverse_cdf", by_inverse_cdf)
     )
-    noise_model = fqn.NoiseModel().add("cx", fqn.bit_flip_channel(0.05))
+    noise_model = fqn_noise.NoiseModel().add("cx", fqn_channels.bit_flip_channel(0.05))
     fqr.run_noisy_statevector(
         _noisy_circuit(),
         noise_model,

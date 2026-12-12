@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from flagquantum.services import (
+from flagquantum.algorithms.optimization.ground_state import (
     GroundStateAnsatz,
     GroundStateVQERequest,
     PauliSum,

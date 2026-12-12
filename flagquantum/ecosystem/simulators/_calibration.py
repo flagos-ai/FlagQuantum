@@ -47,16 +47,14 @@ _CACHE_LOCK = threading.Lock()
 def _runner(engine: str) -> Callable[[CircuitIR], torch.Tensor]:
     if engine == "flagquantum_native":
         run = importlib.import_module("flagquantum").run
+    elif engine == "qiskit_aer":
+        run = importlib.import_module("flagquantum.ecosystem.qiskit").run
+    elif engine == "cirq_simulator":
+        run = importlib.import_module("flagquantum.ecosystem.cirq").run
+    elif engine == "pennylane_lightning_qubit":
+        run = importlib.import_module("flagquantum.ecosystem.pennylane").run
     else:
-        modules = {
-            "qiskit_aer": "flagquantum.ecosystem.qiskit",
-            "cirq_simulator": "flagquantum.ecosystem.cirq",
-            "pennylane_lightning_qubit": "flagquantum.ecosystem.pennylane",
-        }
-        module_name = modules.get(engine)
-        if module_name is None:
-            raise ValueError(f"unsupported calibration engine {engine!r}")
-        run = importlib.import_module(module_name).run
+        raise ValueError(f"unsupported calibration engine {engine!r}")
 
     def execute(ir: CircuitIR) -> torch.Tensor:
         result = run(ir)

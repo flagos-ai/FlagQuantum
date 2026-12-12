@@ -15,8 +15,8 @@ from typing import Any, TypeAlias, TypedDict
 
 import torch
 
-from flagquantum.kernels.provenance import triton_compiler_provenance
-from flagquantum.simulation.real_imag_kernels import (
+from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
+from flagquantum.simulation.kernels.real_imag import (
     _FUSED_LAYOUT_BMM_SHAPES,
     complex_einsum_pair,
 )
@@ -107,7 +107,9 @@ def _direct(
     right: torch.Tensor,
     shapes: LayoutShapes,
 ) -> torch.Tensor:
-    from flagquantum.kernels.triton.complex_bmm import fused_complex_layout_bmm
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+        fused_complex_layout_bmm,
+    )
 
     return fused_complex_layout_bmm(left, right, (1, 0, 3, 2), (1, 3, 0, 2), shapes)
 
@@ -128,7 +130,7 @@ def _public(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
 
 
 def _public_route(left: torch.Tensor, right: torch.Tensor) -> str:
-    from flagquantum.simulation.real_imag_kernels import (
+    from flagquantum.simulation.kernels.real_imag import (
         _canonical_bmm_layout,
         _layout_bmm_dispatch_supported,
     )

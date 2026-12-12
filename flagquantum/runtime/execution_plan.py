@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+
+from flagquantum.core.ir.circuit import Instruction
 
 from ..core.contracts import RuntimePlanContract
-from ..core.ir import Instruction
 
 if TYPE_CHECKING:
+    from .execution_plan_contract import _LocalStatevectorExecution
     from .performance_calibration import CalibratedPlanCost
 
 StateRepresentation = Literal[
@@ -156,16 +158,18 @@ class ExecutionPlan:
 
     Produced by the planner and consumed by the executors, so it is the one
     object both sides agree on: the analysis and layer split describe the
-    circuit, and the mode, world size and state mode describe the decision
+    circuit, and the method, world size and state method describe the decision
     taken about it. Frozen because it records a decision already made -- a
     consumer that could edit it could contradict the plan it is executing.
 
-    `recommended_mode` and `world_size` are recommendations, not enforcement:
-    `fq.run` accepts a plan and still chooses. `shardable_wires` names the
-    qubits a sharded statevector layout may cut, which is every qubit but the
-    last. A `runtime_config` of ``None`` means the plan was built without one;
-    `routing_plan` and `noisy_execution_plan` are present only when the
-    corresponding feature was in play.
+    For a plan accepted by ``fq.run``, its serialized contract fixes the execution
+    decision. Execution validates that contract and its environment; it does not
+    choose another backend, recompile, or replan. ``Circuit.runtime_plan()`` is the
+    separate runtime-selection explanation, not this executable contract.
+    `shardable_wires` names the qubits a sharded statevector layout may cut, which
+    is every qubit but the last. A `runtime_config` of ``None`` means the plan was
+    built without one; `routing_plan` and `noisy_execution_plan` are present only
+    when the corresponding feature was in play.
     """
 
     analysis: CircuitAnalysis | None
@@ -181,6 +185,7 @@ class ExecutionPlan:
     routing_plan: Mapping[str, Any] | None = None
     noisy_execution_plan: NoisyExecutionPlan | None = None
     _contract_payload_json: str | None = None
+    _local_statevector_execution: ClassVar[_LocalStatevectorExecution | None] = None
 
     @property
     def identity(self) -> str:
@@ -210,8 +215,8 @@ class ExecutionPlan:
         return str(self._contract_section("fingerprints")["compiler"])
 
     @property
-    def mode(self) -> str:
-        return str(self._contract_section("decision")["mode"])
+    def method(self) -> str:
+        return str(self._contract_section("decision")["method"])
 
     @property
     def backend(self) -> str:
@@ -339,7 +344,7 @@ class ExecutionPlan:
                     "options_fingerprint": self.options_fingerprint,
                     "environment_fingerprint": self.environment_fingerprint,
                     "compiler_fingerprint": self.compiler_fingerprint,
-                    "mode": self.mode,
+                    "method": self.method,
                     "backend": self.backend,
                     "device": self.device,
                     "target": self.target,

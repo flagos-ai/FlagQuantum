@@ -18,7 +18,7 @@ from flagquantum.runtime.observability.evidence import (
     RuntimeProvenance,
     create_evidence_artifact,
 )
-from tools.promote_release_candidates import main as promote_main
+from tools.release.promote_release_candidates import main as promote_main
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
 
@@ -154,7 +154,7 @@ def test_baseline_directory_stays_outside_the_promoted_release_directory():
 
     assert path != RESULTS
     assert RESULTS not in path.parents
-    assert path.is_relative_to("benchmarks/results")
+    assert path.is_relative_to("artifacts/benchmarks")
 
 
 def test_a_baseline_directory_under_the_promoted_set_is_rejected():

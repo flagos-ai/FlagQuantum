@@ -2,7 +2,7 @@
 
 import flagquantum as fq
 import flagquantum.errors as fqe
-from flagquantum.deployment import CloudBackendProfile
+from flagquantum.compute.remote.package import CloudBackendProfile
 from flagquantum.dynamic import DynamicCircuit
 
 

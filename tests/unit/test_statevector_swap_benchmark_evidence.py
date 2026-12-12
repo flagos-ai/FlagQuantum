@@ -28,7 +28,7 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[2]
 _ARTIFACT = (
-    _ROOT / "benchmarks" / "results" / "local" / "statevector_swap_sequence_a800.json"
+    _ROOT / "artifacts" / "benchmarks" / "local" / "statevector_swap_sequence_a800.json"
 )
 _EVIDENCE_REVISION = "8751f367767c57b795c7e63ce72d199b66250921"
 

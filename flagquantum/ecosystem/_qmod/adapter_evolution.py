@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import math
-import random
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from ...compiler._construction.register_profile import (
+from flagquantum.compiler.construction.verification.register_profile import (
     MAX_PREPARED_AMPLITUDES,
     register_width,
 )
-from ...compiler._hybrid.model import (
+from flagquantum.compiler.frontends.structured.model import (
     Value,
 )
+
+from ...compiler.lowering import _pauli_schedule
 from .adapter_model import (
     _INTRINSICS,
     _STATIC_COMPARISONS,
@@ -212,20 +213,23 @@ def pauli_evolution(
     compact: bool = False,
 ) -> None:
     register, terms = self.pauli_terms(token, operator, target_arg)
-    step = time / repetitions
-    if order == 2:
-        step /= 2
-    sequence = terms if order == 1 else [*terms, *reversed(terms)]
     if compact:
-        angles = [(support, step * weight) for support, weight in sequence]
+        angles = [
+            (terms[index][0], step_time * terms[index][1])
+            for index, step_time in _pauli_schedule.ordered_pauli_steps(
+                len(terms), time / repetitions, order, 1
+            )
+        ]
         coalesced = compact_commuting(token, angles, repetitions)
         if coalesced is not None:
             for support, angle in coalesced:
                 self.pauli_exponential(token, register, support, angle)
             return
-    for _ in range(repetitions):
-        for support, weight in sequence:
-            self.pauli_exponential(token, register, support, step * weight)
+    for index, step_time in _pauli_schedule.ordered_pauli_steps(
+        len(terms), time, order, repetitions
+    ):
+        support, weight = terms[index]
+        self.pauli_exponential(token, register, support, step_time * weight)
 
 
 def qdrift(self: _Adapt, token: Token, args: tuple[Expression, ...]) -> None:
@@ -254,13 +258,13 @@ def qdrift(self: _Adapt, token: Token, args: tuple[Expression, ...]) -> None:
     if not total or not time:
         self.effect_op("qreg.gate", token, (register,), gate="rz", index=0, angle=0.0)
         return
-    angle = time * total / count
-    for support, coefficient in random.Random(QDRIFT_SEED).choices(
-        terms, weights=weights, k=count
-    ):
-        self.pauli_exponential(
-            token, register, support, angle if coefficient > 0 else -angle
-        )
+    try:
+        for index, angle in _pauli_schedule.sampled_pauli_steps(
+            [coefficient for _, coefficient in terms], time, count, QDRIFT_SEED
+        ):
+            self.pauli_exponential(token, register, terms[index][0], angle)
+    except ValueError as error:
+        reject(token, "angle", str(error))
 
 
 def pauli_terms(

@@ -13,6 +13,11 @@ from math import sqrt
 
 import torch
 
+from .two_site_dispatch import (
+    _apply_cataloged_mps_projected_two_site,
+    _mps_projected_two_site_implementation,
+)
+
 
 def _projected_kernel_enabled() -> bool:
     """Return whether the MPS-002 route is enabled inside fixed-rank QR."""
@@ -84,24 +89,22 @@ def fixed_rank_two_site_range_qr(
     )
     # MPS-002 is forward-only; keep the eager contraction whenever autograd
     # must observe the sampled range construction.
-    use_projected_kernel = (
+    if (
         _projected_kernel_enabled()
-        and left.is_cuda
-        and left.dtype == torch.complex64
-        and gate.device == left.device
-        and right.device == left.device
-        and gate.dtype == torch.complex64
-        and right.dtype == torch.complex64
         and not (left.requires_grad or gate.requires_grad or right.requires_grad)
-    )
-    if use_projected_kernel:
-        from .two_site_dispatch import _apply_cataloged_mps_projected_two_site
-
+        and (
+            implementation := _mps_projected_two_site_implementation(
+                left, gate, right, projection
+            )
+        )
+        is not None
+    ):
         sampled = _apply_cataloged_mps_projected_two_site(
             left,
             gate,
             right,
             projection,
+            implementation=implementation,
         )
     else:
         gate_tensor = (

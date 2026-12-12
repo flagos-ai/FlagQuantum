@@ -20,6 +20,7 @@ from typing import IO, Any
 
 import numpy as np
 import torch
+from flagquantum_benchmarks.contract import runtime_metadata, write_json_atomic
 
 from benchmarks.qng_hva_geometry import (
     Geometry,
@@ -28,7 +29,6 @@ from benchmarks.qng_hva_geometry import (
     independent_reference,
 )
 from benchmarks.training_comparison import ROOT, digest, source_identity
-from flagquantum.benchmarking.contract import runtime_metadata, write_json_atomic
 
 SCHEMA = "flagquantum.qng_hva_ablation.v1"
 METHODS = ("reverse_jacobian", "unfused_forward", "fused_forward", "pennylane_metric")

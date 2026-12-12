@@ -11,7 +11,7 @@ from benchmarks.module_execution_matrix import aggregate_process_trials
 
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).resolve().parents[2]
-EVIDENCE = ROOT / "artifacts/development/module_snapshot_cpu_20261102"
+EVIDENCE = ROOT / "artifacts/validation/module_snapshot_cpu_20261102"
 
 
 def summaries():

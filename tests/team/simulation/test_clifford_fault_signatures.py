@@ -153,7 +153,7 @@ def test_w1b_positioned_fault_reference(n_wires: int, fault: str) -> None:
 
     wires = tuple(range(n_wires))
     options = fq.ExecutionOptions(
-        mode="statevector", device="cpu", precision="complex128"
+        method="statevector", device="cpu", precision="complex128"
     )
     probabilities = fq.run(
         fq.plan(circuit, outputs=fq.probabilities(list(wires)), options=options)

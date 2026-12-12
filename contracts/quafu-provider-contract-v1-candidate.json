@@ -26,7 +26,7 @@
     "contains_flagquantum_implementation_source": false,
     "allowed_contents": ["openapi", "schemas", "mock", "docs", "thin_binding"],
     "forbidden_dependency": "fq.experimental.QPUTwin",
-    "calibration_entry": "flagquantum.deployment.quafu_noise_model_from_chip_info",
+    "calibration_entry": "flagquantum.compute.remote.qpu.calibration.quafu_noise_model_from_chip_info",
     "execution_entry": "fq.run",
     "measurement_kind": "probabilities"
   },

@@ -26,7 +26,7 @@ if importlib.util.find_spec("matplotlib") is None:  # pragma: no cover
         allow_module_level=True,
     )
 
-from flagquantum.drawer.mpl_drawer import (  # noqa: E402
+from flagquantum.drawer.circuits.mpl_drawer import (  # noqa: E402
     MPLDrawer,
     draw_mpl,
     resolve_legacy_options,

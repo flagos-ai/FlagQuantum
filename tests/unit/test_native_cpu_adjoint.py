@@ -20,12 +20,7 @@ from flagquantum.runtime.executors.statevector.forward_executor import (
 from flagquantum.runtime.executors.statevector.reverse import (
     execute_torch_distributed_statevector_reverse,
 )
-from flagquantum.runtime.executors.statevector.reverse_adjoint_cx import (
-    apply_cpu_cx_adjoint_index,
-    cpu_cx_permutation_images,
-    cpu_cx_permutation_index,
-)
-from flagquantum.simulation.native_cpu import (
+from flagquantum.simulation.kernels.native_cpu import (
     compact_cpu_cx_adjoint_auxiliary_bytes,
     fused_compact_cx_adjoint_gather,
     fused_compact_cx_adjoint_inplace_,
@@ -51,8 +46,16 @@ from flagquantum.simulation.native_cpu import (
     native_cpu_rzz_available,
     use_compact_cpu_cx_adjoint_cycles,
 )
-from flagquantum.simulation.native_cpu.rotation import (
+from flagquantum.simulation.kernels.native_cpu.permutation import (
+    compact_cx_permutation_images,
+)
+from flagquantum.simulation.kernels.native_cpu.rotation import (
     native_cpu_forward_rotation_tile_qubits,
+)
+from flagquantum.simulation.statevector import cx_adjoint
+from flagquantum.simulation.statevector.cx_adjoint import (
+    apply_cpu_cx_adjoint_index,
+    cpu_cx_permutation_index,
 )
 from flagquantum.simulation.statevector.operations import _apply_matrix
 
@@ -211,7 +214,7 @@ def test_native_compact_cx_adjoint_inplace_matches_sequence_gather(
     controls = (5, 2, 0, 6, 3)
     targets = (6, 4, 1, 3, 5)
     index = cpu_cx_permutation_index(ket, controls, targets, 7)
-    images = cpu_cx_permutation_images(controls, targets, 7)
+    images = compact_cx_permutation_images(controls, targets, 7)
     expected_ket = torch.index_select(ket, 1, index)
     expected_adjoint = torch.index_select(adjoint, 1, index)
 
@@ -263,7 +266,7 @@ def test_compact_cx_adjoint_gather_matches_permutation_table(
     controls = (5, 1, 4, 0, 3, 2)
     targets = (6, 4, 2, 3, 1, 5)
     index = cpu_cx_permutation_index(ket, controls, targets, 7)
-    images = cpu_cx_permutation_images(controls, targets, 7)
+    images = compact_cx_permutation_images(controls, targets, 7)
 
     actual = fused_compact_cx_adjoint_gather(ket, adjoint, images)
 
@@ -283,15 +286,20 @@ def test_compact_cx_adjoint_gather_has_explicit_environment_rollback(
     assert fused_compact_cx_adjoint_gather(ket, ket, images) is None
 
 
+@pytest.mark.parametrize("extension_loaded", (False, True))
 def test_compact_cx_runtime_threshold_and_rollback(
     monkeypatch: pytest.MonkeyPatch,
+    extension_loaded: bool,
 ) -> None:
+    import flagquantum.simulation.kernels.native_cpu.adjoint as native_adjoint
+
+    monkeypatch.setattr(native_adjoint, "_load_extension", lambda: extension_loaded)
     monkeypatch.delenv("FQ_NATIVE_CPU_COMPACT_CX_INDEX", raising=False)
     assert not reverse_adjoint_cx.use_compact_cpu_cx_mapping(22)
 
     monkeypatch.setenv("FQ_NATIVE_CPU_COMPACT_CX_INDEX", "1")
     assert not reverse_adjoint_cx.use_compact_cpu_cx_mapping(21)
-    assert reverse_adjoint_cx.use_compact_cpu_cx_mapping(22)
+    assert reverse_adjoint_cx.use_compact_cpu_cx_mapping(22) is extension_loaded
 
     monkeypatch.setenv("FQ_NATIVE_CPU_COMPACT_CX_INDEX", "0")
     assert not reverse_adjoint_cx.use_compact_cpu_cx_mapping(22)
@@ -349,7 +357,7 @@ def test_compact_cx_gather_out_matches_permutation_table(
     controls = (0, 4, 1, 5, 2, 3)
     targets = (3, 6, 4, 2, 5, 1)
     index = cpu_cx_permutation_index(state, controls, targets, 7)
-    images = cpu_cx_permutation_images(controls, targets, 7)
+    images = compact_cx_permutation_images(controls, targets, 7)
     output = torch.empty_like(state)
 
     assert fused_compact_cx_gather_out(state, images, output)
@@ -1453,7 +1461,7 @@ def test_native_cx_rotation_adjoint_matches_sequential_boundary(
         targets=(6, 5, 4, 3, 2, 1),
         n_qubits=7,
     )
-    images = cpu_cx_permutation_images(
+    images = compact_cx_permutation_images(
         controls=(5, 4, 3, 2, 1, 0),
         targets=(6, 5, 4, 3, 2, 1),
         n_qubits=7,
@@ -1880,7 +1888,7 @@ def test_reverse_sweep_uses_native_dual_cx_gather(
     expected_gradient = theta.grad.detach().clone()
     theta.grad = None
     calls = 0
-    native = reverse_adjoint_cx.fused_cx_adjoint_gather
+    native = cx_adjoint.fused_cx_adjoint_gather
 
     def counted(
         ket: torch.Tensor,
@@ -1891,7 +1899,7 @@ def test_reverse_sweep_uses_native_dual_cx_gather(
         calls += 1
         return native(ket, adjoint, index)
 
-    monkeypatch.setattr(reverse_adjoint_cx, "fused_cx_adjoint_gather", counted)
+    monkeypatch.setattr(cx_adjoint, "fused_cx_adjoint_gather", counted)
     monkeypatch.setenv("FQ_NATIVE_CPU_CX_ADJOINT_GATHER", "1")
     actual = execute_torch_distributed_statevector_reverse(circuit)
     actual.backward()

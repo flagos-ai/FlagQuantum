@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 
 
 def main() -> None:
@@ -37,9 +38,9 @@ def main() -> None:
         for wire in range(layer % 2, args.n_wires - 1, 2):
             circuit.cx(wire, wire + 1)
     noise = (
-        fqn.NoiseModel()
-        .add("ry", fqn.amplitude_damping_channel(0.002))
-        .add("cx", fqn.depolarizing_channel(0.005))
+        fqn_noise.NoiseModel()
+        .add("ry", fqn_channels.amplitude_damping_channel(0.002))
+        .add("cx", fqn_channels.depolarizing_channel(0.005))
     )
     selection = fq.plan_noise_execution_selection(
         circuit,

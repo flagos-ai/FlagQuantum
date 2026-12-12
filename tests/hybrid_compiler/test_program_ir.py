@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from flagquantum.compiler._hybrid import (
+from flagquantum.compiler.frontends.structured import (
     BOOL,
     INDEX,
     QUANTUM_EFFECT,

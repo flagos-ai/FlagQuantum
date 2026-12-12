@@ -7,9 +7,9 @@ import torch
 
 from flagquantum.circuit import Circuit
 from flagquantum.runtime.builder_compilation import BuilderBindings
-from flagquantum.runtime.module import Module
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.policy import RuntimePolicy
+from flagquantum.runtime.training.module import Module
 
 pytestmark = pytest.mark.unit
 
@@ -23,7 +23,7 @@ def test_constant_builder_executes_and_reuses_its_compiled_circuit(mode: str) ->
         fixed_circuit,
         1,
         init=torch.tensor([0.2]),
-        policy=RuntimePolicy(execution_options=ExecutionOptions(mode=mode)),
+        policy=RuntimePolicy(options=ExecutionOptions(method=mode)),
     )
     first = module.execute()
     second = module.execute()

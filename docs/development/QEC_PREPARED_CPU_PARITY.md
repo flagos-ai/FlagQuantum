@@ -73,7 +73,7 @@ and stub environment. Whole-package typing is not claimed green.
 
 ## Bounded local comparison
 
-[Complete protocol, observer source, raw observations and hashes](evidence/qec_prepared_cpu_parity_20261025.json)
+[Complete protocol, observer source, raw observations and hashes](../../artifacts/validation/qec_prepared_cpu_parity_20261025.json)
 pin the actual main and frozen implementation commit. The producer's sampling
 source and tests remain unchanged in the later documentation/evidence commit.
 A single local macOS arm64 CPU host used Python 3.12.14, Torch 2.13, Stim 1.16

@@ -14,7 +14,7 @@ has to be routed like any other unitary.
 
 from __future__ import annotations
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 BARRIER_OPCODE = "barrier"
 

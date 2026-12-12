@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import TypedDict
 
 import torch
+from flagquantum_benchmarks.contract import runtime_metadata, write_json_atomic
 
 from flagquantum import __version__
-from flagquantum.benchmarking.contract import runtime_metadata, write_json_atomic
 from flagquantum.qec import (
     DetectorErrorModel,
     Pauli,

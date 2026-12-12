@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 15
     runs-on: ubuntu-latest
     concurrency:
-      group: flagquantum-gh-2
+      group: flagquantum-gh-5
       queue: max
 
     steps:

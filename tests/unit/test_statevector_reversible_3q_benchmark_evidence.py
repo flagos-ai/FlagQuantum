@@ -29,7 +29,7 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[2]
 _ARTIFACT = (
-    _ROOT / "benchmarks" / "results" / "local" / "statevector_reversible_3q_a800.json"
+    _ROOT / "artifacts" / "benchmarks" / "local" / "statevector_reversible_3q_a800.json"
 )
 _EVIDENCE_REVISION = "1dd9ee48be0ecd2bb2330780b1d8ac5038467fed"
 

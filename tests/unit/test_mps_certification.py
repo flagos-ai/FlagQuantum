@@ -5,8 +5,7 @@ import json
 import math
 
 import pytest
-
-from flagquantum.testing import (
+from flagquantum_validation import (
     MPSCertificationError,
     require_mps_numerical_certification,
 )

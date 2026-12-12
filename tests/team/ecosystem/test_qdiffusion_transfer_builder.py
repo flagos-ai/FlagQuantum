@@ -34,6 +34,12 @@ def test_builder_file_entrypoint_runs_outside_repository(tmp_path: Path) -> None
     assert "--flagquantum-root" in completed.stdout
 
 
+@pytest.fixture(autouse=True)
+def isolated_fixture_git_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Synthetic checkouts must own their index, including subprocess readers."""
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+
+
 def _git(path: Path, *arguments: str) -> str:
     environment = {
         **os.environ,

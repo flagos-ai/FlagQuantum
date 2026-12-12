@@ -12,7 +12,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ....core.parameters import ParameterExpression
 from ...builder_compilation import detached_ir_snapshot
 

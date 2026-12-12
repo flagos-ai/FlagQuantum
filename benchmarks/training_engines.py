@@ -72,9 +72,9 @@ def build_expectation(engine: Engine, task: Task) -> Expectation:
                 init=torch.zeros(count, dtype=torch.float64),
                 dtype=torch.float64,
                 policy=fq.RuntimePolicy(
-                    execution_options=fq.ExecutionOptions(
+                    options=fq.ExecutionOptions(
                         backend="jax" if engine == "flagquantum_jax_module" else None,
-                        mode="statevector",
+                        method="statevector",
                         precision="complex128",
                         allow_backend_fallback=False,
                     ),

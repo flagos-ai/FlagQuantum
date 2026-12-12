@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -10,7 +11,13 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
     import tomli as tomllib
 
-from tools.check_capability_maturity import (
+from tools.release.evidence_provenance import (
+    ORIGIN_PRODUCING_HOST_HISTORY,
+    ORIGIN_REPOSITORY_HISTORY,
+    ProvenanceUnavailableError,
+    revision_resolves,
+)
+from tools.validation.check_capability_maturity import (
     CODE_VERSION_ORIGIN_FIELD,
     EXPECTED_LEVELS,
     REQUIRED_USER_FIELDS,
@@ -18,12 +25,6 @@ from tools.check_capability_maturity import (
     claim_values,
     code_version_errors,
     maturity_errors,
-)
-from tools.evidence_provenance import (
-    ORIGIN_PRODUCING_HOST_HISTORY,
-    ORIGIN_REPOSITORY_HISTORY,
-    ProvenanceUnavailableError,
-    revision_resolves,
 )
 
 pytestmark = pytest.mark.unit
@@ -50,12 +51,12 @@ def _require_repository_history() -> None:
 
 def test_repository_capability_maturity_matrix_is_valid():
     _require_repository_history()
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     assert maturity_errors(data, ROOT) == ()
 
 
 def test_levels_are_explicit_and_not_collapsed():
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     assert tuple(data["levels"]) == EXPECTED_LEVELS
     assert (
         data["capabilities"]["sharded_mps_training"]["level"] == "development_evidence"
@@ -66,7 +67,7 @@ def test_levels_are_explicit_and_not_collapsed():
 
 
 def test_release_certification_fails_closed_without_release_evidence():
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     data["capabilities"]["local_statevector"]["level"] = "release_certified"
     errors = maturity_errors(data, ROOT)
     assert "local_statevector: release_certified requires release_gate" in errors
@@ -74,14 +75,14 @@ def test_release_certification_fails_closed_without_release_evidence():
 
 
 def test_every_capability_has_user_discovery_metadata():
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     for capability in data["capabilities"].values():
         assert set(REQUIRED_USER_FIELDS) <= set(capability)
 
 
 def test_internal_experiments_may_have_no_public_api() -> None:
     _require_repository_history()
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     capability = data["capabilities"]["split_real_imag_statevector_p5_autograd_bridge"]
     assert capability["level"] == "experimental"
     assert capability["public_apis"] == []
@@ -89,7 +90,7 @@ def test_internal_experiments_may_have_no_public_api() -> None:
 
 
 def test_supported_capability_requires_a_public_api() -> None:
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     data["capabilities"]["local_statevector"]["public_apis"] = []
     assert any(
         "local_statevector: supported or certified capability requires a public API"
@@ -99,14 +100,14 @@ def test_supported_capability_requires_a_public_api() -> None:
 
 
 def test_user_discovery_links_fail_closed_when_missing():
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     data["capabilities"]["ir"]["quick_start"] = "examples/does_not_exist.py"
     errors = maturity_errors(data, ROOT)
     assert "ir: quick_start path does not exist: examples/does_not_exist.py" in errors
 
 
 def test_performance_claim_binds_artifact_hash_code_environment_and_maturity():
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
     assert claim["artifact_sha256"]
     assert claim["code_version"]
@@ -123,26 +124,28 @@ def test_performance_claim_binds_artifact_hash_code_environment_and_maturity():
     ),
 )
 def test_performance_claim_identity_fails_closed(field, value, message):
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
     claim[field] = value
     assert any(message in error for error in maturity_errors(data, ROOT))
 
 
 def test_performance_claim_fails_closed_when_artifact_or_environment_is_missing():
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
-    claim["artifact"] = "benchmarks/results/local/does-not-exist.json"
+    claim["artifact"] = "artifacts/benchmarks/local/does-not-exist.json"
     errors = maturity_errors(data, ROOT)
     assert any("artifact does not exist" in error for error in errors)
 
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
     claim["artifact"] = "README.md"
     errors = maturity_errors(data, ROOT)
-    assert any("artifact must be under benchmarks/results" in error for error in errors)
+    assert any(
+        "artifact must be under artifacts/benchmarks" in error for error in errors
+    )
 
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     claim = data["capabilities"]["sharded_mps_training"]["performance_claims"][0]
     claim["environment"] = []
     assert any("missing environment" in error for error in maturity_errors(data, ROOT))
@@ -152,6 +155,9 @@ def _git(root: Path, *arguments: str) -> str:
     return subprocess.run(
         ["git", *arguments],
         cwd=root,
+        env={
+            key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"
+        },
         check=True,
         capture_output=True,
         text=True,
@@ -165,7 +171,7 @@ def _minimal_matrix(root: Path, code_version: str) -> dict:
     decides whether it contains ``code_version``.
     """
 
-    artifact = Path("benchmarks/results/local/claim.json")
+    artifact = Path("artifacts/benchmarks/local/claim.json")
     payload = {"commit": code_version, "value": 1}
     written = root / artifact
     written.parent.mkdir(parents=True, exist_ok=True)
@@ -298,7 +304,7 @@ def test_repository_performance_claims_declare_their_code_version_origin():
     """Every claim either resolves here or says why it cannot."""
 
     _require_repository_history()
-    data = tomllib.loads((ROOT / "capability-maturity.toml").read_text())
+    data = tomllib.loads((ROOT / "config" / "capability-maturity.toml").read_text())
     for capability in data["capabilities"].values():
         for claim in capability.get("performance_claims", ()):
             assert (
@@ -378,6 +384,9 @@ def _shallow_clone(tmp_path: Path) -> Path:
     shallow = tmp_path / "shallow"
     subprocess.run(
         ["git", "clone", "--depth", "1", origin.as_uri(), str(shallow)],
+        env={
+            key: value for key, value in os.environ.items() if key != "GIT_INDEX_FILE"
+        },
         check=True,
         capture_output=True,
         text=True,

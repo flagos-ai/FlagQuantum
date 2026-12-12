@@ -12,7 +12,7 @@
 # told it.
 #
 # The method vocabulary is read from `flagquantum/gradients.py::_GRADIENT_METHODS` and
-# the mode vocabulary from `flagquantum/runtime/options.py::_MODES`, rather than
+# the mode vocabulary from `flagquantum/runtime/options.py::_METHODS`, rather than
 # restated, so adding a method or a mode fails the gate until this file is revisited.
 #
 # `adjoint` is not a row. It is refused before any program is touched, by name, with a
@@ -71,7 +71,7 @@ unreachable_modes = [
 
 [taxonomy]
 method_vocabulary = "flagquantum/gradients.py::_GRADIENT_METHODS"
-mode_vocabulary = "flagquantum/runtime/options.py::_MODES"
+mode_vocabulary = "flagquantum/runtime/options.py::_METHODS"
 mode_is_not_a_gradient_argument = true
 mode_enters_through_the_loss = true
 noise_enters_through_fq_run = true

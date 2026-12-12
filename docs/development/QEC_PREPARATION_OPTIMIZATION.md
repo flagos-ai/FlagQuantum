@@ -81,7 +81,7 @@ Normal users do not call private compiler verification or manage a cache.
 
 The clean candidate producer is
 `816efce527e72bd596c6bfd8f28f85489a4f0711`. The
-[raw observations and protocols](evidence/qec_preparation_cpu_20261024.json)
+[raw observations and protocols](../../artifacts/validation/qec_preparation_cpu_20261024.json)
 retain every paired row, both attribution profiles and all 48 new matrix cells.
 The unchanged observer and verifier source are obtainable from that producer;
 this evidence/documentation follow-up does not modify them.

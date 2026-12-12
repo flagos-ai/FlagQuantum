@@ -25,7 +25,7 @@ def test_measurement_nodes_are_consistent_across_local_backends(mode: str) -> No
 
     result = run_internal(
         circuit,
-        options=fq.ExecutionOptions(mode=mode),
+        options=fq.ExecutionOptions(method=mode),
         measurements=requests,
     )
 
@@ -61,7 +61,7 @@ def test_ir_measurements_execute_without_a_parallel_user_api() -> None:
         metadata=source.metadata,
     )
 
-    result = fq.run(ir, options=fq.ExecutionOptions(mode="statevector"))
+    result = fq.run(ir, options=fq.ExecutionOptions(method="statevector"))
 
     torch.testing.assert_close(
         result.measurements[0].value,
@@ -73,7 +73,7 @@ def test_ir_measurements_execute_without_a_parallel_user_api() -> None:
 def test_pauli_sampling_uses_the_validated_integer_axis_wires() -> None:
     result = run_internal(
         fq.Circuit(1).h(0),
-        options=fq.ExecutionOptions(mode="statevector"),
+        options=fq.ExecutionOptions(method="statevector"),
         measurements=(
             MeasurementNode(
                 "sample_ps",
@@ -92,7 +92,7 @@ def test_joint_marginal_probabilities_do_not_require_full_state(mode: str) -> No
     circuit = fq.Circuit(3).x(0).h(1)
     result = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode=mode),
+        options=fq.ExecutionOptions(method=mode),
         outputs=fq.probabilities((0, 1)),
     )
 
@@ -111,7 +111,7 @@ def test_modern_postselection_returns_conditioned_samples_and_statistics(
     circuit = fq.Circuit(2).h(0).cx(0, 1)
     result = run_internal(
         circuit,
-        options=fq.ExecutionOptions(mode=mode),
+        options=fq.ExecutionOptions(method=mode),
         measurements=(
             MeasurementNode(
                 "counts",
@@ -137,13 +137,13 @@ def test_measurement_preflight_rejects_exponential_or_invalid_postselection() ->
     with pytest.raises(ValueError, match="increase max_marginal_wires"):
         run_internal(
             circuit,
-            options=fq.ExecutionOptions(mode="mps"),
+            options=fq.ExecutionOptions(method="mps"),
             measurements=(MeasurementNode("probabilities", tuple(range(9))),),
         )
     with pytest.raises(ValueError, match="only for sample/counts"):
         run_internal(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             measurements=(
                 MeasurementNode(
                     "expectation_z",
@@ -155,7 +155,7 @@ def test_measurement_preflight_rejects_exponential_or_invalid_postselection() ->
     with pytest.raises(ValueError, match="bits must be 0 or 1"):
         run_internal(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             measurements=(
                 MeasurementNode(
                     "sample",
@@ -173,19 +173,19 @@ def test_measurement_requests_fail_closed_on_unsupported_or_ambiguous_inputs() -
     with pytest.raises(ValueError, match="unsupported measurement kind"):
         run_internal(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             measurements=(MeasurementNode("povm", (0,)),),
         )
     with pytest.raises(ValueError, match="requires a positive shots"):
         run_internal(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             measurements=(MeasurementNode("sample", (0,)),),
         )
     with pytest.raises(ValueError, match="must match metadata"):
         run_internal(
             circuit,
-            options=fq.ExecutionOptions(mode="statevector"),
+            options=fq.ExecutionOptions(method="statevector"),
             measurements=(
                 MeasurementNode(
                     "expectation_ps",

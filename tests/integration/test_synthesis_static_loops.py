@@ -13,15 +13,15 @@ import torch
 
 import flagquantum as fq
 from flagquantum import _api, synth
-from flagquantum.compiler._construction.frontend_python import capture
-from flagquantum.compiler._construction.lowering import (
+from flagquantum.compiler.construction.codegen.arithmetic import (
     ArithmeticCandidate,
     Schedule,
     schedule_arithmetic,
 )
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.python import capture
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.errors import PlanningError
-from tests.integration.test_synthesis_register_workflow import check_state
+from tests.synthesis_workflow_helpers import check_state
 from tests.team.compiler.test_construction_python import _cell
 
 pytestmark = pytest.mark.integration

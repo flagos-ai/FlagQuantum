@@ -368,7 +368,9 @@ def test_profile_dispatch_and_front_door_refusal_use_existing_ir_boundaries() ->
         assert lowered.canonical_payload is None
         assert lower_to_level(source, "quantum").state == UNSUPPORTED_WITH_DIAGNOSTICS
         for entry in (ensure_circuit_ir, fq.plan, fq.run):
-            with pytest.raises(CapabilityError, match="lindblad"):
+            with pytest.raises(
+                CapabilityError, match=r"flagquantum\.runtime\.evolution"
+            ):
                 entry(source)
     assert program_to_circuit(program.to_ir()).state == UNSUPPORTED_WITH_DIAGNOSTICS
 

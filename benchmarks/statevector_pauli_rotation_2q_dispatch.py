@@ -137,10 +137,10 @@ def _apply_product_reference(
 ) -> torch.Tensor:
     """Apply the existing dense-matrix route from the same angle inputs."""
 
-    from flagquantum.simulation.statevector.operations import (
+    from flagquantum.simulation.statevector.diagonal_matrix_dispatch import (
         _apply_diagonal_matrix,
-        _apply_matrix_layout,
     )
+    from flagquantum.simulation.statevector.operations import _apply_matrix_layout
 
     cosine = torch.cos(angles / 2)
     sine = torch.sin(angles / 2)
@@ -154,7 +154,7 @@ def _apply_product_reference(
 def collect_run(args: argparse.Namespace) -> dict[str, object]:
     """Execute one host/compiler lane of the fixed SV-011 matrix."""
 
-    from flagquantum.kernels.provenance import triton_compiler_provenance
+    from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
     from flagquantum.simulation.statevector.pauli_rotation_dispatch import (
         _pauli_rotation_kernel_enabled,
         _try_apply_cataloged_pauli_rotation,

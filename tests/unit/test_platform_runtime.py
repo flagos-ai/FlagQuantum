@@ -10,18 +10,28 @@ from unittest.mock import Mock
 import pytest
 import torch
 
-from flagquantum.compute import (
+from flagquantum.compute.local import (
     PlatformActivationError,
+    PlatformUnavailableError,
     discover_platform_devices,
     get_platform_runtime,
     list_platform_status,
+    resolve_platform_device,
 )
-from flagquantum.compute import flagos as flagos_module
-from flagquantum.compute.flagos import FlagOSPlatformRuntime
-from flagquantum.compute.pytorch import CUDAPlatformRuntime
+from flagquantum.compute.local import flagos as flagos_module
+from flagquantum.compute.local.flagos import FlagOSPlatformRuntime
+from flagquantum.compute.local.pytorch import CUDAPlatformRuntime
 from flagquantum.runtime import backend_registry
 
 pytestmark = pytest.mark.unit
+
+
+def test_torch_cpu_device_only_accepts_the_zero_index() -> None:
+    assert resolve_platform_device(torch.device("cpu:0")) == torch.device("cpu")
+    with pytest.raises(
+        PlatformUnavailableError, match="does not expose device index 1"
+    ):
+        resolve_platform_device("cpu:1")
 
 
 def test_cuda_factories_preserve_device_context_and_priority(

@@ -25,8 +25,10 @@ from benchmarks.sc27_metadata import (  # noqa: E402
 
 def gradient_capabilities(cudaq: Any) -> dict[str, Any]:
     gradients = getattr(cudaq, "gradients", None)
-    exported = [] if gradients is None else sorted(
-        name for name in dir(gradients) if not name.startswith("_")
+    exported = (
+        []
+        if gradients is None
+        else sorted(name for name in dir(gradients) if not name.startswith("_"))
     )
     lower = {name.lower() for name in exported}
     matched_names = sorted(
@@ -37,8 +39,12 @@ def gradient_capabilities(cudaq: Any) -> dict[str, Any]:
     return {
         "exported_gradient_symbols": exported,
         "parameter_shift_available": any("parametershift" in name for name in lower),
-        "central_difference_available": any("centraldifference" in name for name in lower),
-        "forward_difference_available": any("forwarddifference" in name for name in lower),
+        "central_difference_available": any(
+            "centraldifference" in name for name in lower
+        ),
+        "forward_difference_available": any(
+            "forwarddifference" in name for name in lower
+        ),
         "matched_reverse_mode_symbols": matched_names,
         "matched_value_and_gradient_available": bool(matched_names),
         "inspection_method": "runtime_public_python_symbol_inspection",
@@ -47,7 +53,9 @@ def gradient_capabilities(cudaq: Any) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--independent-run-index", type=int, choices=(1, 2, 3), required=True)
+    parser.add_argument(
+        "--independent-run-index", type=int, choices=(1, 2, 3), required=True
+    )
     parser.add_argument("--container-digest", required=True)
     parser.add_argument("--raw-log-sha256")
     parser.add_argument("--json-output", type=Path, required=True)
@@ -69,7 +77,7 @@ def main() -> None:
         # Symbol inspection is never release evidence and never a capacity
         # statement: it records which strategies one installed release exposes.
         # These fields are what makes this payload landable under
-        # benchmarks/results without failing the benchmark contract test.
+        # artifacts/benchmarks without failing the benchmark contract test.
         "benchmark_evidence_class": "comparison_non_release",
         "non_release_evidence": True,
         "release_gate_allowed": False,
@@ -83,8 +91,11 @@ def main() -> None:
         "world_size": 1,
         "rank_placement": [
             {
-                "rank": 0, "local_rank": 0, "hostname": platform.node(),
-                **gpu_identity(0), "topology": topology_snapshot(),
+                "rank": 0,
+                "local_rank": 0,
+                "hostname": platform.node(),
+                **gpu_identity(0),
+                "topology": topology_snapshot(),
             }
         ],
         "source_identity": source_identity(

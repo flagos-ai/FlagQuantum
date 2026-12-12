@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from flagquantum_benchmarks.contract import runtime_metadata, write_json_atomic
 
 from benchmarks.training_engines import (
     Engine,
@@ -43,7 +44,6 @@ from benchmarks.training_workloads import (
     pauli_matrix,
     terms,
 )
-from flagquantum.benchmarking.contract import runtime_metadata, write_json_atomic
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "benchmarks/manifests/training_comparison_cpu_v1.json"
@@ -100,9 +100,11 @@ def source_identity(protocol: Path = MANIFEST) -> dict[str, Any]:
         ROOT / "benchmarks/training_workloads.py",
         ROOT / "benchmarks/training_engines.py",
     ]
-    from flagquantum.simulation.native_cpu.adjoint import native_cpu_adjoint_available
+    from flagquantum.simulation.kernels.native_cpu.adjoint import (
+        native_cpu_adjoint_available,
+    )
 
-    extension = find_spec("flagquantum.simulation.native_cpu._C")
+    extension = find_spec("flagquantum.simulation.kernels.native_cpu._C")
     return {
         "code_version": _git("rev-parse", "HEAD"),
         "dirty": bool(_git("status", "--porcelain", "--untracked-files=normal")),

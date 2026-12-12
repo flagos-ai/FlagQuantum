@@ -19,7 +19,7 @@ Artifact SHA256:
 
 ## Measurement protocol and observations
 
-[All 39 raw observations](evidence/ftqc_exact_reference_20261024.json) bind clean obtainable producer `b4f4099844e921b062f40d4699ca2374fd58f30b`, a direct descendant of accepted main. Subsequent commits add documentation/data and the standard benchmark-contract test-selection marker; the measured observer code is unchanged. Three fresh processes each retain three labelled warmups and ten measured repetitions. CPU arm64/macOS, Python 3.12.14, Torch 2.14.1, one Torch thread, OMP/MKL/OpenBLAS thread environment one; no optional SDKs. Original per-process reports and stdout are retained locally; promoted reports remove only hostname, with original file digests retained. No numerical payload is rounded or replaced in the JSON.
+[All 39 raw observations](../../artifacts/validation/ftqc_exact_reference_20261024.json) bind clean obtainable producer `b4f4099844e921b062f40d4699ca2374fd58f30b`, a direct descendant of accepted main. Subsequent commits add documentation/data and the standard benchmark-contract test-selection marker; the measured observer code is unchanged. Three fresh processes each retain three labelled warmups and ten measured repetitions. CPU arm64/macOS, Python 3.12.14, Torch 2.14.1, one Torch thread, OMP/MKL/OpenBLAS thread environment one; no optional SDKs. Original per-process reports and stdout are retained locally; promoted reports remove only hostname, with original file digests retained. No numerical payload is rounded or replaced in the JSON.
 
 Construction includes circuit/options construction. Planning includes probability-output declaration and `fq.plan`. Explicit execution is `fq.run(plan)`. Its total includes construction, planning and execution. Automatic execution separately includes output declaration and `fq.run(circuit, ...)` planning. Initial runner imports and report I/O are excluded; lazy imports inside called APIs remain included. Probability extraction, validation and analytic-error reduction occur after the timed calls. Explicit and automatic paths share runtime caches and execute in that order: these are observations, not an unbiased paired speed comparison. Warmups are retained but excluded from medians; process startup is recorded separately. CPU work is synchronous. No process RSS/capacity measurement is made here.
 
@@ -41,7 +41,7 @@ Core installation only, CPU; no Stim, PyMatching, hardware account or credential
 import flagquantum as fq
 
 circuit = fq.Circuit(1).h(0).t(0).h(0)
-options = fq.ExecutionOptions(mode="statevector", device="cpu", precision="complex128")
+options = fq.ExecutionOptions(method="statevector", device="cpu", precision="complex128")
 plan = fq.plan(circuit, outputs=fq.probabilities([0]), options=options)
 probabilities = fq.run(plan).probabilities
 print("HTH probabilities:", *[f"{float(p):.8f}" for p in probabilities[0]])

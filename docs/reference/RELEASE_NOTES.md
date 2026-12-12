@@ -1,5 +1,21 @@
 # FlagQuantum Release Notes
 
+## RuntimePolicy options rename
+
+Use `fq.RuntimePolicy(options=options)` and `policy.options`. The previous
+`execution_options` constructor parameter, attribute and serialized policy key
+are removed without aliases. Recreate policies/checkpoints using that key.
+See [the authorized change](../api-changes/FQ-RUNTIME-POLICY-OPTIONS-20261210.md).
+
+
+## Simulation selector rename
+
+ExecutionOptions.method replaces mode; ExecutionPlan.method and
+RuntimePolicy.method use the same name. The old keyword/property and serialized
+selector are removed without aliases. Recreate old saved plans from source.
+Backend, device, defaults and numerical behavior remain unchanged. See
+[the authorized change](../api-changes/FQ-SIMULATION-METHOD-20261210.md).
+
 Release notes describe user-visible behavior and support-boundary changes.
 Benchmark claims require audited artifacts and are not inferred from this file.
 
@@ -16,6 +32,92 @@ Benchmark claims require audited artifacts and are not inferred from this file.
 - Fixed the package release identity at `0.2.0`.
 
 ## Unreleased
+
+- `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
+  dynamic circuits executed through `fq.run`. The existing
+  `flagquantum.dynamic.DynamicCircuit` remains compatible.
+  See the [API change](../api-changes/FQ-CIRCUIT-DYNAMIC-CONSTRUCTION-20261207.md).
+
+- Unified simulation route selection uses existing `ExecutionOptions.backend`
+  and `device` fields. Torch routes retain existing CPU/CUDA/FlagOS integration
+  and internal C++ CPU optimizations. `jax` with `cpu` or `cuda` now executes
+  noiseless single-device unbatched statevectors through `fq.run`; scalar CPU
+  runtime inputs support first-order training and plan replay. JAX MPS/TN retain
+  their existing expert entry points. Triton FlagOS executes complex64 matrix
+  state evolution and its adjoint with FlagTree TLE loads; matrix construction
+  and matrix VJPs use Torch. It checks the concrete compiler target behind
+  FlagOS without assuming CUDA. Dedicated hardware tests cover all four
+  accelerator routes and fail on missing prerequisites when selected explicitly.
+  Hardware certification remains pending; this change makes no performance claims.
+
+- The package layout now uses the domain-owned modules directly. Imports from
+  the old top-level deployment, Lindblad, noise, observables, operators,
+  realtime, remote, services, and testing packages must be updated. Python
+  pickles that name removed modules require the previous release to read.
+  See the [namespace cutover and replacement table](../development/migration/post-1084-structure-qualification.md#direct-namespace-cutover).
+
+- Native `flagquantum.compiler.compile` now defaults to `routing_strategy="auto"`
+  when a topology is supplied. It chooses among deployable routing strategies
+  and records the selection, while preserving calibration restrictions and final
+  layout restoration. Specify `routing_strategy="restore_after_each_gate"` to
+  retain the earlier implicit policy. Calls without a topology skip route
+  search. This can change compilation cost, instruction order, hashes, and
+  routing metadata; it does not change root native target admission or establish
+  a workload-level performance improvement. See the
+  [approved proposal](../api-changes/FQ-COMPILER-AUTO-ROUTING-20261118.md).
+
+- Qualifying target compilation now automatically collects static numeric
+  two-qubit blocks and accepts re-synthesis only when it strictly reduces full
+  CZ count and passes complete block-operator verification up to global phase.
+  The initial profile requires parameterized RX/RZ and full CZ as the sole
+  native two-qubit entangler, absent or undirected unallocated topology, and
+  identity input/output placement. Symbolic and trainable instructions remain
+  collection boundaries. The appended `native_block_optimization` result retains
+  the per-instruction native baseline, accepted rewrites and rejection counts.
+  Qualifying rewrites can change instructions, schedules, hashes, compilation
+  time and memory; fewer CZ gates do not establish improvement in other metrics.
+
+  Accepted collective rewrites emit physical-plan and compilation-evidence
+  version `4.0` with many-to-many ancestry. Consumers accepting these artifacts
+  must add the strict v4 reader while retaining v1-v3 readers and their existing
+  identity semantics; older readers reject v4. Programs without an accepted
+  rewrite retain the existing evidence format and identities. Artifact envelopes
+  retain their current versions. The equivalence phase is an evidence witness,
+  not a phase written to IR. Release qualification and assignment of the first
+  release emitting v4 remain pending release-owner review. See the
+  [approved profile and migration](../api-changes/FQ-COMPILER-CZ-BLOCK-LINEAGE-20261118.md).
+
+- Add an approved candidate `write_shot_data_file` entry for caller-owned CPU
+  bool and packed uint8 shot tables in six Stim 1.16.0 formats. It reuses the
+  existing SDK or embedded source closure, validates a bounded owned copy, and
+  publishes without replacing a destination. Native and installed acceptance
+  are pending; no complete Stim parity claim is made.
+
+- Qualified training checkpoints now write v3 with parameter freeze flags and
+  ordered optimizer parameter names. Restore preserves Parameter identities,
+  clears stale gradients and refuses reordered bindings before mutation.
+  Supported failures roll back model, optimizer, flags, gradients, precision and
+  RNG. V1/v2 retain their historical reader behavior; unqualified frozen sources
+  refuse save. See [Training parameters](../guides/TRAINING_PARAMETERS.md) for
+  eligibility, step-boundary use and migration. Local CPU coverage does not
+  expand accelerator/distributed support or promote capability maturity.
+
+- Add experimental `fq.run(circuit, inputs={"theta": value})` for named
+  symbolic scalar angles on exact unbatched CPU PyTorch statevectors. Compatible
+  input changes reuse the accepted symbolic plan, preserving first-order
+  gradients and optimizer updates. JSON/FQX records retain the input requirement
+  without storing supplied angles or graphs; every replay must bind all names.
+  `fq.plan` is unchanged. External initial states cannot be combined with this
+  bounded route, and other engines, dynamic programs and remote binding remain
+  unsupported.
+- Add `fq.run(circuit, initial_state=...)` for exact unbatched CPU PyTorch
+  statevectors and probability outputs, preserving first-order input and gate
+  gradients. Effective plans require compatible input again on replay without
+  recompilation. JSON and FQX result records preserve the requirement rather
+  than a separate initial tensor; a marked plan-only FQX save fails before
+  writing. Existing zero-input plans and Circuit(inputs=...).state remain
+  unchanged. Other engines, dynamic/QEC external inputs, remote loading, shots
+  and noise are outside this slice.
 
 - Add a private ordered predicate-phase action to the fresh-register Compiler
   profile. It borrows initialized basis values without consuming references,
@@ -311,7 +413,7 @@ are otherwise unchanged.
   tensor whose index order is the order the caller named, and `Tr(O rho)` read off
   the matrix agrees with `fq.expectation(O)` on the same qubits. Every execution mode
   answers the same matrix; a statevector route refuses above ten qubits and names
-  `options=fq.ExecutionOptions(mode='density_matrix')` as the cheaper route, and a
+  `options=fq.ExecutionOptions(method='density_matrix')` as the cheaper route, and a
   noise model carrying a readout rule is refused by name because readout confusion is
   applied to outcomes after the state. `Circuit.noisy_density_matrix` now reads the
   circuit's dtype the way `Circuit.density_matrix` already did, so the two no longer
@@ -561,7 +663,7 @@ are otherwise unchanged.
   without a local compiler dependency. The service uses QuarkCircuit compilation;
   explicit `compiler="qsteed"` preserves local precompilation. Counts and grouped
   Pauli expectations share the existing result contract. This path has mocked
-  transport coverage and a limited [Baihua hardware check](../development/evidence/remote_jobs_quafu_20260911.json).
+  transport coverage and a limited [Baihua hardware check](../../artifacts/validation/remote_jobs_quafu_20260911.json).
 
 - Renamed the VQE and ADAPT-VQE `optimizer_cls` keyword to
   `optimizer_factory` and published the `flagquantum.algorithms.OptimizerFactory`

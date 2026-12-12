@@ -30,11 +30,11 @@ Reproduce
     python benchmarks/build_mps_shardability_calibration.py \
         --source-directory <sweep directory> \
         --manifest benchmarks/manifests/mps_release_v1.json \
-        --output benchmarks/results/local/mps_matched_speed_shardability/summary.json \
+        --output artifacts/benchmarks/local/mps_matched_speed_shardability/summary.json \
         --worlds 1 8 16
 
 The sweep directory defaults to the same layout as the committed copy under
-``benchmarks/results/local/mps_matched_speed_shardability``, so the builder can be
+``artifacts/benchmarks/local/mps_matched_speed_shardability``, so the builder can be
 re-run against the committed records with no arguments beyond ``--worlds``.
 """
 
@@ -58,6 +58,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
 from benchmarks.internal.evidence.mps_shardable_ceiling import (  # noqa: E402
     shardable_ceiling_speedup,
 )
+from tools.architecture.source_relocations import source_path  # noqa: E402
 
 SCHEMA = "flagquantum.mps_shardability_calibration.v1"
 
@@ -439,7 +440,7 @@ def _verify_committed(report: dict[str, Any], root: Path) -> None:
 
     wrong: list[str] = []
     for entry in report["sources"]:
-        committed = root / str(entry["committed_path"])
+        committed = source_path(root, str(entry["committed_path"]))
         if not committed.is_file():
             wrong.append(f"{entry['committed_path']}: absent")
         elif _sha256(committed) != str(entry["sha256"]):
@@ -465,7 +466,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--committed-directory",
-        default=str(Path("benchmarks/results/local/mps_matched_speed_shardability")),
+        default=str(Path("artifacts/benchmarks/local/mps_matched_speed_shardability")),
         help=(
             "repository-relative directory holding the committed copy of every "
             "probe record the fit reads"

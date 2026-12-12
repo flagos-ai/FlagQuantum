@@ -7,7 +7,8 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from ....core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ....simulation.mps.rank_local import (
     apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
 )

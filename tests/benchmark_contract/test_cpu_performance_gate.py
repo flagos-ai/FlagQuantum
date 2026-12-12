@@ -4,14 +4,13 @@ import copy
 import json
 from pathlib import Path
 
+import flagquantum_benchmarks as runners
 import pytest
-
-import flagquantum.benchmarking as runners
-from flagquantum.benchmarking.cpu_performance_gate import evaluate
+from flagquantum_benchmarks.cpu_performance_gate import evaluate
 
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]
-RESULTS = ROOT / "benchmarks" / "results" / "comparison"
+RESULTS = ROOT / "artifacts" / "benchmarks" / "comparison"
 
 
 def _payload(*, schema: str = "flagquantum.simulator_workload_corpus.v1") -> dict:

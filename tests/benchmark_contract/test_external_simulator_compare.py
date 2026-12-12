@@ -4,12 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
-
-from flagquantum.benchmarking.external_simulator_compare import (
+from flagquantum_benchmarks.external_simulator_compare import (
     run_benchmark,
     run_case,
 )
-from flagquantum.benchmarking.simulator_compare import ABSOLUTE_TOLERANCE, SCHEMA
+from flagquantum_benchmarks.simulator_compare import ABSOLUTE_TOLERANCE, SCHEMA
 
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]
@@ -104,7 +103,7 @@ def test_pennylane_external_comparison_smoke_payload() -> None:
     ),
 )
 def test_checked_in_external_measurement_artifact(filename: str, engine: str) -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / filename
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / filename
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["passed"] is True

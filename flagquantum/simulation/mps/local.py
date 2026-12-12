@@ -7,7 +7,8 @@ from typing import Any
 
 import torch
 
-from ...core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..gate_matrix import gate_matrix
 from .models import CompiledMPSProgram
 from .state import MPSState

@@ -1,13 +1,14 @@
 """Local or Jiuding CPU Bell-state calculation; main returns a JSON result."""
 
 import torch
+
 import flagquantum as fq
 
 
 def main():
     circuit = fq.Circuit(2).h(0).cx(0, 1)
     execution = fq.run(
-        circuit, options=fq.ExecutionOptions(device="cpu", mode="statevector")
+        circuit, options=fq.ExecutionOptions(device="cpu", method="statevector")
     )
     state = execution.to_statevector().reshape(-1)
     expected = torch.tensor([2**-0.5, 0, 0, 2**-0.5], dtype=state.dtype)

@@ -24,7 +24,7 @@ the caller states is what selects it. A
 :class:`~flagquantum.qec.PhenomenologicalNoise` names round boundaries and check
 readouts, so its faults are forced into the experiment's own source -- at the
 loop for a data fault, before a measurement for a readout fault.
-A :class:`~flagquantum.noise.NoiseModel` names gates, so its faults are spliced
+A :class:`~flagquantum.core.noise.NoiseModel` names gates, so its faults are spliced
 into the lowered program immediately after the instruction each rule matched,
 and its rate is read off the channel the rule carries. The second is upstream's
 placement, where a channel bound to a named gate acts on the state that gate
@@ -79,13 +79,15 @@ from typing import Literal
 
 import torch
 
-from flagquantum.compiler._hybrid import INDEX as INDEX
-from flagquantum.compiler._hybrid import capture_source as capture_source
-from flagquantum.compiler._hybrid import lower_dynamic_program as lower_dynamic_program
-from flagquantum.core.ir import CircuitIR, Instruction
+from flagquantum.compiler.frontends.structured import INDEX as INDEX
+from flagquantum.compiler.frontends.structured import capture_source as capture_source
+from flagquantum.compiler.frontends.structured import (
+    lower_dynamic_program as lower_dynamic_program,
+)
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.errors import CapabilityError, ValidationError
-from flagquantum.noise import NoiseModel
-from flagquantum.noise.channels import KrausChannel
 from flagquantum.qec.circuits.memory import MeasurementRef as MeasurementRef
 from flagquantum.qec.circuits.memory import MemoryCircuit
 from flagquantum.qec.codes import CodeCheck
@@ -95,14 +97,8 @@ from flagquantum.qec.codes import CodeCheck
 from flagquantum.qec.codes import StabilizerCode as StabilizerCode
 from flagquantum.qec.dem.matrices import CssCodeMatrices as CssCodeMatrices
 from flagquantum.qec.dem.matrices import Entry
-from flagquantum.qec.dem.matrices import _binary_matrix as _binary_matrix
-from flagquantum.qec.dem.matrices import _code_matrix_entries as _code_matrix_entries
-from flagquantum.qec.dem.matrices import _column_supports as _column_supports
 from flagquantum.qec.dem.matrices import css_code_matrices as css_code_matrices
 from flagquantum.qec.execution.signatures import _FAULT_GATES as _FAULT_GATES
-from flagquantum.qec.execution.signatures import (
-    _FAULT_KIND_BY_LETTER as _FAULT_KIND_BY_LETTER,
-)
 from flagquantum.qec.execution.signatures import (
     _FAULT_LETTER_BY_KIND as _FAULT_LETTER_BY_KIND,
 )

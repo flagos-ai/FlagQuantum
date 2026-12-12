@@ -13,7 +13,7 @@ WORKLOAD = ROOT / "benchmarks/mps_stability.py"
 def test_mps_100_step_a800_soak_is_stable_and_restart_exact(optimizer):
     artifact = (
         ROOT
-        / f"benchmarks/results/local/mps_stability_{optimizer}_100step_8xa800_20260805.json"
+        / f"artifacts/benchmarks/local/mps_stability_{optimizer}_100step_8xa800_20260805.json"
     )
     if not artifact.exists():
         pytest.skip(f"{optimizer} A800 stability evidence is not present")

@@ -26,7 +26,7 @@ Keep the existing numerical checks and protected QEC export/class/pickle/registr
 
 ## Observations
 
-[Raw producer payloads and provenance](evidence/ftqc_cpu_baseline_20261024.json) retain all 47 subprocess cases, including nine designated host warmups. Values below are descriptive observations, not performance gates or relative improvements.
+[Raw producer payloads and provenance](../../artifacts/validation/ftqc_cpu_baseline_20261024.json) retain all 47 subprocess cases, including nine designated host warmups. Values below are descriptive observations, not performance gates or relative improvements.
 
 | W3 distance | Measured processes | Construction median (s) | Observed range (s) | Traced Python peak median (bytes) | Whole-process RSS range (bytes) |
 | --- | --- | --- | --- | --- | --- |
@@ -62,7 +62,7 @@ from flagquantum.dynamic import DynamicCircuit
 
 program = fq.Circuit(1).h(0).t(0).h(0)
 options = fq.ExecutionOptions(
-    mode="statevector", device="cpu", precision="complex128"
+    method="statevector", device="cpu", precision="complex128"
 )
 probabilities = fq.run(
     program, outputs=fq.probabilities([0]), options=options

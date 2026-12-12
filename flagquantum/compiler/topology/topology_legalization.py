@@ -6,11 +6,14 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CompilationError
-from ..routing import CouplingMap, route_to_topology, select_routing_strategy
+from . import routing as topology_routing
 from .directed_topology import DirectedCouplingMap, route_to_directed_topology
+from .routing import CouplingMap, route_to_topology
+from .routing_cost import _topology_cost_model
 
 
 class TopologyLegalizationError(CompilationError):
@@ -49,18 +52,6 @@ class TopologyLegalizationResult:
             )
 
 
-def _topology_identity(coupling: CouplingMap | DirectedCouplingMap) -> str:
-    if isinstance(coupling, DirectedCouplingMap):
-        return coupling.topology_identity
-    payload = {
-        "n_wires": coupling.n_qubits,
-        "edges": coupling.edges,
-        "direction_semantics": "undirected",
-    }
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-
 def _legalization_identity(
     source: CircuitIR,
     routed: CircuitIR,
@@ -68,9 +59,21 @@ def _legalization_identity(
     topology_identity: str,
     strategy: str,
 ) -> str:
+    return _legalization_identity_from_hashes(
+        source.content_hash, routed.content_hash, snapshot, topology_identity, strategy
+    )
+
+
+def _legalization_identity_from_hashes(
+    source_hash: str,
+    routed_hash: str,
+    snapshot: TargetCapabilitySnapshot,
+    topology_identity: str,
+    strategy: str,
+) -> str:
     payload = {
-        "source_content_hash": source.content_hash,
-        "routed_content_hash": routed.content_hash,
+        "source_content_hash": source_hash,
+        "routed_content_hash": routed_hash,
         "target_snapshot_id": snapshot.snapshot_id,
         "topology_identity": topology_identity,
         "strategy": strategy,
@@ -132,10 +135,25 @@ def legalize_circuit_topology(
             )
         deterministic_coupling = CouplingMap(coupling_map.n_qubits, coupling_map.edges)
         try:
+            selected_plan = None
             if strategy == "auto":
-                selected_strategy = select_routing_strategy(
-                    source, deterministic_coupling
-                ).selected_strategy
+                selection, selected_plan = topology_routing._select_routing_strategy(
+                    source,
+                    _topology_cost_model(
+                        deterministic_coupling,
+                        source.n_wires,
+                        "select_routing_strategy",
+                    ),
+                )
+                selected_strategy = selection.selected_strategy
+                # A release-valve search can record path-cache accesses that a
+                # cold emission must reproduce. Retain replanning in that case.
+                if any(
+                    selection.candidates[selected_strategy].path_cache_delta.values()
+                ):
+                    selected_plan = None
+                # Selection warms path caches. Emission retains its independent,
+                # cold topology so serialized evidence and identities stay stable.
                 deterministic_coupling = CouplingMap(
                     coupling_map.n_qubits, coupling_map.edges
                 )
@@ -151,11 +169,24 @@ def legalize_circuit_topology(
                     "strategy must be 'auto', 'restore_after_each_gate', "
                     "'persistent_layout', 'sabre', or 'sabre_layout'"
                 )
-            routed = route_to_topology(
-                source,
-                deterministic_coupling,
-                strategy=selected_strategy,
-            )
+            if (
+                selected_plan is not None
+                and route_to_topology is topology_routing.route_to_topology
+            ):
+                topology = _topology_cost_model(
+                    deterministic_coupling, source.n_wires, "route_to_topology"
+                )
+                routed = topology_routing._route_sabre(
+                    source,
+                    topology,
+                    strategy=selected_strategy,
+                    path_cache_before=topology.path_cache_info(),
+                    plan=selected_plan,
+                )
+            else:
+                routed = route_to_topology(
+                    source, deterministic_coupling, strategy=selected_strategy
+                )
         except (RuntimeError, ValueError) as error:
             raise TopologyLegalizationError(str(error)) from error
 
@@ -243,11 +274,12 @@ def legalize_circuit_topology(
     if direction_semantics != expected_direction:
         raise TopologyLegalizationError("router emitted invalid direction semantics")
 
-    topology_identity = _topology_identity(deterministic_coupling)
+    topology_identity = deterministic_coupling.topology_identity
+    source_hash = source.content_hash
     return TopologyLegalizationResult(
         source_program=source,
         program=routed,
-        source_content_hash=source.content_hash,
+        source_content_hash=source_hash,
         target_snapshot_id=snapshot.snapshot_id,
         topology_identity=topology_identity,
         strategy=selected_strategy,
@@ -255,9 +287,9 @@ def legalize_circuit_topology(
         routed_instruction_count=len(routed.instructions),
         inserted_swap_count=inserted_swap_count,
         final_logical_to_physical=final_layout,
-        legalization_identity=_legalization_identity(
-            source,
-            routed,
+        legalization_identity=_legalization_identity_from_hashes(
+            source_hash,
+            routed.content_hash if routed is not source else source_hash,
             snapshot,
             topology_identity,
             selected_strategy,

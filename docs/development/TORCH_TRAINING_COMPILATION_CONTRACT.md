@@ -8,7 +8,7 @@ approval covers the narrow #936 boundary below, not automatic backend selection.
 
 The user approved a contract-first follow-up that permits **only**
 `flagquantum/runtime/training.py` to import private
-`compile_training_callable` from `flagquantum/compiler/training.py`.
+`compile_training_callable` from `flagquantum/compiler/frontends/torch/_training.py`.
 Land the exact architecture-checker exception and this contract/fake before
 domain-owned implementation commits. This is not permission for arbitrary
 Runtime-to-Compiler imports, a new numerical owner or a new public API.
@@ -104,7 +104,7 @@ From the measured repository checkout, with its environment:
 
 ```bash
 python -m pytest tests/unit/test_training_compilation_contract_fake.py -q
-PYTHONPATH=. python artifacts/development/torch_training_contract_20261102/reproduce_optimizer_capture.py --output /tmp/optimizer-capture.json
+PYTHONPATH=. python artifacts/validation/torch_training_contract_20261102/reproduce_optimizer_capture.py --output /tmp/optimizer-capture.json
 ```
 
 ## Required production acceptance before promotion

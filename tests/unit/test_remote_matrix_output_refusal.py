@@ -6,9 +6,9 @@ import pytest
 import torch
 
 import flagquantum as fq
+from flagquantum.compute.remote import jobs
+from flagquantum.compute.remote.qpu import execution
 from flagquantum.errors import CapabilityError
-from flagquantum.remote import jobs
-from flagquantum.remote.qpu import execution
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +28,7 @@ def test_remote_validators_refuse_every_matrix_before_kind_dispatch(
     multiple: bool,
 ) -> None:
     outputs = [fq.counts(), matrix_request] if multiple else matrix_request
-    with pytest.raises(CapabilityError, match="flagquantum.lindblad"):
+    with pytest.raises(CapabilityError, match="flagquantum.runtime.evolution"):
         validator(fq.Circuit(1), outputs)
 
 
@@ -56,7 +56,7 @@ def test_direct_remote_execution_never_builds_a_package_or_provider(
         execution.execute_quafu if provider == "quafu" else execution.execute_azure
     )
     kwargs = {"compiler": None} if provider == "quafu" else {}
-    with pytest.raises(CapabilityError, match="flagquantum.lindblad"):
+    with pytest.raises(CapabilityError, match="flagquantum.runtime.evolution"):
         function(
             fq.Circuit(1).to_ir(),
             output=matrix_request,
@@ -75,7 +75,7 @@ def test_detached_quafu_job_never_submits_or_writes_receipt(
         pytest.fail("unsupported matrix output reached provider construction")
 
     monkeypatch.setattr(jobs, "QuafuProvider", unexpected)
-    with pytest.raises(CapabilityError, match="flagquantum.lindblad"):
+    with pytest.raises(CapabilityError, match="flagquantum.runtime.evolution"):
         jobs.submit(
             fq.Circuit(1), target="quafu:test", outputs=matrix_request, shots=100
         )

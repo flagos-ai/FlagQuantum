@@ -26,7 +26,7 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[2]
 _ARTIFACT = (
-    _ROOT / "benchmarks" / "results" / "local" / "mps_sampling_collapse_a800.json"
+    _ROOT / "artifacts" / "benchmarks" / "local" / "mps_sampling_collapse_a800.json"
 )
 
 

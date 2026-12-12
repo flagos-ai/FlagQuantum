@@ -2,17 +2,22 @@
 
 import inspect
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 import flagquantum as fq
+from flagquantum.compute.remote import jobs
+from flagquantum.compute.remote.compute import JiudingCredentials
+from flagquantum.compute.remote.qpu import _quafu_sdk
+from flagquantum.compute.remote.qpu.contracts import (
+    ProviderTaskHandle,
+    build_submission_receipt,
+)
+from flagquantum.compute.remote.qpu.quafu import QuafuProvider
 from flagquantum.errors import CapabilityError, ExecutionError
-from flagquantum.remote import jobs
-from flagquantum.remote.compute import JiudingCredentials
-from flagquantum.remote.qpu import _quafu_sdk
-from flagquantum.remote.qpu.quafu import QuafuProvider
 
 pytestmark = pytest.mark.unit
 
@@ -111,6 +116,61 @@ def test_quafu_submit_result_and_restore(quafu, tmp_path):
     assert len(quafu.posts) == 1
 
 
+def test_locally_compiled_quafu_job_hands_the_adapter_a_sealed_package(
+    monkeypatch, tmp_path
+):
+    source = fq.Circuit(2).x(0).to_ir()
+    target_qubits = (17, 18)
+    compiled = replace(
+        source,
+        metadata={
+            "execution_target": {
+                "provider": "quafu",
+                "backend": "Baihua",
+                "compiler": None,
+                "target_qubits": target_qubits,
+            }
+        },
+    )
+    compile_program = Mock(return_value=compiled)
+    monkeypatch.setattr("flagquantum._api.compile", compile_program)
+    client = Mock()
+
+    def submit_package(package):
+        assert package.ir is compiled
+        assert package.metadata["provider_options"] == {
+            "compiler": None,
+            "target_qubits": list(target_qubits),
+        }
+        return ProviderTaskHandle(
+            "quafu", "physical-task", "Baihua", build_submission_receipt(package)
+        )
+
+    client.submit.side_effect = submit_package
+    provider = Mock(return_value=client)
+    monkeypatch.setattr(jobs, "QuafuProvider", provider)
+
+    job = fq.submit(
+        source,
+        target="quafu:Baihua",
+        shots=1024,
+        compiler="qsteed",
+        target_qubits=target_qubits,
+    )
+
+    compile_program.assert_called_once_with(
+        source, compiler="qsteed", target="quafu:Baihua", target_qubits=target_qubits
+    )
+    provider.assert_called_once_with(reverse_result_bits=False)
+    assert client.submit.call_count == 1
+    receipt = tmp_path / "compiled-job.json"
+    job.save(receipt)
+    saved = json.loads(receipt.read_text())
+    assert saved["compiler"] == "qsteed"
+    assert saved["target_qubits"] == list(target_qubits)
+    assert saved["id"] == "physical-task"
+
+
 def test_sdk_protocol_survives_receipt_restore(quafu, tmp_path):
     job = fq.submit(fq.Circuit(2).x(0), target="quafu:Baihua", shots=1024)
     path = tmp_path / "sdk-job.json"
@@ -200,7 +260,7 @@ def test_receipt_validation_precedes_network(quafu, tmp_path):
 
 
 def test_jiuding_native_jobs_restore_without_resubmission(monkeypatch, tmp_path):
-    from flagquantum.remote.compute._native_job import NativeJiudingJobClient
+    from flagquantum.compute.remote.compute._native_job import NativeJiudingJobClient
 
     calls = []
     submit_options = []
@@ -362,7 +422,7 @@ def test_unavailable_sdk_result_never_resubmits(quafu, monkeypatch):
 def test_native_job_configuration_fails_before_network(
     monkeypatch, options, error, message
 ):
-    from flagquantum.remote.compute._native_job import NativeJiudingJobClient
+    from flagquantum.compute.remote.compute._native_job import NativeJiudingJobClient
 
     monkeypatch.delenv("JIUDING_PROJECT", raising=False)
     monkeypatch.setattr(

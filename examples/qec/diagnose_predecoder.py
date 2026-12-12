@@ -27,7 +27,7 @@ from flagquantum.qec.decoders._ai.training import Trainer
 from flagquantum.qec.dem.model import DetectorErrorModel
 
 ROOT = Path(__file__).resolve().parents[2]
-ARCHIVE = ROOT / "docs/development/evidence/qec_ai_ising_a800_20261025/a800_172"
+ARCHIVE = ROOT / "artifacts/validation/qec_ai_ising_a800_20261025/a800_172"
 PROTOCOL = ROOT / "docs/development/QEC_AI_LABEL_IDENTIFIABILITY.md"
 SEEDS = (11, 22, 33)
 

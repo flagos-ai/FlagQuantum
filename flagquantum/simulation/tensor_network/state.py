@@ -7,6 +7,7 @@ from typing import Any
 
 import torch
 
+from .._sample_counts import _counts_from_indices
 from ..statevector.operations import _bits_from_indices
 from .contraction import contract_nodes_with_byte_budget
 from .models import CompiledTNObservableProgram, TensorNetworkContractionPlan
@@ -263,6 +264,8 @@ class TensorNetworkState:
             )
             return torch.real(direct)
         self._last_observable_execution = "per_observable_direct_fallback"
+        from .observables import tensor_network_expectation_ps
+
         values = [
             tensor_network_expectation_ps(
                 self.plan,
@@ -289,6 +292,8 @@ class TensorNetworkState:
         self._validate_observable_qubits(x_set | y_set | z_set)
 
         strategy, budget = self._observable_contraction()
+        from .observables import tensor_network_expectation_ps
+
         value = tensor_network_expectation_ps(
             self.plan,
             x=x,
@@ -369,18 +374,7 @@ class TensorNetworkState:
         if format not in ("bin", "int"):
             raise ValueError("counts format must be 'bin' or 'int'.")
         samples = self.sample(shots, generator=generator, format="index")
-        outputs: list[dict[str | int, int]] = []
-        for row in samples:
-            unique, counts = torch.unique(row, return_counts=True)
-            batch_counts: dict[str | int, int] = {}
-            for key, count in zip(unique.tolist(), counts.tolist(), strict=True):
-                index = int(key)
-                out_key: str | int = (
-                    index if format == "int" else f"{index:0{self.n_qubits}b}"
-                )
-                batch_counts[out_key] = int(count)
-            outputs.append(batch_counts)
-        return outputs
+        return _counts_from_indices(samples, self.n_qubits, format)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -390,9 +384,3 @@ class TensorNetworkState:
             "observable_peak_size": self._last_observable_peak_size,
             "full_state_materialized": self._state_cache is not None,
         }
-
-
-def tensor_network_expectation_ps(*args: Any, **kwargs: Any) -> torch.Tensor:
-    from .entrypoints import tensor_network_expectation_ps as execute
-
-    return execute(*args, **kwargs)

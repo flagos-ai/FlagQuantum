@@ -1,6 +1,6 @@
 # Capability maturity
 
-`capability-maturity.toml` is the authoritative, machine-validated capability
+`config/capability-maturity.toml` is the authoritative, machine-validated capability
 matrix. Marketing text, benchmark summaries, and release notes must not assign
 a stronger status than this matrix.
 
@@ -16,7 +16,7 @@ The levels are deliberately non-interchangeable:
 Status is capability-specific. A stable public API does not promote an
 experimental backend, and CPU semantic evidence does not promote a distributed
 runtime. Promotion requires adding every evidence field required by the target
-level and passing `python tools/check_capability_maturity.py`.
+level and passing `python tools/validation/check_capability_maturity.py`.
 
 Schema v2 also makes public performance claims fail closed. Each claim must
 identify a checked-in raw JSON artifact and its SHA-256 digest, match the code
@@ -37,21 +37,21 @@ history this repository does not contain; the pin is then published with that
 disclosure rather than presented as a revision to check out. The check fails
 closed in a shallow clone, which cannot separate a revision it never fetched from
 one the repository never contained, so repository-history pins are resolved by
-the full-history `quality` job. `tools/evidence_provenance.py` owns both values
+the full-history `quality` job. `tools/release/evidence_provenance.py` owns both values
 and applies the same rule to the checked-in evidence under `artifacts/`.
 
 Applying that rule to one artifact at a time left most of the evidence unexamined.
 Only six checked-in validators resolved a revision, and each had its artifact path
 written into it, so an artifact no validator named was never asked: nineteen
 artifacts under `artifacts/` recorded revisions this repository does not contain,
-and thirteen of them said nothing about it. `tools/check_evidence_revisions.py`
-therefore walks every citation file type under `artifacts/`, `benchmarks/results/` and
-`docs/development/evidence/` rather than a list, and asks both questions a reader
+and thirteen of them said nothing about it. `tools/release/check_evidence_revisions.py`
+therefore walks every citation file type under `artifacts/`, `artifacts/benchmarks/` and
+`artifacts/validation/` rather than a list, and asks both questions a reader
 depends on. A revision is obtainable when this repository holds the commit and a ref
 of this repository reaches it, because a clone and a plain fetch obtain exactly the
 commits the refs they fetch reach; of the sixty-three distinct revisions recorded
 under those roots, one is obtainable. Every other revision must be declared in
-`evidence-revision-origins.toml`, which names the origin a reader can obtain it
+`config/evidence-revision-origins.toml`, which names the origin a reader can obtain it
 from. Asking only whether the object was in the database was not enough:
 forty revisions are unreachable from every ref, so a clone obtains none of
 them, and thirty-one of the forty are absent from this checkout's object database as
@@ -80,7 +80,7 @@ declaration names an artifact or a directory, so a bulk evidence surface states 
 origin once instead of repeating it per file. An artifact may also account for its
 own revisions by stating `<field>_origin` beside any field that records one, which
 six artifacts under `artifacts/` do and which
-`docs/development/evidence/jiuding_workspace_credentials_20260910.json` does for the
+`artifacts/validation/jiuding_workspace_credentials_20260910.json` does for the
 one abbreviated value no measurement here expands; both records are read, and a
 revision whose two records disagree fails the gate rather than passing twice.
 
@@ -96,9 +96,9 @@ of this tree rather than a constant, because it includes the pins in this docume
 paragraph that names a revision raises the number it reports, so a reader who repeats
 the method here reads a later count than the one written down.
 
-Adding `docs/development/evidence/` accounted for the largest group of those pairs
+Adding `artifacts/validation/` accounted for the largest group of those pairs
 rather than only reporting it. All fourteen unreferenced revisions that root's
-artifacts record are declared in `evidence-revision-origins.toml` -- five written out
+artifacts record are declared in `config/evidence-revision-origins.toml` -- five written out
 in full by the four Jiuding records that did so when the root was added, and nine that
 the field-name rule reached afterwards -- so the change states the
 unreferenced-object class fourteen entries larger than the walk alone would have.
@@ -118,7 +118,7 @@ then served twenty of twenty further attempts. What supports the class is the
 successes, so the method counts only attempts in which the ref advertisement succeeds
 immediately before and after the fetch. All twenty-five reached three counted fetches
 that way; under the earlier method four of them had been recorded below three, which
-reads as objects the server may already have dropped. `evidence-revision-origins.toml`
+reads as objects the server may already have dropped. `config/evidence-revision-origins.toml`
 states the method and its result. No check re-runs it, because the checks in this
 repository do not use the network, so this is the one claim behind the table that
 rests on a stated method and a recorded count rather than on a green check.
@@ -144,21 +144,21 @@ check out. `.github/workflows/ci.yml` compares a base revision against the
 git zero-SHA placeholder, so the all-zero value is a shell literal rather than a
 revision. `examples/assets/manifest.json` records a revision of
 `google-bert/bert-base-uncased` in `assets[2].revision` and `assets[3].revision` --
-the value quoted as `BERT_TOKENIZER_REVISION` in `examples/quantum_transformer.py` --
+the value quoted as `BERT_TOKENIZER_REVISION` in `examples/training/quantum_transformer.py` --
 and `e6281661ce1c48d982bc483cf8a173c1bbeb5d31` is the same class in `stanfordnlp/imdb`;
 no FlagQuantum repository contains either and neither is this repository's to account
 for. The class the walk left outside until now -- a revision named in prose by a
-comparison record under `benchmarks/results/` -- is no longer outside:
-`benchmarks/results/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md` and
-`benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md` are asked about
+comparison record under `artifacts/benchmarks/` -- is no longer outside:
+`artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md` and
+`artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md` are asked about
 the three revisions they name, `aaa3a70c698dc629c37baa2719607444aa3b6381` among them,
-and the three are declared in `evidence-revision-origins.toml` against the files that
+and the three are declared in `config/evidence-revision-origins.toml` against the files that
 name them. Which file type a revision is written in no longer decides whether a reader
 is told what it is.
 
 The walk asks what an artifact records; it does not ask whether a reader can turn the
 citation into a commit. A shortened hexadecimal run cannot be expanded by a reader
-who does not already have the commit, so `tools/check_evidence_revisions.py` also
+who does not already have the commit, so `tools/release/check_evidence_revisions.py` also
 requires any shortened run under a declared citation root to be given in full in the
 same file, and it reports a run that names exactly one revision this repository gives
 in full, because that is what separates a citation from a task identifier or a date.
@@ -207,10 +207,10 @@ Fifteen values were left, and fourteen of them now have the revision written out
 full in the artifact that records them, so the same two questions the walk asks of
 every other revision are asked of these for the first time. All fourteen answer
 `unreferenced_object`: four MPS dispatch records under
-`benchmarks/results/local` -- environment, environment-channels, one-site and
+`artifacts/benchmarks/local` -- environment, environment-channels, one-site and
 projected-two-site -- the pool-workspace summary
-under `benchmarks/results/smoke/release_candidates`, and nine Jiuding records under
-`docs/development/evidence/` -- each an object of this repository's remote that no ref
+under `artifacts/benchmarks/smoke/release_candidates`, and nine Jiuding records under
+`artifacts/validation/` -- each an object of this repository's remote that no ref
 reaches, so a clone obtains none of them, and each was measured with the
 repository-scoped commit request the table's method paragraph states rather than
 inferred from the field it sat in. Four of those artifacts record the value once per
@@ -220,7 +220,7 @@ belongs to the revision rather than to a repetition of it. Writing the revision 
 full is the stronger of the two answers the check accepts, because it lets a reader
 obtain the commit rather than only naming who holds it, and it is what made fourteen
 unchecked pins into fourteen measured ones. The fifteenth, `host_commit` in
-`docs/development/evidence/jiuding_workspace_credentials_20260910.json`, is the one
+`artifacts/validation/jiuding_workspace_credentials_20260910.json`, is the one
 abbreviated revision-named value under the walked roots that no measurement here
 expands: the same request answers `404` for it at both endpoints, so the artifact
 states `producing_host_history` beside the value and the value is kept as the run
@@ -235,7 +235,7 @@ to `e6281661ce1c48d982bc483cf8a173c1bbeb5d31` and this repository does not hold 
 should not. Its `assets[2].revision` and `assets[3].revision` hold the full-length
 `b644e1d1cc3f080c2e6d4db69cfdfac83719c814`, a revision of
 `google-bert/bert-base-uncased` -- the value quoted as `BERT_TOKENIZER_REVISION` in
-`examples/quantum_transformer.py` -- and the manifest's schema is a third-party asset
+`examples/training/quantum_transformer.py` -- and the manifest's schema is a third-party asset
 record rather than a FlagQuantum evidence artifact. Reading that field as a
 FlagQuantum pin would ask a reader to check out a commit of another project, so the
 root stays outside the walk and the reason is stated here rather than left to the
@@ -243,7 +243,7 @@ next person who widens it. The field-name rule is what makes that boundary
 expressible: a root may now be added once its revision-named fields are accounted
 for, and this root's are not this repository's to account for. `ci/` is left out for a
 different reason and does not wait on that work:
-`ci/flagos_cuda_reference.lock.json` records
+`tools/ci/flagos_cuda_reference.lock.json` records
 `2e00b393cf80088706b460a187aef185d3a283f4`, an external dependency already declared
 for the artifacts under `artifacts/`, but two
 validators read that file as an input, and a lock file pins an installation rather
@@ -261,6 +261,45 @@ distributed execution remain gated future work. A separate fail-closed domestic
 single-card harness now collects provisioner-attested P0-P5 execution candidates;
 no domestic capability is promoted until a real-card result is reviewed and
 checked in.
+
+## Native target-CZ block compilation development status
+
+Generated RX/RZ local runs now use a bounded Cirq-derived cleanup inside the
+existing verified CZ block stage. It preserves CZ count and the enclosing raw
+proposal budgets, operator acceptance and layout contracts. The
+[source and development evidence](../development/COMPILER_CZ_CIRQ_REUSE.md)
+include rejected interaction-kernel adaptations as well as the selected cleanup.
+This does not promote the capability level or establish an SDK ranking.
+
+`compiler_native_cz_blocks` has local CPU `development_evidence` for the automatic
+target-to-artifact path and its offline Runtime/Deployment handoff. The native
+baseline, verified rewrites, topology-space mapping transitions and final
+schedule remain separately inspectable. Accepted rewrites emit v4 evidence;
+without a rewrite, existing version 1–3 identities and encodings remain intact.
+The scope and runnable checks are documented in
+[Compiler artifacts](../../flagquantum/compiler/artifacts/README.md).
+
+The [approved v4 capacity change](../api-changes/FQ-V4-NATIVE-LINEAGE-CAPACITY-20261123.md)
+sets separate limits of 8,192 for native input records and aggregate block
+memberships. All other record, ancestry, block and byte limits still apply.
+Upgrade readers before sending evidence beyond the former 4,096 limit.
+The [development validation](../development/V4_NATIVE_LINEAGE_CAPACITY_VALIDATION.md)
+covers resource usage in the recorded workflows.
+
+This does not promote depth, compilation time, memory or hardware performance,
+nor does it change the maturity of other compiler capabilities. Unchanged
+SDKBench protocols and held-out workload qualification remain pending. Directed
+or allocated topology, nonidentity initial placement in artifacts, free final
+layout, a global-phase writer and root native-target admission remain outside
+this profile.
+
+SABRE search recovery has local CPU development coverage for a previously failing
+connected 11-wire circuit, complete permutation-operator preservation, rollback
+attribution, symbolic parameters and classical dependencies. The
+[upstream reuse audit](../development/COMPILER_UPSTREAM_REUSE.md) records the
+Qiskit and Cirq adaptations and outstanding algorithm gaps. This refines
+implementation robustness without promoting compiler maturity, hardware support,
+cross-SDK performance or gate-count claims.
 
 ## Private training compilation development status
 
@@ -361,7 +400,7 @@ remain independently bounded. Static eleven/twelve-bit Grover reflections reuse
 this path; smaller reflections preserve their previous resource template.
 
 The two unchanged graph-coloring and whitebox originals retain one and ten
-rounds. Run tools/validate_qmod_decision_predicates.py with --case
+rounds. Run tools/validation/validate_qmod_decision_predicates.py with --case
 whitebox_fuzzing (or grover_graph_coloring) and --output /tmp/decision.json.
 References use an independent gate-level Grover Circuit and analytic amplitudes;
 production still executes every original round. The largest validation-only
@@ -385,7 +424,7 @@ The unchanged hidden_shift.qmod and deutsch_jozsa.qmod originals have independen
 public Circuit and analytic full-state checks, including absolute phase, numeric
 bit order and clean workspace. Their numeric predicates reuse the local
 eight-input budget, including exact integer min/max; dynamic array widths are
-proven by literal allocation. Run tools/validate_qmod_quantum_callbacks.py with
+proven by literal allocation. Run tools/validation/validate_qmod_quantum_callbacks.py with
 --case hidden_shift (or deutsch_jozsa) and --output /tmp/callback.json. Run
 python -m examples.synthesis.algorithms.hidden_shift.quantum_callbacks.main for the original Qmod, existing
 native qfunc phase-composition and Circuit comparison. This adds no higher-order
@@ -420,7 +459,7 @@ has a supplied amplitude 0.996625424765961 inconsistent with the approximately
 0.9979545784437375 mass of its exp(+x/2), x>=21 preparation. It deliberately
 refuses; a clearly labelled corrected diagnostic copy tests that full path,
 including x += -18, without increasing original coverage. No original parameter
-is silently changed. Run tools/validate_qmod_exact_amplification.py with --case
+is silently changed. Run tools/validation/validate_qmod_exact_amplification.py with --case
 exact_amplitude_amplification (or partial_exponential_state_preparation) and
 --output /tmp/amplification.json. The second choice validates the corrected copy
 and the original refusal. Run python -m examples.synthesis.algorithms.amplitude_amplification.exact_amplification.main
@@ -466,7 +505,7 @@ zero preparation error bound, violating the official unit-norm contract. It
 remains refused; no automatic normalization or weakened verifier is introduced.
 A separately archived, normalized diagnostic copy checks the complete path
 against independent Circuit permutation and symmetric/antisymmetric algebra.
-It contributes zero original execution coverage. Run tools/validate_qmod_swap_test.py
+It contributes zero original execution coverage. Run tools/validation/validate_qmod_swap_test.py
 --output /tmp/swap-test.json. Run python -m examples.synthesis.algorithms.state_preparation.swap_test.main for valid
 one-bit Qmod, existing native phase/CX qfunc composition and Circuit comparison.
 Dropped input states are retained semantic data, not clean workspace. This is
@@ -489,7 +528,7 @@ Whole registers and scalar/static indexed locations can concatenate into one
 helper array actual, preserving low-to-high source order and existing alias
 checks. Bound helpers may declare an unallocated unsized qbit[] alias. All
 source initialization, Const mutation, width, loop shadow and resource budgets
-remain checked. Run tools/validate_qmod_binding_scopes.py --case 0 --output
+remain checked. Run tools/validation/validate_qmod_binding_scopes.py --case 0 --output
 /tmp/autoencoder.json (also case 1) for the unchanged quantum_autoencoder.qmod
 with two nonzero parameter bindings and independent Circuit full-state comparison.
 Run python -m examples.synthesis.applications.machine_learning.autoencoder.main for the original Qmod, existing
@@ -516,7 +555,7 @@ apply accepts the same checked pure unitary effects; ownership changes refuse.
 X apply_to_all and phase-flip views reuse indexed lowering; whole-register routes
 remain unchanged. Static loops and physical/effect/helper budgets remain bounded.
 
-Run tools/validate_qmod_iterations.py with --case quantum_counting (also
+Run tools/validation/validate_qmod_iterations.py with --case quantum_counting (also
 quantum_counting_iqae or qmci_pi_estimation), --repetitions 0/1/2 and --output
 /tmp/iterations.json for unchanged originals against independent Circuit and
 analytic full vectors. Run python -m examples.synthesis.algorithms.amplitude_amplification.amplification_iterations.main
@@ -534,7 +573,7 @@ quantum_counting_qpe, qpe_for_matrix and qpe_for_unitary_matrix originals compar
 complete complex statevectors against independent matrix powers and an explicit
 inverse Fourier transform. Source/license hashes are pinned in
 tests/fixtures/classiq_qmod/static_qpe_sources.json; run
-tools/validate_qmod_static_qpe.py for individual cases. Dropped problem registers
+tools/validation/validate_qmod_static_qpe.py for individual cases. Dropped problem registers
 remain semantic data and workspace is checked separately.
 
 The source slice reuses existing controls, phases, preparation and inverse QFT.
@@ -545,3 +584,257 @@ No numerical kernel, public source schema or native array-QPE export is added.
 See the [source scope and runnable comparison](../../flagquantum/ecosystem/_qmod/PROFILE_HISTORY.md#bounded-ordinary-qpe-composition)
 and [limitations](../reference/KNOWN_LIMITATIONS.md#ordinary-qpe-source-boundary).
 Global corpus counts remain separate from these three original acceptance cases.
+
+## Native synthesis Fourier slice
+
+The unreleased Python qfunc entry `qft` reuses checked `qreg.qft` and the shared
+Fourier kernel. The four-qubit original and complete two-cell source Notebook
+have a native counterpart at `python -m examples.synthesis.functions.qft.main`.
+Acceptance compares all basis columns for widths 1..4 and complex coherent
+inputs against an independent dense Fourier matrix, including absolute phase,
+offset wires and zero workspace. Original/native resources remain 4 qubits,
+12 operations and depth 8. The maturity is local CPU semantic verification;
+partial views, Const targets and new controlled/inverse helper forms are outside
+this admission. See the [contract](../api-changes/FQ-SYNTH-NATIVE-FOURIER-20261109.md).
+
+## Native power-of-two modulo slice
+
+Unreleased Python expression and qfunc capture rewrite unsigned `%` by literal
+positive powers of two to checked bitwise AND. All small input pairs, complex
+coherent inputs under both schedules, divisor-one encoding and wider masks are
+validated independently. The native examples preserve both retained arithmetic
+expression paths and the five-bit input domains of the modulo example. General
+or quantum divisors remain outside this local CPU profile. See the
+[contract](../api-changes/FQ-SYNTH-NATIVE-POWER-TWO-MODULO-20261109.md).
+
+## Native bounded unitary slice
+
+Unreleased Python `unitary(matrix,target)` reuses existing matrix verification,
+indexed `qreg.unitary` effects and absolute-phase-preserving gate synthesis.
+Original unitary and three-layer quantum-volume programs have native counterparts.
+Independent direct matrix Circuits verify retained complex data, complete small
+matrix columns, complex coherence, helper composition, offset/sliced wires and
+consistent least-significant-first array/list views. Host constructors, mutable
+global matrices and unsupported ownership fail closed. The maturity is local CPU
+semantic validation; complete application Notebooks require separate acceptance.
+See the [contract](../api-changes/FQ-SYNTH-NATIVE-UNITARY-20261109.md).
+
+## Native unsigned conditional values
+
+Typed qfunc fresh assignment reuses scalar `qint.select` for Python conditional
+values. The unchanged minimum original has a native counterpart; independent
+reversible truth tables verify ties, nested values, wider branches, complex
+coherent states under both objectives, helper composition and clean workspace.
+Ownership and resource ceilings remain checked. Maturity is local CPU semantic
+validation, with no signed/fractional or dynamic host-branch claim. See the
+[contract](../api-changes/FQ-SYNTH-NATIVE-CONDITIONAL-VALUES-20261109.md).
+
+## Native bounded modular powers
+
+Native `modular_exp` reuses checked register permutations and scratch scheduling.
+The retained example and full local Notebook sampling/assertion workflow have
+native counterparts. Independent permutation matrices cover all small columns,
+padding states, nontrivial coherent phases, helper composition and width bounds.
+Maturity is local CPU semantic validation with resource refusal checks; this does
+not establish scalable Shor performance or hardware execution. See the
+[contract](../api-changes/FQ-SYNTH-NATIVE-MODULAR-EXP-20261109.md).
+
+
+## Native bounded real and predicate-gated phases
+
+Unreleased native Python phase arithmetic and phase-only control reuse the
+Compiler-owned Boolean-polynomial expansion also used by the Qmod adapter.
+Sparse unsigned-word and scalar-array reads may share physical bits; constant
+and conditional constant phases remain absolute. Writable helpers preserve
+borrowing rules and their existing adjoint/control limits. Bounds are 24 total
+input bits, 8 predicate bits, degree 8, 256 monomials, 20,000 products and 128 native
+expression depth. These are local CPU semantic checks, not hardware performance
+or general native qstruct/signed/fractional support. Independent Circuit states
+cover complete ADAPT-QAOA, MaxCut and constrained Knapsack programs; full Notebook
+optimizer workflows require separate acceptance. See the
+[phase contract](../api-changes/FQ-SYNTH-NATIVE-POLYNOMIAL-PHASE-20261109.md) and
+[guarded phase contract](../api-changes/FQ-SYNTH-NATIVE-GUARDED-PHASE-20261109.md).
+
+## Native checked unitary region slice
+
+Maturity: `development_evidence`. Native adjoint and pure-gate within/apply reuse
+shared Compiler inverse rules on initialized storage, including static writable
+helpers, QFT, explicit matrices, Pauli rotations and constant global phases.
+Retained QCE, credit-card and randomized-benchmarking programs have independent
+absolute-amplitude Circuit checks in
+`tests/integration/test_synthesis_native_unitary_regions.py`. Existing arithmetic
+cleanup and Const-only inverse regressions remain required. Closed generated
+predicate scratch now composes under inverse and within/apply, with fresh local
+identities and verified zero cleanup; direct QFT also accepts bounded composite
+comparison predicates. The native Fourier-LCU example has independent complete
+state checks, two nonzero weight/data models and actual workspace-budget refusal
+in `tests/integration/test_synthesis_native_fourier_lcu.py`; the source and native
+resource gap remains explicit. User allocation, Output publication, general
+callbacks and ownership changes refuse. This does not
+promote runtime gradients, hardware, scalability or complete Notebook coverage.
+
+## Native predicate-controlled walk slice
+
+Maturity: `development_evidence`. Bounded comparison/composite predicate-X reuses
+Compiler graph capture, indexed control-X and direct compute/uncompute cleanup.
+Borrowed numeric input resolution uses complete raw registers and actual widths;
+root and formal names need not match. Native hypercube and qfold programs have
+unchanged-source and independent Circuit amplitude checks in
+`tests/integration/test_synthesis_native_predicate_walks.py`; branch XOR,
+coherence, borrowed roles, bounds and inverse-region safety are covered by
+`tests/integration/test_synthesis_native_predicate_x.py`. Actual width, work,
+operations, depth and memory constraints remain authoritative. In-place increments,
+free/reset, arbitrary higher-order callbacks, full Notebook workflows, hardware
+and resource-optimality claims remain outside this slice.
+
+## Borrowed native expression XOR
+
+Maturity: `development_evidence`. Static all-inout helpers reuse `qreg.xor`
+for complete raw unsigned scalar destinations and expressions with complete
+register inputs. Active formal roles and aliases survive nested helper capture;
+nonzero XOR targets, phase-weighted coherent inputs, disjointness and actual
+resource limits are covered in
+`tests/integration/test_synthesis_native_expression_xor.py`. Partial/permuted
+views, array writes, formatted arithmetic and mutable-helper control/inverse
+remain explicit gaps. No additional native corpus coverage is credited merely
+for this primitive.
+
+## Native modular walk updates
+
+Maturity: `development_evidence`. Native bounded static modular increments and
+decrements reuse verified gate/control-X effects on complete raw unsigned words.
+Single-update helper controls reuse bounded predicate scratch and cleanup.
+`tests/integration/test_synthesis_native_modular_increment.py` verifies complete
+basis domains, coherent controls, absolute phases and refusal boundaries.
+`tests/integration/test_synthesis_native_grid_walk.py` compares the unchanged
+two-dimensional walk, native program and independent Circuit at full original
+widths with retained coin environment and zero compiler work. Resource costs are
+recorded separately; no optimality, complete Notebook or QLBM acceptance follows
+from this slice alone.
+
+## Native exact interval MPS admission
+
+Local CPU semantic coverage includes native qfunc programs wider than 32 bits
+whose connected physical gate intervals are each at most twelve sites. Services
+reuses Runtime's existing exact bond proof and shared planning authority. Four
+admission tests verify complete occupied-support complex amplitudes and unit
+support probability on an 83-bit program, no truncation or dense conversion,
+insufficient-memory and unproved-long-interval refusal, and unchanged small
+statevector routing. Sixteen basis-MPS and four original zero-walk regressions
+also pass. This is local exact execution evidence, not application cancellation,
+Notebook completion, accelerator or distributed scalability evidence.
+
+Run `python -m pytest tests/integration/test_synthesis_native_interval_mps.py tests/integration/test_synthesis_native_basis_mps.py tests/integration/test_synthesis_qmod_tensor_zero_walk.py -q`.
+
+## Native scalar reset channel
+
+Local CPU semantic evidence covers Bell-partner mixed states, repeated resets,
+mutable helper use, ownership/reversible-scope/control refusals and density
+memory/operation budgets. Ten new reset tests, four exact-interval MPS tests,
+seven Qmod thermal/reset regressions and twelve public API tests pass. The
+implementation reuses existing channel lowering and density execution; no new
+numerical backend or thermal-algorithm completion is claimed.
+
+Run `python -m pytest tests/integration/test_synthesis_native_reset.py tests/integration/test_synthesis_native_interval_mps.py tests/integration/test_synthesis_qmod_thermal_reset.py tests/unit/test_public_api_candidate.py -q`.
+
+
+## Native bounded truth predicates and coherent workspace execution
+
+Maturity: `development_evidence`. Eight-bit exact predicate evaluation reuses
+Boolean word arithmetic and bounded disjoint covers. Independent basis-XOR and
+complex Circuit tests check all 256 assignments, arbitrary target values,
+absolute phase, clean work and actual gate/width refusals. All three register
+schedules retain the same limits. Closed-boundary normalization reuses existing
+exact cancellation rather than changing the source budget or optimality claim.
+
+Simulation's computational-fiber checker covers CH and CRZ with full dense
+Circuit comparisons, control interference and unsafe/dirty-fiber refusals.
+These are local CPU correctness results, not accelerator or distributed claims.
+The complete native double-slit program has separate independent mathematical
+and Circuit acceptance tests; the related application Notebook remains a
+separate workflow.
+
+## Native unsigned numeric borrows
+
+Maturity: `development_evidence`. Raw unsigned QNum helpers borrow static
+subwords and explicitly ordered storage without a data copy or allocation.
+Predicates resolve formal-relative slices; bounded modular increments preserve
+nonselected bits, wraparound and cross-component carry. Independent Circuit
+permutations check complete basis domains and complex coherent inputs, including
+controlled updates, adjoint, within/apply and clean workspace. Indexed in-place
+preparation composes on partial storage and through nested controls with its
+existing eight-location bound. Const, initialization, format, overlap, Output
+escape and actual resource refusals remain checked. Signed/fractional sliced
+arithmetic and dynamic views remain unsupported. These local CPU tests do not
+establish native Vlasov acceptance or release readiness.
+
+## Native pure-callback phase consistency
+
+Maturity: `development_evidence`. Whole-register and sliced borrowed helpers
+reuse the existing direct phase capture while expanding pure callbacks. Plain
+word phases and bounded predicate phases retain conditional scalar phase under
+QPE powers, without an artificial arithmetic scratch lifetime. Independent
+matrix powers and Fourier references cover quantum counting, Grover-operator
+QPE and nonzero coherent inputs. Nested phase-only helpers and adjoints have
+separate complex-state tests. This does not admit general QPE scratch, change
+the 4096 expanded-effect ceiling or establish native Vlasov acceptance.
+
+## Scalar-view modular control borrowing
+
+Maturity: `development_evidence`, local `single_device_fast_path`. Direct raw
+scalar controls borrow one physical bit rather than the entire owning Value
+while a single-update modular helper mutates disjoint target locations. One-bit
+zero/one comparisons are recognized before predicate-view expansion. Computed
+predicates preserve conservative whole-register borrowing.
+`tests/integration/test_synthesis_native_disjoint_increment.py` checks 3,072
+basis cases, 96 independent complex coherent states, hidden-work cleanup,
+nested aliases and five overlap refusals. No complete Notebook, original-corpus
+coverage increase, resource optimality or hardware claim follows from this slice.
+
+## Experimental native QPE unitary families
+
+The native QPE frontend admits a bounded static one-parameter lambda for a
+power-dependent unitary family, alongside unchanged zero-argument callbacks.
+It reuses shared controlled effects and inverse Fourier without new IR or
+numerical kernels. Independent complete-state tests cover nonlinear powers,
+conditional scalar phase, matrix no-double-power behavior, lexical scope,
+alias/escape rejection and resource budgets. This is local CPU correctness;
+no release, hardware, optimality or scalability promotion is implied.
+
+## Checked native allocation sizes
+
+Maturity: `development_evidence`, local `single_device_fast_path`. The approved
+[bound-allocation admission](../api-changes/FQ-SYNTH-NATIVE-BOUND-ALLOCATION-20261113.md)
+allows existing `allocate(bits, q)` to specialize a checked synthesis-time integer
+before ordinary register construction. It reuses the static integer evaluator,
+width validation, ownership and resource checks; no export, signature, physical
+IR or execution kernel changes. Independent states cover widths 1..4, helper
+bindings, phase interference and interleaved/concurrent specialization. Width
+256 is capture-only evidence, not a dense-execution capacity claim. Numeric
+annotations remain literal-only. Complete QMCI Notebook acceptance is tracked
+separately in the example inventory.
+
+## Constrained native wide MCX
+
+The unreleased native all-ones `control(array, lambda: X(target))` path can use
+one proven-clean bit when existing lower-depth workspace schedules do not fit.
+Dirty borrowed controls are restored coherently. The15-control hardware-aware
+workflow fits a width ceiling of18 under both all-to-all and line connectivity
+with CX/U leaves. Costs are actual static executable counts, without an
+optimality or hardware performance claim. Exact U conversion preserves scalar
+phase and gradients; line routing validates complete decomposed SWAP witnesses.
+The [workflow](../../examples/synthesis/tutorials/technology_demonstrations/hardware_aware_mcx/overview/README.md)
+uses independent truth-permutation states, nonzero-target XOR and clean-work
+checks. General symbolic controls, arbitrary dirty workspace allocation and
+unsupported named bases remain outside this increment.
+
+## Native unsigned register updates
+
+Maturity: `development_evidence`. Disjoint initialized raw QNum sources can be
+added to or subtracted from writable accumulators modulo their declared width.
+Static slices preserve logical low-bit ordering; source Const borrows retain
+their values. Independent full-domain permutation and complex-state tests live
+in `tests/integration/test_synthesis_register_addition.py`. Existing compiler
+MCX workspace and budget checks remain authoritative. Signed/fractional words,
+compound addends, aliasing and two-register controlled helpers remain outside
+this profile. This primitive does not itself credit a complete Notebook.

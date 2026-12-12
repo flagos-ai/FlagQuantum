@@ -29,8 +29,8 @@ import torch
 import flagquantum as fq
 from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.runtime.execution import run_native
-from flagquantum.runtime.options import _MODES, ExecutionOptions
-from tools.check_construction_acceptance_contract import contract_errors
+from flagquantum.runtime.options import _METHODS, ExecutionOptions
+from tools.validation.check_construction_acceptance_contract import contract_errors
 
 #: The exception classes the contract names. `fq` re-exports the error hierarchy
 #: selectively, so the classes are read from their owning module rather than from the
@@ -164,7 +164,7 @@ def _served_modes() -> list[str]:
 def _probability_vector(circuit: fq.Circuit, mode: str) -> torch.Tensor:
     result = fq.run(
         circuit,
-        options=ExecutionOptions(mode=mode),
+        options=ExecutionOptions(method=mode),
         outputs=fq.OutputRequest("probabilities"),
     )
     return result.probabilities
@@ -453,7 +453,7 @@ def test_every_mode_is_measured_exactly_once():
     contract = _load_contract()["modes"]
     serving, refused = set(contract["serving"]), set(contract["refused"])
     assert not serving & refused
-    assert serving | refused == set(_MODES)
+    assert serving | refused == set(_METHODS)
 
 
 def test_a_mode_the_contract_calls_serving_answers_the_requested_output():
@@ -540,8 +540,8 @@ def test_the_distributed_member_is_not_an_execution_options_mode():
     assert contract["reachable_through_execution_options"] is False
     error = REFUSAL_CLASSES[contract["execution_options_refusal_class"]]
     with pytest.raises(error, match=contract["execution_options_refusal_phrase"]):
-        ExecutionOptions(mode="distributed_statevector")
-    assert "distributed_statevector" not in _MODES
+        ExecutionOptions(method="distributed_statevector")
+    assert "distributed_statevector" not in _METHODS
 
 
 def test_neither_root_entry_point_accepts_a_world_size():
@@ -593,7 +593,7 @@ def test_the_distributed_member_agrees_with_the_reference_within_the_declared_to
     composed.compose(_block(2), qubits=(0, 1))
     composed.ry(1, 0.3).cnot(1, 2).rz(2, -0.4)
 
-    baseline = fq.run(composed, options=ExecutionOptions(mode="statevector")).state
+    baseline = fq.run(composed, options=ExecutionOptions(method="statevector")).state
     result, _ = run_native(
         composed,
         mode="distributed_statevector",

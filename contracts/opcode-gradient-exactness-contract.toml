@@ -23,7 +23,7 @@
 # The opcode set is derived from `OperatorSchema.differentiable`, which is itself
 # derived from the declared frequency sets, so an opcode that gains a rule joins this
 # contract by existing and fails the gate until it is measured here. The mode
-# vocabulary is read from `flagquantum/runtime/options.py::_MODES` for the same
+# vocabulary is read from `flagquantum/runtime/options.py::_METHODS` for the same
 # reason: a new mode is a new column this file has to account for.
 #
 # `stabilizer` is not a column. It refuses every differentiable opcode, with one

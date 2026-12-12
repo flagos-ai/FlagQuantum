@@ -9,7 +9,7 @@ import pytest
 pytestmark = pytest.mark.benchmark_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-RESULTS = ROOT / "benchmarks" / "results" / "comparison"
+RESULTS = ROOT / "artifacts" / "benchmarks" / "comparison"
 REPORT = RESULTS / "NATIVE_CPU_ADJOINT_MANY_CORE_GRAIN_LINUX_X86_20261003.md"
 ARTIFACTS = (
     "linux_x86_adjoint_grain_22q_32t_20261003.json",

@@ -5,7 +5,7 @@ import pytest
 
 pytestmark = pytest.mark.benchmark_contract
 
-RESULT = Path("benchmarks/results/local/jax_jit_crossover_a800.json")
+RESULT = Path("artifacts/benchmarks/local/jax_jit_crossover_a800.json")
 
 
 def test_jax_jit_crossover_result_is_honest_and_complete():

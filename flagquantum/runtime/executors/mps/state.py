@@ -9,7 +9,8 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ....simulation.mps.models import MPSConfig, TruncatedGradient
 from ....simulation.mps.rank_local import tensor_nbytes as _tensor_nbytes
 from .errors import MPSFullMaterializationError, MPSReverseContractError

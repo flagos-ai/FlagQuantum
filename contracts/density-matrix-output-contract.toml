@@ -54,7 +54,7 @@ permutation_tolerance = 1e-10
 # the matrix, is not.
 max_statevector_qubits = 10
 probed_qubits = 12
-required_route_in_message = "mode='density_matrix'"
+required_route_in_message = "method='density_matrix'"
 
 # The sentences the request raises when it cannot answer. The contract states the wording; the
 # gate reproduces the trigger. A refusal whose message is only in the implementation is a
@@ -87,7 +87,7 @@ message_fragment = "cannot include readout confusion"
 [[refusal]]
 name = "the statevector route names the smaller route"
 error = "ValueError"
-message_fragment = "mode='density_matrix'"
+message_fragment = "method='density_matrix'"
 
 # PennyLane agreement, recorded so the check is auditable rather than remembered. Every row was
 # measured against PennyLane 0.45.1 on `default.qubit` with the same gate list; the value is the

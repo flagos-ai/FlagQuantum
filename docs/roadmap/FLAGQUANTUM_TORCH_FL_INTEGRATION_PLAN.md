@@ -16,7 +16,7 @@
 > domestic-device profile is declared production-ready. On 2026-08-24, the v2
 > environment lock passed Torch-FL CUDA-reference validation on NVIDIA A800:
 > 21 P0 requirements, complex64/128, depths 8/32/128. Evidence:
-> [A800 reference artifact](../../artifacts/flagos_cuda_reference_a800_20260824.json).
+> [A800 reference artifact](../../artifacts/validation/flagos_cuda_reference_a800_20260824.json).
 > Split real/imag FP32 statevector P0, added on 2026-08-24, is an isolated
 > forward-only experiment with independent FP32 operator profiles; it changes
 > neither dependency boundaries nor default Runtime. P2/P3/P4 also keep Core

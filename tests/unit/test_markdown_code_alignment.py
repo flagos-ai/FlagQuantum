@@ -30,18 +30,53 @@ LEGACY_CODE_PATTERNS = {
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
+@pytest.mark.unit
+def test_current_architecture_maps_use_existing_package_paths() -> None:
+    package = ROOT / "flagquantum"
+    architecture = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    tree = architecture.split("flagquantum/\n", 1)[1].split("\n\n", 1)[0]
+    packages = set(re.findall(r"^[├└]── (\w+)/", tree, re.MULTILINE))
+    assert packages == {
+        path.name
+        for path in package.iterdir()
+        if path.is_dir() and (path / "__init__.py").is_file()
+    }
+
+    dependencies = (ROOT / "docs/architecture/ARCHITECTURE_DEPENDENCIES.md").read_text(
+        encoding="utf-8"
+    )
+    table = dependencies.split("## Enforced Package Surfaces", 1)[1]
+    modules = re.findall(r"`(flagquantum(?:\.\w+)+)", table)
+    assert modules
+    for module in modules:
+        path = ROOT.joinpath(*module.split("."))
+        assert path.with_suffix(".py").is_file() or path.is_dir(), module
+
+
 def _code_blocks(path: Path) -> tuple[str, ...]:
     return tuple(FENCE.findall(path.read_text(encoding="utf-8")))
 
 
-def _approved_terminal_imports(code: str) -> bool:
-    """Allow only the Runtime entry admitted by the existing 083 contract."""
+def _approved_runtime_imports(code: str) -> bool:
+    """Accept declared public Runtime imports at their approved owners."""
 
     contract = json.loads(
         (ROOT / "contracts" / "execution-result-v1-candidate.json").read_text()
     )["terminal_instrument_sampling"]
-    if contract["implementation_required"] is not True:
-        return False
+    approved = set()
+    if contract["implementation_required"] is True:
+        approved.add((contract["namespace"], contract["entry"]))
+    cutover = json.loads(
+        (ROOT / "contracts" / "post-1084-namespace-cutover.json").read_text()
+    )
+    if cutover["implementation_authorized"] is True:
+        approved.update(
+            ("flagquantum.runtime", name) for name in cutover["runtime_exports"]
+        )
+        for change in cutover["root_qualified_name_changes"].values():
+            owner, _, symbol = change["after"].rpartition(".")
+            if owner.startswith("flagquantum.runtime."):
+                approved.add((owner, symbol))
     try:
         tree = ast.parse(code)
     except SyntaxError:
@@ -58,8 +93,7 @@ def _approved_terminal_imports(code: str) -> bool:
         bool(imports)
         and len(imports) == len(matches)
         and all(
-            node.module == contract["namespace"]
-            and all(name.name == contract["entry"] for name in node.names)
+            all((node.module, name.name) in approved for name in node.names)
             for node in imports
         )
     )
@@ -75,7 +109,7 @@ def test_user_markdown_code_uses_current_public_api() -> None:
                 if pattern.search(code):
                     if (
                         label == "internal runtime import"
-                        and _approved_terminal_imports(code)
+                        and _approved_runtime_imports(code)
                     ):
                         continue
                     violations.append(
@@ -91,6 +125,11 @@ def test_user_markdown_code_uses_current_public_api() -> None:
         ("from flagquantum.runtime import sample_terminal", True),
         ("from flagquantum.runtime import sample_terminal as sample", True),
         ("from flagquantum.runtime import (\n    sample_terminal,\n)", True),
+        (
+            "from flagquantum.runtime.planner.deployment import create_pauli_measurement_plan",
+            True,
+        ),
+        ("from flagquantum.runtime.planner.deployment import *", False),
         ("from flagquantum.runtime import run_native", False),
         ("from flagquantum.runtime import sample_terminal, run_native", False),
         ("from flagquantum.runtime import *", False),
@@ -102,10 +141,10 @@ def test_user_markdown_code_uses_current_public_api() -> None:
         ("from flagquantum.runtime import sample_terminal\nnot valid python!", False),
     ],
 )
-def test_terminal_admission_does_not_allow_arbitrary_runtime_imports(
+def test_documentation_admission_does_not_allow_arbitrary_runtime_imports(
     code: str, allowed: bool
 ) -> None:
-    assert _approved_terminal_imports(code) is allowed
+    assert _approved_runtime_imports(code) is allowed
 
 
 @pytest.mark.unit
@@ -145,9 +184,9 @@ def test_canonical_entry_documents_describe_the_current_execution_path() -> None
     vision = (ROOT / "docs" / "roadmap" / "FLAGQUANTUM_VISION.md").read_text(
         encoding="utf-8"
     )
-    native_example = (ROOT / "examples" / "vqe_switch_sv_mps_tn.py").read_text(
-        encoding="utf-8"
-    )
+    native_example = (
+        ROOT / "examples" / "training" / "vqe_switch_sv_mps_tn.py"
+    ).read_text(encoding="utf-8")
     mps_research = (
         ROOT / "benchmarks" / "internal" / "mps_hamiltonian_identification" / "core.py"
     ).read_text(encoding="utf-8")

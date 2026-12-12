@@ -10,8 +10,9 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+
 from ...circuit import Circuit
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
 from ..conformance import (
     InteropConformanceResult,
     InteropRejectionCase,

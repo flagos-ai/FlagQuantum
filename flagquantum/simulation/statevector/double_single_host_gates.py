@@ -7,7 +7,8 @@ from collections.abc import Sequence
 
 import torch
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..matrices import GATE_MAT_DICT
 from ..numerics.double_single import DoubleSingleComplexTensor
 

@@ -22,14 +22,14 @@ from flagquantum.runtime.observability.evidence import (
     RuntimeProvenance,
     create_evidence_artifact,
 )
-from flagquantum.runtime.records import record_execution
+from flagquantum.runtime.results.records import record_execution
+from flagquantum.runtime.results.trajectories import TrajectoryFailure
 from flagquantum.runtime.routing import FallbackEvent, StrictExecutionScope
 from flagquantum.runtime.trajectories.checkpoint import (
     TrajectoryCheckpoint,
     load_trajectory_checkpoint,
     save_trajectory_checkpoint,
 )
-from flagquantum.runtime.trajectories.result import TrajectoryFailure
 from flagquantum.runtime.trajectories.statistics import TensorWelford
 
 
@@ -82,7 +82,7 @@ def test_program_execution_plans_compiles_and_launches_numerics_once(
     result = fq.run(
         _bell(),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             backend="pytorch",
             device="cpu",
         ),
@@ -120,7 +120,7 @@ def test_local_cpu_execution_matches_observed_plan_precision(
     result = fq.run(
         _bell(),
         options=fq.ExecutionOptions(
-            mode="statevector", device="cpu", precision="complex128"
+            method="statevector", device="cpu", precision="complex128"
         ),
     )
 
@@ -140,7 +140,7 @@ def test_local_cpu_execution_stops_before_a_precision_mismatch(
     plan = fq.plan(
         _bell(),
         options=fq.ExecutionOptions(
-            mode="statevector", device="cpu", precision="complex128"
+            method="statevector", device="cpu", precision="complex128"
         ),
     )
     incompatible = plan_execution.probe_local_cpu_target_capabilities("complex64")
@@ -165,7 +165,7 @@ def test_local_cpu_execution_stops_before_a_precision_mismatch(
 def test_validated_plan_executes_once_without_replanning_or_recompiling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    plan = fq.plan(_bell(), options=fq.ExecutionOptions(mode="statevector"))
+    plan = fq.plan(_bell(), options=fq.ExecutionOptions(method="statevector"))
     from flagquantum.runtime.execution_plan_contract import plan_execution_program
     from flagquantum.simulation.statevector import local as statevector_simulation
 
@@ -204,7 +204,7 @@ def test_validated_plan_executes_once_without_replanning_or_recompiling(
 def test_attempt_failure_is_normalized_once_and_retains_the_cause(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    plan = fq.plan(_bell(), options=fq.ExecutionOptions(mode="statevector"))
+    plan = fq.plan(_bell(), options=fq.ExecutionOptions(method="statevector"))
     launches = 0
 
     def fail_once(*args: object, **kwargs: object) -> None:

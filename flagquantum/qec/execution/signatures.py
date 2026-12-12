@@ -12,17 +12,19 @@ from numbers import Integral
 from types import MappingProxyType
 from typing import Literal
 
-from ...compiler._hybrid import INDEX, capture_source, lower_dynamic_program
-from ...core.ir import CircuitIR
+from flagquantum.compiler.frontends.structured import (
+    INDEX,
+    capture_source,
+    lower_dynamic_program,
+)
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...runtime.dynamic.hybrid_session import (
     _validate_session_ir,
     execute_hybrid_dynamic_session,
 )
 from ...simulation.stabilizer._fault_signatures import (
     _clifford_product_signatures,
-)
-from ...simulation.stabilizer._fault_signatures import (
-    _pauli_channel_terms as _pauli_channel_terms,
 )
 from ..circuits.memory import MeasurementRef, MemoryCircuit
 

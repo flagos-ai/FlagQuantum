@@ -10,17 +10,17 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
-from .hybrid_drawer import draw_hybrid
-from .hybrid_layers import ClassicalLayer
-from .ir_adapter import DrawableCircuit, to_drawable_circuit
-from .latex_drawer import draw_latex
-from .latex_figure import LatexFigure
-from .style import available_styles, use_style
-from .text_drawer import TextDrawer, draw_text
+from .circuits.hybrid_drawer import draw_hybrid
+from .circuits.hybrid_layers import ClassicalLayer
+from .circuits.ir_adapter import DrawableCircuit, to_drawable_circuit
+from .circuits.latex_drawer import draw_latex
+from .circuits.latex_figure import LatexFigure
+from .circuits.style import available_styles, use_style
+from .circuits.text_drawer import TextDrawer, draw_text
 
 # mpl is an optional dependency; text mode works fine without matplotlib
 try:
-    from .mpl_drawer import MPLDrawer, draw_mpl
+    from .circuits.mpl_drawer import MPLDrawer, draw_mpl
 
     _has_mpl = True
 except ImportError:

@@ -31,7 +31,7 @@ def _plan() -> ExecutionPlan:
             "a": 1j,
         },
     )
-    plan = fq.plan(source, options=fq.ExecutionOptions(mode="statevector"))
+    plan = fq.plan(source, options=fq.ExecutionOptions(method="statevector"))
     assert isinstance(plan, ExecutionPlan)
     return plan
 

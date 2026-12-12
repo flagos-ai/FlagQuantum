@@ -8,7 +8,8 @@ from collections.abc import Mapping
 import torch
 from torch.fx import GraphModule
 
-from ...core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...errors import CapabilityError
 
 

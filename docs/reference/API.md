@@ -33,18 +33,18 @@ tests, and rendered in the
 | Train | `fq.train` | `fq.TrainingResult` |
 | Differentiate a program and report the method | `fq.gradient` | Derivative, method, exactness, step |
 | Differentiate several outputs at once | `fq.jacobian`, `fq.jvp`, `fq.vjp` | Every partial derivative, or one directional product |
-| Package for a target | `flagquantum.deployment.create_deployment_package` | Sealed deployment package |
+| Package for a target | `flagquantum.runtime.planner.deployment.create_deployment_package` | Sealed deployment package |
 
 ## Build and execute
 
 Run the complete CPU example with
-`python -m examples.cpu_statevector`, or use the same stable interfaces directly:
+`python -m examples.simulation.cpu_statevector`, or use the same stable interfaces directly:
 
 ```python
 import flagquantum as fq
 
 circuit = fq.Circuit(n_qubits=2).h(0).cx(0, 1)
-options = fq.ExecutionOptions(mode="auto", precision="complex64")
+options = fq.ExecutionOptions(method="auto", precision="complex64")
 plan = fq.plan(circuit, options=options)
 result = fq.run(plan)
 
@@ -158,7 +158,7 @@ that decide whether it runs, and the same sub-program undone is placed after it.
 
 `fq.run(...) -> fq.ExecutionResult` is the single recommended execution entry
 point. `ExecutionOptions` owns backend-neutral execution configuration;
-measurement requests and an optional `flagquantum.noise.NoiseModel` are semantic
+measurement requests and an optional `flagquantum.core.noise.NoiseModel` are semantic
 program inputs. Unknown keywords fail before planning. `Circuit.run(...)` and
 `fq.run(circuit, ...)` are equivalent.
 
@@ -282,7 +282,7 @@ result = fq.run(optimized_ir, options=options)
 `optimize` returns a new `CircuitIR`, leaves the input unchanged, and applies
 canonical rewrites to a fixed point. Use `compiler.compile` when a concrete
 target topology or target-aware lowering is required. The complete executable
-example is `python -m examples.compiler_optimize`.
+example is `python -m examples.circuits.compiler.compiler_optimize`.
 
 `optimize(program, optimization_level=...)` and `compile(program,
 optimization_level=...)` select how much of the pass library runs: `0` returns
@@ -311,7 +311,7 @@ compiled_ir = compiler.compile(
 The compiler emits only topology-valid two-qubit operations and records its
 routing decision in `compiled_ir.metadata["routing"]`. It does not select or
 invoke an execution backend. Run the complete example with
-`python -m examples.target_aware_compilation`.
+`python -m examples.circuits.compiler.target_aware_compilation`.
 
 A `CouplingMap` states which qubit pairs a device couples, so the route the
 compiler takes is the shortest one and its price is a SWAP count. A device that
@@ -336,7 +336,7 @@ and is `None` on a device that states only its couplings, so a caller who passes
 `CouplingMap` gets the plan it got before. A strategy that chooses its routes by
 hop count cannot read a calibration, so naming `sabre` or `sabre_layout` for a
 calibrated device is refused rather than silently answered without it. Run the
-complete example with `python -m examples.weighted_routing`.
+complete example with `python -m examples.circuits.compiler.weighted_routing`.
 
 ## Train with PyTorch
 
@@ -460,7 +460,7 @@ def loss_in(mode):
     def loss(circuit):
         result = fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode=mode),
+            options=fq.ExecutionOptions(method=mode),
             outputs=fq.expectation(fq.Z(0)),
         )
         return result.expectations[0]
@@ -630,12 +630,12 @@ typed result path. Unsupported output kinds and missing shot counts fail before
 execution.
 
 For finite-dimensional CPU dynamics, the same `fq.expectation` factory accepts
-a full-space dense tensor. Pass it through `flagquantum.lindblad.plan/run` with
+a full-space dense tensor. Pass it through `flagquantum.runtime.evolution.plan/run` with
 the existing `dimensions=` or `basis_labels=` declaration. Numeric shape,
 finiteness and Hermiticity are checked by the existing dynamics normalizer;
 live plans copy matrix values without detaching gradients. Circuit/remote
 outputs refuse this form before execution or submission. See
-[`examples/matrix_expectation_dynamics.py`](../../examples/matrix_expectation_dynamics.py).
+[`examples/simulation/matrix_expectation_dynamics.py`](../../examples/simulation/matrix_expectation_dynamics.py).
 `Observable` itself remains the Pauli algebra; samples/counts do not accept
 matrix operators. No result field or plan schema is added.
 
@@ -705,19 +705,20 @@ Use analytic probabilities/expectations for training. This primitive returns
 observed outcomes, rather than conditional states, hidden loss truth, detector
 events or feedback. Ordinary Lindblad shots/seed refusals and plan/IR schemas
 are unchanged. Run
-[`examples.terminal_instrument_sampling`](../../examples/terminal_instrument_sampling.py)
+[`examples.simulation.terminal_instrument_sampling`](../../examples/simulation/terminal_instrument_sampling.py)
 for presence and finite-Fock QND examples; the
 [approved contract](../development/API_CHANGE_PROPOSAL_083_TERMINAL_INSTRUMENT_SAMPLING.md)
 specifies the physical, rounding and failure boundaries.
 
 ## Noise
 
-Stable noisy execution accepts a `flagquantum.noise.NoiseModel` during planning:
+Stable noisy execution accepts a `flagquantum.core.noise.NoiseModel` during planning:
 
 ```python
-import flagquantum.noise as fqn
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.operators.channels import bit_flip_channel
 
-noise = fqn.NoiseModel().add("x", fqn.bit_flip_channel(0.01))
+noise = NoiseModel().add("x", bit_flip_channel(0.01))
 plan = fq.plan(circuit, noise_model=noise)
 restored = fq.ExecutionPlan.from_json(plan.to_json())
 result = fq.run(restored)
@@ -725,7 +726,7 @@ result = fq.run(restored)
 
 The versioned model payload and its SHA-256 identity are verified as part of
 the plan. The first public alpha candidate supports stable noisy planning for
-`mode="auto"` and `mode="density_matrix"`; unsupported mode combinations fail
+`method="auto"` and `method="density_matrix"`; unsupported mode combinations fail
 during planning.
 
 `probabilities` computes an exact joint marginal over the requested qubits.
@@ -779,9 +780,9 @@ terms, appends the required basis rotations, and creates one sealed deployment
 package per group:
 
 ```python
-import flagquantum.deployment as fqd
+from flagquantum.runtime.planner.deployment import create_pauli_measurement_plan
 
-plan = fqd.create_pauli_measurement_plan(
+plan = create_pauli_measurement_plan(
     circuit,
     hamiltonian,
     backend=backend,
@@ -853,7 +854,7 @@ Qiskit dependencies for a same-workload comparison:
 ```bash
 python benchmarks/dynamic_trajectory.py \
   --shots 100 1000 --mid-circuit-measurements 1 2 4 \
-  --json-output benchmarks/results/smoke/dynamic-trajectory.json
+  --json-output artifacts/benchmarks/smoke/dynamic-trajectory.json
 ```
 
 Use `--flagquantum-strategy trajectory` and `batched` in separate runs for a
@@ -1005,7 +1006,7 @@ checked-in comparison row matches the requested circuit, workload, and
 environment:
 
 ```python
-from flagquantum.benchmarking.simulator_compare import build_workload
+from flagquantum_benchmarks.simulator_compare import build_workload
 from flagquantum.ecosystem.simulators import recommend
 
 decision = recommend(build_workload(n_qubits=22, layers=2))
@@ -1306,3 +1307,56 @@ RSS and caller-retained batches. Zero stored columns are refused. See
 [the approved proposal](../development/QEC_SHOT_DATA_READING_PROPOSAL.md) for
 exact budgets, API mapping and remaining parity gaps. Native and installed
 acceptance are pending for this candidate.
+
+## Write caller-owned shot data candidate
+
+`write_shot_data_file(*, data, path, format, num_measurements=None,
+num_detectors=None, num_observables=None)` writes CPU `torch.bool` rows or
+little-endian bit-packed CPU `torch.uint8` rows in `01`, `b8`, `r8`, `ptb64`,
+`hits`, or `dets`. Specify measurement columns alone, or detector and observable
+columns; measurements cannot be combined with D/L columns. Nonzero packed
+padding and incomplete PTB64 groups are refused. Existing files and symlinks are
+never replaced. The candidate limits principal payload to 64 MiB and estimated
+output to 1 GiB; neither is a process RSS bound. SDK mode uses Stim 1.16.0;
+embedded mode calls the locked native writer and fails closed if unavailable.
+Installed acceptance is pending. See the
+[approved proposal](../development/QEC_SHOT_DATA_WRITING_PROPOSAL.md).
+
+## Reusable independent DEM sampling
+
+`model.compile_sampler(seed=7)` returns a CPU `CompiledDemSampler` from
+`flagquantum.qec.execution.dem_sampling`. `sample(shots, bit_packed=True,
+return_errors=True)` returns detector, observable and error tables. Error column
+`i` follows canonical `model.errors[i]`, including repeated signatures; it does
+not follow the insertion order of constructor arguments. Replay accepts bool or
+packed uint8 independently of output packing and ignores unused input padding.
+Returned padding is zero and arrays own storage.
+
+`sample_write` streams optional detector, observable and error outputs in `01`,
+`b8`, `r8`, `ptb64`, `hits` or `dets`. Error files use M labels, detector files D
+and observable files L. PTB64 requires a multiple of 64 shots. Zero shots produce
+empty results without advancing RNG. Files never overwrite destinations; three
+outputs publish sequentially, with owned-inode rollback on failure rather than
+cross-file atomic visibility. Replay is validated on a bounded immutable snapshot.
+
+The 64 MiB principal-data guard includes all native tables, result and replay
+copies; it is not process RSS or model/parser heap. Each dimension is at most
+65,536, targets at most 262,144, canonical text at most 1 MiB, aggregate final
+outputs at most 1 GiB, and replay snapshots separately at most 1 GiB. Native
+stripes have at most 1024 shots. Handles belong to the creating thread/process,
+cannot be serialized, and invalidate after execution/publication failure.
+Validation failures preserve the handle. No backend fallback is performed.
+
+Every stated `error_id` is refused before preparation, preserving the existing
+independence boundary. Use unchanged `dem_sampling()` for exclusive groups.
+Seed reproducibility requires the same backend/build/SIMD and call partition;
+SDK/native/platform byte equality is not promised for random draws. Exact replay
+and deterministic mechanisms are the cross-implementation witnesses.
+
+Run `python -m examples.qec.compiled_dem_sampler` with the existing PyMatching
+extra and a Stim 1.16.0 SDK or embedded build. Expected output is
+`shots 64 batches 4 logical_failures 0`. macOS arm64 offline wheel/sdist
+builds and installed native acceptance passed, including an environment without
+the Stim Python package. See the implementation acceptance record in
+`docs/development/QEC_COMPILED_DEM_SAMPLING_PROPOSAL.md`. This bounded
+capability makes no performance, threshold, full-parity or scalability claim.

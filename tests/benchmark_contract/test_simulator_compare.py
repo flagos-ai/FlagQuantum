@@ -10,7 +10,7 @@ try:
 except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib
 
-from flagquantum.benchmarking.simulator_compare import (
+from flagquantum_benchmarks.simulator_compare import (
     ABSOLUTE_TOLERANCE,
     RUNNER,
     SCHEMA,

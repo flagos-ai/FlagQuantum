@@ -4,6 +4,7 @@ import pytest
 
 from flagquantum.compiler.lowering.schedule_legalization import (
     ScheduleLegalizationError,
+    _schedule_fresh_static_program,
     schedule_circuit_dependencies,
 )
 from flagquantum.core.ir import CircuitIR, Instruction
@@ -108,3 +109,49 @@ def test_schedule_identity_binds_snapshot_and_is_deterministic() -> None:
     assert first.schedule_identity == second.schedule_identity
     assert first.schedule_identity != other.schedule_identity
     assert len(first.schedule_identity) == 64
+
+
+@pytest.mark.parametrize(
+    "instructions",
+    (
+        (),
+        (
+            Instruction("x", (3,)),
+            Instruction("h", (1,)),
+            Instruction("cx", (3, 1)),
+            Instruction("cz", (1, 3)),
+            Instruction("x", (0,)),
+            Instruction("cz", (0, 1)),
+        ),
+        (
+            Instruction("h", (2,)),
+            Instruction(
+                "measure", (0,), metadata={"is_dynamic": True, "classical_bit": 0}
+            ),
+            Instruction("x", (3,), metadata={"conditions": ((0, 1),)}),
+        ),
+    ),
+)
+def test_fresh_compiler_schedule_matches_full_scheduler(
+    instructions: tuple[Instruction, ...],
+) -> None:
+    program = CircuitIR(4, instructions)
+    snapshot_id = "compiled-target"
+    expected = schedule_circuit_dependencies(program, target_snapshot_id=snapshot_id)
+    assert (
+        _schedule_fresh_static_program(
+            program,
+            target_snapshot_id=snapshot_id,
+            fresh_circuit_hash=program.content_hash,
+            max_depth=expected.depth,
+        )
+        == expected
+    )
+    if expected.depth:
+        with pytest.raises(ScheduleLegalizationError, match="exceeds maximum"):
+            _schedule_fresh_static_program(
+                program,
+                target_snapshot_id=snapshot_id,
+                fresh_circuit_hash=program.content_hash,
+                max_depth=expected.depth - 1,
+            )

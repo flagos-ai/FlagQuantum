@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
+import re
 import struct
 import subprocess
 import sys
@@ -17,13 +19,102 @@ from setuptools.command.build_py import build_py
 from torch.utils.cpp_extension import BuildExtension, CppExtension
 
 _EMBEDDED_STIM_NAME = "flagquantum.simulation.stabilizer._embedded_stim"
+_NATIVE_CPU_NAME = "flagquantum.simulation.kernels.native_cpu._C"
+_SPARSE_BLOSSOM_NAME = "flagquantum.qec.decoders._sparse_blossom"
 _EMBEDDED_STIM_CSRCDIR = Path("flagquantum/simulation/stabilizer/csrc")
+_SPARSE_BLOSSOM_CSRCDIR = Path("flagquantum/qec/decoders/csrc")
 _BUILD_EMBEDDED_STIM = os.environ.get("FQ_BUILD_EMBEDDED_STIM") == "1"
+# An unpacked source distribution has root package metadata. Keep editable
+# checkout builds usable in locked development images without Rust.
+_FROM_SDIST = Path(__file__).with_name("PKG-INFO").is_file()
+_RUST_DEFAULT = "1" if _FROM_SDIST else "0"
+_BUILD_RUST_COMPILER = os.environ.get("FQ_BUILD_RUST_COMPILER", _RUST_DEFAULT) == "1"
+_BUILD_UPSTREAM_COMPILER = (
+    os.environ.get("FQ_BUILD_UPSTREAM_COMPILER", _RUST_DEFAULT) == "1"
+)
+
+rust_compiler_options: dict[str, Any] = {}
+if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
+    try:
+        from setuptools_rust import RustExtension
+    except ModuleNotFoundError as exc:
+        if exc.name != "setuptools_rust":
+            raise
+        # The setuptools PEP 517 dependency hook executes the egg_info command.
+        # A build without isolation must provide this dependency itself.
+        if "egg_info" not in sys.argv[1:]:
+            raise RuntimeError(
+                "Install setuptools-rust==1.14.0 when building without isolation"
+            ) from exc
+        rust_compiler_options["setup_requires"] = ["setuptools-rust==1.14.0"]
+    else:
+        rust_environment = os.environ.copy()
+        if _FROM_SDIST:
+            rust_environment.setdefault("CARGO_PROFILE_RELEASE_OPT_LEVEL", "s")
+        if _FROM_SDIST and "SOURCE_DATE_EPOCH" in rust_environment:
+            # PEP 517 extracts each sdist into a different temporary directory.
+            # Normalize paths in every crate, including build scripts and FFI dependencies.
+            encoded_rustflags = rust_environment.get("CARGO_ENCODED_RUSTFLAGS")
+            if encoded_rustflags is None:
+                encoded_rustflags = "\x1f".join(rust_environment.get("RUSTFLAGS", "").split())
+            source_remap = f"--remap-path-prefix={Path(__file__).resolve().parent}=/flagquantum"
+            rust_environment["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
+                flag for flag in (encoded_rustflags, source_remap) if flag
+            )
+            rust_environment.pop("RUSTFLAGS", None)
+        rustc_flags = ()
+        if sys.platform == "darwin":
+            # Let the linker omit local symbols while laying out LINKEDIT.
+            rust_environment["CARGO_PROFILE_RELEASE_STRIP"] = "none"
+            rustc_flags = ("-Clink-arg=-Wl,-x",)
+            for target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+                flags = f"CFLAGS_{target}"
+                # Use pthread keys so the allocator can coexist with Qiskit's copy.
+                rust_environment[flags] = (
+                    f"{rust_environment.get(flags, '')} -DMI_HAS_TLS_SLOT=0".strip()
+                )
+        rust_extensions = []
+        if _BUILD_RUST_COMPILER:
+            rust_extensions.append(
+                RustExtension(
+                    "flagquantum.compiler._rust",
+                    path="flagquantum/compiler/rust/Cargo.toml",
+                    cargo_manifest_args=["--locked"],
+                    rustc_flags=rustc_flags,
+                    env=rust_environment,
+                )
+            )
+        if _BUILD_UPSTREAM_COMPILER:
+            rust_extensions.append(
+                RustExtension(
+                    "flagquantum.compiler._native_compiler",
+                    path="flagquantum/compiler/native_pipeline/Cargo.toml",
+                    cargo_manifest_args=["--locked"],
+                    features=["wheel-mimalloc"],
+                    rustc_flags=rustc_flags,
+                    env=rust_environment,
+                )
+            )
+        rust_compiler_options["rust_extensions"] = rust_extensions
 
 
 class _BuildPython(build_py):
     def run(self) -> None:
         super().run()
+        expected = {Path(name).resolve() for name in self.get_outputs()}
+        for generated in (Path(self.build_lib) / "flagquantum").rglob("*.py"):
+            if generated.resolve() not in expected:
+                generated.unlink()
+        # The wheel staging directory can be reused after a mixed build.
+        compiler = Path(self.build_lib) / "flagquantum/compiler"
+        for enabled, name in (
+            (_BUILD_RUST_COMPILER, "_rust"),
+            (_BUILD_UPSTREAM_COMPILER, "_native_compiler"),
+        ):
+            if not enabled:
+                for extension in compiler.glob(f"{name}.*"):
+                    if extension.suffix in {".so", ".pyd"}:
+                        extension.unlink()
         if _BUILD_EMBEDDED_STIM:
             marker = (
                 Path(self.build_lib)
@@ -35,8 +126,13 @@ class _BuildPython(build_py):
 def _embedded_stim_extensions() -> list[Extension]:
     if not _BUILD_EMBEDDED_STIM:
         return []
-    if sys.platform != "darwin" or os.uname().machine != "arm64":
-        raise RuntimeError("The embedded Stim build is admitted on macOS arm64 only")
+    if (sys.platform, platform.machine()) not in (
+        ("darwin", "arm64"),
+        ("linux", "x86_64"),
+    ):
+        raise RuntimeError(
+            "The embedded Stim build is admitted on macOS arm64 and Linux x86_64 only"
+        )
     lock = json.loads(
         (_EMBEDDED_STIM_CSRCDIR / "stim-sampler-source-lock.json").read_text()
     )
@@ -61,6 +157,31 @@ def _embedded_stim_extensions() -> list[Extension]:
     ]
 
 
+def _sparse_blossom_extension() -> Extension:
+    lock = json.loads(
+        (_SPARSE_BLOSSOM_CSRCDIR / "sparse-blossom-source-lock.json").read_text()
+    )
+    vendor = Path(lock["vendor_root"])
+    for path, digest in lock["file_sha256"].items():
+        if hashlib.sha256((vendor / path).read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f"Sparse Blossom source digest mismatch: {path}")
+    return Extension(
+        _SPARSE_BLOSSOM_NAME,
+        [
+            str(_SPARSE_BLOSSOM_CSRCDIR / "sparse_blossom.cpp"),
+            *(str(vendor / path) for path in lock["translation_units"]),
+        ],
+        include_dirs=[str(vendor / "src")],
+        depends=[str(vendor / path) for path in lock["file_sha256"]],
+        extra_compile_args=(
+            ["/std:c++20", "/O2"] if os.name == "nt" else ["-std=c++20", "-O3", "-g0"]
+        ),
+        define_macros=[("Py_LIMITED_API", "0x030A0000")],
+        language="c++",
+        py_limited_api=True,
+    )
+
+
 TORCH_USES_OPENMP = "ATen parallel backend: OpenMP" in torch.__config__.parallel_info()
 
 if os.name == "nt":
@@ -72,16 +193,16 @@ elif sys.platform == "darwin":
     CPP_FLAGS = ["-O3", "-g0", "-std=c++17"] + (
         ["-Xpreprocessor", "-fopenmp"] if TORCH_USES_OPENMP else []
     )
-    LINK_FLAGS = ["-Wl,-rpath,@loader_path/../../../torch/lib"] + (
+    LINK_FLAGS = ["-Wl,-rpath,@loader_path/../../../../torch/lib"] + (
         ["-lomp"] if TORCH_USES_OPENMP else []
     )
 else:
+    # The kernels use torch::stable::parallel_for for threaded execution.
+    # Enable their SIMD directives without linking a second OpenMP runtime.
     CPP_FLAGS = ["-O3", "-g0", "-std=c++17"] + (
-        ["-fopenmp"] if TORCH_USES_OPENMP else []
+        ["-fopenmp-simd"] if TORCH_USES_OPENMP else []
     )
-    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../torch/lib"] + (
-        ["-fopenmp"] if TORCH_USES_OPENMP else []
-    )
+    LINK_FLAGS = ["-Wl,-rpath,$ORIGIN/../../../../torch/lib"]
 
 CPP_FLAGS.extend(
     [
@@ -171,7 +292,7 @@ class ReproducibleBuildExtension(BuildExtension):
 
     A distributed wheel must not embed this machine's PyTorch path, so the
     relocatable rpath stays the only one it carries. An in-place build lands in
-    ``<source>/flagquantum/simulation/native_cpu/``, where that relocatable
+    ``<source>/flagquantum/simulation/kernels/native_cpu/``, where that relocatable
     rpath resolves to ``<source>/torch/lib`` -- a directory that does not
     exist, so the artifact cannot be loaded at all. The absolute directory is
     therefore added only to an in-place build, which is exactly the build whose
@@ -193,7 +314,8 @@ class ReproducibleBuildExtension(BuildExtension):
         self._require_durable_rpath(directory)
         flag = _absolute_rpath_flag(directory)
         for extension in self.extensions:
-            extension.extra_link_args = [*(extension.extra_link_args or ()), flag]
+            if extension.name == _NATIVE_CPU_NAME:
+                extension.extra_link_args = [*(extension.extra_link_args or ()), flag]
 
     def _require_durable_rpath(self, directory: Path) -> None:
         """Fail when the artifact would depend on a directory pip deletes.
@@ -241,6 +363,12 @@ class ReproducibleBuildExtension(BuildExtension):
         for extension in self.extensions:
             self._require_loadable_artifact(extension)
 
+    def build_extensions(self) -> None:
+        if os.name == "nt":
+            # Each extension must finish before another changes the process-wide CL.
+            self.parallel = None
+        super().build_extensions()
+
     def build_extension(self, ext: Any) -> None:
         if self.inplace_build:
             # A staged artifact is reused whenever it is newer than its sources,
@@ -249,10 +377,24 @@ class ReproducibleBuildExtension(BuildExtension):
             # build chose. Removing only the linked output forces the link this
             # build configured and leaves the object files to be reused.
             Path(self.get_ext_fullpath(ext.name)).unlink(missing_ok=True)
-        super().build_extension(ext)
+        if os.name == "nt" and ext.name == _SPARSE_BLOSSOM_NAME:
+            # This MSVC build path reads CL even when setuptools drops the
+            # extension's compiler post-arguments.
+            original = os.environ.get("CL")
+            flags = re.sub(r"(?i)(?<!\S)[/-]std:\S+", "", original or "").strip()
+            os.environ["CL"] = " ".join(filter(None, (flags, "/std:c++20")))
+            try:
+                super().build_extension(ext)
+            finally:
+                if original is None:
+                    os.environ.pop("CL", None)
+                else:
+                    os.environ["CL"] = original
+        else:
+            super().build_extension(ext)
         if sys.platform == "darwin":
             extension_path = Path(self.get_ext_fullpath(ext.name))
-            if TORCH_USES_OPENMP and ext.name != _EMBEDDED_STIM_NAME:
+            if TORCH_USES_OPENMP and ext.name == _NATIVE_CPU_NAME:
                 torch_openmp = Path(torch.__file__).parent / "lib" / "libomp.dylib"
                 openmp_install_name = subprocess.run(
                     ("otool", "-D", str(torch_openmp)),
@@ -313,11 +455,11 @@ class ReproducibleBuildExtension(BuildExtension):
 setup(
     ext_modules=[
         CppExtension(
-            "flagquantum.simulation.native_cpu._C",
+            _NATIVE_CPU_NAME,
             [
-                "flagquantum/simulation/native_cpu/csrc/permutation.cpp",
-                "flagquantum/simulation/native_cpu/csrc/rotation_adjoint.cpp",
-                "flagquantum/simulation/native_cpu/csrc/module.cpp",
+                "flagquantum/simulation/kernels/native_cpu/csrc/permutation.cpp",
+                "flagquantum/simulation/kernels/native_cpu/csrc/rotation_adjoint.cpp",
+                "flagquantum/simulation/kernels/native_cpu/csrc/module.cpp",
             ],
             # Keep the keyed form as the normal PyTorch forwarding route.  On
             # Windows the CL compiler environment above independently carries
@@ -326,6 +468,7 @@ setup(
             extra_link_args=LINK_FLAGS,
             py_limited_api=True,
         ),
+        _sparse_blossom_extension(),
         *_embedded_stim_extensions(),
     ],
     cmdclass={
@@ -333,4 +476,5 @@ setup(
         "build_py": _BuildPython,
     },
     options={"bdist_wheel": {"py_limited_api": "cp310"}},
+    **rust_compiler_options,
 )

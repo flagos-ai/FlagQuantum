@@ -9,7 +9,7 @@ import os
 import shutil
 from pathlib import Path
 
-from flagquantum.testing.mps_capacity_certification import (
+from flagquantum_validation.mps_capacity_certification import (
     finalize_capacity_source_integrity,
     require_capacity_source_integrity,
     require_general_mps_capacity,
@@ -33,11 +33,15 @@ def main() -> None:
         destination = (
             args.raw_log_destination
             if source.get("kind") == "raw_log"
-            else args.gpu_samples_destination
-            if source.get("kind") == "gpu_samples"
-            else args.single_gpu_destination
-            if source.get("kind") == "single_gpu_failure"
-            else None
+            else (
+                args.gpu_samples_destination
+                if source.get("kind") == "gpu_samples"
+                else (
+                    args.single_gpu_destination
+                    if source.get("kind") == "single_gpu_failure"
+                    else None
+                )
+            )
         )
         if destination is not None:
             destination = destination.resolve()

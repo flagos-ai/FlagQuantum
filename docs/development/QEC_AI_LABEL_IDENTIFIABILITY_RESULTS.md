@@ -47,8 +47,8 @@ required metadata/DEM/checkpoints; old primary-test arrays were not mounted.
 The unique bounded job exited 0; it was not retried or extended.
 
 Raw manifests and per-seed records are archived byte-for-byte under
-[evidence](evidence/qec_ai_label_diagnostics_20261025/manifest.json).
-The [post-run audit](evidence/qec_ai_label_diagnostics_20261025/audit.json)
+[evidence](../../artifacts/validation/qec_ai_label_diagnostics_20261025/manifest.json).
+The [post-run audit](../../artifacts/validation/qec_ai_label_diagnostics_20261025/audit.json)
 records all four output hashes, source/bundle/image identifiers and integrity
 checks. Full launch/preflight logs and the immutable source bundle remain in
 `/tmp/fq-ai-label-study-20261025-7384185` on the producing host; local raw copies

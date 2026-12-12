@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from flagquantum_benchmarks import qec_memory_sampling as benchmark
 
-from flagquantum.benchmarking import qec_memory_sampling as benchmark
 from flagquantum.qec import DemSample
 
 pytestmark = pytest.mark.benchmark_contract

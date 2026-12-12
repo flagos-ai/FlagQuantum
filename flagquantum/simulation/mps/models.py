@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import torch
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
 
 _MPS_SCHEDULE_CACHE_MAXSIZE = 256
 _MPS_SCHEDULE_CACHE_LOCK = Lock()

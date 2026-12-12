@@ -8,7 +8,9 @@ import pytest
 
 pytestmark = pytest.mark.benchmark_contract
 
-SCRIPT = Path("flagquantum/benchmarking/statevector_training_scaling_report.py")
+SCRIPT = Path(
+    "benchmarks/src/flagquantum_benchmarks/statevector_training_scaling_report.py"
+)
 sys.path.insert(0, str(SCRIPT.parent.resolve()))
 SPEC = importlib.util.spec_from_file_location(
     "statevector_training_scaling_report", SCRIPT

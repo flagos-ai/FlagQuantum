@@ -156,22 +156,14 @@ def test_mps_environment_channels_product_path_uses_catalog(
 ) -> None:
     monkeypatch.delenv("FQ_TRITON_MPS_ENVIRONMENT", raising=False)
     catalog_routes: list[str] = []
-    require_cataloged_kernel = (
-        environment_dispatch._require_mps_environment_channels_kernel
-    )
+    load_launcher = environment_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        environment_dispatch,
-        "_require_mps_environment_channels_kernel",
-        capture_catalog_route,
+        environment_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     channels = torch.randn(8, 8, 8, 8, device="cuda", dtype=torch.complex64)
     tensor = torch.randn(8, 8, 2, 8, device="cuda", dtype=torch.complex64)

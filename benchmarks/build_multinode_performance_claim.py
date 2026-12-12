@@ -44,6 +44,13 @@ Fail unless the committed artifact matches what the evidence implies:
 
 from __future__ import annotations
 
+import sys as _entry_sys
+from pathlib import Path as _EntryPath
+
+if __package__ in (None, ""):
+    _entry_sys.path.insert(0, str(_EntryPath(__file__).resolve().parents[1]))
+
+
 import argparse
 import hashlib
 import json
@@ -53,11 +60,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tools.architecture.source_relocations import source_path
+
 ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA = "flagquantum.multinode_performance_claim.v1"
 BENCHMARK = "cuda_multinode_two_node_performance"
-DEFAULT_OUTPUT = "benchmarks/results/local/multinode_two_node_performance_20261001.json"
+DEFAULT_OUTPUT = (
+    "artifacts/benchmarks/local/multinode_two_node_performance_20261001.json"
+)
 
 EVIDENCE_CLASS = "local_non_release"
 CLAIM_EVIDENCE_TYPE = "development_smoke"
@@ -237,7 +248,7 @@ def _canonical_sha256(evidence: dict[str, Any]) -> str:
 
 
 def _load(relative: str) -> dict[str, Any]:
-    path = ROOT / relative
+    path = source_path(ROOT, relative)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
@@ -394,7 +405,9 @@ def _row(workload: Workload) -> dict[str, Any]:
     return {
         "name": workload.name,
         "artifact": relative,
-        "artifact_sha256": hashlib.sha256((ROOT / relative).read_bytes()).hexdigest(),
+        "artifact_sha256": hashlib.sha256(
+            source_path(ROOT, relative).read_bytes()
+        ).hexdigest(),
         "metric_key": workload.metric_key,
         "captured_at": evidence.get("captured_at"),
         "measurement": performance.get("measurement"),

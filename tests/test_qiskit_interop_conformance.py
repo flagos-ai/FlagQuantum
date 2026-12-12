@@ -6,7 +6,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.operators as fqo
+import flagquantum.core.operators.schema as fqo_schema
 from flagquantum.ecosystem._semantic_parity import (
     maximum_error_up_to_global_phase,
     reference_state,
@@ -60,7 +60,7 @@ def _contract() -> dict:
 def test_every_contract_operation_converts_in_both_directions() -> None:
     values = (0.173, -0.291, 0.419)
     for operation in _contract()["operations"]:
-        schema = fqo.gate_info(operation["flagquantum"])
+        schema = fqo_schema.gate_info(operation["flagquantum"])
         n_wires = max(3, schema.n_qubits)
         wires = tuple(range(schema.n_qubits))
         parameters = values[: schema.n_parameters]

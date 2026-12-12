@@ -5,7 +5,7 @@
 .ruff_cache
 **/__pycache__
 **/*.pyc
-benchmarks/results
+artifacts/benchmarks
 docs
 tests
 *.log

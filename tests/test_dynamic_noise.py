@@ -4,7 +4,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 from flagquantum.dynamic import DynamicCircuit
 from flagquantum.runtime.dynamic._noise import apply_readout_error
 
@@ -17,7 +18,9 @@ def test_dynamic_bit_flip_channel_changes_state_after_matching_gate(
 ) -> None:
     circuit = DynamicCircuit(1).x(0)
     circuit.measure(0, classical_bit=0)
-    model = fqn.NoiseModel().add("x", fqn.bit_flip_channel(1.0), qubits=0)
+    model = fqn_noise.NoiseModel().add(
+        "x", fqn_channels.bit_flip_channel(1.0), qubits=0
+    )
 
     result = fq.experimental.dynamic.run_dynamic(
         circuit,
@@ -41,9 +44,9 @@ def test_dynamic_readout_error_changes_observed_control_not_collapsed_state(
     circuit = DynamicCircuit(2).x(0)
     circuit.measure(0, classical_bit=0)
     circuit.conditional("x", 1, classical_bit=0)
-    model = fqn.NoiseModel().add_readout(
+    model = fqn_noise.NoiseModel().add_readout(
         0,
-        fqn.ReadoutError(((0.0, 1.0), (1.0, 0.0))),
+        fqn_noise.ReadoutError(((0.0, 1.0), (1.0, 0.0))),
     )
 
     result = fq.experimental.dynamic.run_dynamic(
@@ -67,7 +70,9 @@ def test_dynamic_readout_error_changes_observed_control_not_collapsed_state(
 def test_dynamic_noise_is_seed_reproducible(strategy: str) -> None:
     circuit = DynamicCircuit(1).x(0)
     circuit.measure(0, classical_bit=0)
-    model = fqn.NoiseModel().add("x", fqn.bit_flip_channel(0.37), qubits=0)
+    model = fqn_noise.NoiseModel().add(
+        "x", fqn_channels.bit_flip_channel(0.37), qubits=0
+    )
 
     first = fq.experimental.dynamic.run_dynamic(
         circuit, shots=64, seed=23, strategy=strategy, noise_model=model
@@ -91,7 +96,9 @@ def test_dynamic_gate_noise_applies_only_to_active_conditional_shots(
     circuit = DynamicCircuit(2).h(0)
     circuit.measure(0, classical_bit=0)
     circuit.conditional("x", 1, classical_bit=0)
-    model = fqn.NoiseModel().add("x", fqn.bit_flip_channel(1.0), qubits=1)
+    model = fqn_noise.NoiseModel().add(
+        "x", fqn_channels.bit_flip_channel(1.0), qubits=1
+    )
 
     result = fq.experimental.dynamic.run_dynamic(
         circuit,
@@ -111,12 +118,16 @@ def test_dynamic_gate_noise_applies_only_to_active_conditional_shots(
 def test_dynamic_noise_rejects_unsupported_channel_and_correlated_readout() -> None:
     circuit = DynamicCircuit(1).x(0)
     circuit.measure(0, classical_bit=0)
-    amplitude = fqn.NoiseModel().add("x", fqn.amplitude_damping_channel(0.1))
-    correlated = fqn.NoiseModel().add_correlated_readout(
-        (0,),
-        fqn.CorrelatedReadoutError(((1.0, 0.0), (0.0, 1.0))),
+    amplitude = fqn_noise.NoiseModel().add(
+        "x", fqn_channels.amplitude_damping_channel(0.1)
     )
-    misplaced = fqn.NoiseModel().add("measure", fqn.bit_flip_channel(0.1))
+    correlated = fqn_noise.NoiseModel().add_correlated_readout(
+        (0,),
+        fqn_noise.CorrelatedReadoutError(((1.0, 0.0), (0.0, 1.0))),
+    )
+    misplaced = fqn_noise.NoiseModel().add(
+        "measure", fqn_channels.bit_flip_channel(0.1)
+    )
 
     with pytest.raises(ValueError, match="bit-flip channels only"):
         fq.experimental.dynamic.run_dynamic(circuit, shots=1, noise_model=amplitude)
@@ -131,8 +142,8 @@ def test_readout_boundary_rejects_correlated_error_without_consuming_rng() -> No
     before_bits = bits.clone()
     generator = torch.Generator().manual_seed(42)
     before_rng = generator.get_state().clone()
-    model = fqn.NoiseModel().add_correlated_readout(
-        (0,), fqn.CorrelatedReadoutError(((1.0, 0.0), (0.0, 1.0)))
+    model = fqn_noise.NoiseModel().add_correlated_readout(
+        (0,), fqn_noise.CorrelatedReadoutError(((1.0, 0.0), (0.0, 1.0)))
     )
 
     with pytest.raises(ValueError, match="correlated readout is outside"):

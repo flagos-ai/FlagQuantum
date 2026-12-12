@@ -64,8 +64,18 @@ __all__ = (
 
 
 def __getattr__(name: str) -> Any:
-    if name in {"braket", "cirq", "cudaq", "pennylane", "qiskit", "simulators"}:
-        return import_module(f".{name}", __name__)
+    if name == "braket":
+        return import_module(".braket", __name__)
+    if name == "cirq":
+        return import_module(".cirq", __name__)
+    if name == "cudaq":
+        return import_module(".cudaq", __name__)
+    if name == "pennylane":
+        return import_module(".pennylane", __name__)
+    if name == "qiskit":
+        return import_module(".qiskit", __name__)
+    if name == "simulators":
+        return import_module(".simulators", __name__)
     raise AttributeError(name)
 
 

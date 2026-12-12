@@ -19,7 +19,7 @@ QDiffusion example:
 ```text
 FlagQuantum QuboProblem, Hamiltonian, or QDiffusion
     -> flagquantum.ecosystem.kaiwu.KaiwuSampler
-    -> flagquantum.remote.kaiwu.KaiwuSDKClient
+    -> flagquantum.compute.remote.kaiwu.KaiwuSDKClient
     -> Kaiwu SDK -> QBoson SPQC
 ```
 

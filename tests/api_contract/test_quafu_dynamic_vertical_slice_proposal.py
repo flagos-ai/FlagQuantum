@@ -72,8 +72,8 @@ def test_proposal_reuses_authorities_and_freezes_gate_order() -> None:
             "flagquantum.core.target_capabilities.TargetCapabilitySnapshot"
         ),
         "post_routing_rematch": "flagquantum.runtime.dynamic.post_routing",
-        "deployment_package": "flagquantum.deployment.cloud.DeploymentPackage",
-        "provider": "flagquantum.remote.qpu.QuafuProvider",
+        "deployment_package": "flagquantum.compute.remote.package.DeploymentPackage",
+        "provider": "flagquantum.compute.remote.qpu.QuafuProvider",
         "execution": "flagquantum.run",
     }
     assert contract["decision_order"] == [

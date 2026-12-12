@@ -58,7 +58,7 @@ def test_quafu_adapter_candidate_does_not_reintroduce_flat_experimental_api() ->
     ]
     assert "QPUTwin" not in dir(fq.experimental)
     assert adapter["calibration_entry"] == (
-        "flagquantum.deployment.quafu_noise_model_from_chip_info"
+        "flagquantum.compute.remote.qpu.calibration.quafu_noise_model_from_chip_info"
     )
     assert adapter["execution_entry"] == "fq.run"
 

@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from ..core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ..errors import FlagQuantumError
 
 INTEROP_API_VERSION = "1.0"

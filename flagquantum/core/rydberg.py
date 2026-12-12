@@ -12,9 +12,10 @@ from typing import Literal
 
 import torch
 
+from flagquantum.core.ir.circuit import IRValidationError
+
 from ..errors import CapabilityError
 from .geometry import cartesian_pair, finite_real
-from .ir import IRValidationError
 from .ir.program.model import BlockRecord, FunctionRecord, Operation, ProgramRecord
 from .ir.program.physical import (
     RydbergContext,

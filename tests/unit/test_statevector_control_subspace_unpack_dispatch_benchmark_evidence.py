@@ -27,7 +27,7 @@ pytestmark = pytest.mark.unit
 _REVISION = "0123456789abcdef0123456789abcdef01234567"
 _ARTIFACT = (
     Path(__file__).parents[2]
-    / "benchmarks/results/local/statevector_control_subspace_unpack_dispatch_a800.json"
+    / "artifacts/benchmarks/local/statevector_control_subspace_unpack_dispatch_a800.json"
 )
 
 

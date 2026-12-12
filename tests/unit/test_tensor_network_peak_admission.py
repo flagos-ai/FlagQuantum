@@ -32,10 +32,10 @@ from flagquantum.simulation.tensor_network import (
 from flagquantum.simulation.tensor_network.contraction import (
     contract_nodes_with_byte_budget,
 )
-from flagquantum.simulation.tensor_network.entrypoints import (
+from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+from flagquantum.simulation.tensor_network.observables import (
     tensor_network_expectation_ps,
 )
-from flagquantum.simulation.tensor_network.local import build_local_tensor_network
 
 pytestmark = pytest.mark.unit
 
@@ -110,9 +110,9 @@ def _measured_peak_bytes(circuit: Any, **kwargs: Any) -> int:
 
 def _run_probabilities(circuit: fq.Circuit, limit: int | None) -> Any:
     options = (
-        ExecutionOptions(mode="tensor_network")
+        ExecutionOptions(method="tensor_network")
         if limit is None
-        else ExecutionOptions(mode="tensor_network", memory_limit_bytes=limit)
+        else ExecutionOptions(method="tensor_network", memory_limit_bytes=limit)
     )
     return fq.run(circuit, options=options, outputs=fq.probabilities())
 

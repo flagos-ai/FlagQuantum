@@ -8,10 +8,11 @@ from typing import Any
 
 import torch
 
-from ....algorithms import pauli_term
+from flagquantum.algorithms.primitives.hamiltonian import pauli_term
+from flagquantum.compute.local import get_platform_runtime, resolve_platform_device
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+
 from ....circuit import Circuit
-from ....compute import get_platform_runtime, resolve_platform_device
-from ....core.ir import ensure_circuit_ir
 from ....core.parameters import Parameter
 from ....simulation.numerics.double_single import DoubleSingleTensor
 from .split_real_imag import _normalized_observables, _parameter_occurrences

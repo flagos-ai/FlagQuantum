@@ -29,7 +29,7 @@ but it must not change the meaning of the program or the result contract.
 | Planning | Select a representation and execution policy; explain blockers and fallbacks | `fq.plan`, `Circuit.runtime_plan` |
 | Runtime | Execute locally or across ranks and return typed evidence | `fq.run`, `fq.ExecutionResult` |
 | Training | Preserve PyTorch autograd and optimizer semantics across supported runtimes | `fq.Module`, `fq.train` |
-| Deployment | Bind trained parameters, compile for a target, and seal an auditable package | `flagquantum.deployment.create_deployment_package` |
+| Deployment | Bind trained parameters, compile for a target, and seal an auditable package | `flagquantum.runtime.planner.deployment.create_deployment_package` |
 
 Planning is not execution evidence. A plan describes intent and estimates;
 runtime records describe what actually ran.
@@ -38,41 +38,31 @@ runtime records describe what actually ran.
 
 ```text
 flagquantum/
-├── __init__.py             # lazy stable `fq` facade
-├── _api.py                 # root compile, plan, and run composition
-├── circuit.py              # Circuit construction
-├── core/                   # backend-neutral IR and shared semantics
-├── compiler/               # validation, optimization, lowering, and code generation
-├── runtime/                # planning, execution lifecycle, results, and coordination
-├── realtime/               # device-call framing, handlers, channels, and sessions
-├── simulation/             # numerical methods
-├── kernels/                # optional accelerator kernel catalog
-├── lindblad/               # continuous-time Lindblad evolution plans
-├── noise/                  # backend-neutral noise models and channels
-├── observables/            # user-facing measurement construction
-├── qec/                    # error-correction workflows and domain models
-├── twin/                   # hardware digital-twin models
-├── compute/                # resources controlled by the current process
-├── remote/                 # external task systems and result retrieval
-├── ecosystem/              # framework and format adapters
-├── deployment/             # sealed target-neutral execution packages
-├── services/               # reusable multi-step application workflows
-├── algorithms/             # user-facing algorithm composition
-├── benchmarking/           # reproducible measurement and evidence generation
-├── drawer/                 # circuit visualization
-├── testing/                # reusable correctness and conformance helpers
-└── experimental/           # explicitly unstable APIs
+├── __init__.py              # lazy stable `fq` facade
+├── _api.py                  # root compile, plan, and run composition
+├── circuit.py               # circuit construction
+├── algorithms/              # user-facing algorithm composition
+├── compiler/                # validation, optimization, lowering, and code generation
+├── compute/                 # local resources, external providers, and realtime messaging
+├── core/                    # backend-neutral IR, types, operators, and noise
+├── drawer/                  # circuit visualization
+├── ecosystem/               # framework and format adapters
+├── experimental/            # explicitly unstable APIs
+├── qec/                     # error-correction workflows and domain models
+├── runtime/                 # planning, lifecycle, results, and application workflows
+├── simulation/              # numerical methods and kernel catalog
+├── synth/                   # gate synthesis algorithms and readout
+└── twin/                    # hardware digital-twin models
 
 benchmarks/
 ├── runners/                # reproducible workload and JSON contracts
-├── manifests/              # workload and evidence specifications
-└── results/                # evidence separated by claim level
+└── manifests/              # workload and evidence specifications
 
 contracts/                  # capability and interoperability contracts
 tests/                      # unit, integration, distributed, and release gates
 docs/                       # current product, architecture, and development truth
 tools/                      # repository automation; never a runtime dependency
-artifacts/                  # current capability records plus bounded development output
+artifacts/                  # capability records and benchmark evidence
 ```
 
 This map describes the checked-in implementation. Long-term design documents
@@ -93,14 +83,13 @@ Dependencies point inward:
 User facade → Compiler / Runtime / application workflows → Core
                          │
                          ├── Simulation numerical methods
-                         ├── Compute adapters for local resources
-                         └── Remote adapters for external task systems
+                         └── Compute adapters for local and remote resources
 ```
 
 Core does not import orchestration, numerical engines, or vendor integrations.
 Compiler transforms programs but does not execute them. Runtime organizes
 execution but does not implement numerical kernels. Simulation may consume Core
-semantics but does not select resources. Compute and Remote isolate hardware and
+semantics but does not select resources. Compute isolates hardware and
 external-system details from the other domains. Optional integrations must remain
 outside the mandatory local PyTorch path.
 
@@ -108,11 +97,11 @@ outside the mandatory local PyTorch path.
 may call its engines through explicit entry points, while backend choice,
 distributed ownership, recovery, and evidence assembly remain Runtime concerns.
 
-`realtime` is a sibling domain for software messaging and classical handler calls;
-`remote` owns external task systems. The protocol currently runs offline and has
-no execution or QEC integration. It imports only itself and the standard library.
-The old `remote.realtime` path is a frozen compatibility adapter. See
-[ARCH-014](docs/architecture/decisions/ARCH_014_REALTIME_PACKAGE_OWNERSHIP.md).
+`compute.realtime` owns software messaging and classical handler calls.
+`compute.remote` owns external task systems and provider adapters. Deployment
+planning lives in Runtime and deployment packages live in Compute. The
+[namespace cutover](docs/development/migration/post-1084-structure-qualification.md#direct-namespace-cutover)
+records the current owners of the former top-level packages.
 
 See the executable
 [dependency policy](docs/architecture/ARCHITECTURE_DEPENDENCIES.md) for enforced
@@ -161,14 +150,11 @@ new implementations belong in their owning domain rather than at package root.
 | `dynamic.py` | Preserves the reviewed dynamic-circuit namespace. |
 | `errors.py` | Owns stable cross-domain error categories. |
 | `gradients.py` | Owns backend-neutral user gradient utilities. |
-| `models.py` | Owns maintained user-facing hybrid model examples. |
-| `operators.py` | Preserves the reviewed operator discovery namespace. |
 | `training.py` | Preserves the reviewed training lifecycle namespace. |
 | `version.py` | Owns package version discovery. |
 
-The three small namespace files are intentional compatibility boundaries, not
-places for new implementation logic. Removing or renaming them requires the
-public API process; their size alone is not evidence of redundancy.
+`dynamic.py` and `training.py` preserve reviewed entry points. Their owning
+implementation domains house new logic.
 
 Changes to a stable boundary require tests, migration notes, and an explicit
 manifest update. Current support levels and known boundaries are published in

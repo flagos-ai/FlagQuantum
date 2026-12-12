@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from importlib import import_module
 from numbers import Number
@@ -9,8 +10,10 @@ from typing import Any, Literal
 
 import torch
 
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
-from ...core.operator_schema import canonical_opcode, get_operator_schema
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+
+from ...compiler.formats.symbolic_parameters import symbolic_parameter_value
 from ...core.parameters import Parameter, ParameterExpression
 from .models import (
     QiskitConversionError,
@@ -87,8 +90,8 @@ def _numeric_parameter(
             issues.append(
                 QiskitConversionIssue(
                     "unsupported_parameter_expression",
-                    "Qiskit ParameterExpression is outside the FlagQuantum v1 "
-                    f"arithmetic subset: {exc}",
+                    "Qiskit ParameterExpression is outside the FlagQuantum supported "
+                    f"real expression vocabulary: {exc}",
                     "error",
                     operation_index,
                     operation_name,
@@ -146,39 +149,12 @@ def _flagquantum_parameter_expression(value: Any) -> Any:
     if len(parameters_by_name) != len(qiskit_parameters):
         raise ValueError("distinct Qiskit parameters share the same name")
 
-    def convert(node: Any) -> Any:
-        if isinstance(node, sympy.Symbol):
-            try:
-                return parameters_by_name[str(node)]
-            except KeyError as exc:
-                raise ValueError(f"unknown symbol {node!s}") from exc
-        if bool(getattr(node, "is_Number", False)):
-            converted = complex(node)
-            if converted.imag != 0:
-                raise ValueError(f"constant {node!s} is complex")
-            return float(converted.real)
-        if isinstance(node, sympy.Add):
-            args = tuple(convert(arg) for arg in node.args)
-            if not args:
-                return 0.0
-            result = args[0]
-            for arg in args[1:]:
-                result = result + arg
-            return result
-        if isinstance(node, sympy.Mul):
-            args = tuple(convert(arg) for arg in node.args)
-            if not args:
-                return 1.0
-            result = args[0]
-            for arg in args[1:]:
-                result = result * arg
-            return result
-        function_name = getattr(getattr(node, "func", None), "__name__", None)
-        raise ValueError(
-            f"operation {function_name or type(node).__name__!r} is unsupported"
-        )
-
-    return convert(symbolic)
+    for symbol in symbolic.free_symbols:
+        try:
+            parameters_by_name[str(symbol)]
+        except KeyError as exc:
+            raise ValueError(f"unknown symbol {symbol!s}") from exc
+    return symbolic_parameter_value(symbolic)
 
 
 def _matrix_from_operation(operation: Any) -> torch.Tensor | None:
@@ -474,7 +450,6 @@ def import_qiskit(circuit: Any, *, allow_lossy: bool = False) -> QiskitImportRes
             )
         )
 
-    global_phase: float | None
     converted_phase = _numeric_parameter(
         circuit.global_phase,
         parameter_type=parameter_type,
@@ -483,7 +458,24 @@ def import_qiskit(circuit: Any, *, allow_lossy: bool = False) -> QiskitImportRes
         operation_index=-1,
         operation_name="global_phase",
     )
-    global_phase = float(converted_phase) if converted_phase is not None else None
+    if isinstance(converted_phase, (Parameter, ParameterExpression)):
+        from ...compiler.registers.primitives.global_phase import scalar_phase_ir
+
+        if circuit.num_qubits == 0:
+            issues.append(
+                QiskitConversionIssue(
+                    "unsupported_parameter_expression",
+                    "Symbolic global phase requires a declared anchor wire",
+                    "error",
+                    -1,
+                    "global_phase",
+                )
+            )
+        else:
+            instructions.extend(scalar_phase_ir(0, converted_phase))
+        global_phase = None
+    else:
+        global_phase = float(converted_phase) if converted_phase is not None else None
     report = _report("from_qiskit", str(qiskit.__version__), issues)
     metadata: dict[str, Any] = {
         "interop": {
@@ -527,6 +519,16 @@ def _qiskit_parameter(
     if isinstance(value, Parameter):
         return cache.setdefault(value.name, parameter_type(value.name))
     if isinstance(value, ParameterExpression):
+        unary = {"neg", "sin", "cos", "exp", "log", "acos"}
+        if value.op not in unary | {"add", "sub", "mul", "pow", "div"}:
+            raise ValueError(
+                f"unsupported FlagQuantum parameter expression {value.op!r}"
+            )
+        arity = 1 if value.op in unary else 2
+        if len(value.args) != arity:
+            raise ValueError(
+                f"FlagQuantum parameter expression {value.op!r} requires {arity} operands"
+            )
         args = tuple(
             _qiskit_parameter(item, parameter_type=parameter_type, cache=cache)
             for item in value.args
@@ -539,7 +541,13 @@ def _qiskit_parameter(
             return args[0] * args[1]
         if value.op == "neg":
             return -args[0]
-        raise ValueError(f"unsupported FlagQuantum parameter expression {value.op!r}")
+        if value.op == "pow":
+            return args[0] ** args[1]
+        if value.op == "div":
+            return args[0] / args[1]
+        if isinstance(args[0], Number):
+            return getattr(math, value.op)(args[0])
+        return getattr(args[0], "arccos" if value.op == "acos" else value.op)()
     if isinstance(value, Number) or hasattr(value, "item"):
         return value.item() if hasattr(value, "item") else value
     raise TypeError(f"unsupported FlagQuantum parameter value {value!r}")

@@ -30,7 +30,7 @@ Separate attribution confirms seven identity calls in each QEC component.
 ## Fixed same-workload comparison
 
 Frozen candidate source: `bd5b8170a47ee6968bc2b5984eeef1ad10d771fd`.
-[Protocols, all raw observations and profiles](evidence/qec_lowering_identity_cpu_20261025.json)
+[Protocols, all raw observations and profiles](../../artifacts/validation/qec_lowering_identity_cpu_20261025.json)
 retain every warmup and measured row. Surface d9 X/native, three rounds,
 all-data X product, noise .005/.007/.009,1025shots,batch128,seed53 and one thread
 match the previous narrow protocol. AB/BA/AB six fresh processes, each one warmup

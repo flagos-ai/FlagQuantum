@@ -354,7 +354,7 @@ def test_the_trajectory_entry_still_refuses_a_density_readout() -> None:
     with pytest.raises(CapabilityError, match="run_dynamic"):
         program.state()
     with pytest.raises(CapabilityError, match="mode='auto' only"):
-        fq.run(program, options=fq.ExecutionOptions(mode="density_matrix"))
+        fq.run(program, options=fq.ExecutionOptions(method="density_matrix"))
 
 
 def test_the_entry_names_this_route_in_its_limitations() -> None:
@@ -365,7 +365,9 @@ def test_the_entry_names_this_route_in_its_limitations() -> None:
     except ModuleNotFoundError:  # pragma: no cover - the 3.10 interpreter
         import tomli as tomllib
 
-    maturity = tomllib.loads((ROOT / "capability-maturity.toml").read_text("utf-8"))
+    maturity = tomllib.loads(
+        (ROOT / "config" / "capability-maturity.toml").read_text("utf-8")
+    )
     limitations = maturity["capabilities"]["density_matrix_execution"]["limitations"]
     assert "mid-circuit measurement" in limitations
     # The old absolute claim is what this change falsified, so it stays out.

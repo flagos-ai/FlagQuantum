@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circuit_ir
+
 from ..compiler import compile as compile_program
 from ..compiler import lower_noise_model
-from ..core.classical_control import is_classical_control_instruction
-from ..core.ir import CircuitIR, MeasurementNode, ensure_circuit_ir
+from ..core.classical.control import is_classical_control_instruction
 from ..core.numerics import coerce_accuracy_requirement, coerce_precision_plan
 from ..core.runtime_config import (
     RuntimeConfig,
@@ -21,6 +22,7 @@ from ..core.runtime_config import (
     runtime_config,
 )
 from ..errors import CapabilityError, ExecutionError
+from ._run import run
 from .backend_registry import resolve_device, resolve_dtype
 from .distributed.backend_policy import (
     DistributedBackendPolicy,
@@ -43,11 +45,8 @@ from .planner import build_noisy_execution_plan, select_execution_mode
 from .planner import plan_advanced as build_plan
 
 if TYPE_CHECKING:
-    from ..circuit import Circuit
-    from ..core.ising import IsingBraidProgram
-    from ..noise import NoiseModel
-    from .options import ExecutionOptions
-    from .result import ExecutionResult
+    from flagquantum.core.noise import NoiseModel
+    from flagquantum.runtime.results import ExecutionResult
 
 
 def _peek_policy_from_options(options: dict[str, Any]) -> DistributedBackendPolicy:
@@ -126,7 +125,8 @@ def _validate_flagos_statevector(
                 "only for local statevector execution through flagos"
             )
         return None
-    from ..compute import get_platform_runtime
+    from flagquantum.compute.local import get_platform_runtime
+
     from .numerical_validation import certify_statevector_local_p0
     from .operator_probes import preflight_statevector_local_p0
 
@@ -367,7 +367,9 @@ def run_native(
     with ExitStack() as contexts:
         contexts.enter_context(runtime_config(selected_config))
         if operator_backend_name is not None or os.environ.get("FQ_OPERATOR_BACKEND"):
-            from ..compute.flaggems import operator_backend as operator_backend_context
+            from flagquantum.compute.local.flaggems import (
+                operator_backend as operator_backend_context,
+            )
 
             contexts.enter_context(
                 operator_backend_context(
@@ -616,6 +618,8 @@ def _run_statevector_mode(
     plan_options: dict[str, Any],
     provided_execution_plan: ExecutionPlan | None,
 ) -> tuple[Any, ExecutionPlan]:
+    initial_state = options.pop("_initial_state", None)
+    cache = options.pop("_statevector_cache", None)
     accuracy_requirement = options.pop("accuracy_requirement", None)
     precision_plan = options.pop("precision_plan", None)
     numerical_contracts = _validate_flagos_statevector(
@@ -625,7 +629,10 @@ def _run_statevector_mode(
         precision_plan=precision_plan,
     )
     if (
-        provided_execution_plan is None
+        (
+            provided_execution_plan is None
+            or getattr(circuit_or_ir, "_inputs", None) is not None
+        )
         and coupling_map is None
         and hasattr(circuit_or_ir, "state")
         and getattr(circuit_or_ir, "dtype", None) == options["dtype"]
@@ -634,11 +641,17 @@ def _run_statevector_mode(
     else:
         from ..simulation.statevector.local import run_local_statevector
 
+        state_options = (
+            {} if initial_state is None else {"initial_state": initial_state}
+        )
+        if cache is not None:
+            state_options["cache"] = cache
         result = run_local_statevector(
             execution_ir,
             batch_size=int(options.get("bsz", 1)),
             device=resolve_device(options.get("device")),
             dtype=options["dtype"],
+            **state_options,
         )
 
     execution_plan = provided_execution_plan or build_plan(
@@ -1067,37 +1080,6 @@ def _run_native(
     return result
 
 
-def run(
-    program_or_plan: Circuit | CircuitIR | ExecutionPlan | IsingBraidProgram,
-    *,
-    options: ExecutionOptions | None = None,
-    measurements: Sequence[MeasurementNode] | None = None,
-    noise_model: NoiseModel | None = None,
-) -> ExecutionResult:
-    """Plan and execute a program, or execute one validated plan exactly."""
-
-    from .plan_execution import execute_plan
-
-    if isinstance(program_or_plan, ExecutionPlan):
-        if options is not None:
-            raise TypeError("options must be None when executing an ExecutionPlan")
-        if measurements is not None:
-            raise TypeError("measurements must be None when executing an ExecutionPlan")
-        if noise_model is not None:
-            raise TypeError("noise_model must be None when executing an ExecutionPlan")
-        return execute_plan(program_or_plan)
-    from .planner import plan
-
-    return execute_plan(
-        plan(
-            program_or_plan,
-            options=options,
-            measurements=measurements,
-            noise_model=noise_model,
-        )
-    )
-
-
 def run_advanced(
     program: Any,
     *,
@@ -1160,8 +1142,9 @@ def _normalize_execution_output(
     noise_model: NoiseModel | None = None,
     stamp_local_engine: bool = True,
 ) -> ExecutionResult:
+    from flagquantum.runtime.results import normalize_execution_result
+
     from .measurements import execute_measurements
-    from .result import normalize_execution_result
 
     result = normalize_execution_result(output, mode=mode, plan=execution_plan)
     if mode == "stabilizer":
@@ -1184,7 +1167,7 @@ def _normalize_execution_output(
         and execution_plan.world_size == 1
         and isinstance(result.state, torch.Tensor)
     ):
-        from ..compute import get_platform_runtime
+        from flagquantum.compute.local import get_platform_runtime
 
         actual_device = result.state.device
         platform = get_platform_runtime(actual_device.type)

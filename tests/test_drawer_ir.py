@@ -4,7 +4,7 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.drawer import draw
-from flagquantum.drawer.ir_adapter import to_drawable_circuit
+from flagquantum.drawer.circuits.ir_adapter import to_drawable_circuit
 
 
 @pytest.mark.parametrize("shape", [(), (1,)])
@@ -12,7 +12,7 @@ def test_mpl_draw_formats_scalar_tensor_without_changing_gradient(shape):
     pytest.importorskip("matplotlib")
     import torch
 
-    from flagquantum.drawer.mpl_drawer import MPLDrawer
+    from flagquantum.drawer.circuits.mpl_drawer import MPLDrawer
 
     parameter = torch.tensor(0.372519, requires_grad=True).reshape(shape)
     before = parameter.detach().clone()

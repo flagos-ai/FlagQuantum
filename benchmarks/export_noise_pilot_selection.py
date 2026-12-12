@@ -9,7 +9,8 @@ from pathlib import Path
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 import flagquantum.runtime as fqr
 
 
@@ -41,9 +42,9 @@ def main() -> None:
 
     circuit = _circuit(args.n_wires, args.depth, args.device)
     noise = (
-        fqn.NoiseModel()
-        .add("ry", fqn.amplitude_damping_channel(0.002))
-        .add("cx", fqn.depolarizing_channel(0.005))
+        fqn_noise.NoiseModel()
+        .add("ry", fqn_channels.amplitude_damping_channel(0.002))
+        .add("cx", fqn_channels.depolarizing_channel(0.005))
     )
     pilot = fqr.run_noisy_statevector(
         circuit,

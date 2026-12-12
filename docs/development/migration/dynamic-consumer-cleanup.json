@@ -1,0 +1,67 @@
+{
+  "scope": "Remove internal reliance on protected DynamicCircuit historical locator; implementation, public signatures and serialized locator remain unchanged.",
+  "files": [
+    "flagquantum/ecosystem/qiskit/execution.py",
+    "flagquantum/compute/remote/qpu/quafu_dynamic_legality.py",
+    "flagquantum/algorithms/primitives/multiplexers/pauli_select.py",
+    "flagquantum/algorithms/chemistry/factorization/select_thc.py",
+    "benchmarks/src/flagquantum_benchmarks/dynamic_remote_preflight.py",
+    "tests/unit/test_qubit_naming.py",
+    "tests/unit/test_readout_sampling_ownership.py",
+    "tests/team/simulation/test_carried_operand_dispatch.py",
+    "tests/team/simulation/test_instruction_operator_refusal.py",
+    "flagquantum/runtime/dynamic/dialects/openqasm3.py",
+    "flagquantum/runtime/dynamic/dialects/braket_iqm.py"
+  ],
+  "validation": [
+    {
+      "files": [
+        "tests/test_dynamic_conformance.py",
+        "tests/team/remote/test_quafu_dynamic_legality_preview.py",
+        "tests/unit/test_qubit_naming.py",
+        "tests/unit/algorithms/primitives/multiplexers/test_select_pauli_lcu.py",
+        "tests/reference/qualtran/test_select_thc.py",
+        "tests/reference/qualtran/test_select_pauli_lcu_qualtran.py",
+        "tests/benchmark_contract/test_dynamic_remote_preflight.py"
+      ],
+      "exit": 0,
+      "wall_seconds": 24.37,
+      "log": "/private/tmp/fq-dynamic-publication-callers.log"
+    },
+    {
+      "files": [
+        "tests/unit/test_readout_sampling_ownership.py",
+        "tests/team/simulation/test_carried_operand_dispatch.py",
+        "tests/team/simulation/test_instruction_operator_refusal.py",
+        "tests/unit/test_dynamic_circuit_stable.py",
+        "tests/unit/test_structure_import_compatibility.py"
+      ],
+      "exit": 0,
+      "wall_seconds": 24.7,
+      "log": "/private/tmp/fq-dynamic-publication-boundary.log"
+    },
+    {
+      "files": [
+        "tests/test_dynamic_conformance.py",
+        "tests/team/remote/test_quafu_dynamic_legality_preview.py",
+        "tests/test_braket_iqm_dynamic.py",
+        "tests/unit/algorithms/primitives/multiplexers/test_select_pauli_lcu.py",
+        "tests/reference/qualtran/test_select_thc.py",
+        "tests/reference/qualtran/test_select_pauli_lcu_qualtran.py",
+        "tests/benchmark_contract/test_dynamic_remote_preflight.py"
+      ],
+      "exit": 0,
+      "wall_seconds": 20.09,
+      "log": "/private/tmp/fq-dynamic-dialect-callers.log"
+    }
+  ],
+  "limitations": [
+    "Four Qiskit Aer scenarios skipped because optional dependency is unavailable locally; final published CI still required."
+  ],
+  "gates": [
+    "Public API migration baseline passed",
+    "Architecture boundaries passed",
+    "Ruff and Black passed",
+    "Git diff whitespace passed"
+  ]
+}

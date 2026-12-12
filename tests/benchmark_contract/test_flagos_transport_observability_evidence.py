@@ -17,7 +17,9 @@ from flagquantum.runtime.distributed.transport_observability import (
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.distributed_cpu]
 
 ROOT = Path(__file__).resolve().parents[2]
-ARTIFACT = ROOT / "artifacts/flagos_transport_observability_f6_a800_20260827.json"
+ARTIFACT = (
+    ROOT / "artifacts/validation/flagos_transport_observability_f6_a800_20260827.json"
+)
 
 
 def test_checked_in_f6_artifact_rebuilds_and_keeps_transport_claims_closed():

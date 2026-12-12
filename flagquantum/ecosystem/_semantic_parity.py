@@ -8,8 +8,9 @@ from dataclasses import dataclass
 
 import torch
 
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ..circuit import Circuit
-from ..core.ir import CircuitIR, Instruction
 
 _SEEDS = (314, 2718, 5772, 8119)
 _PARAMETERS = {"rx": "theta", "ry": "theta", "rz": "theta"}

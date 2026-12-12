@@ -7,9 +7,10 @@ from collections.abc import Callable, Sequence
 
 import torch
 
-from ...core.ir import Instruction
-from ...core.operator_schema import canonical_opcode
-from ..native_cpu.permutation import (
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.operators.schema import canonical_opcode
+
+from ..kernels.native_cpu.permutation import (
     compact_cx_permutation_images,
     fused_clifford_matching_out,
     native_cpu_clifford_matching_available,

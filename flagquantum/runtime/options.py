@@ -11,7 +11,7 @@ from ..errors import ValidationError
 EXECUTION_OPTIONS_SCHEMA = "flagquantum.execution_options"
 EXECUTION_OPTIONS_VERSION = "1.0"
 
-_MODES = frozenset(
+_METHODS = frozenset(
     {"auto", "statevector", "mps", "tensor_network", "density_matrix", "stabilizer"}
 )
 _TARGETS = frozenset({"auto", "state", "expectation", "samples", "amplitudes"})
@@ -26,7 +26,7 @@ class ExecutionOptions:
     framework defaults are applied only by the shared options resolver.
     """
 
-    mode: str | None = None
+    method: str | None = None
     backend: str | None = None
     device: str | None = None
     target: str | None = None
@@ -40,7 +40,7 @@ class ExecutionOptions:
     allow_backend_fallback: bool | None = None
 
     def __post_init__(self) -> None:
-        _validate_optional_choice("mode", self.mode, _MODES)
+        _validate_optional_choice("method", self.method, _METHODS)
         _validate_optional_string("backend", self.backend)
         _validate_optional_string("device", self.device)
         _validate_optional_choice("target", self.target, _TARGETS)

@@ -15,7 +15,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ....errors import CapabilityError, ValidationError
 from ...execution_plan import ExecutionPlan
 from ...planner import plan_advanced as build_plan
@@ -203,7 +204,7 @@ def run_stabilizer_mode(
         raise CapabilityError(
             "mode='stabilizer' serves exactly one sampling request per run, found "
             f"{len(sampling)}; request it through fq.run(circuit, "
-            "options=fq.ExecutionOptions(mode='stabilizer'), "
+            "options=fq.ExecutionOptions(method='stabilizer'), "
             "outputs=fq.samples(), shots=...)"
         )
     for request in requests:

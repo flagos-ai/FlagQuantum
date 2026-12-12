@@ -10,12 +10,12 @@ from typing import Any, Literal, SupportsInt, overload
 
 import torch
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
-from ..complex_bmm_dispatch import (
+from flagquantum.simulation.kernels.complex_bmm import (
     _layout_complex_bmm_declared,
     _layout_complex_bmm_declared_for,
 )
-from ..real_imag_kernels import complex_einsum_pair
+from flagquantum.simulation.kernels.real_imag import complex_einsum_pair
+
 from .models import (
     CompiledTNStagePlan,
     PairContractionStep,
@@ -108,10 +108,6 @@ def _reorder_final_tensor(
     return _einsum_reorder_by_labels(
         _real_tensor(node.tensor), node.labels, output_labels
     )
-
-
-def _as_ir(program: Any) -> CircuitIR:
-    return ensure_circuit_ir(program)
 
 
 def _product(values: Iterable[SupportsInt]) -> int:

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ARTIFACTS = ROOT / "artifacts/development"
+ARTIFACTS = ROOT / "artifacts/validation"
 pytestmark = pytest.mark.integration
 
 

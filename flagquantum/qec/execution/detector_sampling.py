@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Literal, NoReturn, SupportsIndex
 
 import torch
 
-from ...core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from ...errors import CapabilityError, ValidationError
 from ...simulation.stabilizer._detector_sampling import (
     _DetectorStream,

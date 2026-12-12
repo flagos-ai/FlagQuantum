@@ -20,7 +20,7 @@ container because current Torch-FL main pins PyTorch 2.10.x. This measurement
 must not be represented as validation of current Torch-FL main.
 
 The machine-readable payload is
-[`artifacts/flagos_distributed_conformance_a800_20260825.json`](../../artifacts/flagos_distributed_conformance_a800_20260825.json).
+[`artifacts/validation/flagos_distributed_conformance_a800_20260825.json`](../../artifacts/validation/flagos_distributed_conformance_a800_20260825.json).
 Its SHA-256 digest is
 `b95d2875cf359d0414085b92499034a82b7f71f09dfe867a2f1858145f9b1088`.
 

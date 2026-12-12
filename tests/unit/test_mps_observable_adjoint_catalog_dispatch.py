@@ -199,20 +199,14 @@ def test_mps_observable_adjoint_runtime_uses_catalog(monkeypatch) -> None:
         lambda tensor, *, src: None,
     )
     catalog_routes: list[str] = []
-    require_cataloged_kernel = adjoint_dispatch._require_mps_observable_adjoint_kernel
+    load_launcher = adjoint_dispatch._load_cataloged_tensor_kernel
 
-    def capture_catalog_route(*, device_type: str, dtype: str):
-        implementation = require_cataloged_kernel(
-            device_type=device_type,
-            dtype=dtype,
-        )
+    def capture_catalog_route(implementation):
         catalog_routes.append(implementation.implementation_id)
-        return implementation
+        return load_launcher(implementation)
 
     monkeypatch.setattr(
-        adjoint_dispatch,
-        "_require_mps_observable_adjoint_kernel",
-        capture_catalog_route,
+        adjoint_dispatch, "_load_cataloged_tensor_kernel", capture_catalog_route
     )
     torch.manual_seed(98)
     tensor = torch.randn(8, 1, 2, 1, device="cuda", dtype=torch.complex64)

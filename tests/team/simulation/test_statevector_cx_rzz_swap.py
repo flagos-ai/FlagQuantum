@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from flagquantum import Circuit
-from flagquantum.simulation.native_cpu.permutation import (
+from flagquantum.simulation.kernels.native_cpu.permutation import (
     native_cpu_cx_rzz_swap_available,
 )
 from flagquantum.simulation.statevector.dense_fusion_cpu import (

@@ -1,6 +1,5 @@
+import flagquantum_benchmarks as runners
 import pytest
-
-import flagquantum.benchmarking as runners
 
 pytestmark = pytest.mark.unit
 

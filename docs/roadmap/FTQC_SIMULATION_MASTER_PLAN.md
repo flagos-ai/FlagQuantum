@@ -1,5 +1,22 @@
 # General-Purpose High-Performance Fault-Tolerant Quantum Simulation
 
+## Toric distance vertical path — 2026-11-18
+
+The existing Toric constructor now uses an exact matrix-derived logical-cycle
+search for eligible two-logical-qubit incidence codes. Public APIs, bounded
+refusals, the 98 upstream Stim files and 37 translation units are unchanged.
+The candidate qualifies d=3,5,7,9,11,13,15 with both logical observables,
+X/Z readout and independent/correlated noise: 28 configurations in each of
+SDK and no-SDK embedded installed profiles, 64 shots and three rounds each.
+Strict DEM comparison uses Stim 1.16.0 without disjoint-error approximation;
+bundled BP/OSD decoding must reproduce every sampled syndrome. No-SDK runs
+consume captured original noisy text; exporting that text still requires the
+SDK. Recorded logical residuals are observations, not suppression or threshold
+claims. Final-head regressions and automatic CI remain publication gates;
+actual-main acceptance requires a separately authorized merge.
+See [the configuration records](../../artifacts/validation/qec_toric_distance_acceptance_20261118.json).
+
+
 ## Master Plan, PR Roadmap, and Requirement-by-Requirement Acceptance Checklist
 
 Version: 1.0, English master roadmap. Date: 2026-10-24, Asia/Shanghai.
@@ -1153,9 +1170,65 @@ Ruff, Black and strict Mypy passed for 11 Python files. Broad smoke/unit passed
 approved 2,400/3,600-second budgets. The owned temporary CPU extension was removed
 by inode and SHA-256 after testing. All 96 upstream files remain byte-identical;
 1,170 package members match source, wheel, sdist and installed artifacts.
-Final-head example, PR checks/review and actual-main acceptance remain separate
-publication gates. FTS-04/R03 and FTS-07/R08 remain partial;
-FTS-02/R04/M0-M5 remain unchanged. No research, performance, threshold or complete
-parity claim is added. Next: publish this qualified candidate, complete its
-actual-main acceptance, then propose arbitrary-data file writing and review the
-remaining pinned upstream inventory.
+[PR #1126](https://github.com/flagos-ai/FlagQuantum/pull/1126) merged this
+feature as `1afa810819bef16491375e65dabe2c25f371ce17`. The main revision passed
+[Main smoke](https://github.com/flagos-ai/FlagQuantum/actions/runs/42965731635).
+The [installed acceptance in #1127](https://github.com/flagos-ai/FlagQuantum/pull/1127)
+recorded 62 passing tests and one SDK-reference skip in a profile without Stim
+Python. The end-to-end example decoded 64 shots in four batches.
+FTS-04/R03 and FTS-07/R08 remain partially complete.
+
+## Caller-owned shot-data writing candidate — 2026-11-11
+
+The user approved the 27-path writer package under proposal SHA-256
+`b22e6af76b65abd4a93ff97e9825197f83fe815b509b226f33b65b2818eeba83`.
+It adds `write_shot_data_file` for CPU bool and packed uint8 tensors across the
+six locked Stim 1.16.0 encodings, reusing the current 96-file embedded closure.
+Fake and source conformance have passed, including fixed bytes and the SDK
+replacement route. The embedded build, no-SDK wheel verifier, installed
+profiles, broad smoke/unit and integration tiers, final-head example and PR
+publication remain pending. No merge is authorized. The existing 64 MiB
+principal estimate and 1 GiB output estimate remain request guards, not RSS
+claims. FTS-02/R04/M0-M5 and research status do not advance.
+
+## Approved native DEM sampling delivery (2026-11-12)
+
+PR #1152 is merged as `39b16b446733c215a14c59332bcf69c350f62069`.
+Actual-main source acceptance passed 345 tests with one expected SDK-only skip,
+using accepted binaries rather than a fresh main wheel. The next approved
+32-path bundle adds reusable independent-DEM sampling, error recording/replay
+and six-format streamed files. It reuses two unchanged Stim 1.16.0 templates
+(98 source files, 37 translation units). The approved compatibility amendment
+adds one existing test path, bringing implementation scope to 33 paths.
+macOS arm64 offline wheel/sdist and
+installed native acceptance passed: core 79 passed/1 expected SDK-only skip,
+SDK profile 80 passed. Complete smoke/unit passed 19,971 tests
+(172 skipped); integration passed 7,459 (279 skipped).
+No Stim Python package is present in the accepted core installation; real
+`prepare_dem`, `sample_dem` and `write_dem` calls were recorded. Existing
+exclusive-group `dem_sampling` and rejection rules remain. Final-head example
+and PR publication are the remaining delivery steps; merge is not authorized.
+See [the approved implementation proposal](../development/QEC_COMPILED_DEM_SAMPLING_PROPOSAL.md).
+Full upstream DEM text/REPEAT compatibility, categorical native sampling,
+Pauli/Tableau/FlipSimulator algebra, mixed non-Clifford routing and platform
+expansion remain explicit gaps. No maturity or full-parity claim is promoted.
+
+## Recovered embedded noiseless execution candidate — 2026-11-13
+
+This slice replaces an implementation behind the existing stabilizer sampling
+boundary. It preserves the local CPU path, terminal measurement ordering,
+marker-free SDK implementation, positioned-noise behavior and existing
+16,384-wire regression. It introduces no numerical core or horizontal public
+abstraction and makes no capacity, performance or maturity promotion.
+
+The initial 11-path scope includes two separately approved SDK-test isolation
+repairs, for 13 paths. Fresh qualification replaces the unavailable prior
+artifacts: 208 focused tests, one offline macOS arm64 wheel/sdist build, no-SDK
+embedded installation 82 passed, embedded with SDK 246 passed, and marker-free
+SDK 246 passed. Actual native calls and the 16,384-wire regression are recorded
+separately from replacement fakes. Complete smoke/unit passed 20,567 tests, with
+296 selected-node skips and 36 collection skips. Integration completed 12,274
+unique nodes across disjoint groups (12,028 passed, 246 skipped); historical
+failed attempts and approved recoveries remain retained. Final-head publication
+and actual-main acceptance remain separate gates, with merge separately
+authorized. Existing capability maturity and all broader FTQC gaps remain.

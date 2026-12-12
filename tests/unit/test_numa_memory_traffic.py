@@ -1,8 +1,7 @@
 from pathlib import Path
 
 import pytest
-
-from flagquantum.benchmarking import numa_memory_traffic as numa
+from flagquantum_benchmarks import numa_memory_traffic as numa
 
 pytestmark = pytest.mark.unit
 

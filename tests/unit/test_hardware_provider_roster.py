@@ -18,14 +18,15 @@ from typing import Any
 import pytest
 
 import flagquantum as fq
-import flagquantum.deployment as fqd
-import flagquantum.remote as remote
-from flagquantum.remote.qpu import http
-from flagquantum.remote.qpu.contracts import (
+import flagquantum.compute.remote as remote
+import flagquantum.compute.remote.package as fqd_package
+import flagquantum.runtime.planner.deployment as fqd_deployment
+from flagquantum.compute.remote.qpu import http
+from flagquantum.compute.remote.qpu.contracts import (
     ProviderTaskHandle,
     preflight_submission,
 )
-from flagquantum.remote.qpu.declaration import (
+from flagquantum.compute.remote.qpu.declaration import (
     connectivity_edges,
     declared_count,
     declared_flag,
@@ -35,9 +36,9 @@ from flagquantum.remote.qpu.declaration import (
     declared_width,
     edge_pair,
 )
-from flagquantum.remote.qpu.ionq import IonQProvider, ionq_backend_profile
-from flagquantum.remote.qpu.iqm import IQMProvider, iqm_backend_profile
-from flagquantum.remote.qpu.quantinuum import (
+from flagquantum.compute.remote.qpu.ionq import IonQProvider, ionq_backend_profile
+from flagquantum.compute.remote.qpu.iqm import IQMProvider, iqm_backend_profile
+from flagquantum.compute.remote.qpu.quantinuum import (
     QuantinuumProvider,
     _language,
     quantinuum_backend_profile,
@@ -102,7 +103,7 @@ class FakeTransport:
 
 def _package(profile: Any, *, shots: int = 100, qasm_version: float = 3.0) -> Any:
     circuit = fq.Circuit(profile.n_qubits).h(0).cx(0, 1)
-    return fqd.create_deployment_package(
+    return fqd_deployment.create_deployment_package(
         circuit, backend=profile, shots=shots, qasm_version=qasm_version
     )
 
@@ -288,7 +289,7 @@ def test_preflight_reports_a_package_that_fails_its_own_validator() -> None:
 
 def test_preflight_records_a_provider_mismatch_and_a_dynamic_circuit() -> None:
     profile = iqm_backend_profile({"name": "IQM Garnet", "n_qubits": 2})
-    dynamic = fqd.CloudBackendProfile(
+    dynamic = fqd_package.CloudBackendProfile(
         provider=profile.provider,
         name=profile.name,
         n_qubits=profile.n_qubits,
@@ -1003,7 +1004,7 @@ def test_result_decoding_delegates_to_the_shared_boundary() -> None:
     the boundary was admitted by replacing implementations rather than by
     declaring an interface beside them."""
 
-    from flagquantum.remote.qpu import azure, quantinuum, result_parsing
+    from flagquantum.compute.remote.qpu import azure, quantinuum, result_parsing
 
     assert azure._probability_counts is result_parsing._probability_counts
     assert quantinuum._tally_outcomes is result_parsing._tally_outcomes

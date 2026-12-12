@@ -8,8 +8,8 @@ import pytest
 import flagquantum
 import flagquantum.compiler as compiler
 import flagquantum.core as core
-import flagquantum.deployment as deployment
 import flagquantum.runtime as runtime
+from flagquantum.runtime.planner import deployment
 
 pytestmark = pytest.mark.unit
 
@@ -51,8 +51,9 @@ def test_exit_audit_keeps_all_v3_entry_points_out_of_stable_exports() -> None:
         "validate_executable_result_samples",
         "prepare_artifact_deployment",
     }
-    for module in (flagquantum, core, compiler, runtime, deployment):
+    for module in (flagquantum, core, compiler, runtime):
         assert prohibited.isdisjoint(set(module.__all__))
+    assert all(not hasattr(deployment, name) for name in prohibited)
     assert audit["stable_exports_added"] == []
     assert audit["default_path_changed"] is False
 

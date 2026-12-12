@@ -3,7 +3,7 @@ set -euo pipefail
 
 NPROC="${NPROC:-${LOCAL_WORLD_SIZE:-1}}"
 ENTANGLEMENT="${ENTANGLEMENT:-ring}"
-OUT="${OUT:-artifacts/development/distributed_statevector_${NPROC}gpu_example.json}"
+OUT="${OUT:-artifacts/validation/distributed_statevector_${NPROC}gpu_example.json}"
 PYTHON="${PYTHON:-python}"
 
 if ! command -v nvidia-smi >/dev/null 2>&1; then

@@ -12,27 +12,40 @@ runtime_execution_allowed = false
 autograd_bridge_allowed = false
 
 [semantics]
-artifact = "cirq.Circuit"
+artifact = "cirq.Circuit_or_FrozenCircuit"
 qubit_mapping = "contiguous_line_qubit_index_equals_flagquantum_wire"
 operation_order = "stable_moment_then_operation_order"
 moment_packing = "flattened_and_not_preserved"
 statevector_order = "explicit_line_qubit_order_with_wire_zero_most_significant"
 dtype = "complex128"
-parameters = "bound_real_scalars_or_v1_symbolic_arithmetic"
-global_phase = "not_represented"
+parameters = "bound_real_scalars_or_owned_real_expressions"
+global_phase = "existing_phase_primitives_with_declared_anchor"
 measurements = "execution_plan_not_in_ir"
 loss_policy = "fail_closed_unless_allow_lossy_true"
 
+[scalar_carrier_contract]
+proposal = "API_CHANGE_PROPOSAL_132_STATIC_SCALAR_PHASE_CARRIERS"
+approval = "explicit_user_approval_2026-11-30"
+qubit_order = "optional_keyword_only_nonempty_distinct_two_dimensional_qubits"
+mapping = "declared_tuple_order_MSB_first"
+coverage = "all_operation_qubits_required_idle_carriers_permitted"
+default_mapping = "unchanged"
+scalar_action = "exp(i*theta)"
+export_idle_extent = "existing_explicit_identity_requirement"
+
 [symbolic_parameter_contract]
+proposal = "API_CHANGE_PROPOSAL_128_PARAMETER_ACOS_FLOOR"
+approval = "explicit_user_approval_2026-11-26"
+# Method surface is unchanged; the expression vocabulary extension is approved above.
 implementation_status = "implemented"
 public_api_change = false
 source_protocol = "cirq_parameter_protocol_with_sympy_expressions"
-symbol_discovery = "cirq.parameter_symbols"
+symbol_discovery = "cirq.parameter_symbols_with_original_sympy_identity"
 binding_reference = "cirq.resolve_parameters"
 target_representation = "flagquantum_parameter_or_parameter_expression"
 parameter_identity = "unique_name"
-supported_nodes = ["symbol", "real_constant", "add", "mul", "neg"]
-unsupported_nodes = ["complex_constant", "function", "power", "division_by_unbound_parameter", "unknown_symbol"]
+supported_nodes = ["symbol", "real_constant", "add", "mul", "neg", "sin", "cos", "exp", "log", "pow", "div", "acos", "floor"]
+unsupported_nodes = ["complex_constant", "unsupported_function", "unknown_symbol"]
 canonicalization = "deterministic_left_fold_after_sympy_canonicalization"
 import_failure = "reject_before_instruction_enters_ir"
 export_failure = "reject_before_cirq_operation_creation"
@@ -98,8 +111,8 @@ rejection_issue_codes = ["custom_unitary_width_exceeds_limit", "custom_unitary_q
 acceptance_criteria = ["one_two_and_three_qubit_matrix_gates_round_trip", "asymmetric_two_and_three_qubit_matrices_preserve_local_basis_order", "reordered_sparse_wires_preserve_operation_qubit_order", "each_rejected_form_fails_closed_with_its_recorded_issue_code", "imported_matrix_is_an_owned_detached_cpu_complex128_tensor", "cirq_and_numpy_objects_remain_outside_core_ir", "no_second_registry_or_public_api_is_introduced"]
 
 [unsupported]
-flagquantum_opcodes = ["sdg", "tdg", "sx", "sxdg", "phase", "u1", "u2", "u3", "cy", "crx", "cry", "crz", "cphase", "rxx", "ryy", "iswap", "iswapdg", "ch", "csx", "csxdg", "dcx", "ecr", "bit_flip", "phase_flip", "depolarizing", "amplitude_damping"]
-cirq_features = ["arbitrary_qid_dimensions", "circuit_operations", "classical_controls", "global_phase_operations", "matrix_gates", "noise_channels", "non_contiguous_line_qubits", "non_line_qubits", "operation_tags"]
+flagquantum_opcodes = ["sx", "sxdg", "u1", "u2", "u3", "crx", "cry", "crz", "rxx", "ryy", "iswap", "iswapdg", "csx", "csxdg", "dcx", "ecr", "bit_flip", "phase_flip", "depolarizing", "amplitude_damping"]
+cirq_features = ["arbitrary_qid_dimensions", "circuit_operations", "classical_controls", "unproven_global_phase_coefficients", "matrix_gates", "noise_channels", "non_contiguous_line_qubits", "non_line_qubits", "operation_tags"]
 issue_codes = ["duplicate_measurement_key", "global_phase_not_represented", "idle_wire_extent_not_represented", "measurement_confusion_map_not_representable", "measurement_invert_mask_not_representable", "measurement_key_empty", "measurement_not_representable", "measurement_not_represented", "measurement_not_terminal", "measurement_qid_dimension_not_representable", "moment_structure_flattened", "non_contiguous_line_qubits", "non_line_qubit", "unsupported_operation", "unsupported_parameter_expression", "unsupported_parameter_value"]
 
 [verification]
@@ -134,6 +147,18 @@ cirq_symbol = "H"
 cirq_gate_type = "HPowGate"
 cirq_form = "exponent=1;global_shift=0"
 flagquantum = "h"
+# Proposal 122, explicitly approved 2026-11-25.
+[[operations]]
+cirq_symbol = "CH"
+cirq_gate_type = "ControlledGate"
+cirq_form = "one_positive_binary_control;HPowGate_exponent=1;global_shift=0"
+flagquantum = "ch"
+# Proposal 127, explicitly approved 2026-11-27.
+[[operations]]
+cirq_symbol = "CY"
+cirq_gate_type = "ControlledGate"
+cirq_form = "one_positive_binary_control;YPowGate_or_CYPowGate_exponent=1;global_shift=0"
+flagquantum = "cy"
 [[operations]]
 cirq_symbol = "S"
 cirq_gate_type = "ZPowGate"
@@ -189,3 +214,34 @@ cirq_symbol = "CSWAP"
 cirq_gate_type = "CSwapGate"
 cirq_form = "canonical_fredkin"
 flagquantum = "cswap"
+
+[[operations]]
+cirq_symbol = "ZPowGate"
+cirq_gate_type = "ZPowGate"
+cirq_form = "global_shift=0;exponent=theta/pi"
+flagquantum = "phase"
+
+[[operations]]
+cirq_symbol = "CZPowGate"
+cirq_gate_type = "CZPowGate"
+cirq_form = "global_shift=0;exponent=theta/pi"
+flagquantum = "cphase"
+
+[eigen_phase_contract]
+proposal = "API_CHANGE_PROPOSAL_107_NONLINEAR_PARAMETER_EXPRESSIONS"
+source_families = ["XPowGate", "YPowGate", "ZPowGate", "ZZPowGate", "CZPowGate"]
+phase_angle = "pi_times_exponent_times_shift_difference"
+parameter_discovery = "exponent_and_global_shift_original_symbols"
+source_resolution_boundary = "Cirq_EigenGate_does_not_resolve_global_shift"
+
+# Proposal 123, explicitly approved 2026-11-25.
+[[operations]]
+cirq_symbol = "SDG"
+cirq_gate_type = "ZPowGate"
+cirq_form = "exponent=-0.5;global_shift=0"
+flagquantum = "sdg"
+[[operations]]
+cirq_symbol = "TDG"
+cirq_gate_type = "ZPowGate"
+cirq_form = "exponent=-0.25;global_shift=0"
+flagquantum = "tdg"

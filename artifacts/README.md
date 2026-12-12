@@ -1,17 +1,15 @@
-# Development artifacts
+# Repository artifacts
 
-This directory contains non-benchmark development evidence and provider task
-records retained by existing capability work. Files here are not release-grade
-performance evidence unless a capability manifest explicitly binds and scopes
-them.
+[`benchmarks/`](benchmarks/README.md) owns recorded benchmark results, including
+explicitly scoped scalability evidence. [`validation/`](validation/README.md)
+owns the existing development, capability, provider and validation records.
+[`releases/`](releases/README.md) owns the immutable release archive catalog.
+These records are not release-grade performance evidence unless a capability
+manifest explicitly binds and scopes them.
 
-Root-level JSON files are reserved for current capability records referenced by
-the capability matrix or release documentation. New compact, non-release
-outputs use [`development/`](development/README.md). Historical provider
-batches, raw responses, repeated task payloads, and bulky intermediates belong
-in the team evidence archive, not this source repository.
-
-Release benchmark evidence belongs under
-`benchmarks/results/scalability/` and must pass the release audit. See
-[repository governance](../docs/development/REPOSITORY_GOVERNANCE.md) for the
+New compact, non-release outputs belong under `validation/`. Historical provider
+batches, raw responses, repeated task payloads and bulky intermediates belong in
+the team evidence archive rather than the source repository. Original evidence
+bytes, revision origins, approvals and measurement statuses remain authoritative.
+See [repository governance](../docs/development/REPOSITORY_GOVERNANCE.md) for
 retention and migration policy.

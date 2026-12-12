@@ -30,7 +30,7 @@ pytestmark = pytest.mark.unit
 _REVISION = "0123456789abcdef0123456789abcdef01234567"
 _ARTIFACT = (
     Path(__file__).parents[2]
-    / "benchmarks/results/local/heisenberg_hva_forward_tangent_dispatch_a800.json"
+    / "artifacts/benchmarks/local/heisenberg_hva_forward_tangent_dispatch_a800.json"
 )
 
 

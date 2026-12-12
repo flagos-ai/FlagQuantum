@@ -196,7 +196,7 @@ leaking. Do not route old methods through new signed-domain result validation.
    unchanged old contract coverage; no ignore/threshold relaxation.
 9. tests/unit/test_qec_installed_profiles.py: core absence, pure boundary and
    profile-source integration; preserve original skip predicates.
-10. tools/qec_installed_smoke.py: real PyMatching/both wheel and sdist route,
+10. tools/release/qec_installed_smoke.py: real PyMatching/both wheel and sdist route,
     preserving all earlier sample/report/output cells present on actual main.
 11. examples/qec/check_matrix_matching.py (new): executable ten-minute user path.
 12. docs/development/QEC_MATCHING_GRAPH_API_PROPOSAL.md (new): reviewed contract,
@@ -266,7 +266,7 @@ Planned commands include:
     python -m pytest -q tests/qec/test_matching_graph.py
     python -m pytest -q tests/qec/test_pymatching_graph.py tests/qec/test_adapters_pymatching.py tests/unit/test_qec_installed_profiles.py
     python examples/qec/check_matrix_matching.py
-    python tools/check_dependency_policy.py
+    python tools/architecture/check_dependency_policy.py
 
 Minimum Ruff0.15, Black24.1 and strict Mypy2/Python3.12 check new production and
 new test code using existing environments. Owner/architecture/language/hygiene/

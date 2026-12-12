@@ -35,6 +35,11 @@ __all__ = (
     "RouteExplanation",
     "StrictExecutionScope",
     "sample_terminal",
+    "describe_runtime_capabilities",
+    "create_deployment_package",
+    "deploy_circuit",
+    "hamiltonian_expectation_from_counts",
+    "noisy_density_matrix",
 )
 
 _EXPORTS = {
@@ -65,7 +70,15 @@ _EXPORTS = {
     "RouteCategory": (".routing", "RouteCategory"),
     "RouteExplanation": (".routing", "RouteExplanation"),
     "StrictExecutionScope": (".routing", "StrictExecutionScope"),
+    "describe_runtime_capabilities": (".capabilities", "describe_runtime_capabilities"),
     "sample_terminal": ("._terminal_instruments", "sample_terminal"),
+    "create_deployment_package": (".planner.deployment", "create_deployment_package"),
+    "deploy_circuit": (".planner.deployment", "deploy_circuit"),
+    "hamiltonian_expectation_from_counts": (
+        ".results.counts",
+        "hamiltonian_expectation_from_counts",
+    ),
+    "noisy_density_matrix": (".noise_registry", "noisy_density_matrix"),
 }
 
 

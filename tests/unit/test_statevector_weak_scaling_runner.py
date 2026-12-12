@@ -1,8 +1,7 @@
 import json
 
 import pytest
-
-from flagquantum.benchmarking.statevector_weak_scaling import main
+from flagquantum_benchmarks.statevector_weak_scaling import main
 
 pytestmark = pytest.mark.unit
 

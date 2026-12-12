@@ -9,7 +9,7 @@ import pytest
 pytestmark = pytest.mark.benchmark_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-RESULTS = ROOT / "benchmarks" / "results" / "comparison"
+RESULTS = ROOT / "artifacts" / "benchmarks" / "comparison"
 CLOSEOUT = RESULTS / "CPU_ROADMAP_CLOSEOUT_CPU_ARM64_20261003.md"
 
 ARTIFACTS = (

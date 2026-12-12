@@ -5,16 +5,17 @@ import json
 from pathlib import Path
 
 import pytest
-
-from flagquantum.benchmarking.simulator_comparison_report import (
+from flagquantum_benchmarks.simulator_comparison_report import (
     SCHEMA,
     build_report,
     render_markdown,
 )
 
+from tools.architecture.source_relocations import source_path
+
 pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]
-RESULTS = ROOT / "benchmarks" / "results" / "comparison"
+RESULTS = ROOT / "artifacts" / "benchmarks" / "comparison"
 SOURCES = (
     RESULTS / "flagquantum_qiskit_aer_cpu_arm64_20260923.json",
     RESULTS / "cirq_cpu_arm64_20260923.json",
@@ -138,6 +139,32 @@ def test_historical_comparison_reports_but_does_not_gate_regression(
 
 def test_checked_in_report_is_generated_from_raw_artifacts() -> None:
     report = build_report(tuple(path.relative_to(ROOT) for path in SOURCES))
+    ledger = json.loads(
+        (
+            ROOT / "docs/development/migration/independent-structure-moves.json"
+        ).read_text()
+    )
+    identities = {
+        row["new"]: row["old"] for row in ledger["moves"] if row.get("artifact_sha256")
+    }
+    for path in SOURCES:
+        assert source_path(ROOT, identities[path.relative_to(ROOT).as_posix()]) == path
+
+    def preserve_source_identity(value):
+        if isinstance(value, dict):
+            return {
+                key: (
+                    identities.get(item, item)
+                    if key in {"source", "path"} and isinstance(item, str)
+                    else preserve_source_identity(item)
+                )
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [preserve_source_identity(item) for item in value]
+        return value
+
+    report = preserve_source_identity(report)
     expected_json = json.dumps(report, indent=2, sort_keys=True) + "\n"
 
     assert REPORT_JSON.read_text(encoding="utf-8") == expected_json

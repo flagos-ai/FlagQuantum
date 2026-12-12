@@ -25,6 +25,7 @@ from benchmarks.internal.evidence.mps_shardable_ceiling import (
     frozen_serial_fraction,
     shardable_ceiling_speedup,
 )
+from tools.architecture.source_relocations import source_path
 
 pytestmark = pytest.mark.benchmark_contract
 
@@ -71,7 +72,7 @@ def test_the_frozen_contract_declares_a_serial_fraction_it_can_re_derive():
     assert fraction == pytest.approx(0.8146523972125517)
     # The artifact is digest-bound, so the number in the contract is one a reader
     # can re-read rather than a constant that only the contract remembers.
-    artifact = Path(str(speed[CALIBRATION_ARTIFACT_KEY]))
+    artifact = source_path(Path("."), str(speed[CALIBRATION_ARTIFACT_KEY]))
     assert artifact.is_file()
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
     assert digest == speed[CALIBRATION_DIGEST_KEY]

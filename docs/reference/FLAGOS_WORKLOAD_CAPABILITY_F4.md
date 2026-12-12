@@ -8,7 +8,7 @@ the provider's inner communication route.
 ## Current result
 
 The authoritative F4 artifact is
-[`artifacts/flagos_workload_capability_f4_20260826.json`](../../artifacts/flagos_workload_capability_f4_20260826.json).
+[`artifacts/validation/flagos_workload_capability_f4_20260826.json`](../../artifacts/validation/flagos_workload_capability_f4_20260826.json).
 It classifies the fixed evidence set as follows:
 
 | Capability | Status | Exact evidence boundary |
@@ -28,7 +28,7 @@ workloads whose required collective subset passed.
 Run the deterministic aggregator from the repository root:
 
 ```bash
-python tools/audit_flagos_workload_capability.py
+python tools/validation/audit_flagos_workload_capability.py
 ```
 
 The tool hashes each source artifact, validates raw cases and rank semantics, and

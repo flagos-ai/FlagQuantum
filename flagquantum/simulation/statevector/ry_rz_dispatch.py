@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import torch
 
-from ...kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernel_dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-004-A"
 
@@ -51,11 +54,11 @@ def _apply_cataloged_ry_rz_pair(
 ) -> torch.Tensor:
     """Execute the fused pair after exact catalog authorization."""
 
-    _require_ry_rz_pair_kernel(
+    implementation = _require_ry_rz_pair_kernel(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from ...kernels.triton import ry_rz_pair
+    ry_rz_pair = _load_cataloged_tensor_kernel(implementation)
 
     return ry_rz_pair(
         state,

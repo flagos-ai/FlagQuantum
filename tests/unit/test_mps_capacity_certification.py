@@ -4,8 +4,7 @@ import json
 import math
 
 import pytest
-
-from flagquantum.testing import (
+from flagquantum_validation import (
     MPSCapacityCertificationError,
     finalize_capacity_source_integrity,
     require_capacity_source_integrity,

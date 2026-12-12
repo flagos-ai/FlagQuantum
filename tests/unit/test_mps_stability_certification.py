@@ -3,8 +3,7 @@ import json
 import math
 
 import pytest
-
-from flagquantum.testing import MPSStabilityCertificationError, require_mps_stability
+from flagquantum_validation import MPSStabilityCertificationError, require_mps_stability
 
 pytestmark = pytest.mark.unit
 

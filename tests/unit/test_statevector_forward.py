@@ -1,11 +1,14 @@
 """Focused contracts for the PyTorch-native sharded forward executor."""
 
-from types import SimpleNamespace
+import sys
+from dataclasses import replace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 import torch
 
 import flagquantum as fq
+import flagquantum.runtime.executors.statevector.kernel_dispatch as kernel_dispatch
 from flagquantum.core import OPERATOR_SCHEMAS, CircuitIR, Instruction
 from flagquantum.errors import CapabilityError
 from flagquantum.runtime.executors.statevector.control_subspace_dispatch import (
@@ -48,6 +51,10 @@ from flagquantum.runtime.executors.statevector.program_cache import (
 )
 from flagquantum.runtime.executors.statevector.transpose_dispatch import (
     _triton_transpose_1q_decision,
+)
+from flagquantum.simulation.kernels.catalog import (
+    IMPLEMENTATIONS,
+    match_kernel_implementations,
 )
 
 pytestmark = pytest.mark.unit
@@ -705,7 +712,7 @@ def test_repeat_layout_reuses_the_remapped_program(monkeypatch):
     the program calls the validator again.
     """
 
-    from flagquantum.core import ir as ir_module
+    from flagquantum.core.ir import circuit as ir_module
     from flagquantum.runtime.executors.statevector import program_cache
 
     program_cache._REMAPPED_PROGRAM_CACHE.clear()
@@ -774,7 +781,7 @@ def test_instruction_relabelling_does_not_revalidate_its_parameters(monkeypatch)
     measured path. The validator's call count is what makes that visible.
     """
 
-    from flagquantum.core import ir as ir_module
+    from flagquantum.core.ir import circuit as ir_module
     from flagquantum.runtime.executors.statevector import program_cache
 
     program_cache._REMAPPED_INSTRUCTION_CACHE.clear()
@@ -1130,6 +1137,62 @@ def test_rank_local_gate_writes_into_the_caller_buffer_when_invited():
 
     assert returned.amplitudes is amplitudes
     assert torch.equal(amplitudes, expected)
+
+
+def test_rank_local_gate_executes_the_selected_catalog_launcher(monkeypatch):
+    implementation_id = "FQKI-TRITON-SV-001-A"
+    provider = ModuleType("test_runtime_gate_provider")
+    original = next(
+        item for item in IMPLEMENTATIONS if item.implementation_id == implementation_id
+    )
+    replacement = replace(
+        original, module=provider.__name__, symbol="apply_gate", devices=("cpu",)
+    )
+    implementations = tuple(
+        replacement if item is original else item for item in IMPLEMENTATIONS
+    )
+    launches = []
+
+    def apply_gate(amplitudes, matrix, *, bit_position, output):
+        launches.append((bit_position, output))
+        indices = torch.arange(amplitudes.shape[-1]) ^ (1 << bit_position)
+        output.copy_(amplitudes[:, indices])
+        return output
+
+    monkeypatch.setattr(provider, "apply_gate", apply_gate, raising=False)
+    monkeypatch.setitem(sys.modules, provider.__name__, provider)
+    monkeypatch.setattr(
+        kernel_dispatch,
+        "match_kernel_implementations",
+        lambda request: match_kernel_implementations(
+            request, implementations=implementations
+        ),
+    )
+    monkeypatch.setattr(kernel_dispatch, "triton_available", lambda: True)
+    monkeypatch.setenv("FQ_SV_RUNTIME_MODE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_TRITON_LOCAL_1Q", "1")
+    plan = _pair_exchange_plan(world_size=2, local_amplitudes=8)
+    amplitudes = torch.arange(8, dtype=torch.float32).to(torch.complex64).reshape(1, 8)
+    output = torch.empty_like(amplitudes)
+    evidence = KernelDispatchEvidence()
+    returned, _ = _vectorized_local_gate(
+        _pair_exchange_state(plan, amplitudes),
+        torch.tensor(((0, 1), (1, 0)), dtype=torch.complex64),
+        (0,),
+        plan=plan,
+        chunk_amplitudes=2,
+        output=output,
+        kernel_dispatch_evidence=evidence,
+    )
+
+    [(bit_position, destination)] = launches
+    (decision,) = evidence.decisions
+    assert decision.implementation is replacement
+    assert destination is output
+    assert returned.amplitudes is output
+    torch.testing.assert_close(
+        output, amplitudes[:, torch.arange(8) ^ (1 << bit_position)]
+    )
 
 
 def test_rank_local_gate_keeps_the_caller_buffer_without_an_invitation():

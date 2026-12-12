@@ -160,7 +160,7 @@ Jiuding workspace can use the platform-injected files.
 
 ```python
 import flagquantum as fq
-from flagquantum.remote.compute import JiudingClient, JiudingCredentials
+from flagquantum.compute.remote.compute import JiudingClient, JiudingCredentials
 
 credentials = JiudingCredentials(
     access_key="YOUR_JIUDING_AK",

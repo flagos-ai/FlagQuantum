@@ -5,16 +5,17 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+from flagquantum.simulation.statevector.jax import kernels as _statevector_numerics
+
 from ....distributed.backend_policy import DistributedBackendPolicy
 from ..array_conversions import (
-    _apply_gate_to_jax_shards,
     _gate_matrix_as_jax,
     _jax_parameter_array_from_input,
     _parameterized_gate_matrix_as_jax,
     _torch_parameters_for_static_build,
 )
 from ..backend_dispatch import plan_jax_distributed_quantum_backend
-from ..planning_core import _as_ir
 from ..runtime_environment import (
     _jax_complex_dtype,
     _jax_device_count_summary,
@@ -80,7 +81,7 @@ def run_jax_sharded_statevector(
         world_size=resolved_world_size,
         policy=policy,
     )
-    ir = _as_ir(circuit_or_ir)
+    ir = ensure_circuit_ir(circuit_or_ir)
     jax_dtype = _jax_complex_dtype(complex_bytes)
     torch_dtype = _torch_complex_dtype(complex_bytes)
     jax_device = _resolve_jax_device(device)
@@ -243,7 +244,7 @@ def jax_sharded_statevector_parameter_value_and_grad(
     )
     parameter_shape = tuple(int(dim) for dim in static_parameters.shape)
     example_circuit = circuit_builder(static_parameters)
-    ir = _as_ir(example_circuit)
+    ir = ensure_circuit_ir(example_circuit)
     if int(ir.n_wires) != int(n_qubits):
         raise ValueError(
             f"n_qubits={n_qubits} does not match circuit IR n_qubits={ir.n_wires}."
@@ -297,7 +298,8 @@ def jax_sharded_statevector_parameter_value_and_grad(
     compute_dtype = "complex128" if int(complex_bytes) == 16 else "complex64"
 
     def _loss(parameter_array: Any) -> Any:
-        from .....simulation.jax.primitives import _set_active_jax_compute_dtype
+        from flagquantum.simulation.numerics.jax import _set_active_jax_compute_dtype
+
         from ..kernel import _JAXParameterProxy
 
         previous_dtype = _set_active_jax_compute_dtype(compute_dtype)
@@ -354,7 +356,8 @@ def jax_sharded_statevector_parameter_value_and_grad(
         value_and_grad = jax.jit(value_and_grad)
     value, gradient = value_and_grad(jax_parameters)
 
-    from .....simulation.jax.primitives import _set_active_jax_compute_dtype
+    from flagquantum.simulation.numerics.jax import _set_active_jax_compute_dtype
+
     from ..kernel import _JAXParameterProxy
 
     previous_dtype = _set_active_jax_compute_dtype(compute_dtype)
@@ -405,4 +408,44 @@ def jax_sharded_statevector_parameter_value_and_grad(
         backward_execution=str(production_preflight["execution"]),
         production_device_summary=production_preflight["device_summary"],
         production_blockers=tuple(production_preflight["blockers"]),
+    )
+
+
+def _apply_gate_to_jax_shards(
+    shards: Sequence[JAXStatevectorShardState],
+    matrix: Any,
+    qubits: Sequence[int],
+    *,
+    plan: Any,
+    diagonal: bool,
+) -> tuple[JAXStatevectorShardState, ...]:
+    _require_jax()
+    shards = tuple(shards)
+    if not shards:
+        return ()
+    qubits = tuple(int(qubit) for qubit in qubits)
+    width = len(qubits)
+    gate_dim = 2**width
+    if tuple(matrix.shape[-2:]) != (gate_dim, gate_dim):
+        raise ValueError(
+            f"Gate on {width} qubits requires matrix shape {(gate_dim, gate_dim)}."
+        )
+    amplitudes = _statevector_numerics.jax_apply_gate_to_shard_arrays(
+        tuple(shard.amplitudes for shard in shards),
+        tuple(shard.global_indices for shard in shards),
+        tuple(shard.global_indices_tuple for shard in shards),
+        matrix,
+        qubits,
+        n_qubits=plan.n_qubits,
+        diagonal=diagonal,
+    )
+    return tuple(
+        JAXStatevectorShardState(
+            rank=shard.rank,
+            shard=shard.shard,
+            amplitudes=amplitudes[index],
+            global_indices=shard.global_indices,
+            global_indices_tuple=shard.global_indices_tuple,
+        )
+        for index, shard in enumerate(shards)
     )

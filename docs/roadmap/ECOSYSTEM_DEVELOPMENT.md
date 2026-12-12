@@ -299,10 +299,10 @@ Recommended benchmark result groups:
 
 | Group | Purpose |
 | --- | --- |
-| `benchmarks/results/local/` | Citable single-machine statevector/MPS/TN results |
-| `benchmarks/results/comparison/` | PennyLane/TensorCircuit/etc. comparisons |
-| `benchmarks/results/smoke/` | Development, replicated, or non-release distributed evidence |
-| `benchmarks/results/scalability/` | Audited sharded scalability evidence only |
+| `artifacts/benchmarks/local/` | Citable single-machine statevector/MPS/TN results |
+| `artifacts/benchmarks/comparison/` | PennyLane/TensorCircuit/etc. comparisons |
+| `artifacts/benchmarks/smoke/` | Development, replicated, or non-release distributed evidence |
+| `artifacts/benchmarks/scalability/` | Audited sharded scalability evidence only |
 
 ## Contribution Ecosystem
 

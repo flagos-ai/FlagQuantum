@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import subprocess
 import sys
 from dataclasses import replace
@@ -20,22 +21,25 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.compiler import CouplingMap
+from flagquantum.compiler.lowering.target_legalization import TargetLegalizationResult
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
-from flagquantum.deployment.cloud import CloudBackendProfile
-from flagquantum.errors import ExecutionError
-from flagquantum.noise import (
-    NoiseModel,
-    bit_flip_channel,
-    depolarizing_channel,
-    two_qubit_depolarizing_channel,
-)
-from flagquantum.noise.device_profile import (
+from flagquantum.compute.remote.emulation import emulate
+from flagquantum.compute.remote.package import CloudBackendProfile
+from flagquantum.core.ir import CircuitIR
+from flagquantum.core.measurement import counts, lower_outputs
+from flagquantum.core.noise import NoiseModel
+from flagquantum.core.noise_profile import (
     DeviceNoiseProfile,
     GateDuration,
     QubitNoiseCalibration,
 )
-from flagquantum.observables import counts, lower_outputs
-from flagquantum.remote.emulation import emulate
+from flagquantum.core.operators.channels import (
+    bit_flip_channel,
+    depolarizing_channel,
+    two_qubit_depolarizing_channel,
+)
+from flagquantum.errors import ExecutionError
+from flagquantum.runtime import target_emulation
 
 pytestmark = pytest.mark.integration
 
@@ -120,6 +124,50 @@ def test_emulation_reports_no_rewrite_when_the_program_is_already_native() -> No
     )
     assert result.diagnostic.decompositions == ()
     assert result.diagnostic.rewritten is False
+
+
+def test_ideal_emulation_compacts_routed_rx_rz_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.compiler._rust")
+    target = _device(basis_gates=("rx", "rz", "cz"))
+    circuit = fq.Circuit(2, dtype="complex128")
+    circuit.rx(0, theta=0.2)
+    circuit.rz(0, theta=0.3)
+    circuit.rx(1, theta=0.4)
+    circuit.rx(0, theta=-0.5)
+    circuit.rz(0, theta=0.6)
+    circuit.rx(0, theta=0.7)
+    circuit.cz(0, 1)
+    compact = target_emulation.compact_routed_target_for_simulation
+    monkeypatch.setattr(
+        target_emulation,
+        "compact_routed_target_for_simulation",
+        lambda legal: legal.program,
+    )
+    baseline = emulate(circuit, target=target, shots=64, seed=19)
+
+    def check_compaction(legal: TargetLegalizationResult) -> CircuitIR:
+        result = compact(legal)
+        assert len(result.instructions) == len(legal.program.instructions) - 2
+        original_cz = [item for item in legal.program if item.name == "cz"]
+        final_cz = [item for item in result if item.name == "cz"]
+        assert len(original_cz) == len(final_cz) == 1
+        assert original_cz[0] is final_cz[0]
+        return result
+
+    monkeypatch.setattr(
+        target_emulation, "compact_routed_target_for_simulation", check_compaction
+    )
+    result = emulate(circuit, target=target, shots=64, seed=19)
+    assert result.emitted_program == baseline.emitted_program
+    assert result.noiseless.counts == baseline.noiseless.counts
+
+
+def test_rust_rotation_run_preserves_full_turn_operator() -> None:
+    rust = pytest.importorskip("flagquantum.compiler._rust")
+    runs = [[(True, 2.0), (True, 2.0), (True, math.tau - 4.0)]]
+    assert rust.compact_rx_rz_runs(runs) == [[(True, math.tau)]]
 
 
 def test_emulation_accepts_a_program_that_already_asks_for_counts() -> None:

@@ -23,8 +23,10 @@ copy of an answer is a second thing to keep true.
 from __future__ import annotations
 
 from collections.abc import Callable
+from math import pi
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..optimization.ordering_barrier import is_ordering_barrier
 
 # Operand semantics of native two-qubit instructions on an ordered physical
@@ -102,6 +104,32 @@ def _reverse_cx_rewrite(
         ("h", (control,)),
         ("h", (target,)),
     )
+
+
+def _native_hadamard(wire: int, *, pulse: bool) -> list[Instruction]:
+    """Return H with phase -pi/4 for SX or -pi/2 for RX."""
+    half_turn = {"theta": pi / 2}
+    middle = (
+        Instruction("sx", (wire,)) if pulse else Instruction("rx", (wire,), half_turn)
+    )
+    return [
+        Instruction("rz", (wire,), half_turn),
+        middle,
+        Instruction("rz", (wire,), half_turn),
+    ]
+
+
+def _reverse_cx_native_word(
+    control: int, target: int, *, pulse: bool
+) -> list[Instruction]:
+    """Return a reverse CX using RZ and SX, or RZ and RX.
+
+    The SX word is the negative of CX. The RX word is phase exact.
+    """
+    hadamards = _native_hadamard(control, pulse=pulse) + _native_hadamard(
+        target, pulse=pulse
+    )
+    return [*hadamards, Instruction("cx", (target, control)), *hadamards]
 
 
 def _require_multi_qubit_device_local(

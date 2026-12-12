@@ -1,0 +1,140 @@
+{
+  "source_commit": "50ec4b58e37a93ca9d92fc593bc615ffb36631fb",
+  "base_commit": "e6d0b07b25dafd680d658362de6d47f4430f42e0",
+  "qiskit": "2.6.2",
+  "replacement_qualified": false,
+  "scope": "macOS arm64 wheel, optimization level s, wheel mimalloc. Same fixed 15 cases, RX/RZ/CZ, seed 19. SDK-free native compilation, independent verification and FlagQuantum CPU simulation. Platform and per-case timing qualification remain open.",
+  "reports": {
+    "direct-payload-static": {
+      "sha256": "6e6e52d8df1738987adfc6e7bea32e18ce4a7e807e27bae138948755e33c11ca",
+      "case_count": 15,
+      "complete": true,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 0.8310356319587783,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.1261126539913124
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9240103819912711,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.0333562847009452
+        }
+      },
+      "quality_regressions": [
+        [
+          "qft_n4",
+          "ladder",
+          "total_gates"
+        ]
+      ]
+    },
+    "direct-payload-static-repeat": {
+      "sha256": "0e148a118dd7b475c20921ba4e60aee040df187c5e45a15e3397f8dd6407572e",
+      "case_count": 15,
+      "complete": true,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 0.8463497236696669,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.1240492216544988
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9354159515683169,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.0817193331409312
+        }
+      },
+      "quality_regressions": [
+        [
+          "qft_n4",
+          "ladder",
+          "total_gates"
+        ]
+      ]
+    },
+    "direct-payload-quality-static": {
+      "sha256": "05d7b2095c3b919306a557ae66d94a4a773e2246c6a934ef6c0b26cc3a953e8a",
+      "case_count": 15,
+      "complete": true,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 0.8193700411111751,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.1611498930817907
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9386399247884676,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.0452715261704235
+        }
+      },
+      "quality_regressions": []
+    },
+    "direct-payload-wheel-static": {
+      "sha256": "2fa97f887e94b6f16f119934d7aee012d8453344d47833272626c8b36d26d3cd",
+      "case_count": 15,
+      "complete": true,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 0.8341887456331426,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.1086313237216614
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9130413787877107,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.0520689181875884
+        }
+      },
+      "quality_regressions": []
+    },
+    "direct-payload-wheel-static-confirmation": {
+      "sha256": "23076dca3e51c47619710395d6fd242b3f525d71f2319e6cfa4aa55dc9e7a900",
+      "case_count": 15,
+      "complete": true,
+      "timings": {
+        "full_compile_ms": {
+          "median_native_over_qiskit": 0.8129174729652817,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.0920401201879102
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9058339837009901,
+          "wins_or_ties": 13,
+          "maximum_native_over_qiskit": 1.0427159607188023
+        }
+      },
+      "quality_regressions": []
+    },
+    "direct-payload-wheel-dynamic": {
+      "sha256": "de46ee3459f440d5044caf2721e4af29cb4b2548836722a9c54b56ac19bab89a",
+      "case_count": 15,
+      "complete": true,
+      "timings": {
+        "compilation_ms": {
+          "median_native_over_qiskit": 0.7177602784954392,
+          "wins_or_ties": 15,
+          "maximum_native_over_qiskit": 0.8921913819856566
+        },
+        "end_to_end_ms": {
+          "median_native_over_qiskit": 0.9588723288364502,
+          "wins_or_ties": 14,
+          "maximum_native_over_qiskit": 1.0306127565156766
+        }
+      }
+    },
+    "direct-payload-stage-comparison": {
+      "sha256": "82a9f3f9a91fa52f91ee7e51b8bf05a55ddeaca7283d88cd698433498f5a7e5a",
+      "case_count": 15
+    }
+  },
+  "wheel": {
+    "filename": "flagquantum-0.4.0-cp310-abi3-macosx_11_0_arm64.whl",
+    "bytes": 10018667,
+    "sha256": "da45bc853d243af958ed5eb6741d5266d755c799c8f1a3e3975418c289842a29",
+    "record_verified": true,
+    "sdk_free_regression_passed": 1168,
+    "skipped": 2
+  }
+}

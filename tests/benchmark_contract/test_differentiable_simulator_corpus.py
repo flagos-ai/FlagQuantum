@@ -5,8 +5,7 @@ import os
 from pathlib import Path
 
 import pytest
-
-from flagquantum.benchmarking.differentiable_simulator_corpus import (
+from flagquantum_benchmarks.differentiable_simulator_corpus import (
     ADJOINT_ENGINE_NAMES,
     ENGINE_NAMES,
     SCHEMA,
@@ -440,7 +439,7 @@ def test_adjoint_layer_rollback_engines_restore_environment(
 
 
 def test_checked_in_differentiable_corpus_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["schema"] == SCHEMA
@@ -472,7 +471,7 @@ def test_checked_in_differentiable_corpus_is_reproducible() -> None:
 
 
 def test_checked_in_adjoint_corpus_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / ADJOINT_RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / ADJOINT_RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["schema"] == SCHEMA
@@ -497,7 +496,7 @@ def test_checked_in_adjoint_corpus_is_reproducible() -> None:
 
 
 def test_checked_in_forward_cx_comparison_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / FORWARD_CX_RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / FORWARD_CX_RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["schema"] == SCHEMA
@@ -526,7 +525,9 @@ def test_checked_in_forward_cx_comparison_is_reproducible() -> None:
 
 
 def test_checked_in_observable_cache_comparison_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / OBSERVABLE_CACHE_RESULT_NAME
+    path = (
+        ROOT / "artifacts" / "benchmarks" / "comparison" / OBSERVABLE_CACHE_RESULT_NAME
+    )
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["passed"] is True
@@ -559,7 +560,7 @@ def test_checked_in_observable_cache_comparison_is_reproducible() -> None:
 
 
 def test_checked_in_rotation_tile_comparison_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / ROTATION_TILE_RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / ROTATION_TILE_RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["passed"] is True
@@ -594,7 +595,7 @@ def test_checked_in_rotation_tile_comparison_is_reproducible() -> None:
 
 
 def test_checked_in_euler_triple_comparison_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / EULER_TRIPLE_RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / EULER_TRIPLE_RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["passed"] is True
@@ -630,7 +631,11 @@ def test_checked_in_euler_triple_comparison_is_reproducible() -> None:
 
 def test_checked_in_observable_boundary_comparison_is_reproducible() -> None:
     path = (
-        ROOT / "benchmarks" / "results" / "comparison" / OBSERVABLE_BOUNDARY_RESULT_NAME
+        ROOT
+        / "artifacts"
+        / "benchmarks"
+        / "comparison"
+        / OBSERVABLE_BOUNDARY_RESULT_NAME
     )
     payload = json.loads(path.read_text(encoding="utf-8"))
     rollback = "flagquantum_adjoint_observable_boundary_rollback"
@@ -663,7 +668,7 @@ def test_checked_in_observable_boundary_comparison_is_reproducible() -> None:
 
 
 def test_checked_in_shared_rzz_comparison_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / SHARED_RZZ_RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / SHARED_RZZ_RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
     rollback = "flagquantum_adjoint_shared_rzz_rollback"
 
@@ -694,8 +699,8 @@ def test_checked_in_shared_rzz_comparison_is_reproducible() -> None:
 def test_checked_in_forward_rzz_rotation_comparison_is_reproducible() -> None:
     path = (
         ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / FORWARD_RZZ_ROTATION_RESULT_NAME
     )
@@ -729,7 +734,11 @@ def test_checked_in_forward_rzz_rotation_comparison_is_reproducible() -> None:
 
 def test_checked_in_observable_rotation_comparison_is_reproducible() -> None:
     path = (
-        ROOT / "benchmarks" / "results" / "comparison" / OBSERVABLE_ROTATION_RESULT_NAME
+        ROOT
+        / "artifacts"
+        / "benchmarks"
+        / "comparison"
+        / OBSERVABLE_ROTATION_RESULT_NAME
     )
     payload = json.loads(path.read_text(encoding="utf-8"))
     rollback = "flagquantum_adjoint_observable_rotation_rollback"
@@ -768,7 +777,7 @@ def test_checked_in_observable_rotation_comparison_is_reproducible() -> None:
 
 def test_checked_in_forward_wide_tile_comparison_is_reproducible() -> None:
     path = (
-        ROOT / "benchmarks" / "results" / "comparison" / FORWARD_WIDE_TILE_RESULT_NAME
+        ROOT / "artifacts" / "benchmarks" / "comparison" / FORWARD_WIDE_TILE_RESULT_NAME
     )
     payload = json.loads(path.read_text(encoding="utf-8"))
     rollback = "flagquantum_adjoint_forward_wide_tile_rollback"
@@ -799,7 +808,11 @@ def test_checked_in_forward_wide_tile_comparison_is_reproducible() -> None:
 
 def test_checked_in_terminal_no_restore_comparison_is_reproducible() -> None:
     path = (
-        ROOT / "benchmarks" / "results" / "comparison" / TERMINAL_NO_RESTORE_RESULT_NAME
+        ROOT
+        / "artifacts"
+        / "benchmarks"
+        / "comparison"
+        / TERMINAL_NO_RESTORE_RESULT_NAME
     )
     payload = json.loads(path.read_text(encoding="utf-8"))
     rollback = "flagquantum_adjoint_terminal_no_restore_rollback"
@@ -830,7 +843,7 @@ def test_checked_in_terminal_no_restore_comparison_is_reproducible() -> None:
 
 
 def test_checked_in_compact_cx_comparison_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / COMPACT_CX_RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / COMPACT_CX_RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
     rollback = "flagquantum_adjoint_compact_cx_index_rollback"
 
@@ -869,8 +882,8 @@ def test_checked_in_compact_cx_comparison_is_reproducible() -> None:
 def test_checked_in_saved_parameter_validation_comparison_is_reproducible() -> None:
     path = (
         ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / SAVED_PARAMETER_VALIDATION_RESULT_NAME
     )
@@ -933,7 +946,7 @@ def test_checked_in_saved_parameter_validation_comparison_is_reproducible() -> N
 
 
 def test_checked_in_parallel_grain_comparison_is_reproducible() -> None:
-    path = ROOT / "benchmarks" / "results" / "comparison" / PARALLEL_GRAIN_RESULT_NAME
+    path = ROOT / "artifacts" / "benchmarks" / "comparison" / PARALLEL_GRAIN_RESULT_NAME
     payload = json.loads(path.read_text(encoding="utf-8"))
     rollback = "flagquantum_adjoint_parallel_grain_rollback"
 
@@ -993,8 +1006,8 @@ def test_checked_in_parallel_grain_comparison_is_reproducible() -> None:
 def test_checked_in_euler_post_reduction_comparison_is_reproducible() -> None:
     path = (
         ROOT
+        / "artifacts"
         / "benchmarks"
-        / "results"
         / "comparison"
         / EULER_POST_REDUCTION_RESULT_NAME
     )

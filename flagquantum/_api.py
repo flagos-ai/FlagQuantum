@@ -13,16 +13,17 @@ from torch import Tensor
 if TYPE_CHECKING:
     from torch import Generator
 
+    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.core.measurement import OutputRequest
+    from flagquantum.core.noise import NoiseModel
+    from flagquantum.runtime.evolution import LindbladPlan
+    from flagquantum.runtime.results import ExecutionResult
+
     from .circuit import Circuit
-    from .core.ir import CircuitIR
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
-    from .lindblad import LindbladPlan
-    from .noise import NoiseModel
-    from .observables import OutputRequest
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.options import ExecutionOptions
-    from .runtime.result import ExecutionResult
     from .synth import Program as SynthesisProgram
 
 
@@ -35,14 +36,76 @@ def compile(
 ) -> Any:
     """Compile a circuit with FlagQuantum or one named installed compiler.
 
+    For an offline FlagQuantum target, supply a mapping with a ``coupling_map``
+    and ``basis_gates``. A ``LinkErrorRates`` coupling map supplies calibrated
+    errors for native layout scoring. Optional ``target_qubits`` fixes the
+    routing layout. The returned circuit restores the original logical qubit
+    order. If supplying an initial state, initialize any additional physical
+    qubits to zero.
+
     Examples:
         >>> import flagquantum as fq
         >>> fq.compile(fq.Circuit(2).h(0).cx(0, 1)).n_wires
         2
     """
 
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
     if compiler is None or compiler == "flagquantum":
+        dynamic = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
+        if dynamic is not None and isinstance(target, str):
+            prepared = dynamic._resolve_qualified_projected_target(target)
+            if prepared is not None:
+                from .core.classical.control import is_classical_control_instruction
+
+                if dynamic._is_projected_feedback_view(ir) or any(
+                    instruction.metadata
+                    and is_classical_control_instruction(instruction)
+                    for instruction in ir.instructions
+                ):
+                    if getattr(program, "_inputs", None) is not None:
+                        raise ValueError(
+                            "dynamic hardware deployment requires the default |0...0> initial state"
+                        )
+                    return dynamic._compile_projected_dynamic(
+                        ir, prepared, target_qubits
+                    )
+        if dynamic is not None and dynamic._is_projected_feedback_view(ir):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled feedback circuit requires its qualified target"
+            )
+        projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
+        qualified = (
+            None
+            if projected is None
+            else projected._resolve_qualified_projected_static_target(target)
+        )
+        if projected is not None and qualified is not None:
+            return projected._compile_projected_static(ir, qualified, target_qubits)
+        if projected is not None and projected._is_projected_sampling_view(ir):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled sampling circuit requires its qualified target"
+            )
+        if (
+            target is not None
+            and projected is not None
+            and projected._is_projected_unitary_view(ir)
+        ):
+            from .errors import CapabilityError
+
+            raise CapabilityError(
+                "compiled unitary circuit requires its qualified target"
+            )
+        if (
+            isinstance(target, Mapping)
+            and {"coupling_map", "basis_gates"} <= target.keys()
+        ):
+            from .compiler._native_target import compile_native_target
+
+            return compile_native_target(ir, target, target_qubits)
         if target is not None or target_qubits is not None:
             raise ValueError(
                 "fq.compile target selection requires a named external compiler; "
@@ -59,7 +122,7 @@ def compile(
             raise ValueError("target must use the form 'provider:backend'")
         if provider_name.lower() != "quafu":
             raise ValueError(f"unsupported compiler target provider {provider_name!r}")
-        provider = import_module(".remote", __package__).QuafuProvider()
+        provider = import_module(".compute.remote", __package__).QuafuProvider()
         resolved_target = {
             "provider": "quafu",
             "backend": backend,
@@ -106,8 +169,19 @@ def run(
     target_qubits: Sequence[int] | None = None,
     shots: int | None = None,
     name: str | None = None,
+    initial_state: Tensor | None = None,
+    inputs: Mapping[str, float | Tensor] | None = None,
 ) -> ExecutionResult:
     """Execute locally, or compile and execute on one named remote target.
+
+    Args:
+        initial_state: Per-execution normalized CPU statevector for an ordinary
+            static Circuit or an input-compatible ExecutionPlan. Shape and
+            precision must match the program. Plans retain the requirement,
+            not the input amplitudes; supply an input again on replay.
+        inputs: Named real scalar angles declared with ``fq.Parameter``. This
+            CPU statevector route preserves PyTorch gradients. Supply all names
+            on every execution; external initial states cannot be combined yet.
 
     Examples:
         >>> import flagquantum as fq
@@ -117,16 +191,75 @@ def run(
 
         Run a dynamic circuit through the same stable entry point:
 
-        >>> from flagquantum.dynamic import DynamicCircuit
-        >>> dynamic = DynamicCircuit(2).h(0).measure(0, classical_bit=0)
+        >>> dynamic = fq.Circuit(2).h(0).measure(0, classical_bit=0)
         >>> _ = dynamic.conditional("x", 1, classical_bit=0)
         >>> fq.run(dynamic, shots=8).samples.shape
         torch.Size([8, 2])
+
+        Reuse an external-input plan with a fresh state:
+
+        >>> import torch
+        >>> initial = torch.tensor([0, 1], dtype=torch.complex64)
+        >>> circuit = fq.Circuit(1, dtype=torch.complex64).x(0)
+        >>> result = fq.run(circuit, initial_state=initial)
+        >>> fq.run(result.plan, initial_state=initial).statevector().shape
+        torch.Size([1, 2])
+
+        Bind fresh angles without replanning the accepted symbolic plan:
+
+        >>> program = fq.Circuit(1).ry(0, fq.Parameter("theta"))
+        >>> first = fq.run(program, inputs={"theta": 0.4})
+        >>> fq.run(first.plan, inputs={"theta": 0.8}).statevector().shape
+        torch.Size([1, 2])
     """
+
+    if inputs is not None:
+        from .circuit import Circuit
+        from .errors import CapabilityError
+        from .runtime.execution_plan import ExecutionPlan
+
+        if initial_state is not None:
+            raise CapabilityError("inputs and initial_state cannot be combined yet")
+        if type(program_or_plan) is not Circuit and not isinstance(
+            program_or_plan, ExecutionPlan
+        ):
+            raise CapabilityError(
+                "runtime inputs accept ordinary Circuit sources or compatible ExecutionPlans only"
+            )
+        if any(
+            value is not None
+            for value in (noise_model, compiler, target, target_qubits, shots, name)
+        ):
+            raise CapabilityError(
+                "runtime inputs have no noise, shots or remote execution route"
+            )
+
+    if initial_state is not None:
+        from .circuit import Circuit
+        from .errors import CapabilityError
+        from .runtime.execution_plan import ExecutionPlan
+
+        if not isinstance(initial_state, Tensor):
+            raise TypeError(
+                "initial_state must be a torch.Tensor or torch.nn.Parameter"
+            )
+        if type(program_or_plan) is not Circuit and not isinstance(
+            program_or_plan, ExecutionPlan
+        ):
+            raise CapabilityError(
+                "external initial_state accepts ordinary Circuit sources or compatible ExecutionPlans only"
+            )
+        if any(
+            value is not None
+            for value in (noise_model, compiler, target, target_qubits, shots, name)
+        ):
+            raise CapabilityError(
+                "external initial_state has no noise, shots or remote execution route"
+            )
 
     # A synthesis product has already loaded its canonical owner. Ordinary
     # circuit execution must not import application services to identify it.
-    synthesis = sys.modules.get("flagquantum.services.synthesis")
+    synthesis = sys.modules.get("flagquantum.synth._workflow")
     if synthesis is not None and isinstance(program_or_plan, synthesis.Program):
         if type(program_or_plan) is not synthesis.Program:
             raise TypeError(
@@ -152,7 +285,7 @@ def run(
 
     # A created LindbladPlan has already loaded its module. Keep ordinary
     # circuit execution free of an eager dynamics import.
-    dynamics = sys.modules.get("flagquantum.lindblad._plan")
+    dynamics = sys.modules.get("flagquantum.runtime.evolution._plan")
     if dynamics is not None and isinstance(program_or_plan, dynamics.LindbladPlan):
         if any(
             value is not None
@@ -191,6 +324,13 @@ def run(
         if isinstance(program_or_plan, ExecutionPlan):
             if outputs is not None:
                 raise TypeError("outputs must be None when executing an ExecutionPlan")
+            if inputs is not None:
+                return run_local(
+                    program_or_plan,
+                    options=options,
+                    noise_model=noise_model,
+                    inputs=inputs,
+                )
             return run_local(program_or_plan, options=options, noise_model=noise_model)
         if noise_model is not None:
             raise CapabilityError("native Ising execution has no noise-model route")
@@ -200,7 +340,9 @@ def run(
     # The module-presence test above excludes every LindbladPlan without importing
     # dynamics on the ordinary circuit path; express that lazy narrowing for typing.
     program_or_plan = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
-    import_module(".core.ir", __package__)._reject_native_circuit_input(program_or_plan)
+    import_module(".core.ir.circuit", __package__)._reject_native_circuit_input(
+        program_or_plan
+    )
 
     remote_requested = (
         compiler is not None or target is not None or target_qubits is not None
@@ -216,10 +358,12 @@ def run(
         selected_seed = getattr(options, "seed", None)
         measurements = None
         if outputs is not None:
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            measurements = import_module(".observables", __package__).lower_outputs(
+            measurements = import_module(
+                ".core.measurement", __package__
+            ).lower_outputs(
                 outputs,
                 # ``lower_outputs`` took the qubit spelling; ``CircuitIR.n_wires``
                 # keeps the old one because it is a frozen payload key.
@@ -237,10 +381,10 @@ def run(
                     "shots must be None when executing an ExecutionPlan; the plan "
                     "already fixes its shot count"
                 )
-            ir = import_module(".core.ir", __package__).ensure_circuit_ir(
+            ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
                 program_or_plan
             )
-            classical_control = import_module(".core.classical_control", __package__)
+            classical_control = import_module(".core.classical.control", __package__)
             is_dynamic = any(
                 classical_control.is_classical_control_instruction(instruction)
                 for instruction in ir.instructions
@@ -261,6 +405,22 @@ def run(
             )
         from .runtime.execution import run as run_local
 
+        if inputs is not None:
+            return run_local(
+                program_or_plan,
+                options=options,
+                measurements=measurements,
+                noise_model=noise_model,
+                inputs=inputs,
+            )
+        if initial_state is not None:
+            return run_local(
+                program_or_plan,
+                options=options,
+                measurements=measurements,
+                noise_model=noise_model,
+                initial_state=initial_state,
+            )
         return run_local(
             program_or_plan,
             options=options,
@@ -268,21 +428,36 @@ def run(
             noise_model=noise_model,
         )
 
+    from .circuit import Circuit
+    from .core.classical.control import is_classical_control_instruction
+    from .core.ir.circuit import CircuitIR
+    from .dynamic import DynamicCircuit
+
     provider_name, separator, _ = (target or "").partition(":")
     terminal_measurement: Any | None = None
-    dynamic_circuit_type = import_module(
-        ".runtime.dynamic.circuit", __package__
-    ).DynamicCircuit
-    if isinstance(program_or_plan, dynamic_circuit_type):
-        dynamic_ir = import_module(".core.ir", __package__).ensure_circuit_ir(
-            program_or_plan
-        )
-        classical_control = import_module(".core.classical_control", __package__)
-        has_dynamic_semantics = any(
-            classical_control.is_classical_control_instruction(instruction)
-            for instruction in dynamic_ir.instructions
-        )
-        if has_dynamic_semantics:
+    projected = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
+    qualified_target = (
+        None
+        if projected is None
+        else projected._resolve_qualified_projected_target(target)
+    )
+    feedback_view = projected is not None and projected._is_projected_feedback_view(
+        program_or_plan
+    )
+    if feedback_view and qualified_target is None:
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled feedback circuit requires its qualified target")
+    if isinstance(program_or_plan, Circuit):
+        dynamic_ir = program_or_plan.to_ir()
+    elif qualified_target is not None and isinstance(program_or_plan, CircuitIR):
+        dynamic_ir = program_or_plan
+    else:
+        dynamic_ir = None
+    if dynamic_ir is not None:
+        if feedback_view or any(
+            map(is_classical_control_instruction, dynamic_ir.instructions)
+        ):
             if (
                 separator == ":"
                 and provider_name.lower() == "quafu"
@@ -296,24 +471,96 @@ def run(
                     outputs=outputs,
                 )
             if terminal_measurement is None:
+                dynamic_program: DynamicCircuit | CircuitIR
+                if isinstance(program_or_plan, Circuit) and not isinstance(
+                    program_or_plan, DynamicCircuit
+                ):
+                    dynamic_program = cast(
+                        DynamicCircuit,
+                        DynamicCircuit.from_ir(
+                            dynamic_ir, **dict(program_or_plan.circuit_param)
+                        ),
+                    )
+                else:
+                    dynamic_program = cast(
+                        "DynamicCircuit | CircuitIR", program_or_plan
+                    )
+                if projected is not None and qualified_target is not None:
+                    if compiler not in (None, "flagquantum"):
+                        raise TypeError(
+                            "qualified dynamic execution selects the native compiler"
+                        )
+                    if options is not None or noise_model is not None:
+                        raise TypeError(
+                            "options and noise_model are local execution inputs"
+                        )
+                    return cast(
+                        "ExecutionResult",
+                        projected._execute_projected_dynamic(
+                            dynamic_program,
+                            qualified_target,
+                            outputs=outputs,
+                            shots=shots,
+                            name=name,
+                            target_qubits=target_qubits,
+                        ),
+                    )
                 preflight = import_module(
                     ".runtime.dynamic.remote_preflight", __package__
                 )
+                assert isinstance(dynamic_program, DynamicCircuit)
                 preflight.require_dynamic_remote_preflight(
-                    program_or_plan,
-                    target=target,
+                    dynamic_program, target=target
                 )
             else:
                 program_or_plan = terminal_measurement.unitary_ir
 
-    # The runtime-loaded DynamicCircuit check above obscures the earlier
-    # narrowing from static type checkers.  At this boundary, native Ising and
-    # Lindblad inputs have already returned or failed closed, while a dynamic
-    # program has either passed preflight or been normalized to CircuitIR.
     remote_program = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
 
+    static_projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
+    if (
+        static_projected is not None
+        and terminal_measurement is None
+        and compiler in (None, "flagquantum")
+    ):
+        qualified = static_projected._resolve_qualified_projected_static_target(target)
+        if qualified is not None:
+            if options is not None or noise_model is not None:
+                raise TypeError("options and noise_model are local execution inputs")
+            if isinstance(remote_program, ExecutionPlan):
+                raise TypeError(
+                    "qualified static execution requires an uncompiled circuit"
+                )
+            source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+                remote_program
+            )
+            return cast(
+                "ExecutionResult",
+                static_projected._execute_projected_static(
+                    source,
+                    qualified,
+                    outputs=outputs,
+                    shots=shots,
+                    name=name,
+                    target_qubits=target_qubits,
+                ),
+            )
+
+    if static_projected is not None and static_projected._is_projected_sampling_view(
+        program_or_plan
+    ):
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled sampling circuit requires its qualified target")
+    if static_projected is not None and static_projected._is_projected_unitary_view(
+        program_or_plan
+    ):
+        from .errors import CapabilityError
+
+        raise CapabilityError("compiled unitary circuit requires its qualified target")
+
     if target is not None and separator == ":" and provider_name.lower() == "jiuding":
-        from .remote.compute.execution import execute_jiuding
+        from flagquantum.compute.remote.compute.execution import execute_jiuding
 
         return execute_jiuding(
             program_or_plan,
@@ -347,11 +594,14 @@ def run(
                 "Azure Quantum fq.run does not accept target_qubits; "
                 "the QIR target compiler owns physical mapping"
             )
-        from .remote.qpu.execution import execute_azure, validate_azure_output
+        from flagquantum.compute.remote.qpu.execution import (
+            execute_azure,
+            validate_azure_output,
+        )
 
         output = validate_azure_output(remote_program, outputs)
-        source = import_module(".core.ir", __package__).ensure_circuit_ir(
-            remote_program
+        source = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+            program_or_plan
         )
         return execute_azure(
             source,
@@ -381,14 +631,19 @@ def run(
             "target='azure:<target-id>'"
         )
 
-    from .remote.qpu.execution import execute_quafu, validate_quafu_output
-    from .remote.qpu.quafu import _validate_quafu_shots
+    from flagquantum.compute.remote.qpu.execution import (
+        execute_quafu,
+        validate_quafu_output,
+    )
+    from flagquantum.compute.remote.qpu.quafu import _validate_quafu_shots
 
     output = validate_quafu_output(remote_program, outputs)
     _validate_quafu_shots(target, shots)
     if compiler is None:
         return execute_quafu(
-            import_module(".core.ir", __package__).ensure_circuit_ir(remote_program),
+            import_module(".core.ir.circuit", __package__).ensure_circuit_ir(
+                program_or_plan
+            ),
             output=output,
             compiler=None,
             target=target,
@@ -398,7 +653,7 @@ def run(
             terminal_measurement=terminal_measurement,
         )
     compiled = compile(
-        remote_program,
+        program_or_plan,
         compiler=compiler,
         target=target,
         target_qubits=target_qubits,
@@ -625,8 +880,8 @@ def plan(
         from .runtime._ising_plan import plan_ising
 
         return plan_ising(program, options=options, outputs=outputs)
-    ir = import_module(".core.ir", __package__).ensure_circuit_ir(program)
-    measurements = import_module(".observables", __package__).lower_outputs(
+    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
+    measurements = import_module(".core.measurement", __package__).lower_outputs(
         outputs,
         n_qubits=ir.n_wires,
         shots=getattr(options, "shots", None),

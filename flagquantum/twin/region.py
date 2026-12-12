@@ -8,7 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ..core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+
 from .circuit_support import TwinCircuitSupport, _circuit_depth
 from .model import QPUDigitalTwin
 

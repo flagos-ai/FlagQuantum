@@ -7,8 +7,9 @@ from typing import Any
 
 import torch
 
-from ....compute import get_platform_runtime
-from ....core.ir import Instruction
+from flagquantum.compute.local import get_platform_runtime
+from flagquantum.core.ir.circuit import Instruction
+
 from ....simulation.mps.compiled_layers import (
     apply_compiled_mps_one_site_bucket,
     apply_compiled_mps_two_site_bucket,

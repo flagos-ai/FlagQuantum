@@ -10,9 +10,9 @@ from dataclasses import dataclass
 
 import pytest
 import torch
+from flagquantum_benchmarks.ftqc_mixed_reference import _reference
 
 import flagquantum as fq
-from flagquantum.benchmarking.ftqc_mixed_reference import _reference
 
 pytestmark = pytest.mark.integration
 
@@ -203,7 +203,7 @@ def test_coherent_reference_matches_direct_and_unexpanded_public_execution(
         circuit,
         outputs=fq.probabilities(list(range(case.n))),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             precision="complex128",
             allow_approximate=False,

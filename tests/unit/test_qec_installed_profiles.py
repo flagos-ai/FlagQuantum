@@ -18,17 +18,19 @@ from flagquantum.qec import PyMatchingDecoder
 from flagquantum.qec.adapters.pymatching_graph import PyMatchingGraphDecoder
 from flagquantum.qec.decoders.matching_graph import MatchingEdge, MatchingGraph
 from flagquantum.qec.dem.graph import DecodingGraph
-from tools.check_qec_installed_profiles import _run
-from tools.qec_installed_smoke import (
+from tools.release.check_qec_installed_profiles import _run
+from tools.release.qec_installed_smoke import (
     PROFILES,
     _embedded_profile,
     _exercise,
+    _exercise_compiled_dem_sampler,
     _exercise_compiled_measurement_sampler,
     _exercise_decoder_records,
     _exercise_matched_detectors,
     _exercise_matching_graph,
     _exercise_packed_predictions,
     _exercise_sdk_weights,
+    _exercise_shot_data_writing,
     _exercise_shot_file_reading,
     _exercise_stim_conversion,
     _exercise_stim_experiment,
@@ -60,6 +62,20 @@ def test_public_workflow_in_the_available_source_profile(profile: str) -> None:
     assert (_exercise_shot_file_reading(profile) is not None) == (
         available[0] or _embedded_profile()
     )
+    dem = _exercise_compiled_dem_sampler(profile)
+    assert (dem is not None) == (available[0] or _embedded_profile())
+    if dem is not None:
+        assert dem == {
+            "shots": 64,
+            "error_columns": 1,
+            "exact_replay": True,
+            "file_streams": 3,
+        }
+    writing = _exercise_shot_data_writing(profile)
+    assert (writing is not None) == (available[0] or _embedded_profile())
+    if writing is not None:
+        assert writing["formats"] == ["01", "b8", "r8", "ptb64", "hits", "dets"]
+        assert writing["shots_per_format"] == 64 and writing["exact_bytes"] is True
     records = _exercise(profile)
     assert len(records) == (4 if available[0] else 0)
     for record in records:
@@ -610,7 +626,7 @@ def test_graph_missing_sdk_has_existing_dependency_error(
 
 @pytest.mark.parametrize("profile", ("core", "stim", "pymatching", "both"))
 def test_native_detector_installed_profile(profile: str) -> None:
-    from tools.qec_installed_smoke import _exercise_native_detector_execution
+    from tools.release.qec_installed_smoke import _exercise_native_detector_execution
 
     if _embedded_profile() or profile in ("stim", "both"):
         if not _embedded_profile():
@@ -638,7 +654,7 @@ def test_core_sampler_success_requires_the_explicit_embedded_profile(
     embedded: bool,
 ) -> None:
     from flagquantum.dynamic import DynamicCircuit
-    from tools import qec_installed_smoke
+    from tools.release import qec_installed_smoke
 
     class Sampler:
         def sample(self, shots: int, *, bit_packed: bool) -> torch.Tensor:
@@ -679,7 +695,7 @@ def test_core_sampler_success_requires_the_explicit_embedded_profile(
 
 @pytest.mark.parametrize("profile", ("core", "stim", "pymatching", "both"))
 def test_measurement_file_conversion_installed_profile(profile: str) -> None:
-    from tools.qec_installed_smoke import _exercise_measurement_file_conversion
+    from tools.release.qec_installed_smoke import _exercise_measurement_file_conversion
 
     if _embedded_profile() or profile in ("stim", "both"):
         if not _embedded_profile():
@@ -701,7 +717,7 @@ def test_file_conversion_profile_failure_is_not_silently_skipped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum import Circuit
-    from tools import qec_installed_smoke
+    from tools.release import qec_installed_smoke
 
     monkeypatch.setattr(qec_installed_smoke, "_embedded_profile", lambda: True)
 
@@ -716,4 +732,39 @@ def test_file_conversion_profile_failure_is_not_silently_skipped(
 def test_new_shot_reader_keeps_dependency_free_import() -> None:
     from flagquantum.qec.execution import shot_data
 
-    assert shot_data.__all__ == ("read_shot_data_file", "iter_shot_data_file")
+    assert shot_data.__all__ == (
+        "read_shot_data_file",
+        "iter_shot_data_file",
+        "write_shot_data_file",
+    )
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "release/qec_installed_smoke.py",
+        "release/check_main_smoke_qec_wheel.py",
+        "validation/verify_installed_sparse_blossom.py",
+    ],
+)
+def test_installed_probe_does_not_add_checkout_to_import_path(
+    tmp_path: Path, script: str
+) -> None:
+    probe = Path(__file__).resolve().parents[2] / "tools" / script
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import runpy, sys; from pathlib import Path; "
+            "probe = Path(sys.argv[1]); "
+            "before = list(sys.path); runpy.run_path(str(probe)); "
+            "assert sys.path == before, sys.path",
+            str(probe),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr

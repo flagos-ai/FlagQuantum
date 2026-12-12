@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from math import ceil
 from typing import Any, Literal
 
-from ...core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR
+
 from .estimates import (
     estimate_mps_bytes,
     estimate_state_bytes,

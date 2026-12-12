@@ -1,0 +1,1 @@
+"""Sparse Hamiltonian selection components."""

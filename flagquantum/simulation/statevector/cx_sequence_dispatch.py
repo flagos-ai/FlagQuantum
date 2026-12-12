@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import torch
 
-from ...kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernel_dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-003-B"
 
@@ -54,11 +57,11 @@ def _apply_cataloged_cx_sequence(
 ) -> torch.Tensor:
     """Execute the fused sequence after exact catalog authorization."""
 
-    _require_cx_sequence_kernel(
+    implementation = _require_cx_sequence_kernel(
         device_type=state.device.type,
         dtype=str(state.dtype).removeprefix("torch."),
     )
-    from ...kernels.triton import cx_sequence
+    cx_sequence = _load_cataloged_tensor_kernel(implementation)
 
     return cx_sequence(
         state,

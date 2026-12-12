@@ -18,7 +18,7 @@ def polynomial(x: int, y: int) -> int:
     return x * x + y
 
 options = fq.ExecutionOptions(
-    mode="statevector", backend="torch", device="cpu",
+    method="statevector", backend="torch", device="cpu",
     precision="complex128", require_gradients=False,
     allow_approximate=False, allow_backend_fallback=False,
 )

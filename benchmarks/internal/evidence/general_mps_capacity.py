@@ -24,14 +24,15 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from flagquantum_validation import require_general_mps_capacity  # noqa: E402
+from flagquantum_validation.mps_capacity_certification import (  # noqa: E402
+    ISSUE091_TRUNCATION_BUDGET,
+)
+
 from examples.distributed_mps.variable_bond_capacity_8gpu import (  # noqa: E402
     bond_dimensions,
     logical_mps_bytes,
     rank_owned_initial_mps,
-)
-from flagquantum.testing import require_general_mps_capacity  # noqa: E402
-from flagquantum.testing.mps_capacity_certification import (  # noqa: E402
-    ISSUE091_TRUNCATION_BUDGET,
 )
 
 PROFILES = {
@@ -188,9 +189,8 @@ def capacity_baseline_payload(
             f"got {world_size}"
         )
     statuses = tuple(record.get("status") for record in rank_records)
-    failed_from_capacity = (
-        "cuda_oom" in statuses
-        and all(status in {"passed", "cuda_oom"} for status in statuses)
+    failed_from_capacity = "cuda_oom" in statuses and all(
+        status in {"passed", "cuda_oom"} for status in statuses
     )
     return {
         "schema": "flagquantum.issue092.mps_capacity_baseline.v2",
@@ -351,9 +351,7 @@ def main():
             initial_mps_tensors=initial,
             initial_mps_left_canonical=True,
             reverse_checkpoint_policy=fqxm.MPSReverseCheckpointPolicy(
-                max_saved_bytes=reverse_checkpoint_capacity_bytes(
-                    logical_bytes, world
-                )
+                max_saved_bytes=reverse_checkpoint_capacity_bytes(logical_bytes, world)
             ),
         )
         torch.cuda.synchronize(device)
@@ -530,9 +528,7 @@ def main():
                         {},
                     ),
                 }
-                for index, left in enumerate(
-                    target_boundaries(n_sites, target_world)
-                )
+                for index, left in enumerate(target_boundaries(n_sites, target_world))
             ]
             discarded = sum(update["discarded_weight"] for update in unique_updates)
             payload = {
@@ -572,7 +568,9 @@ def main():
                         ]
                     ),
                 },
-                "single_gpu_peak_memory_bytes": baseline["rank_record"]["peak_memory_bytes"],
+                "single_gpu_peak_memory_bytes": baseline["rank_record"][
+                    "peak_memory_bytes"
+                ],
                 "single_gpu_device_total_memory_bytes": baseline.get(
                     "device_total_memory_bytes",
                     baseline["rank_record"].get("device_total_memory_bytes", 0),
@@ -583,11 +581,14 @@ def main():
                     if args.four_gpu_artifact is None
                     else str(args.four_gpu_artifact)
                 ),
-                "sharded_completion": all(record["status"] == "passed" for record in records),
+                "sharded_completion": all(
+                    record["status"] == "passed" for record in records
+                ),
                 "full_mps_materialization": False,
                 "boundary_evidence": boundary_evidence,
                 "bond_dimension_changed": any(
-                    update["kept_rank"] != update["original_rank"] for update in unique_updates
+                    update["kept_rank"] != update["original_rank"]
+                    for update in unique_updates
                 ),
                 "gradient_policy": gradient_policy,
                 "discarded_weight": discarded,
@@ -600,7 +601,11 @@ def main():
                     ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True
                 ).strip(),
                 "source_artifacts": [
-                    {"kind": "single_gpu_failure", "path": str(args.single_gpu_artifact), "sha256": sha256(args.single_gpu_artifact)},
+                    {
+                        "kind": "single_gpu_failure",
+                        "path": str(args.single_gpu_artifact),
+                        "sha256": sha256(args.single_gpu_artifact),
+                    },
                     *(
                         []
                         if args.four_gpu_artifact is None
@@ -612,9 +617,21 @@ def main():
                             }
                         ]
                     ),
-                    {"kind": "workload", "path": str(Path(__file__).resolve()), "sha256": sha256(Path(__file__).resolve())},
-                    {"kind": "raw_log", "path": str(args.raw_log), "sha256": sha256(args.raw_log)},
-                    {"kind": "gpu_samples", "path": str(args.gpu_samples), "sha256": sha256(args.gpu_samples)},
+                    {
+                        "kind": "workload",
+                        "path": str(Path(__file__).resolve()),
+                        "sha256": sha256(Path(__file__).resolve()),
+                    },
+                    {
+                        "kind": "raw_log",
+                        "path": str(args.raw_log),
+                        "sha256": sha256(args.raw_log),
+                    },
+                    {
+                        "kind": "gpu_samples",
+                        "path": str(args.gpu_samples),
+                        "sha256": sha256(args.gpu_samples),
+                    },
                 ],
             }
             if capacity_profile:

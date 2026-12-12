@@ -7,7 +7,8 @@ from typing import Any
 
 import torch
 
-from ...core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory

@@ -28,8 +28,8 @@ pytestmark = pytest.mark.unit
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 _ARTIFACT = (
     _REPOSITORY_ROOT
+    / "artifacts"
     / "benchmarks"
-    / "results"
     / "local"
     / "mps_one_site_dispatch_a800.json"
 )

@@ -67,6 +67,20 @@ def test_v3_allocated_executable_is_canonical_immutable_and_dispatches() -> None
     assert read_program_artifact_json(artifact.to_json()) == artifact
 
 
+def test_v3_envelope_length_includes_escaped_identity_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.core.artifacts.program import v3
+
+    artifact = _artifact(producer="caf\u00e9")
+    encoded_size = len(artifact.to_json().encode("utf-8"))
+    monkeypatch.setattr(v3, "_V2_MAX_ENVELOPE_BYTES", encoded_size)
+    assert _artifact(producer="caf\u00e9") == artifact
+    monkeypatch.setattr(v3, "_V2_MAX_ENVELOPE_BYTES", encoded_size - 1)
+    with pytest.raises(ValueError, match="artifact envelope exceeds"):
+        _artifact(producer="caf\u00e9")
+
+
 @pytest.mark.parametrize(
     ("overrides", "message"),
     (

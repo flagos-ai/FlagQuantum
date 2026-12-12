@@ -9,7 +9,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ...core.ir import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.artifacts._topology import topology_identity
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+
 from ..lowering.operand_semantics import _require_multi_qubit_device_local
 
 
@@ -45,13 +47,7 @@ class DirectedCouplingMap:
 
     @property
     def topology_identity(self) -> str:
-        payload = {
-            "n_wires": self.n_qubits,
-            "directed_edges": self.edges,
-            "direction_semantics": "directed_cx",
-        }
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        return topology_identity(self.n_qubits, self.edges, directed=True)
 
     def has_edge(self, control: int, target: int) -> bool:
         self._validate_qubit(control)

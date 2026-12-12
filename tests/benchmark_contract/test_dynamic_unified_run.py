@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+import flagquantum_benchmarks as runners
 import pytest
-
-import flagquantum.benchmarking as runners
-from flagquantum.benchmarking.dynamic_unified_run import SCHEMA, run_benchmark
+from flagquantum_benchmarks.dynamic_unified_run import SCHEMA, run_benchmark
 
 pytestmark = pytest.mark.benchmark_contract
 

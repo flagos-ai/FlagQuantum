@@ -13,9 +13,9 @@ correctness and hardware-specific thresholds. Median absolute deviation controls
 short-kernel outliers while the ordinary coefficient remains visible.
 
 Hardware jobs publish run-scoped artifacts through CI. A reviewed baseline may
-be supplied to `tools/evaluate_performance_artifact.py`; absent baselines never
+be supplied to `tools/validation/evaluate_performance_artifact.py`; absent baselines never
 silently become release evidence. Only current, public claims belong under
-`benchmarks/results/`.
+`artifacts/benchmarks/`.
 
 The optimization backlog covers gate fusion, layouts, allocation reuse,
 vectorization, compile/JIT caching, communication overlap and vendor/custom
@@ -38,8 +38,8 @@ def build(theta):
 
 model = fq.Module(
     build, n_parameters=1, init=torch.tensor([0.2]),
-    policy=fq.RuntimePolicy(execution_options=fq.ExecutionOptions(
-        backend="jax", mode="statevector", allow_backend_fallback=False,
+    policy=fq.RuntimePolicy(options=fq.ExecutionOptions(
+        backend="jax", method="statevector", allow_backend_fallback=False,
     )),
 )
 optimizer = torch.optim.Adam(model.parameters(), lr=0.03)

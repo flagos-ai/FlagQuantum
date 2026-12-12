@@ -11,7 +11,7 @@ pytestmark = pytest.mark.integration
 def test_plan_run_and_circuit_methods_share_resolved_options() -> None:
     circuit = fq.Circuit(3).h(0).cx(0, 1).ry(2, theta=0.2)
     options = fq.ExecutionOptions(
-        mode="mps",
+        method="mps",
         precision="complex64",
         require_gradients=False,
         allow_approximate=False,
@@ -33,7 +33,7 @@ def test_plan_run_and_circuit_methods_share_resolved_options() -> None:
 def test_shot_options_create_reproducible_sample_request() -> None:
     circuit = fq.Circuit(2).h(0).cx(0, 1)
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         target="samples",
         shots=12,
         seed=17,
@@ -51,7 +51,7 @@ def test_stable_execution_rejects_unknown_and_backend_specific_keywords() -> Non
     circuit = fq.Circuit(1)
 
     with pytest.raises(TypeError, match="unexpected keyword"):
-        fq.run(circuit, mode="mps")
+        fq.run(circuit, method="mps")
     with pytest.raises(TypeError, match="unexpected keyword"):
         circuit.plan(max_bond=4)
 

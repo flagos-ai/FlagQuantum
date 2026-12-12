@@ -15,22 +15,21 @@ Stage = Literal["C1", "C2", "C3", "C4", "C5", "C6"]
 
 
 def stage_of(module: str, function: str) -> Stage | None:
-    if module.startswith("flagquantum.compiler._construction."):
+    if module.startswith("flagquantum.compiler.frontends.python."):
+        return "C1"
+    if module.startswith("flagquantum.compiler.construction."):
         leaf = module.rsplit(".", 1)[-1]
-        if leaf in {"arithmetic_rewrites", "ranges", "dependencies", "lifetimes"}:
+        if module.startswith("flagquantum.compiler.construction.analysis."):
             return "C2"
-        if leaf in {"lowering", "register_lowering"}:
+        if leaf == "register_expansion":
+            return "C1"
+        if module.startswith("flagquantum.compiler.construction.codegen."):
             return "C3"
         if leaf == "target":
             return "C4"
         if leaf == "selection":
             return "C5"
-        if leaf.startswith("frontend") or leaf in {
-            "bindings",
-            "register_profile",
-            "profile",
-            "register_expansion",
-        }:
+        if module.startswith(("flagquantum.compiler.construction.verification.",)):
             return "C1"
     if module.startswith(
         ("flagquantum.ecosystem._qmod", "flagquantum.compiler._hybrid.verifier")
@@ -40,13 +39,15 @@ def stage_of(module: str, function: str) -> Stage | None:
         return "C5"
     if module.startswith(
         (
-            "flagquantum.services",
             "flagquantum.runtime.execution_plan",
             "flagquantum.runtime.planner",
         )
     ):
         return "C6"
-    if module == "flagquantum.core.ir" and function in {
+    if module in {
+        "flagquantum.core.ir",
+        "flagquantum.core.ir.circuit",
+    } and function in {
         "__init__",
         "__post_init__",
         "to_dict",

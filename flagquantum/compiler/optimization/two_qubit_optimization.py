@@ -82,17 +82,37 @@ import cmath
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from importlib import import_module
+from typing import Any, Protocol, cast
 
-from ...core.ir import CircuitIR, Instruction
-from ...core.operator_schema import (
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
     canonical_opcode,
     get_operator_schema,
 )
 
+from ..synthesis.rotations._static_angle import static_real_angle
+
 #: A 4x4 matrix of Python complex numbers, rows first.
 Matrix = list[list[complex]]
+
+
+class _MultiplyBlock(Protocol):
+    def __call__(self, matrices: list[Matrix], /) -> Matrix: ...
+
+
+_rust_block_product: _MultiplyBlock | None
+try:
+    _rust = import_module(".._rust", __package__)
+except ModuleNotFoundError as exc:
+    if exc.name != "flagquantum.compiler._rust":
+        raise
+    _rust_block_product = None
+else:
+    _rust_block_product = cast(
+        _MultiplyBlock | None, getattr(_rust, "multiply_two_qubit_block", None)
+    )
 
 #: The declared two-qubit unitary opcodes, read from the operator schema rather
 #: than written out, so an opcode added to the table is a failing assertion here
@@ -343,19 +363,29 @@ def _same(left: Matrix, right: Matrix) -> bool:
 def _matmul(left: Matrix, right: Matrix) -> Matrix:
     """The product that applies `right` first."""
 
-    return [
-        [
-            sum(left[row][inner] * right[inner][column] for inner in range(4))
-            for column in range(4)
-        ]
-        for row in range(4)
-    ]
+    result: Matrix = []
+    for index in range(4):
+        row = left[index]
+        result.append(
+            [
+                sum(
+                    (
+                        row[0] * right[0][column],
+                        row[1] * right[1][column],
+                        row[2] * right[2][column],
+                        row[3] * right[3][column],
+                    )
+                )
+                for column in range(4)
+            ]
+        )
+    return result
 
 
 def _scalar_angle(value: Any) -> float | None:
     """`value` as one angle, or None when it is not exactly one angle.
 
-    `one_qubit_synthesis._polar_angle` answers "does this value have a number",
+    `static_real_angle` answers "does this value have a number",
     which a one-element array also does. This asks the narrower question a fold
     needs: is this value *the* angle. Only a true scalar passes, and the import is
     local for the same reason `pipeline.remove_identity_gates` uses one --
@@ -364,9 +394,7 @@ def _scalar_angle(value: Any) -> float | None:
 
     if getattr(value, "ndim", 0) != 0:
         return None
-    from .one_qubit_synthesis import _polar_angle
-
-    return _polar_angle(value)
+    return static_real_angle(value)
 
 
 def _as_complex_matrix(matrix: Any) -> Matrix | None:
@@ -475,11 +503,16 @@ def _block_product(
 ) -> Matrix | None:
     """The exact product of one block, or None when any member is unreadable."""
 
-    product = _IDENTITY
+    matrices: list[Matrix] = []
     for instruction in instructions:
         matrix = _lifted_matrix(instruction, pair)
         if matrix is None:
             return None
+        matrices.append(matrix)
+    if _rust_block_product is not None:
+        return _rust_block_product(matrices)
+    product = _IDENTITY
+    for matrix in matrices:
         product = _matmul(matrix, product)
     return product
 
@@ -524,7 +557,11 @@ def _draws_in_as_leading_member(
 
     if len(instruction.wires) != 1 or instruction.wires[0] not in pair:
         return False
-    return _lifted_matrix(instruction, pair) is not None
+    from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
+
+    # Membership only needs a readable factor. Build its Kronecker product
+    # when composing the admitted block, using the pair's operand order.
+    return _one_qubit_matrix(instruction) is not None
 
 
 def _joins_pair(instruction: Instruction, pair: tuple[int, ...]) -> bool:
@@ -666,6 +703,38 @@ def _two_qubit_sub_runs(
     return runs
 
 
+_BlockKey = tuple[tuple[str, tuple[int, ...], tuple[tuple[str, str], ...]], ...]
+
+
+def _block_key(
+    instructions: Sequence[Instruction], pair: tuple[int, ...]
+) -> _BlockKey | None:
+    """Identify immutable scalar gate blocks independently of physical qubits.
+
+    Matrices, tensor parameters and other caller-owned values are not cached.
+    Exact numeric spellings retain signed zero and avoid tolerance-based keys.
+    Metadata is attached separately when a verified replacement is instantiated.
+    """
+    members = []
+    for instruction in instructions:
+        if instruction.matrix is not None or any(
+            type(value) not in (int, float) or not math.isfinite(value)
+            for value in instruction.params.values()
+        ):
+            return None
+        members.append(
+            (
+                canonical_opcode(instruction.name),
+                tuple(pair.index(wire) for wire in instruction.wires),
+                tuple(
+                    (name, repr(value))
+                    for name, value in sorted(instruction.params.items())
+                ),
+            )
+        )
+    return tuple(members)
+
+
 def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     """Collapse each block over one ordered qubit pair into one exact gate.
 
@@ -746,25 +815,43 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
         closed_blocks.append((pair, members))
 
     replaced: list[Instruction | None] = list(output)
+    # A phase/arithmetic lowering repeats the same local blocks on many pairs.
+    # Reuse the exact solver result only within this pass; no program, mutable
+    # parameter or matrix survives into a later compilation through this cache.
+    replacements: dict[_BlockKey, tuple[Instruction, ...] | None] = {}
+
+    def solve(
+        positions: Sequence[int], pair: tuple[int, ...]
+    ) -> tuple[Instruction, ...] | None:
+        instructions = [output[position] for position in positions]
+        metadata = instructions[0].metadata
+        key = _block_key(instructions, pair)
+        if key is not None and key in replacements:
+            cached = replacements[key]
+            if cached is None:
+                return None
+            return tuple(
+                replace(item, wires=pair, metadata=metadata) for item in cached
+            )
+        result = _replacement(instructions, pair=pair, metadata=metadata)
+        if key is not None:
+            replacements[key] = result
+        return result
+
     for pair, members in closed_blocks:
         # Program order: the assembly appends members in the order the program puts
         # them in and the sub-run splitter reads that order, so an out-of-order member
         # list would split a block into the wrong sub-runs rather than fail.
         positions = sorted(members)
-        block = _replacement(
-            [output[position] for position in positions],
-            pair=pair,
-            metadata=output[positions[0]].metadata,
-        )
+        block = solve(positions, pair)
         if block is not None:
             _write_replacement(replaced, positions, block)
             continue
         for run in _two_qubit_sub_runs(positions, output):
-            narrower = _replacement(
-                [output[position] for position in run],
-                pair=pair,
-                metadata=output[run[0]].metadata,
-            )
+            # An all-two-qubit block is its own fallback and already declined.
+            if run == positions:
+                continue
+            narrower = solve(run, pair)
             if narrower is not None:
                 _write_replacement(replaced, run, narrower)
     return replace(

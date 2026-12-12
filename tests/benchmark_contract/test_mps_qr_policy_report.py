@@ -7,7 +7,9 @@ from benchmarks.audit_results import audit_paths
 
 pytestmark = pytest.mark.benchmark_contract
 
-REPORT = Path("benchmarks/results/smoke/release_candidates/mps_qr_policy/summary.json")
+REPORT = Path(
+    "artifacts/benchmarks/smoke/release_candidates/mps_qr_policy/summary.json"
+)
 
 
 def test_mps_qr_policy_report_preserves_no_truncation_accuracy():

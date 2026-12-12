@@ -22,7 +22,7 @@
     "measurement_identity_is_program_fingerprint": true
   },
   "noise_rules": {
-    "accepted_type": "flagquantum.noise.NoiseModel",
+    "accepted_type": "flagquantum.core.noise.NoiseModel",
     "stable_modes": ["auto", "density_matrix"],
     "serialized_in_plan_extension": true,
     "identity_verified_before_execution": true,

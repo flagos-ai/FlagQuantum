@@ -18,7 +18,7 @@ compile or execution path:
 * compilation stays
   :func:`flagquantum.compiler.lowering.target_legalization.legalize_circuit_for_target`
   with ``backend="provider"``, and execution stays an already-admitted backend
-  route plus a :class:`flagquantum.noise.NoiseModel`.
+  route plus a :class:`flagquantum.core.noise.NoiseModel`.
 
 :class:`TargetDescription` is a new type only because no existing authoritative
 type takes this input.  A snapshot is the *result* of validation and carries no
@@ -36,7 +36,8 @@ from math import isfinite
 from types import MappingProxyType
 from typing import Any
 
-from ...core.operator_schema import canonical_opcode, get_operator_schema
+from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+
 from ...core.target_capabilities import (
     AUTHORITATIVE_STATIC_DECLARATION_ALLOWED,
     CAPABILITY_NAMES,

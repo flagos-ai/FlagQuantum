@@ -1349,7 +1349,7 @@ def test_default_runtime_plan_path_is_not_imported_or_changed() -> None:
 
     plan = fq.plan(
         fq.Circuit(1).h(0),
-        options=fq.ExecutionOptions(mode="statevector", device="cpu"),
+        options=fq.ExecutionOptions(method="statevector", device="cpu"),
     )
 
     assert plan.to_dict()["decision"]["device"] == "cpu"
@@ -1362,7 +1362,7 @@ def test_execution_plan_precision_becomes_a_mandatory_observed_requirement() -> 
     plan = fq.plan(
         fq.Circuit(1).h(0),
         options=fq.ExecutionOptions(
-            mode="statevector", device="cpu", precision="complex128"
+            method="statevector", device="cpu", precision="complex128"
         ),
     )
     base = _requirements(
@@ -1391,7 +1391,7 @@ def test_execution_plan_matching_rejects_a_lower_precision_candidate() -> None:
     plan = fq.plan(
         fq.Circuit(1).h(0),
         options=fq.ExecutionOptions(
-            mode="statevector", device="cpu", precision="complex128"
+            method="statevector", device="cpu", precision="complex128"
         ),
     )
     exact = _candidate(
@@ -1437,7 +1437,7 @@ def test_execution_plan_matching_rejects_a_conflicting_route_intent() -> None:
     plan = fq.plan(
         fq.Circuit(1).h(0),
         options=fq.ExecutionOptions(
-            mode="statevector", device="cpu", precision="complex128"
+            method="statevector", device="cpu", precision="complex128"
         ),
     )
     conflicting_intent = replace(_CPU_ROUTE_INTENT, effective_precision="complex64")

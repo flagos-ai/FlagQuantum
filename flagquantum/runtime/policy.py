@@ -14,23 +14,21 @@ ObservableKind = Literal["z", "z_sum", "hamiltonian"]
 
 
 def _module_execution_defaults() -> ExecutionOptions:
-    return ExecutionOptions(mode="statevector", backend="pytorch")
+    return ExecutionOptions(method="statevector", backend="pytorch")
 
 
 @dataclass(frozen=True, init=False)
 class RuntimePolicy:
     """Module execution options plus training-specific observable policy."""
 
-    execution_options: ExecutionOptions = field(
-        default_factory=_module_execution_defaults
-    )
+    options: ExecutionOptions = field(default_factory=_module_execution_defaults)
     observable: ObservableKind = "z"
     observable_qubits: tuple[int, ...] = (0,)
     correctness_debug: bool = False
 
     def __init__(
         self,
-        execution_options: ExecutionOptions | Omitted = OMITTED,
+        options: ExecutionOptions | Omitted = OMITTED,
         observable: ObservableKind = "z",
         observable_qubits: tuple[int, ...] | Omitted = OMITTED,
         correctness_debug: bool = False,
@@ -44,11 +42,9 @@ class RuntimePolicy:
             observable_qubits = observable_wires
         selected = (0,) if isinstance(observable_qubits, Omitted) else observable_qubits
         options = (
-            _module_execution_defaults()
-            if isinstance(execution_options, Omitted)
-            else execution_options
+            _module_execution_defaults() if isinstance(options, Omitted) else options
         )
-        object.__setattr__(self, "execution_options", options)
+        object.__setattr__(self, "options", options)
         object.__setattr__(self, "observable", observable)
         object.__setattr__(self, "observable_qubits", selected)
         object.__setattr__(self, "correctness_debug", correctness_debug)
@@ -61,8 +57,8 @@ class RuntimePolicy:
         return self.observable_qubits
 
     def __post_init__(self) -> None:
-        if not isinstance(self.execution_options, ExecutionOptions):
-            raise TypeError("execution_options must be an ExecutionOptions")
+        if not isinstance(self.options, ExecutionOptions):
+            raise TypeError("options must be an ExecutionOptions")
         if self.observable not in {"z", "z_sum", "hamiltonian"}:
             raise ValidationError(
                 f"unsupported fq.Module observable {self.observable!r}"
@@ -77,22 +73,22 @@ class RuntimePolicy:
             raise TypeError("correctness_debug must be a bool")
 
     @property
-    def mode(self) -> str:
-        return self.execution_options.mode or "statevector"
+    def method(self) -> str:
+        return self.options.method or "statevector"
 
     @property
     def backend(self) -> str:
-        return self.execution_options.backend or "pytorch"
+        return self.options.backend or "pytorch"
 
     @property
     def allow_backend_fallback(self) -> bool:
-        return bool(self.execution_options.allow_backend_fallback)
+        return bool(self.options.allow_backend_fallback)
 
     def to_dict(self) -> dict[str, object]:
         return {
             "schema": "flagquantum.runtime_policy",
             "version": "2.0",
-            "execution_options": self.execution_options.to_dict(),
+            "options": self.options.to_dict(),
             "observable": self.observable,
             "observable_qubits": list(self.observable_qubits),
             "correctness_debug": self.correctness_debug,
@@ -113,7 +109,7 @@ class RuntimePolicy:
                 raise ValidationError("conflicting runtime policy qubit fields")
             values["observable_qubits"] = values.pop("observable_wires")
         expected = {
-            "execution_options",
+            "options",
             "observable",
             "observable_qubits",
             "correctness_debug",
@@ -124,7 +120,7 @@ class RuntimePolicy:
                 "unknown runtime policy field(s): " + ", ".join(sorted(unknown))
             )
         return cls(
-            execution_options=ExecutionOptions.from_dict(values["execution_options"]),
+            options=ExecutionOptions.from_dict(values["options"]),
             observable=values.get("observable", "z"),
             observable_qubits=tuple(values.get("observable_qubits", (0,))),
             correctness_debug=values.get("correctness_debug", False),

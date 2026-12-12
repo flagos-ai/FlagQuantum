@@ -7,25 +7,25 @@ Reproduce on local CPU with simulated JAX devices:
 
   PowerShell:
     $env:XLA_FLAGS="--xla_force_host_platform_device_count=8"
-    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output benchmarks/results/statevector_pmap_all_to_all_cpu8.json
+    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_cpu8.json
 
   Bash:
-    XLA_FLAGS=--xla_force_host_platform_device_count=8 python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output benchmarks/results/statevector_pmap_all_to_all_cpu8.json
+    XLA_FLAGS=--xla_force_host_platform_device_count=8 python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_cpu8.json
 
 Reproduce on one 4-GPU node:
 
-    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 4 --n-wires 8 --layers 2 --iters 50 --warmup 10 --json-output benchmarks/results/statevector_pmap_all_to_all_4gpu.json
+    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 4 --n-wires 8 --layers 2 --iters 50 --warmup 10 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_4gpu.json
 
 Reproduce on one 8-GPU node:
 
-    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 10 --layers 2 --iters 50 --warmup 10 --json-output benchmarks/results/statevector_pmap_all_to_all_8gpu.json
+    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 10 --layers 2 --iters 50 --warmup 10 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_8gpu.json
 
 Reproduce shard_map mesh backward on one 4-GPU node or 4 simulated CPU devices:
 
     python benchmarks/statevector_pmap_all_to_all_profile.py --backward-backend shard_map \
         --transport-pattern pair_exchange --world-size 4 --n-wires 8 --layers 2 \
         --iters 20 --warmup 5 \
-        --json-output benchmarks/results/statevector_shard_map_pair_exchange_4gpu.json
+        --json-output artifacts/benchmarks/statevector_shard_map_pair_exchange_4gpu.json
 
 Reproduce on two 8-GPU nodes with one Python process per node:
 
@@ -34,7 +34,7 @@ Reproduce on two 8-GPU nodes with one Python process per node:
         --jax-coordinator-address <node0-ip>:12355 --jax-num-processes 2 --jax-process-id 0 \
         --jax-local-device-ids 0,1,2,3,4,5,6,7 \
         --world-size 16 --n-wires 12 --layers 2 --iters 50 --warmup 10 \
-        --json-output benchmarks/results/statevector_pmap_all_to_all_2node16gpu.json
+        --json-output artifacts/benchmarks/statevector_pmap_all_to_all_2node16gpu.json
 
     # node 1
     python benchmarks/statevector_pmap_all_to_all_profile.py --jax-distributed \
@@ -65,28 +65,27 @@ os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 import torch
 
-
 REPRO_COMMANDS = """
 CPU 8-device local pmap:
   PowerShell:
     $env:XLA_FLAGS="--xla_force_host_platform_device_count=8"
-    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output benchmarks/results/statevector_pmap_all_to_all_cpu8.json
+    python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_cpu8.json
 
   Bash:
-    XLA_FLAGS=--xla_force_host_platform_device_count=8 python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output benchmarks/results/statevector_pmap_all_to_all_cpu8.json
+    XLA_FLAGS=--xla_force_host_platform_device_count=8 python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 8 --layers 2 --iters 10 --warmup 2 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_cpu8.json
 
 Single-node 4-GPU pmap:
-  python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 4 --n-wires 8 --layers 2 --iters 50 --warmup 10 --json-output benchmarks/results/statevector_pmap_all_to_all_4gpu.json
+  python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 4 --n-wires 8 --layers 2 --iters 50 --warmup 10 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_4gpu.json
 
 Single-node 8-GPU pmap:
-  python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 10 --layers 2 --iters 50 --warmup 10 --json-output benchmarks/results/statevector_pmap_all_to_all_8gpu.json
+  python benchmarks/statevector_pmap_all_to_all_profile.py --world-size 8 --n-wires 10 --layers 2 --iters 50 --warmup 10 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_8gpu.json
 
 Single-node 4-GPU shard_map pair-exchange:
-  python benchmarks/statevector_pmap_all_to_all_profile.py --backward-backend shard_map --transport-pattern pair_exchange --world-size 4 --n-wires 8 --layers 2 --iters 20 --warmup 5 --json-output benchmarks/results/statevector_shard_map_pair_exchange_4gpu.json
+  python benchmarks/statevector_pmap_all_to_all_profile.py --backward-backend shard_map --transport-pattern pair_exchange --world-size 4 --n-wires 8 --layers 2 --iters 20 --warmup 5 --json-output artifacts/benchmarks/statevector_shard_map_pair_exchange_4gpu.json
 
 Two-node 16-GPU pmap, one Python process per node:
   node 0:
-    python benchmarks/statevector_pmap_all_to_all_profile.py --jax-distributed --jax-coordinator-address <node0-ip>:12355 --jax-num-processes 2 --jax-process-id 0 --jax-local-device-ids 0,1,2,3,4,5,6,7 --world-size 16 --n-wires 12 --layers 2 --iters 50 --warmup 10 --json-output benchmarks/results/statevector_pmap_all_to_all_2node16gpu.json
+    python benchmarks/statevector_pmap_all_to_all_profile.py --jax-distributed --jax-coordinator-address <node0-ip>:12355 --jax-num-processes 2 --jax-process-id 0 --jax-local-device-ids 0,1,2,3,4,5,6,7 --world-size 16 --n-wires 12 --layers 2 --iters 50 --warmup 10 --json-output artifacts/benchmarks/statevector_pmap_all_to_all_2node16gpu.json
   node 1:
     python benchmarks/statevector_pmap_all_to_all_profile.py --jax-distributed --jax-coordinator-address <node0-ip>:12355 --jax-num-processes 2 --jax-process-id 1 --jax-local-device-ids 0,1,2,3,4,5,6,7 --world-size 16 --n-wires 12 --layers 2 --iters 50 --warmup 10
 """
@@ -103,18 +102,24 @@ def _is_power_of_two(value: int) -> bool:
 
 def _rank_bits(world_size: int) -> int:
     if not _is_power_of_two(int(world_size)):
-        raise ValueError("--world-size must be a power of two for qubit-address pmap all-to-all.")
+        raise ValueError(
+            "--world-size must be a power of two for qubit-address pmap all-to-all."
+        )
     return int(math.log2(int(world_size)))
 
 
 def _sharded_wires(n_wires: int, world_size: int) -> tuple[int, ...]:
     bits = _rank_bits(int(world_size))
     if int(n_wires) <= bits:
-        raise ValueError("n_wires must be larger than log2(world_size) so each shard has local amplitudes.")
+        raise ValueError(
+            "n_wires must be larger than log2(world_size) so each shard has local amplitudes."
+        )
     return tuple(range(int(n_wires) - bits, int(n_wires)))
 
 
-def _parameter_count(n_wires: int, world_size: int, layers: int, *, transport_pattern: str) -> int:
+def _parameter_count(
+    n_wires: int, world_size: int, layers: int, *, transport_pattern: str
+) -> int:
     sharded = _sharded_wires(int(n_wires), int(world_size))
     per_layer = 2 * int(n_wires)
     if str(transport_pattern) == "all_to_all":
@@ -158,7 +163,9 @@ def _build_sharded_transport_circuit(
             if int(n_wires) >= 2:
                 circuit.cx(0, 1)
         else:
-            raise ValueError("transport_pattern must be 'all_to_all' or 'pair_exchange'.")
+            raise ValueError(
+                "transport_pattern must be 'all_to_all' or 'pair_exchange'."
+            )
     return circuit
 
 
@@ -177,7 +184,11 @@ def _time_call(fn: Any, *, warmup: int, iters: int) -> tuple[Any, float, float]:
         last = fn()
         times.append(time.perf_counter() - start)
     assert last is not None
-    return last, float(sum(times) / len(times)), float(first_seconds if first_seconds is not None else times[0])
+    return (
+        last,
+        float(sum(times) / len(times)),
+        float(first_seconds if first_seconds is not None else times[0]),
+    )
 
 
 def _block_result(result: Any) -> Any:
@@ -230,9 +241,13 @@ def _environment(jax: Any) -> dict[str, Any]:
         "torch": torch.__version__,
         "jax": getattr(jax, "__version__", None),
         "cuda_available": bool(torch.cuda.is_available()),
-        "cuda_device_count": int(torch.cuda.device_count()) if torch.cuda.is_available() else 0,
+        "cuda_device_count": (
+            int(torch.cuda.device_count()) if torch.cuda.is_available() else 0
+        ),
         "xla_flags": os.environ.get("XLA_FLAGS"),
-        "xla_python_client_preallocate": os.environ.get("XLA_PYTHON_CLIENT_PREALLOCATE"),
+        "xla_python_client_preallocate": os.environ.get(
+            "XLA_PYTHON_CLIENT_PREALLOCATE"
+        ),
     }
 
 
@@ -252,9 +267,19 @@ def main() -> None:
     parser.add_argument("--iters", type=int, default=20)
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--complex-bytes", type=int, choices=(8, 16), default=8)
-    parser.add_argument("--distributed-profile", choices=("production", "development"), default="production")
-    parser.add_argument("--backward-backend", choices=("pmap", "shard_map"), default="pmap")
-    parser.add_argument("--transport-pattern", choices=("all_to_all", "pair_exchange"), default="all_to_all")
+    parser.add_argument(
+        "--distributed-profile",
+        choices=("production", "development"),
+        default="production",
+    )
+    parser.add_argument(
+        "--backward-backend", choices=("pmap", "shard_map"), default="pmap"
+    )
+    parser.add_argument(
+        "--transport-pattern",
+        choices=("all_to_all", "pair_exchange"),
+        default="all_to_all",
+    )
     parser.add_argument("--skip-reference", action="store_true")
     parser.add_argument("--max-reference-wires", type=int, default=14)
     parser.add_argument("--loss-atol", type=float, default=1e-5)
@@ -301,7 +326,9 @@ def main() -> None:
             "XLA_FLAGS=--xla_force_host_platform_device_count=<world_size> before launching Python."
         )
     if not local_devices:
-        raise RuntimeError("Every participating JAX process must own at least one local device.")
+        raise RuntimeError(
+            "Every participating JAX process must own at least one local device."
+        )
     sharded = _sharded_wires(int(args.n_wires), int(args.world_size))
     param_count = _parameter_count(
         int(args.n_wires),
@@ -338,7 +365,9 @@ def main() -> None:
             )
         )
 
-    result, avg_seconds, first_seconds = _time_call(run_profile, warmup=int(args.warmup), iters=int(args.iters))
+    result, avg_seconds, first_seconds = _time_call(
+        run_profile, warmup=int(args.warmup), iters=int(args.iters)
+    )
     result_summary = result.summary()
     comparison: dict[str, Any]
     reference_payload: dict[str, Any] | None = None
@@ -362,7 +391,8 @@ def main() -> None:
         grad_max_abs_error = float(torch.max(torch.abs(grad - ref_grad)).item())
         status = (
             "ok"
-            if loss_abs_error <= float(args.loss_atol) and grad_max_abs_error <= float(args.grad_atol)
+            if loss_abs_error <= float(args.loss_atol)
+            and grad_max_abs_error <= float(args.grad_atol)
             else "precision_mismatch"
         )
         comparison = {
@@ -375,7 +405,9 @@ def main() -> None:
         reference_payload = {
             "backend": "flagquantum_jax_rank_local_reference",
             "loss": float(ref_value.detach().cpu().item()),
-            "gradient_norm": float(torch.linalg.vector_norm(ref_grad.detach().cpu()).item()),
+            "gradient_norm": float(
+                torch.linalg.vector_norm(ref_grad.detach().cpu()).item()
+            ),
         }
 
     payload = {
@@ -401,7 +433,9 @@ def main() -> None:
         "jax_process_index": int(jax.process_index()),
         "jax_local_device_count": len(local_devices),
         "jax_global_device_count": len(global_devices),
-        "claim_evidence_type": result_summary.get("claim_evidence_type", "development_smoke"),
+        "claim_evidence_type": result_summary.get(
+            "claim_evidence_type", "development_smoke"
+        ),
         "release_gate_allowed": bool(result_summary.get("release_gate_allowed", False)),
         "distribution_semantics": result_summary["distribution_semantics"],
         "scalability_claim_allowed": bool(result_summary["scalability_claim_allowed"]),
@@ -415,20 +449,32 @@ def main() -> None:
         "local_memory_bytes_by_rank": result_summary["local_memory_bytes_by_rank"],
         "communication_bytes": result_summary["estimated_transfer_bytes"],
         "estimated_transfer_bytes": result_summary["estimated_transfer_bytes"],
-        "intra_node_communication_bytes": result_summary["intra_node_communication_bytes"],
-        "inter_node_communication_bytes": result_summary["inter_node_communication_bytes"],
-        "peak_intermediate_bytes": max(result_summary["local_memory_bytes_by_rank"], default=0),
+        "intra_node_communication_bytes": result_summary[
+            "intra_node_communication_bytes"
+        ],
+        "inter_node_communication_bytes": result_summary[
+            "inter_node_communication_bytes"
+        ],
+        "peak_intermediate_bytes": max(
+            result_summary["local_memory_bytes_by_rank"], default=0
+        ),
         "single_gpu_expected_oom": False,
         "capacity_baseline_device": "not_measured",
         "capacity_failure_reason": "not_measured",
         "optimizer_update_semantics": "not_measured",
         "training_step_count": 0,
-        "gradient_distribution_semantics": result_summary.get("gradient_distribution_semantics", "incomplete"),
+        "gradient_distribution_semantics": result_summary.get(
+            "gradient_distribution_semantics", "incomplete"
+        ),
         "flagquantum_sharded_statevector": {
             "avg_seconds": avg_seconds,
             "first_loss_grad_seconds": first_seconds,
             "loss": float(result.torch_value(like=params).detach().cpu().item()),
-            "gradient_norm": float(torch.linalg.vector_norm(result.torch_gradient(like=params).detach().cpu()).item()),
+            "gradient_norm": float(
+                torch.linalg.vector_norm(
+                    result.torch_gradient(like=params).detach().cpu()
+                ).item()
+            ),
             "summary": result_summary,
         },
         "reference": reference_payload,
@@ -437,7 +483,8 @@ def main() -> None:
     payload["conclusion"] = {
         "headline": (
             f"FlagQuantum JAX {args.backward_backend} statevector backward is precision-aligned and sharded across devices."
-            if comparison["status"] in {"ok", "reference_skipped"} and payload["release_gate_allowed"]
+            if comparison["status"] in {"ok", "reference_skipped"}
+            and payload["release_gate_allowed"]
             else f"FlagQuantum JAX {args.backward_backend} statevector backward is not yet promotable for this run."
         ),
         "recommended_claim": (

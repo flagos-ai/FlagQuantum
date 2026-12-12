@@ -19,8 +19,8 @@ Runtime or creating one extension module per optimization.
 ## Decision
 
 - Native numerical sources live below the owning Simulation package in
-  `flagquantum/simulation/native_cpu/csrc/`.
-- One private extension module, `flagquantum.simulation.native_cpu._C`, registers
+  `flagquantum/simulation/kernels/native_cpu/csrc/`.
+- One private extension module, `flagquantum.simulation.kernels.native_cpu._C`, registers
   internal operators through the PyTorch dispatcher.
 - Runtime may select the operator, but numerical implementation remains owned
   by Simulation.
@@ -57,3 +57,11 @@ clean-wheel/source-install checks remain required CI gates.
 The repository owner authorized implementation of the native fused CPU adjoint
 kernel and this package-local organization on 2026-09-28. Approval is limited
 to the internal vertical slice described above.
+
+## Physical owner migration
+
+The approved repository structure migration places these same internal operators
+under `simulation/kernels/native_cpu/`. The private implementation boundary and
+original approval scope above are unchanged. See the
+[native CPU relocation declaration](../../development/migration/native-cpu-kernel-ownership.md)
+for packaging, loader, ABI and installed-artifact acceptance.

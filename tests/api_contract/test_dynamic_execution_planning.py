@@ -8,10 +8,10 @@ import pytest
 import torch
 
 import flagquantum as fq
+import flagquantum.core.noise as fqn_noise
 import flagquantum.errors as fqe
-import flagquantum.noise as fqn
+from flagquantum.core.operators.channels import bit_flip_channel
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.noise import bit_flip_channel
 from flagquantum.runtime.execution_plan_contract import (
     ExecutionPlanContractError,
     plan_program,
@@ -35,7 +35,7 @@ def test_dynamic_plan_is_deterministic_and_uses_existing_plan_v1() -> None:
     assert isinstance(first, fq.ExecutionPlan)
     assert first.schema_version == "1.0"
     assert first.identity == second.identity
-    assert first.mode == "statevector"
+    assert first.method == "statevector"
     assert first.backend == "pytorch"
     assert first.device == "cpu"
     assert first.world_size == 1
@@ -65,7 +65,7 @@ def test_dynamic_plan_round_trip_preserves_program_options_and_identity() -> Non
     assert source.measurements == ()
     assert payload["resolved_options"]["shots"] == 64
     assert payload["resolved_options"]["seed"] == 11
-    assert payload["decision"]["mode"] == "statevector"
+    assert payload["decision"]["method"] == "statevector"
 
 
 def test_dynamic_plan_tampering_still_fails_under_plan_v1() -> None:
@@ -99,7 +99,7 @@ def test_dynamic_plan_and_direct_run_use_the_same_stable_result_contract() -> No
     ("options", "message"),
     (
         (fq.ExecutionOptions(), "requires a positive shots"),
-        (fq.ExecutionOptions(shots=8, mode="mps"), "mode='auto' only"),
+        (fq.ExecutionOptions(shots=8, method="mps"), "mode='auto' only"),
         (
             fq.ExecutionOptions(shots=8, backend="jax"),
             "backend='auto' or backend='pytorch' only",
@@ -169,7 +169,7 @@ def test_dynamic_planning_validates_classical_reads_before_option_resolution() -
 
 
 def test_dynamic_planning_keeps_noise_closed_until_execution_support_lands() -> None:
-    noise_model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    noise_model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     with pytest.raises(fqe.CapabilityError, match="does not yet support noise"):
         fq.plan(

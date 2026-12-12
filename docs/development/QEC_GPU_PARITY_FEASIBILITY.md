@@ -70,7 +70,7 @@ the Linux GPU research timings below.
 
 ## Observations and decision
 
-[Protocol, observer/controllers, all raw observations and interruptions](evidence/qec_gpu_parity_feasibility_20261025.json)
+[Protocol, observer/controllers, all raw observations and interruptions](../../artifacts/validation/qec_gpu_parity_feasibility_20261025.json)
 retain 33 completed processes out of 36 planned. Both hosts completed all six
 processes for batches 128 and 4,096. The a800-172 host completed all 18 processes
 in 358.127 seconds. On a800-171, a foreign compute process appeared on the

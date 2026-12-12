@@ -17,11 +17,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import flagquantum_benchmarks as runners
 import pytest
 import torch
-
-import flagquantum.benchmarking as runners
-from flagquantum.benchmarking.statevector_cpu_paths import (
+from flagquantum_benchmarks.statevector_cpu_paths import (
     CASES,
     SCHEMA,
     _direct_marginal_probabilities,
@@ -284,7 +283,7 @@ def test_marginal_case_reference_reads_a_freshly_simulated_state(
     Every state the reference reduces must therefore be one it just simulated,
     which is observable as a distinct tensor each time.
     """
-    from flagquantum.benchmarking import statevector_cpu_paths as module
+    from flagquantum_benchmarks import statevector_cpu_paths as module
 
     reduced: list[torch.Tensor] = []
     original = module._direct_marginal_probabilities
@@ -319,7 +318,7 @@ def test_marginal_case_does_not_depend_on_the_circuit_inputs_tensor():
 
 def test_rotation_case_fails_closed_when_a_kernel_result_is_corrupted(monkeypatch):
     """A case whose output stops matching its reference must fail the payload."""
-    from flagquantum.benchmarking import statevector_cpu_paths as module
+    from flagquantum_benchmarks import statevector_cpu_paths as module
 
     real_sequential_reference = module.sequential_reference
 
@@ -334,7 +333,7 @@ def test_rotation_case_fails_closed_when_a_kernel_result_is_corrupted(monkeypatc
 
 def test_cpu_paths_payload_satisfies_the_shared_result_contract(tmp_path):
     """The payload must survive the writer every benchmark result goes through."""
-    from flagquantum.benchmarking.contract import validate_payload, write_json_atomic
+    from flagquantum_benchmarks.contract import validate_payload, write_json_atomic
 
     payload = _small_run(cases=["cx_chain"])
     validate_payload(payload)
@@ -353,7 +352,7 @@ def test_cpu_paths_cli_writes_a_contract_payload_and_reports_its_verdict(tmp_pat
         [
             sys.executable,
             "-m",
-            "flagquantum.benchmarking",
+            "flagquantum_benchmarks",
             "run",
             "statevector_cpu_paths",
             "--n-wires",
@@ -384,7 +383,7 @@ def test_cpu_paths_cli_writes_a_contract_payload_and_reports_its_verdict(tmp_pat
 def test_cpu_paths_runner_reports_a_nonzero_exit_code_when_a_case_is_wrong(
     monkeypatch, capsys
 ):
-    from flagquantum.benchmarking import statevector_cpu_paths as module
+    from flagquantum_benchmarks import statevector_cpu_paths as module
 
     real_sequential_reference = module.sequential_reference
     monkeypatch.setattr(

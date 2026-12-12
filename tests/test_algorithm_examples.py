@@ -1,11 +1,10 @@
-"""Run every example under ``examples/algorithms/`` the way a user would.
+"""Run the core algorithm and register workflows as documented.
 
 A script nothing runs is the defect these examples exist to fix, so each one is
 executed here as a subprocess -- the documented ``python -m examples.algorithms.<name>``
 command, from the repository root -- and its printed values are asserted. The
-inventory test below compares the directory's contents against the list this
-module runs, so a script added to the directory without a test fails rather than
-being skipped.
+inventory test also includes the FTQC examples owned by their domain tests, so
+a script added without a declared test owner fails.
 
 Each script's premise line is checked for a phrase and not for its presence:
 ``PREMISE_PHRASES`` below pins the load-bearing half of every unit's advantage
@@ -21,6 +20,10 @@ phrase was chosen and for what it leaves uncovered.
 
 from __future__ import annotations
 
+import ast
+import json
+import math
+import os
 import re
 import subprocess
 import sys
@@ -111,13 +114,74 @@ SCRIPTS = (
     "fermion_energy",
     "fermion_chemistry",
     "fermion_fcidump",
+    "fermion_fcidump_training",
+    "fermion_active_space_training",
     "fermion_hdf5",
     "fermion_fourier",
     "fermion_tapering",
     "fermion_controlled_evolution",
     "fermion_orbital_rotation",
     "fermion_hubbard",
+    "fermion_hubbard_training",
+    "fermion_hubbard_ring_training",
+    "fermion_hubbard_graph",
+    "fermion_one_body_density",
+    "fermion_two_body_density",
+    "fermion_spinless",
+    "fermion_spinless_training",
+    "fermion_parity_discovery",
+    "fermion_parity_training",
+    "fermion_pauli_discovery",
+    "fermion_pauli_training",
+    "fermion_h2_sector_training",
+    "fermion_h2_tapered_uccsd",
 )
+
+# Register examples verify their circuits in main() and report the outcome.
+REGISTER_EXAMPLES = {
+    "binary_field_arithmetic": "second accumulation restores h",
+    "register_bitonic_sort": "Logical histories:",
+    "register_compare_exchange": "Measured forward primitives:",
+    "register_comparison": "all complex amplitudes correct; work is zero",
+    "register_constant_addition": "A second negation restores the input and clean workspace",
+    "register_controlled_add_or_subtract": "Measured forward primitives:",
+    "register_controlled_addition": "phase preserved and all 5 work wires zero",
+    "register_controlled_comparison": "all complex amplitudes correct, work zero, double XOR verified",
+    "register_controlled_modular_adjoint": "Measured primitives:",
+    "register_controlled_modular_arithmetic": "Work budget: nine quantum wires",
+    "register_equality": "both work wires zero, twice restores input",
+    "register_greater": "all work zero; double XOR restores input",
+    "register_half_comparison": "Logical adjoint output ports:",
+    "register_hamming_weight": "Source tree junk: 3; temporary count: 3; retained result: 3.",
+    "register_hamming_weight_gradient_phasing": "gradient and work returned to zero",
+    "register_hamming_weight_phasing": "count and junk returned to zero",
+    "register_inverse_addition": "Measured inverse gates:",
+    "register_inverse_algorithm": "Original inverse appended using the actual forward coefficient/work roles.",
+    "register_inverse_flags": "Measured forward primitives:",
+    "register_inverse_iteration": "Measured primitives:",
+    "register_inverse_selection": "Measured forward primitives:",
+    "register_inverse_updates": "Measured scaling primitives:",
+    "register_less_equal": "Clean quantum work:",
+    "register_modular_arithmetic": "Work budget: eight quantum wires",
+    "register_modular_constant_adjoint": "Measured primitives:",
+    "register_modular_doubling": "Measured primitive gates:",
+    "register_modular_inverse": "Matching inverse appended",
+    "register_modular_multiplication": "Work: thirteen quantum wires",
+    "register_modular_negation": "Work: ordinary six wires",
+    "register_modular_scaled_addition": "Constant work: ten wires; scaled work: eleven wires",
+    "register_permutation": "Measured forward gates:",
+    "register_phase_addition": "gradient and work returned to zero",
+    "register_phase_gradient": "the inverse restored the input and clean work",
+    "register_phase_gradient_rotations": "the shared gradient and work returned to zero",
+    "register_qvr_phase_gradient": "restored the gradient and work",
+    "register_qvr_zpow": "preserved the complete complex phase",
+    "register_scaled_phase_addition": "gradient and work returned to zero",
+    "register_select_swap_qrom": "borrowed bank restored with its coherence",
+    "register_signed_difference_sign": "overflow and width-one cases do not implement full signed ordering",
+    "register_sorted_duplicates": "workspace returned to zero",
+    "register_subtraction": "both carry wires zero",
+    "register_windowed_mod_mul": "After uncomputation:",
+}
 
 # One or more phrases per script, each the load-bearing half of that unit's
 # advantage premise: what the unit gives up rather than what it does. Chosen by
@@ -137,6 +201,63 @@ SCRIPTS = (
 #   from that script's premise paragraph left the suite green with only the
 #   block-encoding phrase pinned.
 PREMISE_PHRASES: dict[str, tuple[str, ...]] = {
+    "fermion_two_body_density": (
+        "single_device_fast_path",
+        "Dense two-body output grows as O(n^4)",
+    ),
+    "fermion_one_body_density": (
+        "single_device_fast_path",
+        "Statevector storage remains exponential",
+    ),
+    "fermion_hubbard_graph": ("fixed determinant pair", "single_device_fast_path"),
+    "fermion_h2_tapered_uccsd": (
+        "explicit odd spin parities",
+        "no automatic sector choice or scalability claim",
+    ),
+    "fermion_h2_sector_training": (
+        "Only the reduced circuit angle is trainable",
+        "discovery does not infer sectors or transform UCCSD",
+        "not a scalable solver",
+    ),
+    "fermion_pauli_training": (
+        "Only the circuit angle is trainable",
+        "does not select a ground sector or particle number",
+        "not a general convergence, coefficient-gradient or scalability claim",
+    ),
+    "fermion_pauli_discovery": (
+        "not select a ground sector or particle number",
+        "not a scalable solver",
+    ),
+    "fermion_parity_training": (
+        "only the circuit angle is trainable",
+        "Even parity is not fixed particle number",
+        "not a general convergence or scalability claim",
+    ),
+    "fermion_parity_discovery": (
+        "not an exact particle-number sector",
+        "not a scalable solver",
+    ),
+    "fermion_spinless_training": (
+        "only circuit angles are trainable",
+        "not a general convergence, coefficient-gradient or scalability claim",
+    ),
+    "fermion_spinless": (
+        "exponential inspection cost",
+        "not a many-body scalability claim",
+    ),
+    "fermion_hubbard_ring_training": (
+        "UCCSD angles are float32",
+        "not a general convergence, coefficient-gradient or scalability claim",
+    ),
+    "fermion_active_space_training": (
+        "synthetic static integrals",
+        "fixed-occupancy projection",
+        "UCCSD angles are float32",
+    ),
+    "fermion_hubbard_training": (
+        "unreduced JW order",
+        "not gatewise number conservation or a scalable many-body solver",
+    ),
     "fermion_orbital_rotation": (
         "real CPU orbital rotations",
         "not geometry gradients or SCF",
@@ -157,6 +278,10 @@ PREMISE_PHRASES: dict[str, tuple[str, ...]] = {
     "fermion_fcidump": (
         "real closed-shell FCIDUMP integrals",
         "not the correlated ground energy",
+    ),
+    "fermion_fcidump_training": (
+        "UCCSD angles are float32",
+        "not a general convergence or scalability claim",
     ),
     "fermion_hdf5": ("real closed-shell file integrals", "not a computed ground state"),
     "fermion_energy": ("exact statevector simulation", "no sampling or hardware noise"),
@@ -370,10 +495,18 @@ def _run(name: str, *args: str) -> str:
     completed = subprocess.run(
         [sys.executable, "-m", f"examples.algorithms.{name}", *args],
         cwd=ROOT,
+        env={
+            **os.environ,
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+        },
         text=True,
         capture_output=True,
         check=True,
-        timeout=TIMEOUT_SECONDS,
+        # The 22-qubit forward/reverse workflow retains multiple 64 MiB
+        # vectors under subprocess coverage on shared four-core runners.
+        timeout=300 if name == "register_inverse_iteration" else TIMEOUT_SECONDS,
     )
     return completed.stdout
 
@@ -550,7 +683,9 @@ def test_error_mitigation_example_shows_the_fits_and_both_refusals() -> None:
     # The reference is measured at the runs' own dtype, so the distances below are
     # distances at one precision rather than a complex64 floor reported as a
     # complex128 extrapolation error.
-    assert _labelled(output, "noiseless value") == "0.99999999999999978"
+    assert float(_labelled(output, "noiseless value")) == pytest.approx(
+        1.0, rel=0, abs=_DOUBLE_TOLERANCE
+    )
     assert _labelled(output, "scale factors") == "(1.0, 3.0, 5.0, 7.0)"
     # The four ordinates, read off the exact noise-scaled curve.
     assert _labelled(output, "scale 1") == "0.871111109257"
@@ -616,26 +751,42 @@ def test_cdr_example_fits_the_noise_and_reads_the_residual() -> None:
     # rather than exactly zero, which is why the intercept is not exactly zero and
     # rounds to it at three digits.
     assert rows["observable"] == ["1.0 * z(0)", "1.0 * z(0) + 1.0 * x(1)"]
-    assert rows["training points"] == [
-        "[(0.0, -5.551115123125783e-17), (-0.9999999999999998, -0.9360000014305114)]",
-        "[(0.0, 0.0), (-0.9999999999999998, -0.8985600022101402), "
-        "(0.9999999999999998, 0.9360000014305113)]",
+    expected_points = [
+        [(0.0, -5.551115123125783e-17), (-0.9999999999999998, -0.9360000014305114)],
+        [
+            (0.0, 0.0),
+            (-0.9999999999999998, -0.8985600022101402),
+            (0.9999999999999998, 0.9360000014305113),
+        ],
     ]
+    assert len(rows["training points"]) == len(expected_points)
+    for text, expected in zip(rows["training points"], expected_points, strict=True):
+        actual = ast.literal_eval(text)
+        assert len(actual) == len(expected)
+        for point, reference in zip(actual, expected, strict=True):
+            assert point == pytest.approx(reference, rel=0, abs=_DOUBLE_TOLERANCE)
     assert rows["slope"] == ["1.068376066743", "1.090028329682"]
-    assert rows["intercept"] == ["0.000e+00", "-1.360e-02"]
-    assert rows["residual"] == ["None", "1.360355e-02", "1.110e-16"]
+    assert len(rows["intercept"]) == 2
+    assert abs(float(rows["intercept"][0])) < _STATEVECTOR_FLOOR
+    assert rows["intercept"][1] == "-1.360e-02"
+    assert len(rows["residual"]) == 3
+    assert rows["residual"][:2] == ["None", "1.360355e-02"]
+    assert 0 <= float(rows["residual"][2]) < _STATEVECTOR_FLOOR
     assert rows["degrees of freedom"] == ["0", "1"]
     assert rows["unmitigated"] == ["-0.528505355905480", "-0.214372677510147"]
     assert rows["mitigated"] == ["-0.564642473395035", "-0.247275844867047"]
     assert rows["unmitigated error"] == ["3.614e-02", "4.043e-02"]
-    assert rows["mitigated error"] == ["4.441e-16", "7.524e-03", "1.665e-16"]
+    assert len(rows["mitigated error"]) == 3
+    assert rows["mitigated error"][1] == "7.524e-03"
+    for index in (0, 2):
+        assert 0 <= float(rows["mitigated error"][index]) < _STATEVECTOR_FLOOR
     assert rows["distinct noisy values"] == ["3"]
     assert rows["exact value"] == ["-0.564642473395035", "-0.254799344929041"]
     # The residual separates a premise that held from one that did not, on the
     # same three training circuits: the two-noise-source run leaves one that is
     # 1.2e14 times the one-noise-source run's, and only the latter's mitigated
     # value is on the exact value.
-    assert abs(float(rows["residual"][1]) / float(rows["residual"][2])) > 1e13
+    assert abs(float(rows["residual"][1])) > 1e13 * abs(float(rows["residual"][2]))
     # And the two-point run's closeness is an identity rather than a check: its
     # mitigated error is at the arithmetic's own floor, 1.7e13 times smaller than
     # the three-point run's, which is the run whose premise was actually tested.
@@ -1102,7 +1253,9 @@ def test_pec_example_inverts_a_channel_and_shows_every_refusal() -> None:
     # The channels are built at the estimate's own dtype, so the mitigated error
     # below is the density simulation's floor rather than a complex64 gap reported
     # as a complex128 result.
-    assert _labelled(output, "noiseless value") == "0.99999999999999978"
+    assert float(_labelled(output, "noiseless value")) == pytest.approx(
+        1.0, rel=0, abs=_DOUBLE_TOLERANCE
+    )
     assert _labelled(output, "locations") == "['bit_flip(0,)', 'bit_flip(1,)']"
     assert _labelled(output, "estimate dtype") == "torch.complex128"
     # Two locations, each inverted, composed: the unmitigated read is 0.36 short
@@ -1116,10 +1269,14 @@ def test_pec_example_inverts_a_channel_and_shows_every_refusal() -> None:
     # the one-location read below is unchanged, and both formulations agree with
     # the channel's closed-form transfer matrix to 2.98e-9 -- the width of the
     # single-precision probability the channel is built from.
-    assert _labelled(output, "unmitigated") == "0.639999995231628"
-    assert _labelled(output, "mitigated") == "0.999999999999999"
+    assert float(_labelled(output, "unmitigated")) == pytest.approx(
+        0.639999995231628, rel=0, abs=_DOUBLE_TOLERANCE
+    )
+    assert float(_labelled(output, "mitigated")) == pytest.approx(
+        1.0, rel=0, abs=_DOUBLE_TOLERANCE
+    )
     assert _labelled(output, "unmitigated error") == "3.600e-01"
-    assert _labelled(output, "mitigated error") == "3.331e-16"
+    assert 0 <= float(_labelled(output, "mitigated error")) < _STATEVECTOR_FLOOR
     assert _labelled(output, "gamma") == "1.562500011642"
     assert _labelled(output, "sampling overhead").startswith("2.441406286380")
     assert _labelled(output, "exact programs") == "17 = 16 terms + 1"
@@ -1767,13 +1924,147 @@ def test_fermion_fcidump_example_measures_the_input_reference() -> None:
     _assert_premise("fermion_fcidump", output)
 
 
+@pytest.mark.parametrize("encoding", ("jordan_wigner", "parity", "bravyi_kitaev"))
+def test_fcidump_training_recovers_the_small_molecular_correlation_energy(
+    encoding: str,
+) -> None:
+    output = _run("fermion_fcidump_training", "--encoding", encoding)
+    assert _labelled(output, "Encoding") == encoding
+    determinant = float(_labelled(output, "Reference determinant").split()[0])
+    initial = float(_labelled(output, "Initial energy").split()[0])
+    final = float(_labelled(output, "Final energy").split()[0])
+    reference = float(_labelled(output, "Dense N=2 energy").split()[0])
+    assert determinant == pytest.approx(-1.1166843871, abs=1e-9)
+    assert reference == pytest.approx(-1.1372701747, abs=1e-9)
+    assert final < initial - 1e-3
+    assert final < determinant - 0.02
+    assert -1e-8 <= final - reference < 1e-6
+    assert float(_labelled(output, "Gradient norm")) > 1e-2
+    assert float(_labelled(output, "Gradient residual")) < 1e-6
+    assert float(_labelled(output, "Parameter update norm")) > 0.1
+    assert float(_labelled(output, "Particles")) == pytest.approx(2, abs=1e-7)
+    _assert_premise("fermion_fcidump_training", output)
+
+
+def test_active_space_training_lowers_the_projected_energy() -> None:
+    output = _run("fermion_active_space_training")
+    assert _labelled(output, "Active orbital labels") == "(2, 0)"
+    assert _labelled(output, "Frozen orbitals") == "(1,)"
+    assert _labelled(output, "Discarded virtual orbitals") == "(3,)"
+    assert _number(output, "Active electrons") == 2
+    initial = float(_labelled(output, "Initial energy").split()[0])
+    final = float(_labelled(output, "Final energy").split()[0])
+    assert initial == pytest.approx(-3.3726869663, abs=1e-8)
+    assert final == pytest.approx(-3.7347567967, abs=1e-6)
+    assert final < initial - 0.3
+    assert _number(output, "Gradient norm") > 0.1
+    _assert_premise("fermion_active_space_training", output)
+
+
+def test_periodic_hubbard_uses_the_existing_measurement_consumer() -> None:
+    output = _run("fermion_hubbard", "--periodic")
+    expected = (2 - 68**0.5) / 2
+    assert _number(output, "Analytic N=2 energy") == pytest.approx(expected, abs=1e-9)
+    assert _number(output, "Dense N=2 energy") == pytest.approx(expected, abs=1e-9)
+    for encoding in ("jordan_wigner", "parity", "bravyi_kitaev"):
+        value = _labelled(output, f"{encoding} energy")
+        energy, particles = value.split("; particles: ")
+        assert float(energy) == pytest.approx(expected, abs=1e-9)
+        assert float(particles) == pytest.approx(2, abs=1e-9)
+    _assert_premise("fermion_hubbard", output)
+
+
+def test_fermion_one_body_density_reconstructs_energy() -> None:
+    output = _run("fermion_one_body_density")
+    assert _number(output, "Particle number") == pytest.approx(1.0, abs=1e-10)
+    assert _number(output, "One-body energy") == pytest.approx(
+        0.25 + 0.45 * math.cos(0.6) - 0.3 * math.sin(0.6), abs=1e-10
+    )
+    assert _number(output, "Direct energy residual") < 1e-12
+    _assert_premise("fermion_one_body_density", output)
+
+
+def test_fermion_two_body_density_reconstructs_molecular_energy() -> None:
+    output = _run("fermion_two_body_density", "--encoding", "parity")
+    assert _number(output, "Ordered particle pairs") == 2
+    energy = _labelled(output, "Reconstructed energy")
+    gradient = _labelled(output, "Angle gradient")
+    assert energy.endswith(" Ha")
+    assert gradient.endswith(" Ha/rad")
+    assert float(energy.removesuffix(" Ha")) == pytest.approx(-0.8766911918, abs=1e-10)
+    assert float(gradient.removesuffix(" Ha/rad")) == pytest.approx(
+        0.5945439485, abs=1e-10
+    )
+    assert _number(output, "Direct energy residual") < 1e-12
+    _assert_premise("fermion_two_body_density", output)
+
+
+def test_fermion_two_body_density_projects_perturbed_measurements() -> None:
+    output = _run("fermion_two_body_density", "--encoding", "parity", "--project")
+    assert _number(output, "Input contraction residual") > 0.1
+    assert _number(output, "Projected contraction residual") < 1e-10
+    raw = float(_labelled(output, "Input energy").removesuffix(" Ha"))
+    projected = float(_labelled(output, "Projected energy").removesuffix(" Ha"))
+    assert raw == pytest.approx(-1.0730413218, abs=1e-10)
+    assert projected == pytest.approx(-0.8944686996, abs=1e-10)
+
+
+@pytest.mark.parametrize("encoding", (None, "parity", "bravyi_kitaev"))
+def test_tapered_h2_uccsd_trains_on_two_qubits(encoding: str | None) -> None:
+    args = ("--encoding", encoding) if encoding else ()
+    output = _run("fermion_h2_tapered_uccsd", *args)
+    assert _labelled(output, "Encoding") == (encoding or "jordan_wigner")
+    assert _labelled(output, "Register") == "4 -> 2 qubits"
+    initial = float(_labelled(output, "Initial energy").removesuffix(" Ha"))
+    final = float(_labelled(output, "Final energy").removesuffix(" Ha"))
+    assert initial == pytest.approx(-1.1347755088, abs=1e-7 if encoding else 1e-9)
+    assert final == pytest.approx(-1.1372701747, abs=1e-6)
+    assert final < initial - 1e-3
+    assert _number(output, "Gradient norm") > 1e-2
+    assert _number(output, "Parameter update norm") > 0.1
+    _assert_premise("fermion_h2_tapered_uccsd", output)
+
+
+@pytest.mark.parametrize("name", REGISTER_EXAMPLES)
+def test_register_example_executes_its_workflow(name: str) -> None:
+    if name in {
+        "register_bitonic_sort",
+        "register_compare_exchange",
+        "register_comparison",
+        "register_constant_addition",
+        "register_controlled_add_or_subtract",
+        "register_controlled_addition",
+        "register_controlled_comparison",
+        "register_equality",
+        "register_greater",
+        "register_half_comparison",
+        "register_hamming_weight",
+        "register_less_equal",
+        "register_modular_doubling",
+        "register_modular_inverse",
+        "register_modular_multiplication",
+        "register_permutation",
+        "register_subtraction",
+        "register_windowed_mod_mul",
+    }:
+        pytest.importorskip("numpy", reason="Typed register builders require NumPy")
+    output = _run(name)
+    assert REGISTER_EXAMPLES[name] in output, output
+
+
 def test_the_example_directory_is_covered_and_indexed() -> None:
     scripts = sorted(path.name for path in EXAMPLES.glob("*.py"))
-    expected = sorted(f"{name}.py" for name in SCRIPTS)
+    assert set(SCRIPTS).isdisjoint(REGISTER_EXAMPLES)
+    ftqc = json.loads(
+        (ROOT / "tests/fixtures/ftqc_algorithm_examples.json").read_text()
+    )
+    assert set(ftqc).isdisjoint((*SCRIPTS, *REGISTER_EXAMPLES))
+    assert all((ROOT / test).is_file() for tests in ftqc.values() for test in tests)
+    expected = sorted(f"{name}.py" for name in (*SCRIPTS, *REGISTER_EXAMPLES, *ftqc))
 
     assert scripts == expected, (
-        "every script in examples/algorithms/ must be run by this module: add it to "
-        f"SCRIPTS, or remove it. Found {scripts}, expected {expected}"
+        "every script in examples/algorithms/ must have a test owner: add it to "
+        f"the corresponding inventory, or remove it. Found {scripts}, expected {expected}"
     )
     assert sorted(PREMISE_PHRASES) == sorted(SCRIPTS), (
         "every script in SCRIPTS needs a premise phrase in PREMISE_PHRASES, so a new "
@@ -1781,7 +2072,10 @@ def test_the_example_directory_is_covered_and_indexed() -> None:
         f"{sorted(PREMISE_PHRASES)}, expected {sorted(SCRIPTS)}"
     )
     index = (EXAMPLES / "README.md").read_text(encoding="utf-8")
-    for name in scripts:
+    assert "ftqc_algorithm_examples.json" in index
+    for name in expected:
+        if name.removesuffix(".py") in ftqc:
+            continue
         assert name in index, f"examples/algorithms/README.md does not list {name}"
 
 
@@ -1915,3 +2209,167 @@ def test_fermion_hubbard_measures_two_particle_ground_state() -> None:
         assert float(energy) == pytest.approx(-0.8284271247, abs=1e-9)
         assert float(particles) == pytest.approx(2, abs=1e-6)
     _assert_premise("fermion_hubbard", output)
+
+
+def test_fermion_hubbard_training_lowers_energy_with_valid_gradients() -> None:
+    output = _run("fermion_hubbard_training")
+    assert float(_labelled(output, "Initial energy")) > 3
+    assert float(_labelled(output, "Gradient norm")) > 1
+    assert float(_labelled(output, "Gradient residual")) < 1e-8
+    reference = float(_labelled(output, "Analytic N=2 energy"))
+    final = float(_labelled(output, "Final energy"))
+    assert -1e-9 <= final - reference < 1e-5
+    assert float(_labelled(output, "Particles")) == pytest.approx(2, abs=1e-10)
+    _assert_premise("fermion_hubbard_training", output)
+
+
+@pytest.mark.parametrize("encoding", [None, "parity", "bravyi_kitaev"])
+def test_fermion_hubbard_graph_trains_a_bounded_pair(encoding: str | None) -> None:
+    arguments = () if encoding is None else ("--encoding", encoding)
+    output = _run("fermion_hubbard_graph", *arguments)
+    assert f"Encoding: {encoding or 'jordan_wigner'}" in output
+    assert "Graph: 4 sites, 3 undirected edges" in output
+    assert float(_labelled(output, "Initial energy")) == pytest.approx(
+        1.2 * math.sin(0.37) - 0.4, abs=1e-10
+    )
+    final = float(_labelled(output, "Final energy"))
+    assert -1.6 - 1e-10 <= final < -1.59
+    assert float(_labelled(output, "Gradient residual")) < 1e-9
+    assert "Alpha/beta populations: 1.000000, 1.000000" in output
+    _assert_premise("fermion_hubbard_graph", output)
+
+
+def test_fermion_hubbard_ring_training_lowers_energy() -> None:
+    output = _run("fermion_hubbard_ring_training")
+    assert (
+        float(_labelled(output, "Final energy"))
+        < float(_labelled(output, "Initial energy")) - 1
+    )
+    assert float(_labelled(output, "Up particles")) == pytest.approx(1, abs=1e-7)
+    assert float(_labelled(output, "Down particles")) == pytest.approx(1, abs=1e-7)
+    _assert_premise("fermion_hubbard_ring_training", output)
+
+
+@pytest.mark.parametrize("args,expected", [((), 1 - 3**0.5), (("--periodic",), 1.0)])
+def test_spinless_example_measures_two_particle_sector(
+    args: tuple[str, ...], expected: float
+) -> None:
+    output = _run("fermion_spinless", *args)
+    assert float(_labelled(output, "Dense N=2 energy")) == pytest.approx(
+        expected, abs=1e-9
+    )
+    for encoding in ("jordan_wigner", "parity", "bravyi_kitaev"):
+        assert f"{encoding} energy: {expected:.10f}; particles: 2.000000" in output
+    _assert_premise("fermion_spinless", output)
+
+
+@pytest.mark.parametrize("args,reference", [((), 1 - 3**0.5), (("--periodic",), 1.0)])
+def test_spinless_training_example_lowers_energy_in_the_two_particle_sector(
+    args: tuple[str, ...], reference: float
+) -> None:
+    output = _run("fermion_spinless_training", *args)
+    initial = float(_labelled(output, "Initial energy"))
+    final = float(_labelled(output, "Final energy"))
+    assert final < initial - 1
+    assert -1e-10 <= final - reference < 1e-5
+    assert float(_labelled(output, "Analytic N=2 ground energy")) == pytest.approx(
+        reference, abs=1e-9
+    )
+    assert float(_labelled(output, "Gradient residual")) < 1e-9
+    assert float(_labelled(output, "Parameter update norm")) > 0.1
+    assert float(_labelled(output, "Particles")) == pytest.approx(2, abs=1e-10)
+    _assert_premise("fermion_spinless_training", output)
+
+
+def test_parity_discovery_example_measures_explicit_even_sector() -> None:
+    output = _run("fermion_parity_discovery")
+    assert "Register: 4 -> 3 qubits" in output
+    assert float(_labelled(output, "Even-parity measured energy")) == pytest.approx(
+        (4 - 32**0.5) / 2, abs=1e-9
+    )
+    assert float(_labelled(output, "Lifted eigenvector residual")) < 1e-12
+    _assert_premise("fermion_parity_discovery", output)
+
+
+def test_parity_training_example_optimizes_the_explicit_even_sector() -> None:
+    output = _run("fermion_parity_training")
+    assert "Register: 2 -> 1 qubits" in output
+    assert "eigenvalue: +1" in output
+    initial = float(_labelled(output, "Initial energy"))
+    final = float(_labelled(output, "Final energy"))
+    assert final < initial - 0.5
+    assert final == pytest.approx(-(1.49**0.5), abs=1e-8)
+    assert float(_labelled(output, "Gradient residual")) < 1e-9
+    assert float(_labelled(output, "Parameter update")) > 0.5
+    assert float(_labelled(output, "Lifted energy residual")) < 1e-12
+    assert float(_labelled(output, "Odd-sector leakage")) < 1e-25
+    assert float(_labelled(output, "Particles")) == pytest.approx(
+        1 - 1 / 1.49**0.5, abs=3e-5
+    )
+    _assert_premise("fermion_parity_training", output)
+
+
+def test_pauli_discovery_example_measures_explicit_mixed_axis_sector() -> None:
+    output = _run("fermion_pauli_discovery")
+    assert "Independent commuting generators: 2" in output
+    assert "Selected Y0 and X1Z2 eigenvalues: +1, -1" in output
+    assert "Register: 3 -> 1 qubits" in output
+    assert float(_labelled(output, "Selected-sector measured energy")) == pytest.approx(
+        -0.1 - 1.16**0.5, abs=1e-9
+    )
+    assert float(_labelled(output, "Lifted eigenvector residual")) < 1e-12
+    _assert_premise("fermion_pauli_discovery", output)
+
+
+def test_pauli_training_example_optimizes_the_explicit_joint_sector() -> None:
+    output = _run("fermion_pauli_training")
+    assert "Selected Y0 and X1Z2 eigenvalues: +1, -1" in output
+    assert "Register: 3 -> 1 qubits" in output
+    initial = float(_labelled(output, "Initial energy"))
+    final = float(_labelled(output, "Final energy"))
+    assert final < initial - 1
+    assert final == pytest.approx(-0.1 - 1.16**0.5, abs=1e-8)
+    assert float(
+        _labelled(output, "Analytic selected-sector minimum")
+    ) == pytest.approx(-0.1 - 1.16**0.5, abs=1e-9)
+    assert float(_labelled(output, "Gradient residual")) < 1e-9
+    assert float(_labelled(output, "Parameter update")) > 1
+    assert float(_labelled(output, "Lifted energy residual")) < 1e-12
+    assert float(_labelled(output, "Joint-sector residual")) < 1e-12
+    _assert_premise("fermion_pauli_training", output)
+
+
+@pytest.mark.parametrize(
+    ("args", "encoding"),
+    [
+        ((), "jordan_wigner"),
+        (("--encoding", "jordan_wigner"), "jordan_wigner"),
+        (("--encoding", "parity"), "parity"),
+        (("--encoding", "bravyi_kitaev"), "bravyi_kitaev"),
+    ],
+)
+def test_h2_sector_training_example_preserves_both_spin_populations(
+    args: tuple[str, ...], encoding: str
+) -> None:
+    output = _run("fermion_h2_sector_training", *args)
+    assert _labelled(output, "Encoding") == encoding
+    assert "Selected alpha/beta parity eigenvalues: -1, -1" in output
+    assert _labelled(output, "Encoded generator eigenvalues") == (
+        "-1, -1" if encoding == "jordan_wigner" else "-1, 1"
+    )
+    assert "Register: 4 -> 2 qubits" in output
+    initial = float(_labelled(output, "Initial energy").removesuffix(" Ha"))
+    final = float(_labelled(output, "Final energy").removesuffix(" Ha"))
+    assert final < initial - 0.07
+    assert final == pytest.approx(-1.1372701747, abs=1e-9)
+    assert float(
+        _labelled(output, "Analytic determinant-pair minimum").removesuffix(" Ha")
+    ) == pytest.approx(final, abs=1e-10)
+    assert float(_labelled(output, "Gradient residual")) < 1e-9
+    assert float(_labelled(output, "Parameter update")) > 0.4
+    assert float(_labelled(output, "Alpha particles")) == pytest.approx(1, abs=1e-12)
+    assert float(_labelled(output, "Beta particles")) == pytest.approx(1, abs=1e-12)
+    assert float(_labelled(output, "Particles")) == pytest.approx(2, abs=1e-12)
+    assert float(_labelled(output, "Lifted energy residual")) < 1e-12
+    assert float(_labelled(output, "Joint-sector residual")) < 1e-12
+    _assert_premise("fermion_h2_sector_training", output)

@@ -8,8 +8,8 @@ pytestmark = pytest.mark.benchmark_contract
 ROOT = Path(__file__).parents[2]
 RESULT = (
     ROOT
+    / "artifacts"
     / "benchmarks"
-    / "results"
     / "comparison"
     / "numa_memory_traffic_linux_x86_20261004.json"
 )

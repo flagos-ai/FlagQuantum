@@ -7,7 +7,8 @@ from collections.abc import Sequence
 import torch
 from torch.profiler import record_function
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from ..gate_matrix import gate_matrix
 from .factorization import _split_pair_matrix
 from .models import MPSConfig, MpsSplitInfo

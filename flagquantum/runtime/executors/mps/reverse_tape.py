@@ -9,7 +9,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR, Instruction
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
 from ....simulation.mps.compiled_layers import (
     apply_compiled_mps_one_site_bucket,
     contract_mps_two_site_bucket,

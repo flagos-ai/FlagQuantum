@@ -11,12 +11,13 @@ from typing import TYPE_CHECKING, Literal, NoReturn, Protocol, SupportsIndex, ca
 
 import torch
 
-from ...core.classical_control import (
+from flagquantum.core.ir.circuit import CircuitIR
+
+from ...core.classical.control import (
     instruction_condition_clauses,
     is_classical_control_instruction,
     validate_classical_control,
 )
-from ...core.ir import CircuitIR
 from ...errors import CapabilityError, ValidationError
 from ._measurement_file_validation import _file_size_bound, _validate_record_file
 from ._validation import _validate_seed, _validate_shots

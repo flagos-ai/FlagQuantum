@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 import torch
 
-import flagquantum.lindblad as fql
+import flagquantum.runtime.evolution as fql
 from flagquantum.core.ir import IRValidationError
 from flagquantum.core.ir.program.physical_codec import (
     native_program_from_dict,

@@ -17,7 +17,11 @@ def test_self_hosted_jobs_have_no_matrix_parallelism_limit() -> None:
             route = str(job.get("runs-on", ""))
             if "self-hosted" not in route and not any(
                 label in route
-                for label in ("flagquantum-a100-cpu", "flagquantum-cpu-general")
+                for label in (
+                    "flagquantum-a100-cpu",
+                    "flagquantum-cpu-general",
+                    "flagquantum-bw1100-cpu",
+                )
             ):
                 continue
             found.append((path.name, name))
@@ -34,12 +38,14 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
             "jobs"
         ].items():
             route = str(job.get("runs-on", ""))
-            if "fromJSON(" in route:
+            if "fromJSON(" in route or "flagquantum-bw1100-cpu" in route:
                 guard = (
                     "github.event_name != 'pull_request' || "
                     "github.event.pull_request.head.repo.full_name == github.repository"
                 )
                 prefix = "self-hosted"
+                if name == "graphviz-render":
+                    prefix = "a100-cpu"
             elif any(
                 label in route
                 for label in ("flagquantum-a100-cpu", "flagquantum-cpu-general")
@@ -57,7 +63,19 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 ):
                     assert "concurrency" not in job, (workflow, name)
                 continue
+            if name in {"plan", "ci-complete"}:
+                assert "concurrency" not in job
+                continue
+            if name in {"distributed-cpu", "pr-focused-tests"}:
+                prefix = "self-hosted"
+            if "needs.prepare-source.outputs.cpu-runner" in route:
+                guard = "needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
             found.append(name)
+            stable_key = (
+                "matrix.shard"
+                if name == "ftqc-reference"
+                else "strategy.job-index || 0"
+            )
             selector = (
                 "${{ ("
                 + guard
@@ -65,21 +83,28 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 + prefix
                 + "-{0}-"
                 + name
-                + "-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}"
+                + "-{1}', github.run_id, "
+                + stable_key
+                + ") || 'gh' }}"
             )
             template = job["concurrency"]["group"]
             assert selector in template, (workflow, name)
             matrix = job.get("strategy", {}).get("matrix", {})
             if matrix == "${{ fromJSON(needs.coverage-plan.outputs.matrix) }}":
-                matrix = {"include": [{"shard": i} for i in range(192)]}
+                matrix = {"include": [{"shard": i} for i in range(256)]}
+            if matrix == "${{ fromJSON(needs.plan.outputs.focused-matrix) }}":
+                matrix = {"include": [{"hosted-bucket": i} for i in range(5)]}
             rows = matrix.get("include") or [
                 dict(zip(matrix, values, strict=True))
                 for values in product(*matrix.values())
             ]
             # A GitHub run ID is globally unique, including across workflows.
             for run in (1 + 2 * workflow_index, 2 + 2 * workflow_index):
-                for index, _row in enumerate(rows):
-                    group = template.replace(selector, f"{prefix}-{run}-{name}-{index}")
+                for index, row in enumerate(rows):
+                    stable_value = row["shard"] if name == "ftqc-reference" else index
+                    group = template.replace(
+                        selector, f"{prefix}-{run}-{name}-{stable_value}"
+                    )
                     assert (
                         group not in groups
                     ), f"Ready jobs share a capacity lock: {group}"
@@ -88,5 +113,9 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
         "coverage-shard",
         "dependency-bounds",
         "distributed-cpu-shard",
-        "prepare-source",
     } <= set(found)
+    gpu = yaml.safe_load((WORKFLOWS / "local-gpu.yml").read_text())
+    assert gpu["jobs"]["prepare-source"]["concurrency"] == {
+        "group": "flagquantum-gpu-source-${{ github.run_id }}",
+        "queue": "max",
+    }

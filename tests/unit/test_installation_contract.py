@@ -1,7 +1,11 @@
 import contextlib
 import os
+import platform
+import re
+import shlex
 import sys
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -11,7 +15,7 @@ import yaml
 from setuptools.dist import Distribution
 from torch.utils.cpp_extension import BuildExtension
 
-from tools.check_dependency_policy import load_toml
+from tools.architecture.check_dependency_policy import load_toml
 
 pytestmark = pytest.mark.unit
 
@@ -19,11 +23,13 @@ ROOT = Path(__file__).resolve().parents[2]
 CPU_TORCH_INDEX = "https://download.pytorch.org/whl/cpu"
 
 
-def _workflow(path: str) -> dict[str, object]:
-    return yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))
+def _workflow(path: str) -> dict[str, Any]:
+    document = yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))
+    assert isinstance(document, dict)
+    return document
 
 
-def _run_commands(job: dict[str, object]) -> list[str]:
+def _run_commands(job: dict[str, Any]) -> list[str]:
     commands = []
     for step in job["steps"]:
         if not isinstance(step, dict):
@@ -54,31 +60,134 @@ def test_contributor_install_reuses_the_selected_torch() -> None:
     assert "python -m pip install --no-build-isolation -e '.[dev]'" in contributing
 
 
+def _editable_installs(commands: list[str]) -> list[tuple[int, list[str]]]:
+    """Find literal pip installs without confusing shell file checks with -e."""
+    installs: list[tuple[int, list[str]]] = []
+    for index, command in enumerate(commands):
+        for line in command.replace("\\\n", " ").splitlines():
+            if not re.search(r"\bpip(?:\d+(?:\.\d+)*)?\s+install\b", line):
+                continue
+            lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
+            lexer.whitespace_split = True
+            segments: list[list[str]] = [[]]
+            for word in lexer:
+                if word and all(character in ";&|" for character in word):
+                    segments.append([])
+                else:
+                    segments[-1].append(word)
+            for words in segments:
+                while words and (
+                    words[0] in ("env", "exec", "command", "then", "do")
+                    or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])
+                ):
+                    words = words[1:]
+                if not words:
+                    continue
+                executable = Path(words[0]).name
+                if re.fullmatch(r"python(?:\d+(?:\.\d+)*)?", executable) and words[
+                    1:4
+                ] == ["-m", "pip", "install"]:
+                    arguments = words[4:]
+                elif re.fullmatch(r"pip(?:\d+(?:\.\d+)*)?", executable) and words[
+                    1:2
+                ] == ["install"]:
+                    arguments = words[2:]
+                else:
+                    continue
+                if any(
+                    word in ("-e", "--editable") or word.startswith("--editable=")
+                    for word in arguments
+                ):
+                    installs.append((index, arguments))
+    return installs
+
+
 def test_ci_editable_installs_reuse_the_cpu_torch_environment() -> None:
     workflow = _workflow(".github/workflows/ci.yml")
 
     for name, job in workflow["jobs"].items():
         commands = _run_commands(job)
-        editable = [command for command in commands if " -e " in command]
+        editable = _editable_installs(commands)
         if not editable:
             continue
 
-        assert all("--no-build-isolation" in command for command in editable), name
+        assert all(
+            "--no-build-isolation" in arguments for _, arguments in editable
+        ), name
         assert any(CPU_TORCH_INDEX in command for command in commands), name
         cpu_install = next(
             index
             for index, command in enumerate(commands)
             if CPU_TORCH_INDEX in command
         )
-        project_install = next(
-            index for index, command in enumerate(commands) if " -e " in command
-        )
+        project_install = editable[0][0]
         assert cpu_install < project_install, name
+
+
+@pytest.mark.parametrize(
+    ("command", "valid"),
+    [
+        ('test ! -e "$previous"\nif [ -e "$source" ]; then echo ready; fi', True),
+        ("python -m pip install --no-build-isolation -e .", True),
+        ("python -m pip install -e .", False),
+        ("pip install --no-build-isolation -e .\npip install -e other", False),
+        ("pip install --no-build-isolation -e . && pip install -e other", False),
+        ("python3 -m pip install --no-build-isolation --editable=.", True),
+        ("pip install --editable .", False),
+        ("python -m pip install \\\n --no-build-isolation -e .", True),
+        ("echo 'pip install -e example'\npip install --no-build-isolation -e .", True),
+    ],
+)
+def test_editable_policy_recognizes_install_invocations(
+    monkeypatch: pytest.MonkeyPatch, command: str, valid: bool
+) -> None:
+    def workflow(path: str) -> dict[str, object]:
+        return {
+            "jobs": {
+                "fixture": {
+                    "steps": [
+                        {
+                            "run": f"python -m pip install torch --index-url {CPU_TORCH_INDEX}"
+                        },
+                        {"run": command},
+                    ]
+                }
+            }
+        }
+
+    monkeypatch.setattr(sys.modules[__name__], "_workflow", workflow)
+    if valid:
+        test_ci_editable_installs_reuse_the_cpu_torch_environment()
+    else:
+        with pytest.raises(AssertionError, match="fixture"):
+            test_ci_editable_installs_reuse_the_cpu_torch_environment()
+
+
+def test_editable_policy_keeps_torch_installation_before_project(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def workflow(path: str) -> dict[str, object]:
+        return {
+            "jobs": {
+                "fixture": {
+                    "steps": [
+                        {"run": "python -m pip install --no-build-isolation -e ."},
+                        {
+                            "run": f"python -m pip install torch --index-url {CPU_TORCH_INDEX}"
+                        },
+                    ]
+                }
+            }
+        }
+
+    monkeypatch.setattr(sys.modules[__name__], "_workflow", workflow)
+    with pytest.raises(AssertionError, match="fixture"):
+        test_ci_editable_installs_reuse_the_cpu_torch_environment()
 
 
 def test_ci_measures_a_bounded_cold_cpu_install() -> None:
     workflow = _workflow(".github/workflows/ci.yml")
-    package = workflow["jobs"]["package"]
+    package = workflow["jobs"]["package-installed"]
     steps = package["steps"]
     measured = [
         step
@@ -144,7 +253,8 @@ def test_pull_request_ci_builds_native_release_wheels() -> None:
         for step in job["steps"]
     )
     assert any(
-        step.get("run") == "python tools/verify_distribution_artifacts.py wheelhouse"
+        step.get("run")
+        == "python tools/release/verify_distribution_artifacts.py wheelhouse"
         for step in job["steps"]
     )
 
@@ -198,7 +308,7 @@ def test_one_wheel_is_loaded_on_the_older_runtime_minors() -> None:
     workflow = _workflow(".github/workflows/ci.yml")
     step = next(
         item
-        for item in workflow["jobs"]["package"]["steps"]
+        for item in workflow["jobs"]["package-installed"]["steps"]
         if item.get("name") == "Verify one wheel on older PyTorch runtimes"
     )
     command = step["run"]
@@ -211,26 +321,41 @@ def test_one_wheel_is_loaded_on_the_older_runtime_minors() -> None:
 
 def test_build_backend_supports_spdx_license_metadata() -> None:
     project = load_toml(ROOT / "pyproject.toml")
-    assert project["project"]["license"] == "Apache-2.0 AND MIT AND LPPL-1.3c"
+    assert (
+        project["project"]["license"] == "Apache-2.0 AND MIT AND LPPL-1.3c AND CDDL-1.0"
+    )
     assert project["project"]["license-files"] == [
         "LICENSE",
+        "NOTICE",
         "flagquantum/drawer/tex/licenses/*.txt",
+        "flagquantum/drawer/_assets/licenses/*.txt",
         "third_party/openfermion/LICENSE",
         "third_party/openfermion/NOTICE",
+        "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE",
+        "flagquantum/compiler/native_pipeline/LICENSE",
+        "flagquantum/compiler/native_pipeline/LICENSE-mimalloc.txt",
+        "flagquantum/compiler/native_pipeline/vendor/qiskit/LICENSE.txt",
+        "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE",
     ]
+    package_data = project["tool"]["setuptools"]["package-data"]["flagquantum"]
+    assert "drawer/_assets/*.pl" in package_data
+    assert "drawer/_assets/*.metadata" in package_data
+    assert "drawer/_assets/licenses/*.txt" in package_data
     assert "setuptools>=77.0.3" in project["build-system"]["requires"]
 
 
 def test_native_extension_avoids_compiler_specific_bit_builtins() -> None:
     source = (
-        ROOT / "flagquantum/simulation/native_cpu/csrc/linear_permutation.h"
+        ROOT / "flagquantum/simulation/kernels/native_cpu/csrc/linear_permutation.h"
     ).read_text(encoding="utf-8")
 
     assert "__builtin_" not in source
     assert "trailing_zero_count" in source
 
 
-def _build_ext_command(inplace: bool, torch_file: Path | None = None):
+def _build_ext_command(
+    inplace: bool, torch_file: Path | None = None, *, args: tuple[str, ...] = ()
+) -> BuildExtension:
     """Return a configured `build_ext` command without running a build.
 
     `setup.py` cannot be imported, so it is executed with `setuptools.setup`
@@ -240,9 +365,12 @@ def _build_ext_command(inplace: bool, torch_file: Path | None = None):
     other than this one can be described without installing it.
     """
 
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
     source = (ROOT / "setup.py").read_text(encoding="utf-8")
-    namespace: dict[str, object] = {"__name__": "fq_setup_probe"}
+    namespace: dict[str, object] = {
+        "__name__": "fq_setup_probe",
+        "__file__": str(ROOT / "setup.py"),
+    }
     patched = (
         mock.patch.object(torch, "__file__", str(torch_file))
         if torch_file is not None
@@ -255,13 +383,52 @@ def _build_ext_command(inplace: bool, torch_file: Path | None = None):
         patched,
     ):
         exec(compile(source, "setup.py", "exec"), namespace)
-        command = captured["cmdclass"]["build_ext"](
-            Distribution({"ext_modules": captured["ext_modules"]})
+        distribution = Distribution(
+            {
+                "ext_modules": captured["ext_modules"],
+                "cmdclass": captured["cmdclass"],
+                "script_name": "setup.py",
+                "script_args": list(args),
+            }
         )
-        command.initialize_options()
+        if args:
+            distribution.parse_command_line()
+        command = distribution.get_command_obj("build_ext")
         command.inplace = inplace
         command.finalize_options()
     return command
+
+
+@pytest.mark.parametrize(
+    ("system", "machine", "opt_in", "embedded"),
+    [
+        ("linux", "x86_64", False, False),
+        ("linux", "x86_64", True, True),
+        ("darwin", "arm64", True, True),
+        ("linux", "aarch64", True, None),
+        ("win32", "AMD64", True, None),
+    ],
+)
+def test_embedded_stim_build_is_platform_gated_and_opt_in(
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    machine: str,
+    opt_in: bool,
+    embedded: bool | None,
+) -> None:
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+    monkeypatch.setenv("FQ_BUILD_EMBEDDED_STIM", str(int(opt_in)))
+    if os.name == "nt":
+        monkeypatch.setenv("CL", os.environ.get("CL", ""))
+    if embedded is None:
+        with pytest.raises(RuntimeError, match="macOS arm64 and Linux x86_64 only"):
+            _build_ext_command(False)
+        return
+    command = _build_ext_command(False)
+    native = "flagquantum.simulation.stabilizer._embedded_stim"
+    assert any(extension.name == native for extension in command.extensions) == embedded
 
 
 def _torch_library_rpath() -> str:
@@ -270,13 +437,13 @@ def _torch_library_rpath() -> str:
 
 def _relocatable_torch_rpath() -> str:
     origin = "@loader_path" if sys.platform == "darwin" else "$ORIGIN"
-    return f"-Wl,-rpath,{origin}/../../../torch/lib"
+    return f"-Wl,-rpath,{origin}/../../../../torch/lib"
 
 
 def test_an_inplace_build_adds_this_machines_torch_library_to_the_rpath() -> None:
     """An in-place artifact sits where the relocatable rpath cannot resolve.
 
-    The compiled extension lands in `<source>/flagquantum/simulation/native_cpu/`
+    The compiled extension lands in `<source>/flagquantum/simulation/kernels/native_cpu/`
     and carries a path relative to itself, which from there is
     `<source>/torch/lib` -- absent, so `dlopen` fails and
     `adjoint._load_extension` reports the native operator as unavailable.
@@ -294,7 +461,7 @@ def test_an_inplace_build_adds_this_machines_torch_library_to_the_rpath() -> Non
 def test_a_distributed_build_keeps_only_the_relocatable_rpath() -> None:
     """A wheel must not carry the build machine's PyTorch path.
 
-    `tools/verify_reproducible_builds.py` compares two isolated builds byte for
+    `tools/validation/verify_reproducible_builds.py` compares two isolated builds byte for
     byte, so an absolute path recorded at link time would differ between them.
     """
 
@@ -353,7 +520,9 @@ def test_an_isolated_wheel_build_still_records_only_the_relocatable_rpath(
     assert str(build_environment.parent / "lib") not in " ".join(link_args)
 
 
-def test_the_load_check_follows_the_inplace_flag(monkeypatch) -> None:
+def test_the_load_check_follows_the_inplace_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The delivered artifact is opened only after an in-place build.
 
     setuptools clears `inplace` while the extensions are built and copies them
@@ -361,22 +530,57 @@ def test_the_load_check_follows_the_inplace_flag(monkeypatch) -> None:
     path it opens is the one the runtime loads.
     """
 
-    checked: list[str] = []
+    checked: list[tuple[bool, str]] = []
     monkeypatch.setattr(BuildExtension, "run", lambda self: None)
-    for inplace, expected in ((True, 1), (False, 0)):
+    for inplace in (True, False):
         command = _build_ext_command(inplace=inplace)
         monkeypatch.setattr(
             command,
             "_require_loadable_artifact",
-            lambda ext, name=f"{expected}": checked.append(name),
+            lambda ext, inplace=inplace: checked.append((inplace, ext.name)),
         )
         command.run()
 
-    assert checked == ["1"]
+    assert checked == [
+        (True, "flagquantum.simulation.kernels.native_cpu._C"),
+        (True, "flagquantum.qec.decoders._sparse_blossom"),
+    ]
+
+
+def test_msvc_parallel_request_builds_extensions_serially(monkeypatch) -> None:
+    command = _build_ext_command(inplace=False, args=("build_ext", "--parallel", "2"))
+    assert command.parallel == 2
+    original_flags = "/O2 /std:c++17 /Brepro"
+    observed: list[list[str]] = []
+    monkeypatch.setenv("CL", original_flags)
+    monkeypatch.setattr(
+        BuildExtension,
+        "build_extension",
+        lambda self, ext: observed.append(os.environ["CL"].split()),
+    )
+    # Run the real setuptools scheduler without configuring a compiler.
+    monkeypatch.setattr(
+        BuildExtension,
+        "build_extensions",
+        lambda self: super(BuildExtension, self).build_extensions(),
+    )
+
+    def unexpected_parallel_build() -> None:
+        pytest.fail("MSVC extensions must build serially when sharing CL")
+
+    monkeypatch.setattr(
+        command, "_build_extensions_parallel", unexpected_parallel_build
+    )
+    with monkeypatch.context() as windows:
+        windows.setattr(os, "name", "nt")
+        windows.setattr(sys, "platform", "win32")
+        command.build_extensions()
+    assert observed == [original_flags.split(), ["/O2", "/Brepro", "/std:c++20"]]
+    assert os.environ["CL"] == original_flags
 
 
 def test_an_inplace_build_relinks_an_artifact_linked_by_an_earlier_build(
-    monkeypatch, tmp_path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A staged artifact newer than its sources is reused, not relinked.
 
@@ -402,7 +606,7 @@ def test_an_inplace_build_relinks_an_artifact_linked_by_an_earlier_build(
 
 
 def test_an_inplace_build_fails_when_the_linked_artifact_cannot_load(
-    tmp_path,
+    tmp_path: Path,
 ) -> None:
     """A build that reports success while `dlopen` fails is the defect.
 

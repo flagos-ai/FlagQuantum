@@ -15,6 +15,12 @@ scalability evidence, the baseline is read from its own declared directory.
 
 from __future__ import annotations
 
+import sys as _entry_sys
+from pathlib import Path as _EntryPath
+
+if __package__ in (None, ""):
+    _entry_sys.path.insert(0, str(_EntryPath(__file__).resolve().parents[3]))
+
 import argparse
 import json
 import os
@@ -23,9 +29,10 @@ from pathlib import Path
 from typing import Any
 
 from flagquantum.runtime.observability.evidence import verify_evidence_artifact
+from tools.architecture.source_relocations import source_path
 
 MANIFEST = Path("benchmarks/manifests/statevector_release_v2.json")
-RESULTS = Path("benchmarks/results/scalability")
+RESULTS = Path("artifacts/benchmarks/scalability")
 
 
 def load_manifest(path: Path = MANIFEST) -> dict[str, Any]:
@@ -211,7 +218,10 @@ def baseline_results(manifest: Mapping[str, Any]) -> Path:
     be. Keeping the separation machine-checked stops the two roles from merging.
     """
 
-    path = Path(manifest["capacity_workload"]["single_gpu_baseline"]["results_path"])
+    path = source_path(
+        Path("."),
+        str(manifest["capacity_workload"]["single_gpu_baseline"]["results_path"]),
+    )
     if path == RESULTS or RESULTS in path.parents:
         raise ValueError(
             f"the single-device baseline cannot live under {RESULTS}; "

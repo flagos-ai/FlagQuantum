@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.runtime.distributed.scale_profile import (
+from flagquantum.runtime.profiles.scale import (
     FLAGOS_SCALE_CASES,
     FLAGOS_SCALE_DTYPES,
     FLAGOS_SCALE_WORLD_SIZES,
@@ -169,6 +169,7 @@ def test_checked_in_a800_scale_artifact_retains_fail_closed_boundary():
     artifact = (
         Path(__file__).resolve().parents[2]
         / "artifacts"
+        / "validation"
         / "flagos_statevector_scale_f2_a800_20260826.json"
     )
     payload = json.loads(artifact.read_text(encoding="utf-8"))

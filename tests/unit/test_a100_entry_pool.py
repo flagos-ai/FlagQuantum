@@ -9,8 +9,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tools import configure_a100_entry_pool as deployment
-from tools.configure_a100_entry_pool import ENTRY, GENERAL, ORDINARY, Runner, partition
+from tools.validation import configure_a100_entry_pool as deployment
+from tools.validation.configure_a100_entry_pool import (
+    ENTRY,
+    GENERAL,
+    ORDINARY,
+    Runner,
+    partition,
+)
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,10 +106,20 @@ def test_invalid_partition_is_refused_before_any_mutation(invalid: str) -> None:
     assert runners == before
 
 
-def test_workflows_do_not_target_the_unavailable_entry_label() -> None:
+def test_only_trusted_pr_planners_target_the_entry_label() -> None:
+    planners = set()
     for path in (ROOT / ".github/workflows").glob("*y*ml"):
         for name, job in yaml.safe_load(path.read_text())["jobs"].items():
-            assert ENTRY not in str(job.get("runs-on", "")), (path.name, name)
+            route = str(job.get("runs-on", ""))
+            if ENTRY not in route:
+                continue
+            planners.add((path.name, name))
+            assert (
+                "github.event.pull_request.head.repo.full_name == github.repository"
+                in route
+            )
+            assert "|| 'ubuntu-latest'" in route
+    assert planners == {("ci.yml", "plan"), ("local-gpu.yml", "plan")}
 
 
 def test_manual_pool_validation_keeps_all_sixteen_slots_and_regressions() -> None:

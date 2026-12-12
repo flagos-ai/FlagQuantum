@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 _ARTIFACT = (
     Path(__file__).parents[2]
-    / "benchmarks/results/local/complex_bmm_dispatch_a800.json"
+    / "artifacts/benchmarks/local/complex_bmm_dispatch_a800.json"
 )
 
 

@@ -16,6 +16,7 @@ inside the fold.
 
 import math
 import random
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -33,7 +34,7 @@ from flagquantum.compiler.optimization.two_qubit_optimization import (
 )
 from flagquantum.compiler.pipeline import optimize
 from flagquantum.core.ir import CircuitIR, Instruction
-from flagquantum.core.operator_schema import OPERATOR_SCHEMAS, canonical_opcode
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, canonical_opcode
 from flagquantum.simulation.gate_matrix import gate_matrix
 
 pytestmark = pytest.mark.unit
@@ -76,6 +77,36 @@ def _gap(left: list[list[complex]], right: list[list[complex]]) -> float:
         abs(left[row][column] - right[row][column])
         for row in range(4)
         for column in range(4)
+    )
+
+
+def test_rust_block_product_preserves_order_and_absolute_phase() -> None:
+    rust = pytest.importorskip("flagquantum.compiler._rust")
+    pair = (2, 0)
+    theta = 0.37
+    rotation = Instruction("ry", (pair[1],), {"theta": theta})
+    controlled = Instruction("cy", pair)
+    phase_gate = Instruction("phase", (pair[0],), {"theta": -0.73})
+    ir = CircuitIR(3, (rotation, controlled, phase_gate))
+    assert callable(rust.multiply_two_qubit_block)
+    product = _block_product(ir.instructions, pair)
+    assert product is not None
+    identity = torch.eye(2, dtype=torch.complex128)
+    ry = gate_matrix(
+        rotation, bsz=1, device=torch.device("cpu"), dtype=torch.complex128
+    ).reshape(2, 2)
+    phase = torch.diag(
+        torch.tensor(
+            [1, complex(math.cos(0.73), -math.sin(0.73))], dtype=torch.complex128
+        )
+    )
+    expected = (
+        torch.kron(phase, identity)
+        @ torch.tensor(_runtime_matrix(controlled), dtype=torch.complex128)
+        @ torch.kron(identity, ry)
+    )
+    torch.testing.assert_close(
+        torch.tensor(product, dtype=torch.complex128), expected, atol=1e-14, rtol=0
     )
 
 
@@ -455,6 +486,45 @@ def test_the_replacement_keeps_the_run_position_and_the_first_metadata() -> None
     assert [item.name for item in folded.instructions] == ["h", "cz", "h"]
     assert folded.instructions[1].metadata == {"origin": "router"}
     assert folded.instructions[1].wires == (0, 1)
+
+
+def test_repeated_blocks_reuse_the_solver_and_keep_wires_and_metadata() -> None:
+    instructions = tuple(
+        instruction
+        for index, pair in enumerate(((0, 1), (2, 3), (1, 0), (3, 2)))
+        for instruction in (
+            Instruction("h", (pair[1],), metadata={"origin": index}),
+            Instruction("cz", pair),
+            Instruction("h", (pair[1],)),
+            Instruction("ccx", (0, 1, 2)),
+        )
+    )
+    source = CircuitIR(4, instructions)
+    with patch(
+        "flagquantum.compiler.optimization.two_qubit_optimization._replacement",
+        wraps=_replacement,
+    ) as solver:
+        for _ in range(2):
+            folded = collapse_two_qubit_blocks(source)
+            assert tuple(
+                (item.name, item.wires, item.metadata["origin"])
+                for item in folded.instructions
+                if item.name != "ccx"
+            ) == (
+                ("cx", (0, 1), 0),
+                ("cx", (2, 3), 1),
+                ("cx", (1, 0), 2),
+                ("cx", (3, 2), 3),
+            )
+        assert solver.call_count == 2  # Once per invocation, not per wire pair.
+
+
+def test_block_cache_does_not_reuse_mutable_matrix_values() -> None:
+    matrix = torch.tensor(_IDENTITY, dtype=torch.complex128)
+    source = CircuitIR(2, (Instruction("unitary", (0, 1), matrix=matrix),))
+    assert not collapse_two_qubit_blocks(source).instructions
+    matrix.copy_(torch.tensor(_runtime_matrix(_instruction("cx"))))
+    assert collapse_two_qubit_blocks(source).instructions == source.instructions
 
 
 def test_the_pass_reaches_a_fixed_point_and_is_idempotent() -> None:

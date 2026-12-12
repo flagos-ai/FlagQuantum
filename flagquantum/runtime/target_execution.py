@@ -8,7 +8,8 @@ from typing import Any
 
 import torch
 
-from ..core.ir import ensure_circuit_ir
+from flagquantum.core.ir.circuit import ensure_circuit_ir
+
 from .planner.backend_selection import (
     BackendSelection,
     _validated_output_target,

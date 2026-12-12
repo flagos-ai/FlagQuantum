@@ -8,13 +8,17 @@ from functools import lru_cache
 
 import torch
 
-from ...kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernel_dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-013-A"
 _EVIDENCED_STATE_SHAPES = frozenset(
@@ -61,16 +65,16 @@ def _reversible_3q_shape_supported(
     )
 
 
-def _reversible_3q_kernel_enabled(
+def _reversible_3q_kernel_implementation(
     state: torch.Tensor,
     *,
     qubits: Sequence[int],
     n_qubits: int,
     opcode: str,
-) -> bool:
-    """Return whether SV-013 supports this exact public runtime request."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
-    return bool(
+    if not (
         _reversible_3q_dispatch_enabled()
         and _reversible_3q_shape_supported(
             state.shape,
@@ -78,15 +82,34 @@ def _reversible_3q_kernel_enabled(
             n_qubits=n_qubits,
             opcode=opcode,
         )
-        and state.is_cuda
-        and state.dtype == torch.complex64
         and state.is_contiguous()
         and not state.is_conj()
         and not state.is_neg()
         and not state.requires_grad
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (state,), _reversible_3q_kernel_match, _IMPLEMENTATION_ID
     )
 
 
+def _reversible_3q_kernel_enabled(
+    state: torch.Tensor,
+    *,
+    qubits: Sequence[int],
+    n_qubits: int,
+    opcode: str,
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return (
+        _reversible_3q_kernel_implementation(
+            state, qubits=qubits, n_qubits=n_qubits, opcode=opcode
+        )
+        is not None
+    )
+
+
+@lru_cache(maxsize=32)
 def _reversible_3q_kernel_match(*, device_type: str, dtype: str) -> KernelMatchResult:
     """Match the reversible-permutation kernel against its catalog contract."""
 
@@ -121,21 +144,21 @@ def _apply_cataloged_reversible_3q(
     *,
     qubits: tuple[int, int, int],
     opcode: str,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute cataloged SV-013 after exact authorization."""
 
-    _require_reversible_3q_kernel(
-        device_type=state.device.type,
-        dtype=str(state.dtype).removeprefix("torch."),
-    )
-    from ...kernels.triton.statevector_reversible_3q import (
-        apply_complex64_local_reversible_3q,
-    )
+    if implementation is None:
+        implementation = _require_reversible_3q_kernel(
+            device_type=state.device.type,
+            dtype=str(state.dtype).removeprefix("torch."),
+        )
+    apply_complex64_local_reversible_3q = _load_cataloged_tensor_kernel(implementation)
 
     return apply_complex64_local_reversible_3q(
         state,
         qubits=qubits,
-        operation=opcode,  # type: ignore[arg-type]
+        operation=opcode,
     )
 
 
@@ -148,17 +171,19 @@ def _try_apply_cataloged_reversible_3q(
 ) -> torch.Tensor | None:
     """Route an evidenced CCX or CSWAP, or preserve the reference path."""
 
-    if not _reversible_3q_kernel_enabled(
+    implementation = _reversible_3q_kernel_implementation(
         state,
         qubits=qubits,
         n_qubits=n_qubits,
         opcode=opcode,
-    ):
+    )
+    if implementation is None:
         return None
     return _apply_cataloged_reversible_3q(
         state,
         qubits=qubits,
         opcode=opcode,
+        implementation=implementation,
     )
 
 

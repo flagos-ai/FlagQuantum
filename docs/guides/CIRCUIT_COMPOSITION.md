@@ -195,9 +195,9 @@ payload["instructions"][0].pop("metadata")
 unnamed = fq.Circuit.from_ir(fq.CircuitIR.from_dict(payload))
 
 composed = fq.Circuit(1).compose(noisy)
-print(fq.plan(composed).mode, fq.plan(composed).state_bytes)
+print(fq.plan(composed).method, fq.plan(composed).state_bytes)
 # density_matrix 32
-print(fq.plan(unnamed).mode, fq.plan(unnamed).state_bytes)
+print(fq.plan(unnamed).method, fq.plan(unnamed).state_bytes)
 # statevector 16  -- half the memory, and a mode that cannot hold the channel
 ```
 
@@ -557,7 +557,7 @@ published ladder ceiling, because the ancilla-free ladder is exact but exponenti
 | What does `control` guarantee about the controls, and what does it cost? | `[control]` in the same contract |
 | Which refusals exist, and are they reachable? | `[[refusals]]`, 32 rows, 31 reachable |
 | Does each operation expand to the hand-built program? | `contract["verification"].expansion_tests`, four named tests |
-| Does the contract still describe the code? | `python tools/check_circuit_composition_contract.py` |
+| Does the contract still describe the code? | `python tools/validation/check_circuit_composition_contract.py` |
 
 The refusal vocabulary is deliberately message-phrase based, because the operations raise
 the exception classes the package already exports (`TypeError`, `ValidationError`,

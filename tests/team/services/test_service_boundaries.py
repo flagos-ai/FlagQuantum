@@ -65,7 +65,7 @@ class RejectMCP(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, RejectMCP())
 
 import flagquantum as fq
-from flagquantum.services import preflight_execution
+from flagquantum.runtime.planner.preflight import preflight_execution
 
 circuit = fq.Circuit(1).h(0)
 preflight = preflight_execution(circuit)

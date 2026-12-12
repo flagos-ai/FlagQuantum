@@ -11,7 +11,8 @@ from pathlib import Path
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.operators.channels as fqn_channels
 import flagquantum.runtime as fqr
 
 
@@ -25,16 +26,18 @@ def _circuit(n_wires: int, depth: int, *, device: str) -> fq.Circuit:
     return circuit
 
 
-def _noise(kind: str) -> fqn.NoiseModel:
-    model = fqn.NoiseModel().add("ry", fqn.amplitude_damping_channel(0.002))
+def _noise(kind: str) -> fqn_noise.NoiseModel:
+    model = fqn_noise.NoiseModel().add(
+        "ry", fqn_channels.amplitude_damping_channel(0.002)
+    )
     if kind == "full":
-        model.add("cx", fqn.depolarizing_channel(0.005))
+        model.add("cx", fqn_channels.depolarizing_channel(0.005))
     return model
 
 
 def _run_once(
     circuit: fq.Circuit,
-    noise: fqn.NoiseModel,
+    noise: fqn_noise.NoiseModel,
     mode: str,
     *,
     trajectories: int,
@@ -66,7 +69,7 @@ def _run_once(
 
 def _measure(
     circuit: fq.Circuit,
-    noise: fqn.NoiseModel,
+    noise: fqn_noise.NoiseModel,
     mode: str,
     *,
     trajectories: int,
@@ -107,9 +110,11 @@ def _measure(
         "executed_trajectories": (
             None
             if mode == "density_matrix"
-            else min(trajectories, mps_trajectories)
-            if mode == "noisy_mps"
-            else trajectories
+            else (
+                min(trajectories, mps_trajectories)
+                if mode == "noisy_mps"
+                else trajectories
+            )
         ),
     }
 

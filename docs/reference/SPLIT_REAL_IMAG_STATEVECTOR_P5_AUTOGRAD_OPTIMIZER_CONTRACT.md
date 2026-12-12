@@ -137,7 +137,7 @@ This is CUDA and Torch-FL portability evidence only. It does not audit
 Torch-FL's provider-internal route, validate FlagCX, certify a domestic
 accelerator, establish FP64/complex128 equivalence, or prove convergence.
 The machine-readable evidence is
-[`split_real_imag_optimizer_a800_20260825.json`](../../artifacts/split_real_imag_optimizer_a800_20260825.json).
+[`split_real_imag_optimizer_a800_20260825.json`](../../artifacts/validation/split_real_imag_optimizer_a800_20260825.json).
 
 ## Scope and remaining gates
 

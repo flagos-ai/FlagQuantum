@@ -9,7 +9,8 @@ from typing import Any
 
 import torch
 
-from ....core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+
 from ....core.numerics import (
     AccuracyMode,
     AccuracyRequirementContract,

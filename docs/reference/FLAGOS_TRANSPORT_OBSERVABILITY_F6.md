@@ -6,7 +6,7 @@ boundary. It records what the runtime and profiler actually expose; it does not
 infer the provider's inner transport from successful collective execution.
 
 The authoritative artifact is
-[`artifacts/flagos_transport_observability_f6_a800_20260827.json`](../../artifacts/flagos_transport_observability_f6_a800_20260827.json),
+[`artifacts/validation/flagos_transport_observability_f6_a800_20260827.json`](../../artifacts/validation/flagos_transport_observability_f6_a800_20260827.json),
 with SHA-256
 `fd33aa41985ea07efeb7510ebd1c1dabb1608e9920502b18a112badf02d93c6a`.
 
@@ -65,8 +65,8 @@ isolated CUDA-boxing reference environment with FlagGems disabled.
 On an isolated eight-device FlagOS environment, run:
 
 ```bash
-python tools/observe_flagos_transport.py \
-  --output artifacts/flagos_transport_observability_f6_a800_20260827.json
+python tools/validation/observe_flagos_transport.py \
+  --output artifacts/validation/flagos_transport_observability_f6_a800_20260827.json
 ```
 
 The controller launches a separate distributed job for each world size in

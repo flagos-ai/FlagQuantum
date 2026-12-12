@@ -114,7 +114,7 @@ and documented as such: `flagquantum/compiler/IMPLEMENTATION.md:30-33` states th
 `_hybrid/` "is not a second circuit compiler ... and it is intentionally absent from
 public exports", and
 `tests/unit/test_hybrid_compilation_private_contract.py:892` pins
-`"pipeline_and_audit": "flagquantum.compiler._hybrid.passes"` as that authority.
+`"pipeline_and_audit": "flagquantum.compiler.frontends._structured.passes"` as that authority.
 
 So publishing `PassManager` for `CircuitIR` would create a **third** composition
 authority in the same package, over the same kind of object, with a weaker audit
@@ -146,7 +146,7 @@ Three specific things that would create the requirement are all absent:
 | Candidate requirement | Status |
 | --- | --- |
 | A third party installs a pass without editing the repository | No plugin entry point exists in `compiler/`, and none is requested. `grep -rn "entry_points\|register_pass" flagquantum/compiler/` returns nothing |
-| A user needs to insert a pass at a named position | No issue, example, or test asks for it. The two documented compiler examples are `examples/compiler_optimize.py` and `examples/target_aware_compilation.py` (`flagquantum/compiler/IMPLEMENTATION.md:40-45`), and neither inserts a pass |
+| A user needs to insert a pass at a named position | No issue, example, or test asks for it. The two documented compiler examples are `examples/circuits/compiler/compiler_optimize.py` and `examples/circuits/compiler/target_aware_compilation.py` (`flagquantum/compiler/IMPLEMENTATION.md:40-45`), and neither inserts a pass |
 | A user needs to know which passes ran | Already answerable differently: `compile` records `runtime_config` in IR metadata (`pipeline.py:257-259`) and `record_post_routing_optimization` records routing facts |
 
 ### What is genuinely missing is a level, not a manager
@@ -322,7 +322,7 @@ changes.
 | `docs/architecture/decisions/ARCH_011_...md` | Its Open Question 3 is answered by this document; the answer removes the graph step's last stated justification, which the ADR already anticipates |
 | No new tool | The four-of-twenty-eight measurement above is a one-off; a gate that pinned "no pass manager is published" would be a rule about a name that does not exist. If W11-01 lands, its differential test is the gate that matters |
 
-`python tools/check_team_scope.py --team integration --files docs/api-changes/FQ-PASS-MANAGER-CONTRACT-20261001.md`
+`python tools/architecture/check_team_scope.py --team integration --files docs/api-changes/FQ-PASS-MANAGER-CONTRACT-20261001.md`
 passes: `docs/api-changes/**` is a shared path.
 
 ## Owner and approvals

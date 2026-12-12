@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+import flagquantum_benchmarks as runners
 import pytest
-
-import flagquantum.benchmarking as runners
-from flagquantum.benchmarking.dynamic_remote_preflight import (
+from flagquantum_benchmarks.dynamic_remote_preflight import (
     SCHEMA,
     run_benchmark,
 )

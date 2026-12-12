@@ -1,0 +1,1152 @@
+{
+  "scope": "Complete pending Core type source comparisons. Structural attribution only; dependency and consumer qualification remain separate.",
+  "files": [
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/_binary_field.py",
+      "source_blob": "ef569d25214a9e57c37bc52ace6484cddb692236",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/_binary_field.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Pinned nonimport/nondocstring AST identical; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "7d44354de9ad14de49e0546efafa9da5795544ed7c89526b5dc7bff796af3553",
+      "complete_non_import_ast_equal": true,
+      "old_path_absent": true,
+      "binding_changes": [
+        {
+          "local": "_check_degree",
+          "old": [
+            "flagquantum.core._binary_field_modulus._check_degree"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_field_modulus._check_degree"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_field_modulus._check_degree",
+              "new": "flagquantum.core.types._binary_field_modulus._check_degree",
+              "source_path": "flagquantum/core/_binary_field_modulus.py",
+              "target_path": "flagquantum/core/types/_binary_field_modulus.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "parse",
+          "old": [
+            "flagquantum.core._binary_polynomial.parse"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_polynomial.parse"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_polynomial.parse",
+              "new": "flagquantum.core.types._binary_polynomial.parse",
+              "source_path": "flagquantum/core/_binary_polynomial.py",
+              "target_path": "flagquantum/core/types/_binary_polynomial.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "PolynomialModulus",
+          "old": [
+            "flagquantum.core._binary_field_modulus.PolynomialModulus"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_field_modulus.PolynomialModulus"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_field_modulus.PolynomialModulus",
+              "new": "flagquantum.core.types._binary_field_modulus.PolynomialModulus",
+              "source_path": "flagquantum/core/_binary_field_modulus.py",
+              "target_path": "flagquantum/core/types/_binary_field_modulus.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "invert_mod",
+          "old": [
+            "flagquantum.core._binary_polynomial.invert_mod"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_polynomial.invert_mod"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_polynomial.invert_mod",
+              "new": "flagquantum.core.types._binary_polynomial.invert_mod",
+              "source_path": "flagquantum/core/_binary_polynomial.py",
+              "target_path": "flagquantum/core/types/_binary_polynomial.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "default_polynomial",
+          "old": [
+            "flagquantum.core._binary_field_modulus.default_polynomial"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_field_modulus.default_polynomial"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_field_modulus.default_polynomial",
+              "new": "flagquantum.core.types._binary_field_modulus.default_polynomial",
+              "source_path": "flagquantum/core/_binary_field_modulus.py",
+              "target_path": "flagquantum/core/types/_binary_field_modulus.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "remainder",
+          "old": [
+            "flagquantum.core._binary_polynomial.remainder"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_polynomial.remainder"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_polynomial.remainder",
+              "new": "flagquantum.core.types._binary_polynomial.remainder",
+              "source_path": "flagquantum/core/_binary_polynomial.py",
+              "target_path": "flagquantum/core/types/_binary_polynomial.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "BinaryMatrix",
+          "old": [
+            "flagquantum.core._binary_matrix.BinaryMatrix"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_matrix.BinaryMatrix"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_matrix.BinaryMatrix",
+              "new": "flagquantum.core.types._binary_matrix.BinaryMatrix",
+              "source_path": "flagquantum/core/_binary_matrix.py",
+              "target_path": "flagquantum/core/types/_binary_matrix.py",
+              "source_status": "verified"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/_binary_field_modulus.py",
+      "source_blob": "020a5969aba4d3f371ec991741dbbc416d0892e4",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/_binary_field_modulus.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Pinned nonimport/nondocstring AST identical; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "96dd7a814e21190aa9d2c76e3b9a4933222b5f14ee6990f671a35873704c3113",
+      "complete_non_import_ast_equal": true,
+      "old_path_absent": true,
+      "binding_changes": [
+        {
+          "local": "CYCLOTOMIC_U64_OFFSETS",
+          "old": [
+            "flagquantum.core._binary_field_factor_offsets.CYCLOTOMIC_U64_OFFSETS"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_field_factor_offsets.CYCLOTOMIC_U64_OFFSETS"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_field_factor_offsets.CYCLOTOMIC_U64_OFFSETS",
+              "new": "flagquantum.core.types._binary_field_factor_offsets.CYCLOTOMIC_U64_OFFSETS",
+              "source_path": "flagquantum/core/_binary_field_factor_offsets.py",
+              "target_path": "flagquantum/core/types/_binary_field_factor_offsets.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "CYCLOTOMIC_BIG_FACTORS",
+          "old": [
+            "flagquantum.core._binary_field_factors.CYCLOTOMIC_BIG_FACTORS"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_field_factors.CYCLOTOMIC_BIG_FACTORS"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_field_factors.CYCLOTOMIC_BIG_FACTORS",
+              "new": "flagquantum.core.types._binary_field_factors.CYCLOTOMIC_BIG_FACTORS",
+              "source_path": "flagquantum/core/_binary_field_factors.py",
+              "target_path": "flagquantum/core/types/_binary_field_factors.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "multiply",
+          "old": [
+            "flagquantum.core._binary_polynomial.multiply"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_polynomial.multiply"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_polynomial.multiply",
+              "new": "flagquantum.core.types._binary_polynomial.multiply",
+              "source_path": "flagquantum/core/_binary_polynomial.py",
+              "target_path": "flagquantum/core/types/_binary_polynomial.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "remainder",
+          "old": [
+            "flagquantum.core._binary_polynomial.remainder"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_polynomial.remainder"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_polynomial.remainder",
+              "new": "flagquantum.core.types._binary_polynomial.remainder",
+              "source_path": "flagquantum/core/_binary_polynomial.py",
+              "target_path": "flagquantum/core/types/_binary_polynomial.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "gcd",
+          "old": [
+            "flagquantum.core._binary_polynomial.gcd"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_polynomial.gcd"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_polynomial.gcd",
+              "new": "flagquantum.core.types._binary_polynomial.gcd",
+              "source_path": "flagquantum/core/_binary_polynomial.py",
+              "target_path": "flagquantum/core/types/_binary_polynomial.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "CYCLOTOMIC_U64_FACTORS",
+          "old": [
+            "flagquantum.core._binary_field_factors.CYCLOTOMIC_U64_FACTORS"
+          ],
+          "new": [
+            "flagquantum.core.types._binary_field_factors.CYCLOTOMIC_U64_FACTORS"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._binary_field_factors.CYCLOTOMIC_U64_FACTORS",
+              "new": "flagquantum.core.types._binary_field_factors.CYCLOTOMIC_U64_FACTORS",
+              "source_path": "flagquantum/core/_binary_field_factors.py",
+              "target_path": "flagquantum/core/types/_binary_field_factors.py",
+              "source_status": "verified"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/_fixed_width_integer.py",
+      "source_blob": "24305b3b782447d194f9259a37f78c7b7319ad9d",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/_fixed_width_integer.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Pinned nonimport/nondocstring AST identical; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "4bf05cd5d7ec4bfe302055771af3ec40e8440dc5c9e3cb2a4d9924dd1c4d9401",
+      "complete_non_import_ast_equal": true,
+      "old_path_absent": true,
+      "binding_changes": [
+        {
+          "local": "require_word",
+          "old": [
+            "flagquantum.core._word_operations.require_word"
+          ],
+          "new": [
+            "flagquantum.core.types._word_operations.require_word"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._word_operations.require_word",
+              "new": "flagquantum.core.types._word_operations.require_word",
+              "source_path": "flagquantum/core/_word_operations.py",
+              "target_path": "flagquantum/core/types/_word_operations.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "add_carry",
+          "old": [
+            "flagquantum.core._word_operations.add_carry"
+          ],
+          "new": [
+            "flagquantum.core.types._word_operations.add_carry"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._word_operations.add_carry",
+              "new": "flagquantum.core.types._word_operations.add_carry",
+              "source_path": "flagquantum/core/_word_operations.py",
+              "target_path": "flagquantum/core/types/_word_operations.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "write_decimal",
+          "old": [
+            "flagquantum.core._unsigned_integer_text.write_decimal"
+          ],
+          "new": [
+            "flagquantum.core.types._unsigned_integer_text.write_decimal"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._unsigned_integer_text.write_decimal",
+              "new": "flagquantum.core.types._unsigned_integer_text.write_decimal",
+              "source_path": "flagquantum/core/_unsigned_integer_text.py",
+              "target_path": "flagquantum/core/types/_unsigned_integer_text.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "grouped_digits",
+          "old": [
+            "flagquantum.core._unsigned_integer_text.grouped_digits"
+          ],
+          "new": [
+            "flagquantum.core.types._unsigned_integer_text.grouped_digits"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._unsigned_integer_text.grouped_digits",
+              "new": "flagquantum.core.types._unsigned_integer_text.grouped_digits",
+              "source_path": "flagquantum/core/_unsigned_integer_text.py",
+              "target_path": "flagquantum/core/types/_unsigned_integer_text.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "accumulate_product",
+          "old": [
+            "flagquantum.core._fixed_width_products.accumulate_product"
+          ],
+          "new": [
+            "flagquantum.core.types._fixed_width_products.accumulate_product"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._fixed_width_products.accumulate_product",
+              "new": "flagquantum.core.types._fixed_width_products.accumulate_product",
+              "source_path": "flagquantum/core/_fixed_width_products.py",
+              "target_path": "flagquantum/core/types/_fixed_width_products.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "WORD_MASK",
+          "old": [
+            "flagquantum.core._word_operations.WORD_MASK"
+          ],
+          "new": [
+            "flagquantum.core.types._word_operations.WORD_MASK"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._word_operations.WORD_MASK",
+              "new": "flagquantum.core.types._word_operations.WORD_MASK",
+              "source_path": "flagquantum/core/_word_operations.py",
+              "target_path": "flagquantum/core/types/_word_operations.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "parse_integer_literal",
+          "old": [
+            "flagquantum.core._unsigned_integer_text.parse_integer_literal"
+          ],
+          "new": [
+            "flagquantum.core.types._unsigned_integer_text.parse_integer_literal"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._unsigned_integer_text.parse_integer_literal",
+              "new": "flagquantum.core.types._unsigned_integer_text.parse_integer_literal",
+              "source_path": "flagquantum/core/_unsigned_integer_text.py",
+              "target_path": "flagquantum/core/types/_unsigned_integer_text.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "remainder_into",
+          "old": [
+            "flagquantum.core._fixed_width_modular.remainder_into"
+          ],
+          "new": [
+            "flagquantum.core.types._fixed_width_modular.remainder_into"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._fixed_width_modular.remainder_into",
+              "new": "flagquantum.core.types._fixed_width_modular.remainder_into",
+              "source_path": "flagquantum/core/_fixed_width_modular.py",
+              "target_path": "flagquantum/core/types/_fixed_width_modular.py",
+              "source_status": "planned"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/_fixed_width_modular.py",
+      "source_blob": "d26be51f552111f906e9858ea6aa3c5f96df9e76",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/_fixed_width_modular.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Pinned nonimport/nondocstring AST identical; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "a99e2053bb5085c8204fae04c04d9c8f173448f0aa66fa0cb155856b54fd94b6",
+      "complete_non_import_ast_equal": true,
+      "old_path_absent": true,
+      "binding_changes": [
+        {
+          "local": "FixedWidthInteger",
+          "old": [
+            "flagquantum.core._fixed_width_integer.FixedWidthInteger"
+          ],
+          "new": [
+            "flagquantum.core.types._fixed_width_integer.FixedWidthInteger"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._fixed_width_integer.FixedWidthInteger",
+              "new": "flagquantum.core.types._fixed_width_integer.FixedWidthInteger",
+              "source_path": "flagquantum/core/_fixed_width_integer.py",
+              "target_path": "flagquantum/core/types/_fixed_width_integer.py",
+              "source_status": "planned"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/_fixed_width_products.py",
+      "source_blob": "7295de4835e8c62b4abcb2847cc4daaa4993109d",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/_fixed_width_products.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Pinned nonimport/nondocstring AST identical; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "ded27a395fb2ac9c121d2347d168d65c47bbf435f3115eb1728f0cb0e76b312a",
+      "complete_non_import_ast_equal": true,
+      "old_path_absent": true,
+      "binding_changes": [
+        {
+          "local": "full_multiply_add",
+          "old": [
+            "flagquantum.core._word_operations.full_multiply_add"
+          ],
+          "new": [
+            "flagquantum.core.types._word_operations.full_multiply_add"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._word_operations.full_multiply_add",
+              "new": "flagquantum.core.types._word_operations.full_multiply_add",
+              "source_path": "flagquantum/core/_word_operations.py",
+              "target_path": "flagquantum/core/types/_word_operations.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "WORD_MASK",
+          "old": [
+            "flagquantum.core._word_operations.WORD_MASK"
+          ],
+          "new": [
+            "flagquantum.core.types._word_operations.WORD_MASK"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._word_operations.WORD_MASK",
+              "new": "flagquantum.core.types._word_operations.WORD_MASK",
+              "source_path": "flagquantum/core/_word_operations.py",
+              "target_path": "flagquantum/core/types/_word_operations.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "add_carry",
+          "old": [
+            "flagquantum.core._word_operations.add_carry"
+          ],
+          "new": [
+            "flagquantum.core.types._word_operations.add_carry"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._word_operations.add_carry",
+              "new": "flagquantum.core.types._word_operations.add_carry",
+              "source_path": "flagquantum/core/_word_operations.py",
+              "target_path": "flagquantum/core/types/_word_operations.py",
+              "source_status": "verified"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/_modular_integer.py",
+      "source_blob": "75b64391d99f2acf2ba67c0d35edf46cdf6e7256",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/_modular_integer.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Pinned nonimport/nondocstring AST identical; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "997525c5d6dcf641410ed88e6578aaeefd5bb048a703a6d9ca1bdb926e59c277",
+      "complete_non_import_ast_equal": true,
+      "old_path_absent": true,
+      "binding_changes": [
+        {
+          "local": "WORD_MASK",
+          "old": [
+            "flagquantum.core._word_operations.WORD_MASK"
+          ],
+          "new": [
+            "flagquantum.core.types._word_operations.WORD_MASK"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._word_operations.WORD_MASK",
+              "new": "flagquantum.core.types._word_operations.WORD_MASK",
+              "source_path": "flagquantum/core/_word_operations.py",
+              "target_path": "flagquantum/core/types/_word_operations.py",
+              "source_status": "verified"
+            }
+          ]
+        },
+        {
+          "local": "FixedWidthInteger",
+          "old": [
+            "flagquantum.core._fixed_width_integer.FixedWidthInteger"
+          ],
+          "new": [
+            "flagquantum.core.types._fixed_width_integer.FixedWidthInteger"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._fixed_width_integer.FixedWidthInteger",
+              "new": "flagquantum.core.types._fixed_width_integer.FixedWidthInteger",
+              "source_path": "flagquantum/core/_fixed_width_integer.py",
+              "target_path": "flagquantum/core/types/_fixed_width_integer.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "remainder_into",
+          "old": [
+            "flagquantum.core._fixed_width_modular.remainder_into"
+          ],
+          "new": [
+            "flagquantum.core.types._fixed_width_modular.remainder_into"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._fixed_width_modular.remainder_into",
+              "new": "flagquantum.core.types._fixed_width_modular.remainder_into",
+              "source_path": "flagquantum/core/_fixed_width_modular.py",
+              "target_path": "flagquantum/core/types/_fixed_width_modular.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "double_modulo",
+          "old": [
+            "flagquantum.core._fixed_width_modular.double_modulo"
+          ],
+          "new": [
+            "flagquantum.core.types._fixed_width_modular.double_modulo"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._fixed_width_modular.double_modulo",
+              "new": "flagquantum.core.types._fixed_width_modular.double_modulo",
+              "source_path": "flagquantum/core/_fixed_width_modular.py",
+              "target_path": "flagquantum/core/types/_fixed_width_modular.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "halve_modulo",
+          "old": [
+            "flagquantum.core._fixed_width_modular.halve_modulo"
+          ],
+          "new": [
+            "flagquantum.core.types._fixed_width_modular.halve_modulo"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core._fixed_width_modular.halve_modulo",
+              "new": "flagquantum.core.types._fixed_width_modular.halve_modulo",
+              "source_path": "flagquantum/core/_fixed_width_modular.py",
+              "target_path": "flagquantum/core/types/_fixed_width_modular.py",
+              "source_status": "planned"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/ir/program/register_compatibility.py",
+      "source_blob": "39f27a5f22c85838afdc0fea6cc77439b5fb82a4",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/register_compatibility.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Pinned nonimport/nondocstring AST identical; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "eee57a91319ceb10f6498109f07c362417a8af1b32a876e94ef90e292a67da8a",
+      "complete_non_import_ast_equal": true,
+      "old_path_absent": true,
+      "binding_changes": [
+        {
+          "local": "RegisterType",
+          "old": [
+            "flagquantum.core.ir.program.registers.RegisterType"
+          ],
+          "new": [
+            "flagquantum.core.types.registers.RegisterType"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core.ir.program.registers.RegisterType",
+              "new": "flagquantum.core.types.registers.RegisterType",
+              "source_path": "flagquantum/core/ir/program/registers.py",
+              "target_path": "flagquantum/core/types/registers.py",
+              "source_status": "planned"
+            }
+          ]
+        },
+        {
+          "local": "validate_fixed_point_parameters",
+          "old": [
+            "flagquantum.core.ir.program.register_types.validate_fixed_point_parameters"
+          ],
+          "new": [
+            "flagquantum.core.types.register_types.validate_fixed_point_parameters"
+          ],
+          "witnesses": [
+            {
+              "old": "flagquantum.core.ir.program.register_types.validate_fixed_point_parameters",
+              "new": "flagquantum.core.types.register_types.validate_fixed_point_parameters",
+              "source_path": "flagquantum/core/ir/program/register_types.py",
+              "target_path": "flagquantum/core/types/register_types.py",
+              "source_status": "verified"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_ref": "pr1084",
+      "source_path": "flagquantum/core/ir/program/registers.py",
+      "source_blob": "4eaa99a2b507b3db3622a361f64a87ebf885eec7",
+      "source_symbol": "*",
+      "target_path": "flagquantum/core/types/registers.py",
+      "target_symbol": "*",
+      "action": "move",
+      "visibility": "unclassified",
+      "owner": "core",
+      "consumers": "Resolved product absolute/relative imports scanned; 1350 caller files inventoried; type and Program consumer groups qualified; final package and publication pending.",
+      "verification": "Symbolic-width identity correction separately recorded in register-width-identity.md; retired source absent; current type consumers: 2053 passed and Program/binding consumers: 375 passed. See core-types-ownership.md and archived core-types receipts. Final acceptance pending.",
+      "status": "planned",
+      "target_sha256": "07d406461d16be2c59df8b6b944f9203d9e2d735f4f35cdcd9cf57b006744f1d",
+      "complete_non_import_ast_equal": false,
+      "old_path_absent": true,
+      "binding_changes": []
+    }
+  ],
+  "unresolved_bindings": [],
+  "direct_consumer_inventory": {
+    "path": "/private/tmp/fq-core-types-consumers.json",
+    "complete_files": 422,
+    "status": "All 422 direct consumer files completed in 27 isolated groups. Original groups 7 and 17 required retained failure logs plus corrected complete replays; group 25 passed in an exact isolated dependency stack."
+  },
+  "register_behavior_review": {
+    "path": "flagquantum/core/types/registers.py",
+    "difference": "num_bits returns existing symbolic width object when the opposite quantum/classical integer width is zero. This prevents symbolic addition by zero from changing object identity.",
+    "test": "tests/unit/test_register_metadata.py::test_symbolic_width_preserves_identity_across_equal_cached_expressions",
+    "scope": "Both quantum and classical branches, object identity and Register.bitsize. Remaining metadata and consumer invariants verified separately.",
+    "status": "Source reviewed; complete consumer qualification passed; final package and publication remain pending"
+  },
+  "focused_validation": {
+    "complete_files": [
+      "tests/unit/test_binary_field_values.py",
+      "tests/unit/test_modular_integer.py",
+      "tests/unit/test_fixed_width_integer.py",
+      "tests/unit/test_register_type_compatibility.py",
+      "tests/unit/test_register_metadata.py",
+      "tests/unit/test_logical_register_types.py"
+    ],
+    "passed": 315,
+    "skipped": 0,
+    "seconds": 25.13,
+    "log": "/private/tmp/fq-core-types-direct-boundaries.log",
+    "scope": "Complete selected source-boundary files. Does not replace all 422 direct consumer files or global qualification."
+  },
+  "import_only_consumer_validation": {
+    "inventory": "/private/tmp/fq-core-seven-consumers.json",
+    "result": {
+      "files": [
+        "tests/unit/test_binary_field_binding.py",
+        "tests/unit/test_binary_field_values.py",
+        "tests/unit/test_circuit_fuzzer.py",
+        "tests/unit/test_field_physical_binding.py",
+        "tests/unit/test_fixed_width_integer.py",
+        "tests/unit/test_modular_integer.py",
+        "tests/unit/test_physical_basis_lifecycle.py",
+        "tests/unit/test_physical_initialization_text.py",
+        "tests/unit/test_physical_register_buffer.py",
+        "tests/unit/test_program_classical_registers.py",
+        "tests/unit/test_register_type_compatibility.py",
+        "tests/unit/test_striped_modular_sampling.py"
+      ],
+      "exit": 0,
+      "seconds": 37.7
+    },
+    "log": "/private/tmp/fq-core-seven-consumers.log",
+    "scope": "12 complete direct import consumer files; source closure for six private helper moves qualified locally. Register metadata and compatibility remain planned.",
+    "passed": 259,
+    "skipped": 0,
+    "pytest_seconds": 37.25
+  },
+  "qualified_private_helper_sources": [
+    "flagquantum/core/_binary_field.py",
+    "flagquantum/core/_binary_field_modulus.py",
+    "flagquantum/core/_fixed_width_integer.py",
+    "flagquantum/core/_fixed_width_modular.py",
+    "flagquantum/core/_fixed_width_products.py",
+    "flagquantum/core/_modular_integer.py"
+  ],
+  "complete_consumer_replay": {
+    "inventory": "/private/tmp/fq-core-types-full-inventory.json",
+    "results": "/private/tmp/fq-core-types-full-results.json",
+    "status": "completed with corrected group replays and an exact isolated replay for group 25",
+    "complete_file_count": 422,
+    "group_limit_seconds": 540,
+    "workers": 4,
+    "completed_original_groups": [
+      {
+        "group": 0,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 26.31,
+        "log": "/private/tmp/fq-core-types-full-0.log",
+        "passed": 403,
+        "skipped": 0,
+        "log_sha256": "cae8b5e16c1e69db738f57e9df90308eee47eb79429a7630ea1928601231320f"
+      },
+      {
+        "group": 1,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 188.46,
+        "log": "/private/tmp/fq-core-types-full-1.log",
+        "passed": 963,
+        "skipped": 1,
+        "log_sha256": "09e5b8533c22409094f388d1330e4f093f3e41eb63f061002fa4707a4608c480"
+      },
+      {
+        "group": 2,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 26.53,
+        "log": "/private/tmp/fq-core-types-full-2.log",
+        "passed": 399,
+        "skipped": 0,
+        "log_sha256": "3752f66395de6870109c11d7dfd11e31dfea8c77e174456ab785c4e89be33ab8"
+      },
+      {
+        "group": 3,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 20.54,
+        "log": "/private/tmp/fq-core-types-full-3.log",
+        "passed": 666,
+        "skipped": 0,
+        "log_sha256": "d69048f05a308d940bdb3abb9308300ddcf0d9d0c67a6b3c0841c68862335383"
+      },
+      {
+        "group": 4,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 87.52,
+        "log": "/private/tmp/fq-core-types-full-4.log",
+        "passed": 1022,
+        "skipped": 0,
+        "log_sha256": "556bfbafa3848bc5325c3c658b26cc16ccc19e6c8807ab154815930ef5c91c9a"
+      },
+      {
+        "group": 5,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 21.38,
+        "log": "/private/tmp/fq-core-types-full-5.log",
+        "passed": 521,
+        "skipped": 0,
+        "log_sha256": "c8c025edb989df0ebe73310aa832e0e3605ea097c9a83643f6eb4e6779f7bfae"
+      },
+      {
+        "group": 6,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 21.84,
+        "log": "/private/tmp/fq-core-types-full-6.log",
+        "passed": 565,
+        "skipped": 0,
+        "log_sha256": "ac3086e077240aefeecb3e22eabefb34cf0157000c190cdf65ec34f995cfea6c"
+      },
+      {
+        "group": 7,
+        "nodes": 16,
+        "exit": 1,
+        "wall_seconds": 45.71,
+        "log": "/private/tmp/fq-core-types-full-7.log"
+      },
+      {
+        "group": 8,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 137.55,
+        "log": "/private/tmp/fq-core-types-full-8.log",
+        "passed": 477,
+        "skipped": 0,
+        "log_sha256": "3148425ede6af160db57ae0410a46e2d3b6cd51b6a8ea4b12907860f7bcdb74b"
+      },
+      {
+        "group": 9,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 23.18,
+        "log": "/private/tmp/fq-core-types-full-9.log",
+        "passed": 628,
+        "skipped": 0,
+        "log_sha256": "695b242f230da60d4888d660ae03925bd785fb79de00c3a177d0e966f9930789"
+      },
+      {
+        "group": 10,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 45.75,
+        "log": "/private/tmp/fq-core-types-full-10.log",
+        "passed": 591,
+        "skipped": 0,
+        "log_sha256": "7414f0547f2953801b14d9d1dbeb61e885293975030190a5d33304afa6db84b9"
+      },
+      {
+        "group": 11,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 39.96,
+        "log": "/private/tmp/fq-core-types-full-11.log",
+        "passed": 1825,
+        "skipped": 0,
+        "log_sha256": "4f0e8f38df6176cc75e6f1fa1482e498b212d6e90266816e78d3109965fde6a9"
+      },
+      {
+        "group": 12,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 59.35,
+        "log": "/private/tmp/fq-core-types-full-12.log",
+        "passed": 286,
+        "skipped": 0,
+        "log_sha256": "957b64ae97b0406c1b8a2a4936365e521dbeb7ca996baa3faf9532489261b52d"
+      }
+    ],
+    "additional_passing_original_groups": [
+      {
+        "group": 13,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 303.37,
+        "log": "/private/tmp/fq-core-types-full-13.log",
+        "passed": 452,
+        "warnings": 10,
+        "log_sha256": "5b1143117e6acf75f76fdea1e664aa16f66b682df7f53999afab64f8e74956ce"
+      },
+      {
+        "group": 14,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 28.9,
+        "log": "/private/tmp/fq-core-types-full-14.log",
+        "passed": 455,
+        "warnings": 10,
+        "log_sha256": "9b79f66f40f805a5d7e9b93773f5f45f04fb6d7df5c7613e8c0b32dab3f0ddec"
+      },
+      {
+        "group": 15,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 48.75,
+        "log": "/private/tmp/fq-core-types-full-15.log",
+        "passed": 1201,
+        "warnings": 10,
+        "log_sha256": "2d27de17899ab4cae1b4e7e150ee0ba292deedfac3e1612373f306f4c36bb1b5"
+      },
+      {
+        "group": 16,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 34.32,
+        "log": "/private/tmp/fq-core-types-full-16.log",
+        "passed": 723,
+        "warnings": 10,
+        "log_sha256": "71f8953ed94f6f7d9798c951cbf79524aae585aae8b4798aabd3afc6806c0ff8"
+      },
+      {
+        "group": 18,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 17.46,
+        "log": "/private/tmp/fq-core-types-full-18.log",
+        "passed": 828,
+        "warnings": 10,
+        "log_sha256": "c13aaea19f3036f9992420e912df22be485ad4874cf71d43ab8f178867e17a1a"
+      },
+      {
+        "group": 19,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 321.81,
+        "log": "/private/tmp/fq-core-types-full-19.log",
+        "passed": 290,
+        "skipped": 51,
+        "warnings": 10,
+        "log_sha256": "e823ec819f43333fb32e75e49243f26373764de65f4781a4cccf3e22f34f5edf"
+      },
+      {
+        "group": 20,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 17.68,
+        "log": "/private/tmp/fq-core-types-full-20.log",
+        "passed": 649,
+        "warnings": 10,
+        "log_sha256": "60876f71ad32acbbcbb564e682c8dcbc1fa704cfbc4fce0a560a571e83d47e19"
+      },
+      {
+        "group": 21,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 28.74,
+        "log": "/private/tmp/fq-core-types-full-21.log",
+        "passed": 711,
+        "warnings": 10,
+        "log_sha256": "2a1f3f4111a019573cbd1efd26dfaab6c7a040a0eaf23e6939982c107ca5764c"
+      },
+      {
+        "group": 22,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 22.27,
+        "log": "/private/tmp/fq-core-types-full-22.log",
+        "passed": 1717,
+        "warnings": 10,
+        "log_sha256": "a7b11789f381542e0bc97a9c3630578094263efc292afb7e74e6500dc78d95b6"
+      },
+      {
+        "group": 23,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 32.92,
+        "log": "/private/tmp/fq-core-types-full-23.log",
+        "passed": 1136,
+        "warnings": 12,
+        "log_sha256": "c3c3aaa75e9ba21e1d0c0a746d206a8208db36db9f7eebfdee117cbb71eb6892"
+      },
+      {
+        "group": 24,
+        "nodes": 16,
+        "exit": 0,
+        "wall_seconds": 39.13,
+        "log": "/private/tmp/fq-core-types-full-24.log",
+        "passed": 419,
+        "warnings": 10,
+        "log_sha256": "b03e24c1dcfb13faaaff5f0bce4f03386ab81f0df99cf7be72d1c390b5ebca55"
+      },
+      {
+        "group": 26,
+        "nodes": 6,
+        "exit": 0,
+        "wall_seconds": 25.83,
+        "log": "/private/tmp/fq-core-types-full-26.log",
+        "passed": 191,
+        "warnings": 10,
+        "log_sha256": "d1e9796f07747a740382bfb2093c05db9865e9ceda5a89812f52ce18ec0c4291"
+      }
+    ],
+    "group7_corrected_replay": {
+      "group": 1,
+      "files": [
+        "tests/unit/test_component_superoperator_nodes.py",
+        "tests/unit/test_component_tensor_nodes.py",
+        "tests/unit/test_component_trace_only.py",
+        "tests/unit/test_component_type_checks.py",
+        "tests/unit/test_component_ui_export.py",
+        "tests/unit/test_component_wire_graph.py",
+        "tests/unit/test_component_workspace.py",
+        "tests/unit/test_component_zero_initialization.py",
+        "tests/unit/test_composition_foreign_file.py",
+        "tests/unit/test_conditional_addition_component.py",
+        "tests/unit/test_conditional_addition_foreign_file.py",
+        "tests/unit/test_conjunction_symbols.py",
+        "tests/unit/test_constant_addition_component.py",
+        "tests/unit/test_control_descriptor_metadata.py",
+        "tests/unit/test_control_predicate_file.py",
+        "tests/unit/test_control_predicate_symbols.py"
+      ],
+      "exit": 0,
+      "wall_seconds": 39.82,
+      "log": "/private/tmp/fq-migration-notebook-replay-1.log",
+      "passed": 707,
+      "skipped": 0,
+      "log_sha256": "b9b1488b1e64a2e57d557ad4646693ba9cb5a418c5530e11c18c17f6f52c03d2"
+    },
+    "group17_corrected_replay": {
+      "group": 17,
+      "files": [
+        "tests/unit/test_packed_field_polynomial_component.py",
+        "tests/unit/test_packed_field_polynomial_contract.py",
+        "tests/unit/test_packed_field_polynomial_program.py",
+        "tests/unit/test_packed_literal_storage.py",
+        "tests/unit/test_packed_prepare_component.py",
+        "tests/unit/test_packed_specialized_control.py",
+        "tests/unit/test_partition_foreign_file.py",
+        "tests/unit/test_partition_symbols.py",
+        "tests/unit/test_permutation_foreign_file.py",
+        "tests/unit/test_permutation_graph.py",
+        "tests/unit/test_phase_estimation_window.py",
+        "tests/unit/test_physical_basis_lifecycle.py",
+        "tests/unit/test_physical_initialization_text.py",
+        "tests/unit/test_physical_register_buffer.py",
+        "tests/unit/test_prepare_oracle_file.py",
+        "tests/unit/test_program_binary_field_words.py"
+      ],
+      "exit": 0,
+      "wall_seconds": 45.88,
+      "log": "/private/tmp/fq-core-types-group17-corrected-20261203.log",
+      "passed": 345,
+      "skipped": 0,
+      "log_sha256": "7e83d48f6fd67c149361fa1650db394ef89aa4dd6c9ff6a67466ffe8fcc2de18",
+      "scope": "The corrected MatrixGate consumer test expands each Cirq decomposition leaf, imports the resulting recipe through import_cirq_feedback, and compares the exact ordered (name, params) stream. Original amplitude, output, workspace and no-native-measure/reset assertions remain."
+    },
+    "group25_corrected_replay": {
+      "group": 25,
+      "files": [
+        "tests/unit/test_symbolic_sdk_registers.py",
+        "tests/unit/test_symbolic_signature_schedule.py",
+        "tests/unit/test_symbolic_storage_metadata.py",
+        "tests/unit/test_symmetric_difference_foreign_file.py",
+        "tests/unit/test_tensor_conjugate_pairs.py",
+        "tests/unit/test_tensor_diagonal_reduction.py",
+        "tests/unit/test_tensor_fixed_point.py",
+        "tests/unit/test_tensor_rank_simplification.py",
+        "tests/unit/test_tensor_width_policy.py",
+        "tests/unit/test_textbook_qft_file.py",
+        "tests/unit/test_toffoli_atom_source_binding.py",
+        "tests/unit/test_trigonometric_foreign_file.py",
+        "tests/unit/test_trotter_product.py",
+        "tests/unit/test_truncated_product_components.py",
+        "tests/unit/test_typed_addition_component.py",
+        "tests/unit/test_unary_borrowed_child_calls.py"
+      ],
+      "exit": 0,
+      "wall_seconds": 34.12,
+      "log": "/private/tmp/fq-core-types-group25-clean-20261203.log",
+      "passed": 604,
+      "skipped": 1,
+      "warnings": 6,
+      "log_sha256": "cfac8030d004e805738a1349b7b1a33b104697461ed528595594247ed4114649",
+      "dependencies_log": "/private/tmp/fq-core-types-group25-dependencies-20261203.txt",
+      "dependencies_sha256": "395c269e543ea3cb471169c7e3d86090e1fc07a27a8200e3df85f5c5ea654f59",
+      "environment": {
+        "prefix": "/private/tmp/fq-group25-quimb115-env",
+        "python": "3.12.16",
+        "numpy": "2.5.5",
+        "torch": "2.14.1",
+        "quimb": "1.15.0",
+        "cotengra": "0.8.3",
+        "autoray": "0.11.0",
+        "ftqc_reference_env_on_sys_path": false,
+        "pythonpath": null
+      },
+      "scope": "The exact 16-file replay passes in a fresh isolated Quimb 1.15.0 dependency stack. Autoray resolves from that stack instead of the retired ftqc-reference environment. The six retained warnings are the existing zero-value NaN comparison scenarios and their explicit tests still pass."
+    },
+    "scope": "All 422 files completed. Original notebook permission failure, MatrixGate consumer-model failures and group 25 dependency-stack failure are retained; complete replays passed with the documented dependency and consumer-test corrections."
+  }
+}

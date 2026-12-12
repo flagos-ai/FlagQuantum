@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from .....core.ir import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+from flagquantum.runtime.distributed import placement as _placement
+
 from ....distributed.backend_policy import DistributedBackendPolicy
 from ..common import communication_tier as _communication_tier
-from ..common import node_count as _node_count
 from ..common import rank_for_qubit as _rank_for_qubit
 from ..common import split_contiguous as _split_contiguous
-from ..planning_core import JAXDistributedQuantumPlan, _as_ir
+from ..planning_core import JAXDistributedQuantumPlan
 from ..runtime_environment import (
     _jax_device_count_summary,
     _resolve_jax_backward_backend,
@@ -120,7 +121,7 @@ def plan_jax_sharded_mps_parameter_flow(
         world_size=resolved_world_size,
         policy=policy,
     )
-    ir = _as_ir(circuit_or_ir)
+    ir = ensure_circuit_ir(circuit_or_ir)
     shard_plans = _mps_shards(ir.n_wires, resolved_world_size)
     rank_counts = [0 for _ in range(int(resolved_world_size))]
     assignments: list[JAXShardedMPSParameterGateAssignment] = []
@@ -224,7 +225,9 @@ def plan_jax_sharded_mps_parameter_flow(
     return JAXShardedMPSParameterFlowPlan(
         world_size=int(resolved_world_size),
         local_world_size=int(resolved_local_world_size),
-        node_count=_node_count(resolved_world_size, resolved_local_world_size),
+        node_count=_placement.resolve_node_count(
+            resolved_world_size, resolved_local_world_size
+        ),
         n_qubits=int(ir.n_wires),
         site_shard_ownership=tuple(
             {
@@ -294,7 +297,7 @@ def plan_jax_sharded_mps_training(
         policy=policy,
     )
     resolved_backward_backend = _resolve_jax_backward_backend(backward_backend, policy)
-    ir = _as_ir(circuit_or_ir)
+    ir = ensure_circuit_ir(circuit_or_ir)
     shard_plans = _mps_shards(ir.n_wires, resolved_world_size)
     parameter_flow = plan_jax_sharded_mps_parameter_flow(
         ir,
@@ -387,7 +390,9 @@ def plan_jax_sharded_mps_training(
         local_development_gradient_ready=local_development_gradient_ready,
         world_size=int(resolved_world_size),
         local_world_size=int(resolved_local_world_size),
-        node_count=_node_count(resolved_world_size, resolved_local_world_size),
+        node_count=_placement.resolve_node_count(
+            resolved_world_size, resolved_local_world_size
+        ),
         n_qubits=int(ir.n_wires),
         batch_size=int(bsz),
         max_bond=max_bond,
@@ -471,7 +476,7 @@ def _mps_plan(
         n_qubits=ir.n_wires,
         world_size=world_size,
         local_world_size=local_world_size,
-        node_count=_node_count(world_size, local_world_size),
+        node_count=_placement.resolve_node_count(world_size, local_world_size),
         backend_policy=policy,
         rank_ownership=tuple(rank_ownership),
         communication_tiers={

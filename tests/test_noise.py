@@ -7,19 +7,22 @@ import pytest
 import torch
 
 import flagquantum as fq
-import flagquantum.noise as fqn
-import flagquantum.noise as noise
+import flagquantum.core.noise as fqn_noise
+import flagquantum.core.noise as noise_noise
+import flagquantum.core.operators.channels as fqn_channels
+import flagquantum.core.operators.channels as noise_channels
 import flagquantum.runtime as fqr
+import flagquantum.runtime.noise_registry as fqn_noise_registry
 import flagquantum.runtime.planner as fqxp
 from flagquantum.compiler import lower_noise_model
-from flagquantum.noise import (
-    CorrelatedReadoutError,
+from flagquantum.core.noise import CorrelatedReadoutError, NoiseRule, ReadoutError
+from flagquantum.core.noise_profile import (
     DeviceNoiseProfile,
     GateDuration,
-    KrausChannel,
-    NoiseRule,
     QubitNoiseCalibration,
-    ReadoutError,
+)
+from flagquantum.core.operators.channels import (
+    KrausChannel,
     amplitude_damping_channel,
     bit_flip_channel,
     coherent_overrotation_channel,
@@ -50,7 +53,7 @@ pytestmark = pytest.mark.integration
 
 def test_batched_statevector_trajectory_is_batch_size_invariant():
     circuit = fq.Circuit(2).h(0).cx(0, 1)
-    model = fqn.NoiseModel().add("cx", depolarizing_channel(0.2))
+    model = fqn_noise.NoiseModel().add("cx", depolarizing_channel(0.2))
 
     serial = run_noisy_statevector(
         circuit,
@@ -77,7 +80,7 @@ def test_batched_statevector_trajectory_is_batch_size_invariant():
 
 def test_batched_statevector_summary_reports_the_kernel_counters():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     result = run_noisy_statevector(
         circuit, model, trajectories=4, trajectory_batch_size=2, seed=11
@@ -96,7 +99,7 @@ def test_batched_statevector_summary_reports_the_kernel_counters():
 
 def test_batched_statevector_generic_kraus_matches_density_matrix():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", amplitude_damping_channel(0.3))
+    model = fqn_noise.NoiseModel().add("x", amplitude_damping_channel(0.3))
 
     sampled = run_noisy_statevector(
         circuit,
@@ -105,7 +108,9 @@ def test_batched_statevector_generic_kraus_matches_density_matrix():
         trajectory_batch_size=128,
         seed=23,
     )
-    exact = expectation_z_density(fqn.noisy_density_matrix(circuit, model))
+    exact = expectation_z_density(
+        fqn_noise_registry.noisy_density_matrix(circuit, model)
+    )
 
     assert torch.allclose(sampled.expectation_z, exact, atol=0.04)
     assert sampled.amplitude_damping_fast_path_events == 4000
@@ -116,7 +121,9 @@ def test_batched_statevector_generic_kraus_matches_density_matrix():
 def test_batched_statevector_applies_readout_and_preserves_circuit_batch():
     inputs = torch.tensor([[1, 0], [0, 1]], dtype=torch.complex64)
     circuit = fq.Circuit(1, bsz=2, inputs=inputs)
-    model = fqn.NoiseModel().add_readout(0, ReadoutError(((0.75, 0.25), (0.1, 0.9))))
+    model = fqn_noise.NoiseModel().add_readout(
+        0, ReadoutError(((0.75, 0.25), (0.1, 0.9)))
+    )
 
     result = run_noisy_statevector(
         circuit, model, trajectories=3, trajectory_batch_size=2, seed=5
@@ -137,7 +144,7 @@ def test_batched_statevector_two_wire_kraus_matches_density_and_batching():
             probability**0.5 * torch.kron(x, x),
         ),
     )
-    model = fqn.NoiseModel().add("cx", channel)
+    model = fqn_noise.NoiseModel().add("cx", channel)
     circuit = fq.Circuit(2).x(0).cx(0, 1)
 
     serial = run_noisy_statevector(
@@ -156,7 +163,9 @@ def test_batched_statevector_two_wire_kraus_matches_density_and_batching():
         seed=17,
         retain_trajectories=True,
     )
-    exact = expectation_z_density(fqn.noisy_density_matrix(circuit, model))
+    exact = expectation_z_density(
+        fqn_noise_registry.noisy_density_matrix(circuit, model)
+    )
 
     assert torch.equal(serial.retained_states, batched.retained_states)
     assert torch.allclose(batched.expectation_z, exact, atol=0.04)
@@ -170,7 +179,7 @@ def test_batched_statevector_two_wire_kraus_matches_density_and_batching():
 
 def test_public_run_reports_noisy_statevector_runtime_mode():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.25))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.25))
 
     result = run_advanced(circuit, noise_model=model, trajectories=4, seed=3)
 
@@ -181,7 +190,7 @@ def test_public_run_reports_noisy_statevector_runtime_mode():
 def test_stable_density_noise_supports_counts_and_z_expectation():
     circuit = fq.Circuit(1).x(0)
     model = (
-        fqn.NoiseModel()
+        fqn_noise.NoiseModel()
         .add("x", bit_flip_channel(1.0))
         .add_readout(0, ReadoutError(((0.0, 1.0), (1.0, 0.0))))
     )
@@ -189,7 +198,7 @@ def test_stable_density_noise_supports_counts_and_z_expectation():
     counts = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="density_matrix",
+            method="density_matrix",
             shots=32,
             seed=5,
         ),
@@ -198,7 +207,7 @@ def test_stable_density_noise_supports_counts_and_z_expectation():
     )
     expectation = fq.run(
         circuit,
-        options=fq.ExecutionOptions(mode="density_matrix"),
+        options=fq.ExecutionOptions(method="density_matrix"),
         outputs=fq.expectation(fq.Z(0)),
         noise_model=model,
     )
@@ -209,7 +218,7 @@ def test_stable_density_noise_supports_counts_and_z_expectation():
 
 def test_rank_local_batched_statevector_results_merge_by_global_id():
     circuit = fq.Circuit(2).h(0).cx(0, 1)
-    model = fqn.NoiseModel().add("cx", depolarizing_channel(0.2))
+    model = fqn_noise.NoiseModel().add("cx", depolarizing_channel(0.2))
     single = run_noisy_statevector(
         circuit,
         model,
@@ -245,7 +254,7 @@ def test_rank_local_batched_statevector_results_merge_by_global_id():
 
 def test_rank_local_batched_statevector_merge_rejects_incomplete_set():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.5))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.5))
     rank_zero = run_noisy_statevector(
         circuit, model, trajectories=4, seed=9, rank=0, world_size=2
     )
@@ -256,7 +265,7 @@ def test_rank_local_batched_statevector_merge_rejects_incomplete_set():
 
 def test_batched_statevector_adaptive_stops_on_batch_boundary():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     result = run_noisy_statevector(
         circuit,
@@ -276,7 +285,7 @@ def test_batched_statevector_adaptive_stops_on_batch_boundary():
 
 def test_batched_statevector_adaptive_reports_unmet_target():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.5))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.5))
 
     result = run_noisy_statevector(
         circuit,
@@ -295,7 +304,7 @@ def test_batched_statevector_adaptive_reports_unmet_target():
 
 def test_public_batched_statevector_plan_records_adaptive_policy():
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     result = run_advanced(
         circuit,
@@ -319,7 +328,7 @@ def test_batched_statevector_rejects_nonfinite_error_target(target: float) -> No
     with pytest.raises(ValueError, match="finite and positive"):
         run_noisy_statevector(
             fq.Circuit(1),
-            fqn.NoiseModel(),
+            fqn_noise.NoiseModel(),
             trajectories=4,
             target_standard_error=target,
         )
@@ -330,7 +339,7 @@ def test_batched_statevector_checkpoint_resume_matches_continuous(
     tmp_path: Path, custom_path: bool
 ) -> None:
     circuit = fq.Circuit(2).h(0).cx(0, 1)
-    model = fqn.NoiseModel().add("cx", depolarizing_channel(0.2))
+    model = fqn_noise.NoiseModel().add("cx", depolarizing_channel(0.2))
     path = tmp_path / "statevector.pt"
 
     class CheckpointPath:
@@ -372,7 +381,7 @@ def test_batched_statevector_checkpoint_rejects_changed_identity(tmp_path):
     circuit = fq.Circuit(1).x(0)
     # The model covers both gates used below, because a model that applies to
     # neither circuit is refused before the checkpoint binding is examined.
-    model = fqn.NoiseModel().add(("x", "h"), bit_flip_channel(0.2))
+    model = fqn_noise.NoiseModel().add(("x", "h"), bit_flip_channel(0.2))
     checkpoint_path = tmp_path / "statevector.pt"
     run_noisy_statevector(
         circuit,
@@ -384,7 +393,7 @@ def test_batched_statevector_checkpoint_rejects_changed_identity(tmp_path):
         max_batches_per_run=1,
     )
 
-    changed_noise = fqn.NoiseModel().add(("x", "h"), bit_flip_channel(0.3))
+    changed_noise = fqn_noise.NoiseModel().add(("x", "h"), bit_flip_channel(0.3))
     with pytest.raises(ValueError, match="noise model identity"):
         run_noisy_statevector(
             circuit,
@@ -413,7 +422,7 @@ def test_batched_statevector_isolates_failure_and_retries_from_checkpoint(
     from flagquantum.runtime.executors.statevector import noisy
 
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.25))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.25))
     checkpoint_path = tmp_path / "failure.pt"
     original = noisy._execute_trajectory_batch
 
@@ -468,13 +477,13 @@ def test_kraus_channel_rejects_non_trace_preserving_operators():
 
 def test_noise_model_round_trip_preserves_stable_identity():
     model = (
-        fqn.NoiseModel()
+        fqn_noise.NoiseModel()
         .add(("x", "sx"), phase_damping_channel(0.2), qubits=1)
         .add("cx", depolarizing_channel(0.03))
         .add_readout(0, ReadoutError(((0.98, 0.02), (0.07, 0.93))))
     )
 
-    restored = fqn.NoiseModel.from_dict(model.to_dict())
+    restored = fqn_noise.NoiseModel.from_dict(model.to_dict())
 
     assert restored.to_dict() == model.to_dict()
     assert restored.identity == model.identity
@@ -482,7 +491,7 @@ def test_noise_model_round_trip_preserves_stable_identity():
 
 
 def test_readout_confusion_is_classical_and_wire_local():
-    model = fqn.NoiseModel().add_readout(
+    model = fqn_noise.NoiseModel().add_readout(
         1,
         ReadoutError(((0.9, 0.1), (0.2, 0.8))),
     )
@@ -497,7 +506,7 @@ def test_readout_confusion_is_classical_and_wire_local():
 
 
 def test_noisy_mps_aggregates_post_readout_z_expectation():
-    model = fqn.NoiseModel().add_readout(
+    model = fqn_noise.NoiseModel().add_readout(
         0,
         ReadoutError(((0.75, 0.25), (0.1, 0.9))),
     )
@@ -516,7 +525,9 @@ def test_noisy_mps_aggregates_post_readout_z_expectation():
 def test_readout_confusion_rejects_invalid_rows_and_duplicate_wires():
     with pytest.raises(ValueError, match="sum to 1"):
         ReadoutError(((0.8, 0.3), (0.0, 1.0)))
-    model = fqn.NoiseModel().add_readout(0, ReadoutError(((1.0, 0.0), (0.0, 1.0))))
+    model = fqn_noise.NoiseModel().add_readout(
+        0, ReadoutError(((1.0, 0.0), (0.0, 1.0)))
+    )
     with pytest.raises(ValueError, match="only one"):
         model.add_readout(0, ReadoutError(((0.9, 0.1), (0.1, 0.9))))
 
@@ -528,7 +539,7 @@ def test_correlated_readout_confusion_preserves_joint_assignment_errors():
         (0.06, 0.02, 0.89, 0.03),
         (0.01, 0.07, 0.08, 0.84),
     )
-    model = fqn.NoiseModel().add_correlated_readout(
+    model = fqn_noise.NoiseModel().add_correlated_readout(
         (0, 1), CorrelatedReadoutError(matrix)
     )
 
@@ -537,12 +548,12 @@ def test_correlated_readout_confusion_preserves_joint_assignment_errors():
     )
 
     assert observed.tolist() == pytest.approx(matrix[2])
-    restored = fqn.NoiseModel.from_dict(model.to_dict())
+    restored = fqn_noise.NoiseModel.from_dict(model.to_dict())
     assert restored.to_dict() == model.to_dict()
 
 
 def test_correlated_readout_confusion_applies_to_samples():
-    model = fqn.NoiseModel().add_correlated_readout(
+    model = fqn_noise.NoiseModel().add_correlated_readout(
         (0, 1),
         CorrelatedReadoutError(
             (
@@ -565,24 +576,26 @@ def test_correlated_readout_confusion_applies_to_samples():
 
 def test_phase_damping_matches_analytic_coherence():
     circuit = fq.Circuit(1).h(0)
-    model = fqn.NoiseModel().add("h", phase_damping_channel(0.75))
+    model = fqn_noise.NoiseModel().add("h", phase_damping_channel(0.75))
 
-    rho = fqn.noisy_density_matrix(circuit, model)
+    rho = fqn_noise_registry.noisy_density_matrix(circuit, model)
 
     assert torch.allclose(rho[0, 0, 1], torch.tensor(0.25 + 0j), atol=1e-6)
     assert torch.allclose(torch.diagonal(rho[0]), torch.full((2,), 0.5 + 0j), atol=1e-6)
 
 
 def test_reset_error_and_coherent_overrotation_have_expected_limits():
-    reset = fqn.NoiseModel().add("x", reset_error_channel(1.0))
-    reset_rho = fqn.noisy_density_matrix(fq.Circuit(1).x(0), reset)
+    reset = fqn_noise.NoiseModel().add("x", reset_error_channel(1.0))
+    reset_rho = fqn_noise_registry.noisy_density_matrix(fq.Circuit(1).x(0), reset)
     assert torch.allclose(
         expectation_z_density(reset_rho, 0), torch.ones(1, 1), atol=1e-6
     )
 
     angle = 0.37
-    rotation = fqn.NoiseModel().add("x", coherent_overrotation_channel(angle, axis="x"))
-    rotation_rho = fqn.noisy_density_matrix(fq.Circuit(1).x(0), rotation)
+    rotation = fqn_noise.NoiseModel().add(
+        "x", coherent_overrotation_channel(angle, axis="x")
+    )
+    rotation_rho = fqn_noise_registry.noisy_density_matrix(fq.Circuit(1).x(0), rotation)
     assert torch.allclose(
         expectation_z_density(rotation_rho, 0),
         torch.tensor([[-math.cos(angle)]]),
@@ -592,9 +605,11 @@ def test_reset_error_and_coherent_overrotation_have_expected_limits():
 
 def test_thermal_relaxation_matches_t1_population_decay():
     t1, duration = 10.0, 2.5
-    model = fqn.NoiseModel().add("x", thermal_relaxation_channel(t1, 2 * t1, duration))
+    model = fqn_noise.NoiseModel().add(
+        "x", thermal_relaxation_channel(t1, 2 * t1, duration)
+    )
 
-    rho = fqn.noisy_density_matrix(fq.Circuit(1).x(0), model)
+    rho = fqn_noise_registry.noisy_density_matrix(fq.Circuit(1).x(0), model)
 
     expected_excited = torch.exp(torch.tensor(-duration / t1))
     assert torch.allclose(torch.real(rho[0, 1, 1]), expected_excited, atol=1e-6)
@@ -623,7 +638,7 @@ def _device_profile(*, x0_duration=20.0, x1_duration=10.0):
 
 
 def test_a_rule_naming_a_gate_absent_from_the_program_is_refused():
-    model = fqn.NoiseModel().add(
+    model = fqn_noise.NoiseModel().add(
         ("not_a_gate", "also_absent"), depolarizing_channel(0.01)
     )
 
@@ -641,7 +656,7 @@ def test_a_rule_naming_a_gate_absent_from_the_program_is_refused():
     [((5,), 5), ((1,), 1), ((-1,), -1), ((0, 3), 3), ((0, 1), 1)],
 )
 def test_a_rule_naming_a_wire_outside_the_program_is_refused(wires, offending):
-    model = fqn.NoiseModel().add(("h",), depolarizing_channel(0.01), qubits=wires)
+    model = fqn_noise.NoiseModel().add(("h",), depolarizing_channel(0.01), qubits=wires)
 
     with pytest.raises(ValueError) as refused:
         lower_noise_model(fq.Circuit(1).h(0), model)
@@ -653,7 +668,7 @@ def test_a_rule_naming_a_wire_outside_the_program_is_refused(wires, offending):
 
 
 def test_a_rule_held_to_a_wire_the_program_has_still_lowers():
-    model = fqn.NoiseModel().add(("h",), depolarizing_channel(0.01), qubits=(0,))
+    model = fqn_noise.NoiseModel().add(("h",), depolarizing_channel(0.01), qubits=(0,))
 
     lowered = lower_noise_model(fq.Circuit(1).h(0), model)
     channels = [item for item in lowered if item.metadata.get("is_channel")]
@@ -669,9 +684,9 @@ def test_a_model_wider_than_the_program_still_lowers():
     """
 
     model = (
-        fqn.NoiseModel()
+        fqn_noise.NoiseModel()
         .add(("h", "cz", "rx"), depolarizing_channel(0.01))
-        .add(("cz",), fqn.two_qubit_depolarizing_channel(0.02))
+        .add(("cz",), fqn_channels.two_qubit_depolarizing_channel(0.02))
     )
 
     lowered = lower_noise_model(fq.Circuit(1).h(0), model)
@@ -683,13 +698,13 @@ def test_a_model_wider_than_the_program_still_lowers():
 def test_a_model_with_no_rules_still_lowers_unchanged():
     """The refusal is about a rule that cannot apply, not about an absent model."""
 
-    lowered = lower_noise_model(fq.Circuit(1).h(0), fqn.NoiseModel())
+    lowered = lower_noise_model(fq.Circuit(1).h(0), fqn_noise.NoiseModel())
 
     assert [item.name for item in lowered] == ["h"]
 
 
 def test_a_vacuous_noise_model_fails_a_run_instead_of_being_dropped():
-    model = fqn.NoiseModel().add(("not_a_gate",), depolarizing_channel(0.01))
+    model = fqn_noise.NoiseModel().add(("not_a_gate",), depolarizing_channel(0.01))
 
     with pytest.raises(ValueError, match="has no effect on this program"):
         fq.run(fq.Circuit(1).h(0), noise_model=model, outputs=fq.samples(), shots=8)
@@ -698,8 +713,8 @@ def test_a_vacuous_noise_model_fails_a_run_instead_of_being_dropped():
 def test_device_noise_profile_round_trip_and_model_identity():
     profile = _device_profile()
     restored = DeviceNoiseProfile.from_dict(profile.to_dict())
-    model = fqn.NoiseModel.from_device_profile(restored)
-    model_round_trip = fqn.NoiseModel.from_dict(model.to_dict())
+    model = fqn_noise.NoiseModel.from_device_profile(restored)
+    model_round_trip = fqn_noise.NoiseModel.from_dict(model.to_dict())
 
     assert restored == profile
     assert restored.identity == profile.identity
@@ -709,7 +724,7 @@ def test_device_noise_profile_round_trip_and_model_identity():
 
 def test_device_profile_lowers_gate_and_idle_relaxation_with_provenance():
     profile = _device_profile()
-    model = fqn.NoiseModel.from_device_profile(profile)
+    model = fqn_noise.NoiseModel.from_device_profile(profile)
     circuit = fq.Circuit(2).x(0).x(1).cx(0, 1)
 
     lowered = lower_noise_model(circuit, model)
@@ -737,13 +752,13 @@ def test_device_profile_relaxation_executes_on_density_backend():
         captured_at="2026-08-06T12:00:00+08:00",
     )
 
-    rho = fqn.noisy_density_matrix(
-        fq.Circuit(1).x(0), fqn.NoiseModel.from_device_profile(profile)
+    rho = fqn_noise_registry.noisy_density_matrix(
+        fq.Circuit(1).x(0), fqn_noise.NoiseModel.from_device_profile(profile)
     )
 
     assert torch.allclose(expectation_z_density(rho, 0), torch.zeros(1, 1), atol=1e-6)
 
-    model = fqn.NoiseModel.from_device_profile(profile)
+    model = fqn_noise.NoiseModel.from_device_profile(profile)
     _, plan = fqr.run_native(
         fq.Circuit(1).x(0),
         noise_model=model,
@@ -762,7 +777,7 @@ def test_device_profile_missing_gate_duration_fails_closed():
     )
     with pytest.raises(ValueError, match="no duration for gate 'h'"):
         lower_noise_model(
-            fq.Circuit(1).h(0), fqn.NoiseModel.from_device_profile(profile)
+            fq.Circuit(1).h(0), fqn_noise.NoiseModel.from_device_profile(profile)
         )
 
 
@@ -791,9 +806,11 @@ def test_two_qubit_mps_trajectory_samples_kraus_branches():
         ),
     )
     circuit = fq.Circuit(2).x(0).cx(0, 1)
-    model = fqn.NoiseModel().add("cx", channel)
+    model = fqn_noise.NoiseModel().add("cx", channel)
 
-    exact = expectation_z_density(fqn.noisy_density_matrix(circuit, model))
+    exact = expectation_z_density(
+        fqn_noise_registry.noisy_density_matrix(circuit, model)
+    )
     sampled = fqr.run_noisy_mps(
         circuit,
         model,
@@ -809,9 +826,9 @@ def test_noise_semantics_have_one_canonical_public_identity():
     import flagquantum.compiler as noise_compiler
     import flagquantum.simulation.density_matrix as density_backend
 
-    assert noise.NoiseModel is fqn.NoiseModel
-    assert noise.NoiseRule is NoiseRule
-    assert noise.KrausChannel is KrausChannel
+    assert noise_noise.NoiseModel is fqn_noise.NoiseModel
+    assert noise_noise.NoiseRule is NoiseRule
+    assert noise_channels.KrausChannel is KrausChannel
     assert lower_noise_model is noise_compiler.lower_noise_model
     assert density_matrix_from_ir is density_backend.density_matrix_from_ir
 
@@ -828,7 +845,7 @@ def test_noisy_density_runtime_delegates_numerics_to_simulation(monkeypatch):
 
     monkeypatch.setattr(density_backend, "density_matrix_from_ir", replacement)
 
-    assert fqn.noisy_density_matrix(fq.Circuit(1)) is expected
+    assert fqn_noise_registry.noisy_density_matrix(fq.Circuit(1)) is expected
     assert len(calls) == 1
     assert isinstance(calls[0][0], fq.CircuitIR)
     assert calls[0][1] == {"bsz": 1, "device": "cpu", "dtype": None}
@@ -891,7 +908,7 @@ def test_density_noise_executor_is_resolved_through_registry(monkeypatch):
     )
 
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
     lowered = lower_noise_model(circuit, model)
     execution_plan = fqxp.plan_advanced(circuit, noise_model=model)
     noisy_plan = build_noisy_execution_plan(
@@ -938,7 +955,7 @@ def test_bit_flip_channel_on_density_matrix():
 def test_noisy_density_matrix_gate_noise_model():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     rho = circuit.noisy_density_matrix(model)
 
@@ -948,9 +965,9 @@ def test_noisy_density_matrix_gate_noise_model():
 def test_amplitude_damping_channel():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", amplitude_damping_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", amplitude_damping_channel(1.0))
 
-    rho = fqn.noisy_density_matrix(circuit, model)
+    rho = fqn_noise_registry.noisy_density_matrix(circuit, model)
 
     assert torch.allclose(expectation_z_density(rho, 0), torch.ones(1, 1), atol=1e-6)
 
@@ -959,7 +976,7 @@ def test_density_matrix_matches_statevector_expectation():
     circuit = fq.Circuit(2)
     circuit.h(0).cx(0, 1).rz(1, theta=0.3)
 
-    rho = fqn.noisy_density_matrix(circuit)
+    rho = fqn_noise_registry.noisy_density_matrix(circuit)
 
     assert torch.allclose(
         expectation_z_density(rho),
@@ -971,7 +988,7 @@ def test_density_matrix_matches_statevector_expectation():
 def test_noise_model_lowers_to_unified_ir_and_planner():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     lowered = lower_noise_model(circuit, model)
     plan = fqxp.plan_advanced(circuit, noise_model=model)
@@ -988,7 +1005,7 @@ def test_noise_model_lowers_to_unified_ir_and_planner():
 def test_circuit_run_uses_density_matrix_for_noise():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     result = circuit.run(noise_model=model)
     rho = result.state
@@ -1018,7 +1035,7 @@ def test_run_native_statevector_path():
 def test_auto_mode_selects_density_matrix_for_noise():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     rho, plan = fqr.run_native(circuit, noise_model=model, return_plan=True)
 
@@ -1030,7 +1047,7 @@ def test_auto_mode_selects_density_matrix_for_noise():
 def test_auto_mode_selects_batched_statevector_when_trajectory_controls_fit():
     circuit = fq.Circuit(1)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     result, plan = fqr.run_native(
         circuit,
@@ -1054,7 +1071,7 @@ def test_planned_noisy_statevector_consumes_lowered_ir_without_recompiling(
     monkeypatch: pytest.MonkeyPatch,
 ):
     circuit = fq.Circuit(1).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
     expected, plan = fqr.run_native(
         circuit,
         noise_model=model,
@@ -1090,7 +1107,7 @@ def test_planned_noisy_statevector_consumes_lowered_ir_without_recompiling(
 def test_auto_mode_fails_when_every_noisy_candidate_exceeds_memory():
     circuit = fq.Circuit(2)
     circuit.x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(1.0))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(1.0))
 
     with pytest.raises(ValueError, match="no noisy execution candidate"):
         fqr.run_native(
@@ -1104,7 +1121,7 @@ def test_auto_mode_fails_when_every_noisy_candidate_exceeds_memory():
 
 def test_noise_selector_reports_candidates_and_rejection_reasons():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     selection = plan_noise_execution_selection(
         circuit,
@@ -1127,7 +1144,7 @@ def test_noise_selector_reports_candidates_and_rejection_reasons():
 
 def test_distributed_selector_rejects_public_noisy_mps_candidate():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     selection = plan_noise_execution_selection(
         circuit,
@@ -1151,7 +1168,7 @@ def test_distributed_selector_rejects_public_noisy_mps_candidate():
 
 def test_explicit_distributed_noisy_mps_request_fails_closed():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     with pytest.raises(ValueError, match="requested noisy execution candidate"):
         plan_noise_execution_selection(
@@ -1174,7 +1191,7 @@ def test_explicit_distributed_noisy_mps_request_fails_closed():
 
 def test_noise_selector_respects_exact_and_explicit_mps_policy():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     exact = plan_noise_execution_selection(circuit, model, exact_noise=True)
     compressed = plan_noise_execution_selection(
@@ -1230,7 +1247,7 @@ def _selector_calibration(
 
 def test_noise_selector_uses_only_exact_device_calibration_matches():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
     calibration = _selector_calibration(
         circuit, model, statevector_seconds=10.0, mps_seconds=1.0
     )
@@ -1268,7 +1285,7 @@ def test_noise_selector_uses_only_exact_device_calibration_matches():
 
 def test_run_native_consumes_selector_calibration_option():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
     calibration = _selector_calibration(
         circuit, model, statevector_seconds=1.0, mps_seconds=10.0
     )
@@ -1288,7 +1305,7 @@ def test_run_native_consumes_selector_calibration_option():
 
 def test_noise_selector_rejects_unknown_calibration_schema():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     with pytest.raises(ValueError, match="unsupported noise selector calibration"):
         plan_noise_execution_selection(
@@ -1301,7 +1318,7 @@ def test_noise_selector_rejects_unknown_calibration_schema():
 
 def test_noise_selector_reports_time_to_target_trajectory_evidence():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     selection = plan_noise_execution_selection(
         circuit,
@@ -1328,7 +1345,7 @@ def test_noise_selector_reports_time_to_target_trajectory_evidence():
 
 def test_noise_selector_target_error_requires_trajectory_ceiling():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     with pytest.raises(ValueError, match="explicit trajectory ceiling"):
         plan_noise_execution_selection(
@@ -1340,7 +1357,7 @@ def test_noise_selector_target_error_requires_trajectory_ceiling():
 
 def test_noise_selector_uses_reproducible_pilot_variance_evidence():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     selection = plan_noise_execution_selection(
         circuit,
@@ -1362,7 +1379,7 @@ def test_noise_selector_uses_reproducible_pilot_variance_evidence():
 
 def test_noise_selector_uses_simultaneous_pilot_variance_upper_bound():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     selection = plan_noise_execution_selection(
         circuit,
@@ -1385,7 +1402,7 @@ def test_noise_selector_uses_simultaneous_pilot_variance_upper_bound():
 
 def test_target_error_cost_can_select_faster_exact_density_backend():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
     calibration = _selector_calibration(
         circuit,
         model,
@@ -1416,7 +1433,7 @@ def test_noise_selector_validates_pilot_variance_evidence(
     pilot_variance, pilot_trajectories, message
 ):
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     with pytest.raises(ValueError, match=message):
         plan_noise_execution_selection(
@@ -1431,7 +1448,7 @@ def test_noise_selector_validates_pilot_variance_evidence(
 
 def test_noise_selector_validates_pilot_confidence_evidence():
     circuit = fq.Circuit(2).x(0)
-    model = fqn.NoiseModel().add("x", bit_flip_channel(0.1))
+    model = fqn_noise.NoiseModel().add("x", bit_flip_channel(0.1))
 
     with pytest.raises(ValueError, match="between zero and one"):
         plan_noise_execution_selection(

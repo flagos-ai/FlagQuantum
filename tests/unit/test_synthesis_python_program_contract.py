@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from flagquantum import synth
-from tools.public_api_snapshot import _validate_authorized_synthesis_python_program
+from tools.architecture.public_api_snapshot import (
+    _validate_authorized_synthesis_python_program,
+)
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +61,35 @@ def test_successor_guard_refuses_unapproved_expansion(
     altered = copy.deepcopy(contract())
     altered[field] = value
     assert _validate_authorized_synthesis_python_program(altered)
+
+
+@pytest.mark.parametrize(
+    ("operation", "diagnostic"),
+    [
+        ("phase", "native program phase differs"),
+        ("quantize", "native quantize differs"),
+        ("RESET", "native RESET differs"),
+        ("control", "native coherent control differs"),
+        ("qct_type2", "native trigonometric transforms differ"),
+        ("drop", "native hidden storage differs"),
+        ("qpe", "native qpe power callbacks differ"),
+        ("select_rotation", "native rotation tables differ"),
+        ("qft", "native Fourier operation differs"),
+        ("unitary", "native unitary operation differs"),
+        ("modular_exp", "native modular exponentiation differs"),
+        ("qdrift", "native sampled Pauli evolution differs"),
+        ("min", "native numeric interpretation differs"),
+    ],
+)
+def test_successor_checks_each_capability_signature(
+    monkeypatch: pytest.MonkeyPatch, operation: str, diagnostic: str
+) -> None:
+    def unsupported() -> None:
+        pass
+
+    monkeypatch.setattr(synth, operation, unsupported)
+    errors = _validate_authorized_synthesis_python_program(contract())
+    assert any(diagnostic in error for error in errors)
 
 
 @pytest.mark.parametrize(

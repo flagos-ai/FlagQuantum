@@ -39,7 +39,7 @@ def test_circuit_artifact_runs_through_canonical_local_runtime() -> None:
     result = execute_circuit_artifact(
         artifact,
         options=ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             target="samples",
             precision="complex128",

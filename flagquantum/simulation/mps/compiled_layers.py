@@ -6,7 +6,8 @@ from collections.abc import Sequence
 
 import torch
 
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
 from .rank_local import apply_one_mps_tensor, instruction_matrix_for_mps

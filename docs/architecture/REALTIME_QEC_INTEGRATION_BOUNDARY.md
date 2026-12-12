@@ -14,7 +14,7 @@ decoder workflow, rather than maturity of every QEC algorithm.
 [ARCH-013](decisions/ARCH_013_REALTIME_MESSAGING_AND_DEVICE_CALL_BOUNDARY.md)
 remains the protocol authority; its placement is superseded by
 [ARCH-014](decisions/ARCH_014_REALTIME_PACKAGE_OWNERSHIP.md). The implementation lives in
-[`flagquantum.realtime`](../../flagquantum/realtime/README.md):
+[`flagquantum.realtime`](../../flagquantum/compute/realtime/README.md):
 headers and payloads, function tables, channel selection, sessions, and an
 offline loopback transport. The
 [messaging contract](../../contracts/realtime-messaging-v1-candidate.json) and
@@ -96,7 +96,7 @@ From the checkout with a supported core installation:
 
 ```bash
 python -m examples.realtime.device_call
-python tools/check_realtime_messaging_contract.py
+python tools/validation/check_realtime_messaging_contract.py
 python -m pytest tests/unit/test_realtime_protocol.py tests/integration/test_realtime_device_call_golden_path.py -q
 ```
 

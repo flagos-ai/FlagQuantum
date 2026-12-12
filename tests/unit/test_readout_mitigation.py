@@ -2,7 +2,7 @@
 
 The premise this file rests on is that the correction and the forward path are
 the same statement read in two directions. The forward path is the repository's
-own :meth:`~flagquantum.noise.model.NoiseModel.apply_readout_probabilities`, and
+own :meth:`~flagquantum.core.noise.NoiseModel.apply_readout_probabilities`, and
 every exactness assertion here is taken against *that* method rather than
 against a second formula written into the test: the whole ``2**n`` map is built
 by asking the forward path what it does to each computational basis state, the
@@ -29,8 +29,8 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.algorithms import readout_mitigation as module
-from flagquantum.algorithms.readout_mitigation import (
+from flagquantum.algorithms.error_mitigation import readout as module
+from flagquantum.algorithms.error_mitigation.readout import (
     MAX_CORRELATED_BLOCK_QUBITS,
     NORMALIZATION_TOLERANCE,
     READOUT_MITIGATION_ASSUMPTIONS,
@@ -44,13 +44,13 @@ from flagquantum.algorithms.readout_mitigation import (
     run_readout_mitigation,
     run_readout_mitigation_counts,
 )
-from flagquantum.errors import CapabilityError
-from flagquantum.noise import (
+from flagquantum.core.noise import (
     CorrelatedReadoutError,
     NoiseModel,
     ReadoutError,
     ReadoutRule,
 )
+from flagquantum.errors import CapabilityError
 
 pytestmark = pytest.mark.unit
 

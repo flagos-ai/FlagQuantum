@@ -328,7 +328,7 @@ serving_and_refused_must_partition_the_mode_set = true
 # measured rather than assumed.
 reachable_through_execution_options = false
 execution_options_refusal_class = "ValidationError"
-execution_options_refusal_phrase = "mode must be one of"
+execution_options_refusal_phrase = "method must be one of"
 accepted_mode_argument = "distributed_statevector"
 # The keyword that carries the member is not a public keyword either: `fq.run` and
 # `fq.plan` refuse `world_size`, so the route is the runtime executor entry point.

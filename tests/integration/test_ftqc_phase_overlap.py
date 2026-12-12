@@ -52,7 +52,7 @@ def _public_values(
         circuit,
         outputs=fq.probabilities(list(range(case.n))),
         options=fq.ExecutionOptions(
-            mode="statevector",
+            method="statevector",
             device="cpu",
             precision="complex128",
             allow_approximate=False,

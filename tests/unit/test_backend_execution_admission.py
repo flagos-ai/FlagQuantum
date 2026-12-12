@@ -201,7 +201,9 @@ def test_the_reference_backend_agrees_with_the_builtin_engine(
         circuit = _gate_circuit(name, wires, **params)
         result = fq.run(
             circuit,
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
         reference = fq.run(circuit)
         assert torch.allclose(result.state, reference.state, atol=1e-5)
@@ -215,7 +217,9 @@ def test_admitted_extension_backend_executes_a_circuit_through_fq_run(admitted):
     try:
         result = fq.run(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
         reference = fq.run(_bell())
         assert torch.allclose(result.state, reference.state, atol=1e-5)
@@ -234,7 +238,7 @@ def test_an_unsupported_gate_fails_closed_through_the_admitted_route(admitted):
             fq.run(
                 circuit,
                 options=fq.ExecutionOptions(
-                    backend=capabilities.name, mode="statevector"
+                    backend=capabilities.name, method="statevector"
                 ),
             )
     finally:
@@ -255,7 +259,9 @@ def test_a_closed_extension_refuses_to_execute(admitted):
     with pytest.raises(ExecutionError, match="backend is closed"):
         fq.run(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
 
 
@@ -266,7 +272,9 @@ def test_a_withdrawn_route_does_not_execute(admitted):
     with pytest.raises(FlagQuantumError, match=capabilities.name):
         fq.run(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
 
 
@@ -275,7 +283,9 @@ def test_admitted_backend_result_names_its_own_route_and_semantics(admitted):
     try:
         result = fq.run(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
         assert result.runtime["backend"] == capabilities.name
         assert result.runtime["execution_path"] == "admitted_extension_backend"
@@ -296,7 +306,7 @@ def test_admitted_backend_receives_the_planned_request(admitted):
         fq.run(
             _bell(),
             options=fq.ExecutionOptions(
-                backend=capabilities.name, mode="statevector", batch_size=1
+                backend=capabilities.name, method="statevector", batch_size=1
             ),
         )
         assert backend.options["backend"] == capabilities.name
@@ -312,7 +322,9 @@ def test_admitted_backend_executes_a_plan_that_was_already_returned(admitted):
     try:
         plan = fq.plan(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
         assert fq.run(plan).state.shape == (1, 4)
     finally:
@@ -334,7 +346,7 @@ def test_builtin_and_auto_backends_execute_without_any_admission():
     refresh_backend_registry()
     for backend in ("auto", "pytorch"):
         result = fq.run(
-            _bell(), options=fq.ExecutionOptions(backend=backend, mode="statevector")
+            _bell(), options=fq.ExecutionOptions(backend=backend, method="statevector")
         )
         assert result.runtime["execution_path"] == "local_statevector"
 
@@ -371,7 +383,7 @@ def test_the_builtin_path_consults_no_admitted_route_state(monkeypatch):
 
     refresh_backend_registry()
     result = fq.run(
-        _bell(), options=fq.ExecutionOptions(backend="pytorch", mode="statevector")
+        _bell(), options=fq.ExecutionOptions(backend="pytorch", method="statevector")
     )
     assert result.runtime["execution_path"] == "local_statevector"
     assert calls == []
@@ -401,7 +413,9 @@ def test_refreshing_the_registry_preserves_an_admitted_route(admitted):
         assert resolve_backend_executor(capabilities.name) is not None
         assert fq.run(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         ).state.shape == (1, 4)
     finally:
         handle.close()
@@ -445,7 +459,7 @@ def test_a_mode_the_backend_does_not_support_fails_before_any_kernel(admitted):
         with pytest.raises(CapabilityError, match="mode 'mps' is not supported"):
             fq.plan(
                 _bell(),
-                options=fq.ExecutionOptions(backend=capabilities.name, mode="mps"),
+                options=fq.ExecutionOptions(backend=capabilities.name, method="mps"),
             )
         assert backend.options is None
     finally:
@@ -520,7 +534,7 @@ def test_a_backend_failure_is_reported_and_never_substituted(admitted):
             fq.run(
                 _bell(),
                 options=fq.ExecutionOptions(
-                    backend=capabilities.name, mode="statevector"
+                    backend=capabilities.name, method="statevector"
                 ),
             )
     finally:
@@ -535,7 +549,7 @@ def test_a_flagquantum_error_from_a_backend_is_not_rewrapped(admitted):
             fq.run(
                 _bell(),
                 options=fq.ExecutionOptions(
-                    backend=capabilities.name, mode="statevector"
+                    backend=capabilities.name, method="statevector"
                 ),
             )
     finally:
@@ -548,7 +562,9 @@ def test_a_malformed_backend_result_is_contained(admitted):
     try:
         result = fq.run(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
         # The adapter records what it could not interpret instead of pretending
         # the native object was a statevector.
@@ -561,7 +577,7 @@ def test_withdrawing_a_route_fails_closed_instead_of_falling_back(admitted):
     handle, capabilities = admitted(REFERENCE.ReferenceStatevectorBackend())
     plan = fq.plan(
         _bell(),
-        options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+        options=fq.ExecutionOptions(backend=capabilities.name, method="statevector"),
     )
     handle.close()
     assert withdraw_backend(capabilities.name) is True
@@ -726,7 +742,9 @@ def test_a_route_that_accepts_the_options_keyword_is_not_refused_for_its_shape()
     try:
         result = fq.run(
             _bell(),
-            options=fq.ExecutionOptions(backend=capabilities.name, mode="statevector"),
+            options=fq.ExecutionOptions(
+                backend=capabilities.name, method="statevector"
+            ),
         )
         assert result.runtime["execution_path"] == "admitted_extension_backend"
     finally:
@@ -864,11 +882,13 @@ def test_admission_errors_are_both_extension_and_capability_errors():
 
 
 def test_an_admitted_capability_record_is_serializable_without_the_route(admitted):
-    from flagquantum.services import preflight
+    from flagquantum.runtime import (
+        describe_runtime_capabilities as describe_capabilities,
+    )
 
     handle, capabilities = admitted(REFERENCE.ReferenceStatevectorBackend())
     try:
-        summary = preflight.capabilities()
+        summary = describe_capabilities()
         record = summary["backends"][capabilities.name]
         assert record["distribution_semantics"] == "single_device_fast_path"
         assert record["scalability_claim_allowed"] is False
@@ -1003,7 +1023,7 @@ def test_runtime_reaches_the_admitted_aer_route_rather_than_refusing_it(admitted
             result = fq.run(
                 _bell(),
                 options=fq.ExecutionOptions(
-                    backend=capabilities.name, mode="statevector"
+                    backend=capabilities.name, method="statevector"
                 ),
             )
         except ExecutionError as error:
@@ -1043,7 +1063,7 @@ def test_a_user_who_asks_for_two_ranks_meets_the_planner_not_the_bridge(
             fq.run(
                 _bell(),
                 options=fq.ExecutionOptions(
-                    backend=capabilities.name, mode="statevector"
+                    backend=capabilities.name, method="statevector"
                 ),
             )
         assert backend.executions == 0

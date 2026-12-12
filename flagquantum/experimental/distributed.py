@@ -16,16 +16,18 @@ _PUBLIC_NAMES = (
 )
 __all__ = _PUBLIC_NAMES
 
-_MODULES = {
-    "train_distributed_mps": "flagquantum.runtime.executors.mps",
-    "train_distributed_statevector": "flagquantum.runtime.executors.statevector",
-    "train_distributed_tensor_network": "flagquantum.runtime.executors.tensor_network",
-}
-
 
 def __getattr__(name: str) -> Any:
-    if name in _MODULES:
-        return getattr(import_module(_MODULES[name]), name)
+    if name == "train_distributed_mps":
+        return import_module("flagquantum.runtime.executors.mps").train_distributed_mps
+    if name == "train_distributed_statevector":
+        return import_module(
+            "flagquantum.runtime.executors.statevector"
+        ).train_distributed_statevector
+    if name == "train_distributed_tensor_network":
+        return import_module(
+            "flagquantum.runtime.executors.tensor_network"
+        ).train_distributed_tensor_network
     raise AttributeError(name)
 
 

@@ -37,7 +37,7 @@ timeout --signal=TERM --kill-after=30s 12h \
   benchmarks/internal/mps_hamiltonian_identification/train.py \
   --n-qubits 512 --n-initial-states 16 --time-steps 1,2,3,4 \
   --observation-stride 8 --max-bond 64 --steps 50 --probe-batch-size 8 \
-  --output benchmarks/results/mps_system_id_512q_8xa100.json
+  --output artifacts/benchmarks/mps_system_id_512q_8xa100.json
 ```
 
 For 1024 qubits, start with fewer probes and a coarser observation grid, then
@@ -48,7 +48,7 @@ torchrun --standalone --nproc-per-node=8 \
   benchmarks/internal/mps_hamiltonian_identification/train.py \
   --n-qubits 1024 --n-initial-states 8 --time-steps 1,2,3 \
   --observation-stride 16 --max-bond 64 --steps 50 \
-  --output benchmarks/results/mps_system_id_1024q_8xa100.json
+  --output artifacts/benchmarks/mps_system_id_1024q_8xa100.json
 ```
 
 ### Measured 1024-qubit configuration
@@ -63,7 +63,7 @@ torchrun --standalone --nproc-per-node=8 \
   --n-qubits 1024 --n-initial-states 256 --time-steps 3 \
   --observation-stride 16 --max-bond 128 --cutoff 0 \
   --probe-batch-size 32 --compile-brickwork --steps 50 --lr 0.01 \
-  --output benchmarks/results/mps_system_id_1024q_compiled_8xa100.json
+  --output artifacts/benchmarks/mps_system_id_1024q_compiled_8xa100.json
 ```
 
 On the repository's 8xA100-SXM4-40GB host, a warm-cache 10-step run measured
@@ -111,7 +111,7 @@ torchrun --standalone --nproc-per-node=8 \
   --site-sharded --n-qubits 1024 --n-initial-states 8 \
   --time-steps 1,2,3 --observation-stride 16 \
   --max-bond 128 --cutoff 0 --steps 50 --lr 0.01 \
-  --output benchmarks/results/mps_system_id_1024q_site_sharded.json
+  --output artifacts/benchmarks/mps_system_id_1024q_site_sharded.json
 ```
 
 Different time depths are represented by masked RY/RXX batch layers. Teacher,
@@ -168,7 +168,7 @@ timeout --signal=TERM --kill-after=30s 20m \
   --max-bond 1 --cutoff 0 \
   --gradient-policy approximate --discarded-weight-tolerance 0.1 \
   --peak-memory-budget-gib 38 \
-  --output benchmarks/results/local/mps_system_id_single_step_acceptance_8xa100.json
+  --output artifacts/benchmarks/local/mps_system_id_single_step_acceptance_8xa100.json
 ```
 
 Do not extrapolate cold-step timing from this gate. Reuse the same cache and
@@ -236,7 +236,7 @@ torchrun --standalone --nproc-per-node=8 \
   --n-qubits 512 --n-initial-states 256 --time-steps 3 \
   --observation-stride 16 --max-bond 128 --cutoff 0 \
   --probe-batch-size 32 --compile-brickwork --steps 50 \
-  --output benchmarks/results/mps_system_id_512q_compiled_8xa100.json
+  --output artifacts/benchmarks/mps_system_id_512q_compiled_8xa100.json
 ```
 
 The first run includes shape-specialization and Triton autotuning. Use the same

@@ -60,7 +60,7 @@ def main() -> None:
         PARAMETERS,
         lambda circuit: fq.run(
             circuit,
-            options=fq.ExecutionOptions(mode="mps"),
+            options=fq.ExecutionOptions(method="mps"),
             outputs=fq.expectation(fq.Z(0)),
         ).expectations[0],
     )

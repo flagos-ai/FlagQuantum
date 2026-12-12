@@ -7,8 +7,11 @@ import math
 import pytest
 import torch
 
-from examples.terminal_instrument_reference import fock_reference, presence_reference
-from flagquantum.operators import SuperOperator
+from examples.simulation.terminal_instrument_reference import (
+    fock_reference,
+    presence_reference,
+)
+from flagquantum.core.operators.superoperator import SuperOperator
 
 pytestmark = pytest.mark.integration
 

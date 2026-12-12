@@ -6,12 +6,13 @@ from typing import Any
 
 import torch
 
+from flagquantum.dynamic import DynamicCircuit
+
 from ...runtime.dynamic import export_dynamic_qasm3
 from ...runtime.dynamic._conditions import classical_width as _classical_width
 from ...runtime.dynamic._conditions import (
     instruction_conditions as _instruction_conditions,
 )
-from ...runtime.dynamic.circuit import DynamicCircuit
 from ...runtime.dynamic.result import DynamicExecutionResult
 from .models import QiskitDependencyError
 

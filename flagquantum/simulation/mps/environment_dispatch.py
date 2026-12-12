@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 
 import torch
 
-from ...kernels.catalog import (
+from flagquantum.simulation.kernels.catalog import (
     KernelImplementation,
     KernelMatchResult,
     KernelRequest,
     match_kernel_implementations,
 )
-from ..kernel_dispatch import _require_cataloged_kernel
+from flagquantum.simulation.kernels.dispatch import (
+    _find_cataloged_operand_kernel,
+    _load_cataloged_tensor_kernel,
+    _require_cataloged_kernel,
+)
 
 _TRANSFER_IMPLEMENTATION_ID = "FQKI-TRITON-MPS-004-A"
 _CHANNELS_IMPLEMENTATION_ID = "FQKI-TRITON-MPS-005-A"
@@ -42,28 +47,24 @@ def _mps_environment_channels_rollout_enabled() -> bool:
     )
 
 
-def _mps_environment_kernel_enabled(
+def _mps_environment_kernel_implementation(
     environment: torch.Tensor,
     tensor: torch.Tensor,
-) -> bool:
-    """Return whether the MPS-004 default route supports this tensor pair."""
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
     if (
         not _mps_environment_transfer_rollout_enabled()
         or environment.ndim != 3
         or tensor.ndim != 4
     ):
-        return False
+        return None
     batch, left_dim, physical_dim, right_dim = tensor.shape
     if physical_dim != 2 or environment.shape != (batch, left_dim, left_dim):
-        return False
+        return None
     contraction_work = batch * left_dim * left_dim * right_dim * right_dim
-    return bool(
-        environment.is_cuda
-        and environment.dtype == torch.complex64
-        and tensor.dtype == torch.complex64
-        and tensor.device == environment.device
-        and not environment.requires_grad
+    if not (
+        not environment.requires_grad
         and not tensor.requires_grad
         and environment.is_contiguous()
         and tensor.is_contiguous()
@@ -75,21 +76,35 @@ def _mps_environment_kernel_enabled(
         and 0 < left_dim <= _MAX_BOND
         and 0 < right_dim <= _MAX_BOND
         and contraction_work <= _MAX_CONTRACTION_WORK
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (environment, tensor),
+        _mps_environment_kernel_match,
+        _TRANSFER_IMPLEMENTATION_ID,
     )
 
 
-def _mps_environment_channels_kernel_enabled(
-    channels: torch.Tensor,
+def _mps_environment_kernel_enabled(
+    environment: torch.Tensor,
     tensor: torch.Tensor,
 ) -> bool:
-    """Return whether MPS-005 supports this exact tensor pair."""
+    """Report eligibility without importing a launcher."""
+    return _mps_environment_kernel_implementation(environment, tensor) is not None
+
+
+def _mps_environment_channels_kernel_implementation(
+    channels: torch.Tensor,
+    tensor: torch.Tensor,
+) -> KernelImplementation | None:
+    """Return the authorized launcher record for an eligible request."""
 
     if (
         not _mps_environment_channels_rollout_enabled()
         or channels.ndim != 4
         or tensor.ndim != 4
     ):
-        return False
+        return None
     channel_count, batch, left_dim, environment_width = channels.shape
     tensor_batch, tensor_left, physical_dim, right_dim = tensor.shape
     if (
@@ -98,16 +113,12 @@ def _mps_environment_channels_kernel_enabled(
         or tensor_batch != batch
         or tensor_left != left_dim
     ):
-        return False
+        return None
     contraction_work = (
         channel_count * batch * left_dim * left_dim * right_dim * right_dim
     )
-    return bool(
-        channels.is_cuda
-        and channels.dtype == torch.complex64
-        and tensor.dtype == torch.complex64
-        and tensor.device == channels.device
-        and not channels.requires_grad
+    if not (
+        not channels.requires_grad
         and not tensor.requires_grad
         and channels.is_contiguous()
         and tensor.is_contiguous()
@@ -120,9 +131,24 @@ def _mps_environment_channels_kernel_enabled(
         and 0 < left_dim <= _MAX_CHANNEL_BOND
         and 0 < right_dim <= _MAX_CHANNEL_BOND
         and contraction_work <= _MAX_CHANNEL_CONTRACTION_WORK
+    ):
+        return None
+    return _find_cataloged_operand_kernel(
+        (channels, tensor),
+        _mps_environment_channels_kernel_match,
+        _CHANNELS_IMPLEMENTATION_ID,
     )
 
 
+def _mps_environment_channels_kernel_enabled(
+    channels: torch.Tensor,
+    tensor: torch.Tensor,
+) -> bool:
+    """Report eligibility without importing a launcher."""
+    return _mps_environment_channels_kernel_implementation(channels, tensor) is not None
+
+
+@lru_cache(maxsize=32)
 def _mps_environment_kernel_match(*, device_type: str, dtype: str) -> KernelMatchResult:
     """Match the environment transfer against its catalog contract."""
 
@@ -139,6 +165,7 @@ def _mps_environment_kernel_match(*, device_type: str, dtype: str) -> KernelMatc
     )
 
 
+@lru_cache(maxsize=32)
 def _mps_environment_channels_kernel_match(
     *, device_type: str, dtype: str
 ) -> KernelMatchResult:
@@ -189,14 +216,16 @@ def _apply_cataloged_mps_environment(
     tensor: torch.Tensor,
     *,
     insert_z: bool,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute the fused transfer after exact catalog authorization."""
 
-    _require_mps_environment_kernel(
-        device_type=environment.device.type,
-        dtype=str(environment.dtype).removeprefix("torch."),
-    )
-    from ...kernels.triton.mps_environment import fused_mps_environment_transfer
+    if implementation is None:
+        implementation = _require_mps_environment_kernel(
+            device_type=environment.device.type,
+            dtype=str(environment.dtype).removeprefix("torch."),
+        )
+    fused_mps_environment_transfer = _load_cataloged_tensor_kernel(implementation)
 
     return fused_mps_environment_transfer(
         environment,
@@ -208,14 +237,17 @@ def _apply_cataloged_mps_environment(
 def _apply_cataloged_mps_environment_channels(
     channels: torch.Tensor,
     tensor: torch.Tensor,
+    *,
+    implementation: KernelImplementation | None = None,
 ) -> torch.Tensor:
     """Execute MPS-005 after exact catalog authorization."""
 
-    _require_mps_environment_channels_kernel(
-        device_type=channels.device.type,
-        dtype=str(channels.dtype).removeprefix("torch."),
-    )
-    from ...kernels.triton.mps_environment import fused_mps_environment_channels
+    if implementation is None:
+        implementation = _require_mps_environment_channels_kernel(
+            device_type=channels.device.type,
+            dtype=str(channels.dtype).removeprefix("torch."),
+        )
+    fused_mps_environment_channels = _load_cataloged_tensor_kernel(implementation)
 
     return fused_mps_environment_channels(channels, tensor)
 
@@ -228,12 +260,14 @@ def _try_apply_cataloged_mps_environment(
 ) -> torch.Tensor | None:
     """Route an evidenced input to MPS-004 or leave it to the reference path."""
 
-    if not _mps_environment_kernel_enabled(environment, tensor):
+    implementation = _mps_environment_kernel_implementation(environment, tensor)
+    if implementation is None:
         return None
     return _apply_cataloged_mps_environment(
         environment,
         tensor,
         insert_z=insert_z,
+        implementation=implementation,
     )
 
 
@@ -243,9 +277,12 @@ def _try_apply_cataloged_mps_environment_channels(
 ) -> torch.Tensor | None:
     """Route an evidenced input to MPS-005 or leave it to the reference path."""
 
-    if not _mps_environment_channels_kernel_enabled(channels, tensor):
+    implementation = _mps_environment_channels_kernel_implementation(channels, tensor)
+    if implementation is None:
         return None
-    return _apply_cataloged_mps_environment_channels(channels, tensor)
+    return _apply_cataloged_mps_environment_channels(
+        channels, tensor, implementation=implementation
+    )
 
 
 __all__ = (

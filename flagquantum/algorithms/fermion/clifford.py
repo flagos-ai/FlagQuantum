@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ...core.algebra.pauli import PauliOperator, PauliTerm, pauli
-from ...core.ir import Instruction
+from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.operators.pauli import PauliOperator, PauliTerm, pauli
 
 
 def symplectic_masks(term: PauliTerm) -> tuple[int, int]:

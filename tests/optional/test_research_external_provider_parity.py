@@ -6,12 +6,14 @@ import importlib.util
 
 import pytest
 
-from flagquantum.services import (
+from flagquantum.algorithms.optimization._research_execution import (
+    execute_research_capability,
+    validate_research_evidence,
+)
+from flagquantum.algorithms.optimization.ground_state import (
     GroundStateVQERequest,
     PauliSum,
     PauliSumTerm,
-    execute_research_capability,
-    validate_research_evidence,
 )
 
 pytestmark = [

@@ -253,7 +253,7 @@ flagquantum-benchmark run dynamic_unified_run \
   --batched-shots 4096 --trajectory-shots 64 --static-shots 4096 \
   --warmup 2 --iterations 9 --planning-iterations 25 \
   --json-output \
-  benchmarks/results/comparison/dynamic_unified_run_cpu_arm64_20261023.json
+  artifacts/benchmarks/comparison/dynamic_unified_run_cpu_arm64_20261023.json
 ```
 
 The recorded macOS arm64 observation used Python 3.12.14, PyTorch 2.14.1,

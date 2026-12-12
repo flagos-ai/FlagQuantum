@@ -12,7 +12,17 @@ __all__ = _ADAPTER_NAMES
 def __getattr__(name: str) -> Any:
     if name not in __all__:
         raise AttributeError(name)
-    return import_module(f"flagquantum.ecosystem.{name}")
+    if name == "braket":
+        return import_module("flagquantum.ecosystem.braket")
+    if name == "cirq":
+        return import_module("flagquantum.ecosystem.cirq")
+    if name == "cudaq":
+        return import_module("flagquantum.ecosystem.cudaq")
+    if name == "pennylane":
+        return import_module("flagquantum.ecosystem.pennylane")
+    if name == "qiskit":
+        return import_module("flagquantum.ecosystem.qiskit")
+    raise AttributeError(name)
 
 
 def __dir__() -> list[str]:

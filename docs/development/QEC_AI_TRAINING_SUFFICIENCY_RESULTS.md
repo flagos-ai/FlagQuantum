@@ -93,7 +93,7 @@ There was one formal run, with no restarts, replacement seeds or extra samples.
 
 ## Raw evidence and post-run checks
 
-[Raw reports, update logs and audit](evidence/qec_ai_training_response_20261025/)
+[Raw reports, update logs and audit](../../artifacts/validation/qec_ai_training_response_20261025)
 retain eleven raw JSON files (manifest, summary and nine horizon reports), three
 raw JSONL update streams, complete execution log, preflight log and exit markers.
 These files are copied byte for byte. Binary checkpoints remain in the private
@@ -128,7 +128,7 @@ From the repository root, inspect the completed fixed-budget outcome:
 import json
 from pathlib import Path
 
-root = Path("docs/development/evidence/qec_ai_training_response_20261025")
+root = Path("artifacts/validation/qec_ai_training_response_20261025")
 summary = json.loads((root / "summary.json").read_text())
 print(summary["consistent_descriptive_training_response"])
 print(summary["logical_quality_claim_allowed"])

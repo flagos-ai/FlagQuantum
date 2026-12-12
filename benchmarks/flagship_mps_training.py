@@ -11,13 +11,13 @@ Structured 1000q low-bond MPS:
 
     python benchmarks/flagship_mps_training.py --cases dimer:1000 \
         --steps 100 --iters 10 --warmup 3 --jax-cache-dir .fq_jax_cache \
-        --json-output benchmarks/results/flagship_mps_1000q_dimer_cpu_jax.json
+        --json-output artifacts/benchmarks/flagship_mps_1000q_dimer_cpu_jax.json
 
 Hardware-efficient low-bond MPS scale:
 
     python benchmarks/flagship_mps_training.py --cases hardware:60,hardware:300,hardware:600,hardware:1000 \
         --layers 2 --max-bond 4 --steps 0 --iters 3 --warmup 1 --jax-cache-dir .fq_jax_cache \
-        --json-output benchmarks/results/flagship_mps_hardware_scale_cpu_jax.json
+        --json-output artifacts/benchmarks/flagship_mps_hardware_scale_cpu_jax.json
 
 This benchmark is a single-device fast-path benchmark. It does not claim
 distributed sharded scalability.
@@ -35,7 +35,6 @@ from typing import Any
 
 import torch
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -43,14 +42,20 @@ EXAMPLE_ROOT = REPO_ROOT / "examples" / "single_machine_quantum_ai"
 if str(EXAMPLE_ROOT) not in sys.path:
     sys.path.insert(0, str(EXAMPLE_ROOT))
 
-import flagquantum as fq  # noqa: E402
-from common import configure_jax_compilation_cache, jax_available, sync_if_needed, time_value_and_grad  # noqa: E402
+from common import (  # noqa: E402
+    configure_jax_compilation_cache,
+    jax_available,
+    sync_if_needed,
+    time_value_and_grad,
+)
 from single_machine_quantum_ai_compat import (  # noqa: E402
     dimer_loss,
     dimer_target,
     init_dimer_teacher,
     init_dimer_trainable,
 )
+
+import flagquantum as fq  # noqa: E402
 
 
 def _device(requested: str) -> str:
@@ -64,10 +69,14 @@ def _write_json(path_text: str, payload: dict[str, Any]) -> None:
     if not path.is_absolute():
         path = REPO_ROOT / path
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
-def _build_hardware_ansatz(theta: torch.Tensor, *, n_wires: int, layers: int, device: str) -> fq.Circuit:
+def _build_hardware_ansatz(
+    theta: torch.Tensor, *, n_wires: int, layers: int, device: str
+) -> fq.Circuit:
     circuit = fq.Circuit(int(n_wires), device=device)
     cursor = 0
     for _layer in range(int(layers)):
@@ -81,7 +90,9 @@ def _build_hardware_ansatz(theta: torch.Tensor, *, n_wires: int, layers: int, de
     return circuit
 
 
-def _value_and_grad_once(loss_fn: Any, params: torch.Tensor, *, device: str) -> dict[str, Any]:
+def _value_and_grad_once(
+    loss_fn: Any, params: torch.Tensor, *, device: str
+) -> dict[str, Any]:
     trial = params.detach().clone().requires_grad_(True)
     sync_if_needed(device)
     start = time.perf_counter()
@@ -96,7 +107,9 @@ def _value_and_grad_once(loss_fn: Any, params: torch.Tensor, *, device: str) -> 
     }
 
 
-def _train(loss_fn: Any, params: torch.Tensor, *, steps: int, lr: float, device: str) -> dict[str, Any]:
+def _train(
+    loss_fn: Any, params: torch.Tensor, *, steps: int, lr: float, device: str
+) -> dict[str, Any]:
     if int(steps) <= 0:
         return {"steps": 0, "initial_loss": None, "final_loss": None}
     trainable = params.detach().clone().requires_grad_(True)
@@ -122,7 +135,9 @@ def _train(loss_fn: Any, params: torch.Tensor, *, steps: int, lr: float, device:
     }
 
 
-def _run_dimer_case(n_wires: int, args: argparse.Namespace, *, device: str) -> dict[str, Any]:
+def _run_dimer_case(
+    n_wires: int, args: argparse.Namespace, *, device: str
+) -> dict[str, Any]:
     if int(n_wires) % 2:
         raise ValueError("dimer cases require an even n_wires.")
     teacher = init_dimer_teacher(int(n_wires) // 2, device=device)
@@ -137,7 +152,9 @@ def _run_dimer_case(n_wires: int, args: argparse.Namespace, *, device: str) -> d
     timed_params = train.get("parameters_after_training")
     if not isinstance(timed_params, torch.Tensor):
         timed_params = params
-    steady = time_value_and_grad(loss_fn, timed_params, iters=args.iters, warmup=args.warmup, device=device)
+    steady = time_value_and_grad(
+        loss_fn, timed_params, iters=args.iters, warmup=args.warmup, device=device
+    )
     return {
         "case": f"dimer:{int(n_wires)}",
         "kind": "structured_dimer_mps",
@@ -146,20 +163,28 @@ def _run_dimer_case(n_wires: int, args: argparse.Namespace, *, device: str) -> d
         "mps_bond": 2,
         "parameters": int(params.numel()),
         "first_loss_grad": first,
-        "training": {key: value for key, value in train.items() if key != "parameters_after_training"},
+        "training": {
+            key: value
+            for key, value in train.items()
+            if key != "parameters_after_training"
+        },
         "steady_loss_grad": steady,
         "claim_boundary": "structured low-bond MPS; not arbitrary 1000-qubit circuit training",
     }
 
 
-def _run_hardware_case(n_wires: int, args: argparse.Namespace, *, device: str) -> dict[str, Any]:
+def _run_hardware_case(
+    n_wires: int, args: argparse.Namespace, *, device: str
+) -> dict[str, Any]:
     torch.manual_seed(19)
     n_params = int(n_wires) * int(args.layers) * 2
     params = (0.15 * torch.randn(n_params, device=device)).requires_grad_(False)
     hamiltonian = fq.zz_chain_hamiltonian(int(n_wires), coupling=-1.0, field=0.1)
 
     def build(values: torch.Tensor) -> fq.Circuit:
-        return _build_hardware_ansatz(values, n_qubits=int(n_wires), layers=args.layers, device=device)
+        return _build_hardware_ansatz(
+            values, n_qubits=int(n_wires), layers=args.layers, device=device
+        )
 
     kernel_start = time.perf_counter()
     kernel = fq.compile_quantum_kernel(
@@ -183,7 +208,9 @@ def _run_hardware_case(n_wires: int, args: argparse.Namespace, *, device: str) -
     timed_params = train.get("parameters_after_training")
     if not isinstance(timed_params, torch.Tensor):
         timed_params = params
-    steady = time_value_and_grad(loss_fn, timed_params, iters=args.iters, warmup=args.warmup, device=device)
+    steady = time_value_and_grad(
+        loss_fn, timed_params, iters=args.iters, warmup=args.warmup, device=device
+    )
     return {
         "case": f"hardware:{int(n_wires)}",
         "kind": "nearest_neighbor_hardware_efficient_mps",
@@ -194,7 +221,11 @@ def _run_hardware_case(n_wires: int, args: argparse.Namespace, *, device: str) -
         "kernel_setup_seconds": kernel_setup_seconds,
         "kernel_summary": kernel.summary(),
         "first_loss_grad": first,
-        "training": {key: value for key, value in train.items() if key != "parameters_after_training"},
+        "training": {
+            key: value
+            for key, value in train.items()
+            if key != "parameters_after_training"
+        },
         "steady_loss_grad": steady,
         "claim_boundary": "low-bond nearest-neighbor MPS; not high-entanglement arbitrary circuit training",
     }
@@ -207,7 +238,9 @@ def _parse_cases(text: str) -> list[tuple[str, int]]:
         if not item:
             continue
         if ":" not in item:
-            raise ValueError("Cases must use kind:n_wires, for example dimer:1000 or hardware:60.")
+            raise ValueError(
+                "Cases must use kind:n_wires, for example dimer:1000 or hardware:60."
+            )
         kind, wires = item.split(":", 1)
         kind = kind.strip().lower()
         if kind not in {"dimer", "hardware"}:
@@ -256,7 +289,9 @@ def main() -> None:
             "platform": platform.platform(),
             "torch": torch.__version__,
             "cuda_available": torch.cuda.is_available(),
-            "cuda_device_count": torch.cuda.device_count() if torch.cuda.is_available() else 0,
+            "cuda_device_count": (
+                torch.cuda.device_count() if torch.cuda.is_available() else 0
+            ),
         },
         "jax_cache": cache,
         "configuration": {

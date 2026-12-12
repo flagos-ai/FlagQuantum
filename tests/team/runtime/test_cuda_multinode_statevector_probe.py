@@ -10,13 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from tools.evidence_provenance import ProvenanceUnavailableError
+from tools.release.evidence_provenance import ProvenanceUnavailableError
 
 pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[3]
-_SCRIPT = _ROOT / "tools" / "probe_cuda_multinode_statevector.py"
+_SCRIPT = _ROOT / "tools" / "validation/probe_cuda_multinode_statevector.py"
 _A800_ARTIFACT = (
-    _ROOT / "artifacts" / "cuda_multinode_statevector_a800_jp171_jp172_20260930.json"
+    _ROOT
+    / "artifacts"
+    / "validation"
+    / "cuda_multinode_statevector_a800_jp171_jp172_20260930.json"
 )
 _SPEC = importlib.util.spec_from_file_location("cuda_multinode_probe", _SCRIPT)
 assert _SPEC is not None and _SPEC.loader is not None

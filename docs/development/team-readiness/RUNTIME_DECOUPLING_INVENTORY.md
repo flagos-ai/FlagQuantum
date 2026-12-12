@@ -19,7 +19,7 @@ Runtime currently performs three levels of work:
 3. Compilation, routing, noise lowering, mode selection, and plan construction
    that call Compiler implementations directly for historical entry-point compatibility.
 
-`architecture.toml` currently permits seven Runtime paths to depend directly on
+`config/architecture.toml` currently permits seven Runtime paths to depend directly on
 Compiler. There are two categories:
 
 - `runtime/execution.py` and `runtime/planner/__init__.py` are explicit
@@ -43,7 +43,7 @@ free-form dictionaries, or forwarding layers solely to remove imports.
 | `fq.plan()` / `flagquantum.runtime.planner.plan()` | Produces stable `ExecutionPlan` with program/options/environment/compiler fingerprints and final decisions | Runtime owns planning policy; `compilation` temporarily holds shared plan artifacts |
 | `flagquantum.runtime.execution.run()` | Programs call `plan()` first; plans go directly to `execute_plan()` | Convenience orchestration combines compilation requests and execution attempts |
 | `run_native()` / `run_distributed()` | Compatibility entry points call `compiler.compile()`, `select_execution_mode()`, `plan_advanced()` internally | Historical coupling; eventually accept executable plans or explicitly request Compiler services |
-| `flagquantum.runtime.planner_adapter` | Exposes capability queries and JAX training planning to Compiler | Sole declared narrow Compiler-to-Runtime seam; keep query-only |
+| `flagquantum.runtime.planner` and its `training_preflight` | Runtime consumes canonical backend configuration and JAX training queries directly | Planning now lives in Runtime; the obsolete internal `planner_adapter` module is removed, with no Compiler-to-Runtime forwarding seam |
 
 ### 2.2 One Execution
 
@@ -143,7 +143,7 @@ Categories:
 - **Historical noise/routing coupling**: old directories and compatibility entry
   points mix responsibilities in one file.
 
-| Registered `architecture.toml` path | Actual dependency | Primary category | Target replacement |
+| Registered `config/architecture.toml` path | Actual dependency | Primary category | Target replacement |
 | --- | --- | --- | --- |
 | `runtime/executors/statevector/noisy.py` | `lower_noise_model()` | Raw-program expert entry | Preserve entry behavior; main execution calls the already-lowered internal function |
 | `runtime/executors/statevector/planning.py` | `schedule_layers()` | Raw-program backend planning | Currently accepts Circuit/IR; no duplicate scheduling or new plan contract solely for this |

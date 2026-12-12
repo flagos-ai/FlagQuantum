@@ -11,34 +11,13 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from ....compute import resolve_platform_device
-from ....core.ir import Instruction, ensure_circuit_ir
-from ....core.runtime_config import get_runtime_config, runtime_config
-from ....simulation.native_cpu import (
-    compact_cx_permutation_images,
-    fused_compact_cx_gather_out,
-    fused_cx_gather_out,
-    fused_rotation_block_forward_,
-    native_cpu_cx_gather_available,
-    native_cpu_one_qubit_layer_available,
-    use_compact_cpu_cx_mapping,
-)
-from ....simulation.native_cpu.rotation import native_cpu_forward_rotation_tile_qubits
-from ....simulation.statevector.operations import (
-    _apply_cx_sequence_gather,
-    _compose_gate_matrices,
-    _cx_sequence_permutation_index,
-    _instruction_matrix,
-)
-from ...distributed.context import resolve_local_world_size
-from ...distributed.flagos_runtime import current_flagos_device
-from ...distributed.identity import build_distributed_identity
-from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
-from .forward import (
+from flagquantum.compute.local import resolve_platform_device
+from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
+from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.executors.statevector.forward import (
     StatevectorExchangeWorkspace,
     TorchDistributedStatevectorResult,
     _cross_shard_cx_packing_enabled,
-    _is_diagonal_instruction,
     _ket_checkpoint_mode,
     _local_block_fusion_enabled,
     _local_block_fusion_width,
@@ -51,6 +30,32 @@ from .forward import (
     _vectorized_subgroup_exchange_gate,
     communication_aware_qubit_layout,
 )
+from flagquantum.simulation.gate_matrix import _tensor_product_matrices
+from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
+from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
+
+from ....core.runtime_config import get_runtime_config, runtime_config
+from ....simulation.kernels.native_cpu import (
+    compact_cx_permutation_images,
+    fused_compact_cx_gather_out,
+    fused_cx_gather_out,
+    fused_rotation_block_forward_,
+    native_cpu_cx_gather_available,
+    native_cpu_one_qubit_layer_available,
+    use_compact_cpu_cx_mapping,
+)
+from ....simulation.kernels.native_cpu.rotation import (
+    native_cpu_forward_rotation_tile_qubits,
+)
+from ....simulation.statevector import operations as _statevector_operations
+from ....simulation.statevector.operations import (
+    _apply_cx_sequence_gather,
+    _cx_sequence_permutation_index,
+    _instruction_matrix,
+)
+from ...distributed.flagos_runtime import current_flagos_device
+from ...distributed.identity import build_distributed_identity
+from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
 from .forward_rzz_segment import apply_native_rzz_segment
 from .kernel_dispatch import KernelDispatchEvidence
 from .layout import (
@@ -121,7 +126,7 @@ class _ShardedForwardSweep:
                 stacklevel=2,
             )
         if local_world_size is None:
-            local_world_size = resolve_local_world_size(
+            local_world_size = _placement.resolve_local_world_size(
                 self.world_size, subgroup=self.process_group is not None
             )
         # Resolved before the layout, not after: which qubit carries the rank bit
@@ -334,7 +339,11 @@ class _ShardedForwardSweep:
                 output=self.shard_state.amplitudes,
                 send_buffer=self.layout_send_buffer,
                 receive_buffer=self.layout_receive_buffer,
-                fused_matrix=self.matrices[index] if fused_swap_gate else None,
+                fused_gate=(
+                    (matrix, transpose_decision.require_implementation())
+                    if fused_swap_gate
+                    else None
+                ),
                 tag=index * max(1, self.plan.rank_address_bits) + swap_index,
             )
             self.shard_state = replace(self.shard_state, amplitudes=swapped)
@@ -484,8 +493,8 @@ class _ShardedForwardSweep:
                         gathered.numel() * gathered.element_size(),
                     )
                     return segment_cursor
-                from ....kernels.triton.statevector_gates import (
-                    apply_complex64_local_cx_segment,
+                apply_local_cx_segment = _load_cataloged_tensor_kernel(
+                    self.cx_segment_decision.require_implementation()
                 )
 
                 rank_bits = len(self.plan.sharded_qubits)
@@ -500,7 +509,7 @@ class _ShardedForwardSweep:
                 previous = self.shard_state.amplitudes
                 assert self.cx_segment_scratch is not None
                 cx_segment_scratch = self.cx_segment_scratch
-                apply_complex64_local_cx_segment(
+                apply_local_cx_segment(
                     previous,
                     control_bit_positions=controls,
                     target_bit_positions=targets,
@@ -560,7 +569,9 @@ class _ShardedForwardSweep:
             if wire in self.plan.sharded_qubits:
                 break
             if wire == active_wire:
-                block_matrices[-1] = self.matrices[cursor] @ block_matrices[-1]
+                block_matrices[-1] = _statevector_operations._compose_gate_matrices(
+                    (block_matrices[-1], self.matrices[cursor])
+                )
             else:
                 if wire in block_wires or len(block_wires) == max_block_wires:
                     break
@@ -624,9 +635,7 @@ class _ShardedForwardSweep:
             cursor += 1
         if len(matrices) == 1:
             return None
-        combined = matrices[0]
-        for candidate_matrix in matrices[1:]:
-            combined = candidate_matrix @ combined
+        combined = _statevector_operations._compose_gate_matrices(matrices)
         self.shard_state, scratch = _vectorized_local_gate(
             self.shard_state,
             combined,
@@ -684,9 +693,7 @@ class _ShardedForwardSweep:
                 block_wires.append(candidate_wire)
                 block_cursor += 1
             if len(block_instructions) > 1:
-                combined = block_matrices[0]
-                for candidate_matrix in block_matrices[1:]:
-                    combined = torch.kron(combined, candidate_matrix)
+                combined = _tensor_product_matrices(block_matrices)
                 self.shard_state, scratch = _vectorized_local_gate(
                     self.shard_state,
                     combined,
@@ -713,7 +720,9 @@ class _ShardedForwardSweep:
 
         if self.fuse_cross_shard_gates and touched and cursor - index > 1:
             group = self.ir.instructions[index:cursor]
-            matrix = _compose_gate_matrices(self.matrices[index:cursor])
+            matrix = _statevector_operations._compose_gate_matrices(
+                self.matrices[index:cursor]
+            )
             diagonal_count = sum(_is_diagonal_instruction(item) for item in group)
             non_diagonal_count = len(group) - diagonal_count
             if non_diagonal_count == 0:
@@ -827,6 +836,7 @@ class _ShardedForwardSweep:
                     self.shard_state,
                     instruction.wires,
                     plan=self.plan,
+                    decision=cx_decision,
                     output=local_output,
                 )
             else:

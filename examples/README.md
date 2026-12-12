@@ -4,6 +4,24 @@ Choose [high-level quantum programming with synth](synthesis/README.md) for
 computation, quantum data and synthesis constraints. The examples below cover
 Circuit construction, training, simulation and deployment.
 
+## Examples by capability
+
+For backend/device selection, start with the
+[runnable statevector simulation routes](simulation/routes/README.md):
+Torch CPU/CUDA/FlagOS, JAX CPU/CUDA and Triton CUDA/FlagOS, each with training
+and plan replay.
+
+| Goal | Directory |
+| --- | --- |
+| Build and compile circuits | [circuits/](circuits/README.md) |
+| Run numerical and dynamics examples | [simulation/](simulation/README.md) |
+| Train quantum and hybrid models | [training/](training/README.md) |
+| Work with device calibration and twins | [twin/](twin/README.md) |
+| Adapt execution resources | [compute/](compute/README.md) |
+| Exchange external framework circuits | [ecosystem/](ecosystem/README.md) |
+| Explore algorithms | [algorithms/](algorithms/README.md) |
+| Synthesize constrained programs | [synthesis/](synthesis/README.md) |
+
 ## Start with the integrated QEC workflow
 
 Follow the [Stim/PyMatching quickstart](../docs/guides/QEC_INTEGRATION_QUICKSTART.md)
@@ -12,8 +30,8 @@ lower-level samples. The [compatibility table](../docs/reference/QEC_STIM_PYMATC
 distinguishes native code and optional SDK routes.
 
 - [Existing Stim circuit report](qec/stim_memory_experiment.py): run
-  `python examples/qec/stim_memory_experiment.py`; CPU plus Stim/PyMatching,
-  35 shots and two deliberately swapped logical columns. Expected output is
+  `python examples/qec/stim_memory_experiment.py` with the Stim extra. The
+  bundled Sparse Blossom solver decodes 35 shots and two deliberately swapped logical columns. Expected output is
   `35 0 (0, 0)` followed by `stim_circuit`.
 - [Native memory declarations](qec/memory_experiment.py): use repetition or
   `--code surface --basis x` / `--code surface --basis z` for fixed-shot reports.
@@ -38,14 +56,263 @@ Examples driven by the root-level `fq` alias use:
 
 These examples do not use that alias:
 
+The Triton command-line entry points `simulation/routes/triton_cuda_statevector.py` and `simulation/routes/triton_flagos_statevector.py` call the shared statevector training example that uses the alias.
+
+The register-component and resource examples also use direct domain imports.
+
+- `algorithms/addition_catalog.py`
+- `algorithms/addition_child_decomposition.py`
+- `algorithms/addition_decomposition.py`
+- `algorithms/adjoint_programs.py`
+- `algorithms/alias_preparation_catalog.py`
+- `algorithms/alias_resource_profiles.py`
+- `algorithms/and_notebook.py`
+- `algorithms/approximate_qft_catalog.py`
+- `algorithms/arithmetic_resource_graph.py`
+- `algorithms/arithmetic_ui_export.py`
+- `algorithms/basic_gate_child_decomposition.py`
+- `algorithms/basic_gate_decomposition.py`
+- `algorithms/basic_gate_ui_export.py`
+- `algorithms/bell_tensor_workflow.py`
+- `algorithms/binary_unary_conversion.py`
+- `algorithms/black_box_select_catalog.py`
+- `algorithms/block_encoding_ui_export.py`
+- `algorithms/bookkeeping_decomposition.py`
+- `algorithms/bookkeeping_ui_export.py`
+- `algorithms/call_graph_protocol_catalog.py`
+- `algorithms/catalog_ui_export.py`
+- `algorithms/chemistry_authoring.py`
+- `algorithms/chemistry_resource_tutorial.py`
+- `algorithms/chemistry_scaling.py`
+- `algorithms/chemistry_ui_export.py`
+- `algorithms/classical_action_dispatch.py`
+- `algorithms/classical_bounded_integer_values.py`
+- `algorithms/classical_comparison_values.py`
+- `algorithms/classical_montgomery_values.py`
+- `algorithms/classical_simulation.py`
+- `algorithms/classical_tensor_crosscheck.py`
+- `algorithms/classical_tensor_networks.py`
+- `algorithms/classical_tensor_scores.py`
+- `algorithms/cnot_tutorial.py`
+- `algorithms/comparison_catalog.py`
+- `algorithms/comparison_child_decomposition.py`
+- `algorithms/comparison_cost_tutorial.py`
+- `algorithms/comparison_decomposition.py`
+- `algorithms/component_construction_tutorial.py`
+- `algorithms/component_tensor_report.py`
+- `algorithms/component_ui_dependencies.py`
+- `algorithms/component_ui_export.py`
+- `algorithms/conditional_addition_decomposition.py`
+- `algorithms/conjunction_contraction.py`
+- `algorithms/conjunction_tensors.py`
+- `algorithms/control_child_decomposition.py`
+- `algorithms/control_predicate_catalog.py`
+- `algorithms/controlled_addition_decomposition.py`
+- `algorithms/controlled_carry_addition.py`
+- `algorithms/controlled_programs.py`
+- `algorithms/controlled_via_and.py`
+- `algorithms/controlled_word_decomposition.py`
+- `algorithms/custom_sparse_oracles.py`
+- `algorithms/diagonal_gates_tutorial.py`
+- `algorithms/disjunctive_classical_predicates.py`
+- `algorithms/double_factorization_resources.py`
+- `algorithms/duplicate_decomposition.py`
+- `algorithms/elliptic_curve_resource_estimation.py`
+- `algorithms/factorized_addition_tensors.py`
+- `algorithms/factorized_controlled_not.py`
+- `algorithms/field_addition_catalog.py`
+- `algorithms/field_addition_decomposition.py`
+- `algorithms/field_inverse_catalog.py`
+- `algorithms/field_multiplication_catalog.py`
+- `algorithms/field_polynomial_catalog.py`
+- `algorithms/field_polynomial_decomposition.py`
+- `algorithms/field_power_decomposition.py`
+- `algorithms/field_product_decomposition.py`
+- `algorithms/field_product_definitions.py`
+- `algorithms/field_square_catalog.py`
+- `algorithms/field_ui_export.py`
+- `algorithms/first_quantization_catalog.py`
+- `algorithms/first_quantization_projectile_catalog.py`
+- `algorithms/fixed_point_error_analysis.py`
+- `algorithms/fourier_decomposition.py`
+- `algorithms/fourier_measurement.py`
+- `algorithms/ftqc_resource_estimation.py`
+- `algorithms/grid_hamiltonian_resources.py`
+- `algorithms/guarded_classical_parity.py`
+- `algorithms/guided_hamiltonian_models.py`
+- `algorithms/guided_hamiltonian_query_costs.py`
+- `algorithms/hadamard_tutorial.py`
+- `algorithms/hamming_phasing_catalog.py`
+- `algorithms/hamming_phasing_decomposition.py`
+- `algorithms/hubbard_gqsp.py`
+- `algorithms/hubbard_lcu_catalog.py`
+- `algorithms/hubbard_qubitization_resources.py`
+- `algorithms/indexed_component_controls.py`
+- `algorithms/indexed_component_dispatch.py`
+- `algorithms/indexed_component_resources.py`
+- `algorithms/indexed_component_round_trip.py`
+- `algorithms/integer_multiplication_catalog.py`
+- `algorithms/linear_combination_block_encoding.py`
+- `algorithms/linear_combination_catalog.py`
+- `algorithms/linear_combination_controls.py`
+- `algorithms/linear_combination_custom_oracles.py`
+- `algorithms/linear_combination_preparation.py`
+- `algorithms/linear_combination_select.py`
+- `algorithms/local_rotation_array.py`
+- `algorithms/lth_component_catalog.py`
+- `algorithms/luis_perina_decomposition.py`
+- `algorithms/majorana_select.py`
+- `algorithms/measured_register_increment.py`
+- `algorithms/measured_unlookup.py`
+- `algorithms/modular_addition_catalog.py`
+- `algorithms/modular_inverse_catalog.py`
+- `algorithms/modular_multiplication_catalog.py`
+- `algorithms/modular_resource_declarations.py`
+- `algorithms/modular_subtraction_catalog.py`
+- `algorithms/modular_ui_export.py`
+- `algorithms/multi_pauli_catalog.py`
+- `algorithms/negation_catalog.py`
+- `algorithms/negative_classical_predicates.py`
+- `algorithms/optimization_ui_export.py`
+- `algorithms/other_ui_export.py`
+- `algorithms/pauli_select_catalog.py`
+- `algorithms/permutation_catalog.py`
+- `algorithms/permutation_child_decomposition.py`
+- `algorithms/permutation_decomposition.py`
+- `algorithms/phase_block_encoding.py`
+- `algorithms/phase_gradient_catalog.py`
+- `algorithms/phase_gradient_decomposition.py`
+- `algorithms/phase_gradient_qft_catalog.py`
+- `algorithms/phase_gradient_rotation_decomposition.py`
+- `algorithms/product_block_catalog.py`
+- `algorithms/product_block_encoding.py`
+- `algorithms/programmable_rotation_array_catalog.py`
+- `algorithms/programmed_phase_catalog.py`
+- `algorithms/qpe_window_decomposition.py`
+- `algorithms/quantum_walk_phase_estimation.py`
+- `algorithms/qubit_count_protocol_catalog.py`
+- `algorithms/qvr_catalog.py`
+- `algorithms/qvr_decomposition.py`
+- `algorithms/recursive_lookup.py`
+- `algorithms/register_component_tutorial.py`
+- `algorithms/register_gate_ui_export.py`
+- `algorithms/register_gates.py`
+- `algorithms/register_graphs.py`
+- `algorithms/register_phase_lookup.py`
+- `algorithms/register_qrom_table.py`
+- `algorithms/register_uniform_preparation.py`
+- `algorithms/resource_call_graphs.py`
+- `algorithms/resource_flame_graph.py`
+- `algorithms/resource_interchange_catalog.py`
+- `algorithms/rotation_gate_decomposition.py`
+- `algorithms/rotation_preparation_catalog.py`
+- `algorithms/rotations_ui_export.py`
+- `algorithms/rz_phase_gradient_catalog.py`
+- `algorithms/sign_extension_decomposition.py`
+- `algorithms/sorting_catalog.py`
+- `algorithms/sorting_child_decomposition.py`
+- `algorithms/sorting_decomposition.py`
+- `algorithms/sparse_chemistry_resources.py`
+- `algorithms/sparse_rotation_preparation_catalog.py`
+- `algorithms/specialized_control_catalog.py`
+- `algorithms/square_cost_phasing_catalog.py`
+- `algorithms/subtraction_catalog.py`
+- `algorithms/subtraction_decomposition.py`
+- `algorithms/swap_network_catalog.py`
+- `algorithms/target_position_catalog.py`
+- `algorithms/tensor_column_reduction.py`
+- `algorithms/tensor_diagonal_reduction.py`
+- `algorithms/tensor_fixed_point.py`
+- `algorithms/tensor_network_inspection.py`
+- `algorithms/tensor_product_block_encoding.py`
+- `algorithms/tensor_rank_simplification.py`
+- `algorithms/tensor_width_policy.py`
+- `algorithms/textbook_qft_catalog.py`
+- `algorithms/thc_chemistry_resources.py`
+- `algorithms/trigonometric_catalog.py`
+- `algorithms/two_bit_fermionic_fourier_catalog.py`
+- `algorithms/unary_address_traversal.py`
+- `algorithms/unary_iteration_catalog.py`
+- `algorithms/uniform_preparation_catalog.py`
+- `algorithms/unitary_block_encoding.py`
+- `algorithms/unitary_register_tensors.py`
+- `algorithms/word_arithmetic_decomposition.py`
+- `algorithms/word_child_decomposition.py`
+- `algorithms/zpow_phase_gradient_catalog.py`
+- `apps/physical_resource_dashboard.py`
+- `ecosystem/sparse_oracle_import.py`
+
+
+The following [reversible register examples](algorithms/README.md#reversible-register-examples) use compiler or runtime entry points directly:
+
+
+
+
+The workshop support scripts use their lesson-specific interfaces: `cloud_lesson.py`,
+`compare.py`, `jiuding_job.py`, `jiuding_paths.py`, `verify_inline_plots.py`,
+`verify_local.py`, `verify_notebooks.py`, and `workshop_startup.py` in
+`workshops/flagos2026/scripts/`.
+
+- [`qec/toric_distance_acceptance.py`](qec/toric_distance_acceptance.py)
+  checks both logical observables of a periodic square Toric code using original
+  noisy shots, a strict undecomposed DEM, Stim 1.16.0 reference mechanisms and
+  BP/OSD decoding. With an embedded build and the Stim extra, run
+  `python -m examples.qec.toric_distance_acceptance 15 z`.
+  Expected JSON includes `"status": "passed"`, `"observables": 2` and
+  `"syndrome_reproduced": 64`; add `--noise-profile correlated` to include Y faults.
+
+- [`qec/embedded_memory_export.py`](qec/embedded_memory_export.py) constructs a
+  noisy repetition-code memory, exports its original Stim text, then samples,
+  builds the strict DEM and decodes 64 fixed shots through the embedded
+  stabilizer engine. Run it in a wheel built with the embedded Stim profile:
+  `FQ_BUILD_EMBEDDED_STIM=1 python -m build --wheel --no-isolation`, install that
+  wheel without the `stim` extra, then run
+  `python -m examples.qec.embedded_memory_export`. The output reports 64 shots,
+  the observed logical failure count, and `sampling_source="stim_circuit"`.
+
+- [`qec/colour_distance_acceptance.py`](qec/colour_distance_acceptance.py)
+  checks a triangular 6.6.6 colour patch using original noisy shots, an
+  undecomposed strict DEM, Stim 1.16.0 reference mechanisms and bundled BP/OSD
+  decoding. In an embedded build with the Stim extra, run
+  `python -m examples.qec.colour_distance_acceptance 15 z`; the JSON reports
+  `"status": "passed"`, `"distance": 15` and `"syndrome_reproduced": 64`.
+
+
+- [`qec/code_distance_acceptance.py`](qec/code_distance_acceptance.py)
+  accepts the specified Surface and Repetition distances using original noisy
+  circuit shots, strict DEM analysis and bundled Sparse Blossom decoding.
+  Run `python -m examples.qec.code_distance_acceptance surface 30 z` with the
+  Stim 1.16.0 extra and an embedded build. Expected JSON fields include
+  `"status": "passed"`, `"distance": 30` and `"shots": 64`.
+
+- [`synthesis/synthesis_offline_deployment.py`](synthesis/synthesis_offline_deployment.py) uses the
+  synthesis, compiler, and deployment namespaces to export OpenQASM and build
+  a deployment package for a fixed local target. Run
+  `python -m examples.synthesis.synthesis_offline_deployment`.
+
+- Synthesis support modules (`operations.py`, `physics.py`, `data.py`, `curve.py`,
+  `portfolio_reference.py`, and `quadratic_reference.py`) define source helpers or
+  mathematical data. Some `comparisons/circuit.py` entrypoints delegate to shared
+  references, and `synthesis/community/paper_implementation_project/block_encoding_nd_laplacian/periodic_laplacian_nd/main.py`
+  defines its quantum function through the synthesis namespace.
+
+- Other synthesis support files use their owning module APIs instead of importing
+  the root alias: `__init__.py`, `ansatz.py`, `approximation.py`, `archive.py`,
+  `arithmetic.py`, `arithmetic_candidate.py`, `benchmark.py`, `classical.py`,
+  `datasets.py`, `even_phases.py`, `exact_basis.py`, `fitting.py`,
+  `graph_optimization_plot.py`, `iterative.py`, `kaliski.py`, `measurements.py`,
+  `model.py`, `phases.py`, `phasing.py`, `plots.py`, `plotting.py`,
+  `portfolio_programs.py`, `presentation.py`, `problem.py`, `program.py`,
+  `quantum.py`, `reference_programs.py`, `reference_rotation_basis.py`,
+  `symmetry.py`, `synthesis.py`, and `workflow.py`. Their workflow entry points
+  and roles are linked from the [synthesis catalog](synthesis/CATALOG.md).
+
 - [`algorithms/fermion_orbital_rotation.py`](algorithms/fermion_orbital_rotation.py)
   differentiates a real orbital angle through domain tensor functions.
 
 - [`qec/dynamic_measurement_conversion.py`](qec/dynamic_measurement_conversion.py)
   converts repeated-slot dynamic records to reference-normalized detector and
   observable flips using explicit measurement ordinals.
-- [`synthesis/run_qmod.py`](synthesis/run_qmod.py) verifies catalog source hashes
-  and delegates execution to the existing Qmod corpus audit tool.
 
 - [`qec/compiled_measurement_sampler.py`](qec/compiled_measurement_sampler.py)
   reuses one Clifford sampler for dense records, packed records and a b8 file
@@ -102,33 +369,35 @@ These examples do not use that alias:
   refusal. Core Torch is sufficient; circuit execution separately needs Stim.
 
 - [`qec/ai_predecoder.py`](qec/ai_predecoder.py) trains and evaluates the private
-  QEC predecoder through domain imports; it does not use the root-level alias.
+  QEC predecoder through domain imports. CPU evaluation uses bundled Sparse
+  Blossom by default. Choose `--backend minimum_weight_matching` to use the
+  built-in reference decoder.
 
-- [`visualize_rydberg_transport.py`](visualize_rydberg_transport.py) uses Core
+- [`simulation/visualize_rydberg_transport.py`](simulation/visualize_rydberg_transport.py) uses Core
   commanded positions and the existing optional Matplotlib visualization extra.
-- [`terminal_instrument_sampling.py`](terminal_instrument_sampling.py) samples
+- [`simulation/terminal_instrument_sampling.py`](simulation/terminal_instrument_sampling.py) samples
   explicit presence and finite-Fock instruments through the CPU Runtime API.
-- [`terminal_instrument_reference.py`](terminal_instrument_reference.py) uses
+- [`simulation/terminal_instrument_reference.py`](simulation/terminal_instrument_reference.py) uses
   existing SuperOperator maps and illustrative Torch draws for proposal 083.
-- [`absorptive_photon_counting.py`](absorptive_photon_counting.py) uses existing
+- [`simulation/absorptive_photon_counting.py`](simulation/absorptive_photon_counting.py) uses existing
   Lindblad evolution, square vacuum-reset Kraus branches and terminal sampling
   for a finite absorptive counting reference. Run
-  `python -m examples.absorptive_photon_counting`; it retains measured-mode vacuum
+  `python -m examples.simulation.absorptive_photon_counting`; it retains measured-mode vacuum
   coordinates and makes no detector-event or hardware claim.
-- [`boson_interference.py`](boson_interference.py) — it uses the existing
-  `flagquantum.lindblad` namespace and boson algebra for two-photon interference
-  and loss with explicit mode truncations. Run `python -m examples.boson_interference`.
+- [`simulation/boson_interference.py`](simulation/boson_interference.py) — it uses the existing
+  `flagquantum.runtime.evolution` namespace and boson algebra for two-photon interference
+  and loss with explicit mode truncations. Run `python -m examples.simulation.boson_interference`.
   Unconditional probabilities, survival, plan replay and explicit QND number
   samples share the existing dynamics and Runtime paths; this is a bounded CPU model.
-- [`superoperator_channel_algebra.py`](superoperator_channel_algebra.py) — it
+- [`simulation/superoperator_channel_algebra.py`](simulation/superoperator_channel_algebra.py) — it
   reads one amplitude-damping channel as a superoperator through
-  `flagquantum.operators.SuperOperator`: the action, the dense map, the Choi
+  `flagquantum.core.operators.superoperator.SuperOperator`: the action, the dense map, the Choi
   matrix, the complete-positivity certificate, the two normalization registers,
   the Pauli transfer matrix, the local application to one qubit of a larger
   register, and the Kraus list read back off the map. Run
-  `python -m examples.superoperator_channel_algebra`. It builds no circuit and
+  `python -m examples.simulation.superoperator_channel_algebra`. It builds no circuit and
   runs no evolution; the algebra is a numerical primitive.
-- [`kaiwu_matrix_boundary.py`](kaiwu_matrix_boundary.py) — it imports the
+- [`compute/kaiwu_matrix_boundary.py`](compute/kaiwu_matrix_boundary.py) — it imports the
   experimental Kaiwu ecosystem surface directly to demonstrate local QUBO and
   Ising interoperability without credentials, provider submission, or quota.
 - [`qdiffusion_kaiwu/minimal_live_sampling.py`](qdiffusion_kaiwu/minimal_live_sampling.py)
@@ -232,7 +501,7 @@ These examples do not use that alias:
   cost, and different logical predictions need not indicate a decoding defect.
 - [`qec/surface_memory_sweep.py`](qec/surface_memory_sweep.py) reports eight
   fixed CPU Surface points: X/Z, distances 3/5 and two explicit noise profiles.
-  Install the existing Stim/PyMatching extras. Each point uses 35 shots in
+  Install the Stim extra for the bundled Sparse Blossom workflow. Each point uses 35 shots in
   batches 16, 16, 3 and a declared keyed seed; stdout contains configuration,
   eight point records and a completion record only on full success. The JSON
   lines are example output, not a persistence API. Wilson intervals are
@@ -247,17 +516,15 @@ These examples do not use that alias:
   independent edge costs and the unique selected pair edge.
 - [`qec/stim_memory_experiment.py`](qec/stim_memory_experiment.py) runs an
   external Stim circuit through the canonical QEC fixed-shot report entry,
-  using domain imports rather than the root-level alias. CPU and the existing
-  Stim/PyMatching extras are required; it prints `35 0 (0, 0)` and `stim_circuit`.
-- [`qec/memory_experiment.py`](qec/memory_experiment.py) composes the approved
-  fixed-shot experiment through its canonical QEC execution import. It uses one
-  original source and exact final partial batches with five default decoders;
-  install the Stim and PyMatching extras. Reports counts without a speed claim.
-  Add `--code surface --basis z` or `--code surface --basis x` for distance-three,
+  with the Stim extra and bundled Sparse Blossom. It prints `35 0 (0, 0)`
+  and `stim_circuit`.
+- [`qec/memory_experiment.py`](qec/memory_experiment.py) reports fixed-shot
+  counts using the Stim extra and bundled Sparse Blossom by default.
+  Select `--decoder minimum_weight_matching` for the reference matcher or use
+  `--decoder all` with both extras to compare the example's decoders. Use
+  `--code surface --basis z` or `--code surface --basis x` for distance-three,
   three-round memory using 35 shots in batches of 16, 16 and 3. X memory uses
-  the certified all-data X product. Each command reports five decoder counts
-  and checks the fixed-shot interval; zero observed failures do not establish
-  logical suppression, a threshold or decoder performance.
+  the all-data X product.
   Use `--batch-size 1`, `--batch-size 35` or `--batch-size 64` to request
   respectively 35 single-shot batches, one full batch or one capped batch.
   The default remains 16. Each setting advances one seeded stream; different
@@ -297,11 +564,11 @@ These examples do not use that alias:
 - [`catalytic-controlled-hadamard.py`](plot_gallery/quantum_circuits/catalytic-controlled-hadamard.py)
   uses the dynamic circuit and experimental trajectory interfaces to verify
   classical feedback and catalyst reuse in Lee et al. Figure 17.
-- [`dynamic_density_matrix.py`](dynamic_density_matrix.py) — it imports
+- [`simulation/dynamic_density_matrix.py`](simulation/dynamic_density_matrix.py) — it imports
   `flagquantum.dynamic` and `flagquantum.simulation.density_matrix`, because the
   exact mixed-state route for a mid-circuit measurement is reached through
   `DynamicCircuit.density_matrix()`, while `fq.run` returns sampled trajectories.
-- [`dynamic_disjunctive_condition.py`](dynamic_disjunctive_condition.py) — it
+- [`circuits/dynamic_disjunctive_condition.py`](circuits/dynamic_disjunctive_condition.py) — it
   imports `flagquantum.dynamic` and `flagquantum.experimental.dynamic`, because a
   disjunctive condition is a `DynamicCircuit.conditional` keyword, and the two
   public readers of it are the exact route through
@@ -312,7 +579,7 @@ For exact support levels, consult the
 
 ## Matrix expectation dynamics
 
-Run `python -m examples.matrix_expectation_dynamics` to evolve a three-level
+Run `python -m examples.simulation.matrix_expectation_dynamics` to evolve a three-level
 model using the shared `fq.expectation` request, retrieve a named expectation,
 and differentiate its coupling with PyTorch. It uses the existing CPU
 Lindblad planner and integrator. Expected output:
@@ -320,12 +587,12 @@ Lindblad planner and integrator. Expected output:
 ```text
 Leakage expectation: 0.11757891
 Coupling derivative: 0.32210884
-Circuit matrix output: refused; use flagquantum.lindblad
+Circuit matrix output: refused; use flagquantum.runtime.evolution
 ```
 
 ## Shared dynamics training and replay
 
-Run `python -m examples.shared_dynamics_workflow` to train a three-level and a
+Run `python -m examples.simulation.shared_dynamics_workflow` to train a three-level and a
 spin-mode model with the same output requests, batch axes and PyTorch optimizer,
 then replay detached numeric plans. Each model prints axes `(51, 2)`, initial
 transfer `0.11757891`, coupling derivative `0.32210884`, `Loss decreased: True`
@@ -335,7 +602,7 @@ physical references, supported scope and focused tests.
 
 ## Lindblad output names
 
-Run `python -m examples.lindblad_output_names` to retrieve two named expectation
+Run `python -m examples.simulation.lindblad_output_names` to retrieve two named expectation
 trajectories and see an explicit/generated name collision refused with
 `duplicate_output_name`. Expected output:
 
@@ -350,7 +617,7 @@ construction is demonstrated by the matrix dynamics example above.
 
 ## Static finite-mode training
 
-Run `python -m examples.train_boson_coupling` to fit a static exchange coupling
+Run `python -m examples.training.train_boson_coupling` to fit a static exchange coupling
 with existing `fq.Parameter.bind`, `fq.ExecutionOptions`, and PyTorch Adam.
 The example supplies boson operators with live scalar coefficients directly to
 the existing Lindblad path and rebuilds the bound request each optimizer step.
@@ -389,7 +656,7 @@ To inspect the local QBoson Kaiwu matrix boundary without installing the Kaiwu
 SDK or submitting a remote task, run:
 
 ```bash
-python -m examples.kaiwu_matrix_boundary
+python -m examples.compute.kaiwu_matrix_boundary
 ```
 
 ## First CPU execution
@@ -397,7 +664,7 @@ python -m examples.kaiwu_matrix_boundary
 Start with the complete local execution path:
 
 ```bash
-python -m examples.cpu_statevector
+python -m examples.simulation.cpu_statevector
 ```
 
 The example builds a Bell-state circuit, creates an inspectable execution plan,
@@ -408,7 +675,7 @@ fallback so a successful run proves the reported CPU path was actually used.
 To inspect target-independent compiler optimization separately:
 
 ```bash
-python -m examples.compiler_optimize
+python -m examples.circuits.compiler.compiler_optimize
 ```
 
 This example removes redundant gates, verifies that optimization reaches a
@@ -428,7 +695,7 @@ and this path reports it.
 To rewrite gates a target cannot run into the gates that target publishes:
 
 ```bash
-python -m examples.compiler_synthesis
+python -m examples.circuits.compiler.compiler_synthesis
 ```
 
 This example declares a target basis (a z-rotation, a pi/2 pulse about `x`, and
@@ -445,7 +712,7 @@ To exercise the optional single-GPU Triton kernel for local one-qubit gates:
 
 ```bash
 FQ_STATEVECTOR_TRITON_LOCAL_1Q=1 \
-  python -m examples.triton_statevector_local_1q
+  python -m examples.simulation.triton_statevector_local_1q
 ```
 
 The example uses the public `flagquantum.runtime.run_distributed` entry point.
@@ -459,7 +726,7 @@ uses the local simulator instead of this distributed-statevector kernel.
 Compile non-local gates for a concrete hardware topology with:
 
 ```bash
-python -m examples.target_aware_compilation
+python -m examples.circuits.compiler.target_aware_compilation
 ```
 
 The example targets a five-qubit line, checks every emitted two-qubit operation
@@ -469,7 +736,7 @@ compiled IR against the original result.
 Route onto a device by what its links cost rather than by how far apart they are:
 
 ```bash
-python -m examples.weighted_routing
+python -m examples.circuits.compiler.weighted_routing
 ```
 
 A `CouplingMap` says which qubits a device couples, so the router can only count
@@ -488,7 +755,7 @@ choice between fault totals.
 From an editable development installation:
 
 ```bash
-python examples/quick_start.py --mode sv --steps 40
+python examples/training/quick_start.py --mode sv --steps 40
 ```
 
 This trains a hybrid model with a `torch.nn.Linear` encoder and an `fq.Module`
@@ -498,8 +765,8 @@ target, so it reports correctness as well as training loss.
 Switch the simulation representation without rewriting the model:
 
 ```bash
-python examples/quick_start.py --mode mps --steps 40
-python examples/quick_start.py --mode tn --steps 40
+python examples/training/quick_start.py --mode mps --steps 40
+python examples/training/quick_start.py --mode tn --steps 40
 ```
 
 Statevector is the recommended first run. MPS and tensor-network support
@@ -516,12 +783,12 @@ boundaries are listed in the capability catalog.
 | Compare gradient methods and read the one that ran | [Gradient methods](gradient_methods/README.md) | One entry point, reported method |
 | Train with MPS | [`03_mps_training.py`](single_machine_quantum_ai/03_mps_training.py) | Low-entanglement systems |
 | Use a JAX kernel through PyTorch | [`04_jax_kernel_torch_layer.py`](single_machine_quantum_ai/04_jax_kernel_torch_layer.py) | Optional accelerator path |
-| Run a noisy circuit exactly instead of by trajectory | [`density_matrix_execution.py`](density_matrix_execution.py) | Dense exact oracle, 2**n by 2**n state |
-| Measure mid-circuit and keep the exact mixture | [`dynamic_density_matrix.py`](dynamic_density_matrix.py) | Dynamic subpackage surface, one branch per read bit |
-| Fire a gate on either of two readouts | [`dynamic_disjunctive_condition.py`](dynamic_disjunctive_condition.py) | Dynamic subpackage surface, disjunction of condition clauses |
+| Run a noisy circuit exactly instead of by trajectory | [`simulation/density_matrix_execution.py`](simulation/density_matrix_execution.py) | Dense exact oracle, 2**n by 2**n state |
+| Measure mid-circuit and keep the exact mixture | [`simulation/dynamic_density_matrix.py`](simulation/dynamic_density_matrix.py) | Dynamic subpackage surface, one branch per read bit |
+| Fire a gate on either of two readouts | [`circuits/dynamic_disjunctive_condition.py`](circuits/dynamic_disjunctive_condition.py) | Dynamic subpackage surface, disjunction of condition clauses |
 | Inspect sharded statevector ownership | [Distributed statevector](distributed_statevector_topologies/README.md) | One logical statevector across ranks |
 | Inspect rank-owned MPS execution | [Distributed MPS](distributed_mps/README.md) | Development evidence |
-| Train and package a circuit | [`train_parameterized_circuit_then_deploy.py`](train_parameterized_circuit_then_deploy.py) | Deployment bridge |
+| Train and package a circuit | [`training/train_parameterized_circuit_then_deploy.py`](training/train_parameterized_circuit_then_deploy.py) | Deployment bridge |
 | Build an extension | [`extensions/reference_extensions.py`](extensions/reference_extensions.py) | Experimental API |
 | Decode a Stim detector error model here | [`qec/stim_user_migration.py`](qec/stim_user_migration.py) | Experimental QEC surface |
 | State a stabilizer code as matrices | [`qec/css_code_from_matrices.py`](qec/css_code_from_matrices.py) | Experimental QEC surface |
@@ -555,7 +822,7 @@ read the operand, so an `x` carrying a matrix applied `X`, and the identity pass
 deleted a `rz(theta=0.0)` that carried one.
 
 ```bash
-python -m examples.carried_operand_execution
+python -m examples.simulation.carried_operand_execution
 ```
 
 The example attaches one real symmetric unitary -- not `X`, not `Z`, not a phase
@@ -691,7 +958,7 @@ a TeX engine and Poppler on the kernel PATH.
 
 ## Terminal instrument mathematical references
 
-Run `python -m examples.terminal_instrument_reference` for proposal 083's
+Run `python -m examples.simulation.terminal_instrument_reference` for proposal 083's
 current-API references. Existing SuperOperator Kraus maps calculate branch
 probabilities/backaction; Torch supplies illustrative samples. Expected:
 
@@ -715,7 +982,7 @@ photodetector or framework event API. The approved
 is implemented by the Runtime-only sample_terminal primitive. Existing Program
 IR fields, plan formats and MeasurementResult fields remain unchanged.
 
-Run `python -m examples.terminal_instrument_sampling` for real Runtime samples:
+Run `python -m examples.simulation.terminal_instrument_sampling` for real Runtime samples:
 
 ```text
 presence labels: ('no_flag', 'flag')
@@ -730,7 +997,7 @@ global RNG unchanged: True
 ```
 
 ```python
-from examples.terminal_instrument_reference import presence_reference
+from examples.simulation.terminal_instrument_reference import presence_reference
 from flagquantum.runtime import sample_terminal
 
 rho, instrument = presence_reference()
@@ -748,7 +1015,7 @@ replay, feedback, detector trajectory or hardware submission is implied.
 
 ## Two-mode interference and number counting
 
-Run `python -m examples.boson_interference` on CPU. The existing boson algebra
+Run `python -m examples.simulation.boson_interference` on CPU. The existing boson algebra
 builds the passive coupling `0.7 * (a0_dagger * a1 + a1_dagger * a0)` from
 `|1, 1>`, for duration `T = pi / (4 * 0.7)`. Each mode has three levels.
 The same Lindblad plan supports uniform pure loss with rate 0 or 0.2 per mode;
@@ -790,7 +1057,7 @@ photodetection, event timestamps or hardware submission.
 
 ## Native moving-atom dynamics
 
-Run `python -m examples.rydberg_native_dynamics` for a real RydbergProgram on
+Run `python -m examples.simulation.rydberg_native_dynamics` for a real RydbergProgram on
 the existing CPU Lindblad planner. The source declares two atoms, a linear move,
 C6 and absorbing loss; Simulation constructs the interval matrices. Expected:
 
@@ -812,7 +1079,7 @@ replaces the fixed matrix adapter from the
 
 ## Native Rydberg program geometry
 
-Run `python -m examples.rydberg_program_geometry` to construct a real native
+Run `python -m examples.circuits.rydberg_program_geometry` to construct a real native
 RydbergProgram, append named moves and pulses, and query verified commanded
 positions. Expected output:
 
@@ -821,7 +1088,7 @@ Atom order: ('a', 'b')
 Product dimensions: (3, 3)
 Commanded b position at t=0.25: (3.0, 0.0)
 Survival effect shape: (9, 9)
-Circuit route: refused; use flagquantum.lindblad for native evolution
+Circuit route: refused; use flagquantum.runtime.evolution for native evolution
 ```
 
 This is the Core construction slice of proposal 081. Commanded positions are
@@ -830,7 +1097,7 @@ native numerical evolution; detector events and hardware submission remain open.
 
 ## Train native moving-atom controls
 
-Run `python -m examples.train_rydberg_controls --steps 40 --intervals 128 --shots 4096`
+Run `python -m examples.training.train_rydberg_controls --steps 40 --intervals 128 --shots 4096`
 on CPU.
 The source declares a moving atom pair and one named pulse amplitude. Two
 per-interval amplitude bindings train through the existing Lindblad planner,
@@ -877,7 +1144,7 @@ The finite-dimensional example is not heating, hardware or scalability evidence.
 Install the existing `flagquantum[viz]` extra and run:
 
 ```bash
-MPLBACKEND=Agg python -m examples.visualize_rydberg_transport --output transport.svg
+MPLBACKEND=Agg python -m examples.simulation.visualize_rydberg_transport --output transport.svg
 ```
 
 Expected output:
@@ -900,8 +1167,8 @@ registry. The exported SVG/PNG is suitable for inspection without a GUI.
 
 ### Ising fusion observation
 
-Run `python -m examples.ising_fusion_measurement` after
-`python -m examples.ising_braid_execution` to inspect ideal pair-charge QND
+Run `python -m examples.simulation.ising_fusion_measurement` after
+`python -m examples.simulation.ising_braid_execution` to inspect ideal pair-charge QND
 measurement. Both initial fusion channels use the same native braid, sealed
 plan replay and explicit terminal instrument. The example shows input coherence
 0.5 becoming zero when the result is unread, while each normalized conditional
@@ -918,7 +1185,7 @@ universal gate set.
 
 ### Spin-mode thermal truncation
 
-Run `python -m examples.spin_mode_convergence` for resonant, lossless spin-mode
+Run `python -m examples.simulation.spin_mode_convergence` for resonant, lossless spin-mode
 exchange, with spin first and a thermal oscillator second. Unlike the vacuum
 one-excitation training example, this input has a nonzero tail at every Fock
 cutoff. The example compares mode dimensions 3, 5 and 7 to independent closed
@@ -941,7 +1208,7 @@ heating, laser calibration, hardware execution or distributed-capacity claim.
 
 ### Driven three-level leakage and time-grid convergence
 
-Run `python -m examples.driven_three_level` for a rotating-frame, weakly
+Run `python -m examples.simulation.driven_three_level` for a rotating-frame, weakly
 anharmonic three-level model with four noncommuting in-phase/quadrature pulses.
 The model includes the sqrt(2) ladder coupling to level 2, detuning 0.15 and
 anharmonicity -3, in inverse time units. A segment lasts 0.25. There is no
@@ -984,4 +1251,7 @@ Stim 1.16.0. External repeated-slot records 010 produce detectors 10 and logical
 1. Expected output: `shots 64`, `detectors 10; observables 1`, `file_bytes 64 64`.
 The example performs bounded file conversion, not sampling or a research study.
 
-- `qec/shot_file_decoding.py`: read fixed captured detector/logical records eagerly and in bounded batches, then decode packed rows (embedded build and PyMatching required).
+- `qec/shot_file_decoding.py`: read fixed captured detector/logical records eagerly and in bounded batches, then decode packed rows (embedded build, with bundled Sparse Blossom).
+- `qec/shot_file_encoding.py`: write caller-owned Torch shot rows in Stim-compatible formats, stream them back and decode packed batches (embedded build, with bundled Sparse Blossom).
+
+- `qec/compiled_dem_sampler.py`: record and replay canonical error columns, write bounded detector/error files, and decode packed batches; expected `shots 64 batches 4 logical_failures 0` (embedded build, with bundled Sparse Blossom).

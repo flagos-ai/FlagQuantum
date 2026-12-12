@@ -70,22 +70,22 @@ The `v0.2.0-ef3affbd-cu128-a100` private build includes the resident Jiuding
 workspace executor. Its clean-build wheel SHA-256 is
 `f5eac87203950659f78b1342db20f0193882cd1fb07f9002dc7f835c047098e0`.
 Pure-image startup and warm Bell-state measurements are recorded in
-[`jiuding_warm_executor_image_20260909.json`](../../docs/development/evidence/jiuding_warm_executor_image_20260909.json).
+[`jiuding_warm_executor_image_20260909.json`](../../artifacts/validation/jiuding_warm_executor_image_20260909.json).
 
 The `v0.2.0-7b588ea5-cu128-a100` build adds resident GPU-side probability and
 Pauli-expectation reduction. Its wheel SHA-256 is
 `3f8d0b4d1cef2fca0276cf8deb3ee81bede2050cddff0e0db94a94f7c1a205c3`; live
 measurements are recorded in
-[`jiuding_remote_measurements_20260909.json`](../../docs/development/evidence/jiuding_remote_measurements_20260909.json).
+[`jiuding_remote_measurements_20260909.json`](../../artifacts/validation/jiuding_remote_measurements_20260909.json).
 
 The `v0.2.0-59a517cd-cu128-a100` build adds resident computational- and
 Pauli-basis samples and counts. Its wheel SHA-256 is
 `ae46789659b29acc884fe2b215a7d2eeeb44532fe8281196907c75be8834c4f1`; live
 results and the device-to-host boundary are recorded in
-[`jiuding_remote_sampling_20260909.json`](../../docs/development/evidence/jiuding_remote_sampling_20260909.json).
+[`jiuding_remote_sampling_20260909.json`](../../artifacts/validation/jiuding_remote_sampling_20260909.json).
 
 The `v0.2.0-e30b1b0c-cu128-a100` build adds bounded resident measurement
 batches. Its wheel SHA-256 is
 `9579bad42d56ed0aed8aff51f16a4c597d244a952480362600327062ba9817b3`; live
 single-call and batch timings are recorded in
-[`jiuding_remote_batch_20260909.json`](../../docs/development/evidence/jiuding_remote_batch_20260909.json).
+[`jiuding_remote_batch_20260909.json`](../../artifacts/validation/jiuding_remote_batch_20260909.json).

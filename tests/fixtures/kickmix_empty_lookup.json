@@ -1,0 +1,215 @@
+{
+  "source_blob": "d527eeeddf06c10ffe69ab6408594c60fd248182",
+  "cases": {
+    "0:0:X": {
+      "source_error": "broadcast_cx: len(controls) != len(targets)"
+    },
+    "0:0:Z": {
+      "source_error": "broadcast_cz: len(controls1) != len(controls2)"
+    },
+    "0:1:X": {
+      "counts": {
+        "INFO_TAG": 2
+      },
+      "records": 2,
+      "sha256": "c624a4927a375727d515a040de6bfc5d3da472a17363c50749f8b7b998d8dd23",
+      "stream": []
+    },
+    "0:1:Z": {
+      "counts": {
+        "INFO_TAG": 2
+      },
+      "records": 2,
+      "sha256": "c624a4927a375727d515a040de6bfc5d3da472a17363c50749f8b7b998d8dd23",
+      "stream": []
+    },
+    "1:0:X": {
+      "counts": {
+        "INFO_TAG": 4,
+        "X": 2,
+        "R": 1,
+        "CX": 1,
+        "HMR": 1,
+        "Z": 1
+      },
+      "records": 10,
+      "sha256": "062079718bf94db2426de000f15d53ea3222e639f5391adaa3d0561f191f66e3",
+      "stream": [
+        "X q0",
+        "R q2",
+        "CX q0 q2",
+        "X q0",
+        "HMR q2 b0",
+        "Z q0 if b0"
+      ]
+    },
+    "1:0:Z": {
+      "counts": {
+        "INFO_TAG": 4,
+        "X": 2,
+        "R": 1,
+        "CX": 1,
+        "HMR": 1,
+        "Z": 1
+      },
+      "records": 10,
+      "sha256": "062079718bf94db2426de000f15d53ea3222e639f5391adaa3d0561f191f66e3",
+      "stream": [
+        "X q0",
+        "R q2",
+        "CX q0 q2",
+        "X q0",
+        "HMR q2 b0",
+        "Z q0 if b0"
+      ]
+    },
+    "1:1:X": {
+      "counts": {
+        "INFO_TAG": 4,
+        "X": 2,
+        "R": 1,
+        "CCX": 1,
+        "HMR": 1,
+        "CZ": 1
+      },
+      "records": 10,
+      "sha256": "ed3b26d9017ae9b1f52d2311225584d75c2130fcc2dcab278f83a20f6f1fe26a",
+      "stream": [
+        "X q0",
+        "R q3",
+        "CCX q1 q0 q3",
+        "X q0",
+        "HMR q3 b0",
+        "CZ q1 q0 if b0"
+      ]
+    },
+    "1:1:Z": {
+      "counts": {
+        "INFO_TAG": 4,
+        "X": 2,
+        "R": 1,
+        "CCX": 1,
+        "HMR": 1,
+        "CZ": 1
+      },
+      "records": 10,
+      "sha256": "ed3b26d9017ae9b1f52d2311225584d75c2130fcc2dcab278f83a20f6f1fe26a",
+      "stream": [
+        "X q0",
+        "R q3",
+        "CCX q1 q0 q3",
+        "X q0",
+        "HMR q3 b0",
+        "CZ q1 q0 if b0"
+      ]
+    },
+    "2:0:X": {
+      "counts": {
+        "INFO_TAG": 6,
+        "X": 4,
+        "R": 2,
+        "CX": 1,
+        "CCX": 1,
+        "HMR": 2,
+        "CZ": 1,
+        "Z": 1
+      },
+      "records": 18,
+      "sha256": "db6b46130ba2dda306470b0a794542c2bf0cee9bea550271c71815ba22478b9f",
+      "stream": [
+        "X q1",
+        "R q3",
+        "CX q1 q3",
+        "X q1",
+        "X q0",
+        "R q4",
+        "CCX q3 q0 q4",
+        "X q0",
+        "HMR q4 b0",
+        "CZ q3 q0 if b0",
+        "HMR q3 b0",
+        "Z q1 if b0"
+      ]
+    },
+    "2:0:Z": {
+      "counts": {
+        "INFO_TAG": 6,
+        "X": 4,
+        "R": 2,
+        "CX": 1,
+        "CCX": 1,
+        "HMR": 2,
+        "CZ": 1,
+        "Z": 1
+      },
+      "records": 18,
+      "sha256": "db6b46130ba2dda306470b0a794542c2bf0cee9bea550271c71815ba22478b9f",
+      "stream": [
+        "X q1",
+        "R q3",
+        "CX q1 q3",
+        "X q1",
+        "X q0",
+        "R q4",
+        "CCX q3 q0 q4",
+        "X q0",
+        "HMR q4 b0",
+        "CZ q3 q0 if b0",
+        "HMR q3 b0",
+        "Z q1 if b0"
+      ]
+    },
+    "2:1:X": {
+      "counts": {
+        "INFO_TAG": 6,
+        "X": 4,
+        "R": 2,
+        "CCX": 2,
+        "HMR": 2,
+        "CZ": 2
+      },
+      "records": 18,
+      "sha256": "8c8be9d1936671591248828b1eec201afffff27b33840d14160481077b5dbe0f",
+      "stream": [
+        "X q1",
+        "R q4",
+        "CCX q2 q1 q4",
+        "X q1",
+        "X q0",
+        "R q5",
+        "CCX q4 q0 q5",
+        "X q0",
+        "HMR q5 b0",
+        "CZ q4 q0 if b0",
+        "HMR q4 b0",
+        "CZ q2 q1 if b0"
+      ]
+    },
+    "2:1:Z": {
+      "counts": {
+        "INFO_TAG": 6,
+        "X": 4,
+        "R": 2,
+        "CCX": 2,
+        "HMR": 2,
+        "CZ": 2
+      },
+      "records": 18,
+      "sha256": "8c8be9d1936671591248828b1eec201afffff27b33840d14160481077b5dbe0f",
+      "stream": [
+        "X q1",
+        "R q4",
+        "CCX q2 q1 q4",
+        "X q1",
+        "X q0",
+        "R q5",
+        "CCX q4 q0 q5",
+        "X q0",
+        "HMR q5 b0",
+        "CZ q4 q0 if b0",
+        "HMR q4 b0",
+        "CZ q2 q1 if b0"
+      ]
+    }
+  }
+}

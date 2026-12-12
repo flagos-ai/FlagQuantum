@@ -450,7 +450,7 @@ selects the kernel when the feature is requested and the input is eligible:
 
 ```bash
 FQ_STATEVECTOR_TRITON_LOCAL_1Q=1 \
-  python -m examples.triton_statevector_local_1q
+  python -m examples.simulation.triton_statevector_local_1q
 ```
 
 The complete example builds the circuit with `fq.Circuit`, executes it through
@@ -479,13 +479,13 @@ both amplitudes in each affected pair are owned by the same rank.
 The following rules should be added to executable architecture policy when the
 directory is introduced:
 
-1. `flagquantum.kernels` may depend on PyTorch and optional kernel-language
+1. `flagquantum.simulation.kernels` may depend on PyTorch and optional kernel-language
    packages.
 2. Importing `flagquantum` must not import Triton, FlagTree, Torch-FL, vendor
    SDKs, or compiled kernel extensions.
-3. `flagquantum.kernels` must not import `flagquantum.runtime`.
-4. `flagquantum.kernels` must not import Torch-FL directly.
-5. `flagquantum.kernels` must not select devices or distributed topology.
+3. `flagquantum.simulation.kernels` must not import `flagquantum.runtime`.
+4. `flagquantum.simulation.kernels` must not import Torch-FL directly.
+5. `flagquantum.simulation.kernels` must not select devices or distributed topology.
 6. Runtime may import kernel launch wrappers only after provider and capability
    selection.
 7. Simulation may use backend-neutral kernel contracts but must not own runtime
@@ -501,7 +501,7 @@ directory is introduced:
 - Review this document with Runtime, Simulation, Torch-FL, and FlagTree owners.
 - Confirm `flagquantum/kernels/` is internal in the first release.
 - Confirm no stable public API change is included.
-- Add the package and dependency direction to `architecture.toml`.
+- Add the package and dependency direction to `config/architecture.toml`.
 
 Exit criterion: ownership and import direction are agreed before code moves.
 

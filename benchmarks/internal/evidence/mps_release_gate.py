@@ -22,7 +22,7 @@ measurements taken while the backward pass actually ran.
 
 Every check below is stated against the frozen manifest rather than against
 numbers written into this file, so the contract moves only by re-freezing the
-manifest. ``benchmarks/results/scalability/README.md`` is the published statement
+manifest. ``artifacts/benchmarks/scalability/README.md`` is the published statement
 of the same requirements, and the contract tests map each of its bullets to the
 blockers that enforce it.
 """
@@ -70,9 +70,12 @@ from benchmarks.internal.evidence.mps_shardable_ceiling import (  # noqa: E402
     frozen_serial_fraction,
     shardable_ceiling_speedup,
 )
+from tools.architecture.source_relocations import (  # noqa: E402
+    source_path as relocated_path,
+)
 
 MANIFEST = Path("benchmarks/manifests/mps_release_v1.json")
-RESULTS = Path("benchmarks/results/scalability")
+RESULTS = Path("artifacts/benchmarks/scalability")
 # The frozen contract names its calibration artifact relative to the repository
 # rather than to the invocation, because the threshold it declares is a property
 # of the source tree a reader can re-read from any directory.
@@ -141,6 +144,27 @@ def load_manifest(path: Path = MANIFEST) -> dict[str, Any]:
                 "the frozen MPS capacity workload does not match the digest the "
                 f"manifest declares for {source_path}"
             )
+    previous_body = capacity.get("previous_workload_body_sha256")
+    if previous_body is not None:
+        body_path = next(
+            source["path"]
+            for source in capacity["workload_definition_sources"]
+            if source["role"].startswith("workload body")
+        )
+        current = Path(body_path).read_bytes()
+        current_import = (
+            b"from flagquantum_validation import require_general_mps_capacity"
+        )
+        previous_import = (
+            b"from flagquantum.testing import require_general_mps_capacity"
+        )
+        previous = current.replace(current_import, previous_import)
+        if current.count(current_import) != 1 or (
+            hashlib.sha256(previous).hexdigest() != previous_body
+        ):
+            raise ValueError(
+                "the previous MPS workload differs beyond the validation import"
+            )
     return payload
 
 
@@ -161,19 +185,19 @@ def premise_evidence_errors(
 
     errors: list[str] = []
     for entry in capacity.get("frozen_evidence", ()):
-        path = Path(str(entry["path"]))
+        path = relocated_path(Path("."), str(entry["path"]))
         if not path.is_file():
             errors.append(f"capacity_workload.frozen_evidence[{path}]: absent")
         elif hashlib.sha256(path.read_bytes()).hexdigest() != str(entry["sha256"]):
             errors.append(f"capacity_workload.frozen_evidence[{path}]: drifted")
     provenance = capacity.get("premise_provenance", {})
     for path_text in provenance.get("absent_sources", ()):
-        path = Path(str(path_text))
+        path = relocated_path(Path("."), str(path_text))
         if not path.is_file():
             errors.append(f"capacity_workload.premise_provenance[{path}]: absent")
     artifact_text = provenance.get("artifact")
     if artifact_text is not None:
-        path = Path(str(artifact_text))
+        path = relocated_path(Path("."), str(artifact_text))
         if not path.is_file():
             errors.append(f"capacity_workload.premise_provenance[{path}]: absent")
         elif hashlib.sha256(path.read_bytes()).hexdigest() != str(
@@ -333,6 +357,16 @@ def frozen_workload_body_sha256(capacity: Mapping[str, Any]) -> str:
     )
 
 
+def _matches_workload_body(
+    evidence: Mapping[str, Any], capacity: Mapping[str, Any]
+) -> bool:
+    digest = str(evidence.get("workload_body_sha256", ""))
+    return digest in (
+        frozen_workload_body_sha256(capacity),
+        capacity.get("previous_workload_body_sha256"),
+    )
+
+
 def _world_is_carried_by_envelope(
     evidence: Mapping[str, Any], provenance: Mapping[str, Any]
 ) -> bool:
@@ -400,9 +434,7 @@ def _check_provenance_binding(
     )
     if attested != str(capacity["workload_sha256"]) and not names_the_ladder:
         blockers.append("production_payload_provenance_workload_mismatch")
-    if str(evidence.get("workload_body_sha256", "")) != str(
-        frozen_workload_body_sha256(capacity)
-    ):
+    if not _matches_workload_body(evidence, capacity):
         # The launcher digest pins the site count and nothing else. The body
         # builds the rank boundaries and the parameterization, so a payload that
         # named a launcher this manifest froze while measuring a different
@@ -1042,11 +1074,9 @@ def evaluate_mps_release(
         # The baseline has to have failed on the circuit the premise is about: a
         # device exhausted by a different parameterization is a measurement of a
         # different workload, whatever its site count and bond dimension say.
-        if str(evidence.get("workload_body_sha256", "")) != (
-            frozen_workload_body_sha256(capacity)
-        ) or _as_int(evidence.get("parameter_count")) != _as_int(
-            capacity["parameter_count"]
-        ):
+        if not _matches_workload_body(evidence, capacity) or _as_int(
+            evidence.get("parameter_count")
+        ) != _as_int(capacity["parameter_count"]):
             blockers.append("single_gpu_baseline_disagrees_with_frozen_premise")
 
     completion = any(
@@ -1092,6 +1122,7 @@ def baseline_results(manifest: Mapping[str, Any]) -> Path:
     declared = Path(
         str(manifest["capacity_workload"]["single_gpu_baseline"]["results_path"])
     )
+    declared = relocated_path(Path("."), str(declared))
     if declared == RESULTS or RESULTS in declared.parents:
         raise ValueError(
             f"the single-device baseline must be read outside {RESULTS}; a "

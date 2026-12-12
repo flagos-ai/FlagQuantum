@@ -4,6 +4,7 @@ import cmath
 import importlib
 import importlib.util
 import json
+import runpy
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
-from flagquantum.compiler._construction.frontend_python import _QuantumFunction
-from flagquantum.compiler._hybrid.verifier import HybridVerificationError
+from flagquantum.compiler.frontends.python.python import _QuantumFunction
+from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
 from flagquantum.synth import (
     PHASE,
     RZ,
@@ -31,18 +32,42 @@ from flagquantum.synth import (
     prepare_state,
     qfunc,
 )
-from tools.synthesis_catalog import ROOT, Case, load_catalog
+from tools.docs.synthesis_catalog import ROOT
 
 pytestmark = pytest.mark.integration
-NATIVE_CASES = [case for case in load_catalog()["cases"] if case["native_comparison"]]
+NATIVE_COMPARISONS = sorted(
+    (ROOT / "examples/synthesis").rglob("comparisons/circuit.py")
+)
+SOURCE_COMPARISONS = sorted(
+    (ROOT / "tests/fixtures/classiq_qmod/example_references").rglob(
+        "comparisons/circuit.py"
+    )
+)
 
 
-@pytest.mark.parametrize("case", NATIVE_CASES, ids=lambda case: case["id"])
-def test_original_native_and_independent_circuit(case: Case) -> None:
-    assert case["native_comparison"] is not None
-    path = Path(case["native_comparison"])
-    module = importlib.import_module(".".join(path.with_suffix("").parts))
-    module.run_example()
+@pytest.mark.parametrize(
+    "path", NATIVE_COMPARISONS, ids=lambda path: str(path.relative_to(ROOT))
+)
+def test_native_and_independent_circuit(path: Path) -> None:
+    if path.relative_to(ROOT).as_posix() in {
+        "examples/synthesis/algorithms/quantum_primitives/gqsp/overview/comparisons/circuit.py",
+        "examples/synthesis/functions/qct_qst/overview/comparisons/circuit.py",
+        "examples/synthesis/functions/qsvt/overview/comparisons/circuit.py",
+        "examples/synthesis/algorithms/amplitude_amplification_and_estimation/oblivious_amplitude_amplification/overview/comparisons/circuit.py",
+    }:
+        pytest.importorskip("numpy")
+    # Match the documented `python -m ...comparisons.circuit` invocation so
+    # package-relative imports retain their normal Python meaning.
+    module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+    runpy.run_module(module, run_name="__main__")
+
+
+@pytest.mark.parametrize(
+    "path", SOURCE_COMPARISONS, ids=lambda path: str(path.relative_to(ROOT))
+)
+def test_original_source_reference_remains_a_test_only_check(path: Path) -> None:
+    """Preserve the former three-form checks outside the native user library."""
+    runpy.run_path(str(path), run_name="__main__")
 
 
 @qfunc
@@ -199,10 +224,10 @@ def test_additive_exports_follow_the_separate_unreleased_contract() -> None:
         signature = expanded.get(name, signature)
         assert name in synth.__all__
         if name == "X":
-            from flagquantum.observables import X as OBSERVABLE_X
+            from flagquantum.core.operators.observable import X as OBSERVABLE_X
 
             assert fq.X is OBSERVABLE_X
-            assert fq.X is not synth.X
+            assert id(fq.X) != id(synth.X)
         else:
             assert name not in fq.__all__
         assert str(inspect.signature(getattr(synth, name))) == signature

@@ -1,6 +1,5 @@
 import pytest
-
-from flagquantum.benchmarking.environment_probe import build_payload
+from flagquantum_benchmarks.environment_probe import build_payload
 
 pytestmark = pytest.mark.unit
 

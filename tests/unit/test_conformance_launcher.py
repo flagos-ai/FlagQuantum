@@ -17,8 +17,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.parametrize("has_base", [False, True])
 def test_source_identity_remains_truthful_without_a_remote_base(
-    has_base: bool, tmp_path: Path
+    has_base: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "fixture.index"))
+
     def git(*arguments: str) -> str:
         return subprocess.check_output(
             ["git", *arguments],

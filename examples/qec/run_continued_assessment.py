@@ -116,7 +116,7 @@ def _container_scope(
 
 
 def _source_evidence(expected: set[str] | None = None) -> None:
-    root = archive.ROOT / "docs/development/evidence"
+    root = archive.ROOT / "artifacts/validation"
     allowed = {
         "qec_ai_ising_a800_20261025/a800_172/" + n
         for n in ("manifest.json", "results.json", "choices.json", "audit.json")
@@ -163,7 +163,7 @@ def preflight(
     lock_sha = archive.digest(options.dependency_lock)
     if lock_sha != archive.digest(
         archive.ROOT
-        / "docs/development/evidence/qec_ai_ising_a800_20261025/requirements.lock"
+        / "artifacts/validation/qec_ai_ising_a800_20261025/requirements.lock"
     ):
         raise ValueError("producing dependency lock mismatch")
     if torch.is_autocast_enabled("cpu") or torch.is_autocast_enabled("cuda"):

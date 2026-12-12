@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 pytestmark = [pytest.mark.benchmark_contract, pytest.mark.release_gate]
-ROOT = Path("benchmarks/results/local")
+ROOT = Path("artifacts/benchmarks/local")
 
 
 @pytest.mark.parametrize("optimizer", ("sgd", "adam"))

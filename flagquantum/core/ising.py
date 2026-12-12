@@ -7,7 +7,8 @@ from typing import Literal
 
 import torch
 
-from .ir import IRValidationError
+from flagquantum.core.ir.circuit import IRValidationError
+
 from .ir.program.model import BlockRecord, FunctionRecord, Operation, ProgramRecord
 from .ir.program.physical import IsingContext, IsingExchange, check_ising_exchange
 from .ir.program.verifier import verify_program_record

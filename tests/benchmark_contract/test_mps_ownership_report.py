@@ -8,7 +8,7 @@ from benchmarks.audit_results import audit_paths
 pytestmark = pytest.mark.benchmark_contract
 
 REPORT = Path(
-    "benchmarks/results/smoke/release_candidates/"
+    "artifacts/benchmarks/smoke/release_candidates/"
     "mps_communication_aware_ownership/summary.json"
 )
 
