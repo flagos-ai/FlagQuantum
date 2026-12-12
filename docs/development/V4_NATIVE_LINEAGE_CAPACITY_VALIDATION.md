@@ -66,7 +66,7 @@ comparison is inferred from these uncontrolled wall times.
 
 ## Observed resource guardrails
 
-[Resource observations](evidence/v4-native-lineage-capacity-resources.json) retain
+[Resource observations](../../artifacts/validation/v4-native-lineage-capacity-resources.json) retain
 all 18 fresh-process results: six old/new/over-limit cases repeated three times.
 Each process constructs evidence, and accepted cases serialize and read it back.
 The predeclared development guardrails were a 20-second process wall limit and
@@ -80,7 +80,7 @@ reserved and other local verification was running. These are development
 observations, not a hard memory guarantee or a substitute for SDKBench's Linux
 host qualification. The local guardrail is not a new SDKBench threshold.
 
-[Workflow evidence](evidence/v4-native-lineage-capacity-workflows.json) contains
+[Workflow evidence](../../artifacts/validation/v4-native-lineage-capacity-workflows.json) contains
 full returned payloads, adapter audits, compiler evidence, exact input hashes,
 revision pins, drivers, exit status and independently observed process RSS.
 Drivers use local fixture paths captured for reproducibility; no credentials,

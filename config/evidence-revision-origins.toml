@@ -1225,7 +1225,7 @@ repository = "sdkbench-org/sdkbench"
 
 # SDKBench owns the independent evaluator used by the approved v4 capacity check.
 [[artifact]]
-path = "docs/development/evidence/v4-native-lineage-capacity-workflows.json"
+path = "artifacts/validation/v4-native-lineage-capacity-workflows.json"
 
 [[artifact.revision]]
 value = "5ba03de33f8a9193f86b26d2cb3fa841ede7c98a"
