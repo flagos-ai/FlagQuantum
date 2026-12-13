@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 verified source recovery and replay on BW1100"
+run-name: "Issue #1318 extended verified source recovery and replay on BW1100"
 on:
   workflow_dispatch:
 permissions:
@@ -18,7 +18,7 @@ jobs:
         shell: bash
         run: |
           test "$RUNNER_NAME" = fq-bw1100-10-cpu03
-          df -Pk "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          df -Pk / "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           workspace_kib="$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')"
           temp_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')"
           echo "Workspace available KiB: $workspace_kib"
@@ -63,7 +63,7 @@ jobs:
   wide-state-diagnostic:
     needs: [preflight, prepare-source]
     runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-10-cpu03-validation]
-    timeout-minutes: 30
+    timeout-minutes: 43
     env:
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
@@ -76,11 +76,11 @@ jobs:
         shell: bash
         run: |
           test "$RUNNER_NAME" = fq-bw1100-10-cpu03
-          df -Pk "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          df -Pk / "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           test "$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')" -ge 1048576
           test "$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')" -ge 1048576
       - name: Recover source with the verified HTTP/1 range transport
-        timeout-minutes: 7
+        timeout-minutes: 18
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_CI_HEAD_SHA: ${{ github.sha }}
@@ -88,7 +88,7 @@ jobs:
           FQ_CI_SOURCE_ARTIFACT: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
           FQ_CI_SOURCE_OUTPUT: ${{ runner.temp }}/fq-1318-replay-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          timeout --kill-after=5s 415s python3 - <<'PYTHON'
+          timeout --kill-after=5s 1040s python3 - <<'PYTHON'
           import hashlib
           import json
           import os
@@ -139,7 +139,11 @@ jobs:
               raise ValueError("The source retry helper does not match its Git blob SHA")
           with tempfile.TemporaryDirectory(prefix="ci-source-retry-helper-", dir=os.environ["RUNNER_TEMP"]) as temporary:
               helper = Path(temporary) / "ci_source_archive.py"
-              helper.write_bytes(code)
+              original_limit = b'400 if os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" else 220'
+              if code.count(original_limit) != 1:
+                  raise ValueError("The source retry helper's timeout definition differs")
+              diagnostic_limit = original_limit.replace(b"400", b"1000", 1)
+              helper.write_bytes(code.replace(original_limit, diagnostic_limit, 1))
               sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
                           "--artifact-output", os.environ["FQ_CI_SOURCE_OUTPUT"]]
               os.environ["GITHUB_SHA"] = os.environ["FQ_DIAGNOSTIC_MAIN"]
