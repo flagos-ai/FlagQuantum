@@ -1,16 +1,67 @@
 name: Nightly CPU
-run-name: "Issue #1318 reconstructed four-worker coverage shard"
+run-name: "Issue #1318 merged-main replay on original BW1100 slot"
 on:
   workflow_dispatch:
 permissions:
   contents: read
   packages: read
 jobs:
-  wide-state-diagnostic:
+  preflight:
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-10-cpu03-validation]
+    timeout-minutes: 3
+    outputs:
+      ready: ${{ steps.disk.outputs.ready }}
+    steps:
+      - name: Check disk space on the original slot
+        id: disk
+        shell: bash
+        run: |
+          test "$RUNNER_NAME" = fq-bw1100-10-cpu03
+          df -Pk "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          workspace_kib="$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')"
+          temp_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')"
+          echo "Workspace available KiB: $workspace_kib"
+          echo "Runner temp available KiB: $temp_kib"
+          # The replay stages a full source pack and tree before the offline install.
+          if [[ "$workspace_kib" -ge 1048576 && "$temp_kib" -ge 1048576 ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The original slot still lacks the 1 GiB headroom for staging this replay."
+          fi
+
+  prepare-source:
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     concurrency:
       group: flagquantum-gh-5
       queue: max
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+          persist-credentials: false
+      - name: Pack verified main
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+          mkdir -p "$RUNNER_TEMP/fq-1318-source"
+          git rev-parse HEAD > "$RUNNER_TEMP/fq-1318-source/source.sha"
+          git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$RUNNER_TEMP/fq-1318-source/source.pack"
+      - uses: ./.github/actions/upload-artifact
+        timeout-minutes: 5
+        with:
+          name: issue-1318-source
+          path: ${{ runner.temp }}/fq-1318-source
+          retention-days: 1
+          compression-level: 0
+
+  wide-state-diagnostic:
+    needs: [preflight, prepare-source]
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-10-cpu03-validation]
     timeout-minutes: 30
     env:
       COVERAGE_CORE: sysmon
@@ -20,16 +71,42 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
     steps:
-      - uses: actions/checkout@v5
+      - name: Confirm disk space before downloading source
+        shell: bash
+        run: |
+          test "$RUNNER_NAME" = fq-bw1100-10-cpu03
+          df -Pk "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          test "$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')" -ge 1048576
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')" -ge 1048576
+      - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 5
         with:
-          ref: de76d92fccc42c4e5ce51ad227e1528855e271bf
-          persist-credentials: false
-      - name: Verify candidate
-        run: test "$(git rev-parse HEAD)" = de76d92fccc42c4e5ce51ad227e1528855e271bf
+          name: issue-1318-source
+          path: ${{ runner.temp }}/fq-1318-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          digest-mismatch: error
+      - name: Restore and verify merged main
+        env:
+          SOURCE_DIR: ${{ runner.temp }}/fq-1318-replay-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          test "$(cat "$SOURCE_DIR/source.sha")" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+          if [ ! -d .git ]; then
+            git init .
+          fi
+          git index-pack --stdin < "$SOURCE_DIR/source.pack"
+          if [ "$(git config --get core.sparseCheckout || :)" = true ]; then
+            git sparse-checkout disable
+          fi
+          printf '%s\n' 05ea2c1451c7a5899ab0e8c2143e48b26309dd40 >> .git/shallow
+          sort -u .git/shallow -o .git/shallow
+          git checkout --force --detach 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+          git clean -ffdx
+          test "$(git rev-parse HEAD)" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
       - uses: ./.github/actions/offline-cpu
         with:
           profile: coverage-py3.12
           registry-token: ${{ github.token }}
+          require-cached: "true"
       - name: Replay historical coverage selection with four workers
         timeout-minutes: 23
         shell: bash
