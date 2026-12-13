@@ -1,20 +1,17 @@
 name: Nightly CPU
-run-name: "Issue #1318 paired CPU CX scratch validation"
-
+run-name: "Issue #1318 reconstructed four-worker coverage shard"
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
   packages: read
-
 jobs:
   wide-state-diagnostic:
     runs-on: ubuntu-latest
     concurrency:
       group: flagquantum-gh-5
       queue: max
-    timeout-minutes: 29
+    timeout-minutes: 30
     env:
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
@@ -22,203 +19,633 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
-      FQ_DIAGNOSTIC_SOURCE: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
-      FQ_DIAGNOSTIC_CANDIDATE: de76d92fccc42c4e5ce51ad227e1528855e271bf
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
+          ref: de76d92fccc42c4e5ce51ad227e1528855e271bf
           persist-credentials: false
-      - name: Verify exact Linux source
-        run: |
-          test "$(git rev-parse HEAD)" = "$FQ_DIAGNOSTIC_SOURCE"
-          echo "Source $(git rev-parse HEAD); runner $RUNNER_NAME"
+      - name: Verify candidate
+        run: test "$(git rev-parse HEAD)" = de76d92fccc42c4e5ce51ad227e1528855e271bf
       - uses: ./.github/actions/offline-cpu
         with:
           profile: coverage-py3.12
           registry-token: ${{ github.token }}
-          require-cached: "false"
-      - name: Run the unchanged 20-qubit coverage test
+      - name: Replay historical coverage selection with four workers
         timeout-minutes: 23
         shell: bash
         run: |
-          report="$(mktemp -d "$RUNNER_TEMP/fq-1318.XXXXXXXX")"
+          report="$(mktemp -d "$RUNNER_TEMP/fq-1318-shard.XXXXXXXX")"
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
-          cat > "$report/fq1318_phases.py" <<'PY'
-          import ctypes
-          import hashlib
-          import json
-          import os
-          import sys
-          import time
-          from functools import wraps
-          from pathlib import Path
-          from threading import Event, Thread, get_ident
-
-          import pytest
-
-          phase_file = Path(os.environ["FQ1318_PHASE_FILE"])
-          events = phase_file.with_suffix(".jsonl")
-          cgroup = Path(os.environ["FQ1318_CGROUP"])
-          growth_log = phase_file.with_suffix(".runtime.jsonl")
-          step_bytes = 256 * 1024**2
-
-          class Mallinfo(ctypes.Structure):
-              _fields_ = [(name, ctypes.c_size_t) for name in (
-                  "arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks",
-                  "fsmblks", "uordblks", "fordblks", "keepcost",
-              )]
-
-          mallinfo = ctypes.CDLL(None).mallinfo2
-          mallinfo.restype = Mallinfo
-          mallinfo.argtypes = []
-
-          def proc_kib(path, keys):
-              values = {}
-              for line in Path(path).read_text().splitlines():
-                  key, _, value = line.partition(":")
-                  if key in keys:
-                      values[key] = int(value.split()[0])
-              return values
-
-          def runtime_snapshot(label, thread_id):
-              frame = sys._current_frames().get(thread_id)
-              stack = []
-              step = None
-              while frame is not None and len(stack) < 18:
-                  filename = frame.f_code.co_filename
-                  index = filename.find("/flagquantum/")
-                  stack.append([
-                      filename[index + 1:] if index >= 0 else Path(filename).name,
-                      frame.f_code.co_name, frame.f_lineno,
-                  ])
-                  if frame.f_code.co_name == "_execute_statevector_program":
-                      current_step = frame.f_locals.get("step")
-                      step = None if current_step is None else type(current_step).__name__
-                  frame = frame.f_back
-              memory = mallinfo()
-              event = {
-                  "label": label, "monotonic": time.monotonic(), "pid": os.getpid(),
-                  "cgroup_bytes": int((cgroup / "memory.current").read_text()),
-                  "rollup_kib": proc_kib("/proc/self/smaps_rollup", {
-                      "Rss", "Anonymous", "Private_Dirty", "Swap",
-                  }),
-                  "allocator_bytes": {
-                      key: getattr(memory, key)
-                      for key in ("arena", "hblkhd", "uordblks", "fordblks")
-                  },
-                  "program_step_type": step,
-                  "active_python_stack": stack,
-              }
-              with growth_log.open("a") as log:
-                  log.write(json.dumps(event) + "\n")
-
-          def monitor_growth(stop, thread_id):
-              high = proc_kib("/proc/self/status", {"VmRSS"})["VmRSS"] * 1024
-              while not stop.wait(0.05):
-                  current = proc_kib("/proc/self/status", {"VmRSS"})["VmRSS"] * 1024
-                  if current >= high + step_bytes:
-                      high = current
-                      runtime_snapshot("rss_growth", thread_id)
-
-          def mark(phase):
-              status = {}
-              for line in Path("/proc/self/status").read_text().splitlines():
-                  if line.startswith(("VmRSS:", "VmHWM:")):
-                      key, value = line.split(":", 1)
-                      status[key] = int(value.split()[0])
-              event = {
-                  "phase": phase,
-                  "monotonic": time.monotonic(),
-                  "worker_rss_kib": status.get("VmRSS"),
-                  "worker_high_water_kib": status.get("VmHWM"),
-                  "cgroup_current_bytes": int((cgroup / "memory.current").read_text()),
-                  "cgroup_high_water_bytes": int((cgroup / "memory.peak").read_text()),
-              }
-              with events.open("a") as log:
-                  log.write(json.dumps(event) + "\n")
-              temporary = phase_file.with_suffix(".new")
-              temporary.write_text(phase)
-              temporary.replace(phase_file)
-
-          @pytest.hookimpl(hookwrapper=True)
-          def pytest_runtest_call(item):
-              if item.name != "test_wide_full_state_at_original_first_time":
-                  yield
-                  return
-              quantum = item.module.quantum
-              original_evolve = quantum.evolve
-              original_synthesize = quantum.synth.synthesize
-              original_run = quantum.fq.run
-
-              @wraps(original_synthesize)
-              def traced_synthesize(*args, **kwargs):
-                  mark("synthesis")
-                  try:
-                      return original_synthesize(*args, **kwargs)
-                  finally:
-                      mark("post_synthesis")
-
-              @wraps(original_run)
-              def traced_run(*args, **kwargs):
-                  from flagquantum.simulation.statevector import local
-
-                  mark("statevector_execution")
-                  thread_id = get_ident()
-                  runtime_snapshot("run_enter", thread_id)
-                  stop = Event()
-                  monitor = Thread(target=monitor_growth, args=(stop, thread_id), daemon=True)
-                  monitor.start()
-                  buffered = getattr(local, "try_apply_buffered_cpu_cx_sequence", None)
-                  buffered_calls = 0
-
-                  def traced_buffered(*args, **kwargs):
-                      nonlocal buffered_calls
-                      result = buffered(*args, **kwargs)
-                      if result is not None:
-                          buffered_calls += 1
-                      return result
-
-                  if buffered is not None:
-                      local.try_apply_buffered_cpu_cx_sequence = traced_buffered
-                  try:
-                      result = original_run(*args, **kwargs)
-                      amplitudes = result.statevector().detach().contiguous().numpy()
-                      with growth_log.open("a") as log:
-                          log.write(json.dumps({
-                              "label": "runtime_result",
-                              "execution_path": result.runtime.get("execution_path"),
-                              "buffered_cx_sequences": buffered_calls,
-                              "state_sha256": hashlib.sha256(memoryview(amplitudes).cast("B")).hexdigest(),
-                          }) + "\n")
-                      return result
-                  finally:
-                      if buffered is not None:
-                          local.try_apply_buffered_cpu_cx_sequence = buffered
-                      stop.set()
-                      monitor.join()
-                      runtime_snapshot("run_return", thread_id)
-
-              @wraps(original_evolve)
-              def traced_evolve(*args, **kwargs):
-                  quantum.synth.synthesize = traced_synthesize
-                  quantum.fq.run = traced_run
-                  try:
-                      return original_evolve(*args, **kwargs)
-                  finally:
-                      quantum.synth.synthesize = original_synthesize
-                      quantum.fq.run = original_run
-                      mark("state_comparison")
-
-              quantum.evolve = traced_evolve
-              mark("numpy_reference")
-              try:
-                  yield
-              finally:
-                  quantum.evolve = original_evolve
-                  mark("teardown")
-          PY
-          cat > "$report/run.py" <<'PY'
+          export COVERAGE_FILE="$report/.coverage"
+          cat > "$report/historical.txt" <<'NODES'
+          tests/team/services/test_synthesis_plan_checks.py::test_limits_preserve_discrete_categories[max_operations-value4]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[None]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_non_positive_wire_count[0]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_non_positive_wire_count[-1]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_non_positive_wire_count[-1024]
+          tests/unit/test_ir_public_api.py::test_ir_accepts_a_wire_count_from_another_library[1]
+          tests/unit/test_ir_public_api.py::test_ir_accepts_a_wire_count_from_another_library[2]
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_counts_preserves_stable_result_contract
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_rejects_explicit_compiler_before_provider[qdk]
+          tests/team/services/test_synthesis_plan_checks.py::test_final_limits_report_every_exceeded_resource
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_rejects_explicit_compiler_before_provider[qsteed]
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_rejects_explicit_compiler_before_provider[flagquantum]
+          tests/team/services/test_synthesis_plan_checks.py::test_zero_operation_and_depth_limits_are_valid_for_an_empty_program
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_rejects_explicit_compiler_before_provider[QIR]
+          tests/team/services/test_synthesis_plan_checks.py::test_resources_are_fresh_and_named_ports_are_immutable
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_rejects_expectation_before_provider
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_rejects_physical_mapping_before_provider
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_requires_workspace_before_provider
+          tests/api_contract/test_azure_remote_run.py::test_fq_run_azure_requires_authoritative_target_width_before_provider
+          tests/team/services/test_synthesis_plan_checks.py::test_stricter_policy_cannot_reuse_an_old_resource_or_target_claim
+          tests/team/services/test_synthesis_plan_checks.py::test_allocated_width_is_not_replaced_by_used_qubit_count
+          tests/team/services/test_synthesis_plan_checks.py::test_raw_runtime_configuration_must_agree_with_the_sealed_decision[missing]
+          tests/team/services/test_synthesis_plan_checks.py::test_raw_runtime_configuration_must_agree_with_the_sealed_decision[backend]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_requirements_are_derived_from_ordered_circuit_ir
+          tests/team/services/test_synthesis_plan_checks.py::test_raw_runtime_configuration_must_agree_with_the_sealed_decision[precision]
+          tests/team/services/test_synthesis_plan_checks.py::test_raw_runtime_configuration_must_agree_with_the_sealed_decision[schema]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_declared_device_scoped_features_match_without_network_access
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_evidence_states_reuse_core_levels_and_exposures[declared-basic-declared]
+          tests/team/simulation/test_product_state_deferred_swaps.py::test_cached_wire_permutation_matches_axis_materialization_and_gradient[dtype0]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_evidence_states_reuse_core_levels_and_exposures[verified-observable-observed]
+          tests/team/simulation/test_product_state_deferred_swaps.py::test_cached_wire_permutation_matches_axis_materialization_and_gradient[dtype1]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_evidence_states_reuse_core_levels_and_exposures[certified-certification-observed]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_coarse_backend_boolean_cannot_admit_execution
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_non_accepted_fact_states_fail_with_distinct_blockers[missing-dynamic_capability_fact_missing:mid_circuit_measurement]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_non_accepted_fact_states_fail_with_distinct_blockers[unknown-dynamic_capability_fact_unknown:mid_circuit_measurement]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_non_accepted_fact_states_fail_with_distinct_blockers[unmeasured-dynamic_capability_fact_unmeasured:mid_circuit_measurement]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_non_accepted_fact_states_fail_with_distinct_blockers[unsupported-dynamic_capability_fact_unsupported:mid_circuit_measurement]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_non_accepted_fact_states_fail_with_distinct_blockers[not_exposed-dynamic_capability_fact_not_exposed:mid_circuit_measurement]
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_stale_snapshot_and_wrong_target_are_named_separately
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_capacity_and_dynamic_value_mismatches_remain_distinct
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_requested_mid_circuit_data_is_not_invented
+          tests/api_contract/test_dynamic_remote_requirement_snapshot_bridge.py::test_bridge_stays_internal_and_rejects_contradictory_provider_facts
+          tests/api_contract/test_remote_job_fanout.py::test_the_fanout_is_not_re_exported
+          tests/benchmark_contract/test_adapt_vqe_tn_comparison_contract.py::test_48q_mean_field_initial_state_beats_zero_product_state
+          tests/benchmark_contract/test_adapt_vqe_tn_comparison_contract.py::test_mean_field_initial_state_is_deterministic
+          tests/team/simulation/test_product_state_deferred_swaps.py::test_deferred_qft_swaps_match_eager_materialization_and_parameter_gradient
+          tests/hybrid_compiler/test_forward_vertical.py::test_local_cpu_forward_matches_explicit_reference[values0]
+          tests/hybrid_compiler/test_forward_vertical.py::test_local_cpu_forward_matches_explicit_reference[values1]
+          tests/hybrid_compiler/test_forward_vertical.py::test_local_cpu_forward_matches_explicit_reference[values2]
+          tests/team/simulation/test_product_state_deferred_swaps.py::test_deferred_cross_component_swap_preserves_following_gates_and_gradient
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-1-r8]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-1-ptb64]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-1-hits]
+          tests/hybrid_compiler/test_forward_vertical.py::test_local_cpu_forward_matches_explicit_reference[values3]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-1-dets]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-63-01]
+          tests/hybrid_compiler/test_forward_vertical.py::test_compiler_input_error_remains_owned_by_specialization
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-63-b8]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-63-r8]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-63-ptb64]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-63-hits]
+          tests/integration/test_driven_three_level_relaxation.py::test_independent_reference_against_analytic_cascade_and_coherences[rates0]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-63-dets]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-64-01]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-64-b8]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-64-r8]
+          tests/integration/test_driven_three_level_relaxation.py::test_independent_reference_against_analytic_cascade_and_coherences[rates1]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-64-ptb64]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-64-hits]
+          tests/team/simulation/test_shot_data_writing_conformance.py::test_independent_patterns_sections_and_sdk_bytes[False-dims2-64-dets]
+          tests/integration/test_driven_three_level_relaxation.py::test_independent_reference_against_analytic_cascade_and_coherences[rates2]
+          tests/integration/test_driven_three_level_relaxation.py::test_independent_reference_against_analytic_cascade_and_coherences[rates3]
+          tests/integration/test_synthesis_native_phase_factors.py::test_eight_bit_truth_reference_has_absolute_phase_without_dense_matrix
+          tests/integration/test_driven_three_level_relaxation.py::test_driven_density_order_and_physical_invariants[initial0]
+          tests/integration/test_driven_three_level_relaxation.py::test_driven_density_order_and_physical_invariants[initial1]
+          tests/integration/test_driven_three_level_relaxation.py::test_driven_density_order_and_physical_invariants[initial2]
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype0-tensor_network-pytorch]
+          tests/integration/test_driven_three_level_relaxation.py::test_driven_density_order_and_physical_invariants[initial3]
+          tests/integration/test_driven_three_level_relaxation.py::test_production_undriven_cascade_and_coherence[rates0]
+          tests/integration/test_driven_three_level_relaxation.py::test_production_undriven_cascade_and_coherence[rates1]
+          tests/integration/test_driven_three_level_relaxation.py::test_production_undriven_cascade_and_coherence[rates2]
+          tests/integration/test_driven_three_level_relaxation.py::test_production_undriven_cascade_and_coherence[rates3]
+          tests/integration/test_driven_three_level_relaxation.py::test_all_eight_control_gradients[1]
+          tests/integration/test_driven_three_level_relaxation.py::test_all_eight_control_gradients[2]
+          tests/integration/test_driven_three_level_relaxation.py::test_runge_kutta_refinement
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype0-tensor_network-jax]
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype1-statevector-pytorch]
+          tests/test_hybrid_jax.py::test_derivative_demand_tracks_grad_mode_and_trainable_arguments[statevector-False]
+          tests/test_hybrid_jax.py::test_derivative_demand_tracks_grad_mode_and_trainable_arguments[statevector-True]
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype1-statevector-jax]
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype1-mps-pytorch]
+          tests/integration/test_driven_three_level_relaxation.py::test_training_detached_replay_and_independent_final_populations
+          tests/test_hybrid_jax.py::test_derivative_demand_tracks_grad_mode_and_trainable_arguments[mps-False]
+          tests/test_hybrid_jax.py::test_derivative_demand_tracks_grad_mode_and_trainable_arguments[mps-True]
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype1-mps-jax]
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype1-tensor_network-pytorch]
+          tests/test_hybrid_jax.py::test_derivative_demand_tracks_grad_mode_and_trainable_arguments[tensor_network-False]
+          tests/test_hybrid_jax.py::test_derivative_demand_tracks_grad_mode_and_trainable_arguments[tensor_network-True]
+          tests/test_hybrid_jax.py::test_value_only_preserves_multidimensional_parameter_batches
+          tests/test_hybrid_jax.py::test_cpu_bridge_keeps_cpu_placement_when_jax_defaults_to_an_accelerator
+          tests/unit/test_module_ir_replacement.py::test_torch_shaped_recipe_reuses_capture_across_derivative_demands[8-dtype1-tensor_network-jax]
+          tests/test_hybrid_jax.py::test_cpu_bridge_preserves_strided_input_gradients_and_parameter_updates[dtype0]
+          tests/integration/test_fermion_active_space_training.py::test_projected_training_preserves_energies_gradients_and_updates
+          tests/test_hybrid_jax.py::test_cpu_bridge_preserves_strided_input_gradients_and_parameter_updates[dtype1]
+          tests/test_hybrid_jax.py::test_jax_quantum_kernel_torch_autograd_matches_statevector
+          tests/test_hybrid_jax.py::test_jax_quantum_kernel_parameters_can_update_between_calls
+          tests/unit/test_module_ir_replacement.py::test_same_adam_and_recovery_consumer[statevector-canonical-ir]
+          tests/test_hybrid_jax.py::test_jax_quantum_kernel_common_training_gate_set_matches_statevector
+          tests/unit/test_module_ir_replacement.py::test_same_adam_and_recovery_consumer[statevector-legacy-builder]
+          tests/test_hybrid_jax.py::test_quantum_torch_layer_participates_in_optimizer_step
+          tests/test_hybrid_jax.py::test_jax_quantum_kernel_batched_parameters_match_per_sample_statevector
+          tests/test_hybrid_jax.py::test_jax_quantum_kernel_rejects_mismatched_parameter_shape[shape0-False]
+          tests/test_twin_region_validation_history.py::test_region_validation_history_tracks_fixed_suite_over_time
+          tests/test_twin_region_validation_history.py::test_region_validation_history_append_is_immutable
+          tests/test_twin_region_validation_history.py::test_region_validation_history_round_trip_is_private_and_create_once
+          tests/unit/test_module_ir_replacement.py::test_same_adam_and_recovery_consumer[mps-canonical-ir]
+          tests/test_twin_region_validation_history.py::test_region_validation_history_rejects_changed_circuit_suite
+          tests/test_twin_region_validation_history.py::test_region_validation_history_rejects_changed_topology
+          tests/test_twin_region_validation_history.py::test_region_validation_history_rejects_reused_hardware_reports
+          tests/test_twin_region_validation_history.py::test_region_validation_history_rejects_noncanonical_file
+          tests/test_twin_region_validation_history.py::test_region_validation_history_requires_chronological_observations
+          tests/unit/test_module_ir_replacement.py::test_same_adam_and_recovery_consumer[mps-legacy-builder]
+          tests/integration/test_fermion_active_space_training.py::test_example_runs_without_external_science_sdks
+          tests/integration/test_synthesis_glued_trees_notebook.py::test_full_source_inputs
+          tests/integration/test_synthesis_native_phase_factors.py::test_replaced_factor_order_works_behind_both_unchanged_frontends
+          tests/unit/test_module_ir_replacement.py::test_same_adam_and_recovery_consumer[tensor_network-canonical-ir]
+          tests/integration/test_synthesis_native_phase_factors.py::test_signed_literals_views_and_coherent_spectators[0.37-False]
+          tests/unit/test_module_ir_replacement.py::test_same_adam_and_recovery_consumer[tensor_network-legacy-builder]
+          tests/integration/test_synthesis_native_phase_factors.py::test_signed_literals_views_and_coherent_spectators[0.37-True]
+          tests/unit/test_algorithms_molecular.py::test_a_molecule_beyond_the_bound_still_gets_a_hamiltonian
+          tests/unit/test_algorithms_molecular.py::test_an_orbital_rotation_leaves_the_exact_ground_state_alone[H2]
+          tests/unit/test_module_ir_replacement.py::test_signature_invalidation_and_current_error_refusal
+          tests/unit/test_module_ir_replacement.py::test_explicit_casts_and_relu_boundary_keep_torch_vjp
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_run_validator_recomputes_each_speedup[catalog_forward_backward_speedup_over_compiled]
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_run_validator_recomputes_contraction_elements
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_run_validator_recomputes_runtime_eligibility[runtime_forward_eligible]
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_run_validator_recomputes_runtime_eligibility[runtime_backward_eligible]
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_run_validator_requires_both_derivative_directions
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_merge_requires_full_host_and_compiler_cross_product
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_aggregate_rejects_a_runtime_forward_regression
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_aggregate_retains_opt_in_without_end_to_end_factorization_evidence
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_aggregate_validation_rejects_noncanonical_decision
+          tests/unit/test_mps_two_site_benchmark_evidence.py::test_checked_in_a800_evidence_is_canonical_and_retains_opt_in
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[mps-z-3]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[mps-z-9]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[mps-z--1]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[mps-z--2]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-x-3]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-x-9]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-x--1]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-x--2]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-y-3]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-y-9]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-y--1]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-y--2]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-z-3]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-z-9]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-z--1]
+          tests/unit/test_observable_wire_range.py::test_expectation_ps_refuses_a_wire_outside_the_state[tensor_network-z--2]
+          tests/unit/test_research_capability_services_candidate.py::test_candidate_names_the_transport_neutral_boundary
+          tests/unit/test_research_capability_services_candidate.py::test_candidate_has_exactly_the_p0_capability_identities
+          tests/unit/test_research_capability_services_candidate.py::test_candidate_uses_domain_specific_service_names
+          tests/integration/test_synthesis_native_phase_factors.py::test_signed_literals_views_and_coherent_spectators[-0.29-False]
+          tests/unit/test_research_capability_services_candidate.py::test_candidate_pins_the_exact_review_signatures
+          tests/unit/test_research_capability_services_candidate.py::test_candidate_pins_schema_resources_to_installed_flagquantum
+          tests/unit/test_research_capability_services_candidate.py::test_candidate_pins_every_p0_schema_identity
+          tests/unit/test_research_capability_services_candidate.py::test_evidence_bundle_aggregates_without_replacing_existing_authorities
+          tests/unit/test_research_capability_services_candidate.py::test_status_and_failure_stages_are_closed_for_p0
+          tests/unit/test_research_capability_services_candidate.py::test_p0_allows_only_explicit_provider_fallback
+          tests/unit/test_research_capability_services_candidate.py::test_approved_external_adapter_cannot_reimplement_domain_logic
+          tests/unit/test_research_capability_services_candidate.py::test_approval_names_an_existing_record_and_exact_token
+          tests/unit/test_rydberg_presence_actions.py::test_selected_loss_trajectory_uses_raw_trace_and_absolute_time[0-0.0]
+          tests/unit/test_rydberg_presence_actions.py::test_selected_loss_trajectory_uses_raw_trace_and_absolute_time[0-0.8]
+          tests/unit/test_rydberg_presence_actions.py::test_selected_loss_trajectory_uses_raw_trace_and_absolute_time[0-1.0]
+          tests/unit/test_rydberg_presence_actions.py::test_selected_loss_trajectory_uses_raw_trace_and_absolute_time[1-0.0]
+          tests/unit/test_rydberg_presence_actions.py::test_selected_loss_trajectory_uses_raw_trace_and_absolute_time[1-0.8]
+          tests/unit/test_rydberg_presence_actions.py::test_selected_loss_trajectory_uses_raw_trace_and_absolute_time[1-1.0]
+          tests/integration/test_synthesis_native_phase_factors.py::test_signed_literals_views_and_coherent_spectators[-0.29-True]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-ground-False-False]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-ground-True-False]
+          tests/integration/test_synthesis_native_phase_factors.py::test_shared_factors_across_distinct_owners
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-ground-True-True]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-rydberg-False-False]
+          tests/integration/test_synthesis_native_phase_factors.py::test_factoring_respects_actual_physical_budgets[max_workspace]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-rydberg-True-False]
+          tests/unit/test_algorithms_molecular.py::test_an_orbital_rotation_leaves_the_exact_ground_state_alone[LiH]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-rydberg-True-True]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-coherent-False-False]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-coherent-True-False]
+          tests/integration/test_synthesis_native_phase_factors.py::test_factoring_respects_actual_physical_budgets[max_qubits]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-coherent-True-True]
+          tests/unit/test_rydberg_presence_actions.py::test_complete_density_matches_frozen_independent_oracle[0.0-lost_coherence-False-False]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[atoms-value2]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[atoms-value3]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[sites-value4]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[minimum_separation-0]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[loss_rate--1]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[c6-inf]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[length_unit-cm]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[time_unit-ns]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[coordinate_frame-]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[geometry_sampling-automatic]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[drive_channels-value12]
+          tests/unit/test_rydberg_program.py::test_invalid_context_values_are_not_silently_repaired[transport_channels-value13]
+          tests/unit/test_rydberg_program.py::test_wrong_argument_types_refuse_without_detaching[c6-True]
+          tests/unit/test_rydberg_program.py::test_wrong_argument_types_refuse_without_detaching[loss_rate-value1]
+          tests/unit/test_rydberg_program.py::test_wrong_argument_types_refuse_without_detaching[atoms-ab]
+          tests/unit/test_rydberg_program.py::test_wrong_argument_types_refuse_without_detaching[sites-value3]
+          tests/unit/test_statevector_reverse.py::test_compact_index_policy_is_shared_by_forward_and_reverse
+          tests/unit/test_statevector_reverse.py::test_parameter_gradients_are_all_reduced_in_dtype_packed_buckets
+          tests/unit/test_statevector_reverse.py::test_ready_gradient_bucket_launches_before_adjoint_completion
+          tests/unit/test_statevector_reverse.py::test_synchronous_gradient_reduction_has_no_overlap_evidence
+          tests/unit/test_statevector_reverse.py::test_multi_layer_multi_parameter_gradients_match_dense_autograd
+          tests/unit/test_statevector_reverse.py::test_parameter_shift_and_finite_difference_match_native_vjp
+          tests/unit/test_statevector_reverse.py::test_multi_z_sum_uses_one_forward_and_one_combined_adjoint
+          tests/unit/test_statevector_reverse.py::test_weighted_z_zz_hamiltonian_matches_dense_autograd[real_dtype0]
+          tests/unit/test_statevector_reverse.py::test_weighted_z_zz_hamiltonian_matches_dense_autograd[real_dtype1]
+          tests/unit/test_statevector_reverse.py::test_weighted_observable_validation[terms0-ValueError-at least one]
+          tests/unit/test_statevector_reverse.py::test_weighted_observable_validation[terms1-ValueError-repeat]
+          tests/unit/test_statevector_reverse.py::test_weighted_observable_validation[terms2-ValueError-only Z and ZZ]
+          tests/unit/test_statevector_reverse.py::test_weighted_observable_validation[terms3-ValueError-finite]
+          tests/unit/test_statevector_reverse.py::test_weighted_observable_validation[terms4-TypeError-integers]
+          tests/unit/test_statevector_reverse.py::test_multi_z_sum_rejects_empty_or_invalid_wire_sets
+          tests/unit/test_statevector_reverse.py::test_checkpoint_policy_is_versioned_and_fail_closed
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_dispatch_binds_exact_catalog_implementation
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_dispatch_reports_catalog_mismatch[cpu-complex64-device]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_dispatch_reports_catalog_mismatch[cuda-complex128-dtype]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_dispatch_fails_closed
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_rollout_defaults_on_and_supports_kill_switch[0]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_rollout_defaults_on_and_supports_kill_switch[false]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_rollout_defaults_on_and_supports_kill_switch[off]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_rollout_defaults_on_and_supports_kill_switch[no]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_rollout_defaults_on_and_supports_kill_switch[ FALSE ]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_shape_policy_matches_evidenced_window[state_shape0-qubits0-20-ccx-True]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_shape_policy_matches_evidenced_window[state_shape1-qubits1-24-cswap-True]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_shape_policy_matches_evidenced_window[state_shape2-qubits2-20-ccx-True]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_shape_policy_matches_evidenced_window[state_shape3-qubits3-16-ccx-False]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_shape_policy_matches_evidenced_window[state_shape4-qubits4-20-cswap-False]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_shape_policy_matches_evidenced_window[state_shape5-qubits5-20-swap-False]
+          tests/unit/test_statevector_reversible_3q_catalog_dispatch.py::test_reversible_3q_shape_policy_matches_evidenced_window[state_shape6-qubits6-20-ccx-False]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_default_path_is_bitwise_the_arithmetic_it_replaced[4-1-2]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_default_path_is_bitwise_the_arithmetic_it_replaced[4-1-4]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_default_path_is_bitwise_the_arithmetic_it_replaced[16-1-4]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_default_path_is_bitwise_the_arithmetic_it_replaced[32-3-4]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_default_path_is_bitwise_the_arithmetic_it_replaced[8-2-3]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[None]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[0]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[false]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[FALSE]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[off]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[no]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[ 0 ]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_stays_off_unless_it_says_otherwise[nonsense]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_turns_on_when_asked[1]
+          tests/unit/test_statevector_row_sampling_vectorization.py::test_the_switch_turns_on_when_asked[true]
+          tests/integration/test_synthesis_native_phase_factors.py::test_factoring_respects_actual_physical_budgets[max_operations]
+          tests/integration/test_synthesis_native_phase_factors.py::test_factoring_respects_actual_physical_budgets[max_depth]
+          tests/unit/test_training_compilation.py::test_unused_adam_parameter_does_not_acquire_a_zero_gradient_or_optimizer_slot
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_original_walk_full_state_and_clean_workspace[classiq_discrete_quantum_walk-fa16163c96db9462af9e9e1b21cee28811103776-6-3]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_original_walk_full_state_and_clean_workspace[discrete_quantum_walk_circle-899de47fed6104329c0afa8ef0bb5b606dc23af1-11-5]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_nonzero_positions_coherence_and_wraparound[False-1]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_nonzero_positions_coherence_and_wraparound[False-7]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_nonzero_positions_coherence_and_wraparound[True-1]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_nonzero_positions_coherence_and_wraparound[True-7]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_control_rejects_aliases_across_helper_boundary
+          tests/unit/test_training_compilation.py::test_changing_frozen_objective_data_reuses_one_program
+          tests/unit/test_training_compilation.py::test_new_trainable_objective_capture_invalidates_to_eager
+          tests/unit/test_training_compilation.py::test_stateful_objective_and_upstream_features_keep_the_original_eager_lifecycle
+          tests/unit/test_training_compilation.py::test_vector_readout_noncontiguous_features_and_eager_sgd_options[dtype0]
+          tests/unit/test_training_compilation.py::test_vector_readout_noncontiguous_features_and_eager_sgd_options[dtype1]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_walk_workspace_budget_is_enforced
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_nested_inverse_of_helper_preserves_gate_phase
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_slice_control_checks_storage[allocate(x); control(x[0:2]) {X(x[1]);}-distinct qubit locations]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_slice_control_checks_storage[control(x[0:2]) {X(x[2]);}-initialized qubits]
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_controlled_hadamard_helper_preserves_coherent_phase
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_controlled_s_helper_preserves_coherent_phase
+          tests/integration/test_synthesis_qmod_coherent_walk.py::test_controlled_helper_refuses_non_admitted_reversible_gates
+          tests/integration/test_synthesis_qmod_oaa.py::test_unchanged_oaa_retains_absolute_phase_and_cleans_marker
+          tests/integration/test_synthesis_qmod_oaa.py::test_unproved_kickback_and_indexes_are_rejected[H(target);-X(target);-cannot prove annotated borrowed phase view]
+          tests/integration/test_synthesis_qmod_oaa.py::test_unproved_kickback_and_indexes_are_rejected[X(aux);-H(aux);-cannot prove annotated borrowed phase view]
+          tests/unit/test_training_compilation.py::test_parameter_hooks_added_during_callback_select_eager_before_next_update
+          tests/integration/test_synthesis_qmod_oaa.py::test_unproved_kickback_and_indexes_are_rejected[index=1-index=2-index is out of bounds]
+          tests/integration/test_synthesis_qmod_oaa.py::test_unproved_kickback_and_indexes_are_rejected[pauli_string[i].pauli-pauli_string[4].pauli-IndexedPauli array index is out of bounds]
+          tests/unit/test_training_compilation.py::test_unobserved_eager_steps_preserve_consumed_ir_and_checkpoint_recovery
+          tests/unit/test_training_compilation.py::test_checkpoint_recovers_dynamic_detached_bindings[False-SGD]
+          tests/unit/test_training_compilation.py::test_checkpoint_recovers_dynamic_detached_bindings[False-Adam]
+          tests/unit/test_training_compilation.py::test_checkpoint_recovers_dynamic_detached_bindings[True-SGD]
+          tests/integration/test_synthesis_qmod_oaa.py::test_selected_pauli_preserves_relative_phase_on_all_control_values
+          tests/unit/test_training_compilation.py::test_checkpoint_recovers_dynamic_detached_bindings[True-Adam]
+          tests/integration/test_synthesis_qmod_oaa.py::test_static_indexed_pauli_cannot_write_a_const_port
+          tests/unit/test_training_compilation.py::test_execute_overrides_remain_observable_without_a_training_callback
+          tests/qec/test_continued_primary.py::test_partial_prediction_failure_never_completes_or_retries
+          tests/qec/test_continued_primary.py::test_frozen_guards_precede_cuda_reference_and_sampler[choices]
+          tests/qec/test_continued_primary.py::test_frozen_guards_precede_cuda_reference_and_sampler[receipts]
+          tests/qec/test_continued_primary.py::test_wrong_official_weights_refuse_before_primary_sampler
+          tests/integration/test_synthesis_qsvm_notebook.py::test_complete_feature_maps_and_overlap[FeatureMap.BLOCH]
+          tests/integration/test_synthesis_qsvm_notebook.py::test_complete_feature_maps_and_overlap[FeatureMap.PAULI]
+          tests/qec/test_continued_primary.py::test_quality_needs_all_fixed_seeds_and_nonzero_reference_bound[one_bad_seed]
+          tests/integration/test_synthesis_qsvm_notebook.py::test_data_and_finite_kernel_counts
+          tests/integration/test_synthesis_qsvm_notebook.py::test_workflow_source_shape_and_invalid_coordinates
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[width-False-native]
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[width-False-recorded]
+          tests/qec/test_continued_primary.py::test_quality_needs_all_fixed_seeds_and_nonzero_reference_bound[zero_reference]
+          tests/qec/test_continued_primary.py::test_exact_statistical_failure_cannot_write_success_or_fallback
+          tests/qec/test_continued_primary.py::test_missing_prediction_path_refuses_before_sampler
+          tests/qec/test_continued_primary.py::test_runtime_change_since_receipt_refuses_before_cuda
+          tests/qec/test_matched_training.py::test_complete_fixture_counts_exact_draws_pair_hashes_and_scalar_score_oracle
+          tests/qec/test_matched_training.py::test_all_initial_inputs_checked_before_any_sample_or_update[sixth]
+          tests/qec/test_matched_training.py::test_all_initial_inputs_checked_before_any_sample_or_update[missing]
+          tests/qec/test_matched_training.py::test_all_initial_inputs_checked_before_any_sample_or_update[environment]
+          tests/qec/test_matched_training.py::test_all_initial_inputs_checked_before_any_sample_or_update[rng]
+          tests/qec/test_matched_training.py::test_all_initial_inputs_checked_before_any_sample_or_update[external_hash]
+          tests/qec/test_matched_training.py::test_paired_mismatch_stops_before_second_optimizer_and_preserves_partial_log
+          tests/qec/test_matched_training.py::test_temporary_sampling_observer_is_removed_on_nonfinite_loss
+          tests/qec/test_matched_training.py::test_heldout_refusal_and_training_state_guard[extra]
+          tests/qec/test_matched_training.py::test_heldout_refusal_and_training_state_guard[hash]
+          tests/qec/test_matched_training.py::test_heldout_refusal_and_training_state_guard[mutation]
+          tests/qec/test_matched_training.py::test_source_change_after_work_never_writes_success
+          tests/qec/test_matched_training.py::test_skipped_or_unregistered_horizon_refused[0]
+          tests/qec/test_matched_training.py::test_skipped_or_unregistered_horizon_refused[True]
+          tests/qec/test_matched_training.py::test_skipped_or_unregistered_horizon_refused[3]
+          tests/qec/test_matched_training.py::test_skipped_or_unregistered_horizon_refused[4]
+          tests/qec/test_qldpc_code.py::test_a_bound_the_search_does_not_reach_is_refused
+          tests/qec/test_qldpc_code.py::test_a_block_that_is_not_a_matrix_of_zeros_and_ones_is_refused[1-which is a sequence of sequences]
+          tests/qec/test_qldpc_code.py::test_a_block_that_is_not_a_matrix_of_zeros_and_ones_is_refused[block1-hz row 0 must be a sequence of 0s and 1s]
+          tests/qec/test_qldpc_code.py::test_a_block_that_is_not_a_matrix_of_zeros_and_ones_is_refused[block2-hz row 0 carries 2]
+          tests/qec/test_qldpc_code.py::test_a_block_that_is_not_a_matrix_of_zeros_and_ones_is_refused[block3-hz row 0 carries 1.5]
+          tests/qec/test_qldpc_code.py::test_the_package_exports_the_constructor
+          tests/team/ecosystem/test_qmod_const.py::test_source_order_is_translated_to_const_first_owned_call_abi[const x:qnum<2>,const y:qnum<2>,output result:qnum-x,y,result]
+          tests/team/ecosystem/test_qmod_const.py::test_source_order_is_translated_to_const_first_owned_call_abi[output result:qnum,const y:qnum<2>,const x:qnum<2>-result,y,x]
+          tests/team/ecosystem/test_qmod_const.py::test_source_order_is_translated_to_const_first_owned_call_abi[const x:qnum<2>,output result:qnum,const y:qnum<2>-x,result,y]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qnum--qmod.width]
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[width-True-native]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[input q:qbit--qmod.role]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[input const q:qbit--qmod.role]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[output const q:qbit--qmod.role]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[q:qbit-allocate(q);-qmod.scope]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit[]--qmod.oracle]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit,const q:qbit--qmod.name]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit-H(q);-construction.register.const]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit-Z(q);-construction.register.const]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit-X(q); X(q);-construction.register.const]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit-allocate(q);-construction.register.const]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit-q=1;-construction.register.const]
+          tests/team/ecosystem/test_qmod_const.py::test_invalid_unused_const_definitions_do_not_borrow_caller_state[const q:qbit-q=q*q;-construction.register.const]
+          tests/team/ecosystem/test_qmod_const.py::test_const_actuals_need_existing_known_exact_kind_and_width[output x:qnum-borrow(x); allocate(2,x);-qmod.width]
+          tests/team/ecosystem/test_qmod_const.py::test_const_actuals_need_existing_known_exact_kind_and_width[output x:qnum<2>-borrow(x); allocate(x);-construction.register.uninitialized]
+          tests/team/ecosystem/test_qmod_const.py::test_const_actuals_need_existing_known_exact_kind_and_width[output x:qnum<3>-allocate(x); borrow(x);-qmod.signature]
+          tests/team/ecosystem/test_qmod_const.py::test_const_actuals_need_existing_known_exact_kind_and_width[output x:qbit-allocate(x); borrow(x);-qmod.signature]
+          tests/team/ecosystem/test_qmod_const.py::test_const_cannot_be_a_nested_output_and_outputs_cannot_alias_borrows
+          tests/team/ecosystem/test_qmod_const.py::test_empty_const_helpers_are_valid_but_not_a_source_entry
+          tests/team/ecosystem/test_qmod_const.py::test_empty_call_tree_keeps_the_compiler_expansion_budget
+          tests/team/services/test_synthesis_plan_checks.py::test_same_consumer_accepts_live_and_recorded_plan_conformance[runtime]
+          tests/team/services/test_synthesis_plan_checks.py::test_same_consumer_accepts_live_and_recorded_plan_conformance[recorded_replay_fake]
+          tests/team/services/test_synthesis_plan_checks.py::test_limits_preserve_discrete_categories[max_qubits-True]
+          tests/team/services/test_synthesis_plan_checks.py::test_limits_preserve_discrete_categories[max_qubits-0]
+          tests/team/services/test_synthesis_plan_checks.py::test_limits_preserve_discrete_categories[max_qubits-1.5]
+          tests/team/services/test_synthesis_plan_checks.py::test_limits_preserve_discrete_categories[max_depth--1]
+          tests/integration/test_synthesis_native_expression_values.py::test_coherent_word_values[depth-a | (3 ^ 2)-<lambda>-1]
+          tests/integration/test_synthesis_native_expression_values.py::test_coherent_word_values[depth-a < b <= 5-<lambda>-1]
+          tests/integration/test_synthesis_native_expression_values.py::test_word_values_preserve_domain_and_ownership_refusals[a |= 1\nb |= 2\nres |= a & -1]
+          tests/integration/test_synthesis_native_expression_values.py::test_word_values_preserve_domain_and_ownership_refusals[a |= 1\nb |= 2\nres |= a << 1]
+          tests/integration/test_synthesis_native_expression_values.py::test_word_values_preserve_domain_and_ownership_refusals[a |= 1\nb |= 2\nres |= a in b]
+          tests/integration/test_synthesis_native_expression_values.py::test_word_values_preserve_domain_and_ownership_refusals[a |= 1\nb |= 2\nres |= ~(2 + 1) | a]
+          tests/integration/test_synthesis_native_expression_values.py::test_word_values_preserve_domain_and_ownership_refusals[a |= 1\nb |= 2\na |= a ^ b\nres |= a]
+          tests/integration/test_synthesis_native_expression_values.py::test_word_values_preserve_domain_and_ownership_refusals[a |= 1\nb |= 2\nallocate(1, res)\nres |= a < b]
+          tests/integration/test_synthesis_native_expression_values.py::test_word_values_preserve_domain_and_ownership_refusals[a |= 1\nres |= a < b\nb |= 2]
+          tests/integration/test_synthesis_native_expression_values.py::test_comparison_respects_resource_ceilings[3-None-None]
+          tests/integration/test_synthesis_native_expression_values.py::test_comparison_respects_resource_ceilings[None-0-None]
+          tests/integration/test_synthesis_native_expression_values.py::test_comparison_respects_resource_ceilings[None-None-1]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_root_rejects_bool_float_nonfinite_and_out_of_range[9007199254740993]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_root_rejects_bool_float_nonfinite_and_out_of_range[-9007199254740993]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_arrays_keep_element_types_and_shared_binding_budget[values0]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_arrays_keep_element_types_and_shared_binding_budget[values1]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_arrays_keep_element_types_and_shared_binding_budget[values2]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_arrays_keep_element_types_and_shared_binding_budget[values3]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_arrays_keep_element_types_and_shared_binding_budget[values4]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_helpers_never_narrow_real_or_bool_actuals[1.0]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_helpers_never_narrow_real_or_bool_actuals[1 / 1]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_helpers_never_narrow_real_or_bool_actuals[angles[0]]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_helpers_never_narrow_real_or_bool_actuals[[1.0]]
+          tests/integration/test_synthesis_native_integer_control.py::test_integer_helpers_never_narrow_real_or_bool_actuals[[True]]
+          tests/integration/test_synthesis_native_integer_control.py::test_real_formals_remain_real_even_when_root_value_is_an_integer
+          tests/integration/test_synthesis_native_integer_control.py::test_classical_integer_element_reads_are_checked[-1]
+          tests/integration/test_synthesis_native_integer_control.py::test_classical_integer_element_reads_are_checked[2]
+          tests/integration/test_synthesis_native_integer_control.py::test_conditions_cannot_read_qubits_or_execute_host_code[q == 0]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_adapt_vqe_real_array_helpers_match_original_and_independent_circuit[width-0.23]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_adapt_vqe_real_array_helpers_match_original_and_independent_circuit[width--0.41]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_adapt_vqe_real_array_helpers_match_original_and_independent_circuit[depth-0.23]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_adapt_vqe_real_array_helpers_match_original_and_independent_circuit[depth--0.41]
+          tests/unit/test_algorithms_molecular.py::test_an_orbital_rotation_leaves_the_exact_ground_state_alone[H2O]
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[width-True-recorded]
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[depth-False-native]
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[depth-False-recorded]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_all_35_fmo_terms_and_identity_phase_match_original_and_physical_matrix[width-0.037]
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[depth-True-native]
+          tests/integration/test_synthesis_register_workflow.py::test_both_producers_share_program_execution_and_named_reading[depth-True-recorded]
+          tests/integration/test_synthesis_register_workflow.py::test_native_phase_and_later_mutation_survive_services_admission
+          tests/integration/test_synthesis_register_workflow.py::test_synthesis_plans_once_and_never_executes
+          tests/integration/test_synthesis_register_workflow.py::test_constraints_and_incomplete_search_refuse_before_planning
+          tests/integration/test_synthesis_register_workflow.py::test_native_admission_requires_valid_explicit_memory_ceiling[None]
+          tests/integration/test_synthesis_register_workflow.py::test_native_admission_requires_valid_explicit_memory_ceiling[True]
+          tests/integration/test_synthesis_register_workflow.py::test_native_admission_requires_valid_explicit_memory_ceiling[0]
+          tests/integration/test_synthesis_register_workflow.py::test_native_admission_requires_valid_explicit_memory_ceiling[-1]
+          tests/integration/test_synthesis_register_workflow.py::test_native_admission_requires_valid_explicit_memory_ceiling[1.5]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[0]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[1]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[2]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[3]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[4]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[5]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[6]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[7]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[8]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[9]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[10]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[11]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[12]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[13]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[14]
+          tests/integration/test_synthesis_second_quantized_notebook.py::test_independent_ordered_fermions_and_mapped_expectation[15]
+          tests/qec/test_code_registry.py::test_bands_split_the_repetition_ancillas_by_check_type
+          tests/qec/test_code_registry.py::test_bands_are_sorted_and_carry_no_duplicate_wire
+          tests/qec/test_code_registry.py::test_bands_keep_the_two_bases_apart_on_a_mixed_code
+          tests/qec/test_code_registry.py::test_bands_refuse_an_ancilla_that_measures_both_bases
+          tests/qec/test_code_registry.py::test_bands_leave_a_flag_ancilla_out_of_both
+          tests/qec/test_code_registry.py::test_each_shipped_record_reports_the_bands_its_checks_define[record0-0-1]
+          tests/qec/test_code_registry.py::test_each_shipped_record_reports_the_bands_its_checks_define[record1-0-6]
+          tests/qec/test_code_registry.py::test_each_shipped_record_reports_the_bands_its_checks_define[record2-4-4]
+          tests/qec/test_code_registry.py::test_each_shipped_record_reports_the_bands_its_checks_define[record3-12-12]
+          tests/qec/test_code_registry.py::test_each_shipped_record_reports_the_bands_its_checks_define[record4-3-3]
+          tests/qec/test_code_registry.py::test_the_per_basis_counts_never_exceed_the_declared_total[record0]
+          tests/qec/test_code_registry.py::test_the_per_basis_counts_never_exceed_the_declared_total[record1]
+          tests/qec/test_code_registry.py::test_the_per_basis_counts_never_exceed_the_declared_total[record2]
+          tests/qec/test_code_registry.py::test_the_protocol_declares_the_per_basis_split
+          tests/qec/test_code_registry.py::test_the_protocol_declares_the_stabilizer_counts
+          tests/qec/test_code_registry.py::test_each_shipped_record_answers_the_stabilizer_counts_from_its_checks[record0-0-1]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_all_35_fmo_terms_and_identity_phase_match_original_and_physical_matrix[width--0.081]
+          tests/qec/test_continued_primary.py::test_single_sampler_shared_predictions_and_registered_counts
+          tests/qec/test_continued_primary.py::test_replay_refuses_incomplete_or_changed_primary[missing]
+          tests/qec/test_continued_primary.py::test_replay_refuses_incomplete_or_changed_primary[extra]
+          tests/qec/test_continued_primary.py::test_replay_refuses_incomplete_or_changed_primary[reorder]
+          tests/qec/test_continued_primary.py::test_replay_refuses_incomplete_or_changed_primary[corrupt]
+          tests/qec/test_continued_primary.py::test_replay_refuses_incomplete_or_changed_primary[prediction]
+          tests/qec/test_continued_primary.py::test_replay_refuses_incomplete_or_changed_primary[manifest]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_native_input_corruption_is_rejected[source_instruction_index-True]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_native_input_corruption_is_rejected[source_instruction_index-4096]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_native_input_corruption_is_rejected[topology_instruction_index-0]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_native_input_corruption_is_rejected[native_replacement_ordinal-1]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_native_input_corruption_is_rejected[origin-fabricated]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-restore_after_each_gate-flagquantum.compiler.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-restore_after_each_gate-flagquantum.compiler.topology.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-restore_after_each_gate-flagquantum.compiler.topology.routing_strategy]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-persistent_layout-flagquantum.compiler.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-persistent_layout-flagquantum.compiler.topology.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-persistent_layout-flagquantum.compiler.topology.routing_strategy]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-sabre-flagquantum.compiler.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-sabre-flagquantum.compiler.topology.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-sabre-flagquantum.compiler.topology.routing_strategy]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-sabre_layout-flagquantum.compiler.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-sabre_layout-flagquantum.compiler.topology.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[line-sabre_layout-flagquantum.compiler.topology.routing_strategy]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[ring-restore_after_each_gate-flagquantum.compiler.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[ring-restore_after_each_gate-flagquantum.compiler.topology.routing]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[ring-restore_after_each_gate-flagquantum.compiler.topology.routing_strategy]
+          tests/unit/test_compilation_routing_estimate.py::test_routing_estimate_matches_materialized_plan[ring-persistent_layout-flagquantum.compiler.routing]
+          tests/unit/test_density_matrix_execution_capability.py::test_the_entry_registers_the_route_the_engine_executes
+          tests/unit/test_density_matrix_execution_capability.py::test_every_declared_public_api_resolves
+          tests/unit/test_density_matrix_execution_capability.py::test_the_maturity_entry_names_only_paths_that_exist
+          tests/unit/test_density_matrix_execution_capability.py::test_the_entry_declares_the_evidence_its_level_requires
+          tests/unit/test_density_matrix_execution_capability.py::test_every_boundary_the_engine_has_is_disclosed
+          tests/unit/test_density_matrix_execution_capability.py::test_asking_for_the_mode_selects_the_density_matrix_route
+          tests/unit/test_density_matrix_execution_capability.py::test_auto_selects_the_route_exactly_when_the_program_carries_a_channel
+          tests/unit/test_density_matrix_execution_capability.py::test_a_carrier_of_a_channel_is_refused_by_name_on_other_routes[statevector]
+          tests/unit/test_density_matrix_execution_capability.py::test_a_carrier_of_a_channel_is_refused_by_name_on_other_routes[mps]
+          tests/unit/test_density_matrix_execution_capability.py::test_a_channel_free_program_uses_the_same_engine_as_the_runtime
+          tests/unit/test_density_matrix_execution_capability.py::test_a_channel_carrying_program_is_routed_rather_than_read_off_a_statevector
+          tests/unit/test_density_matrix_execution_capability.py::test_wire_zero_is_the_high_order_index
+          tests/unit/test_density_matrix_execution_capability.py::test_the_exact_route_carries_a_gradient_in_both_precisions
+          tests/unit/test_density_matrix_execution_capability.py::test_the_measured_storage_ceiling_is_the_one_the_entry_claims
+          tests/unit/test_algorithms_molecular.py::test_a_mis_paired_two_electron_index_is_not_invariant
+          tests/unit/test_density_matrix_execution_capability.py::test_the_readout_ceiling_is_lower_than_the_storage_ceiling
+          tests/unit/test_density_matrix_execution_capability.py::test_a_limit_the_dense_state_cannot_meet_is_refused
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[2.7]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[2.0]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[3.999]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[3]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[True]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[False]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[n_wires6]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[n_wires7]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[n_wires8]
+          tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[3j]
+          tests/unit/test_algorithms_molecular.py::test_the_frozen_core_one_body_shift_is_the_closed_form
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[depth-0-matches]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_all_35_fmo_terms_and_identity_phase_match_original_and_physical_matrix[depth-0.037]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_all_35_fmo_terms_and_identity_phase_match_original_and_physical_matrix[depth--0.081]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[depth-0-visits]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[0]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[depth-1-matches]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[1]
+          tests/unit/test_algorithms_molecular.py::test_the_frozen_core_ground_state_is_the_restricted_full_ground_state
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[2]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[3]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[depth-1-visits]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_every_classical_assignment_matches_independent_cost_factors[matches]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[4]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[5]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_every_classical_assignment_matches_independent_cost_factors[visits]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_application_constraints_and_nonclosing_source_tour
+          tests/integration/test_synthesis_native_assignment_costs.py::test_zero_angles_remain_uniform_and_invalid_bindings_refuse[matches]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[6]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_zero_angles_remain_uniform_and_invalid_bindings_refuse[visits]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_actual_program_budgets_refuse[max_qubits-matches]
+          tests/integration/test_synthesis_native_pauli_applications.py::test_every_fmo_basis_column_including_padding_preserves_bit_order[7]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_actual_program_budgets_refuse[max_qubits-visits]
+          tests/unit/test_algorithms_molecular.py::test_freezing_more_orbitals_can_only_raise_the_energy
+          tests/integration/test_synthesis_native_assignment_costs.py::test_actual_program_budgets_refuse[max_operations-matches]
+          tests/unit/test_algorithms_molecular.py::test_the_active_space_counts_describe_the_returned_hamiltonian
+          tests/integration/test_synthesis_native_period_feedback.py::test_period_resource_budgets_refuse[memory]
+          tests/integration/test_synthesis_native_brownian.py::test_default_public_builder_preserves_original_limits
+          tests/integration/test_synthesis_native_brownian.py::test_inferred_helper_formats_include_sign_and_scale_without_false_escape
+          tests/integration/test_synthesis_native_brownian.py::test_control_inverse_explicit_format_and_exact_precision_refusals[body0]
+          tests/integration/test_synthesis_native_brownian.py::test_control_inverse_explicit_format_and_exact_precision_refusals[body1]
+          tests/integration/test_synthesis_native_brownian.py::test_control_inverse_explicit_format_and_exact_precision_refusals[a:QNum[8]=QNum()\na |= quantize(0.1,fractional_bits=8,literal_bits=20)\nresult |= a\ndrop(a)]
+          tests/integration/test_synthesis_native_brownian.py::test_control_inverse_explicit_format_and_exact_precision_refusals[a:QNum=QNum()\na |= quantize(0.125,fractional_bits=8,literal_bits=20)\nresult |= a**3\ndrop(a)]
+          tests/integration/test_synthesis_native_brownian.py::test_bounded_ast_expansion_and_word_limits_refuse_before_lowering
+          tests/integration/test_synthesis_native_brownian.py::test_marker_alias_resolves_by_identity_and_host_body_is_never_executed
+          tests/unit/test_algorithms_molecular.py::test_an_active_space_energy_lies_above_the_full_space_one
+          tests/integration/test_synthesis_native_phase_factors.py::test_complete_facility_original_and_native[width-0]
+          tests/integration/test_synthesis_native_brownian.py::test_scratch_free_brownian_preserves_the_complete_state
+          tests/integration/test_synthesis_native_expression_values.py::test_coherent_word_values[depth-~b-<lambda>-3]
+          tests/integration/test_synthesis_native_expression_values.py::test_coherent_word_values[depth-~a-<lambda>-1]
+          tests/integration/test_synthesis_native_expression_values.py::test_coherent_word_values[depth-(a + b) ^ b-<lambda>-4]
+          tests/integration/test_synthesis_native_expression_values.py::test_coherent_word_values[depth-~(a & b)-<lambda>-1]
+          tests/unit/test_ci_package_policy.py::test_distribution_requires_runtime_profiles_and_numerical_contract
+          tests/unit/test_ci_package_policy.py::test_distribution_requires_research_service_modules
+          tests/unit/test_ci_package_policy.py::test_distribution_requires_the_compiled_native_extension
+          tests/unit/test_ci_package_policy.py::test_native_extension_members_are_matched_by_directory_and_module_name
+          tests/unit/test_ci_package_policy.py::test_release_matrix_requires_every_supported_wheel_and_one_sdist
+          tests/unit/test_ci_package_policy.py::test_project_description_matches_the_readme_positioning
+          tests/unit/test_ci_package_policy.py::test_artifact_manifest_records_checksum
+          tests/unit/test_ci_package_policy.py::test_the_release_verifies_the_artifact_it_publishes
+          tests/unit/test_ci_package_policy.py::test_release_builds_the_supported_platform_and_interpreter_matrix
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[native_input_instruction_index-True]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[block_rewrite_index-0]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[block_replacement_ordinal-0]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[opcode-cz]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[opcode-unknown]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[physical_qubits-value8]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[physical_qubits-value9]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[layer-1]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[predecessors-value11]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_output_corruption_is_rejected[dependency_kinds-value12]
+          tests/unit/test_compilation_evidence_v4.py::test_resealed_native_input_corruption_is_rejected[instruction_index-3]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_sampling_controls[True-0]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_sampling_controls[17--1]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_sampling_controls[17-True]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_all_original_stages_and_frozen_parent
+          tests/integration/test_synthesis_native_amplification.py::test_real_operation_budget_cannot_be_bypassed[algorithms.amplitude_amplification_and_estimation.quantum_counting-algorithms/amplitude_amplification_and_estimation/quantum_counting/quantum_counting.qmod]
+          tests/integration/test_synthesis_native_amplification.py::test_real_operation_budget_cannot_be_bypassed[algorithms.amplitude_amplification_and_estimation.quantum_counting.quantum_counting_iqae-algorithms/amplitude_amplification_and_estimation/quantum_counting/quantum_counting_iqae.qmod]
+          tests/integration/test_synthesis_native_amplification.py::test_real_operation_budget_cannot_be_bypassed[tutorials.basics.qmci_pi_estimation-tutorials/basic_tutorials/qmci_pi_estimation/qmci_pi_estimation.qmod]
+          tests/unit/test_algorithms_molecular.py::test_a_uccsd_circuit_on_this_hamiltonian_reaches_the_exact_ground_state
+          tests/integration/test_synthesis_native_phase_factors.py::test_complete_facility_original_and_native[width-1]
+          tests/unit/test_algorithms_molecular.py::test_the_ansatz_refuses_a_hamiltonian_it_does_not_match
+          tests/unit/test_algorithms_molecular.py::test_the_solve_refuses_an_electron_count_outside_the_basis[0]
+          tests/unit/test_algorithms_molecular.py::test_the_solve_refuses_an_electron_count_outside_the_basis[6]
+          tests/unit/test_algorithms_molecular.py::test_the_solve_refuses_an_electron_count_outside_the_basis[8]
+          tests/unit/test_algorithms_molecular.py::test_the_solve_refuses_an_odd_electron_count[3]
+          tests/unit/test_channel_instruction_parameters.py::test_one_depolarized_wire_of_a_bell_state_puts_a_third_of_the_rate_crosswise
+          tests/unit/test_channel_instruction_parameters.py::test_the_two_ways_to_write_a_channel_agree
+          tests/unit/test_channel_instruction_parameters.py::test_a_materialized_channel_without_declared_parameters_still_loads
+          tests/unit/test_channel_instruction_parameters.py::test_a_channel_without_parameters_and_without_operators_is_refused
+          tests/unit/test_channel_instruction_parameters.py::test_every_channel_opcode_can_be_written_from_a_circuit
+          tests/unit/test_ci_package_policy.py::test_package_uses_one_dynamic_version_source
+          tests/unit/test_ci_package_policy.py::test_ci_python_paths_resolve
+          tests/unit/test_ci_package_policy.py::test_ci_install_checks_import_existing_modules
+          tests/unit/test_ci_package_policy.py::test_clean_install_checks_do_not_import_the_checkout
+          tests/unit/test_ci_package_policy.py::test_qec_real_installation_acceptance_is_a_required_package_step
+          tests/unit/test_ci_package_policy.py::test_distribution_quarantine_rejects_repo_only_members
+          tests/unit/test_ci_package_policy.py::test_distribution_allows_only_flagquantum_package_root
+          tests/unit/test_ci_package_policy.py::test_distribution_keeps_pytorch_runtime_libraries_external
+          tests/unit/test_ci_package_policy.py::test_distribution_rejects_an_abi_incompatible_torch_requirement
+          tests/unit/test_ci_package_policy.py::test_native_extension_uses_only_pytorch_stable_or_header_only_apis
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_word[32]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_word[True]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_probability_values[probabilities0]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_probability_values[probabilities1]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_probability_values[probabilities2]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_sampling_controls[0-0]
+          tests/integration/test_synthesis_glued_trees_notebook.py::test_unexecuted_notebook_has_all_original_stages
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_evaluation_budget[True]
+          tests/integration/test_synthesis_maxcut_workshop_notebook.py::test_invalid_word[-1]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[width-1-matches]
+          tests/integration/test_synthesis_native_amplification.py::test_real_operation_budget_cannot_be_bypassed[applications.finance.value_at_risk-applications/finance/value_at_risk/value_at_risk.qmod]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[width-0-matches]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[width-1-visits]
+          tests/integration/test_synthesis_native_assignment_costs.py::test_complete_original_and_native_against_independent_circuits[width-0-visits]
+          tests/integration/test_synthesis_glued_trees_notebook.py::test_unsupported_width_and_nonfinite_time
+          tests/integration/test_synthesis_native_phase_factors.py::test_complete_facility_original_and_native[depth-0]
+          tests/integration/test_synthesis_glued_trees_notebook.py::test_six_qubit_composition_preserves_absolute_state[-2.0]
+          tests/integration/test_synthesis_native_phase_factors.py::test_complete_facility_original_and_native[depth-1]
+          tests/integration/test_synthesis_glued_trees_notebook.py::test_six_qubit_composition_preserves_absolute_state[2.0]
+          tests/integration/test_synthesis_glued_trees_notebook.py::test_wide_full_state_at_original_first_time
+          tests/integration/test_synthesis_native_phase_factors.py::test_every_facility_assignment_matches_independent_constraints
+          NODES
+          cat > "$report/replay.py" <<'PY'
           import json
           import os
           import resource
@@ -226,156 +653,81 @@ jobs:
           import subprocess
           import sys
           import time
-          from threading import Event, Thread
           from pathlib import Path
 
-          import coverage
-          import torch
+          report = Path(__file__).resolve().parent
+          historic = (report / "historical.txt").read_text().splitlines()
+          files = sorted({node.split("::", 1)[0] for node in historic})
+          marker = "(smoke or unit or integration or jax) and not slow and not qiskit and not cudaq and not triton"
 
+          if sys.argv[1] == "collect":
+              import pytest
+              class Selection:
+                  def pytest_collection_finish(self, session):
+                      available = {item.nodeid for item in session.items}
+                      matches = [node for node in historic if node in available]
+                      omitted = [node for node in historic if node not in available]
+                      (report / "matched.txt").write_text("\n".join(matches) + "\n")
+                      (report / "uncollected.txt").write_text("\n".join(omitted) + "\n")
+                      print(f"Reconstructed {len(matches)} of {len(historic)} historical node IDs")
+              if pytest.main(["--collect-only", "-q", "-m", marker, *files], plugins=[Selection()]):
+                  raise SystemExit("Unable to collect the historical test files")
+              raise SystemExit(0)
+          matched = (report / "matched.txt").read_text().splitlines()
+          if not any(node.endswith("::test_wide_full_state_at_original_first_time") for node in matched):
+              raise SystemExit("The original wide-state test is missing from the reconstruction")
           cgroup = Path("/sys/fs/cgroup")
           for line in Path("/proc/self/cgroup").read_text().splitlines():
               if line.startswith("0::"):
-                  nested = cgroup / line[3:].lstrip("/")
-                  if (nested / "memory.events").is_file():
-                      cgroup = nested
+                  candidate = cgroup / line[3:].lstrip("/")
+                  if (candidate / "memory.events").exists():
+                      cgroup = candidate
                   break
-
-          def memory_snapshot():
-              result = {}
-              for name in ("memory.current", "memory.max", "memory.peak", "memory.events"):
-                  try:
-                      result[name] = (cgroup / name).read_text().strip()
-                  except OSError as error:
-                      result[name] = error.strerror
-              return result
-
-          print(f"Python {sys.version}; Torch {torch.__version__}; coverage {coverage.__version__}")
-          assert torch.version.cuda is None
-          mode = sys.argv[1]
-          assert mode in {"baseline", "candidate"}
-          print("source mode:", mode)
-          before = memory_snapshot()
-          print("cgroup before:", json.dumps(before))
-          node = (
-              "tests/integration/test_synthesis_glued_trees_notebook.py"
-              "::test_wide_full_state_at_original_first_time"
-          )
+          def memory():
+              return {
+                  key: (cgroup / key).read_text().strip()
+                  for key in ("memory.max", "memory.peak", "memory.events")
+              }
+          print("cgroup before:", json.dumps(memory()), flush=True)
           command = [
-              sys.executable, "-m", "pytest", "-vv", node,
-              "-n", "1", "--dist=worksteal", "--cov=flagquantum", "--cov-report=",
-              "-p", "tools.ci.pytest_stack_watchdog", "--fq-stack-dump-after=300",
-              "-p", "fq1318_phases",
-              "-o", "faulthandler_timeout=0",
+              sys.executable, "-m", "pytest", "-vv", "@" + str(report / "matched.txt"),
+              "-m", marker, "-n", "4", "--dist=worksteal", "--cov=flagquantum", "--cov-report=",
+              "-p", "tools.ci.pytest_shard", "-p", "tools.ci.pytest_stack_watchdog",
+              "--fq-stack-dump-after=300", "-o", "faulthandler_timeout=0",
           ]
-          phase_file = Path(__file__).with_name(f"phase-{mode}")
-          phase_file.write_text("setup")
-          env = dict(
-              os.environ,
-              FQ1318_PHASE_FILE=str(phase_file),
-              FQ1318_CGROUP=str(cgroup),
-              PYTHONPATH=os.pathsep.join(filter(None, (
-                  str(phase_file.parent), os.environ.get("PYTHONPATH"),
-              ))),
-          )
-          env.pop("MALLOC_MMAP_THRESHOLD_", None)
-          stop_sampling = Event()
-          phase_samples = {}
-
-          def sample_memory():
-              while not stop_sampling.is_set():
-                  phase = phase_file.read_text()
-                  value = int((cgroup / "memory.current").read_text())
-                  sample = phase_samples.setdefault(phase, {"samples": 0, "peak_bytes": 0})
-                  sample["samples"] += 1
-                  sample["peak_bytes"] = max(sample["peak_bytes"], value)
-                  stop_sampling.wait(0.1)
-
           start = time.monotonic()
-          sampler = Thread(target=sample_memory, daemon=True)
-          sampler.start()
-          child = subprocess.Popen(command, env=env, start_new_session=True)
-          timed_out = False
+          child = subprocess.Popen(command, start_new_session=True)
           try:
-              status = child.wait(timeout=600)
+              status = child.wait(timeout=1000)
           except subprocess.TimeoutExpired:
-              timed_out = True
               os.killpg(child.pid, signal.SIGTERM)
               try:
-                  status = child.wait(timeout=10)
+                  child.wait(timeout=10)
               except subprocess.TimeoutExpired:
                   os.killpg(child.pid, signal.SIGKILL)
-                  status = child.wait()
-          finally:
-              stop_sampling.set()
-              sampler.join()
-          events_path = phase_file.with_suffix(".jsonl")
-          events = [json.loads(line) for line in events_path.read_text().splitlines()] if events_path.exists() else []
-          print("phase boundaries:", json.dumps(events))
-          print("phase cgroup samples:", json.dumps(phase_samples))
-          growth_path = phase_file.with_suffix(".runtime.jsonl")
-          if growth_path.exists():
-              growth_events = [json.loads(line) for line in growth_path.read_text().splitlines()]
-              print("runtime path and memory:", json.dumps(growth_events))
-          else:
-              growth_events = []
-          print("cgroup after:", json.dumps(memory_snapshot()))
+                  child.wait()
+              status = 124
+          print("cgroup after:", json.dumps(memory()))
           print(json.dumps({
               "pytest_returncode": status,
-              "timed_out": timed_out,
               "elapsed_seconds": round(time.monotonic() - start, 2),
               "child_peak_rss_kib": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
           }))
-          expected_phases = [
-              "numpy_reference", "synthesis", "post_synthesis",
-              "statevector_execution", "state_comparison", "teardown",
-          ]
-          if status == 0 and (
-              [event["phase"] for event in events] != expected_phases
-              or not {"numpy_reference", "synthesis", "statevector_execution"} <= phase_samples.keys()
-              or not any(event["label"] == "runtime_result" for event in growth_events)
-          ):
-              raise SystemExit("Missing required phase markers or memory samples")
-          sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
+          sys.exit(status if status >= 0 else 128 - status)
           PY
-          failed=0
-          for mode in baseline candidate; do
-            if [[ "$mode" == candidate ]]; then
-              git fetch --no-tags --depth=1 origin "$FQ_DIAGNOSTIC_CANDIDATE"
-              git checkout --detach "$FQ_DIAGNOSTIC_CANDIDATE"
-              test "$(git rev-parse HEAD)" = "$FQ_DIAGNOSTIC_CANDIDATE"
-            fi
-            echo "$mode source: $(git rev-parse HEAD)"
-            export COVERAGE_FILE="$report/.coverage-$mode"
-            if ! python -u "$report/run.py" "$mode" 2>&1 | tee "$report/$mode.log"; then
-              failed=1
-            fi
-            if ! grep -Fq '"pytest_returncode": 0' "$report/$mode.log" ||
-               ! grep -Eq '1 passed in' "$report/$mode.log"; then
-              echo "Missing successful pytest diagnostic receipt for $mode" >&2
-              failed=1
-            fi
-          done
-          python3 - "$report" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-
-          def result(mode):
-              file = Path(sys.argv[1], f"phase-{mode}.runtime.jsonl")
-              rows = [json.loads(line) for line in file.read_text().splitlines()]
-              return next(row for row in rows if row["label"] == "runtime_result")
-
-          baseline, candidate = result("baseline"), result("candidate")
-          assert baseline["buffered_cx_sequences"] == 0
-          assert candidate["buffered_cx_sequences"] > 0
-          assert baseline["execution_path"] == candidate["execution_path"] == "local_statevector"
-          assert baseline["state_sha256"] == candidate["state_sha256"]
-          print("Full statevector bytes match; candidate reused CX scratch", candidate["buffered_cx_sequences"], "times")
-          PY
-          exit "$failed"
+          if ! python -u "$report/replay.py" collect > "$report/collection.log" 2>&1; then
+            tail -80 "$report/collection.log"
+            exit 1
+          fi
+          grep -F 'Reconstructed' "$report/collection.log"
+          python -u "$report/replay.py" run 2>&1 | tee "$report/four-worker.log"
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
         with:
-          name: issue-1318-linux-diagnostic
-          path: ${{ env.FQ_1318_REPORT }}/*.log
+          name: issue-1318-four-worker-diagnostic
+          path: |
+            ${{ env.FQ_1318_REPORT }}/four-worker.log
+            ${{ env.FQ_1318_REPORT }}/historical.txt
+            ${{ env.FQ_1318_REPORT }}/matched.txt
+            ${{ env.FQ_1318_REPORT }}/uncollected.txt
           retention-days: 7
