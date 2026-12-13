@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 hosted Linux wide-state phase profile"
+run-name: "Issue #1318 synthesis and statevector memory profile"
 
 on:
   workflow_dispatch:
@@ -82,22 +82,41 @@ jobs:
               if item.name != "test_wide_full_state_at_original_first_time":
                   yield
                   return
-              original = item.module.quantum.evolve
+              quantum = item.module.quantum
+              original_evolve = quantum.evolve
+              original_synthesize = quantum.synth.synthesize
+              original_run = quantum.fq.run
 
-              @wraps(original)
-              def traced(*args, **kwargs):
-                  mark("flagquantum_evolution")
+              @wraps(original_synthesize)
+              def traced_synthesize(*args, **kwargs):
+                  mark("synthesis")
                   try:
-                      return original(*args, **kwargs)
+                      return original_synthesize(*args, **kwargs)
                   finally:
+                      mark("post_synthesis")
+
+              @wraps(original_run)
+              def traced_run(*args, **kwargs):
+                  mark("statevector_execution")
+                  return original_run(*args, **kwargs)
+
+              @wraps(original_evolve)
+              def traced_evolve(*args, **kwargs):
+                  quantum.synth.synthesize = traced_synthesize
+                  quantum.fq.run = traced_run
+                  try:
+                      return original_evolve(*args, **kwargs)
+                  finally:
+                      quantum.synth.synthesize = original_synthesize
+                      quantum.fq.run = original_run
                       mark("state_comparison")
 
-              item.module.quantum.evolve = traced
+              quantum.evolve = traced_evolve
               mark("numpy_reference")
               try:
                   yield
               finally:
-                  item.module.quantum.evolve = original
+                  quantum.evolve = original_evolve
                   mark("teardown")
           PY
           cat > "$report/run.py" <<'PY'
@@ -197,10 +216,13 @@ jobs:
               "elapsed_seconds": round(time.monotonic() - start, 2),
               "child_peak_rss_kib": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
           }))
-          expected_phases = {"numpy_reference", "flagquantum_evolution", "state_comparison", "teardown"}
+          expected_phases = [
+              "numpy_reference", "synthesis", "post_synthesis",
+              "statevector_execution", "state_comparison", "teardown",
+          ]
           if status == 0 and (
-              {event["phase"] for event in events} != expected_phases
-              or not {"numpy_reference", "flagquantum_evolution"} <= phase_samples.keys()
+              [event["phase"] for event in events] != expected_phases
+              or not {"numpy_reference", "synthesis", "statevector_execution"} <= phase_samples.keys()
           ):
               raise SystemExit("Missing required phase markers or memory samples")
           sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
