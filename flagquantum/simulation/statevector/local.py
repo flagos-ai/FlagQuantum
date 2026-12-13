@@ -51,6 +51,7 @@ from .controlled_phase import (
     _apply_hadamard_controlled_phase_graph_cpu,
     _controlled_phase_graph_factors_cpu,
 )
+from .cx_sequence_cpu import try_apply_buffered_cpu_cx_sequence
 from .cz_graph import _apply_cz_graph_cpu, _cached_cz_graph_signs, _cz_graph_signs_cpu
 from .dense_fusion_cpu import _apply_cx_rzz_swap_sequence
 from .execution_metrics import initial_runtime_metrics
@@ -554,6 +555,11 @@ def _apply_cx_sequence(
         return _apply_cx_sequence_gather(
             state, step.controls, step.targets, circuit.n_qubits
         )
+    buffered = try_apply_buffered_cpu_cx_sequence(
+        state, step.controls, step.targets, circuit.n_qubits
+    )
+    if buffered is not None:
+        return buffered
     for control, target in zip(step.controls, step.targets, strict=True):
         state = _apply_cx_permutation(state, (control, target), circuit.n_qubits)
     return state

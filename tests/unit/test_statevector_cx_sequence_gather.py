@@ -26,6 +26,9 @@ import torch
 import flagquantum as fq
 from flagquantum.simulation.statevector import local as statevector_local
 from flagquantum.simulation.statevector import operations as statevector_operations
+from flagquantum.simulation.statevector.cx_sequence_cpu import (
+    try_apply_buffered_cpu_cx_sequence,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -218,6 +221,48 @@ def test_a_sequence_below_the_threshold_stays_on_the_per_gate_loop(
 
     assert dict(circuit._last_statevector_runtime)["triton_cx_sequence_regions"] == 1
     assert calls == []
+
+
+def test_wide_cpu_cx_sequence_reuses_a_buffer_without_changing_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    n_qubits = 20
+    controls, targets = (0, 19, 9), (19, 2, 8)
+    state = normalized_input(n_wires=n_qubits, bsz=2, dtype=torch.complex128)
+    original = state.clone()
+    expected = per_gate_loop(state, controls, targets, n_qubits)
+    circuit = fq.Circuit(n_qubits, bsz=2, device="cpu", dtype=torch.complex128)
+    step = statevector_local._StatevectorCXSequenceStep(controls, targets)
+
+    def unexpected_gate(*args, **kwargs):
+        pytest.fail("the wide, non-differentiable sequence should reuse scratch")
+
+    monkeypatch.setattr(statevector_local, "_apply_cx_permutation", unexpected_gate)
+    actual = statevector_local._apply_cx_sequence(circuit, step, state)
+
+    assert torch.equal(actual, expected)
+    assert torch.equal(state, original)
+    assert actual.data_ptr() != state.data_ptr()
+
+
+def test_buffered_cpu_cx_sequence_defers_differentiable_inputs() -> None:
+    n_qubits = 20
+    state = torch.zeros((1, 1 << n_qubits), dtype=torch.complex64)
+    controls, targets = (0, 19), (19, 0)
+
+    assert (
+        try_apply_buffered_cpu_cx_sequence(
+            state.requires_grad_(), controls, targets, n_qubits
+        )
+        is None
+    )
+    primal = state.detach()
+    with torch.autograd.forward_ad.dual_level():
+        dual = torch.autograd.forward_ad.make_dual(primal, torch.ones_like(primal))
+        assert (
+            try_apply_buffered_cpu_cx_sequence(dual, controls, targets, n_qubits)
+            is None
+        )
 
 
 def test_the_switch_restores_the_per_gate_loop(monkeypatch: pytest.MonkeyPatch) -> None:
