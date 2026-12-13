@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 hosted Linux wide-state diagnostic"
+run-name: "Issue #1318 hosted Linux wide-state phase profile"
 
 on:
   workflow_dispatch:
@@ -44,6 +44,62 @@ jobs:
           report="$(mktemp -d "$RUNNER_TEMP/fq-1318.XXXXXXXX")"
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
           export COVERAGE_FILE="$report/.coverage"
+          cat > "$report/fq1318_phases.py" <<'PY'
+          import json
+          import os
+          import time
+          from functools import wraps
+          from pathlib import Path
+
+          import pytest
+
+          phase_file = Path(os.environ["FQ1318_PHASE_FILE"])
+          events = phase_file.with_suffix(".jsonl")
+          cgroup = Path(os.environ["FQ1318_CGROUP"])
+
+          def mark(phase):
+              status = {}
+              for line in Path("/proc/self/status").read_text().splitlines():
+                  if line.startswith(("VmRSS:", "VmHWM:")):
+                      key, value = line.split(":", 1)
+                      status[key] = int(value.split()[0])
+              event = {
+                  "phase": phase,
+                  "monotonic": time.monotonic(),
+                  "worker_rss_kib": status.get("VmRSS"),
+                  "worker_high_water_kib": status.get("VmHWM"),
+                  "cgroup_current_bytes": int((cgroup / "memory.current").read_text()),
+                  "cgroup_high_water_bytes": int((cgroup / "memory.peak").read_text()),
+              }
+              with events.open("a") as log:
+                  log.write(json.dumps(event) + "\n")
+              temporary = phase_file.with_suffix(".new")
+              temporary.write_text(phase)
+              temporary.replace(phase_file)
+
+          @pytest.hookimpl(hookwrapper=True)
+          def pytest_runtest_call(item):
+              if item.name != "test_wide_full_state_at_original_first_time":
+                  yield
+                  return
+              original = item.module.quantum.evolve
+
+              @wraps(original)
+              def traced(*args, **kwargs):
+                  mark("flagquantum_evolution")
+                  try:
+                      return original(*args, **kwargs)
+                  finally:
+                      mark("state_comparison")
+
+              item.module.quantum.evolve = traced
+              mark("numpy_reference")
+              try:
+                  yield
+              finally:
+                  item.module.quantum.evolve = original
+                  mark("teardown")
+          PY
           cat > "$report/run.py" <<'PY'
           import json
           import os
@@ -52,6 +108,7 @@ jobs:
           import subprocess
           import sys
           import time
+          from threading import Event, Thread
           from pathlib import Path
 
           import coverage
@@ -86,10 +143,35 @@ jobs:
               sys.executable, "-m", "pytest", "-vv", node,
               "-n", "1", "--dist=worksteal", "--cov=flagquantum", "--cov-report=",
               "-p", "tools.ci.pytest_stack_watchdog", "--fq-stack-dump-after=300",
+              "-p", "fq1318_phases",
               "-o", "faulthandler_timeout=0",
           ]
+          phase_file = Path(__file__).with_name("phase")
+          phase_file.write_text("setup")
+          env = dict(
+              os.environ,
+              FQ1318_PHASE_FILE=str(phase_file),
+              FQ1318_CGROUP=str(cgroup),
+              PYTHONPATH=os.pathsep.join(filter(None, (
+                  str(phase_file.parent), os.environ.get("PYTHONPATH"),
+              ))),
+          )
+          stop_sampling = Event()
+          phase_samples = {}
+
+          def sample_memory():
+              while not stop_sampling.is_set():
+                  phase = phase_file.read_text()
+                  value = int((cgroup / "memory.current").read_text())
+                  sample = phase_samples.setdefault(phase, {"samples": 0, "peak_bytes": 0})
+                  sample["samples"] += 1
+                  sample["peak_bytes"] = max(sample["peak_bytes"], value)
+                  stop_sampling.wait(0.1)
+
           start = time.monotonic()
-          child = subprocess.Popen(command, start_new_session=True)
+          sampler = Thread(target=sample_memory, daemon=True)
+          sampler.start()
+          child = subprocess.Popen(command, env=env, start_new_session=True)
           timed_out = False
           try:
               status = child.wait(timeout=600)
@@ -101,6 +183,13 @@ jobs:
               except subprocess.TimeoutExpired:
                   os.killpg(child.pid, signal.SIGKILL)
                   status = child.wait()
+          finally:
+              stop_sampling.set()
+              sampler.join()
+          events_path = phase_file.with_suffix(".jsonl")
+          events = [json.loads(line) for line in events_path.read_text().splitlines()] if events_path.exists() else []
+          print("phase boundaries:", json.dumps(events))
+          print("phase cgroup samples:", json.dumps(phase_samples))
           print("cgroup after:", json.dumps(memory_snapshot()))
           print(json.dumps({
               "pytest_returncode": status,
@@ -108,6 +197,12 @@ jobs:
               "elapsed_seconds": round(time.monotonic() - start, 2),
               "child_peak_rss_kib": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
           }))
+          expected_phases = {"numpy_reference", "flagquantum_evolution", "state_comparison", "teardown"}
+          if status == 0 and (
+              {event["phase"] for event in events} != expected_phases
+              or not {"numpy_reference", "flagquantum_evolution"} <= phase_samples.keys()
+          ):
+              raise SystemExit("Missing required phase markers or memory samples")
           sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
           PY
           python -u "$report/run.py" 2>&1 | tee "$report/linux-coverage.log"
