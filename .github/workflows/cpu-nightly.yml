@@ -44,7 +44,7 @@ jobs:
           report="$(mktemp -d "$RUNNER_TEMP/fq-1318.XXXXXXXX")"
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
           export COVERAGE_FILE="$report/.coverage"
-          python -u - <<'PY' 2>&1 | tee "$report/linux-coverage.log"
+          cat > "$report/run.py" <<'PY'
           import json
           import os
           import resource
@@ -110,6 +110,12 @@ jobs:
           }))
           sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
           PY
+          python -u "$report/run.py" 2>&1 | tee "$report/linux-coverage.log"
+          if ! grep -Fq '"pytest_returncode": 0' "$report/linux-coverage.log" ||
+             ! grep -Eq '1 passed in' "$report/linux-coverage.log"; then
+            echo "Missing successful pytest diagnostic receipt" >&2
+            exit 1
+          fi
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
         with:
