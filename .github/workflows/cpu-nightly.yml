@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 Linux wide-state diagnostic"
+run-name: "Issue #1318 hosted Linux wide-state diagnostic"
 
 on:
   workflow_dispatch:
@@ -9,35 +9,11 @@ permissions:
   packages: read
 
 jobs:
-  prepare-source:
+  wide-state-diagnostic:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
     concurrency:
       group: flagquantum-gh-5
       queue: max
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
-          persist-credentials: false
-      - name: Pack the exact source commit and tree
-        run: |
-          set -o pipefail
-          test "$(git rev-parse HEAD)" = 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
-          mkdir -p "$RUNNER_TEMP/fq-1318-source"
-          git rev-parse HEAD > "$RUNNER_TEMP/fq-1318-source/source.sha"
-          git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$RUNNER_TEMP/fq-1318-source/source.pack"
-      - uses: ./.github/actions/upload-artifact
-        timeout-minutes: 5
-        with:
-          name: issue-1318-source
-          path: ${{ runner.temp }}/fq-1318-source
-          retention-days: 1
-          compression-level: 0
-
-  wide-state-diagnostic:
-    needs: prepare-source
-    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-10-cpu03-validation]
     timeout-minutes: 22
     env:
       COVERAGE_CORE: sysmon
@@ -48,36 +24,19 @@ jobs:
       JAX_PLATFORMS: cpu
       FQ_DIAGNOSTIC_SOURCE: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
     steps:
-      - uses: actions/download-artifact@v8.0.2
-        timeout-minutes: 5
+      - uses: actions/checkout@v5
         with:
-          name: issue-1318-source
-          path: ${{ runner.temp }}/fq-1318-source-${{ github.run_id }}-${{ github.run_attempt }}
-          digest-mismatch: error
-      - name: Restore and verify the exact source commit
-        env:
-          SOURCE_DIR: ${{ runner.temp }}/fq-1318-source-${{ github.run_id }}-${{ github.run_attempt }}
+          ref: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
+          persist-credentials: false
+      - name: Verify exact Linux source
         run: |
-          test "$RUNNER_NAME" = fq-bw1100-10-cpu03
-          test "$(cat "$SOURCE_DIR/source.sha")" = "$FQ_DIAGNOSTIC_SOURCE"
-          if [ ! -d .git ]; then
-            git init .
-          fi
-          git index-pack --stdin < "$SOURCE_DIR/source.pack"
-          if [ "$(git config --get core.sparseCheckout || :)" = true ]; then
-            git sparse-checkout disable
-          fi
-          printf '%s\n' "$FQ_DIAGNOSTIC_SOURCE" >> .git/shallow
-          sort -u .git/shallow -o .git/shallow
-          git checkout --force --detach "$FQ_DIAGNOSTIC_SOURCE"
-          git clean -ffdx
           test "$(git rev-parse HEAD)" = "$FQ_DIAGNOSTIC_SOURCE"
           echo "Source $(git rev-parse HEAD); runner $RUNNER_NAME"
       - uses: ./.github/actions/offline-cpu
         with:
           profile: coverage-py3.12
           registry-token: ${{ github.token }}
-          require-cached: "true"
+          require-cached: "false"
       - name: Run the unchanged 20-qubit coverage test
         timeout-minutes: 12
         shell: bash
