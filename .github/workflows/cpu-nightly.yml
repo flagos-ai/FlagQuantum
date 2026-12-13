@@ -1,73 +1,116 @@
-# SPDX-License-Identifier: Apache-2.0
-# Adapted from Qualtran v0.7.0 .github/workflows/nightly.yaml, Google LLC.
-
 name: Nightly CPU
+run-name: "Issue #1318 Linux wide-state diagnostic"
 
 on:
-  schedule:
-    - cron: "0 11 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-
-# Retain readings of main instead of cancelling a superseded revision.
-concurrency:
-  group: flagquantum-nightly-${{ github.ref }}
-  cancel-in-progress: false
-  queue: max
+  packages: read
 
 jobs:
-  nightly-cpu:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    concurrency:
-      group: flagquantum-gh-4
-      queue: max
+  wide-state-diagnostic:
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-10-cpu03-validation]
+    timeout-minutes: 22
     env:
+      COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
-      NUMBA_NUM_THREADS: "1"
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
-      PYTEST_ADDOPTS: "-n 0 --durations=10"
+      FQ_DIAGNOSTIC_SOURCE: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - name: Verify the source and runner
+        run: |
+          test "$(git rev-parse HEAD)" = "$FQ_DIAGNOSTIC_SOURCE"
+          test "$RUNNER_NAME" = fq-bw1100-10-cpu03
+          echo "Source $(git rev-parse HEAD); runner $RUNNER_NAME"
+      - uses: ./.github/actions/offline-cpu
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            config/dependency-policy.toml
-            docs/development/ftqc_source_inventory.csv
-      - uses: ./.github/actions/isolated-python
-      - uses: ./.github/actions/install-cpu-torch
-        timeout-minutes: 8
-      - name: Install native test dependencies and policy-owned references
+          profile: coverage-py3.12
+          registry-token: ${{ github.token }}
+          require-cached: "true"
+      - name: Run the unchanged 20-qubit coverage test
+        timeout-minutes: 12
         shell: bash
-        timeout-minutes: 20
         run: |
-          python -m pip install --no-build-isolation -e '.[dev,jax,viz,interop-all]'
-          python -m pip install -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference)
-          python -m pip check
-      - uses: ./.github/actions/prepare-ftqc-reference-inputs
-        timeout-minutes: 7
-      - name: Verify native prerequisites
-        run: |
-          python - <<'PYTHON'
-          from importlib.metadata import version
+          report="$(mktemp -d "$RUNNER_TEMP/fq-1318.XXXXXXXX")"
+          echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
+          export COVERAGE_FILE="$report/.coverage"
+          python -u - <<'PY' 2>&1 | tee "$report/linux-coverage.log"
+          import json
+          import os
+          import resource
+          import signal
+          import subprocess
+          import sys
+          import time
+          from pathlib import Path
 
+          import coverage
           import torch
-          import kickmix
 
-          assert version("qualtran") == "0.7.0"
-          assert kickmix.__version__ == "0.1" and hasattr(kickmix, "Simulator")
-          assert torch.version.cuda is None and "+cpu" in torch.__version__
-          PYTHON
-      - name: Run the complete CPU nightly tier
-        timeout-minutes: 90
-        run: python tools/ci/ci_tier.py nightly
+          cgroup = Path("/sys/fs/cgroup")
+          for line in Path("/proc/self/cgroup").read_text().splitlines():
+              if line.startswith("0::"):
+                  nested = cgroup / line[3:].lstrip("/")
+                  if (nested / "memory.events").is_file():
+                      cgroup = nested
+                  break
+
+          def memory_snapshot():
+              result = {}
+              for name in ("memory.current", "memory.max", "memory.peak", "memory.events"):
+                  try:
+                      result[name] = (cgroup / name).read_text().strip()
+                  except OSError as error:
+                      result[name] = error.strerror
+              return result
+
+          print(f"Python {sys.version}; Torch {torch.__version__}; coverage {coverage.__version__}")
+          assert torch.version.cuda is None
+          before = memory_snapshot()
+          print("cgroup before:", json.dumps(before))
+          node = (
+              "tests/integration/test_synthesis_glued_trees_notebook.py"
+              "::test_wide_full_state_at_original_first_time"
+          )
+          command = [
+              sys.executable, "-m", "pytest", "-vv", node,
+              "-n", "1", "--dist=worksteal", "--cov=flagquantum", "--cov-report=",
+              "-p", "tools.ci.pytest_stack_watchdog", "--fq-stack-dump-after=300",
+              "-o", "faulthandler_timeout=0",
+          ]
+          start = time.monotonic()
+          child = subprocess.Popen(command, start_new_session=True)
+          timed_out = False
+          try:
+              status = child.wait(timeout=600)
+          except subprocess.TimeoutExpired:
+              timed_out = True
+              os.killpg(child.pid, signal.SIGTERM)
+              try:
+                  status = child.wait(timeout=10)
+              except subprocess.TimeoutExpired:
+                  os.killpg(child.pid, signal.SIGKILL)
+                  status = child.wait()
+          print("cgroup after:", json.dumps(memory_snapshot()))
+          print(json.dumps({
+              "pytest_returncode": status,
+              "timed_out": timed_out,
+              "elapsed_seconds": round(time.monotonic() - start, 2),
+              "child_peak_rss_kib": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+          }))
+          sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
+          PY
+      - uses: ./.github/actions/upload-artifact
+        if: ${{ always() && env.FQ_1318_REPORT != '' }}
+        with:
+          name: issue-1318-linux-diagnostic
+          path: ${{ env.FQ_1318_REPORT }}/linux-coverage.log
+          retention-days: 7
