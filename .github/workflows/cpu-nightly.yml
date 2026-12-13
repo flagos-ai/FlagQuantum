@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 paired glibc allocation diagnostic"
+run-name: "Issue #1318 paired CPU CX scratch validation"
 
 on:
   workflow_dispatch:
@@ -23,6 +23,7 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
       FQ_DIAGNOSTIC_SOURCE: 17cc50315c00c372295d1eabfc0ccdb02cb95bcb
+      FQ_DIAGNOSTIC_CANDIDATE: de76d92fccc42c4e5ce51ad227e1528855e271bf
     steps:
       - uses: actions/checkout@v5
         with:
@@ -45,6 +46,7 @@ jobs:
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
           cat > "$report/fq1318_phases.py" <<'PY'
           import ctypes
+          import hashlib
           import json
           import os
           import sys
@@ -159,21 +161,40 @@ jobs:
 
               @wraps(original_run)
               def traced_run(*args, **kwargs):
+                  from flagquantum.simulation.statevector import local
+
                   mark("statevector_execution")
                   thread_id = get_ident()
                   runtime_snapshot("run_enter", thread_id)
                   stop = Event()
                   monitor = Thread(target=monitor_growth, args=(stop, thread_id), daemon=True)
                   monitor.start()
+                  buffered = getattr(local, "try_apply_buffered_cpu_cx_sequence", None)
+                  buffered_calls = 0
+
+                  def traced_buffered(*args, **kwargs):
+                      nonlocal buffered_calls
+                      result = buffered(*args, **kwargs)
+                      if result is not None:
+                          buffered_calls += 1
+                      return result
+
+                  if buffered is not None:
+                      local.try_apply_buffered_cpu_cx_sequence = traced_buffered
                   try:
                       result = original_run(*args, **kwargs)
+                      amplitudes = result.statevector().detach().contiguous().numpy()
                       with growth_log.open("a") as log:
                           log.write(json.dumps({
                               "label": "runtime_result",
                               "execution_path": result.runtime.get("execution_path"),
+                              "buffered_cx_sequences": buffered_calls,
+                              "state_sha256": hashlib.sha256(memoryview(amplitudes).cast("B")).hexdigest(),
                           }) + "\n")
                       return result
                   finally:
+                      if buffered is not None:
+                          local.try_apply_buffered_cpu_cx_sequence = buffered
                       stop.set()
                       monitor.join()
                       runtime_snapshot("run_return", thread_id)
@@ -231,8 +252,8 @@ jobs:
           print(f"Python {sys.version}; Torch {torch.__version__}; coverage {coverage.__version__}")
           assert torch.version.cuda is None
           mode = sys.argv[1]
-          assert mode in {"default", "fixed-mmap-threshold"}
-          print("allocator mode:", mode)
+          assert mode in {"baseline", "candidate"}
+          print("source mode:", mode)
           before = memory_snapshot()
           print("cgroup before:", json.dumps(before))
           node = (
@@ -256,10 +277,7 @@ jobs:
                   str(phase_file.parent), os.environ.get("PYTHONPATH"),
               ))),
           )
-          if mode == "fixed-mmap-threshold":
-              env["MALLOC_MMAP_THRESHOLD_"] = "131072"
-          else:
-              env.pop("MALLOC_MMAP_THRESHOLD_", None)
+          env.pop("MALLOC_MMAP_THRESHOLD_", None)
           stop_sampling = Event()
           phase_samples = {}
 
@@ -320,7 +338,13 @@ jobs:
           sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
           PY
           failed=0
-          for mode in default fixed-mmap-threshold; do
+          for mode in baseline candidate; do
+            if [[ "$mode" == candidate ]]; then
+              git fetch --no-tags --depth=1 origin "$FQ_DIAGNOSTIC_CANDIDATE"
+              git checkout --detach "$FQ_DIAGNOSTIC_CANDIDATE"
+              test "$(git rev-parse HEAD)" = "$FQ_DIAGNOSTIC_CANDIDATE"
+            fi
+            echo "$mode source: $(git rev-parse HEAD)"
             export COVERAGE_FILE="$report/.coverage-$mode"
             if ! python -u "$report/run.py" "$mode" 2>&1 | tee "$report/$mode.log"; then
               failed=1
@@ -331,6 +355,23 @@ jobs:
               failed=1
             fi
           done
+          python3 - "$report" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          def result(mode):
+              file = Path(sys.argv[1], f"phase-{mode}.runtime.jsonl")
+              rows = [json.loads(line) for line in file.read_text().splitlines()]
+              return next(row for row in rows if row["label"] == "runtime_result")
+
+          baseline, candidate = result("baseline"), result("candidate")
+          assert baseline["buffered_cx_sequences"] == 0
+          assert candidate["buffered_cx_sequences"] > 0
+          assert baseline["execution_path"] == candidate["execution_path"] == "local_statevector"
+          assert baseline["state_sha256"] == candidate["state_sha256"]
+          print("Full statevector bytes match; candidate reused CX scratch", candidate["buffered_cx_sequences"], "times")
+          PY
           exit "$failed"
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
