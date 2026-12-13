@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 statevector allocation diagnostics"
+run-name: "Issue #1318 paired glibc allocation diagnostic"
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ jobs:
     concurrency:
       group: flagquantum-gh-5
       queue: max
-    timeout-minutes: 22
+    timeout-minutes: 29
     env:
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
@@ -38,12 +38,11 @@ jobs:
           registry-token: ${{ github.token }}
           require-cached: "false"
       - name: Run the unchanged 20-qubit coverage test
-        timeout-minutes: 12
+        timeout-minutes: 23
         shell: bash
         run: |
           report="$(mktemp -d "$RUNNER_TEMP/fq-1318.XXXXXXXX")"
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
-          export COVERAGE_FILE="$report/.coverage"
           cat > "$report/fq1318_phases.py" <<'PY'
           import ctypes
           import json
@@ -59,7 +58,7 @@ jobs:
           phase_file = Path(os.environ["FQ1318_PHASE_FILE"])
           events = phase_file.with_suffix(".jsonl")
           cgroup = Path(os.environ["FQ1318_CGROUP"])
-          growth_log = phase_file.with_name("runtime-memory.jsonl")
+          growth_log = phase_file.with_suffix(".runtime.jsonl")
           step_bytes = 256 * 1024**2
 
           class Mallinfo(ctypes.Structure):
@@ -231,6 +230,9 @@ jobs:
 
           print(f"Python {sys.version}; Torch {torch.__version__}; coverage {coverage.__version__}")
           assert torch.version.cuda is None
+          mode = sys.argv[1]
+          assert mode in {"default", "fixed-mmap-threshold"}
+          print("allocator mode:", mode)
           before = memory_snapshot()
           print("cgroup before:", json.dumps(before))
           node = (
@@ -244,7 +246,7 @@ jobs:
               "-p", "fq1318_phases",
               "-o", "faulthandler_timeout=0",
           ]
-          phase_file = Path(__file__).with_name("phase")
+          phase_file = Path(__file__).with_name(f"phase-{mode}")
           phase_file.write_text("setup")
           env = dict(
               os.environ,
@@ -254,6 +256,10 @@ jobs:
                   str(phase_file.parent), os.environ.get("PYTHONPATH"),
               ))),
           )
+          if mode == "fixed-mmap-threshold":
+              env["MALLOC_MMAP_THRESHOLD_"] = "131072"
+          else:
+              env.pop("MALLOC_MMAP_THRESHOLD_", None)
           stop_sampling = Event()
           phase_samples = {}
 
@@ -288,7 +294,7 @@ jobs:
           events = [json.loads(line) for line in events_path.read_text().splitlines()] if events_path.exists() else []
           print("phase boundaries:", json.dumps(events))
           print("phase cgroup samples:", json.dumps(phase_samples))
-          growth_path = phase_file.with_name("runtime-memory.jsonl")
+          growth_path = phase_file.with_suffix(".runtime.jsonl")
           if growth_path.exists():
               growth_events = [json.loads(line) for line in growth_path.read_text().splitlines()]
               print("runtime path and memory:", json.dumps(growth_events))
@@ -313,15 +319,22 @@ jobs:
               raise SystemExit("Missing required phase markers or memory samples")
           sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
           PY
-          python -u "$report/run.py" 2>&1 | tee "$report/linux-coverage.log"
-          if ! grep -Fq '"pytest_returncode": 0' "$report/linux-coverage.log" ||
-             ! grep -Eq '1 passed in' "$report/linux-coverage.log"; then
-            echo "Missing successful pytest diagnostic receipt" >&2
-            exit 1
-          fi
+          failed=0
+          for mode in default fixed-mmap-threshold; do
+            export COVERAGE_FILE="$report/.coverage-$mode"
+            if ! python -u "$report/run.py" "$mode" 2>&1 | tee "$report/$mode.log"; then
+              failed=1
+            fi
+            if ! grep -Fq '"pytest_returncode": 0' "$report/$mode.log" ||
+               ! grep -Eq '1 passed in' "$report/$mode.log"; then
+              echo "Missing successful pytest diagnostic receipt for $mode" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
         with:
           name: issue-1318-linux-diagnostic
-          path: ${{ env.FQ_1318_REPORT }}/linux-coverage.log
+          path: ${{ env.FQ_1318_REPORT }}/*.log
           retention-days: 7
