@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 synthesis and statevector memory profile"
+run-name: "Issue #1318 statevector allocation diagnostics"
 
 on:
   workflow_dispatch:
@@ -45,17 +45,80 @@ jobs:
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
           export COVERAGE_FILE="$report/.coverage"
           cat > "$report/fq1318_phases.py" <<'PY'
+          import ctypes
           import json
           import os
+          import sys
           import time
           from functools import wraps
           from pathlib import Path
+          from threading import Event, Thread, get_ident
 
           import pytest
 
           phase_file = Path(os.environ["FQ1318_PHASE_FILE"])
           events = phase_file.with_suffix(".jsonl")
           cgroup = Path(os.environ["FQ1318_CGROUP"])
+          growth_log = phase_file.with_name("runtime-memory.jsonl")
+          step_bytes = 256 * 1024**2
+
+          class Mallinfo(ctypes.Structure):
+              _fields_ = [(name, ctypes.c_size_t) for name in (
+                  "arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks",
+                  "fsmblks", "uordblks", "fordblks", "keepcost",
+              )]
+
+          mallinfo = ctypes.CDLL(None).mallinfo2
+          mallinfo.restype = Mallinfo
+          mallinfo.argtypes = []
+
+          def proc_kib(path, keys):
+              values = {}
+              for line in Path(path).read_text().splitlines():
+                  key, _, value = line.partition(":")
+                  if key in keys:
+                      values[key] = int(value.split()[0])
+              return values
+
+          def runtime_snapshot(label, thread_id):
+              frame = sys._current_frames().get(thread_id)
+              stack = []
+              step = None
+              while frame is not None and len(stack) < 18:
+                  filename = frame.f_code.co_filename
+                  index = filename.find("/flagquantum/")
+                  stack.append([
+                      filename[index + 1:] if index >= 0 else Path(filename).name,
+                      frame.f_code.co_name, frame.f_lineno,
+                  ])
+                  if frame.f_code.co_name == "_execute_statevector_program":
+                      current_step = frame.f_locals.get("step")
+                      step = None if current_step is None else type(current_step).__name__
+                  frame = frame.f_back
+              memory = mallinfo()
+              event = {
+                  "label": label, "monotonic": time.monotonic(), "pid": os.getpid(),
+                  "cgroup_bytes": int((cgroup / "memory.current").read_text()),
+                  "rollup_kib": proc_kib("/proc/self/smaps_rollup", {
+                      "Rss", "Anonymous", "Private_Dirty", "Swap",
+                  }),
+                  "allocator_bytes": {
+                      key: getattr(memory, key)
+                      for key in ("arena", "hblkhd", "uordblks", "fordblks")
+                  },
+                  "program_step_type": step,
+                  "active_python_stack": stack,
+              }
+              with growth_log.open("a") as log:
+                  log.write(json.dumps(event) + "\n")
+
+          def monitor_growth(stop, thread_id):
+              high = proc_kib("/proc/self/status", {"VmRSS"})["VmRSS"] * 1024
+              while not stop.wait(0.05):
+                  current = proc_kib("/proc/self/status", {"VmRSS"})["VmRSS"] * 1024
+                  if current >= high + step_bytes:
+                      high = current
+                      runtime_snapshot("rss_growth", thread_id)
 
           def mark(phase):
               status = {}
@@ -98,7 +161,23 @@ jobs:
               @wraps(original_run)
               def traced_run(*args, **kwargs):
                   mark("statevector_execution")
-                  return original_run(*args, **kwargs)
+                  thread_id = get_ident()
+                  runtime_snapshot("run_enter", thread_id)
+                  stop = Event()
+                  monitor = Thread(target=monitor_growth, args=(stop, thread_id), daemon=True)
+                  monitor.start()
+                  try:
+                      result = original_run(*args, **kwargs)
+                      with growth_log.open("a") as log:
+                          log.write(json.dumps({
+                              "label": "runtime_result",
+                              "execution_path": result.runtime.get("execution_path"),
+                          }) + "\n")
+                      return result
+                  finally:
+                      stop.set()
+                      monitor.join()
+                      runtime_snapshot("run_return", thread_id)
 
               @wraps(original_evolve)
               def traced_evolve(*args, **kwargs):
@@ -209,6 +288,12 @@ jobs:
           events = [json.loads(line) for line in events_path.read_text().splitlines()] if events_path.exists() else []
           print("phase boundaries:", json.dumps(events))
           print("phase cgroup samples:", json.dumps(phase_samples))
+          growth_path = phase_file.with_name("runtime-memory.jsonl")
+          if growth_path.exists():
+              growth_events = [json.loads(line) for line in growth_path.read_text().splitlines()]
+              print("runtime path and memory:", json.dumps(growth_events))
+          else:
+              growth_events = []
           print("cgroup after:", json.dumps(memory_snapshot()))
           print(json.dumps({
               "pytest_returncode": status,
@@ -223,6 +308,7 @@ jobs:
           if status == 0 and (
               [event["phase"] for event in events] != expected_phases
               or not {"numpy_reference", "synthesis", "statevector_execution"} <= phase_samples.keys()
+              or not any(event["label"] == "runtime_result" for event in growth_events)
           ):
               raise SystemExit("Missing required phase markers or memory samples")
           sys.exit(124 if timed_out else status if status >= 0 else 128 - status)
