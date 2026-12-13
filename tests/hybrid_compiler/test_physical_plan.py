@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from flagquantum.compiler.artifacts import physical_plan
 from flagquantum.compiler.artifacts.physical_plan import (
     PhysicalPlanError,
     build_physical_circuit_plan,
@@ -91,6 +92,38 @@ def _legalize(
         coupling_map=coupling_map,
         routing_strategy="restore_after_each_gate",
     )
+
+
+def test_oversized_v4_output_is_rejected_before_building_instruction_records(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = CircuitIR(
+        2,
+        (Instruction("swap", (0, 1)), Instruction("cx", (1, 0))),
+        dtype="complex128",
+    )
+    legalization = _legalize(source, native_gates=("rx", "rz", "cz"))
+    block = legalization.native_block_optimization
+    assert block is not None and block.rewrites
+    program = replace(
+        legalization.program,
+        instructions=(Instruction("cz", (0, 1)),) * 4097,
+    )
+    oversized = replace(
+        legalization,
+        program=program,
+        schedule=replace(legalization.schedule, program=program),
+        native_block_optimization=replace(block, program=program),
+    )
+
+    def unexpected_record_build(*args, **kwargs):
+        pytest.fail("oversized output must be rejected before building lineage")
+
+    monkeypatch.setattr(
+        physical_plan, "_physical_instruction_records", unexpected_record_build
+    )
+    with pytest.raises(ValueError, match=r"^instructions exceeds record limit 4096$"):
+        build_physical_circuit_plan(oversized)
 
 
 def test_plan_retains_source_through_native_decomposition_without_topology() -> None:

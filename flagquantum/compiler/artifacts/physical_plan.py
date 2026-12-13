@@ -15,6 +15,7 @@ from ...core._compilation_evidence_v4 import (
     PhysicalInstructionEvidenceV4,
     PhysicalPlanEvidenceV4,
 )
+from ...core.artifacts.compilation._v4 import _array as _v4_record_array
 from ...errors import CompilationError
 from ..lowering.native_block_optimization import _identity as _block_identity
 from ..lowering.schedule_legalization import (
@@ -1069,6 +1070,11 @@ def build_physical_circuit_plan(
             raise PhysicalPlanError(
                 "routing pre-restore physical occupancy is inconsistent"
             )
+
+    if block is not None and block.rewrites:
+        # Each emitted instruction becomes one v4 output record. Check the
+        # schema limit before building either set of instruction records.
+        _v4_record_array(legalization.program.instructions, "instructions")
 
     baseline_records = _physical_instruction_records(
         legalization,
