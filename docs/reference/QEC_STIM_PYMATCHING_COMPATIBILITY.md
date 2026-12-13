@@ -19,7 +19,8 @@ See [the configuration records](../../artifacts/validation/qec_toric_distance_ac
 ## Installed memory-export evidence — 2026-11-20
 
 The [installed-wheel record](../../artifacts/validation/qec_sdk_free_main_acceptance_20261120.json)
-covers an offline macOS arm64 embedded wheel built from `main` at `e399353303bd`.
+covers an offline macOS arm64 embedded wheel built from `main` at
+`e399353303bd4b752c88686fe572cf0943e8801e`.
 With the Stim and PyMatching Python packages absent, the Repetition, Surface,
 Color and Toric distance-3 memory workflows passed. The Toric run covered 28
 configurations across distances 3, 5, 7, 9, 11, 13 and 15, X/Z readout and
