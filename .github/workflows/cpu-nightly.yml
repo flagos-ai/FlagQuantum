@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 extended verified source recovery and replay on BW1100"
+run-name: "Issue #1318 verified replay using the BW1100 data volume on BW1100"
 on:
   workflow_dispatch:
 permissions:
@@ -79,7 +79,20 @@ jobs:
           df -Pk / "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           test "$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')" -ge 1048576
           test "$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')" -ge 1048576
+      - name: Check for the verified merged commit in the slot's Git cache
+        id: cached-source
+        shell: bash
+        env:
+          GIT_NO_LAZY_FETCH: "1"
+        run: |
+          sha=05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+          if objects="$(git rev-list --objects --missing=print --no-walk "$sha" 2>/dev/null)" \
+              && [[ "$objects" == "$sha"$'\n'* ]] && ! grep -q '^?' <<< "$objects"; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+            echo "The original slot has the complete merged source tree."
+          fi
       - name: Recover source with the verified HTTP/1 range transport
+        if: steps.cached-source.outputs.complete != 'true'
         timeout-minutes: 18
         env:
           GH_TOKEN: ${{ github.token }}
@@ -152,13 +165,16 @@ jobs:
       - name: Restore and verify merged main
         env:
           SOURCE_DIR: ${{ runner.temp }}/fq-1318-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          CACHED_SOURCE: ${{ steps.cached-source.outputs.complete }}
         shell: bash
         run: |
-          test "$(cat "$SOURCE_DIR/source.sha")" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
-          if [ ! -d .git ]; then
-            git init .
+          if [[ "$CACHED_SOURCE" != true ]]; then
+            test "$(cat "$SOURCE_DIR/source.sha")" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+            if [ ! -d .git ]; then
+              git init .
+            fi
+            git index-pack --stdin < "$SOURCE_DIR/source.pack"
           fi
-          git index-pack --stdin < "$SOURCE_DIR/source.pack"
           if [ "$(git config --get core.sparseCheckout || :)" = true ]; then
             git sparse-checkout disable
           fi
@@ -174,6 +190,8 @@ jobs:
           require-cached: "true"
       - name: Replay historical coverage selection with four workers
         timeout-minutes: 23
+        env:
+          TMPDIR: ${{ runner.temp }}
         shell: bash
         run: |
           report="$(mktemp -d "$RUNNER_TEMP/fq-1318-shard.XXXXXXXX")"
