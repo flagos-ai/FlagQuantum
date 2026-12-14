@@ -16,7 +16,11 @@ from .resource_model import (
 
 @dataclass(frozen=True)
 class EmittedInstructionCounts:
-    """Syntactic counts before branch selection or execution."""
+    """Count emitted instructions before branch selection.
+
+    Each conditional count is a per-opcode upper bound on executions per shot.
+    Mutually exclusive branches can make that bound unattainable.
+    """
 
     declared_qubits: int
     instruction_qubits: int
@@ -24,6 +28,17 @@ class EmittedInstructionCounts:
     conditional: dict[str, int]
     observable_requests: int
     measurement_requests: int
+
+    def reserved_workspace_qubits(self, logical_width: int) -> int:
+        """Return declared qubits beyond the caller's logical register width."""
+        if (
+            type(logical_width) is not int
+            or not 0 <= logical_width <= self.declared_qubits
+        ):
+            raise ValueError(
+                f"Logical width must be an integer between 0 and {self.declared_qubits}"
+            )
+        return self.declared_qubits - logical_width
 
     @property
     def t_count(self) -> int:

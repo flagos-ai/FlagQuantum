@@ -274,6 +274,14 @@ instruction once, including conditional instructions, without resolving a
 measurement history. It reports the declared width, the number of qubits
 touched by instructions, and output requests separately.
 
+For a lowered dynamic circuit, `count_emitted_instructions(ir)` returns the
+same emitted counts directly. Each measurement and reset instruction counts
+once. Each conditional opcode count is an upper bound on executions per shot.
+For example, two mutually exclusive branches that each emit an X contribute
+two conditional X instructions even though only one runs per shot.
+Pass the logical width to `reserved_workspace_qubits` to subtract it from
+the declared IR width. This includes reserved qubits that no instruction uses.
+
 For example, continue with the preparation above:
 
 ```python
@@ -297,6 +305,7 @@ assert report.emitted.t_count == 100
 assert report.emitted.unconditional["measure"] == 25
 assert report.emitted.conditional == {"cz": 25}
 assert report.emitted.declared_qubits == 28
+assert report.emitted.reserved_workspace_qubits(logical_width=12) == work
 ```
 
 Reusable register models cover concrete unary QROM, Add,
