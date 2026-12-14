@@ -18,6 +18,8 @@ from flagquantum.compiler.construction.analysis.lifetimes import (
     LifetimeAnalysis,
     analyze_lifetimes,
 )
+from flagquantum.compiler.construction.codegen.borrowed_products import factor_products
+from flagquantum.compiler.construction.mcx import _dirty_mcx
 from flagquantum.compiler.construction.verification.bindings import verify_bindings
 from flagquantum.compiler.construction.verification.profile import _positive_integer
 from flagquantum.compiler.frontends.structured.model import HybridProgram, ValueId
@@ -261,6 +263,48 @@ class _Expansion:
         )
 
 
+def _borrowed_output_gates(
+    input_qubits: Sequence[int], output: Sequence[int], bits: _Bits, max_operations: int
+) -> tuple[Instruction, ...]:
+    """XOR each shared monomial once, using only restored output bits as scratch."""
+    targets: dict[int, list[int]] = {}
+    for target, terms in zip(reversed(output), bits, strict=True):
+        for mask in terms:
+            targets.setdefault(mask, []).append(target)
+
+    gates: list[Instruction] = []
+    for mask, destinations in sorted(targets.items()):
+        controls = tuple(w for i, w in enumerate(input_qubits) if mask & (1 << i))
+        degree = len(controls)
+        if degree <= 2:
+            name = ("x", "cx", "ccx")[degree]
+            gates.extend(Instruction(name, (*controls, t)) for t in destinations)
+        else:
+            pivot = destinations[0]
+            borrowed = tuple(w for w in output if w != pivot)
+            if len(borrowed) < degree - 2:
+                raise BooleanCandidateError(
+                    "mapping: insufficient output bits to borrow"
+                )
+            # Copy the old pivot into the other destinations, then cancel it
+            # with the new pivot. The dirty ladder restores every borrowed bit
+            # before the second copy, even if a destination was borrowed.
+            fanout = tuple(Instruction("cx", (pivot, t)) for t in destinations[1:])
+            gates.extend(fanout)
+            gates.extend(_dirty_mcx(controls, pivot, borrowed))
+            gates.extend(reversed(fanout))
+        if len(gates) > 8192:
+            raise BooleanCandidateError(
+                "budget: borrowed Boolean operations", exhausted=max_operations < 8192
+            )
+    chosen = factor_products(input_qubits, output, targets, tuple(gates))
+    if len(chosen) > max_operations:
+        raise BooleanCandidateError(
+            "budget: borrowed Boolean operations", exhausted=True
+        )
+    return chosen
+
+
 def lower_boolean_value(
     functions: Sequence[HybridProgram],
     inputs: Mapping[ValueId, Sequence[int]],
@@ -274,6 +318,7 @@ def lower_boolean_value(
     ] = "unknown",
     max_operations: int = 256,
     predicate_only: bool = False,
+    _borrow_output: bool = False,
 ) -> BooleanValueCandidate:
     """Produce an optional XOR candidate for AO-04, without selecting it."""
     _positive_integer(max_operations, "max_operations")
@@ -286,7 +331,8 @@ def lower_boolean_value(
         workspace=workspace,
         workspace_state=workspace_state,
     )
-    if len(output) > _MAX_WIDTH:
+    width_limit = 24 if _borrow_output else _MAX_WIDTH
+    if len(output) > width_limit:
         raise BooleanCandidateError("budget: Boolean input or output width")
 
     analysis = analyze_lifetimes(functions, entry=entry)
@@ -294,6 +340,16 @@ def lower_boolean_value(
     if len(original.operations) > _MAX_OPERATIONS:
         raise BooleanCandidateError("budget: Boolean source operations")
     supported = {"arith.constant", "qint.add", "qint.multiply", "qint.subtract_mod"}
+    if _borrow_output and (
+        len(output) < 2
+        or sum(map(len, inputs.values())) > 8
+        or not any(op.name == "qint.multiply" for op in original.operations)
+        or any(
+            op.name not in {"arith.constant", "qint.add", "qint.multiply"}
+            for op in original.operations[:-1]
+        )
+    ):
+        raise BooleanCandidateError("unsupported: bounded unsigned product required")
     predicate_profile = len(output) == 1 and any(
         op.name in {"qint.equal", "qint.less"} for op in original.operations[:-1]
     )
@@ -310,7 +366,11 @@ def lower_boolean_value(
     normalized = normalize_arithmetic(analysis)
     block = normalized.program.body.blocks[0]
     input_width = sum(len(inputs[arg.id]) for arg in block.arguments)
-    truth_width = input_width if predicate_profile and input_width <= 8 else None
+    truth_width = (
+        input_width
+        if (predicate_profile or _borrow_output) and input_width <= 8
+        else None
+    )
     expand = _Expansion(truth_width)
     wires: list[int] = []
     values: dict[ValueId, _Bits] = {}
@@ -333,7 +393,7 @@ def lower_boolean_value(
         key = op.results[0].id
         evidence = normalized.facts[key]
         width = evidence.effective_width
-        if width > _MAX_WIDTH:
+        if width > width_limit:
             raise BooleanCandidateError("budget: Boolean intermediate width")
         constant = evidence.constant
         if constant is not None:
@@ -394,6 +454,16 @@ def lower_boolean_value(
                 )
             )
         bits = tuple(polynomials)
+    if _borrow_output:
+        instructions = _borrowed_output_gates(wires, output, bits, max_operations)
+        return BooleanValueCandidate(
+            CircuitIR(n_qubits, instructions),
+            bits,
+            tuple(wires),
+            (),
+            original.operations[-1].operands[0].id,
+            analysis,
+        )
     support = 0
     for terms in bits:
         for mask in terms:

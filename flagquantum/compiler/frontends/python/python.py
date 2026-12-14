@@ -516,6 +516,128 @@ def capture_named(
         )
         return result, (1 << width) - 1
 
+    def division(
+        node: ast.BinOp,
+        dividend: _Expression,
+        env: Mapping[str, _Expression],
+        source: _Source,
+        depth: int,
+    ) -> _Expression:
+        """Emit restoring division with checked shifts and a nonzero divisor proof."""
+        remainder = isinstance(node.op, ast.Mod)
+        rhs = node.right
+        if (
+            isinstance(rhs, ast.Constant)
+            and type(rhs.value) is int
+            and 0 < rhs.value <= 1 << 256
+        ):
+            minimum = rhs.value
+            if remainder and minimum & (minimum - 1) == 0:
+                return bitwise(
+                    "&", (dividend, constant(minimum - 1, source, rhs)), source, node
+                )
+            if minimum == 1:
+                return dividend
+            # No 257-bit constant is needed for a quotient that is always zero.
+            if minimum > dividend[1]:
+                if remainder:
+                    return dividend
+                return bitwise("&", (dividend, constant(0, source, rhs)), source, node)
+            divisor = constant(minimum, source, rhs)
+        elif isinstance(rhs, ast.BinOp) and isinstance(rhs.op, ast.Add):
+            minimum = sum(
+                term.value
+                for term in (rhs.left, rhs.right)
+                if isinstance(term, ast.Constant)
+                and type(term.value) is int
+                and term.value > 0
+            )
+            if not minimum:
+                _error(
+                    source,
+                    rhs,
+                    "operator",
+                    "divisor must have a positive literal offset",
+                )
+            divisor = expression(rhs, env, source, depth + 1)
+        else:
+            _error(
+                source,
+                rhs,
+                "operator",
+                "unsigned divisor requires a positive literal up to 2**256 or an unsigned sum with a positive literal offset",
+            )
+        if dividend[0].type == divisor[0].type == INDEX:
+            quotient, residue = divmod(dividend[1], divisor[1])
+            return constant(residue if remainder else quotient, source, node)
+
+        return restoring_division(dividend, divisor, minimum, remainder, source, node)
+
+    def restoring_division(
+        dividend: _Expression,
+        divisor: _Expression,
+        minimum: int,
+        remainder: bool,
+        source: _Source,
+        node: ast.BinOp,
+    ) -> _Expression:
+        """Build the requested result from the most significant quotient bit down."""
+
+        def operation(opcode: str, bound: int, *args: _Expression) -> _Expression:
+            result = value(unsigned_width(bound))
+            emit(
+                Operation(
+                    opcode,
+                    tuple(arg[0] for arg in args),
+                    (result,),
+                    location=source.location(node),
+                ),
+                source,
+                node,
+            )
+            return result, bound
+
+        zero = constant(0, source, node)
+        quotient_bits = (dividend[1] // minimum).bit_length()
+        residue_word = dividend
+        quotient_word: _Expression | None = None
+        # Subtraction wraps only on the discarded branch. The selected
+        # residue never exceeds the dividend, including for wider divisors.
+        word_mask = (1 << unsigned_width(dividend[1])) - 1
+        for shift in reversed(range(quotient_bits)):
+            weight = constant(1 << shift, source, node)
+            trial = (
+                arithmetic("qint.multiply", divisor, weight, source, node)
+                if shift
+                else divisor
+            )
+            smaller = operation("qint.less", 1, residue_word, trial)
+            if not remainder:
+                digit = operation("qint.select", 1 << shift, smaller, zero, weight)
+                quotient_word = (
+                    arithmetic("qint.add", quotient_word, digit, source, node)
+                    if quotient_word is not None
+                    else digit
+                )
+                if not shift:
+                    return quotient_word
+            difference = operation("qint.subtract_mod", word_mask, residue_word, trial)
+            residue_word = operation(
+                "qint.select", word_mask, smaller, residue_word, difference
+            )
+        if not quotient_bits:
+            # Retain both input dependencies even when the quotient is fixed.
+            witness = operation("qint.less", 1, dividend, divisor)
+            return (
+                operation("qint.select", dividend[1], witness, dividend, zero)
+                if remainder
+                else operation("qint.select", 1, witness, zero, zero)
+            )
+        # A remainder is strictly smaller than the divisor. Narrow its
+        # encoding only after the last conditional subtraction.
+        mask = (1 << unsigned_width(min(dividend[1], divisor[1] - 1))) - 1
+        return bitwise("&", (residue_word, constant(mask, source, node)), source, node)
+
     def expression(
         node: ast.expr, env: Mapping[str, _Expression], source: _Source, depth: int = 0
     ) -> _Expression:
@@ -644,22 +766,8 @@ def capture_named(
             return left
         if isinstance(node, ast.BinOp):
             left = expression(node.left, env, source, depth + 1)
-            if isinstance(node.op, ast.Mod):
-                divisor = node.right
-                if (
-                    not isinstance(divisor, ast.Constant)
-                    or type(divisor.value) is not int
-                    or not 1 <= divisor.value <= 1 << 256
-                    or divisor.value & (divisor.value - 1)
-                ):
-                    _error(
-                        source,
-                        divisor,
-                        "operator",
-                        "unsigned modulo requires a literal positive power of two at most 2**256",
-                    )
-                mask = constant(divisor.value - 1, source, divisor)
-                return bitwise("&", (left, mask), source, node)
+            if isinstance(node.op, (ast.Mod, ast.FloorDiv)):
+                return division(node, left, env, source, depth)
             if isinstance(node.op, (ast.BitAnd, ast.BitOr, ast.BitXor)):
                 right = expression(node.right, env, source, depth + 1)
                 operator = {ast.BitAnd: "&", ast.BitOr: "|", ast.BitXor: "^"}[
@@ -690,7 +798,7 @@ def capture_named(
                     source,
                     node,
                     "operator",
-                    "only +, * and literal powers 1..8 are supported; unsigned subtraction/division and general modulo need a separate contract",
+                    "use +, *, bounded // or %, or literal powers 1..8",
                 )
             return arithmetic(opcode, left, right, source, node)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):

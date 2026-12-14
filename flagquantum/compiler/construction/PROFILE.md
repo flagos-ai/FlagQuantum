@@ -305,6 +305,30 @@ Python arithmetic product retains its separate preparation/resource semantics.
 The fresh-register circuit assumes all-zero entry storage; this is an allocator
 precondition, not a proof about an externally supplied state.
 
+For an explicit width or workspace constraint, a multi-bit value segment
+that exceeds the ordinary Boolean envelope or its available clean scratch
+can try a bounded output-borrowing implementation. Eligible graphs use
+unsigned constants, addition and multiplication with at least one product.
+The path admits at most eight input bits, 24 bits per effective word,
+64 source operations, 20,000 Boolean products and 8,192 mapped gates per
+segment. Tighter caller budgets still apply. The compiler enumerates at
+most 256 input assignments and converts each result bit to algebraic normal
+form. For a shared high-degree monomial, CNOTs before and after a controlled
+toggle cancel the original pivot value on the other destinations. The
+multi-control ladder restores borrowed output bits before this second fanout.
+The result XORs into arbitrary target data with no clean work wires. See
+`tests/team/compiler/test_construction_borrowed_output.py`.
+
+The borrowed-output mapper groups products differing by one input factor.
+It toggles the affected outputs before and after updating a shared pivot,
+so the old pivot value cancels. A factor that is itself an output term
+can supply the required update directly. Otherwise the inverse restores
+the pivot. Extensions targeting the pivot stay outside that group.
+After self-inverse cancellation, the rewrite requires lower estimated CX
+cost (six per CCX) with no increase in segment instruction count or logical
+depth. This local heuristic does not guarantee a lower routed cost.
+See `tests/team/compiler/test_construction_borrowed_products.py`.
+
 The bounded Boolean candidate also consumes exact numeric frontend graphs.
 Register composition keeps supported Boolean arithmetic segments when another
 segment exceeds the bounded Boolean profile. That segment uses the existing
@@ -818,7 +842,17 @@ phase. See the [transform admission](../../../docs/api-changes/FQ-SYNTH-PYTHON-T
 
 Native unsigned `%` by a literal positive power of two lowers to the same
 `qint.bitwise` AND used by word expressions. Divisor one has a one-bit zero
-encoding. General/nonliteral/quantum divisors remain rejected. Run
+encoding. Unsigned Python scalar and qfunc value expressions admit `//`
+and `%` by positive literals up to 2**256 or an unsigned sum with an
+immediate positive literal term. Other divisors are rejected before lowering.
+The quotient bit count follows from the dividend upper bound divided by
+the divisor lower bound. Each step compares the current residue with a
+shifted divisor and keeps the difference only on the nonnegative branch.
+Only the final residue may be narrowed to the divisor bound. Shifted words
+remain subject to the 256-bit limit and existing SSA and resource budgets.
+Run `python -m pytest tests/integration/test_synthesis_native_division.py
+tests/team/compiler/test_construction_division.py -q` for superposition
+and arbitrary XOR-target checks. Run
 `python -m pytest tests/integration/test_synthesis_native_modulo.py -q` for
 independent XOR-permutation full states, input domains and ownership refusals.
 

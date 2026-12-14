@@ -18,6 +18,7 @@ from flagquantum.compiler.construction.verification.register_profile import (
 from flagquantum.compiler.frontends.python.program import capture_program
 from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
+from flagquantum.compiler.optimization.resource_estimation import ResourceEstimate
 from flagquantum.errors import PlanningError
 from tests.integration.test_synthesis_native_exact_numbers import definition
 from tests.register_program_cases import Registers
@@ -284,13 +285,30 @@ def test_borrowed_xor_budgets_use_lowered_resources(constraint: str) -> None:
         "allocate(a)\nallocate(b)\nallocate(c)\nmask(a,b,c)",
         helper,
     )
+    if constraint == "workspace":
+        narrow = synth.synthesize(entry, max_workspace=0)
+        assert narrow.report["workspace_qubits"] == 0
+        assert narrow.circuit.n_wires == 8
+        wires = tuple(narrow.registers[key] for key in ("a", "b", "c"))
+        for a, b, target in product(range(4), range(4), range(16)):
+            initial = encode((a, b, target), wires)
+            expected = encode((a, b, target ^ (a * a + b)), wires)
+            assert classical_apply(narrow.circuit, initial) == expected
+        # Nine input bits exceed the borrowed-output envelope. The original
+        # arithmetic schedule still needs clean scratch for this product.
+        wider = definition(
+            "a:Output[QNum[4]],b:Output[QNum[5]],c:Output[QNum[9]]",
+            "allocate(a)\nallocate(b)\nallocate(c)\nmask(a,b,c)",
+            helper,
+        )
+        with pytest.raises(synth.SynthesisError, match="max_workspace"):
+            synth.synthesize(wider, max_workspace=0)
+        return
     with pytest.raises((synth.SynthesisError, HybridVerificationError, PlanningError)):
         if constraint == "operations":
             synth.synthesize(entry, max_operations=1)
         elif constraint == "qubits":
             synth.synthesize(entry, max_qubits=4)
-        elif constraint == "workspace":
-            synth.synthesize(entry, max_workspace=0)
         else:
             synth.synthesize(entry, memory_limit_bytes=16)
 
@@ -303,11 +321,12 @@ def test_unsigned_xor_zero_work_candidate_preserves_every_target_column() -> Non
     default = synth.synthesize(entry)
     constrained = synth.synthesize(entry, max_qubits=7, max_workspace=0)
     assert constrained.report["workspace_qubits"] == 0
-    assert constrained.report["resources"].n_qubits == 7
-    assert (
-        constrained.report["resources"].n_operations
-        > default.report["resources"].n_operations
-    )
+    compact = constrained.report["resources"]
+    original = default.report["resources"]
+    assert isinstance(compact, ResourceEstimate)
+    assert isinstance(original, ResourceEstimate)
+    assert compact.n_qubits == 7
+    assert compact.n_operations > original.n_operations
     actual = (
         fq.Circuit.from_ir(
             constrained.circuit,
