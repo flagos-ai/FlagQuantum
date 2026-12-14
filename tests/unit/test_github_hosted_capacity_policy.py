@@ -459,6 +459,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     producer = jobs["ftqc-reference-plan"]
     assert producer["outputs"] == {
         "environment-artifact-id": "${{ steps.reference-environment.outputs.artifact-id }}",
+        "wheels-artifact-id": "${{ steps.shared-wheels.outputs.artifact-id }}",
         "graphviz-artifact-id": "${{ steps.graphviz-environment.outputs.artifact-id }}",
     }
     installation = next(
@@ -484,7 +485,22 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         if step.get("uses") == "./.github/actions/upload-artifact"
         and step["with"]["name"].startswith("reference-environment-")
     }
-    assert set(uploads) == {"reference-environment", "graphviz-environment"}
+    assert set(uploads) == {
+        "reference-environment",
+        "graphviz-environment",
+        "shared-wheels",
+    }
+    assert uploads["shared-wheels"]["with"]["name"] == (
+        "reference-environment-wheels-${{ github.sha }}-${{ github.run_attempt }}"
+    )
+    split = next(
+        step for step in producer["steps"] if "--shared-output" in step.get("run", "")
+    )
+    assert '--share-with "$RUNNER_TEMP/fq-reference-environment"' in split["run"]
+    assert all(
+        producer["steps"].index(split) < producer["steps"].index(upload)
+        for upload in uploads.values()
+    )
     assert uploads["graphviz-environment"]["with"]["name"] == (
         "reference-environment-graphviz-${{ github.sha }}-${{ github.run_attempt }}"
     )
@@ -507,6 +523,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
     )
     assert restore["with"] == {
+        "wheels-id": "${{ needs.ftqc-reference-plan.outputs.wheels-artifact-id }}",
         "artifact-id": "${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}",
         "profile": "full",
         "token": "${{ github.token }}",
@@ -520,6 +537,7 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
         if step.get("uses") == "./.github/actions/restore-ftqc-reference-environment"
     )
     assert graphviz_restore["with"] == {
+        "wheels-id": "${{ needs.ftqc-reference-plan.outputs.wheels-artifact-id }}",
         "artifact-id": "${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}",
         "profile": "graphviz",
         "token": "${{ github.token }}",
@@ -532,6 +550,8 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     download = action["runs"]["steps"][0]
     assert download["env"]["GH_TOKEN"] == "${{ inputs.token }}"
     assert download["env"]["FQ_REFERENCE_ARTIFACT_ID"] == "${{ inputs.artifact-id }}"
+    assert download["env"]["FQ_REFERENCE_WHEELS_ID"] == "${{ inputs.wheels-id }}"
+    assert '--wheels-id "$FQ_REFERENCE_WHEELS_ID"' in download["run"]
     assert download["env"]["FQ_REFERENCE_PROFILE"] == "${{ inputs.profile }}"
     assert (
         "env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download"

@@ -473,3 +473,132 @@ def test_artifact_profile_accepts_known_profiles(
 def test_artifact_profile_rejects_unknown_profiles() -> None:
     with pytest.raises(ValueError, match="Unknown reference artifact profile"):
         environment._artifact_profile("minimal")
+
+
+def _sealed_pair(root: Path, data: bytes) -> Path:
+    """Produce independent run-bound bundles with one common large dependency."""
+    for profile in ("full", "graphviz"):
+        bundle = root / profile
+        wheels = bundle / "wheels"
+        wheels.mkdir(parents=True)
+        (wheels / "large.whl").write_bytes(data)
+        (wheels / "small.whl").write_bytes(b"small")
+        (wheels / "different.whl").write_bytes(profile.encode() * 300000)
+        with tarfile.open(bundle / "sources.tar", "w") as archive:
+            entry = tarfile.TarInfo("sample")
+            entry.size = len(profile)
+            archive.addfile(entry, io.BytesIO(profile.encode()))
+        manifest = {
+            **environment._identity(),
+            "profile": profile,
+            "files": {
+                p.relative_to(bundle).as_posix(): environment._digest(p)
+                for p in bundle.rglob("*")
+                if p.is_file()
+            },
+        }
+        (bundle / "manifest.json").write_text(json.dumps(manifest))
+    environment._split_wheels(root / "full", root / "graphviz", root / "shared")
+    return root / "shared" / "wheels.zip"
+
+
+def _transport(root: Path, comment: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.comment = comment
+        for path in root.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(root))
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("host_cache", [False, True])
+def test_runs_share_only_verified_common_wheels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_cache: bool
+) -> None:
+    from functools import partial
+
+    if host_cache:
+        monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+        monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(
+        environment,
+        "_reference_archive",
+        partial(environment._reference_archive, cache=tmp_path / "cache"),
+    )
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    transfers = []
+    payloads: dict[str, bytes] = {}
+
+    def metadata(identifier: int, profile: str) -> tuple[str, str, int, str]:
+        payload = payloads[profile]
+        return (
+            profile,
+            "token",
+            len(payload),
+            "sha256:" + hashlib.sha256(payload).hexdigest(),
+        )
+
+    def fetch(url: str, token: str, deadline: float, output: Path, size: int) -> None:
+        transfers.append(url)
+        output.write_bytes(payloads[url])
+
+    monkeypatch.setattr(environment, "_artifact_metadata", metadata)
+    monkeypatch.setattr(environment, "_download_archive", fetch)
+    digests = []
+    for run, content in enumerate((b"a", b"a", b"b"), 1):
+        monkeypatch.setenv("GITHUB_RUN_ID", str(run))
+        monkeypatch.setenv("GITHUB_SHA", str(run) * 40)
+        root = tmp_path / str(run)
+        shared = _sealed_pair(root, content * 1024**2)
+        digests.append(environment._digest(shared))
+        with zipfile.ZipFile(shared) as archive:
+            assert archive.namelist() == ["wheels/large.whl"]
+        payloads["wheels"] = _transport(shared.parent, str(run).encode())
+        for profile in ("full", "graphviz"):
+            payloads[profile] = _transport(root / profile, str(run).encode())
+            dest = root / (profile + "-restored")
+            environment.download(1, dest, profile, wheels_id=2)
+            environment.restore(dest, root / "source", profile, install=False)
+            assert (root / "source" / "sample").read_text() == profile
+            assert (dest / "wheels" / "large.whl").read_bytes() == content * 1024**2
+    assert digests[0] == digests[1] != digests[2]
+    assert transfers.count("wheels") == (2 if host_cache else 6)
+    assert transfers.count("full") == transfers.count("graphviz") == 3
+
+
+@pytest.mark.parametrize("fault", ["wrapper", "inner", "interrupted"])
+def test_bad_wheel_payload_never_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    monkeypatch.setattr(sys, "platform", "linux")
+    cache = tmp_path / "cache"
+    root = tmp_path / "bundle"
+    root.mkdir()
+    data = b"expected"
+    (root / "wheels.zip").write_bytes(b"tampered" if fault == "inner" else data)
+    wrapper = _transport(root, b"")
+
+    def fetch(url: str, token: str, deadline: float, output: Path, size: int) -> None:
+        output.write_bytes(wrapper[::-1] if fault == "wrapper" else wrapper)
+        if fault == "interrupted":
+            raise TimeoutError("interrupted")
+
+    monkeypatch.setattr(environment, "_download_archive", fetch)
+    with (
+        pytest.raises((ValueError, TimeoutError), match="SHA-256|interrupted"),
+        environment._reference_archive(
+            "url",
+            "token",
+            time.monotonic() + 5,
+            tmp_path / "outer.zip",
+            len(wrapper),
+            "sha256:" + hashlib.sha256(wrapper).hexdigest(),
+            cache=cache,
+            payload=(len(data), "sha256:" + hashlib.sha256(data).hexdigest()),
+        ),
+    ):
+        pytest.fail("invalid wheel payload reached extraction")
+    assert not list(cache.glob("*.zip"))
+    assert not list(cache.glob(".reference-*"))

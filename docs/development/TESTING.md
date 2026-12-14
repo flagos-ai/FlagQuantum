@@ -1,12 +1,21 @@
 # FlagQuantum Testing Manual
 
 The single `ftqc-reference-plan` job prepares the reference environment and
-collects the 32 exact test partitions. It publishes a wheelhouse and frozen
-source inputs bound to the source SHA, workflow run and attempt. Each reference
-job downloads the producer artifact by ID with digest mismatch treated as an
-error, verifies the manifest and file checksums, then installs its wheels with
-`--no-index --no-deps` into a fresh environment. Project editables come from the
-consumer checkout. Missing or changed inputs fail the job before pytest.
+collects the 32 exact test partitions. It builds the full wheelhouse once and
+selects the Graphviz closure offline from those wheels. It puts identical
+wheels of at least 1 MiB into one deterministic ZIP shared by both profiles.
+Each profile retains its own smaller wheels, profile-specific dependencies,
+frozen sources and complete file inventory. Its manifest binds the shared ZIP
+size and SHA-256 to the current source SHA, workflow run and attempt.
+
+Consumers check both artifact IDs against the current GitHub run. On a cold
+host they verify the transport digest before extracting the shared ZIP.
+Self-hosted Linux jobs on the same machine reuse that ZIP by content digest
+across profiles and runs. Each reader checks the size and digest before
+extraction, then checks the complete profile inventory before installing
+with `--no-index --no-deps` in a fresh environment. A changed shared wheel
+invalidates the shared ZIP. Missing or corrupt inputs fail before installation.
+Project editables always come from the consumer checkout.
 
 Generated Python entry points in the source-tool targets are rebound to the
 consumer interpreter. Frozen reference sources remain byte-identical. The six
