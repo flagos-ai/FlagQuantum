@@ -342,6 +342,11 @@ struct Window {
     std::vector<Correction> corrections;
     std::vector<size_t> component;
     size_t parts = 0;
+
+    // WindowGraph::mutex covers a complete decision. Reuse scratch across
+    // short streams, with the same lifetime and eviction as the matcher.
+    std::vector<std::vector<size_t>> groups;
+    std::vector<size_t> touched;
     struct Direct {
         size_t other;
         std::vector<size_t> labels;
@@ -516,19 +521,23 @@ struct Stream {
     }
 
     size_t part_solves = 0, part_hits = 0, partial = 0, direct_pairs = 0;
-    std::vector<std::vector<size_t>> groups;
-    std::vector<size_t> touched;
-
     void correct(Window& w, const std::vector<size_t>& events) {
         if (events.back() >= w.matcher->detectors) {
             throw std::invalid_argument("active isolated detector");
         }
         flips.clear();
         const auto before = part_solves + direct_pairs, hits_before = part_hits;
-        if (w.parts <= 1 || events.size() == 1) {
+        // A single shot has no other rows to amortize component lookups.
+        // Keep its small syndromes intact for the exact window cache. Two
+        // detectors may still take the direct-edge shortcut in compute_part.
+        const bool single = shots == 1;
+        if (w.parts <= 1 || events.size() == 1 ||
+            (events.size() == 2 && (single || w.component[events[0]] == w.component[events[1]]))) {
             match_part(w, events);
         } else {
-            if (groups.size() < w.parts) groups.resize(w.parts);
+            auto& groups = w.groups;
+            auto& touched = w.touched;
+            if (groups.empty()) groups.resize(w.parts);
             try {
                 touched.clear();
                 for (auto id : events) {
@@ -536,15 +545,19 @@ struct Stream {
                     if (groups[part].empty()) touched.push_back(part);
                     groups[part].push_back(id);
                 }
-                for (auto part : touched) {
-                    match_part(w, groups[part]);
-                    groups[part].clear();
+                // A pair is the only group eligible for direct correction.
+                // Without one, prefer a single flood for a single shot.
+                if (single && std::none_of(touched.begin(), touched.end(),
+                        [&](size_t part) { return groups[part].size() == 2; })) {
+                    match_part(w, events);
+                } else {
+                    for (auto part : touched) match_part(w, groups[part]);
                 }
             } catch (...) {
-                // A failed solve must not hide defects on a retry.
                 for (auto part : touched) groups[part].clear();
                 throw;
             }
+            for (auto part : touched) groups[part].clear();
         }
         if (before == part_solves + direct_pairs) {
             ++reused;

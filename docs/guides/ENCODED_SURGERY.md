@@ -2610,3 +2610,57 @@ Component counters describe algorithmic work. They do not predict a
 deadline. Partitioning, indexing and multiple small solves add costs,
 particularly on fresh windows. Replay results depend on the device,
 the graph, the error model and the fraction of reusable syndromes.
+
+### Adaptive selection for single-shot streams
+
+For a retained native window with one shot, the decoder sends up to
+two events directly to the whole-window correction lookup. A certified
+direct edge is still eligible. For more events it inspects the active
+components. If none contains exactly two events, it uses the complete
+syndrome as one key and makes at most one Blossom call. Otherwise it
+uses component matching so independent pairs can take the shortcut.
+A two-event component is only a candidate. The strict integer weight
+test still applies. Multiple shots keep component reuse, skipping
+grouping when both events of a two-event syndrome share a component.
+These are fixed heuristics, without hardware-specific timing thresholds.
+
+Both routes share the exact event cache. A nonempty key restricted to
+one component is valid on either route because other components have
+no events in a whole-window lookup for that same key. The window owns
+the group scratch storage and clears it even when matching fails. The
+graph mutex serializes use. This retains scratch capacity between streams
+until window eviction. The input byte limit excludes this memory.
+Existing component counters count a whole solve or whole cache hit as
+one unit. No public API or decoder option changes.
+
+The following ARM64 replay compares 6b3afe8d (whole), 50ae8d82 (local)
+and adaptive dispatch on identical injection inputs, cycling through
+all six execution orders. Noise was 0.001 with nine visible rounds and
+three committed rounds. The table reports the median P95 in microseconds
+across three runs with identical seeds and 30 warmups. Each percentile
+uses the higher order statistic. Change is relative to local matching.
+Positive values mean slower service.
+
+| Distance | Shots | Service | Whole | Local | Adaptive | Change | Faster runs vs local |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | warm | 3.167 | 3.500 | 3.167 | -9.5% | 3/3 |
+| 3 | 1 | cold | 436.708 | 462.625 | 479.542 | +3.7% | 2/3 |
+| 5 | 1 | warm | 11.250 | 11.166 | 11.375 | +1.9% | 0/3 |
+| 5 | 1 | cold | 2666.042 | 2682.625 | 2755.333 | +2.7% | 0/3 |
+| 3 | 1 | packed | 9.958 | 10.833 | 10.042 | -7.3% | 3/3 |
+| 3 | 1 | fused | 196.916 | 192.959 | 193.250 | +0.2% | 2/3 |
+| 3 | 128 | packed | 237.167 | 181.208 | 177.583 | -2.0% | 2/3 |
+| 3 | 128 | fused | 470.667 | 410.667 | 418.042 | +1.8% | 1/3 |
+| 5 | 1 | packed | 65.500 | 63.375 | 63.834 | +0.7% | 1/3 |
+| 5 | 1 | fused | 983.833 | 981.375 | 998.333 | +1.7% | 2/3 |
+| 5 | 128 | packed | 2439.500 | 2281.292 | 2315.667 | +1.5% | 0/3 |
+| 5 | 128 | fused | 3617.875 | 3359.791 | 3358.291 | -0.0% | 1/3 |
+
+Warm and cold rows time one prepared detector-major push that commits
+one window. Warm runs use 1,000 shots with retained windows. Cold runs
+use 100 shots with fresh graphs, including compilation of each window
+on first use. Commits within a shot are correlated. Packed and fused
+rows cover the complete circuit and drain for 300 batches per run.
+Packed inputs are prepared in advance. Fused service includes simulation.
+Graph and stream construction and hardware communication are excluded.
+These measurements do not establish a feedback deadline.

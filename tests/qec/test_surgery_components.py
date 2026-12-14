@@ -116,3 +116,51 @@ def test_direct_pairs_cancel_overlap_and_shared_logical_label(capacity):
     assert not stream.finish().any()
     assert stream.component_stats()["direct_pairs"] == 2
     assert stream.matching_stats()["empty"] == 1
+
+
+@pytest.mark.parametrize("capacity", [None, 6])
+def test_adaptive_matching_across_shared_window(capacity: int | None) -> None:
+    graph = DecodingGraph(
+        6,
+        70,
+        tuple(Edge((i, 6), 0.1, (i,)) for i in range(6))
+        + (Edge((0, 3), 0.25, (69,)), Edge((1, 4), 0.25, (69,))),
+    )
+    cache = _WindowCache(graph)
+
+    def run(indices: list[int], shots: int = 1) -> dict[str, int]:
+        rows = np.zeros((shots, 6), np.uint8)
+        rows[:, indices] = 1
+        s = _Stream(graph, shots, 2, 1, capacity, cache=cache, backend="native")
+        s.push(rows)
+        np.testing.assert_array_equal(s.finish(), replay(graph, rows, capacity, 0)[0])
+        return s.component_stats()
+
+    # Separate singletons have no direct pair. Keep one full cache key.
+    for indices in ([0, 1], [0, 1, 2]):
+        assert run(indices)["component_solves"] == 1
+        assert run(indices)["component_hits"] == 1
+
+    # The same detectors in a batch can reuse singleton corrections.
+    batch = run([0, 1, 2], 3)
+    assert batch["component_solves"] == 3
+    assert batch["component_hits"] == 6
+
+    # A single shot can still benefit from an independent direct pair.
+    mixed = run([0, 1, 3])
+    assert mixed["direct_pairs"] == 1
+    assert mixed["component_hits"] == mixed["partial_windows"] == 1
+    assert run([0, 1, 2])["component_hits"] == 1
+
+
+def test_shared_scratch_after_failed_component() -> None:
+    graph = DecodingGraph(4, 1, (Edge((0, 1), 0.25, (0,)), Edge((2, 3), 0.25, ())))
+    cache = _WindowCache(graph)
+    failed = _Stream(graph, 2, 2, 1, cache=cache, backend="native")
+    failed.push(np.array([[1, 0, 1, 0], [0, 0, 0, 0]], np.uint8))
+    with pytest.raises(ValueError, match="perfect matching"):
+        failed.finish()
+    fresh = _Stream(graph, 1, 2, 1, cache=cache, backend="native")
+    fresh.push(np.ones((1, 4), np.uint8))
+    np.testing.assert_array_equal(fresh.finish(), [[1]])
+    assert fresh.component_stats()["direct_pairs"] == 2
