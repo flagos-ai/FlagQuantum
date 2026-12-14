@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 verified replay using the BW1100 data volume on BW1100"
+run-name: "Issue #1318 alternate BW1100 replay with a dedicated test cgroup"
 on:
   workflow_dispatch:
 permissions:
@@ -8,16 +8,16 @@ permissions:
   packages: read
 jobs:
   preflight:
-    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-10-cpu03-validation]
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-11-cpu03-validation]
     timeout-minutes: 3
     outputs:
       ready: ${{ steps.disk.outputs.ready }}
     steps:
-      - name: Check disk space on the original slot
+      - name: Check disk space on the alternate slot
         id: disk
         shell: bash
         run: |
-          test "$RUNNER_NAME" = fq-bw1100-10-cpu03
+          test "$RUNNER_NAME" = fq-bw1100-11-cpu03
           df -Pk / "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           workspace_kib="$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')"
           temp_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')"
@@ -28,7 +28,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::The original slot still lacks the 1 GiB headroom for staging this replay."
+            echo "::warning::The alternate slot still lacks the 1 GiB headroom for staging this replay."
           fi
 
   prepare-source:
@@ -62,7 +62,7 @@ jobs:
 
   wide-state-diagnostic:
     needs: [preflight, prepare-source]
-    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-10-cpu03-validation]
+    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-11-cpu03-validation]
     timeout-minutes: 43
     env:
       COVERAGE_CORE: sysmon
@@ -75,7 +75,7 @@ jobs:
       - name: Confirm disk space before downloading source
         shell: bash
         run: |
-          test "$RUNNER_NAME" = fq-bw1100-10-cpu03
+          test "$RUNNER_NAME" = fq-bw1100-11-cpu03
           df -Pk / "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           test "$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')" -ge 1048576
           test "$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')" -ge 1048576
@@ -89,7 +89,7 @@ jobs:
           if objects="$(git rev-list --objects --missing=print --no-walk "$sha" 2>/dev/null)" \
               && [[ "$objects" == "$sha"$'\n'* ]] && ! grep -q '^?' <<< "$objects"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
-            echo "The original slot has the complete merged source tree."
+            echo "The alternate slot has the complete merged source tree."
           fi
       - name: Recover source with the verified HTTP/1 range transport
         if: steps.cached-source.outputs.complete != 'true'
@@ -197,6 +197,19 @@ jobs:
           report="$(mktemp -d "$RUNNER_TEMP/fq-1318-shard.XXXXXXXX")"
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
           export COVERAGE_FILE="$report/.coverage"
+          python3 - "$FQ_CI_HOST_BUDGET" "$report/host-budget.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          budget = json.loads(Path(sys.argv[1]).read_text())
+          assert budget["effective_cpus"] == 4 and budget["memory_limit_bytes"] == 24 * 1024**3, budget
+          assert budget["shared_registrations_budgeted"] == 1, budget
+          assert budget["hostname"] != "bm-srwl-sh-zone9-d-bw1100-144g-1-10", budget
+          service = Path(budget["controller_directories"]["memory"][0])
+          budget["cgroup_inode"] = service.stat().st_ino
+          Path(sys.argv[2]).write_text(json.dumps(budget) + "\n")
+          PY
           cat > "$report/historical.txt" <<'NODES'
           tests/team/services/test_synthesis_plan_checks.py::test_limits_preserve_discrete_categories[max_operations-value4]
           tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[None]
@@ -834,21 +847,32 @@ jobs:
                   raise SystemExit("Unable to collect the historical test files")
               raise SystemExit(0)
           matched = (report / "matched.txt").read_text().splitlines()
-          if not any(node.endswith("::test_wide_full_state_at_original_first_time") for node in matched):
-              raise SystemExit("The original wide-state test is missing from the reconstruction")
-          cgroup = Path("/sys/fs/cgroup")
-          for line in Path("/proc/self/cgroup").read_text().splitlines():
-              if line.startswith("0::"):
-                  candidate = cgroup / line[3:].lstrip("/")
-                  if (candidate / "memory.events").exists():
-                      cgroup = candidate
-                  break
+          if matched != historic or len(matched) != 606:
+              raise SystemExit("The reconstructed selection does not match the 606 historical node IDs")
+          sys.path.insert(0, str(Path.cwd()))
+          from tools.ci.ci_cpu_budget import controller_directories
+
+          cgroup = controller_directories()["memory"][0]
+          budget = json.loads((report / "host-budget.json").read_text())
+          cgroup_inode = cgroup.stat().st_ino
+          if cgroup_inode == budget["cgroup_inode"]:
+              raise SystemExit("The replay is sharing the runner service cgroup")
+          print("replay cgroup:", json.dumps({
+              "path": str(cgroup), "inode": cgroup_inode,
+              "host_service_inode": budget["cgroup_inode"],
+              "membership": Path("/proc/self/cgroup").read_text().strip(),
+          }), flush=True)
+
           def memory():
               return {
                   key: (cgroup / key).read_text().strip()
-                  for key in ("memory.max", "memory.peak", "memory.events")
+                  for key in ("memory.max", "memory.current", "memory.peak", "memory.events")
               }
-          print("cgroup before:", json.dumps(memory()), flush=True)
+
+          before = memory()
+          print("cgroup before:", json.dumps(before), flush=True)
+          if int(before["memory.max"]) != 24 * 1024**3 or int(before["memory.peak"]) >= 512 * 1024**2:
+              raise SystemExit("The replay cgroup lacks the expected 24 GiB limit or a clean baseline")
           command = [
               sys.executable, "-m", "pytest", "-vv", "@" + str(report / "matched.txt"),
               "-m", marker, "-n", "4", "--dist=worksteal", "--cov=flagquantum", "--cov-report=",
@@ -875,17 +899,18 @@ jobs:
           }))
           sys.exit(status if status >= 0 else 128 - status)
           PY
-          if ! python -u "$report/replay.py" collect > "$report/collection.log" 2>&1; then
+          if ! "$FQ_CI_PRIVATE/bin/python" -u "$report/replay.py" collect > "$report/collection.log" 2>&1; then
             tail -80 "$report/collection.log"
             exit 1
           fi
           grep -F 'Reconstructed' "$report/collection.log"
-          python -u "$report/replay.py" run 2>&1 | tee "$report/four-worker.log"
+          "$FQ_CI_PRIVATE/bin/python" -u "$report/replay.py" run 2>&1 | tee "$report/four-worker.log"
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
         with:
           name: issue-1318-four-worker-diagnostic
           path: |
+            ${{ env.FQ_1318_REPORT }}/host-budget.json
             ${{ env.FQ_1318_REPORT }}/four-worker.log
             ${{ env.FQ_1318_REPORT }}/historical.txt
             ${{ env.FQ_1318_REPORT }}/matched.txt
