@@ -556,3 +556,57 @@ and uses an undecoded logical representative. Its standard error measures
 variation across repetitions. The signed accepted mass is reported
 separately. Raw rejection counts ignore the signed weights. Neither the
 joint expectation nor the rejection fraction estimates logical infidelity.
+
+### Odd-distance Bell surgery with MWPM
+
+The dedicated Bell experiment accepts odd distances starting at three.
+Install Stim 1.16 and a FlagQuantum build with the native Sparse Blossom
+extension. Choose a fresh export directory.
+
+```bash
+python -m examples.qec.surgery_distance --distances 3 5 7 --noise 0.002 \
+    --shots 50000 --seed 42 --export bell-distance > distance.jsonl
+python -m pytest -q tests/qec/test_surgery_distance.py
+```
+
+Each distance produces separate XX and ZZ destructive readouts. Wire
+blocks in order hold the control, auxiliary and target, each with d²
+sites. The simulator reuses d bridge sites and one serial check ancilla.
+Initialization prepares X, X and Z product states with positive signs.
+Each of five stages takes d rounds of stabilizer extraction, including on
+the spectator patch. The stages are initialization, ZZ merge, split, XX
+merge and split. The second merge rotates the boundary construction by a
+quarter turn and exchanges X and Z. Each merge adds d+1 seam checks and
+extends d-1 boundary checks. CNOT pairs are ordered to limit propagation
+of ancilla errors along logical strings.
+
+The first seam outcomes are random. Later rounds compare consecutive
+measurements. Across a split, bridge readouts account for the difference
+between extended and original checks. The Bell observable combines the
+final matching seam parity, the opposite split endpoint and the two
+output strings. ZZ also uses the auxiliary Z string. This accounts for
+byproducts in postprocessing. Tests flip an input logical sign and check
+absolute parities independently of Stim's reference sample.
+
+Noise p flips each reset and readout and applies two-qubit depolarization
+after each CNOT. Each circuit retains the CSS detector sector relevant to
+its observable. The FlagQuantum Stim adapter converts the exact detector
+model into a matching graph. Sparse Blossom predicts the logical flip
+from packed detection events. Failures count disagreements with the
+sampled observable. Each JSON line includes the seed, raw flips, decoded
+rate, marginal 95% Wilson interval and shortest graphlike error length.
+Stim sampling may vary across builds or processor architectures.
+
+A local Stim 1.16.0 run at p = 0.002 gave these counts per 50,000 shots.
+
+| Distance | XX failures | ZZ failures | Shortest graphlike error in each sector |
+| --- | ---: | ---: | ---: |
+| 3 | 961 | 1,035 | 3 |
+| 5 | 258 | 293 | 5 |
+| 7 | 36 | 75 | 7 |
+
+Both marginal error rates decrease across these sampled distances. This
+single noise setting does not establish a threshold. The two experiments
+do not measure a joint Bell failure rate or an arbitrary-input CNOT
+channel. The serial ancilla assumes unrestricted coupling and no idle
+noise. The routed Clifford+T fragment exporter remains distance three.
