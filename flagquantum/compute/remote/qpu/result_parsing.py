@@ -57,19 +57,23 @@ def _format_circuit_source(source: str) -> str:
     return "\n".join(line.strip() for line in str(source).splitlines() if line.strip())
 
 
-def _first_named(payload: Mapping[str, Any], keys: Sequence[str]) -> Any:
-    """Return the first named outcome collection, mapping or per-shot list."""
+def _first_named(
+    payload: Mapping[str, Any], keys: Sequence[str]
+) -> tuple[str, Any] | None:
+    """Return the first outcome collection with its provider field name."""
 
     for key in keys:
         candidate = payload.get(key)
         if isinstance(candidate, str | bytes):
             continue
         if isinstance(candidate, Mapping | Sequence):
-            return candidate
+            return key, candidate
     return None
 
 
-def _outcome_collection(payload: Mapping[str, Any], *, keys: Sequence[str]) -> Any:
+def _outcome_collection(
+    payload: Mapping[str, Any], *, keys: Sequence[str]
+) -> tuple[str | None, Any]:
     """Locate the outcome collection of a provider result payload.
 
     A vendor nests it under one of a small set of names, sometimes inside a
@@ -90,12 +94,10 @@ def _outcome_collection(payload: Mapping[str, Any], *, keys: Sequence[str]) -> A
         if not isinstance(nested, Mapping):
             break
         current = nested
-    return current
+    return None, current
 
 
-def _outcome_table(
-    payload: Mapping[str, Any], *, provider: str, keys: Sequence[str]
-) -> dict[Any, Any]:
+def _outcome_table(current: Any, *, provider: str) -> dict[Any, Any]:
     """Return the outcome-to-weight table of a provider result payload.
 
     A payload whose values are not numbers is refused rather than read as
@@ -103,7 +105,6 @@ def _outcome_table(
     must not be tallied as if its fields were bitstrings.
     """
 
-    current = _outcome_collection(payload, keys=keys)
     if not isinstance(current, Mapping) or not current:
         raise RuntimeError(f"{provider} result response does not contain outcomes.")
     table = dict(current)
@@ -184,12 +185,11 @@ def _outcome_counts(
 ) -> dict[str, int]:
     """Read a provider result as counts.
 
-    A payload that reports one entry per shot is tallied, and a payload that
-    reports weights is read as counts when those weights are integral and as
-    probabilities otherwise.
+    Explicit counts must account for every shot. Other weight tables retain
+    the provider fallback to probabilities when they do not match the budget.
     """
 
-    collection = _outcome_collection(payload, keys=keys)
+    field, collection = _outcome_collection(payload, keys=keys)
     if isinstance(collection, Sequence) and not isinstance(collection, str | bytes):
         counts = _tally_outcomes(collection, provider=provider, outcome_key=outcome_key)
         if sum(counts.values()) != shots:
@@ -198,10 +198,15 @@ def _outcome_counts(
                 f"{shots}-shot job"
             )
         return counts
-    table = _outcome_table(payload, provider=provider, keys=keys)
+    table = _outcome_table(collection, provider=provider)
     numeric = {outcome: float(value) for outcome, value in table.items()}
     if all(value.is_integer() and value >= 0 for value in numeric.values()):
         counts = {outcome_key(key): int(value) for key, value in numeric.items()}
-        if sum(counts.values()) == shots:
+        total = sum(counts.values())
+        if total == shots:
             return counts
+        if field == "counts":
+            raise RuntimeError(f"{provider} count total {total}, expected {shots}")
+    elif field == "counts":
+        raise RuntimeError(f"{provider} counts must be non-negative integers")
     return _probability_counts(table, shots, provider=provider, outcome_key=outcome_key)
