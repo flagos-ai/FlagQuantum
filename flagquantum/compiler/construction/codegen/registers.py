@@ -728,6 +728,34 @@ def schedule_register_program(
                         segment_refusal = error
                         if boolean_refusal is None:
                             boolean_refusal = error
+                borrowed_output = False
+                if (
+                    boolean_values
+                    and not phase
+                    and not canonical_predicate
+                    and _clean_qubits is not None
+                    and position <= clean_qubits
+                    and (
+                        boolean is None
+                        or len(boolean.workspace) > clean_qubits - position
+                    )
+                ):
+                    try:
+                        boolean = lower_boolean_value(
+                            segment_functions,
+                            inputs,
+                            output,
+                            entry=name,
+                            n_qubits=n_qubits,
+                            max_operations=remaining,
+                            _borrow_output=True,
+                        )
+                    except BooleanCandidateError as error:
+                        if error.exhausted:
+                            raise
+                        # Retain the original diagnostic or candidate for recovery.
+                    else:
+                        borrowed_output = True
                 if boolean is not None:
                     # Track individual ladder qubits, including cubes with multiple controls.
                     trace: list[ScheduleEvent] = []
@@ -783,7 +811,14 @@ def schedule_register_program(
                         ),
                         implementation="boolean",
                         implementation_rules=(
-                            (boolean.source_result, "bounded_anf_xor"),
+                            (
+                                boolean.source_result,
+                                (
+                                    "borrowed_output_anf_xor"
+                                    if borrowed_output
+                                    else "bounded_anf_xor"
+                                ),
+                            ),
                         ),
                     )
                     used_boolean = True

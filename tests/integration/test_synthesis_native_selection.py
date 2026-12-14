@@ -44,6 +44,17 @@ def truth_table(selector: Callable[[int, int], int]) -> torch.Tensor:
     [
         ("a if a < b else b", min),
         ("a if a >= b else b", max),
+        ("a if a < b and b != 3 else b", lambda a, b: min(a, b) if b != 3 else b),
+        ("3 if a == 0 or b == 0 else 2", lambda a, b: 3 if a * b == 0 else 2),
+        ("a if not (b == 1) else 3", lambda a, b: 3 if b == 1 else a),
+        (
+            "a if a == b or a < 2 and not (b == 3) else b",
+            lambda a, b: a if a < 2 and b != 3 else b,
+        ),
+        (
+            "3 if a == 0 or b == 2 or a > b else 0",
+            lambda a, b: 3 if a == 0 or b == 2 or a > b else 0,
+        ),
         ("a if 1 else b", lambda a, b: a),
         ("a if 0 else b", lambda a, b: b),
         ("3 if a == b else 1", lambda a, b: 3 if a == b else 1),
@@ -95,6 +106,10 @@ def test_unchanged_minimum_original_and_native_match_an_independent_circuit() ->
     "expression",
     [
         "a if 3 else b",
+        "a if 0 and b else b",
+        "a if 1 or host() else b",
+        "a if not a else b",
+        "a if a == 1 or 2 else b",
         "a if 1 else host()",
         "a if a else b",
         "a if missing else b",

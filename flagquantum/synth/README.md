@@ -394,7 +394,7 @@ print(dict(program.probabilities(result, registers=("x", "y", "flag"))))
 ```
 
 Each `(x,y,int(x<y))` has probability 1/16. All six unsigned binary relations
-are supported; native unparenthesized chains and keyword and/or/not are refused.
+are supported in this Qmod profile. It rejects unparenthesized chains and keyword and/or/not.
 One-bit &, |, ^ and ~ compose conditions eagerly; see the native profile.
 FlagQuantum also admits phase(x<y,pi) as a native predicate extension; see the
 [profile and upstream grammar boundary](../ecosystem/_qmod/README.md).
@@ -1053,9 +1053,25 @@ helpers are supported; partial views and Const targets are refused. See the
 [Fourier contract](../../docs/api-changes/FQ-SYNTH-NATIVE-FOURIER-20261109.md)
 and [runnable native example](../../examples/synthesis/functions/qft/README.md).
 
-Unsigned `expression % d` supports literal positive power-of-two divisors up to
-2**256, using the existing bitwise kernel. General, quantum and nonliteral
-divisors remain refused. See the [modulo contract](../../docs/api-changes/FQ-SYNTH-NATIVE-POWER-TWO-MODULO-20261109.md).
+For small unsigned polynomials such as `z |= (x+y)*(x+y+1)`, an explicit
+`max_qubits` or `max_workspace` constraint can enable a circuit that borrows
+and restores output bits. This can avoid clean workspace at the cost of
+more gates. The bounded compiler path considers at most eight input bits
+and 24-bit results. Inputs and the complete output still count against
+the qubit budget. See the [construction profile](../compiler/construction/PROFILE.md).
+
+Unsigned Python value expressions support floor division and remainder.
+For example, inside a qfunc, use `q |= x // (y + 1)` or `r |= (x + y) % 3`
+with initialized unsigned words and distinct fresh outputs. The divisor
+must be a positive integer literal up to 2**256 or an unsigned addition
+with a positive literal directly on either side. This proves it cannot be
+zero on any input, even in superposition. A bare quantum divisor is refused.
+
+Literal power-of-two remainder keeps the existing bitwise mask. Other
+cases can require several compare, subtract and select steps. All shifted
+intermediates must fit the 256-bit arithmetic cap and normal construction
+and execution budgets apply. This does not extend Qmod, signed or
+fixed-point arithmetic, or the separate polynomial phase grammar.
 
 For strict static typing, a fixed unsigned port may use standard metadata:
 `Output[Annotated[QNum, 5]]` with `from typing import Annotated`. This is the same
@@ -1077,6 +1093,18 @@ and checked helpers use the existing expression path. Conditions must be one
 bit, comparisons, or literal zero/one; host calls and signed/fractional branches
 remain refused. See the [conditional-value contract](../../docs/api-changes/FQ-SYNTH-NATIVE-CONDITIONAL-VALUES-20261109.md)
 and the [native minimum example](../../examples/synthesis/functions/arithmetic/extremum/minimum_2vars_example/README.md).
+
+Unsigned Python qfunc expressions also accept `and`, `or` and `not` on
+one-bit values and comparisons, including `res |= a if a < b and b != 3 else b`.
+All operands must be valid even when an earlier operand determines the answer.
+Compare wider words explicitly. These operators do not introduce runtime
+Python branching or short-circuit host calls.
+
+For a single unsigned register, a bounded quadratic phase such as
+`phase(x*x + 6*x + 9, 0.37)` uses the same sparse polynomial expansion as
+`phase(x**2 + 6*x + 9, 0.37)`. Selection checks degree, width, intermediate
+integer precision, angle range and expansion budgets. The optimization only
+affects phases. Computing that value into an output still requires arithmetic.
 
 `modular_exp(n, a, x, power)` applies coherent modular multiplication to an
 initialized numeric target `x` using a distinct exponent `power`. Starting from

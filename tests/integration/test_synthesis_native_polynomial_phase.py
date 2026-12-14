@@ -340,3 +340,24 @@ def test_exact_binary_subtraction_has_an_explicit_numeric_result() -> None:
     assert dict(
         program.numeric_probabilities(fq.run(program), registers=("q", "y"))
     ) == pytest.approx({(0, Fraction(-1, 2)): 0.5, (1, Fraction(1, 2)): 0.5})
+
+
+@pytest.mark.parametrize("width", [2, 4, 6])
+@pytest.mark.parametrize("angle", [-0.19, 0.37])
+@pytest.mark.parametrize(
+    "expression", ["q*q+6*q+9", "q**2+6*q+9", "(q+3)*(q+3)", "9+q*(6+q)"]
+)
+def test_quadratic_phase_uses_no_scratch(
+    width: int, angle: float, expression: str
+) -> None:
+    entry = definition(
+        f"allocate({width},q)\nhadamard_transform(q)\nphase({expression},{angle})",
+        "q:Output[QNum]",
+    )
+    program = synth.synthesize(entry, max_qubits=width, max_workspace=0)
+    assert program.report["workspace_qubits"] == 0
+    basis = torch.arange(1 << width, dtype=torch.float64)
+    expected = torch.exp(1j * angle * (basis + 3).square()) / (2 ** (width / 2))
+    torch.testing.assert_close(
+        fq.run(program).statevector().flatten(), expected, atol=1e-12, rtol=0
+    )
