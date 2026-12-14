@@ -51,7 +51,7 @@ def apply_masks(labels: torch.Tensor, masks: torch.Tensor) -> torch.Tensor:
         raise ValueError("expected contiguous CUDA int64 labels and mask pairs")
     output = torch.empty_like(labels)
     if labels.numel():
-        with torch.cuda.device(labels.device):
+        with torch.get_device_module(labels.device).device(labels.device):
             _permute[(triton.cdiv(labels.numel(), 64),)](
                 labels,
                 masks,
