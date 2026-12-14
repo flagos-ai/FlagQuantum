@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 alternate BW1100 replay with a dedicated test cgroup"
+run-name: "Issue #1318 alternate BW1100 replay with host-side memory measurement"
 on:
   workflow_dispatch:
 permissions:
@@ -849,30 +849,11 @@ jobs:
           matched = (report / "matched.txt").read_text().splitlines()
           if matched != historic or len(matched) != 606:
               raise SystemExit("The reconstructed selection does not match the 606 historical node IDs")
-          sys.path.insert(0, str(Path.cwd()))
-          from tools.ci.ci_cpu_budget import controller_directories
-
-          cgroup = controller_directories()["memory"][0]
-          budget = json.loads((report / "host-budget.json").read_text())
-          cgroup_inode = cgroup.stat().st_ino
-          if cgroup_inode == budget["cgroup_inode"]:
-              raise SystemExit("The replay is sharing the runner service cgroup")
-          print("replay cgroup:", json.dumps({
-              "path": str(cgroup), "inode": cgroup_inode,
-              "host_service_inode": budget["cgroup_inode"],
-              "membership": Path("/proc/self/cgroup").read_text().strip(),
-          }), flush=True)
-
-          def memory():
-              return {
-                  key: (cgroup / key).read_text().strip()
-                  for key in ("memory.max", "memory.current", "memory.peak", "memory.events")
-              }
-
-          before = memory()
-          print("cgroup before:", json.dumps(before), flush=True)
-          if int(before["memory.max"]) != 24 * 1024**3 or int(before["memory.peak"]) >= 512 * 1024**2:
-              raise SystemExit("The replay cgroup lacks the expected 24 GiB limit or a clean baseline")
+          wait_until = time.monotonic() + 45
+          while not (report / "host-cgroup-before.json").is_file():
+              if time.monotonic() >= wait_until:
+                  raise SystemExit("Host could not locate the replay process cgroup")
+              time.sleep(0.1)
           command = [
               sys.executable, "-m", "pytest", "-vv", "@" + str(report / "matched.txt"),
               "-m", marker, "-n", "4", "--dist=worksteal", "--cov=flagquantum", "--cov-report=",
@@ -891,7 +872,12 @@ jobs:
                   os.killpg(child.pid, signal.SIGKILL)
                   child.wait()
               status = 124
-          print("cgroup after:", json.dumps(memory()))
+          (report / "pytest-finished").touch()
+          wait_until = time.monotonic() + 15
+          while not (report / "host-cgroup-after.json").is_file():
+              if time.monotonic() >= wait_until:
+                  raise SystemExit("Host did not save the final cgroup counters")
+              time.sleep(0.1)
           print(json.dumps({
               "pytest_returncode": status,
               "elapsed_seconds": round(time.monotonic() - start, 2),
@@ -904,13 +890,68 @@ jobs:
             exit 1
           fi
           grep -F 'Reconstructed' "$report/collection.log"
-          "$FQ_CI_PRIVATE/bin/python" -u "$report/replay.py" run 2>&1 | tee "$report/four-worker.log"
+          python3 - "$report" <<'PY' 2>&1 | tee "$report/four-worker.log"
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+          from pathlib import Path
+
+          report = Path(sys.argv[1])
+          container_dir = Path(os.environ["FQ_CI_PRIVATE"])
+          existing = set(container_dir.glob("container-*.cid"))
+
+          def snapshot(label, cgroup, membership, pid):
+              data = {"path": membership, "inode": cgroup.stat().st_ino, "pid": pid}
+              for key in ("memory.max", "memory.current", "memory.peak", "memory.events"):
+                  data[key] = (cgroup / key).read_text().strip()
+              target = report / f"host-cgroup-{label}.json"
+              staged = target.with_suffix(".temp")
+              staged.write_text(json.dumps(data) + "\n")
+              staged.replace(target)
+              print(f"host cgroup {label}: {json.dumps(data)}", flush=True)
+
+          child = subprocess.Popen([str(container_dir / "bin/python"), "-u", str(report / "replay.py"), "run"])
+          try:
+              until = time.monotonic() + 40
+              while child.poll() is None and time.monotonic() < until:
+                  cidfiles = set(container_dir.glob("container-*.cid")) - existing
+                  if len(cidfiles) == 1:
+                      cid = cidfiles.pop().read_text().strip()
+                      if len(cid) == 64 and all(c in "0123456789abcdef" for c in cid):
+                          result = subprocess.run(["docker", "inspect", "--format", "{{.State.Pid}}", cid],
+                                                  capture_output=True, text=True, timeout=5)
+                          if result.returncode == 0 and int(result.stdout) > 0:
+                              pid = int(result.stdout)
+                              break
+                  time.sleep(0.15)
+              else:
+                  raise SystemExit("The source wrapper did not start a visible Docker process")
+
+              membership = next(line[3:] for line in Path(f"/proc/{pid}/cgroup").read_text().splitlines()
+                                if line.startswith("0::"))
+              cgroup = Path("/sys/fs/cgroup") / membership.lstrip("/")
+              if pid not in {int(item) for item in (cgroup / "cgroup.procs").read_text().split()}:
+                  raise SystemExit("The Docker process is not in the reported cgroup")
+              snapshot("before", cgroup, membership, pid)
+              while child.poll() is None and not (report / "pytest-finished").exists():
+                  time.sleep(0.2)
+              if (report / "pytest-finished").exists():
+                  snapshot("after", cgroup, membership, pid)
+              sys.exit(child.wait(timeout=15))
+          finally:
+              if child.poll() is None:
+                  child.terminate()
+                  child.wait(timeout=15)
+          PY
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
         with:
           name: issue-1318-four-worker-diagnostic
           path: |
             ${{ env.FQ_1318_REPORT }}/host-budget.json
+            ${{ env.FQ_1318_REPORT }}/host-cgroup-*.json
             ${{ env.FQ_1318_REPORT }}/four-worker.log
             ${{ env.FQ_1318_REPORT }}/historical.txt
             ${{ env.FQ_1318_REPORT }}/matched.txt
