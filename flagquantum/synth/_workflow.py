@@ -287,6 +287,7 @@ class Program:
         actual, resources = self._checked._inspect()
         expected = replace(
             row.target.executable,
+            dtype=self._checked.plan.precision,
             metadata={
                 key: value
                 for key, value in row.target.executable.metadata.items()
@@ -332,6 +333,45 @@ class Program:
         """Existing checked plan for fq.run; accessing it performs no planning."""
         self._validate()
         return self._checked.plan
+
+    def to_device(
+        self,
+        device: Literal["cpu", "cuda", "flagos"],
+        *,
+        precision: Literal["complex64", "complex128"] | None = None,
+    ) -> Program:
+        """Bind the selected statevector circuit to one device without fallback."""
+        current = self.execution
+        if device not in ("cpu", "cuda", "flagos"):
+            raise ValueError("expected cpu, cuda or flagos")
+        destination = "cpu" if device == "cpu" else f"{device}:0"
+        if precision is None:
+            precision = (
+                "complex64" if current.precision == "complex64" else "complex128"
+            )
+        if precision not in ("complex64", "complex128"):
+            raise ValueError("expected complex64 or complex128")
+        if current.device == destination and current.precision == precision:
+            return self
+        if current.state_mode != "statevector":
+            raise ValueError("accelerator binding requires an exact statevector")
+        limit = self.report["memory_limit_bytes"]
+        origin = self.report["memory_limit_origin"]
+        if limit is not None and type(limit) is not int:
+            raise ValueError("invalid synthesis memory limit")
+        if origin not in ("explicit", "profile_default"):
+            raise ValueError("invalid synthesis memory limit origin")
+        return _complete(
+            self.selection,
+            self.report,
+            device=destination,
+            precision=precision,
+            memory_limit_bytes=limit,
+            memory_limit_origin=(
+                "explicit" if origin == "explicit" else "profile_default"
+            ),
+            numeric_formats=self._checked.numeric_formats,
+        )
 
     def probabilities(
         self,
@@ -879,11 +919,6 @@ def _synthesize(
                 op.location for op in block.operations if op.location is not None
             )
         ),
-        "scope": (
-            "actual_cpu_preparation_predicate_phase_cleanup"
-            if output_mode == "phase"
-            else "actual_cpu_preparation_arithmetic_cleanup"
-        ),
         "source_format": "python",
         "output_mode": output_mode,
     }
@@ -903,6 +938,8 @@ def _complete(
     *,
     memory_limit_bytes: int | None = None,
     memory_limit_origin: Literal["profile_default", "explicit"] = "profile_default",
+    device: str = "cpu",
+    precision: Literal["complex64", "complex128"] = "complex128",
     exact_mps: bool = False,
     numeric_formats: tuple[tuple[str, bool, int], ...] = (),
 ) -> Program:
@@ -919,13 +956,24 @@ def _complete(
         memory_limit_bytes=memory_limit_bytes,
         method="density_matrix" if mixed else "mps" if exact_mps else "statevector",
         backend="torch",
-        device="cpu",
-        precision="complex128",
+        device=device,
+        precision=precision,
         require_gradients=False,
         allow_approximate=False,
         allow_backend_fallback=False,
     )
-    execution = plan(row.target.submitted, options=options)
+    submitted = row.target.submitted
+    if precision == "complex64":
+        # Keep the original compiler product immutable, including its runtime defaults.
+        metadata = dict(submitted.metadata)
+        if "runtime_config" in metadata:
+            metadata["runtime_config"] = dict(
+                metadata["runtime_config"], complex_dtype=precision
+            )
+        submitted = replace(submitted, dtype=precision, metadata=metadata)
+    execution = plan(submitted, options=options)
+    if execution.device != device or execution.precision != options.precision:
+        raise PlanningError("execution device or precision differs from the request")
     checked, resources = _inspect_execution_with_resources(
         execution,
         limits=selection.constraints.limits,
@@ -940,7 +988,11 @@ def _complete(
             f"bytes, limit is {memory_limit_bytes}; no allocation was performed"
         )
     complete_report = dict(report)
+    operation = (
+        "predicate_phase" if report.get("output_mode") == "phase" else "arithmetic"
+    )
     complete_report.update(
+        scope=f"actual_{device.partition(':')[0]}_preparation_{operation}_cleanup",
         workspace_qubits=row.arithmetic.peak_workspace,
         candidate=row.strategy,
         resources=resources,

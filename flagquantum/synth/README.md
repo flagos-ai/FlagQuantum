@@ -11,6 +11,42 @@ arithmetic and one-bit pi-predicate phases, known basis/uniform preparation,
 exact CPU statevectors and the admitted line profile.
 Independent developer trial records and final release review are still pending.
 
+### Experimental single-device execution
+
+The default plan is on CPU. For an admitted exact statevector, bind the
+selected circuit to a new checked Torch plan before running it.
+
+```python
+bound = program.to_device("flagos")  # or "cuda" or "cpu"
+result = fq.run(bound)
+print(bound.probabilities(result))
+```
+
+CUDA and Torch-FL target logical device 0. The initial precision is complex128.
+Use `program.to_device("cuda", precision="complex64")` to opt into lower
+precision. Further transfers preserve the bound precision unless explicitly
+changed. The compiler circuit remains unchanged. Inspect `bound.execution`
+for the actual precision, device and state size. Binding
+retains the original limits, target layout and named registers. It does not
+expand the CPU synthesis admission budget. There is no backend fallback.
+MPS and reset density matrices remain CPU only. Pass the bound program to
+both execution and readout. Device overrides on fq.run remain unsupported.
+
+For Torch-FL CUDA, import torch_fl before torch and flagquantum in a fresh
+process. Run one backend per process with the matching environment.
+
+```bash
+python -m benchmarks.synthesis.devices --device cuda --require cuda --large
+python -c 'import torch_fl, runpy; runpy.run_module("benchmarks.synthesis.devices", run_name="__main__")' --device flagos --require flagos --large
+```
+
+Append `--precision complex64` to repeat at lower precision. The requested
+device and CPU must both pass. The probe checks absolute amplitudes, zero
+scratch and joint probabilities against a classical polynomial. It times
+synchronized fq.run after one warmup, excluding binding and readout. The
+optional 22-qubit case also materializes a CPU reference and copies the
+state back outside the timed section. This is a development probe only.
+
 The [original-case catalog](../../examples/synthesis/CATALOG.md) separates Qmod
 execution coverage from runnable native counterparts and independent Circuit
 references. The [native catalog admission](../../docs/api-changes/FQ-SYNTH-NATIVE-CATALOG-20261107.md)

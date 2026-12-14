@@ -1,4 +1,4 @@
-"""Bounded named views over existing exact local CPU execution results."""
+"""Bounded named views over existing exact local execution results."""
 
 from __future__ import annotations
 
