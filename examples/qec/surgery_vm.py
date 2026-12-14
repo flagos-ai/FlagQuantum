@@ -25,7 +25,12 @@ def main() -> None:
     parser.add_argument(
         "--factory-noise",
         type=float,
-        help="Single-stage A factory physical error rate (hybrid only)",
+        help="A factory physical error rate (hybrid only)",
+    )
+    parser.add_argument(
+        "--pooled",
+        action="store_true",
+        help="Share accepted states across reserved lanes",
     )
     parser.add_argument("--noise", type=float, default=0)
     parser.add_argument("--shots", type=int, default=64)
@@ -47,6 +52,7 @@ def main() -> None:
         max_bond=args.max_bond,
         noise=args.noise,
         factory_noise=args.factory_noise,
+        pooled=args.pooled,
         shots=args.shots,
         seed=args.seed,
         trace=args.trace,

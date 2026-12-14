@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 
 import flagquantum as fq
-from flagquantum.errors import CapabilityError
 from flagquantum.experimental.qec import (
     compile_surgery_execution,
     optimize_surgery_resources,
@@ -129,5 +128,4 @@ def test_invalid_models():
             _run(plan, value)
     with pytest.raises(ValueError, match="factory_noise"):
         run_surgery_vm(plan, factory_noise=0)
-    with pytest.raises(CapabilityError, match="single-stage"):
-        _run(_plan(levels=(4, 2)), 0.001)
+    assert _run(_plan(levels=(4, 2)), 0)["sample_counts"] == {"0": 128}

@@ -29,10 +29,23 @@ def main() -> None:
     parser.add_argument(
         "--factory-noise",
         type=float,
-        help="Single-stage A factory physical error rate (hybrid only)",
+        help="A factory physical error rate (hybrid only)",
+    )
+    parser.add_argument(
+        "--pooled",
+        action="store_true",
+        help="Share accepted states across reserved lanes",
     )
     parser.add_argument("--noise", type=float, default=0.001)
     parser.add_argument("--physical-qubit-budget", type=int, default=1000000)
+    parser.add_argument("--final-lanes", type=int, nargs="+")
+    parser.add_argument(
+        "--retry-plan",
+        type=int,
+        nargs="+",
+        action="append",
+        help="Attempts per stage, repeat for each candidate",
+    )
     parser.add_argument("--shots", type=int)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--seed", type=int)
@@ -51,7 +64,10 @@ def main() -> None:
         physical_qubit_budget=args.physical_qubit_budget,
         noise=args.noise,
         factory_noise=args.factory_noise,
+        pooled=args.pooled,
         distances=tuple(args.distances),
+        final_lanes=tuple(args.final_lanes) if args.final_lanes else None,
+        retry_plans=tuple(map(tuple, args.retry_plan)) if args.retry_plan else None,
         shots=shots,
         workers=args.workers,
         seed=seed,
@@ -66,6 +82,7 @@ def main() -> None:
             shots=shots,
             noise=args.noise,
             factory_noise=args.factory_noise,
+            pooled=args.pooled,
             seed=fresh_seed,
             workers=args.workers,
         )

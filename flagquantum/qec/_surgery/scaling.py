@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from itertools import product
 from typing import Any
 
 import numpy as np
 
 from flagquantum.core.ir import ensure_circuit_ir
-from flagquantum.qec._surgery.design import optimize_surgery_resources
+from flagquantum.qec._surgery.design import _positive, optimize_surgery_resources
 from flagquantum.qec._surgery.execution import compile_surgery_execution
 from flagquantum.qec._surgery.optimizer import _lower_bound
 from flagquantum.qec._surgery.vm import run_surgery_vm
@@ -70,6 +71,9 @@ def select_surgery_distance(
     distances: tuple[int, ...] = (3, 5, 7),
     noise: float = 0.001,
     factory_noise: float | None = None,
+    pooled: bool = False,
+    final_lanes: tuple[int, ...] | None = None,
+    retry_plans: tuple[tuple[int, ...], ...] | None = None,
     shots: int = 1024,
     seed: int = 2026,
     parallelism: int | None = None,
@@ -85,8 +89,10 @@ def select_surgery_distance(
     Each shot fails if any checked wire differs. The target applies to
     the simultaneous upper confidence limit over the entire requested grid.
     With factory_noise, exhausted deliveries also count as failures.
-    Scheduling uses zero proxy noise. The hybrid VM applies noise during execution. The returned plan
-    is available only when at least one distance passes both budgets.
+    Scheduling uses zero proxy noise. Supply both final_lanes and retry_plans
+    for joint selection across their Cartesian product with the distance grid.
+    Rank eligible designs by physical qubits, then cycles, then distance.
+    The returned plan is available only when a candidate passes both budgets.
     """
     ir = ensure_circuit_ir(source)
     if (
@@ -121,6 +127,18 @@ def select_surgery_distance(
     ):
         raise ValueError("invalid seed, shots, decoder window, workers or bond limit")
     grid = sorted(set(distances))
+    joint = final_lanes is not None or retry_plans is not None
+    if type(pooled) is not bool or ((joint or pooled) and factory_noise is None):
+        raise ValueError("pooled dispatch and joint selection require factory_noise")
+    choices: list[tuple[int | None, tuple[int, ...] | None]] = [(None, None)]
+    if joint:
+        if not final_lanes or not retry_plans:
+            raise ValueError("provide both final_lanes and retry_plans")
+        for caps in retry_plans:
+            _positive(caps)
+        choices = list(
+            product(_positive(final_lanes), sorted(set(map(tuple, retry_plans))))
+        )
     slots = ir.n_wires if parallelism is None else parallelism
     rng = np.random.default_rng(seed)
     rows: list[_Row] = []
@@ -128,7 +146,10 @@ def select_surgery_distance(
     best = None
     previous = None
     comparisons = []
-    for d in grid:
+    for d, (lanes, limits) in product(grid, choices):
+        options: _Row = (
+            {} if not joint else dict(final_lanes=(lanes,), retry_plans=(limits,))
+        )
         design = optimize_surgery_resources(
             ir,
             distances=(d,),
@@ -138,6 +159,7 @@ def select_surgery_distance(
             raw_state_error=0,
             error_budget=0,
             feedback_cycles=feedback_cycles,
+            **options,
         )
         row = dict(
             distance=d,
@@ -145,6 +167,13 @@ def select_surgery_distance(
             physical_qubits=design["minimum_physical_qubits"],
             status="over_budget",
         )
+        if joint:
+            if (
+                design["selected"] is not None
+                and not design["selected"]["factory_levels"]
+            ):
+                raise ValueError("joint selection requires magic-state demand")
+            row.update(final_lanes=lanes, attempt_limits=limits)
         rows.append(row)
         if design["selected"] is None:
             continue
@@ -156,6 +185,7 @@ def select_surgery_distance(
             seed=row["seed"],
             noise=noise,
             factory_noise=factory_noise,
+            pooled=pooled,
             workers=workers,
             window=window,
             commit=commit,
@@ -165,9 +195,9 @@ def select_surgery_distance(
             physical_qubits=plan["physical_qubits"],
             cycles=plan["cycles"],
             layout=plan["layout"],
-            **_measure(result, expected, len(grid)),
+            **_measure(result, expected, len(grid) * len(choices)),
         )
-        if previous is not None:
+        if previous is not None and not joint:
             comparisons.append(
                 dict(
                     distances=[previous["distance"], d],
@@ -198,6 +228,11 @@ def select_surgery_distance(
         selected_distance=winner["distance"] if winner else None,
         plan=winner,
         candidates=rows,
+        **(
+            dict(pooled=pooled, grid_size=len(grid) * len(choices))
+            if joint or pooled
+            else {}
+        ),
         comparisons=comparisons,
         confidence=0.95,
         expected=expected,

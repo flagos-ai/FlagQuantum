@@ -1841,7 +1841,7 @@ A basis, sampling an unheralded Z with probability
 `1 - <A|rho|A>`. During injection that Z propagates to the control
 without telling the decoder. This approximation drops off-diagonal
 coherence in the A basis. Y inputs and reference boundaries remain ideal.
-Multi-stage supply and non-hybrid modes reject this option.
+Non-hybrid modes reject this option. Cascaded supply is described below.
 
 Every requested lane draws independent attempts up to the plan limit.
 A state produced early waits until its scheduled pickup. During that
@@ -1886,3 +1886,78 @@ does not independently validate the 1% target. A separate supply-only
 simulation with seed 20261214 drew 100000 sets of four states. It
 produced 4088 retries, no exhausted sets and 11 faulty deliveries
 among 400000 states. That simulation excludes data-wire errors.
+
+### Cascaded distillation and dispatch across lanes
+
+The hybrid VM also accepts plans with several 15-to-1 stages. The first
+stage uses noisy raw injections. Subsequent stages keep local rotation
+and storage noise and use the 15 delivered states as inputs. This avoids
+charging each stage for a fresh set of raw injection errors. A cached
+five-wire density matrix gives the joint distribution of the four X
+checks and the A-basis output. Each input Z toggles the corresponding
+rotation's Pauli word. The simulator assigns inputs in increasing order
+of their nonzero four-bit check masks. The output bit makes each word
+odd weight. Combining words by XOR before deciding acceptance detects
+every weight-one and weight-two input pattern in the ideal circuit.
+There are 35 undetected weight-three patterns that invert the output.
+
+Each downstream lane has eight upstream lanes. By default it requests
+eight states in the first wave and seven in the second. With
+`pooled=True`, it requests eight in both waves and uses the first 15
+accepted outputs in wave and lane order. Fewer than 15 starves the
+parent slot, which can try again at the next reserved opportunity.
+The first wave waits one additional upstream period. Accepted states
+also accumulate storage noise from unused retry time at their own
+stage's distance. At the final stage, spare lanes can cover missing
+deliveries in the same batch. Unsuccessful lanes retry only while
+the batch has unmet demand. Dispatch uses only heralded acceptance.
+
+The policy changes who supplies each state. Gate times, route reservations,
+the cycle budget and the physical footprint stay fixed. The model assumes
+ideal switching within a pool and discards extra states at the deadline.
+It has no inter-batch inventory. Under `factory.stages`, counted attempts
+exclude starved slots. Rejections count failed checks and discarded states
+count accepted outputs left unused. Raw-state counts cover sampled work
+feeding requested attempts. They exclude speculative upstream work for
+cancelled retries. Use the plan's raw-state capacity for the reservation
+bound. Only the original single-stage reserved path reports the analytical
+abort probability.
+
+### Joint selection of distance, factory width and retry limits
+
+Supply both `final_lanes` and `retry_plans` to `select_surgery_distance`
+for a circuit using magic states. Each retry tuple lists stage limits
+starting at the raw inputs. Include the same `pooled` and `factory_noise`
+arguments when replaying the selected plan. Omitting both grid arguments
+preserves the original one-design-per-distance search.
+
+```sh
+python -m examples.qec.surgery_scaling --workload pairs --distances 3 5 \
+  --final-lanes 1 2 --retry-plan 1 --retry-plan 2 --retry-plan 2 2 \
+  --noise 0.001 --factory-noise 0.001 --pooled --shots 1024 \
+  --target-error 0.1 --output pooled-pairs
+```
+
+The confidence correction covers the full Cartesian product, including
+over-budget designs. Equal duplicate choices are collapsed. The selector
+minimizes physical qubits, then cycles, then distance among designs meeting
+the upper-bound target. A joint report omits adjacent-distance comparisons
+because adjacent rows may differ in several parameters. A grid with no
+passing design returns no plan. Each dispatch policy has its own grid.
+
+A single-wire H, T, T-dagger, H example used distances 3 and 5, one or
+two final lanes, and retry plans (1), (2), (4) and (2, 2). Both physical
+error rates were 0.001. With 2048 shots per candidate, seed 2026,
+two workers, a 100000-qubit budget and an illustrative 9% failure target,
+each policy selected one distance-5 lane with two attempts, 1420 physical
+qubits and 221 cycles. Fresh runs with seed 20261214 yielded 141 failures
+in 4096 reserved shots and 151 in 4096 pooled shots. With one lane and one
+stage the two policies have identical capacity. Their samplers consume
+randomness differently.
+
+For a separate comparison using two lanes at distance 5 and a single
+attempt, both policies used 2290 physical qubits and 191 cycles. The
+reserved run had 130 aborts and 51 wrong outputs in 2048 shots. The
+pooled run had 8 aborts and 67 wrong outputs. The corresponding total
+failure rates were 8.84% and 3.66%. These finite estimates apply to
+this workload and scheduler.

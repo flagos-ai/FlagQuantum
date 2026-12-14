@@ -1,18 +1,21 @@
-"""Sample reserved single-stage factory slots independently of data histories."""
+"""Sample factory supply independently of data histories."""
 
 from typing import Any
 
 import numpy as np
 
-from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.feedback import _distill
 from flagquantum.qec.resources.error_model import SurfaceCodeScheme
 
 
-def _sample_factory(plan: dict[str, Any], shots: int, seed: int, noise: float):
+def _sample_factory(
+    plan: dict[str, Any], shots: int, seed: int, noise: float, pooled: bool = False
+):
     levels = plan["factory_levels"]
-    if len(levels) > 1:
-        raise CapabilityError("factory sampling supports only single-stage plans")
+    if levels and (len(levels) > 1 or pooled):
+        from flagquantum.qec._surgery.pipeline import _sample_pipeline
+
+        return _sample_pipeline(plan, shots, seed, noise, pooled)
     report: dict[str, Any] = dict(
         noise=noise,
         completed_shots=shots,

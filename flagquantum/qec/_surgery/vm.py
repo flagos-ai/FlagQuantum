@@ -353,6 +353,7 @@ def run_surgery_vm(
     workers: int = 4,
     max_bond: int = 64,
     factory_noise: float | None = None,
+    pooled: bool = False,
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
@@ -365,7 +366,8 @@ def run_surgery_vm(
     replays ideal branches and frames only. Hybrid mode uses parallel
     histories with stabilizer and bounded MPS components. It returns
     sample_counts and one_probabilities in wire order.
-    Set factory_noise for reserved single-stage A supply in hybrid mode.
+    Set factory_noise for A supply in hybrid mode. Set pooled to
+    dispatch accepted outputs across lanes at fixed batch deadlines.
     Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
@@ -389,6 +391,8 @@ def run_surgery_vm(
         )
     if type(workers) is not int or not 1 <= workers <= 10:
         raise ValueError("workers must be between 1 and 10")
+    if type(pooled) is not bool or (pooled and factory_noise is None):
+        raise ValueError("pooled requires factory_noise and a boolean flag")
     requested = shots
     supply = None
     errors = {}
@@ -413,7 +417,7 @@ def run_surgery_vm(
             from flagquantum.qec._surgery.factory import _sample_factory
 
             validate_surgery_execution(plan)
-            supply, errors = _sample_factory(plan, shots, seed, factory_noise)
+            supply, errors = _sample_factory(plan, shots, seed, factory_noise, pooled)
             shots = supply["completed_shots"]
         if shots:
             hybrid = _Hybrid(plan, shots, seed, max_bond)
