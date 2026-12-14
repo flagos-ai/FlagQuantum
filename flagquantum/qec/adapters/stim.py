@@ -6,11 +6,15 @@ numerical execution and text conversion; no vendor object leaves that boundary.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from flagquantum.core.noise import NoiseModel
 from flagquantum.simulation.stabilizer._circuit_text import _annotated_stim_text
 
 from ...simulation.stabilizer.engine import (
     _prepare_stim_experiment,
+    _PreparedMeasurements,
+    _stim_block_factory,
     _stim_experiment_dem_text,
 )
 from ..circuits.memory import MemoryCircuit
@@ -85,7 +89,18 @@ def compile_stim_sampler(
         ...         assert not batch.detectors.any()  # Ideal raw ones are not flips.
     """
     seed = _checked_seed(seed)
-    prepared, detectors, observables = _prepare_stim_experiment(circuit_text, seed=seed)
+    return _wrap_sampler(*_prepare_stim_experiment(circuit_text, seed=seed))
+
+
+def stim_block_factory(circuit_text: str) -> Callable[[int], MemorySampler]:
+    """Open independent seeded samplers for one fixed experiment."""
+    factory = _stim_block_factory(circuit_text)
+    return lambda seed: _wrap_sampler(*factory(_checked_seed(seed)))
+
+
+def _wrap_sampler(
+    prepared: _PreparedMeasurements, detectors: int, observables: int
+) -> MemorySampler:
     try:
         return _memory_sampler(
             prepared,
