@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
@@ -30,6 +31,14 @@ struct Matcher {
     pm::Mwpm solver;
     size_t detectors;
     size_t observables;
+    std::mutex mutex;
+};
+
+// All Python-owned buffers stay alive through the argument tuple or local
+// references. Restore the thread state before handling any C++ exception.
+struct DetachedThread {
+    PyThreadState* state = PyEval_SaveThread();
+    ~DetachedThread() { PyEval_RestoreThread(state); }
 };
 
 void dispose_matcher(PyObject* capsule) {
@@ -61,8 +70,8 @@ std::unique_ptr<Matcher> make_matcher(
             graph.add_boundary_edge(edge.first, weight, edge.observables);
         }
     }
-    return std::make_unique<Matcher>(
-        Matcher{pm::Mwpm(pm::GraphFlooder(std::move(graph))), detectors, observables});
+    return std::unique_ptr<Matcher>(new Matcher{
+        pm::Mwpm(pm::GraphFlooder(std::move(graph))), detectors, observables, {}});
 }
 
 PyObject* create(PyObject*, PyObject* arguments) {
@@ -201,38 +210,44 @@ PyObject* decode_batch_impl(
     char* predictions = PyBytes_AsString(output);
     char* weight_data = with_weights ? PyBytes_AsString(weights) : nullptr;
     try {
-        std::vector<size_t> events;
-        events.reserve(matcher->detectors);
-        for (size_t shot = 0; shot < shots; ++shot) {
-            events.clear();
-            const auto* row = reinterpret_cast<const unsigned char*>(data);
-            const size_t remainder = matcher->detectors % 8;
-            if (packed_shots && remainder && (row[input_width - 1] >> remainder)) {
-                throw std::invalid_argument("Unused packed detector padding bits must be zero.");
-            }
-            for (size_t detector = 0; detector < matcher->detectors; ++detector) {
-                bool fired = packed_shots ? ((row[detector / 8] >> (detector % 8)) & 1) : row[detector] != 0;
-                if (fired) {
-                    events.push_back(detector);
+        {
+            DetachedThread detached;
+            // A solver mutates its arenas even for a single decode. Acquire
+            // and release this lock entirely outside the interpreter lock.
+            std::lock_guard<std::mutex> lock(matcher->mutex);
+            std::vector<size_t> events;
+            events.reserve(matcher->detectors);
+            for (size_t shot = 0; shot < shots; ++shot) {
+                events.clear();
+                const auto* row = reinterpret_cast<const unsigned char*>(data);
+                const size_t remainder = matcher->detectors % 8;
+                if (packed_shots && remainder && (row[input_width - 1] >> remainder)) {
+                    throw std::invalid_argument("Unused packed detector padding bits must be zero.");
                 }
-            }
-            data += input_width;
-            auto result = decode_row(matcher->solver, events);
-            auto mask = result.obs_mask;
-            if (with_weights) {
-                // Match upstream's rescaling of the quantized matching cost.
-                double weight = static_cast<double>(result.weight) /
-                                matcher->solver.flooder.graph.normalising_constant;
-                std::memcpy(weight_data + shot * sizeof(double), &weight, sizeof(double));
-            }
-            if (packed_predictions) {
-                // Extract bytes explicitly to preserve little-endian bit order on every host.
-                for (size_t byte = 0; byte < output_width; ++byte) {
-                    *predictions++ = static_cast<char>((mask >> (8 * byte)) & 0xff);
+                for (size_t detector = 0; detector < matcher->detectors; ++detector) {
+                    bool fired = packed_shots ? ((row[detector / 8] >> (detector % 8)) & 1) : row[detector] != 0;
+                    if (fired) {
+                        events.push_back(detector);
+                    }
                 }
-            } else {
-                for (size_t observable = 0; observable < matcher->observables; ++observable) {
-                    *predictions++ = (mask >> observable) & 1;
+                data += input_width;
+                auto result = decode_row(matcher->solver, events);
+                auto mask = result.obs_mask;
+                if (with_weights) {
+                    // Match upstream's rescaling of the quantized matching cost.
+                    double weight = static_cast<double>(result.weight) /
+                                    matcher->solver.flooder.graph.normalising_constant;
+                    std::memcpy(weight_data + shot * sizeof(double), &weight, sizeof(double));
+                }
+                if (packed_predictions) {
+                    // Extract bytes explicitly to preserve little-endian bit order on every host.
+                    for (size_t byte = 0; byte < output_width; ++byte) {
+                        *predictions++ = static_cast<char>((mask >> (8 * byte)) & 0xff);
+                    }
+                } else {
+                    for (size_t observable = 0; observable < matcher->observables; ++observable) {
+                        *predictions++ = (mask >> observable) & 1;
+                    }
                 }
             }
         }

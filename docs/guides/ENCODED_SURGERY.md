@@ -2190,3 +2190,76 @@ The first row has no completed data trajectories. A separate schedule
 check with two synchronized T gates and two streaming decoders took
 2558 response cycles at 1 microsecond per cycle, far beyond the same
 deadline. Zero timeouts at 1 ms do not establish microsecond readiness.
+
+### Reusing compiled windows and measuring native CPU service
+
+The patch VM and its online decoder reuse compiled sliding windows.
+A program owns the graph, detector adjacency and the farthest nonboundary
+endpoint at each detector. The latter preserves the rule that an unseen
+endpoint postpones a decision. Within one graph, cache keys include the
+left edge, commit boundary, visible right edge and backend. Each worker
+retains at most 64 windows and 32768 matching edges per graph. Oversize
+windows are compiled without retention. The mutable solver is local to
+the calling thread. Frames, syndrome rows and carry bits belong to each
+stream. The syndrome byte limit covers the detector buffer separately.
+
+PyMatching remains the default. Select `matching_backend="native"` in
+the hybrid VM or distance selector to use FlagQuantum's bundled C++
+Sparse Blossom solver. Both VM and selector examples expose
+`--matching-backend native`. The native batch loop releases the Python
+interpreter lock. A per-matcher mutex protects the mutable arenas when
+callers share one instance. Independent matchers can run concurrently.
+Native windows require 1 to 64 labels including carry destinations.
+A window that exceeds the limit raises a capability error. The distance-5
+injection with a nine-round window and three-round commits can require
+82 labels. Use PyMatching for that configuration.
+
+```sh
+python -m examples.qec.surgery_calibrate --distances 3 --backend native \
+  --samples 100 --warmup 10 --cycle-ns 1000 --output native.json
+python -m examples.qec.surgery_throughput --distance 3 --backend native \
+  --batch 1024 --repeats 128 --workers 1 2 4 --trials 5 --output cpu.json
+```
+
+Calibration reuses the same graph across samples. Warmup populates the
+cache. Recalibrate when switching backends or changing builds. A timing
+profile controls the simulated service costs. The matching backend
+selects the solver that actually decodes sampled histories. Configure
+both when evaluating a deployment. The one-shot statistics below sum
+all timed push and finish calls within each trial before taking the
+higher empirical 95th percentile. They exclude graph preparation,
+simulator sampling, stream construction and transport.
+
+| Distance | Previous PyMatching P95 | Cached PyMatching P95 | Cached native P95 |
+| ---: | ---: | ---: | ---: |
+| 3 | 2576.29 us | 74.42 us | 67.30 us |
+| 5 | 19063.75 us | 149.54 us | Unsupported |
+
+On the same ARM64 host, a separate replay alternated cache-disabled and
+warm-cache runs on identical detector rows. Without retention the window
+compiler accounted for 72.4% of measured stream time at distance 3 and
+63.0% at distance 5. That timer excludes lazy initialization in the
+first decode call. The cache also avoids that repeated initialization.
+
+The throughput command pre-samples one batch, compares each worker's
+predictions against uncached PyMatching, warms all worker-local caches
+and synchronizes workers with a barrier. The same total number of
+replays is split between real threads. The timed interval covers stream
+construction, input pushes and final decisions. Results are median
+injection trajectories per second over five trials.
+
+| Distance | Backend | Shots per batch | One thread | Two threads | Four threads |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | Native | 1 | 17370 | 15697 | 13509 |
+| 3 | Native | 1024 | 703889 | 1308404 | 1784901 |
+| 3 | PyMatching | 1024 | 800926 | 815771 | 718676 |
+| 5 | PyMatching | 512 | 119338 | 118462 | 109280 |
+
+Threading helped the large native batch on this host. It reduced
+throughput for single-shot replay. These figures exclude fresh detector
+generation and do not establish closed-loop hardware timing. In the
+two-synchronized-T scheduling check, the new distance-3 native profile
+gave 63 cycles at 1 microsecond per cycle and 4 at 10 microseconds,
+with two streaming decoder lanes and one cycle of controller latency.
+Only the latter met the five-cycle deadline. The original profile in
+this comparison was remeasured before the change on the same host.

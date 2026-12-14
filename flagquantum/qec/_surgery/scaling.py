@@ -82,6 +82,7 @@ def select_surgery_distance(
     decoder_count: int = 1,
     streaming: bool = False,
     decoder_profile: _Row | None = None,
+    matching_backend: str = "pymatching",
     final_lanes: tuple[int, ...] | None = None,
     retry_plans: tuple[tuple[int, ...], ...] | None = None,
     shots: int = 1024,
@@ -138,6 +139,8 @@ def select_surgery_distance(
     ):
         raise ValueError("invalid seed, shots, decoder window, workers or bond limit")
     grid = sorted(set(distances))
+    if matching_backend not in ("pymatching", "native"):
+        raise ValueError("unknown matching_backend")
     timing = _Timing(
         controller_latency,
         decoder_rounds_per_cycle,
@@ -205,6 +208,7 @@ def select_surgery_distance(
         result = run_surgery_vm(
             plan,
             mode="hybrid",
+            matching_backend=matching_backend,
             shots=shots,
             seed=row["seed"],
             noise=noise,
@@ -279,6 +283,11 @@ def select_surgery_distance(
             else {}
         ),
         **timing.settings(),
+        **(
+            dict(matching_backend=matching_backend)
+            if matching_backend == "native"
+            else {}
+        ),
         comparisons=comparisons,
         confidence=0.95,
         expected=expected,

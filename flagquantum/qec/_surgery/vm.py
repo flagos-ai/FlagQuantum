@@ -113,6 +113,7 @@ class _Machine:
         self.log: list[_Row] = []
         self.history: list[_Row] = []
         self.forced, self.flips = _faults(plan, faults, control)
+        self.matching_backend = "pymatching"
         self.resource_errors: dict[int, np.ndarray] = {}
         self.hybrid = hybrid
         if not control and hybrid is None:
@@ -362,6 +363,7 @@ def run_surgery_vm(
     decoder_count: int = 1,
     streaming: bool = False,
     decoder_profile: _Row | None = None,
+    matching_backend: str = "pymatching",
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
@@ -383,9 +385,15 @@ def run_surgery_vm(
     Streaming releases incremental work at window boundaries. Decoder count
     models independent service lanes. Pass a measured decoder_profile in
     place of decoder_rounds_per_cycle for distance-specific segment timing.
+    Set matching_backend="native" in hybrid mode to use bundled Sparse
+    Blossom on windows with up to 64 logical and carry labels combined.
     Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
+    if matching_backend not in ("pymatching", "native") or (
+        matching_backend == "native" and mode != "hybrid"
+    ):
+        raise ValueError("native matching_backend requires hybrid mode")
     if mode not in ("statevector", "control", "continuous", "parallel", "hybrid"):
         raise ValueError("unknown VM mode")
     if any(type(v) is not int for v in (shots, seed, window, commit)) or not (
@@ -465,6 +473,7 @@ def run_surgery_vm(
                     list(faults),
                     trace,
                     timing,
+                    matching_backend,
                 )
             supply, errors = _sample_factory(plan, shots, seed, factory_noise, pooled)
             shots = supply["completed_shots"]
@@ -494,6 +503,8 @@ def run_surgery_vm(
             faults=faults,
             trace=trace,
         )
+        if matching_backend == "native":
+            machine.matching_backend = matching_backend
         machine.resource_errors = errors
         result = machine.execute(_instructions(plan, events), workers)
     else:
@@ -508,6 +519,8 @@ def run_surgery_vm(
             syndrome_trace=[],
             workers=workers,
         )
+    if matching_backend == "native":
+        result["matching_backend"] = matching_backend
     if supply is not None:
         result["factory"] = supply
     return dict(

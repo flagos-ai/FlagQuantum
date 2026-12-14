@@ -141,6 +141,7 @@ def _run_elastic(
     faults: list[_Row],
     trace: bool,
     timing: _Timing,
+    matching_backend: str,
 ) -> _Row:
     if not plan["magic_states"]:
         raise ValueError("elastic execution requires magic-state demand")
@@ -203,6 +204,7 @@ def _run_elastic(
             faults=faults,
             trace=trace,
         )
+        machine.matching_backend = matching_backend
         machine.resource_errors = errors
         result = machine.execute(
             _emit_instructions(runtime, retimed=timing.enabled), workers
@@ -275,6 +277,11 @@ def _run_elastic(
         )
     return dict(
         **control,
+        **(
+            dict(matching_backend=matching_backend)
+            if matching_backend == "native"
+            else {}
+        ),
         mode="hybrid",
         shots=shots,
         seed=seed,

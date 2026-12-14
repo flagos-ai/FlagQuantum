@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections import deque
-from typing import TYPE_CHECKING
+from collections import OrderedDict, deque
+from threading import local
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -19,6 +20,118 @@ if TYPE_CHECKING:
 _Bits = NDArray[np.uint8]
 
 
+class _Window(NamedTuple):
+    detectors: int
+    decode: Any
+    destinations: NDArray[np.intp]
+    edges: int
+
+
+class _Local(local):
+    def __init__(self) -> None:
+        self.windows: OrderedDict[tuple[int, int, int, str], _Window] = OrderedDict()
+        self.edges = 0
+        self.hits = 0
+        self.builds = 0
+
+
+class _WindowCache:
+    """Share immutable topology. Each worker owns bounded, mutable matchers."""
+
+    def __init__(self, graph: DecodingGraph, edge_budget: int = 32768) -> None:
+        self.graph = graph
+        self.local = _Local()
+        self.edge_budget = edge_budget
+        self.edges: list[list[DecodingGraphEdge]] = [
+            [] for _ in range(graph.num_detectors)
+        ]
+        reach = np.full(graph.num_detectors, -1, dtype=np.intp)
+        for edge in graph.edges:
+            i, j = edge.detectors
+            self.edges[i].append(edge)
+            if j < graph.num_detectors:
+                reach[i] = max(reach[i], j)
+        self.reach = reach
+
+    def get(self, left: int, stop: int, right: int, backend: str) -> _Window:
+        key = (left, stop, right, backend)
+        state = self.local
+        windows = state.windows
+        if key in windows:
+            state.hits += 1
+            windows.move_to_end(key)
+            return windows[key]
+        entry = self._compile(*key)
+        state.builds += 1
+        if self.edge_budget and entry.edges <= self.edge_budget:
+            while windows and (
+                len(windows) >= 64 or state.edges + entry.edges > self.edge_budget
+            ):
+                state.edges -= windows.popitem(last=False)[1].edges
+            windows[key] = entry
+            state.edges += entry.edges
+        return entry
+
+    def _compile(self, left: int, stop: int, right: int, backend: str) -> _Window:
+        # Edges leaving the visible interval compete as parallel boundary
+        # edges in the uncommitted overlap only.
+        candidates: dict[tuple[int, int], DecodingGraphEdge] = {}
+        for i in range(left, right):
+            for edge in self.edges[i]:
+                j = edge.detectors[1]
+                key = (i, min(j, right))
+                if key not in candidates or edge.weight < candidates[key].weight:
+                    candidates[key] = edge
+        records = []
+        labels = self.graph.num_observables
+        endpoints: dict[int, int] = {}
+        for (i, j), edge in candidates.items():
+            ids = []
+            if i < stop:
+                ids = list(edge.observables)
+                dest = edge.detectors[1]
+                if stop <= dest < self.graph.num_detectors:
+                    ids.append(endpoints.setdefault(dest, labels + len(endpoints)))
+            records.append((i - left, j - left, edge.weight, tuple(ids)))
+        output = labels + len(endpoints)
+        width = right - left
+        if backend == "native":
+            if not 1 <= output <= 64:
+                raise CapabilityError(
+                    f"native window needs {output} labels, supported range is 1 to 64"
+                )
+            try:
+                from flagquantum.qec.decoders import _sparse_blossom
+            except ImportError as exc:
+                raise CapabilityError(
+                    "build the bundled Sparse Blossom extension for native decoding"
+                ) from exc
+            solver = _sparse_blossom.create(width, output, tuple(records))
+
+            def decode(data: _Bits) -> _Bits:
+                raw = _sparse_blossom.decode_batch(solver, data.tobytes())
+                return np.frombuffer(raw, dtype=np.uint8).reshape(len(data), output)
+
+            n = width
+        else:
+            from pymatching import Matching
+
+            matcher = Matching()
+            for u, v, weight, faults in records:
+                if v == width:
+                    matcher.add_boundary_edge(u, fault_ids=set(faults), weight=weight)
+                else:
+                    matcher.add_edge(u, v, fault_ids=set(faults), weight=weight)
+            n = matcher.num_detectors
+            if n:
+                matcher.ensure_num_fault_ids(output)
+            decode = matcher.decode_batch
+        destinations = np.fromiter((i - left for i in endpoints), dtype=np.intp)
+        if len(destinations) and destinations.max() >= width:
+            raise RuntimeError("cannot commit an unseen endpoint")
+        return _Window(n, decode, destinations, len(records))
+
+
 class _Stream:
     """Retain uncommitted rounds and parity changes at future endpoints."""
 
@@ -29,6 +142,9 @@ class _Stream:
         window: int,
         commit: int,
         capacity: int | None = None,
+        *,
+        cache: _WindowCache | None = None,
+        backend: str = "pymatching",
     ) -> None:
         if not 1 <= commit < window:
             raise ValueError("require 1 <= commit < window in rounds")
@@ -37,11 +153,12 @@ class _Stream:
         self.start = 0
         self.queue: deque[_Bits] = deque()
         self.frame = np.zeros((shots, graph.num_observables), dtype=np.uint8)
-        self.edges: list[list[DecodingGraphEdge]] = [
-            [] for _ in range(graph.num_detectors)
-        ]
-        for edge in graph.edges:
-            self.edges[edge.detectors[0]].append(edge)
+        if backend not in ("pymatching", "native"):
+            raise ValueError("unknown matching backend")
+        self.backend = backend
+        self.cache = cache if cache is not None else _WindowCache(graph)
+        if self.cache.graph is not graph:
+            raise ValueError("window cache belongs to another graph")
         self.decisions = 0
         self.peak_rounds = 0
         self.peak_columns = 0
@@ -76,11 +193,7 @@ class _Stream:
         right = self.start + sum(r.shape[1] for r in self.queue)
         while len(self.queue) >= self.window:
             stop = self.start + sum(self.queue[i].shape[1] for i in range(self.commit))
-            if any(
-                right <= edge.detectors[1] < self.graph.num_detectors
-                for i in range(self.start, stop)
-                for edge in self.edges[i]
-            ):
+            if self.cache.reach[self.start : stop].max(initial=-1) >= right:
                 break
             self._decide(self.commit)
 
@@ -92,8 +205,6 @@ class _Stream:
         return self.frame.copy()
 
     def _decide(self, count: int) -> None:
-        from pymatching import Matching
-
         left = self.start
         bits = (
             np.concatenate(self.queue, axis=1)
@@ -105,45 +216,17 @@ class _Stream:
             self.start += self.queue.popleft().shape[1]
         if self.start == left or len(self.frame) == 0:
             return
-        # Edges leaving the visible interval compete as parallel boundary
-        # edges in the uncommitted overlap only.
-        candidates: dict[tuple[int, int], DecodingGraphEdge] = {}
-        for i in range(left, right):
-            for edge in self.edges[i]:
-                j = edge.detectors[1]
-                key = (i, min(j, right))
-                if key not in candidates or edge.weight < candidates[key].weight:
-                    candidates[key] = edge
-        matcher = Matching()
+        compiled = self.cache.get(left, self.start, right, self.backend)
+        n = compiled.detectors
         labels = self.graph.num_observables
-        endpoints: dict[int, int] = {}
-        for (i, j), edge in candidates.items():
-            ids = []
-            if i < self.start:
-                ids = list(edge.observables)
-                dest = edge.detectors[1]
-                if self.start <= dest < self.graph.num_detectors:
-                    ids.append(endpoints.setdefault(dest, labels + len(endpoints)))
-            if j == right:
-                matcher.add_boundary_edge(
-                    i - left, fault_ids=set(ids), weight=edge.weight
-                )
-            else:
-                matcher.add_edge(
-                    i - left, j - left, fault_ids=set(ids), weight=edge.weight
-                )
         # Isolated trailing detectors can occur on unused reference patches.
-        n = matcher.num_detectors
         if bits[:, n:].any():
             raise ValueError("active isolated detector")
         if n:
-            matcher.ensure_num_fault_ids(labels + len(endpoints))
-            result = matcher.decode_batch(np.ascontiguousarray(bits[:, :n]))
+            result = compiled.decode(np.ascontiguousarray(bits[:, :n]))
             self.frame ^= result[:, :labels]
-            for dest, index in endpoints.items():
-                if dest >= right:
-                    raise RuntimeError("cannot commit an unseen endpoint")
-                bits[:, dest - left] ^= result[:, index]
+            if len(compiled.destinations):
+                bits[:, compiled.destinations] ^= result[:, labels:]
         self.decisions += 1
         offset = self.start - left
         if self.buffer is None:
@@ -181,7 +264,8 @@ def _online(
     flat = c.flattened()
     # Dry-run the same commit rule using shapes only. A long edge may
     # postpone a decision, so window * maximum round size is insufficient.
-    planner = _Stream(graph, 0, window, commit)
+    cache = _WindowCache(graph)
+    planner = _Stream(graph, 0, window, commit, cache=cache)
     stops = []
     count = 0
     for i, op in enumerate(flat):
@@ -212,7 +296,7 @@ def _online(
     result = np.empty((shots, graph.num_observables), dtype=np.uint8)
     for index, offset in enumerate(range(0, shots, batch)):
         size = min(batch, shots - offset)
-        stream = _Stream(graph, size, window, commit, columns)
+        stream = _Stream(graph, size, window, commit, columns, cache=cache)
         sim = stim.FlipSimulator(batch_size=size, seed=seed + index * (1 << 32))
         start = 0
         for stop in stops:

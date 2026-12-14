@@ -37,6 +37,9 @@ def main() -> None:
         action="store_true",
         help="Pool across batches and dispatch gates at runtime",
     )
+    parser.add_argument(
+        "--matching-backend", choices=("pymatching", "native"), default="pymatching"
+    )
     parser.add_argument("--decoder-count", type=int, default=1)
     parser.add_argument("--streaming", action="store_true")
     parser.add_argument("--decoder-profile", type=Path)
@@ -76,6 +79,7 @@ def main() -> None:
         decoder_count=args.decoder_count,
         streaming=args.streaming,
         decoder_profile=profile,
+        matching_backend=args.matching_backend,
         shots=args.shots,
         seed=args.seed,
         trace=args.trace,

@@ -17,14 +17,23 @@ from flagquantum.qec._surgery.stream import _Stream
 
 
 def _measure(
-    d: int, window: int, commit: int, noise: float, samples: int, warmup: int, seed: int
+    d: int,
+    window: int,
+    commit: int,
+    noise: float,
+    samples: int,
+    warmup: int,
+    seed: int,
+    backend: str = "pymatching",
 ) -> dict:
     program = _Program.gate("inject", d, noise)
     runs = []
     boundaries = None
     for k in range(warmup + samples):
         probe = _Probe(program, 1, seed + k, window, commit, Counter())
-        decoder = _Stream(program.graph, 1, window, commit)
+        decoder = _Stream(
+            program.graph, 1, window, commit, cache=program.cache, backend=backend
+        )
         times = []
         ends = []
         elapsed = 0
@@ -79,6 +88,9 @@ def main() -> None:
     parser.add_argument("--commit", type=int, default=3)
     parser.add_argument("--noise", type=float, default=0.001)
     parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument(
+        "--backend", choices=("pymatching", "native"), default="pymatching"
+    )
     parser.add_argument("--output", type=Path, required=True)
     a = parser.parse_args()
     if (
@@ -101,13 +113,16 @@ def main() -> None:
         warmup=a.warmup,
         statistic="p95 higher",
         host=platform.machine(),
+        backend=a.backend,
         python=platform.python_version(),
         pymatching=version("pymatching"),
         stim=version("stim"),
         distances={},
     )
     for d in sorted(set(a.distances)):
-        row = _measure(d, a.window, a.commit, a.noise, a.samples, a.warmup, a.seed)
+        row = _measure(
+            d, a.window, a.commit, a.noise, a.samples, a.warmup, a.seed, a.backend
+        )
         profile["distances"][str(d)] = row
         print(d, row["ends"], row["service_ns"])
     with a.output.open("x", encoding="utf-8") as out:

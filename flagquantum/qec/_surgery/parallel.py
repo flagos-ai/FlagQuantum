@@ -60,7 +60,9 @@ class _Parallel(_Continuous):
             if key not in self._templates:
                 if len(self._templates) >= (4 if self.d >= 9 else 12):
                     self._templates.pop(next(iter(self._templates)))
-                self._templates[key] = super()._compile(events, wire, width)
+                program = super()._compile(events, wire, width)
+                program.backend = self.matching_backend
+                self._templates[key] = program
             return self._templates[key]
 
     def _submit(

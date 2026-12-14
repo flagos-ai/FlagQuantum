@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
 from flagquantum.qec._surgery.channel import _channel
-from flagquantum.qec._surgery.stream import _Stream
+from flagquantum.qec._surgery.stream import _Stream, _WindowCache
 from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
@@ -87,6 +87,8 @@ class _Program:
                 text, use_decomp_suggestions=True
             ).merge_duplicate_mechanisms()
             self.graph = DecodingGraph.from_detector_error_model(model)
+        self.cache = _WindowCache(self.graph)
+        self.backend = "pymatching"
         self.rounds, self.tail = _ticks(c if noise else c.without_noise())
 
 
@@ -106,7 +108,14 @@ class _Probe:
 
         self.program = program
         self.sim = stim.FlipSimulator(batch_size=shots, seed=seed)
-        self.decoder = _Stream(program.graph, shots, window, commit)
+        self.decoder = _Stream(
+            program.graph,
+            shots,
+            window,
+            commit,
+            cache=program.cache,
+            backend=program.backend,
+        )
         self.offset = 0
         self.counts = counts
 

@@ -41,6 +41,9 @@ def main() -> None:
         action="store_true",
         help="Pool across batches and dispatch gates at runtime",
     )
+    parser.add_argument(
+        "--matching-backend", choices=("pymatching", "native"), default="pymatching"
+    )
     parser.add_argument("--decoder-count", type=int, default=1)
     parser.add_argument("--streaming", action="store_true")
     parser.add_argument("--decoder-profile", type=Path)
@@ -88,6 +91,7 @@ def main() -> None:
         decoder_count=args.decoder_count,
         streaming=args.streaming,
         decoder_profile=profile,
+        matching_backend=args.matching_backend,
         distances=tuple(args.distances),
         final_lanes=tuple(args.final_lanes) if args.final_lanes else None,
         retry_plans=tuple(map(tuple, args.retry_plan)) if args.retry_plan else None,
@@ -113,6 +117,7 @@ def main() -> None:
             decoder_count=args.decoder_count,
             streaming=args.streaming,
             decoder_profile=profile,
+            matching_backend=args.matching_backend,
             seed=fresh_seed,
             workers=args.workers,
         )
