@@ -8,6 +8,7 @@ from typing import Literal
 import pytest
 
 from examples.qec import encoded_surgery as demo
+from examples.qec import surgery_extraction as extraction
 from examples.qec import surgery_readout as repeated
 from flagquantum.qec import RotatedSurfaceCode
 
@@ -198,3 +199,95 @@ def test_offline_matching_improves_bell_readout() -> None:
 def test_invalid_fault_locations(flips: tuple[int, ...]) -> None:
     with pytest.raises(ValueError):
         repeated._schedule(flips=flips)
+
+
+def test_ancilla_schedule_preserves_cnot_channel() -> None:
+    circuit = extraction._gate_schedule(0)
+    assert all(op.name != "MPP" for op in circuit)
+    assert circuit.num_measurements == 45
+    extraction._output_checks(circuit, 0)
+    assert circuit.num_detectors == 78
+    generators = _reference_inputs()
+    for seed in range(32):
+        sim = stim.TableauSimulator(seed=seed)
+        sim.set_state_from_stabilizers(generators)
+        sim.do(circuit)
+        _verify_channel(sim)
+        assert not any(sim.current_measurement_record()[45:])
+
+
+def test_gate_fault_signatures() -> None:
+    circuit = extraction._experiment(0.001)
+    detectors, flips = extraction._single_faults(circuit)
+    assert detectors.shape == (3375, 78)
+    assert flips.shape == (3375, 2)
+    assert detectors.sum(dim=1).max() == 4
+    silent = flips.any(dim=1) & ~detectors.any(dim=1)
+    assert int(silent.sum()) == 160
+    # A bridge phase flip after the third extraction gate escapes all checks.
+    assert silent[41] and flips[41].tolist() == [False, True]
+    # An ancilla readout fault changes consecutive rounds of the same check.
+    assert detectors[1215].nonzero().flatten().tolist() == [30, 46]
+    assert detectors[1].nonzero().flatten().tolist() == [0, 33]
+
+
+def test_gate_faults_against_explicit_stim_injections() -> None:
+    circuit = extraction._experiment(0.001)
+    detectors, flips = extraction._single_faults(circuit)
+    # Use an independent correlated-error instruction in a full circuit sampler.
+    for gate in (0, 2, 80, 81, 129, 224):
+        for offset, pair in enumerate(
+            (
+                "IX",
+                "IY",
+                "IZ",
+                "XI",
+                "XX",
+                "XY",
+                "XZ",
+                "YI",
+                "YX",
+                "YY",
+                "YZ",
+                "ZI",
+                "ZX",
+                "ZY",
+                "ZZ",
+            )
+        ):
+            explicit = stim.Circuit()
+            position = 0
+            for op in circuit:
+                if op.name != "DEPOLARIZE2":
+                    explicit.append(op)
+                    continue
+                if position == gate:
+                    targets = [
+                        stim.target_pauli(wire.value, axis)
+                        for axis, wire in zip(pair, op.targets_copy(), strict=True)
+                        if axis != "I"
+                    ]
+                    explicit.append("CORRELATED_ERROR", targets, 1)
+                position += 1
+            sample = explicit.compile_detector_sampler(seed=42).sample(
+                shots=1, append_observables=True
+            )
+            lane = gate * 15 + offset
+            assert sample[0].tolist() == detectors[lane].tolist() + flips[lane].tolist()
+
+
+def test_space_time_decoder_and_zero_syndrome() -> None:
+    circuit = extraction._experiment(0.001)
+    model = extraction.DetectorErrorModel.from_stim_text(
+        extraction.stim_circuit_to_dem_text(str(circuit))
+    )
+    detectors, observables = extraction._single_faults(circuit)
+    rows = [0, 1, 41, 1215, 41]
+    predictions = extraction._predictions(model, detectors[rows])
+    assert not predictions[2].any()
+    assert predictions[2].equal(predictions[4])
+    report = extraction._score(detectors[rows], observables[rows], predictions)
+    assert report["silent"] == 2
+    assert (
+        report["residual"] == report["raw"] - report["corrected"] + report["introduced"]
+    )

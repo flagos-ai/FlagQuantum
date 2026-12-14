@@ -98,5 +98,61 @@ With independent 1% record flips, seed 42, Stim 1.16 and one batch of 10,000
 shots, 1,045 shots had either Bell parity wrong before matching and 35 after.
 Counts can vary with the sampler version and batch partition. These are
 observations for the stated noise model. Neither experiment protects against
-faulty gates, data errors or correlated measurement failures. The next step
-is to model ancilla-mediated extraction and test fault propagation.
+faulty gates, data errors or correlated measurement failures.
+
+## Gate-level extraction and space-time decoding
+
+From a checkout with the Stim extra, choose a new output path and run
+
+```sh
+python -m examples.qec.surgery_extraction --faults surgery-faults.csv
+```
+
+The CSV is optional. The example uses a local CPU. It expands the eight
+seam products and the final auxiliary Z product in the three-readout
+schedule. Every Z product resets ancilla 32 to zero, applies data-to-ancilla
+CNOTs and measures Z. Every X product prepares plus, reverses those CNOTs
+and measures X. The split bridge measurements stay direct. Feedback uses
+the last raw readout of each triple. There is no online majority vote in
+this experiment.
+
+Three sequential rounds of output checks follow the surgery. D0 through
+D29 compare the repeated surgery measurements. D30 through D45 compare the
+first 16 output checks with the expected positive stabilizers, first on
+control then target. The next two sets of 16 compare each check with the
+same check one round earlier. Each extraction CNOT carries an independent
+two-qubit depolarizing channel of total probability 0.001. The 81 surgery
+and 144 output-check gates are the only noisy locations. Preparation,
+reset, single-qubit measurements, classical control, corrections and the
+terminal joint Bell measurements are ideal. There is no idle noise.
+
+Up to four detectors can fire from one fault. The example uses strict
+Stim detector error model conversion and FlagQuantum BP with ordered
+statistics (BP-OSD) to retain these correlations. The decoder only sees
+detector indices and the model. Repeated syndromes reuse a prediction.
+It corrects reported Bell parities offline. A failure means either parity
+differs from the expected Bell pair. No shots are discarded.
+
+| Population | Raw failures | Silent raw failures | Corrected | Newly wrong | Residual |
+|---|---:|---:|---:|---:|---:|
+| All 3,375 single gate faults | 1,296 | 160 | 808 | 163 | 651 |
+| 10,000 independent-noise shots | 778 | 100 | 461 | 104 | 421 |
+
+These local results used Stim 1.16 and seed 42 for one batch. The first
+row enumerates each nonidentity Pauli pair once per gate, with all other
+noise disabled. The second allows zero or multiple faults per shot.
+Silent failures are included in raw failures. Residual equals raw minus
+corrected plus newly wrong. Neither row estimates general CNOT fidelity.
+
+Gate indices are zero-based in extraction order. The CSV lists Pauli
+letters in control-target order. For instance, lane 41 applies Z on
+bridge 27 immediately after its interaction with ancilla 32 at gate 2.
+It reverses XX with no detector event. Of the 160 silent faults, 106
+occur during surgery and 54 during the last output round. Further work
+should check complementary stabilizers during the merge and close the
+final measurement boundary. Changing the decoder alone cannot distinguish
+these events from a clean shot.
+
+Tests verify the noiseless CNOT on entangled references, replay 90 fault
+locations and Pauli combinations using independent explicit error circuits,
+and check detector indices across time and between surgery and output.
