@@ -58,7 +58,7 @@ class _Parallel(_Continuous):
         )
         with self._template_lock:
             if key not in self._templates:
-                if len(self._templates) >= 12:
+                if len(self._templates) >= (4 if self.d >= 9 else 12):
                     self._templates.pop(next(iter(self._templates)))
                 self._templates[key] = super()._compile(events, wire, width)
             return self._templates[key]

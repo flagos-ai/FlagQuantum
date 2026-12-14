@@ -1752,3 +1752,72 @@ At distance 7 the mean mismatch per wire was 0.049% while the failure
 rate across the entire output was 4.688%. These checks do not measure
 arbitrary logical phase errors, establish a threshold, or include
 imperfect input resources and inter-lane noise correlations.
+
+#### Extending the 100-wire check to distances 9 and 11
+
+Run the full grid with the same workload, noise, seed, feedback delay,
+decoder window and shot count. Two decoder workers keep fewer simultaneous
+graphs in memory. Use a fresh output directory.
+
+```sh
+python -m examples.qec.surgery_scaling --workload pairs \
+  --distances 3 5 7 9 11 --workers 2 --shots 1024 --seed 2026 \
+  --noise 0.001 --target-error 0.01 --output distance-extended
+```
+
+For generated VM channels at distance 9 and above, the VM hands the Stim
+circuit directly to detector error model conversion and uses PyMatching
+to construct weighted edges. The existing streaming decoder still
+decides from the visible detector prefix. Smaller generated channels
+also use the native path when their circuit text would exceed 1 MiB.
+External circuit text retains its existing size limit. These changes
+apply to the patch VM. Other runners can have different limits.
+
+The VM shares complete repeated extraction rounds by reference and
+executes every occurrence separately. This preserves measurement
+ordering and avoids flattening the whole channel. Each hybrid VM keeps
+at most four compiled templates for distances of at least 9. Active
+workers may still hold references to evicted templates. The matching
+graph, shot buffers and simulation state require additional memory.
+
+For one routed CX on the 100-wire layout, the generated d=11 circuit
+would occupy 1,507,511 UTF-8 bytes. Sharing 22 distinct round fragments
+over 121 ticks reduces the number of retained Stim instruction records
+from 408,489 to 74,742 including the tail. These counts measure circuit
+storage only. They do not predict total process memory or wall-clock
+speedup.
+
+For the first routed CX in each of the two new schedules, an independent
+pass through the flattened detector model grouped decomposed errors by
+detector and observable signature and combined probabilities by parity.
+All 102,594 edges at d=9 and all 192,382 at d=11 matched the native graph
+with a maximum absolute probability difference below 4e-18. This checks
+these generated channels only. The native path relies on PyMatching's
+handling of parallel edges and is not a general-purpose model converter.
+
+For 1024 trajectories per distance, the rerun reproduced the three
+earlier failure counts. Including the two added distances changes the
+multiple-comparison correction to ten one-sided tails. All five rows
+below use this correction. The distances were run separately with
+the same seed sequence as the full grid.
+
+| Distance | Physical qubits | Cycles | Failed shots | Failure rate | Simultaneous 95% interval |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 12810 | 166 | 993 | 96.973% | 94.897–98.404% |
+| 5 | 35530 | 272 | 382 | 37.305% | 32.485–42.299% |
+| 7 | 69594 | 378 | 48 | 4.688% | 2.842–7.154% |
+| 9 | 115002 | 484 | 7 | 0.684% | 0.146–1.888% |
+| 11 | 171754 | 590 | 0 | 0.000% | 0.000–0.516% |
+
+Only distance 11 meets the 1% upper-bound rule. Distance 9 has a point
+estimate below 1% but its interval crosses the target. The intervals
+overlap between 9 and 11, so this sweep does not resolve the size or
+direction of the final change. The decision applies to this 100-wire
+Bell check with ideal input resources and local reference boundaries.
+It does not certify arbitrary 100-wire algorithms or hardware.
+
+An independent d=11 check using a separate seed produced 3 failures in
+1024 shots (0.293%). Its separate two-sided 95% KL upper bound is
+1.015%, just above the 1% target. The screening decision therefore
+passes while the independent check alone is inconclusive. The second
+batch was excluded from the selection and the five-distance intervals.

@@ -88,7 +88,7 @@ class _Continuous(_Machine):
         c = _window(
             width, (), self.d, self.noise or 0.001, inject=wire, schedule=schedule
         )
-        return _Program(c, self.noise)
+        return _Program(c, self.noise, native=self.d >= 9)
 
     def _decode(
         self,

@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
 from flagquantum.qec._surgery.channel import _channel
 from flagquantum.qec._surgery.stream import _Stream
 from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
-from flagquantum.qec.dem.graph import DecodingGraph
+from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 if TYPE_CHECKING:
     import stim
@@ -20,27 +21,73 @@ if TYPE_CHECKING:
 _Bits = NDArray[np.uint8]
 
 
+def _native_graph(c: stim.Circuit) -> DecodingGraph:
+    """Compile internally generated patch channels without a circuit text round trip."""
+    from pymatching import Matching
+
+    # This path only sees generated graphlike channels. The public text
+    # adapter still validates externally supplied experiments separately.
+    try:
+        dem = c.detector_error_model(decompose_errors=True)
+    except ValueError as exc:
+        raise CapabilityError("cannot decompose the encoded probe") from exc
+    matching = Matching.from_detector_error_model(dem)
+    del dem
+    boundary = c.num_detectors
+    edges = []
+    for i, j, attributes in matching.edges():
+        nodes = (i, boundary) if j is None else (min(i, j), max(i, j))
+        edges.append(
+            DecodingGraphEdge(
+                nodes,
+                attributes["error_probability"],
+                tuple(sorted(attributes["fault_ids"])),
+            )
+        )
+    return DecodingGraph(boundary, c.num_observables, tuple(edges))
+
+
+def _ticks(c: stim.Circuit) -> tuple[list[stim.Circuit], stim.Circuit]:
+    """Reuse complete extraction rounds in Stim loops, retaining the unticked tail."""
+    import stim
+
+    rounds = []
+    start = 0
+    for i, op in enumerate(c):
+        if isinstance(op, stim.CircuitRepeatBlock):
+            if start != i:
+                raise ValueError("expected a round boundary before a syndrome loop")
+            body, tail = _ticks(op.body_copy())
+            if len(tail):
+                raise ValueError("expected a round boundary after a syndrome loop")
+            rounds.extend(body * op.repeat_count)
+            start = i + 1
+        elif op.name == "TICK":
+            rounds.append(c[start : i + 1])
+            start = i + 1
+    return rounds, c[start:]
+
+
 class _Program:
     """Compile one gate channel. Keep fault injection out of the matching graph."""
 
     @classmethod
     def gate(cls, gate: str, distance: int, noise: float) -> _Program:
-        return cls(_channel(gate, distance, noise or 0.001), noise)
+        return cls(
+            _channel(gate, distance, noise or 0.001), noise, native=distance >= 9
+        )
 
-    def __init__(self, c: stim.Circuit, noise: float) -> None:
-        text = stim_circuit_to_dem_text(str(c), decompose_errors=True)
-        model = DetectorErrorModel.from_stim_text(
-            text, use_decomp_suggestions=True
-        ).merge_duplicate_mechanisms()
-        self.graph = DecodingGraph.from_detector_error_model(model)
-        flat = (c if noise else c.without_noise()).flattened()
-        start = 0
-        self.rounds = []
-        for i, op in enumerate(flat):
-            if op.name == "TICK":
-                self.rounds.append(flat[start : i + 1])
-                start = i + 1
-        self.tail = flat[start:]
+    def __init__(self, c: stim.Circuit, noise: float, *, native: bool = False) -> None:
+        source = None if native else str(c)
+        if source is None or len(source.encode("utf-8")) > 1_048_576:
+            self.graph = _native_graph(c)
+        else:
+            text = stim_circuit_to_dem_text(source, decompose_errors=True)
+            model = DetectorErrorModel.from_stim_text(
+                text, use_decomp_suggestions=True
+            ).merge_duplicate_mechanisms()
+            self.graph = DecodingGraph.from_detector_error_model(model)
+        self.rounds, self.tail = _ticks(c if noise else c.without_noise())
 
 
 class _Probe:
