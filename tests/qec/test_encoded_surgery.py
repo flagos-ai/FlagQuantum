@@ -8,6 +8,7 @@ from typing import Literal
 import pytest
 
 from examples.qec import encoded_surgery as demo
+from examples.qec import surgery_readout as repeated
 from flagquantum.qec import RotatedSurfaceCode
 
 stim = pytest.importorskip("stim", minversion="1.16")
@@ -78,7 +79,7 @@ def test_all_split_branches_preserve_coherence(
         assert sim.peek_observable_expectation(stim.PauliString(conjugate)) == 1
 
 
-def test_cnot_on_entangled_references() -> None:
+def _reference_inputs() -> list[stim.PauliString]:
     # Two logical Bell pairs with independent, untouched reference qubits.
     generators = _checks(0) + _checks(9) + _checks(18)
     generators.extend(
@@ -94,6 +95,17 @@ def test_cnot_on_entangled_references() -> None:
             "Z31*Z18*Z19*Z20",
         )
     )
+    return generators
+
+
+def _verify_channel(sim: stim.TableauSimulator) -> None:
+    _verify_patches(sim)
+    for p in ("X30*" + _XX, "Z30*Z0*Z1*Z2", "X31*X18*X21*X24", "Z31*" + _ZZ):
+        assert sim.peek_observable_expectation(stim.PauliString(p)) == 1
+
+
+def test_cnot_on_entangled_references() -> None:
+    generators = _reference_inputs()
     circuit = demo._cnot()
     assert circuit.num_measurements == 15
     observed = set()
@@ -101,9 +113,7 @@ def test_cnot_on_entangled_references() -> None:
         sim = stim.TableauSimulator(seed=seed)
         sim.set_state_from_stabilizers(generators)
         sim.do(circuit)
-        _verify_patches(sim)
-        for p in ("X30*" + _XX, "Z30*Z0*Z1*Z2", "X31*X18*X21*X24", "Z31*" + _ZZ):
-            assert sim.peek_observable_expectation(stim.PauliString(p)) == 1
+        _verify_channel(sim)
         bits = sim.current_measurement_record()
         observed.add((sum(bits[:4]) % 2, sum(bits[7:11]) % 2, bits[14]))
     assert len(observed) == 8
@@ -138,3 +148,53 @@ def test_flagquantum_bell_sampler(flip: bool) -> None:
         assert batch.observables.shape == (64, 2)
         assert batch.observables[:, 0].sum() == 64 * int(flip)
         assert not batch.observables[:, 1].any()
+
+
+@pytest.mark.parametrize("index", range(45))
+def test_single_readout_error_on_entangled_inputs(index: int) -> None:
+    sim = stim.TableauSimulator(seed=index)
+    sim.set_state_from_stabilizers(_reference_inputs())
+    circuit = repeated._schedule(flips=(index,))
+    assert (circuit.num_measurements, circuit.num_detectors) == (45, 30)
+    events = repeated._feedback(sim, circuit)
+    expected = [False] * 30
+    start = 2 * (index // 3)
+    expected[start] = index % 3 != 2
+    expected[start + 1] = index % 3 != 0
+    assert events == tuple(expected)
+    _verify_channel(sim)
+
+
+@pytest.mark.parametrize("mask", range(8))
+def test_auxiliary_majority_limit(mask: int) -> None:
+    flips = tuple(42 + i for i in range(3) if mask & (1 << i))
+    sim = demo._initialize("+", "0", seed=21)
+    events = repeated._feedback(sim, repeated._schedule(flips=flips))
+    assert any(events) == (0 < len(flips) < 3)
+    _verify_patches(sim)
+    expected = 1 if len(flips) < 2 else -1
+    assert sim.peek_observable_expectation(stim.PauliString(_ZZ)) == expected
+    assert sim.peek_observable_expectation(stim.PauliString(_XX)) == 1
+
+
+def test_matching_model_and_detector_support() -> None:
+    circuit = stim.Circuit(repeated._bell_text(0.01))
+    model = circuit.detector_error_model()
+    assert (model.num_detectors, model.num_observables) == (30, 2)
+    assert model.num_errors == 45
+    for error in model:
+        detectors = [t.val for t in error.targets_copy() if t.is_relative_detector_id()]
+        assert len(detectors) in (1, 2)
+        assert len({d // 2 for d in detectors}) == 1
+
+
+def test_offline_matching_improves_bell_readout() -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    raw, residual = repeated._paired_failures(repeated._bell_text(0.01), 10000)
+    assert 0 < residual < raw
+
+
+@pytest.mark.parametrize("flips", [(-1,), (45,), (3, 3), (True,)])
+def test_invalid_fault_locations(flips: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError):
+        repeated._schedule(flips=flips)

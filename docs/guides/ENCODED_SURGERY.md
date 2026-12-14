@@ -74,5 +74,29 @@ The example rejects overlapping or unknown patch offsets, unsupported
 bases and unknown input labels. Only the fixed distance-three layout is
 implemented. There is no circuit-level syndrome schedule, repeated noisy
 extraction, time-boundary decoding, magic-state injection or hardware run.
-A next experiment should replace the ideal readout with a redundant
-measurement schedule and replay the missed fault against its detectors.
+
+## Correcting isolated readout flips
+
+Run `python -m examples.qec.surgery_readout` with Stim and the compiled
+Sparse Blossom extension. This second example retains ideal projections
+and gates. Each of the 15 measurements is repeated three times before
+moving to the next observable. These 45 results yield 30 temporal detectors.
+No shot is discarded. The original single-readout example remains available.
+
+For outcomes a,b,c the detector pair is (a XOR b, b XOR c). In the live
+tableau simulation only 01 flips the last bit before conditional gates,
+equivalent to majority vote. The last auxiliary readout occupies slots
+42 through 44. A flip anywhere in that triple is corrected. Two flips
+produce the wrong majority. Three flips evade both temporal checks.
+Tests inject one fault at each of the 45 locations, check its exact detector
+pattern and verify both output patches and all four reference correlations.
+
+The offline experiment uses the last raw bit for each conditional operation.
+Sparse Blossom predicts the final Bell observable flips from the temporal
+detectors on those same shots. This corrects the reported observables only.
+With independent 1% record flips, seed 42, Stim 1.16 and one batch of 10,000
+shots, 1,045 shots had either Bell parity wrong before matching and 35 after.
+Counts can vary with the sampler version and batch partition. These are
+observations for the stated noise model. Neither experiment protects against
+faulty gates, data errors or correlated measurement failures. The next step
+is to model ancilla-mediated extraction and test fault propagation.
