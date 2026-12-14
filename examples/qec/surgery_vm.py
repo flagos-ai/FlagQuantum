@@ -17,9 +17,10 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--mode",
-        choices=("control", "statevector", "continuous", "parallel"),
+        choices=("control", "statevector", "continuous", "parallel", "hybrid"),
         default="statevector",
     )
+    parser.add_argument("--max-bond", type=int, default=64)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--noise", type=float, default=0)
     parser.add_argument("--shots", type=int, default=64)
@@ -38,6 +39,7 @@ def main() -> None:
     options = dict(
         mode=args.mode,
         workers=args.workers,
+        max_bond=args.max_bond,
         noise=args.noise,
         shots=args.shots,
         seed=args.seed,

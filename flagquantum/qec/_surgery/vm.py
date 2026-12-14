@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from itertools import zip_longest
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -13,6 +13,9 @@ from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.execution import iter_surgery_instructions
 from flagquantum.qec._surgery.feedback import _fault
 from flagquantum.qec._surgery.probe import _Probe, _Program
+
+if TYPE_CHECKING:
+    from flagquantum.qec._surgery.hybrid import _Hybrid
 
 _Row = dict[str, Any]
 
@@ -87,6 +90,7 @@ class _Machine:
         control: bool,
         faults: Iterable[_Row],
         trace: bool,
+        hybrid: _Hybrid | None = None,
     ) -> None:
         self.locations = plan["homes"].copy()
         self.homes = plan["homes"]
@@ -108,7 +112,8 @@ class _Machine:
         self.log: list[_Row] = []
         self.history: list[_Row] = []
         self.forced, self.flips = _faults(plan, faults, control)
-        if not control:
+        self.hybrid = hybrid
+        if not control and hybrid is None:
             self.cols = np.arange(1 << self.n)
             self.state = np.zeros((shots, len(self.cols)), dtype=np.complex128)
             self.state[:, 0] = 1
@@ -119,7 +124,9 @@ class _Machine:
     def _hadamard(self, q: int) -> None:
         f = self.frame[q]
         self.frame[q] = (f >> 1) | ((f & 1) << 1)
-        if not self.control:
+        if self.hybrid is not None:
+            self.hybrid.h(q)
+        elif not self.control:
             mask = self._mask(q)
             self.state = (
                 self.state[:, self.cols ^ mask]
@@ -129,7 +136,9 @@ class _Machine:
     def _cx(self, q: int, t: int) -> None:
         self.frame[t] ^= self.frame[q] & 2
         self.frame[q] ^= self.frame[t] & 1
-        if not self.control:
+        if self.hybrid is not None:
+            self.hybrid.cx(q, t)
+        elif not self.control:
             cols = self.cols ^ np.where(self.cols & self._mask(q), self._mask(t), 0)
             self.state = self.state[:, cols]
 
@@ -139,8 +148,12 @@ class _Machine:
         rows = ctx["rows"]
         actual, predicted = ctx["decoded"]
         self.frame[q, rows] ^= predicted[:, offset] + 2 * predicted[:, offset + 1]
+        errors = actual[:, offset] + 2 * actual[:, offset + 1]
+        if self.hybrid is not None:
+            self.hybrid.pauli(q, rows, errors)
+            return
         block = self.state[rows]
-        _fault(block, self._mask(q), actual[:, offset] + 2 * actual[:, offset + 1])
+        _fault(block, self._mask(q), errors)
         self.state[rows] = block
 
     def _syndrome(self, e: _Row, ctx: _Row) -> None:
@@ -197,10 +210,13 @@ class _Machine:
         raw = one.copy()
         correction = self.frame[q, rows] >> 1
         if not self.control:
-            angle = np.pi / (4 if e["register"] == "A.raw" else 2)
-            phase = np.exp(1j * angle * np.where(one, -1, 1))
-            columns = self.cols[self.cols & self._mask(q) != 0]
-            self.state[np.ix_(rows, columns)] *= phase[:, None]
+            if self.hybrid is not None:
+                self.hybrid.phase(q, rows, one, e["register"] == "A.raw")
+            else:
+                angle = np.pi / (4 if e["register"] == "A.raw" else 2)
+                phase = np.exp(1j * angle * np.where(one, -1, 1))
+                columns = self.cols[self.cols & self._mask(q) != 0]
+                self.state[np.ix_(rows, columns)] *= phase[:, None]
             actual, predicted = ctx["decoded"]
             raw ^= actual[:, 3]
             correction ^= predicted[:, 3]
@@ -301,7 +317,9 @@ class _Machine:
             frame_x_counts=(self.frame >> 1).sum(axis=1).tolist(),
             frame_z_counts=(self.frame & 1).sum(axis=1).tolist(),
         )
-        if not self.control:
+        if self.hybrid is not None:
+            out.update(self.hybrid.result(self.frame))
+        elif not self.control:
             for q, f in enumerate(self.frame):
                 _fault(self.state, self._mask(q), f)
             probabilities = np.abs(self.state) ** 2
@@ -323,8 +341,11 @@ def run_surgery_vm(
     noise: float = 0.0,
     window: int = 9,
     commit: int = 3,
-    mode: Literal["statevector", "control", "continuous", "parallel"] = "statevector",
+    mode: Literal[
+        "statevector", "control", "continuous", "parallel", "hybrid"
+    ] = "statevector",
     workers: int = 4,
+    max_bond: int = 64,
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
@@ -334,10 +355,12 @@ def run_surgery_vm(
     logical operation. Continuous mode uses a joint register for serial
     plans and independent decoder lanes for overlapping plans. Parallel
     mode always uses lanes with up to workers threads. Control mode
-    replays ideal branches and frames only.
+    replays ideal branches and frames only. Hybrid mode uses parallel
+    histories with stabilizer and bounded MPS components. It returns
+    sample_counts and one_probabilities in wire order.
     Fault addresses use lowered gate indices and gate-local register names.
     """
-    if mode not in ("statevector", "control", "continuous", "parallel"):
+    if mode not in ("statevector", "control", "continuous", "parallel", "hybrid"):
         raise ValueError("unknown VM mode")
     if any(type(v) is not int for v in (shots, seed, window, commit)) or not (
         1 <= shots <= 100000 and 0 <= seed < 2**63 and 1 <= commit < window
@@ -349,7 +372,7 @@ def run_surgery_vm(
         or (mode == "control" and noise)
     ):
         raise ValueError("invalid noise for VM mode")
-    if mode != "control" and (
+    if mode not in ("control", "hybrid") and (
         plan["logical_qubits"] > 10 or shots * (1 << plan["logical_qubits"]) > 2**21
     ):
         raise CapabilityError(
@@ -358,7 +381,14 @@ def run_surgery_vm(
     if type(workers) is not int or not 1 <= workers <= 10:
         raise ValueError("workers must be between 1 and 10")
     engine: type[_Machine] = _Machine
-    parallel = mode == "parallel" or (
+    hybrid = None
+    if mode == "hybrid":
+        from flagquantum.qec._surgery.hybrid import _Hybrid
+
+        if type(max_bond) is not int or max_bond < 1:
+            raise ValueError("max_bond must be a positive integer")
+        hybrid = _Hybrid(plan, shots, seed, max_bond)
+    parallel = mode in ("parallel", "hybrid") or (
         mode == "continuous" and plan["peak_parallel"] > 1
     )
     if parallel:
@@ -377,6 +407,7 @@ def run_surgery_vm(
         window,
         commit,
         mode == "control",
+        hybrid=hybrid,
         faults=faults,
         trace=trace,
     )

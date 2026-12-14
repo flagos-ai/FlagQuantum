@@ -1598,3 +1598,79 @@ On the parallel schedules, one and four decoder threads gave identical
 traces, frame counts and probabilities for the same seeds. Scheduled
 cycles describe the simulated controller timeline. Host runtime and
 statistical significance were not benchmarked.
+
+### Hybrid logical trajectories beyond ten wires
+
+Run `mode="hybrid"` to combine the parallel patch decoder with Stim
+tableaux and FlagQuantum's batched matrix product state (MPS) simulator.
+The VM finds connected components of the full lowered CX graph before
+execution. A component containing any T uses MPS for its entire lifetime.
+All other components use stabilizer tableaux. This conservative partition
+keeps entanglement intact when the T occurs after a CX. The quantum state
+starts in the all-zero state and uses the same branch decisions, Pauli
+frames, per-cycle fault addresses and reference boundaries as parallel mode.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import (
+    compile_surgery_execution,
+    optimize_surgery_resources,
+    run_surgery_vm,
+)
+
+c = fq.Circuit(100).h(0).cx(0, 1).t(0).tdg(1).cx(0, 1).h(0).x(99)
+design = optimize_surgery_resources(
+    c, distances=(3,), parallelism=(100,), physical_error=0,
+    physical_qubit_budget=1000000, error_budget=0.1,
+)
+plan = compile_surgery_execution(c, design)
+r = run_surgery_vm(plan, mode="hybrid", shots=8, max_bond=64)
+assert r["mps_wires"] == [0, 1]
+assert r["sample_counts"] == {"0" * 99 + "1": 8}
+```
+
+- `sample_counts` gives one computational-basis sample per trajectory
+  with wire zero on the left. The VM preserves correlations within each
+  sample. It avoids materializing the full probability table.
+- `one_probabilities[q]` is the trajectory mean of the conditional Born
+  probability of measuring one on wire q after frame correction. This
+  quantity can differ from the fraction of ones in the sampled strings.
+- `stabilizer_wires` and `mps_wires` report the mapping. `peak_bond`
+  reports the largest retained MPS rank, or zero for an all-Clifford run.
+  The default bond limit is 64. The SVD cutoff is 1e-13. A split with
+  discarded squared weight above 1e-22 or an unmeasured truncation raises
+  `CapabilityError`. The VM also checks final trajectory norms.
+- Width, shots, entanglement, routing and segment lengths affect memory
+  and runtime. A low bond limit can prevent a run from completing.
+  A connected circuit with even one T can require MPS on every wire.
+
+Run both 100-wire checks from the repository root with a new output path.
+
+```sh
+python -m examples.qec.surgery_hybrid --output hybrid-checks --shots 128 --workers 4
+python -m examples.qec.surgery_vm --mode hybrid --max-bond 64 \
+  --plan hybrid-checks/chain.json.gz --noise 0.001 --seed 931 \
+  --shots 128 --trace --output replay.json
+```
+
+The benchmark uses distance 3, seed 931, physical and raw input error
+zero for scheduling, and separate VM noise settings of zero and 0.001.
+Both schedules reach 50 simultaneous reservations. The first circuit
+prepares 50 Bell pairs, cancels opposite phases on two pairs, and
+uncomputes. It uses 96 stabilizer and 4 MPS wires. The second links all
+100 wires with alternating layers of CX gates. It applies T on wire zero,
+reverses the CX network and undoes the initial Hadamards. In the ideal
+case the first wire yields one with probability (2 − √2)/4 and the remaining
+99 wires return to zero. Both circuits reached peak bond dimension 2.
+
+| Circuit | Scheduled cycles | Checked wires | Ideal valid shots | Noisy valid shots | Mean noisy one probability on checked wires |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Bell pairs | 166 | All 100 | 128/128 | 6/128 | 3.11% |
+| Connected chain | 148 | 1 through 99 | 128/128 | 4/128 | 4.27% |
+
+A valid sample has zero on every checked wire. The chain check separately
+verifies the noiseless wire-zero marginal against the analytic value.
+The noisy counts describe these finite simulations with ideal input
+resources and local decoding boundaries. They do not establish a
+threshold, a hardware fidelity or a general capacity for arbitrary
+100-wire entanglement.
