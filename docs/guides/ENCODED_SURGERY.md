@@ -680,3 +680,82 @@ For the default GHZ program at p = 0.002, 10,000 shots per distance and
 seed 70 plus the distance, XXX failed 405, 112 and 30 times at distances
 3, 5 and 7. This measures one deterministic parity per run. It does not
 estimate a full logical channel or certify non-Clifford execution.
+
+### Hybrid Clifford+T feedback with independent decoded channels
+
+Use `surgery_feedback` for small programs with S and T injections. It
+accepts the same source IR or saved plan as the serial example and
+rebuilds from the source. The default source is H(0), X(1), CX(0,1),
+T(1), S(0), T-dagger(0), CX(1,0). Both the data and factory distances
+default to three. Setting just the data distance also sets the factory
+distance unless explicitly overridden.
+
+```bash
+python -m examples.qec.surgery_feedback --distance 5 --noise 0 --shots 256
+python -m examples.qec.surgery_feedback --distance 5 --noise .001 \
+    --shots 5000 --seed 600 --export probes-d5 > feedback-d5.json
+python -m examples.qec.surgery_feedback --plan plan.json --distance 3 \
+    --factory-distance 7 --noise .001 --shots 5000 --seed 360
+python -m pytest -q tests/qec/test_surgery_feedback.py
+```
+
+The input is all zero. Use one to six wires, odd distances starting at
+three, 1 to 100,000 shots and physical noise in [0, 0.01). Large probe
+circuits remain subject to the Stim adapter's size limits. The output
+metric is the average squared overlap with the independent FlagQuantum
+source unitary applied to zero. The standard error is across trajectories
+and excludes model uncertainty. This metric is input specific.
+
+#### Physical probes and logical execution
+
+A fresh export directory receives one Stim reference experiment per
+required channel. Each data block begins in an encoded Bell pair with
+an ideal reference. H and CNOT use the variable-distance register.
+The injection probe includes destructive target Z readout. The storage
+probe runs d check rounds for the Y resource. Noiseless final checks
+close the syndrome history on surviving blocks. Sparse Blossom receives
+detection events only. Stim decomposition suggestions determine graph
+weights while the original circuit supplies correlated samples.
+
+The histogram index packs the residual after matching. Bits 0 and 1 are
+Z and X faults on the first output. Bits 2 and 3 are Z and X on the
+second. Injection omits bit 2 and uses bit 3 for a readout flip. Each
+trajectory keeps the joint data and readout faults from one sample.
+Independent probes supply successive operations. The probes use ideal
+preparation and final syndrome boundaries. They do not propagate a
+continuous syndrome history across logical operations. Pauli operations,
+patch relabeling and Y seeds are ideal. There is no movement, idle or
+controller latency noise.
+
+The logical host contracts the injection CNOT and resource measurement
+using the resource amplitudes. A readout fault flips the feedback bit
+without changing the underlying measurement projection. A decoded one
+on T triggers a fresh S injection on that trajectory only. S uses a Y
+state after decoded storage and applies Z for a decoded one. The trace
+counts actual corrections for each lowered source operation. Probe
+histograms include preallocated samples for unselected branches.
+
+Each T consumes one accepted state from the native five-wire 15-to-1
+density-matrix model with equal X, Z and measurement distances and
+error-rate scaler 0.1. The simulation samples eigenstates of the full
+postselected density matrix. Independent geometric draws count factory
+attempts until acceptance. Factory qubits describe one factory. The
+model omits scheduling and waiting costs and does not simulate the
+factory as a routed physical circuit.
+
+#### Reproduction points
+
+At physical noise 0.001, run 5,000 trajectories per row with seed
+120 times the data distance. Changing only the factory distance reuses
+the data-channel draws. Each row consumes 10,000 accepted A states.
+
+| Data d | Factory d | Mean fidelity | Standard error | Factory attempts |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 3 | 0.85070 | 0.00500 | 11,420 |
+| 3 | 7 | 0.93550 | 0.00341 | 10,130 |
+| 5 | 5 | 0.97390 | 0.00224 | 10,319 |
+| 7 | 3 | 0.89979 | 0.00424 | 11,478 |
+| 7 | 7 | 0.99640 | 0.00084 | 10,165 |
+
+Stim and numerical library builds can change exact samples. These
+results do not establish an end-to-end fault-tolerance threshold.

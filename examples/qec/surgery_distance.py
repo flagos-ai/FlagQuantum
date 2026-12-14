@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -10,6 +10,7 @@ from flagquantum.qec import RotatedSurfaceCode
 
 if TYPE_CHECKING:
     import stim
+    import torch
 
 _Check = tuple[str, tuple[int, ...]]
 
@@ -160,9 +161,9 @@ def _wilson(failures: int, shots: int) -> tuple[float, float]:
     return (center - radius) / (shots + z * z), (center + radius) / (shots + z * z)
 
 
-def _decode(
+def _decoded_batches(
     c: stim.Circuit, shots: int, seed: int, *, decompose: bool = False
-) -> dict[str, object]:
+) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
     import torch
 
     from flagquantum.qec import DetectorErrorModel
@@ -180,13 +181,20 @@ def _decode(
     graph = DecodingGraph.from_detector_error_model(model)
     decoder = SparseBlossomDecoder(graph)
     sampler = c.compile_detector_sampler(seed=seed)
-    raw = failures = 0
     for offset in range(0, shots, 2048):
         events, actual = sampler.sample(
             shots=min(2048, shots - offset), separate_observables=True, bit_packed=True
         )
         predicted = decoder.decode_packed_batch(torch.from_numpy(events))
-        failures += int((predicted != torch.from_numpy(actual)).sum())
+        yield predicted, torch.from_numpy(actual)
+
+
+def _decode(
+    c: stim.Circuit, shots: int, seed: int, *, decompose: bool = False
+) -> dict[str, object]:
+    raw = failures = 0
+    for predicted, actual in _decoded_batches(c, shots, seed, decompose=decompose):
+        failures += int((predicted != actual).sum())
         raw += int(actual.sum())
     return dict(
         shots=shots,

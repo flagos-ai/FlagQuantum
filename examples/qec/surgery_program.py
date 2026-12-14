@@ -20,7 +20,9 @@ if TYPE_CHECKING:
 class _Register:
     """Keep absolute measurement indices for check histories and logical signs."""
 
-    def __init__(self, width: int, d: int, p: float) -> None:
+    def __init__(
+        self, width: int, d: int, p: float, *, initialize: bool = True
+    ) -> None:
         import stim
 
         self.d, self.n, self.p = d, d * d, p
@@ -33,9 +35,10 @@ class _Register:
         self.ids = {(a, frozenset(w)): i for i, (a, w) in enumerate(self.checks)}
         self.history: dict[tuple[int, int], set[int]] = {}
         self.frame = {(q, a): set() for q in range(width + 1) for a in "XZ"}
-        for q in range(width):
-            self.prepare(q, "Z")
-            self.rounds((q,))
+        if initialize:
+            for q in range(width):
+                self.prepare(q, "Z")
+                self.rounds((q,))
 
     def prepare(self, q: int, axis: str) -> None:
         data = range(q * self.n, (q + 1) * self.n)
