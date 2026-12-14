@@ -264,7 +264,7 @@ class _Expansion:
 
 
 def _borrowed_output_gates(
-    wires: Sequence[int], output: Sequence[int], bits: _Bits, max_operations: int
+    input_qubits: Sequence[int], output: Sequence[int], bits: _Bits, max_operations: int
 ) -> tuple[Instruction, ...]:
     """XOR each shared monomial once, using only restored output bits as scratch."""
     targets: dict[int, list[int]] = {}
@@ -274,7 +274,7 @@ def _borrowed_output_gates(
 
     gates: list[Instruction] = []
     for mask, destinations in sorted(targets.items()):
-        controls = tuple(w for i, w in enumerate(wires) if mask & (1 << i))
+        controls = tuple(w for i, w in enumerate(input_qubits) if mask & (1 << i))
         degree = len(controls)
         if degree <= 2:
             name = ("x", "cx", "ccx")[degree]
@@ -297,7 +297,7 @@ def _borrowed_output_gates(
             raise BooleanCandidateError(
                 "budget: borrowed Boolean operations", exhausted=max_operations < 8192
             )
-    chosen = factor_products(wires, output, targets, tuple(gates))
+    chosen = factor_products(input_qubits, output, targets, tuple(gates))
     if len(chosen) > max_operations:
         raise BooleanCandidateError(
             "budget: borrowed Boolean operations", exhausted=True
