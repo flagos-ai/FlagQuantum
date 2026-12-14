@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 profile memory in an isolated coverage container"
+run-name: "Issue #1318 trace statevector heap and live outputs"
 on:
   workflow_dispatch:
 permissions:
@@ -669,6 +669,79 @@ jobs:
 
           def pytest_runtest_logfinish(nodeid, location):
               record("between tests", nodeid)
+          import ctypes
+          import functools
+          import time
+          import weakref
+          import pytest
+
+
+          class Heap(ctypes.Structure):
+              _fields_ = [(name, ctypes.c_size_t) for name in
+                          "arena ordblks smblks hblks hblkhd usmblks fsmblks uordblks fordblks keepcost".split()]
+
+
+          @pytest.hookimpl(hookwrapper=True)
+          def pytest_runtest_call(item):
+              if not worker or item.name != "test_wide_full_state_at_original_first_time":
+                  yield
+                  return
+              import torch
+              from flagquantum.simulation.statevector import local, operations
+
+              libc = ctypes.CDLL(None)
+              libc.mallinfo2.restype = Heap
+              live = weakref.WeakValueDictionary()
+              counts = {}
+              original = []
+              with (report / "heap.jsonl").open("w", buffering=1) as trace:
+                  def snapshot(label):
+                      heap = libc.mallinfo2()
+                      rss = int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+                      data = {key: getattr(heap, key) for key in ("arena","hblkhd","uordblks","fordblks","keepcost")}
+                      data.update(seconds=time.monotonic(), label=label, rss=rss, live=len(live), worker=worker)
+                      trace.write(json.dumps(data) + "\n")
+
+                  def instrument(module, name):
+                      func = getattr(module, name)
+                      original.append((module, name, func))
+                      @functools.wraps(func)
+                      def measured(*args, **kwargs):
+                          start = libc.mallinfo2()
+                          result = func(*args, **kwargs)
+                          end = libc.mallinfo2()
+                          key = name
+                          if name == "_apply_matrix":
+                              key += f"/{len(args[2])}q"
+                          data = counts.setdefault(key, [0, 0, 0, 0, 0])
+                          data[0] += 1
+                          data[1] += end.arena - start.arena
+                          data[2] += end.uordblks - start.uordblks
+                          if isinstance(result, torch.Tensor):
+                              live[id(result)] = result
+                              data[3] += result.numel() * result.element_size()
+                              data[4] = max(data[4], len(live))
+                          if data[0] % 64 == 1 or end.arena - start.arena >= 32 * 1024**2:
+                              snapshot(key)
+                          return result
+                      setattr(module, name, measured)
+
+                  snapshot("entry")
+                  try:
+                      for name in ("_apply_cx_sequence", "_apply_matrix", "_apply_disjoint_dense_step",
+                                   "_apply_diagonal_matrix", "_execute_statevector_program"):
+                          instrument(local, name)
+                      for name in ("apply_single_qubit_matrix_cpu", "_apply_matrix_layout"):
+                          if hasattr(operations, name):
+                              instrument(operations, name)
+                      yield
+                  finally:
+                      for module, name, func in original:
+                          setattr(module, name, func)
+                      snapshot("after_test")
+                      (report / "op-counts.json").write_text(json.dumps(counts))
+                      libc.malloc_trim(0)
+                      snapshot("after_trim")
           PY
           cat > "$report/replay.py" <<'PY'
           import json
@@ -791,6 +864,8 @@ jobs:
           path: |
             ${{ env.FQ_1318_REPORT }}/four-worker.log
             ${{ env.FQ_1318_REPORT }}/memory-samples.jsonl
+            ${{ env.FQ_1318_REPORT }}/heap.jsonl
+            ${{ env.FQ_1318_REPORT }}/op-counts.json
             ${{ env.FQ_1318_REPORT }}/historical.txt
             ${{ env.FQ_1318_REPORT }}/matched.txt
             ${{ env.FQ_1318_REPORT }}/uncollected.txt
