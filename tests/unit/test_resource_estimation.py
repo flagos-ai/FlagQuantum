@@ -12,6 +12,9 @@ import flagquantum as fq
 from flagquantum.compiler import ESTIMATE_BASIS, ResourceEstimate, estimate_resources
 from flagquantum.compiler.basis_conversion import BasisConversionError, convert_basis
 from flagquantum.compiler.pipeline import schedule_layers
+from flagquantum.compiler.resource_analysis.resource_comparison import (
+    count_emitted_instructions,
+)
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.errors import CapabilityError
 
@@ -300,6 +303,33 @@ def test_operation_counts_use_the_canonical_opcode() -> None:
     explicit = _estimate(fq.Circuit(2).cx(0, 1))
 
     assert alias.operation_counts == explicit.operation_counts == {"cx": 1}
+
+
+def test_dynamic_counts_include_reset_and_both_exclusive_branches() -> None:
+    circuit = fq.Circuit(5)
+    circuit.measure(0, classical_bit=0)
+    circuit.reset(0)
+    circuit.x(1)
+    for outcome in (0, 1):
+        circuit.conditional("x", 1, classical_bit=0, equals=outcome)
+    ir = circuit.to_ir()
+    report = count_emitted_instructions(ir)
+
+    assert report.unconditional == {"measure": 1, "reset": 1, "x": 1}
+    assert report.conditional == {"x": 2}
+    assert report.instruction_qubits == 2
+    assert report.reserved_workspace_qubits(logical_width=3) == 2
+    assert report.reserved_workspace_qubits(logical_width=5) == 0
+    assert report.reserved_workspace_qubits(logical_width=0) == 5
+    with pytest.raises(CapabilityError):
+        _estimate(ir)
+
+
+@pytest.mark.parametrize("width", [-1, 6, True, 2.5])
+def test_reserved_workspace_rejects_invalid_logical_width(width: int) -> None:
+    report = count_emitted_instructions(CircuitIR(5, ()))
+    with pytest.raises(ValueError, match="Logical width"):
+        report.reserved_workspace_qubits(logical_width=width)
 
 
 def test_a_run_time_dependent_operation_is_refused_rather_than_estimated() -> None:
