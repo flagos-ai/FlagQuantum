@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from os import getenv
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -49,7 +50,8 @@ from .clifford_matching import (
 from .controlled_phase import (
     _apply_controlled_phase_graph_cpu,
     _apply_hadamard_controlled_phase_graph_cpu,
-    _controlled_phase_graph_factors_cpu,
+    _controlled_phase_decomposition_matrix,
+    _controlled_phase_graph_factors,
 )
 from .cpu_workspace import CPUStateWorkspace
 from .cx_sequence_cpu import try_apply_buffered_cpu_cx_sequence
@@ -181,60 +183,6 @@ def _cx_sequence_masks(
         cached = (controls, targets, controls.flip(0), targets.flip(0))
         circuit._statevector_cx_masks[key] = cached
     return cached
-
-
-def _controlled_phase_decomposition_matrix(
-    circuit: Circuit | _StatevectorWorkspace,
-    step: _StatevectorControlledPhaseDecompositionStep,
-    state: torch.Tensor,
-) -> torch.Tensor:
-    """Materialize and cache the exact diagonal of the fused five-gate region."""
-
-    key = (id(step), str(state.device), state.dtype, int(state.shape[0]))
-    cached = circuit._statevector_fused_matrices.get(key)
-    if cached is None:
-        real_dtype = torch.float32 if state.dtype == torch.complex64 else torch.float64
-        angle = torch.tensor(
-            step.half_angle / 2,
-            device=state.device,
-            dtype=real_dtype,
-        )
-        phases = torch.stack((-angle, -angle, -angle, 3 * angle))
-        diagonal = torch.polar(torch.ones_like(phases), phases).to(dtype=state.dtype)
-        cached = torch.diag(diagonal).detach()
-        circuit._statevector_fused_matrices[key] = cached
-    return cached
-
-
-def _controlled_phase_graph_factors(
-    circuit: Circuit | _StatevectorWorkspace,
-    step: (
-        _StatevectorControlledPhaseGraphStep
-        | _StatevectorHadamardControlledPhaseGraphStep
-    ),
-    state: torch.Tensor,
-) -> tuple[torch.Tensor, tuple[int, ...]]:
-    """Return cached factors for one compiled static controlled-phase graph."""
-
-    key = (id(step), str(state.device), state.dtype, circuit.n_qubits)
-    cached = circuit._statevector_fused_matrices.get(key)
-    graph_wires = tuple(
-        sorted(
-            {wire for control, target, _ in step.edges for wire in (control, target)}
-        )
-    )
-    if cached is None:
-        cached, built_wires = _controlled_phase_graph_factors_cpu(
-            step.edges,
-            device=state.device,
-            dtype=state.dtype,
-        )
-        if built_wires != graph_wires:
-            raise RuntimeError(
-                "compiled controlled-phase graph wire order changed unexpectedly"
-            )
-        circuit._statevector_fused_matrices[key] = cached
-    return cached, graph_wires
 
 
 def _use_elementwise_single_wire(
@@ -958,6 +906,28 @@ def _execute_statevector(
         binding_source = getattr(circuit, "_parameter_bindings", None)
         parameter_bindings = None if binding_source is None else binding_source.values()
         device = torch.device(circuit.device)
+        fusion = getenv("FLAGQUANTUM_UNIFORM_PERMUTATION", "auto")
+        if (
+            circuit._inputs is None
+            and circuit.bsz == 1
+            and parameter_bindings is None
+            and device.type in {"cpu", "cuda"}
+            and (fusion == "1" or (fusion == "auto" and 22 <= circuit.n_qubits <= 32))
+        ):
+            from .reversible_support import uniform_permutation_state
+
+            fused = uniform_permutation_state(
+                instructions, circuit.n_qubits, device, circuit.dtype
+            )
+            if fused is not None:
+                circuit._last_statevector_runtime = initial_runtime_metrics(
+                    (), enable_triton_loop=False
+                )
+                circuit._last_statevector_runtime["uniform_permutation_gates"] = len(
+                    instructions
+                )
+                circuit._last_statevector_runtime["statevector_apply_count"] = 1
+                return fused
         enable_cpu_controlled_phase_decomposition = (
             device.type == "cpu"
             and _cpu_controlled_phase_decomposition_fusion_enabled()
