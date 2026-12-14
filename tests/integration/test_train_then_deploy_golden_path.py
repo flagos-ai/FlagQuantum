@@ -100,6 +100,10 @@ def test_the_deployed_package_agrees_with_the_trained_circuit() -> None:
     stdout = _run()
 
     training = _value(stdout, "training_energy")
+    assert _value(stdout, "compiled_state_fidelity") == pytest.approx(1, abs=1e-6)
+    for method in ("statevector", "mps", "tensor_network", "density_matrix"):
+        energy = _value(stdout, f"compiled_{method}_energy")
+        assert energy == pytest.approx(training, abs=1e-6)
     deployed = _value(stdout, "deployment_energy_estimate")
     assert deployed == pytest.approx(training, abs=1e-4), (training, deployed)
 
@@ -157,3 +161,25 @@ def test_the_angle_readback_retains_small_exported_parameters(
 
     assert reported == parameters
     assert exported == parameters
+
+
+def test_preflight_rejects_wrong_phase_even_with_identical_energy() -> None:
+    import torch
+
+    import flagquantum as fq
+    from flagquantum.compute.remote.package import CloudBackendProfile
+    from flagquantum.runtime import create_deployment_package
+    from flagquantum.runtime.workflow import verify_compiled_vqe
+
+    # Bell states with opposite relative phases have equal ZZ energy and counts.
+    bound = fq.Circuit(2).h(0).cx(0, 1)
+    opposite = fq.Circuit(2).h(0).cx(0, 1).z(0)
+    observable = fq.Z(0) @ fq.Z(1)
+    backend = CloudBackendProfile.simulator(2, provider="local")
+    package = create_deployment_package(opposite, backend=backend, shots=1024)
+    with pytest.raises(ValueError, match="Compiled state differs"):
+        verify_compiled_vqe(bound, package, observable, torch.tensor(1.0))
+
+    valid = create_deployment_package(bound, backend=backend, shots=1024)
+    with pytest.raises(ValueError, match="final VQE energy"):
+        verify_compiled_vqe(bound, valid, observable, torch.tensor(-1.0))
