@@ -1818,6 +1818,6 @@ It does not certify arbitrary 100-wire algorithms or hardware.
 
 An independent d=11 check using a separate seed produced 3 failures in
 1024 shots (0.293%). Its separate two-sided 95% KL upper bound is
-1.015%, just above the 1% target. The screening decision therefore
+1.0145%, just above the 1% target. The screening decision therefore
 passes while the independent check alone is inconclusive. The second
 batch was excluded from the selection and the five-distance intervals.
