@@ -1,69 +1,17 @@
 name: Nightly CPU
-run-name: "Issue #1318 alternate BW1100 replay with host-side memory measurement"
+run-name: "Issue #1318 profile memory in an isolated coverage container"
 on:
   workflow_dispatch:
 permissions:
-  actions: read
   contents: read
   packages: read
 jobs:
-  preflight:
-    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-11-cpu03-validation]
-    timeout-minutes: 3
-    outputs:
-      ready: ${{ steps.disk.outputs.ready }}
-    steps:
-      - name: Check disk space on the alternate slot
-        id: disk
-        shell: bash
-        run: |
-          test "$RUNNER_NAME" = fq-bw1100-11-cpu03
-          df -Pk / "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
-          workspace_kib="$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')"
-          temp_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')"
-          echo "Workspace available KiB: $workspace_kib"
-          echo "Runner temp available KiB: $temp_kib"
-          # The replay stages a full source pack and tree before the offline install.
-          if [[ "$workspace_kib" -ge 1048576 && "$temp_kib" -ge 1048576 ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::The alternate slot still lacks the 1 GiB headroom for staging this replay."
-          fi
-
-  prepare-source:
-    needs: preflight
-    if: needs.preflight.outputs.ready == 'true'
+  wide-state-diagnostic:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
     concurrency:
       group: flagquantum-gh-5
       queue: max
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
-          persist-credentials: false
-      - name: Pack verified main
-        shell: bash
-        run: |
-          set -o pipefail
-          test "$(git rev-parse HEAD)" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
-          mkdir -p "$RUNNER_TEMP/fq-1318-source"
-          git rev-parse HEAD > "$RUNNER_TEMP/fq-1318-source/source.sha"
-          git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$RUNNER_TEMP/fq-1318-source/source.pack"
-      - uses: ./.github/actions/upload-artifact
-        timeout-minutes: 5
-        with:
-          name: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fq-1318-source
-          retention-days: 1
-          compression-level: 0
-
-  wide-state-diagnostic:
-    needs: [preflight, prepare-source]
-    runs-on: [self-hosted, linux, x64, flagquantum-cpu, fq-bw1100-11-cpu03-validation]
-    timeout-minutes: 43
+    timeout-minutes: 30
     env:
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
@@ -72,144 +20,23 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       JAX_PLATFORMS: cpu
     steps:
-      - name: Confirm disk space before downloading source
-        shell: bash
-        run: |
-          test "$RUNNER_NAME" = fq-bw1100-11-cpu03
-          df -Pk / "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
-          test "$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 {print $4}')" -ge 1048576
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')" -ge 1048576
-      - name: Check for the verified merged commit in the slot's Git cache
-        id: cached-source
-        shell: bash
-        env:
-          GIT_NO_LAZY_FETCH: "1"
-        run: |
-          sha=05ea2c1451c7a5899ab0e8c2143e48b26309dd40
-          if objects="$(git rev-list --objects --missing=print --no-walk "$sha" 2>/dev/null)" \
-              && [[ "$objects" == "$sha"$'\n'* ]] && ! grep -q '^?' <<< "$objects"; then
-            echo "complete=true" >> "$GITHUB_OUTPUT"
-            echo "The alternate slot has the complete merged source tree."
-          fi
-      - name: Recover source with the verified HTTP/1 range transport
-        if: steps.cached-source.outputs.complete != 'true'
-        timeout-minutes: 18
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FQ_CI_HEAD_SHA: ${{ github.sha }}
-          FQ_DIAGNOSTIC_MAIN: 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
-          FQ_CI_SOURCE_ARTIFACT: ci-source-${{ github.run_id }}-${{ github.run_attempt }}
-          FQ_CI_SOURCE_OUTPUT: ${{ runner.temp }}/fq-1318-replay-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          timeout --kill-after=5s 1040s python3 - <<'PYTHON'
-          import hashlib
-          import json
-          import os
-          import runpy
-          import sys
-          import tempfile
-          from pathlib import Path
-          from http.client import IncompleteRead, RemoteDisconnected
-          from urllib.error import HTTPError, URLError
-          from urllib.request import Request, urlopen
-
-          owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
-          query = """query($owner:String!,$name:String!,$expression:String!){
-            repository(owner:$owner,name:$name){object(expression:$expression){
-              ... on Blob{oid byteSize isBinary isTruncated text}
-            }}
-          }"""
-          request = Request(
-              os.environ["GITHUB_GRAPHQL_URL"],
-              data=json.dumps({"query": query, "variables": {
-                  "owner": owner, "name": repository,
-                  "expression": os.environ["FQ_DIAGNOSTIC_MAIN"] + ":tools/ci/ci_source_archive.py",
-              }}).encode(),
-              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                       "Content-Type": "application/json"},
-          )
-          for attempt in range(3):
-              try:
-                  with urlopen(request, timeout=10) as response:
-                      result = json.load(response)
-                  break
-              except HTTPError as error:
-                  if error.code not in (408, 429) and not 500 <= error.code <= 599:
-                      raise
-                  if attempt == 2:
-                      raise
-              except (URLError, RemoteDisconnected, IncompleteRead, TimeoutError):
-                  if attempt == 2:
-                      raise
-          if result.get("errors"):
-              raise ValueError("GitHub rejected the source retry helper query")
-          metadata = result["data"]["repository"]["object"]
-          if metadata["isBinary"] or metadata["isTruncated"]:
-              raise ValueError("The source retry helper text is incomplete")
-          code = metadata["text"].encode()
-          digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
-          if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
-              raise ValueError("The source retry helper does not match its Git blob SHA")
-          with tempfile.TemporaryDirectory(prefix="ci-source-retry-helper-", dir=os.environ["RUNNER_TEMP"]) as temporary:
-              helper = Path(temporary) / "ci_source_archive.py"
-              original_limit = b'400 if os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" else 220'
-              if code.count(original_limit) != 1:
-                  raise ValueError("The source retry helper's timeout definition differs")
-              diagnostic_limit = original_limit.replace(b"400", b"1000", 1)
-              helper.write_bytes(code.replace(original_limit, diagnostic_limit, 1))
-              sys.argv = [str(helper), "--download-artifact", os.environ["FQ_CI_SOURCE_ARTIFACT"],
-                          "--artifact-output", os.environ["FQ_CI_SOURCE_OUTPUT"]]
-              os.environ["GITHUB_SHA"] = os.environ["FQ_DIAGNOSTIC_MAIN"]
-              runpy.run_path(str(helper), run_name="__main__")
-          PYTHON
-      - name: Restore and verify merged main
-        env:
-          SOURCE_DIR: ${{ runner.temp }}/fq-1318-replay-${{ github.run_id }}-${{ github.run_attempt }}
-          CACHED_SOURCE: ${{ steps.cached-source.outputs.complete }}
-        shell: bash
-        run: |
-          if [[ "$CACHED_SOURCE" != true ]]; then
-            test "$(cat "$SOURCE_DIR/source.sha")" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
-            if [ ! -d .git ]; then
-              git init .
-            fi
-            git index-pack --stdin < "$SOURCE_DIR/source.pack"
-          fi
-          if [ "$(git config --get core.sparseCheckout || :)" = true ]; then
-            git sparse-checkout disable
-          fi
-          printf '%s\n' 05ea2c1451c7a5899ab0e8c2143e48b26309dd40 >> .git/shallow
-          sort -u .git/shallow -o .git/shallow
-          git checkout --force --detach 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
-          git clean -ffdx
-          test "$(git rev-parse HEAD)" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+      - uses: actions/checkout@v5
+        with:
+          ref: 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
+          persist-credentials: false
+      - name: Verify merged main
+        run: test "$(git rev-parse HEAD)" = 05ea2c1451c7a5899ab0e8c2143e48b26309dd40
       - uses: ./.github/actions/offline-cpu
         with:
           profile: coverage-py3.12
           registry-token: ${{ github.token }}
-          require-cached: "true"
       - name: Replay historical coverage selection with four workers
         timeout-minutes: 23
-        env:
-          TMPDIR: ${{ runner.temp }}
         shell: bash
         run: |
           report="$(mktemp -d "$RUNNER_TEMP/fq-1318-shard.XXXXXXXX")"
           echo "FQ_1318_REPORT=$report" >> "$GITHUB_ENV"
           export COVERAGE_FILE="$report/.coverage"
-          python3 - "$FQ_CI_HOST_BUDGET" "$report/host-budget.json" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-
-          budget = json.loads(Path(sys.argv[1]).read_text())
-          assert budget["effective_cpus"] == 4 and budget["memory_limit_bytes"] == 24 * 1024**3, budget
-          assert budget["shared_registrations_budgeted"] == 1, budget
-          assert budget["hostname"] != "bm-srwl-sh-zone9-d-bw1100-144g-1-10", budget
-          service = Path(budget["controller_directories"]["memory"][0])
-          budget["cgroup_inode"] = service.stat().st_ino
-          Path(sys.argv[2]).write_text(json.dumps(budget) + "\n")
-          PY
           cat > "$report/historical.txt" <<'NODES'
           tests/team/services/test_synthesis_plan_checks.py::test_limits_preserve_discrete_categories[max_operations-value4]
           tests/unit/test_ir_public_api.py::test_ir_refuses_a_wire_count_that_is_not_an_integer[None]
@@ -818,6 +645,31 @@ jobs:
           tests/integration/test_synthesis_glued_trees_notebook.py::test_wide_full_state_at_original_first_time
           tests/integration/test_synthesis_native_phase_factors.py::test_every_facility_assignment_matches_independent_constraints
           NODES
+          cat > "$report/fq1318_worker_memory.py" <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          worker = os.environ.get("PYTEST_XDIST_WORKER")
+          report = Path(os.environ["FQ_1318_PROFILE_DIR"])
+
+          def record(phase, node=None):
+              if worker:
+                  target = report / f"{worker}.json"
+                  staging = target.with_suffix(".tmp")
+                  staging.write_text(json.dumps({"worker": worker, "pid": os.getpid(),
+                                                 "phase": phase, "node": node}))
+                  staging.replace(target)
+
+          def pytest_sessionstart(session):
+              record("collection")
+
+          def pytest_runtest_logstart(nodeid, location):
+              record("test", nodeid)
+
+          def pytest_runtest_logfinish(nodeid, location):
+              record("between tests", nodeid)
+          PY
           cat > "$report/replay.py" <<'PY'
           import json
           import os
@@ -849,22 +701,68 @@ jobs:
           matched = (report / "matched.txt").read_text().splitlines()
           if matched != historic or len(matched) != 606:
               raise SystemExit("The reconstructed selection does not match the 606 historical node IDs")
-          wait_until = time.monotonic() + 45
-          while not (report / "host-cgroup-before.json").is_file():
-              if time.monotonic() >= wait_until:
-                  raise SystemExit("Host could not locate the replay process cgroup")
-              time.sleep(0.1)
+
+          sys.path.insert(0, str(Path.cwd()))
+          from tools.ci.ci_cpu_budget import controller_directories
+
+          cgroup = controller_directories()["memory"][0]
+          if os.getpid() not in {int(pid) for pid in (cgroup / "cgroup.procs").read_text().split()}:
+              raise SystemExit("This process is absent from the measured cgroup")
+
+          def read_fields(path, selected):
+              values = {}
+              for line in path.read_text().splitlines():
+                  key, _, value = line.partition(" ")
+                  key = key.rstrip(":")
+                  if key in selected:
+                      values[key] = int(value.split()[0])
+              return values
+
+          def memory():
+              return {
+                  key: (cgroup / key).read_text().strip()
+                  for key in ("memory.max", "memory.current", "memory.peak", "memory.events")
+              }
+
+          before = memory()
+          if int(before["memory.peak"]) >= 512 * 1024**2:
+              raise SystemExit(f"The measured cgroup lacks a fresh baseline: {before}")
+          print("cgroup before:", json.dumps(before), flush=True)
+          print("cgroup identity:", str(cgroup), cgroup.stat().st_ino, flush=True)
+
+          def sample(start):
+              stat = read_fields(cgroup / "memory.stat", {"anon", "file", "kernel", "shmem", "slab"})
+              workers = []
+              for entry in sorted(report.glob("gw*.json")):
+                  worker = json.loads(entry.read_text())
+                  proc = Path("/proc") / str(worker["pid"])
+                  try:
+                      worker.update(read_fields(proc / "smaps_rollup", {"Pss", "Pss_Anon", "Pss_File", "Rss"}))
+                      worker.update(read_fields(proc / "status", {"VmHWM"}))
+                  except (FileNotFoundError, ProcessLookupError):
+                      continue
+                  workers.append(worker)
+              return {"seconds": round(time.monotonic() - start, 3), "workers": workers, **stat,
+                      "current": int((cgroup / "memory.current").read_text()),
+                      "peak": int((cgroup / "memory.peak").read_text())}
+
           command = [
               sys.executable, "-m", "pytest", "-vv", "@" + str(report / "matched.txt"),
               "-m", marker, "-n", "4", "--dist=worksteal", "--cov=flagquantum", "--cov-report=",
               "-p", "tools.ci.pytest_shard", "-p", "tools.ci.pytest_stack_watchdog",
+              "-p", "fq1318_worker_memory",
               "--fq-stack-dump-after=300", "-o", "faulthandler_timeout=0",
           ]
           start = time.monotonic()
-          child = subprocess.Popen(command, start_new_session=True)
-          try:
-              status = child.wait(timeout=1000)
-          except subprocess.TimeoutExpired:
+          env = {**os.environ, "FQ_1318_PROFILE_DIR": str(report),
+                 "PYTHONPATH": os.pathsep.join([str(report), str(Path.cwd())])}
+          child = subprocess.Popen(command, start_new_session=True, env=env)
+          with (report / "memory-samples.jsonl").open("w", buffering=1) as receipt:
+              while child.poll() is None and time.monotonic() - start < 1000:
+                  receipt.write(json.dumps(sample(start)) + "\n")
+                  time.sleep(0.2)
+          status = child.poll()
+          if status is None:
               os.killpg(child.pid, signal.SIGTERM)
               try:
                   child.wait(timeout=10)
@@ -872,12 +770,7 @@ jobs:
                   os.killpg(child.pid, signal.SIGKILL)
                   child.wait()
               status = 124
-          (report / "pytest-finished").touch()
-          wait_until = time.monotonic() + 15
-          while not (report / "host-cgroup-after.json").is_file():
-              if time.monotonic() >= wait_until:
-                  raise SystemExit("Host did not save the final cgroup counters")
-              time.sleep(0.1)
+          print("cgroup after:", json.dumps(memory()))
           print(json.dumps({
               "pytest_returncode": status,
               "elapsed_seconds": round(time.monotonic() - start, 2),
@@ -890,69 +783,14 @@ jobs:
             exit 1
           fi
           grep -F 'Reconstructed' "$report/collection.log"
-          python3 - "$report" <<'PY' 2>&1 | tee "$report/four-worker.log"
-          import json
-          import os
-          import subprocess
-          import sys
-          import time
-          from pathlib import Path
-
-          report = Path(sys.argv[1])
-          container_dir = Path(os.environ["FQ_CI_PRIVATE"])
-          existing = set(container_dir.glob("container-*.cid"))
-
-          def snapshot(label, cgroup, membership, pid):
-              data = {"path": membership, "inode": cgroup.stat().st_ino, "pid": pid}
-              for key in ("memory.max", "memory.current", "memory.peak", "memory.events"):
-                  data[key] = (cgroup / key).read_text().strip()
-              target = report / f"host-cgroup-{label}.json"
-              staged = target.with_suffix(".temp")
-              staged.write_text(json.dumps(data) + "\n")
-              staged.replace(target)
-              print(f"host cgroup {label}: {json.dumps(data)}", flush=True)
-
-          child = subprocess.Popen([str(container_dir / "bin/python"), "-u", str(report / "replay.py"), "run"])
-          try:
-              until = time.monotonic() + 40
-              while child.poll() is None and time.monotonic() < until:
-                  cidfiles = set(container_dir.glob("container-*.cid")) - existing
-                  if len(cidfiles) == 1:
-                      cid = cidfiles.pop().read_text().strip()
-                      if len(cid) == 64 and all(c in "0123456789abcdef" for c in cid):
-                          result = subprocess.run(["docker", "inspect", "--format", "{{.State.Pid}}", cid],
-                                                  capture_output=True, text=True, timeout=5)
-                          if result.returncode == 0 and int(result.stdout) > 0:
-                              pid = int(result.stdout)
-                              break
-                  time.sleep(0.15)
-              else:
-                  raise SystemExit("The source wrapper did not start a visible Docker process")
-
-              membership = next(line[3:] for line in Path(f"/proc/{pid}/cgroup").read_text().splitlines()
-                                if line.startswith("0::"))
-              cgroup = Path("/sys/fs/cgroup") / membership.lstrip("/")
-              if pid not in {int(item) for item in (cgroup / "cgroup.procs").read_text().split()}:
-                  raise SystemExit("The Docker process is not in the reported cgroup")
-              snapshot("before", cgroup, membership, pid)
-              while child.poll() is None and not (report / "pytest-finished").exists():
-                  time.sleep(0.2)
-              if (report / "pytest-finished").exists():
-                  snapshot("after", cgroup, membership, pid)
-              sys.exit(child.wait(timeout=15))
-          finally:
-              if child.poll() is None:
-                  child.terminate()
-                  child.wait(timeout=15)
-          PY
+          "$FQ_CI_PRIVATE/bin/python" -u "$report/replay.py" run 2>&1 | tee "$report/four-worker.log"
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
         with:
           name: issue-1318-four-worker-diagnostic
           path: |
-            ${{ env.FQ_1318_REPORT }}/host-budget.json
-            ${{ env.FQ_1318_REPORT }}/host-cgroup-*.json
             ${{ env.FQ_1318_REPORT }}/four-worker.log
+            ${{ env.FQ_1318_REPORT }}/memory-samples.jsonl
             ${{ env.FQ_1318_REPORT }}/historical.txt
             ${{ env.FQ_1318_REPORT }}/matched.txt
             ${{ env.FQ_1318_REPORT }}/uncollected.txt
