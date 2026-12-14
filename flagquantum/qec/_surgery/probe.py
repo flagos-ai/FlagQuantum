@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import TYPE_CHECKING
+from functools import cached_property
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -68,6 +69,29 @@ def _ticks(c: stim.Circuit) -> tuple[list[stim.Circuit], stim.Circuit]:
     return rounds, c[start:]
 
 
+def _round_text(fragment: stim.Circuit) -> str:
+    """Preserve probabilities when Stim's pretty printer rounds a parameter."""
+    import stim
+
+    text = str(fragment)
+    if stim.Circuit(text) == fragment:
+        return text
+    lines = []
+    for op in fragment:
+        line = str(op)
+        args = op.gate_args_copy()
+        if args:
+            head, _, rest = line.partition("(")
+            line = (
+                head + "(" + ", ".join(map(repr, args)) + ")" + rest.partition(")")[2]
+            )
+        lines.append(line)
+    text = "\n".join(lines)
+    if stim.Circuit(text) != fragment:
+        raise CapabilityError("cannot serialize Stim rounds losslessly")
+    return text
+
+
 class _Program:
     """Compile one gate channel. Keep fault injection out of the matching graph."""
 
@@ -91,6 +115,18 @@ class _Program:
         self.backend = "pymatching"
         self.rounds, self.tail = _ticks(c if noise else c.without_noise())
 
+    @cached_property
+    def frame_plan(self) -> Any:
+        try:
+            from flagquantum.simulation.stabilizer import _embedded_stim
+
+            prepare = _embedded_stim.prepare_rounds
+        except (ImportError, AttributeError) as exc:
+            raise CapabilityError(
+                "fused matching requires a build with FQ_BUILD_EMBEDDED_STIM=1"
+            ) from exc
+        return prepare(tuple(_round_text(f) for f in [*self.rounds, self.tail]))
+
 
 class _Probe:
     """Detector decisions use only the observed prefix and the compiled graph."""
@@ -107,14 +143,23 @@ class _Probe:
         import stim
 
         self.program = program
-        self.sim = stim.FlipSimulator(batch_size=shots, seed=seed)
+        self._fused = program.backend == "fused"
+        if self._fused:
+            plan = program.frame_plan
+            from flagquantum.qec.decoders import _sparse_blossom
+            from flagquantum.simulation.stabilizer import _embedded_stim
+
+            self._cursor = _embedded_stim.start_frame(plan, shots, seed)
+            self._step = _sparse_blossom.advance_frame
+        else:
+            self.sim = stim.FlipSimulator(batch_size=shots, seed=seed)
         self.decoder = _Stream(
             program.graph,
             shots,
             window,
             commit,
             cache=program.cache,
-            backend=program.backend,
+            backend="native" if self._fused else program.backend,
         )
         self.offset = 0
         self.counts = counts
@@ -150,9 +195,33 @@ class _Probe:
             self.counts["detection_events"] += int(events.sum())
             self.decoder.push(events.astype(np.uint8))
 
+    def _run_frame(
+        self, rounds: int, faults: tuple[tuple[int, int, int], ...]
+    ) -> bytes:
+        stats, fired = self._step(
+            self.decoder._stream, self._cursor, self.offset, rounds, faults
+        )
+        self.counts["detection_events"] += fired
+        if faults:
+            self.counts["injected_paulis"] += len(faults)
+        self.offset += rounds
+        return self.decoder._update(stats)
+
     def advance(self, rounds: int, faults: dict[int, list[tuple[str, int]]]) -> None:
         import stim
 
+        if self._fused:
+            if rounds < 0 or self.offset + rounds > len(self.program.rounds):
+                raise ValueError("invalid frame advance")
+            if rounds:
+                ordered = tuple(
+                    (i, ord(axis), q)
+                    for i in sorted(faults)
+                    if 0 <= i < rounds
+                    for axis, q in faults[i]
+                )
+                self._run_frame(rounds, ordered)
+            return
         for i in range(rounds):
             self._push(self.program.rounds[self.offset])
             self.offset += 1
@@ -165,11 +234,19 @@ class _Probe:
     def finish(self) -> tuple[_Bits, _Bits]:
         if self.offset != len(self.program.rounds):
             raise ValueError("incomplete syndrome history")
-        self._push(self.program.tail)
-        self._flush()
+        if self._fused:
+            raw = self._run_frame(1, ())
+            actual = (
+                np.frombuffer(raw, dtype=np.uint8)
+                .reshape(self.decoder.shots, self.program.graph.num_observables)
+                .copy()
+            )
+        else:
+            self._push(self.program.tail)
+            self._flush()
+            actual = self.sim.get_observable_flips().T.astype(np.uint8)
         self.counts["commits_before_flush"] += self.decoder.decisions
         predicted = self.decoder.finish()
-        actual = self.sim.get_observable_flips().T.astype(np.uint8)
         self.counts["peak_buffered_rounds"] = max(
             self.counts["peak_buffered_rounds"], self.decoder.peak_rounds
         )

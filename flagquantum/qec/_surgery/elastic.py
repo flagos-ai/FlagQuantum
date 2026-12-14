@@ -279,7 +279,7 @@ def _run_elastic(
         **control,
         **(
             dict(matching_backend=matching_backend)
-            if matching_backend == "native"
+            if matching_backend in ("native", "fused")
             else {}
         ),
         mode="hybrid",

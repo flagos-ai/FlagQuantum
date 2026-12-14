@@ -139,7 +139,7 @@ def select_surgery_distance(
     ):
         raise ValueError("invalid seed, shots, decoder window, workers or bond limit")
     grid = sorted(set(distances))
-    if matching_backend not in ("pymatching", "native"):
+    if matching_backend not in ("pymatching", "native", "fused"):
         raise ValueError("unknown matching_backend")
     timing = _Timing(
         controller_latency,
@@ -285,7 +285,7 @@ def select_surgery_distance(
         **timing.settings(),
         **(
             dict(matching_backend=matching_backend)
-            if matching_backend == "native"
+            if matching_backend in ("native", "fused")
             else {}
         ),
         comparisons=comparisons,

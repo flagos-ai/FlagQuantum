@@ -38,7 +38,9 @@ def main() -> None:
         help="Pool across batches and dispatch gates at runtime",
     )
     parser.add_argument(
-        "--matching-backend", choices=("pymatching", "native"), default="pymatching"
+        "--matching-backend",
+        choices=("pymatching", "native", "fused"),
+        default="pymatching",
     )
     parser.add_argument("--decoder-count", type=int, default=1)
     parser.add_argument("--streaming", action="store_true")

@@ -2418,3 +2418,55 @@ profile yielded simulated responses of 9 and 48 cycles at distances
 3 and 5 with a 1 microsecond cycle. At 2 microseconds distance 3 took
 4 cycles. At 5 microseconds distance 5 took 5 cycles. These are modeled
 responses based on per-segment P95 values, without device transport.
+
+### Fused Stim frame simulation and matching
+
+Select `matching_backend="fused"` in the experimental hybrid VM or
+distance selector. Both example CLIs accept `--matching-backend fused`.
+This requires the optional embedded Stim build on macOS arm64 or Linux
+x86-64. Python Stim is still used to construct circuits and derive
+detector graphs. PyMatching remains the default. The existing `native`
+path remains available with an ordinary Sparse Blossom build.
+
+```sh
+FQ_BUILD_EMBEDDED_STIM=1 python setup.py build_ext --inplace
+python -m examples.qec.surgery_fused_replay --distances 3 5 --shots 1 19 128 \
+  --samples 300 --warmup 20 --output paired.json
+```
+
+The fused path compiles each program's extraction fragments and terminal
+readout once. Each probe owns a simulator, RNG and matching stream.
+Within one requested advance, C++ processes each fragment, injects
+ordered faults after its extraction tick, and reads the simulator's
+SIMD-padded detector rows directly into the matching window. It reuses
+the detector storage for the next fragment and keeps measurement history
+according to the circuit's maximum lookback. The Python interpreter lock
+is released during this loop. Only counters and the terminal observable
+frame cross the bridge. The existing matcher still owns a dense overlap
+window. Advancing beyond a VM boundary requires a new call.
+
+In the paired CPU replay, native and fused probes use the same seeds,
+shots and decision boundaries. The run order alternates within each pair.
+The timer includes simulated extraction, fault processing, incremental
+decoding and final frame readout. It excludes circuit compilation, probe
+construction, first-use cache setup after warmup and result comparisons.
+Each row summarizes five ARM64 runs with 20 warmups and 300 recorded
+injection trials per run. Times are the median across runs of each
+run's higher empirical 95th percentile in microseconds per batch.
+
+| Distance | Shots | Native P95 | Fused P95 | Runs with lower fused P95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 154.50 | 120.04 | 5/5 |
+| 3 | 19 | 188.50 | 149.42 | 5/5 |
+| 3 | 128 | 361.67 | 317.71 | 5/5 |
+| 5 | 1 | 718.21 | 583.25 | 4/5 |
+| 5 | 19 | 970.92 | 805.17 | 5/5 |
+| 5 | 128 | 2847.00 | 2643.25 | 4/5 |
+
+These measurements include the cost of generating the detector data.
+They cannot be substituted for decoder-only latency or a hardware
+feedback guarantee. One distance-5 single-shot run had higher P95 on
+the fused path. A separate same-host replay of 98304 trajectories across
+distances 3, 5 and 7 agreed with PyMatching on VM prefix counters, peak
+window dimensions, observed flips and final predictions. Stim seeds
+may give different samples across versions or SIMD configurations.

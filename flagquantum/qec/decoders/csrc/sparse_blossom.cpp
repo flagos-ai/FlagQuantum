@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "../../../simulation/stabilizer/csrc/frame_bridge.h"
 #include "pymatching/sparse_blossom/matcher/mwpm.h"
 
 namespace {
@@ -819,7 +820,105 @@ PyObject* push_record(PyObject*, PyObject* args) {
     return advance_impl(args, Input::Record);
 }
 
+// Drive both engines without a Python transition between extraction rounds.
+// The caller owns both capsules throughout the detached interval.
+PyObject* advance_frame(PyObject*, PyObject* args) {
+    PyObject *stream, *frame, *errors;
+    Py_ssize_t begin, count;
+    if (!PyArg_ParseTuple(args, "OOnnO!", &stream, &frame, &begin, &count, &PyTuple_Type, &errors)) {
+        return nullptr;
+    }
+    auto s = static_cast<Stream*>(PyCapsule_GetPointer(stream, stream_name));
+    if (!s) return nullptr;
+    auto c = static_cast<fq_frame::Cursor*>(PyCapsule_GetPointer(frame, fq_frame::capsule));
+    if (!c) return nullptr;
+    if (begin < 0 || count < 1 || static_cast<size_t>(begin) > c->rounds ||
+        static_cast<size_t>(count) > c->rounds - begin || c->shots != s->shots ||
+        c->detectors != s->graph->rows.size() || c->observables != s->graph->labels) {
+        return PyErr_Format(PyExc_ValueError, "incompatible frame dimensions or round range");
+    }
+    try {
+        std::vector<fq_frame::Fault> faults;
+        for (Py_ssize_t i = 0; i < PyTuple_Size(errors); ++i) {
+            Py_ssize_t round, qubit;
+            int axis;
+            if (!PyArg_ParseTuple(PyTuple_GetItem(errors, i), "nin", &round, &axis, &qubit)) {
+                return nullptr;
+            }
+            if (round < 0 || round >= count || qubit < 0 || qubit >= (1 << 24) ||
+                (axis != 'X' && axis != 'Y' && axis != 'Z') ||
+                (!faults.empty() && faults.back().round > static_cast<size_t>(round))) {
+                return PyErr_Format(PyExc_ValueError, "invalid ordered frame fault");
+            }
+            faults.push_back({static_cast<size_t>(round), static_cast<char>(axis), static_cast<uint32_t>(qubit)});
+        }
+        std::vector<uint8_t> actual;
+        bool final = static_cast<size_t>(begin + count) == c->rounds;
+        if (final) actual.resize(checked_size(c->shots, c->observables));
+        Py_ssize_t start, decisions, peak_rounds, columns, hits, builds;
+        size_t fired = 0;
+        {
+            DetachedThread detached;
+            std::lock_guard<std::mutex> lock(s->graph->mutex);
+            if (c->busy.test_and_set()) {
+                throw std::invalid_argument("frame already in use");
+            }
+            struct Release {
+                fq_frame::Cursor* cursor;
+                ~Release() { cursor->busy.clear(); }
+            } release{c};
+            if (c->position != static_cast<size_t>(begin) || c->consumed != s->start + s->columns) {
+                throw std::invalid_argument("frame is out of sequence");
+            }
+            s->hits = s->builds = 0;
+            size_t next = 0;
+            fq_frame::Rows rows{};
+            for (size_t i = 0; i < static_cast<size_t>(count); ++i) {
+                auto first = next;
+                while (next < faults.size() && faults[next].round == i) ++next;
+                auto error = c->step(c->state, c->position++, next == first ? nullptr : &faults[first],
+                                     next - first, rows);
+                if (error) throw std::invalid_argument(error);
+                if (!rows.count) continue;
+                if (rows.count > c->detectors - c->consumed) {
+                    throw std::invalid_argument("too many frame detectors");
+                }
+                s->append(rows.count, [&](uint8_t* dest, size_t shot) {
+                    auto src = rows.detectors + shot / 8;
+                    for (size_t j = 0; j < rows.count; ++j) {
+                        dest[j] = (src[j * rows.detector_stride] >> (shot % 8)) & 1;
+                        fired += dest[j];
+                    }
+                });
+                c->consumed += rows.count;
+            }
+            if (final) {
+                for (size_t j = 0; j < c->observables; ++j) {
+                    auto src = rows.observables + j * rows.observable_stride;
+                    for (size_t shot = 0; shot < c->shots; ++shot) {
+                        actual[shot * c->observables + j] = (src[shot / 8] >> (shot % 8)) & 1;
+                    }
+                }
+            }
+            start = s->start;
+            decisions = s->decisions;
+            peak_rounds = s->peak_rounds;
+            columns = s->peak_columns;
+            hits = s->hits;
+            builds = s->builds;
+        }
+        return Py_BuildValue("((nnnnnny#)K)", start, decisions, peak_rounds, columns, hits, builds,
+                             actual.empty() ? "" : reinterpret_cast<char*>(actual.data()),
+                             static_cast<Py_ssize_t>(actual.size()), static_cast<unsigned long long>(fired));
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    } catch (const std::exception& e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
 PyMethodDef methods[] = {
+    {"advance_frame", advance_frame, METH_VARARGS, "Simulate and decode an observed range of rounds."},
     {"push_record", push_record, METH_VARARGS, "Read newly observed bits from packed Stim arrays."},
     {"push_packet", push_packet, METH_VARARGS, "Push little-endian packed rounds in sequence."},
     {"create_graph", create_graph, METH_VARARGS, "Compile a streaming detector graph."},

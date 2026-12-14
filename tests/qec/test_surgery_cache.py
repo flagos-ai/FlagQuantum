@@ -97,7 +97,10 @@ def test_same_native_capsule_and_error_recovery():
 
 
 @pytest.mark.parametrize("elastic", [False, True])
-def test_native_hybrid_parity(elastic):
+@pytest.mark.parametrize("backend", ["native", "fused"])
+def test_native_hybrid_parity(elastic, backend):
+    if backend == "fused":
+        pytest.importorskip("flagquantum.simulation.stabilizer._embedded_stim")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     c = fq.Circuit(2).h(0).cx(0, 1).t(0).tdg(1).cx(0, 1).h(0)
     p = compile_surgery_execution(
@@ -123,11 +126,11 @@ def test_native_hybrid_parity(elastic):
         trace=True,
     )
     reference = run_surgery_vm(p, **options)
-    actual = run_surgery_vm(p, matching_backend="native", **options)
-    assert actual.pop("matching_backend") == "native"
+    actual = run_surgery_vm(p, matching_backend=backend, **options)
+    assert actual.pop("matching_backend") == backend
     assert actual == reference
     with pytest.raises(ValueError, match="hybrid"):
-        run_surgery_vm(p, matching_backend="native")
+        run_surgery_vm(p, matching_backend=backend)
 
 
 @pytest.mark.parametrize("backend", ["pymatching", "native"])

@@ -386,14 +386,15 @@ def run_surgery_vm(
     models independent service lanes. Pass a measured decoder_profile in
     place of decoder_rounds_per_cycle for distance-specific segment timing.
     Set matching_backend="native" in hybrid mode to use bundled Sparse
-    Blossom on windows with up to 64 logical and carry labels combined.
+    Blossom. The "fused" backend also runs Stim extraction inside the
+    native loop and requires the optional embedded Stim build.
     Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
-    if matching_backend not in ("pymatching", "native") or (
-        matching_backend == "native" and mode != "hybrid"
+    if matching_backend not in ("pymatching", "native", "fused") or (
+        matching_backend in ("native", "fused") and mode != "hybrid"
     ):
-        raise ValueError("native matching_backend requires hybrid mode")
+        raise ValueError("native or fused matching_backend requires hybrid mode")
     if mode not in ("statevector", "control", "continuous", "parallel", "hybrid"):
         raise ValueError("unknown VM mode")
     if any(type(v) is not int for v in (shots, seed, window, commit)) or not (
@@ -503,7 +504,7 @@ def run_surgery_vm(
             faults=faults,
             trace=trace,
         )
-        if matching_backend == "native":
+        if matching_backend in ("native", "fused"):
             machine.matching_backend = matching_backend
         machine.resource_errors = errors
         result = machine.execute(_instructions(plan, events), workers)
@@ -519,7 +520,7 @@ def run_surgery_vm(
             syndrome_trace=[],
             workers=workers,
         )
-    if matching_backend == "native":
+    if matching_backend in ("native", "fused"):
         result["matching_backend"] = matching_backend
     if supply is not None:
         result["factory"] = supply
