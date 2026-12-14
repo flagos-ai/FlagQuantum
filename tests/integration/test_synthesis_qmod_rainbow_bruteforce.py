@@ -15,6 +15,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum import synth
+from flagquantum.compiler.optimization.resource_estimation import ResourceEstimate
 from flagquantum.ecosystem import InteropConversionError
 from flagquantum.synth._workflow import _synthesize
 
@@ -91,7 +92,9 @@ def test_rainbow_original_matches_every_amplitude(
     reference = rainbow_reference(path.read_text(), repetitions)
     assert dict(program.registers) == {"indicator": (0,)}
     assert program.report["workspace_qubits"] == 0
-    assert program.report["resources"].n_operations == (18, 354, 690)[repetitions]
+    resources = program.report["resources"]
+    assert isinstance(resources, ResourceEstimate)
+    assert resources.n_operations == (18, 354, 690)[repetitions]
     torch.testing.assert_close(
         fq.run(program).statevector(),
         fq.run(reference).statevector(),
@@ -189,7 +192,9 @@ def test_constant_composed_table_uses_one_target_rotation() -> None:
     for wire in range(5):
         reference.h(wire)
     reference.s(4).rz(4, theta=-0.1)
-    assert program.report["resources"].operation_counts.get("cx", 0) == 0
+    resources = program.report["resources"]
+    assert isinstance(resources, ResourceEstimate)
+    assert resources.operation_counts.get("cx", 0) == 0
     torch.testing.assert_close(
         fq.run(program).statevector(),
         fq.run(reference).statevector(),
@@ -207,3 +212,66 @@ def test_eliminated_selector_still_requires_initialization() -> None:
     )
     with pytest.raises(InteropConversionError, match="uninitialized"):
         synth.synthesize(source, source_format="qmod")
+
+
+@pytest.mark.parametrize("cap", [5, 7])
+def test_compare_score_lowerings_on_original_source(cap: int) -> None:
+    path = _FIXTURES / "rainbow_options_bruteforce_method.qmod"
+    assert path in _originals()
+    program = synth.synthesize(
+        path, classical_inputs={"k": 2}, max_qubits=cap, max_workspace=cap - 5
+    )
+    selection = program.selection
+    rows = {row.strategy: row for row in selection.rows}
+    direct, materialized = rows["retain"], rows["materialized"]
+    assert selection.complete and selection.selected is direct
+    assert direct.source_identities == materialized.source_identities
+    assert direct.feasible and materialized.feasible == (cap == 7)
+    assert any(
+        "direct" in d.message and "width" in d.message for d in selection.diagnostics
+    )
+    if cap == 5:
+        assert {d.code for d in materialized.diagnostics} == {
+            "synthesis.constraints.max_qubits",
+            "synthesis.constraints.max_workspace",
+        }
+    expected = fq.run(rainbow_reference(path.read_text(), 2)).statevector().reshape(32)
+    for row, width, operations, cx in (
+        (direct, 5, 690, 80),
+        (materialized, 7, 702, 92),
+    ):
+        costs = row.resources
+        assert costs is not None and row.target is not None
+        assert (costs.n_qubits, costs.n_operations, costs.operation_counts["cx"]) == (
+            width,
+            operations,
+            cx,
+        )
+        if row.feasible:
+            circuit = fq.Circuit.from_ir(row.target.executable, dtype=torch.complex128)
+            state = fq.run(circuit).statevector().reshape(32, -1)
+            torch.testing.assert_close(state[:, 0], expected, atol=1e-11, rtol=0)
+            torch.testing.assert_close(
+                state[:, 1:], torch.zeros_like(state[:, 1:]), atol=1e-11, rtol=0
+            )
+
+
+def test_score_materialization_wins_on_depth() -> None:
+    # The score is nonzero only on a=b=3, so a clean AND ladder shortens
+    # the full four-control Gray sequence at the expense of three wires.
+    source = PROGRAM.replace("(0.5 * a) + (0.5 * b)", "max(a + b - 5, 0)")
+    narrow = synth.synthesize(source, source_format="qmod", objective="width")
+    shallow = synth.synthesize(source, source_format="qmod", objective="depth")
+    direct, materialized = narrow.selection.selected, shallow.selection.selected
+    assert direct is not None and direct.strategy == "retain"
+    assert materialized is not None and materialized.strategy == "materialized"
+    assert direct.resources is not None and materialized.resources is not None
+    assert materialized.resources.depth < direct.resources.depth
+    assert shallow.report["workspace_qubits"] == 3
+    state = fq.run(shallow).statevector().reshape(32, 8)
+    torch.testing.assert_close(
+        state[:, 0], fq.run(narrow).statevector().reshape(32), atol=1e-12, rtol=0
+    )
+    torch.testing.assert_close(
+        state[:, 1:], torch.zeros_like(state[:, 1:]), atol=1e-12, rtol=0
+    )
