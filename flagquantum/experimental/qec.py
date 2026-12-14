@@ -3,6 +3,15 @@
 from flagquantum.qec._surgery.design import (
     optimize_surgery_resources as optimize_surgery_resources,
 )
+from flagquantum.qec._surgery.execution import (
+    compile_surgery_execution as compile_surgery_execution,
+)
+from flagquantum.qec._surgery.execution import (
+    iter_surgery_instructions as iter_surgery_instructions,
+)
+from flagquantum.qec._surgery.execution import (
+    validate_surgery_execution as validate_surgery_execution,
+)
 from flagquantum.qec._surgery.optimizer import optimize_surgery as optimize_surgery
 from flagquantum.qec._surgery.runtime import run_surgery as run_surgery
 from flagquantum.qec._surgery.scale import (
@@ -22,4 +31,7 @@ __all__ = (
     "optimize_surgery",
     "estimate_surgery_resources",
     "optimize_surgery_resources",
+    "compile_surgery_execution",
+    "validate_surgery_execution",
+    "iter_surgery_instructions",
 )

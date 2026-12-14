@@ -16,11 +16,7 @@ def _line(a: int, b: int) -> range:
     return range(a, b + step, step)
 
 
-def _layout(
-    dag: CircuitSchedule, snake: bool
-) -> tuple[dict[str, Any], list[tuple[int, ...]]]:
-    """Odd coordinates hold data. The top edge has a shared supply bus."""
-    n = dag.program.n_wires
+def _homes(n: int, snake: bool) -> tuple[int, int, list[tuple[int, int]]]:
     cols = math.isqrt(n - 1) + 1
     width = 2 * cols + 1
     height = 2 * ((n + cols - 1) // cols) + 1
@@ -30,6 +26,15 @@ def _layout(
         if snake and row % 2:
             col = cols - 1 - col
         homes.append((2 * col + 1, 2 * row + 1))
+    return width, height, homes
+
+
+def _layout(
+    dag: CircuitSchedule, snake: bool
+) -> tuple[dict[str, Any], list[tuple[int, ...]]]:
+    """Odd coordinates hold data. The top edge has a shared supply bus."""
+    n = dag.program.n_wires
+    width, height, homes = _homes(n, snake)
     paths = []
     for op in dag.program:
         x, y = homes[op.wires[0]]
@@ -279,6 +284,7 @@ def optimize_surgery_resources(
             if minimum > physical_qubit_budget
             else "insufficient_error_budget"
         ),
+        schedule_identity=dag.schedule_identity,
         selected=winner,
         candidates=rows,
         logical_qubits=n,

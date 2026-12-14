@@ -1295,3 +1295,88 @@ qubit pruning. All four winners used snake placement and 16 slots.
 Pairs in the table list upstream and final stages in order. These
 cycle counts include routing and reserved retries. The all-to-all
 example above omits those terms and uses different distances.
+
+## Exporting a patch execution plan
+
+Compile a selected wide design with its original static circuit. This
+interface targets a patch controller model. It does not produce calibrated
+device pulses, execute a decoder or simulate a measurement outcome.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import (
+    compile_surgery_execution, iter_surgery_instructions,
+    optimize_surgery_resources, validate_surgery_execution,
+)
+
+c = fq.Circuit(3).h(0).cx(0, 1).t(1).s(2)
+design = optimize_surgery_resources(
+    c, physical_qubit_budget=1_000_000, error_budget=0.01,
+)
+plan = compile_surgery_execution(c, design)
+print(validate_surgery_execution(plan))
+for event in iter_surgery_instructions(plan):
+    print(event["gate_index"], event["start"], event["end"], event["op"])
+```
+
+From the source checkout, export a selected row of the design benchmark
+using new output paths. For an individual optimizer report from a custom
+program, also pass `--ir circuit.json` with its original CircuitIR.
+
+```sh
+python -m examples.qec.surgery_design --output designs.json
+python -m examples.qec.surgery_execution --report designs.json --index 1 \
+    --plan ising.json.gz --events ising.jsonl.gz
+```
+
+The gzip JSON plan contains the physical tile budget, accepted factory
+schedule, row-major data homes, timed gate reservations, repeated check
+supports and relative instruction templates. The optional gzip JSON Lines
+file contains absolute events sorted by start cycle. Read it with the
+plan for the stabilizer tables and logical gate context. Indices start at
+zero. The optional traced optimizer result must match the rebuilt schedule.
+New design reports bind the compiler schedule identity. Older reports
+without this field can be checked against timing, layout and resource
+totals but cannot uniquely establish the source program.
+
+### Controller conventions
+
+- Intervals are half-open. A zero-duration instruction is a boundary
+  marker. At a shared boundary, finish the previous reservation before
+  processing the next gate. Preserve intra-gate instruction order.
+- Each workspace slot reserves a local auxiliary and resource patch.
+  The first wire is control, the second is the CX target. Move events
+  carry the origin and ordered destinations. Step k begins at start plus
+  k times `cycles_per_step`. CX moves the control out and back. T draws
+  one unique final batch and lane and enters from the ideal supply bus.
+  A rejected final delivery aborts execution in this model.
+- Each syndrome instruction repeats the named check set once per cycle
+  for the stated rounds. Apply the patch set separately on each named
+  patch. In merged sets, local blocks of d squared data sites refer to
+  control, auxiliary and target or resource in that order. The remaining
+  d sites form the bridge. Each check is an axis and an ordered list of
+  support indices. The bridge uses the complementary preparation and
+  readout basis. The controller supplies extraction and decoding circuits.
+- Registers are scoped to `gate_index`. Decode the local merge and split
+  history with the auxiliary readout to update Pauli frames. Feedback
+  takes the resource Z readout corrected for its decoded X frame. For T,
+  `need_s` gates the entire Y injection, including its own feedback.
+  Apply Z only when `need_z` is set inside the active branch. False guards
+  retain their allotted time. The assumed feedback delay is a parameter.
+- The validator checks resource exclusivity, slot capacity, wire order,
+  route adjacency, state availability, template integrity, timing and
+  budget totals. It cannot certify electrical couplers, syndrome quality,
+  spectator storage, factory internals or real-time controller latency.
+
+### Export validation on the 1000-wire designs
+
+| Workload | Model error budget | Gates | Timed events | Reserved syndrome rounds | Feedback events |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Adder | 1% | 22955 | 290428 | 3168775 | 16966 |
+| Adder | 0.1% | 22955 | 290428 | 3422277 | 16966 |
+| Ising | 1% | 23988 | 287824 | 2942160 | 15992 |
+| Ising | 0.1% | 23988 | 287824 | 3198000 | 15992 |
+
+The event counts retain repeated measurement rounds and consecutive
+move steps as compact instructions. Round counts sum across operations
+including conditional reservations and may overlap across slots.
