@@ -504,3 +504,55 @@ the composed logical operator with the independent FlagQuantum source
 unitary up to one global phase. A trace records the measurement inputs,
 conditional decisions and outgoing frames. This checks selected branches,
 not all combinations or a simultaneous physical execution of the register.
+
+### Route patches and sample noisy fragments
+
+Run the following from the checkout with Stim 1.16 installed. Choose a new
+file for each gate export. The layout command rebuilds the schedule from
+the saved source and machine assumptions.
+
+```bash
+python -m examples.qec.surgery_plan > plan.json
+python -m examples.qec.surgery_layout plan.json --emit gates.json > layout.json
+python -m examples.qec.surgery_tiles gates.json --observable ZX --repetitions 16
+python -m examples.qec.surgery_layout plan.json --physical-error 0.001 --storage-budget 0.001
+python -m pytest -q tests/qec/test_surgery_layout.py
+```
+
+On a three-row grid, wire i lives at (2i+1, 1). Repeat
+`--blocked X Y` to remove tiles. The planner checks both seam orientations
+and searches neighboring tiles breadth first. CNOT moves the target to
+the XX seam and back. T moves a resource from (0, 1) to the seam for
+destructive readout. A hop exchanges nine physical pairs. Each operation
+reserves its entire corridor until completion. Earlier reservations can
+delay a step even if they begin later. This conservative heuristic
+preserves dependencies and recomputes inventory on delayed consumption.
+A disconnected route fails explicitly.
+
+The default example occupies 15 tiles and finishes at tick 68 including
+movement. The model charges d cycles per protocol tick or hop and tests
+odd distances from 3 through 63. It multiplies total tile-cycles by the
+Gidney-Fowler memory error estimate and selects the first distance within
+the storage budget. Factory and external inventory footprints stay fixed.
+The default gives distance 3, 204 cycles and 1,097 physical qubits.
+The tighter example above gives distance 13 and supports estimation only.
+These figures omit operation and injection failure budgets. Tick lengths
+are illustrative and independent of the depth of the Stim fragments.
+
+The exporter uses 18 wire addresses per tile at distance 3. The host runs
+operations in start order with immediate physical corrections. Couplings
+inside and between neighboring tiles are assumed available. The simulation
+includes noisy movement and protocol gates, ideal input and A resource
+preparation, and no idle noise. It does not model factory faults or compile
+to a device coupling graph.
+
+For each T the host expands the A density matrix into the projectors on
++, minus and +i with coefficients 1/2, 1/2 minus 1/sqrt(2), and 1/sqrt(2).
+It enumerates both equiprobable Z outcomes for each term. A repetition
+uses 6 raised to the T count trajectories, capped at 100,000 trajectories
+across repetitions. Failed Y verification contributes zero. Read the
+Pauli word in wire order. The signed joint expectation includes acceptance
+and uses an undecoded logical representative. Its standard error measures
+variation across repetitions. The signed accepted mass is reported
+separately. Raw rejection counts ignore the signed weights. Neither the
+joint expectation nor the rejection fraction estimates logical infidelity.
