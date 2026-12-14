@@ -108,6 +108,8 @@ def test_invalid_resource(resource: list[float]) -> None:
 
 def test_conditional_s_single_phase_fault_escapes_code_checks() -> None:
     logical_z = torch.diag(torch.tensor([1, -1], dtype=torch.complex128))
-    for branch in injection._instrument(injection._magic(), phase_fault=True):
+    for branch in injection._instrument(
+        injection._magic(), phase_fault=True, verified=False
+    ):
         expected = logical_z @ _T if branch.apply_s else _T
         _assert_phase(branch.logical(), expected / sqrt(2))

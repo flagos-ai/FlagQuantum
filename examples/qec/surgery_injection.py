@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from examples.qec import surgery_phase
 from examples.qec.encoded_surgery import _CODE, _logical, _product
 from examples.qec.surgery_sequence import _append, _Frame
 
@@ -107,6 +108,7 @@ def _instrument(
     incoming: _Pauli = _Pauli(),
     seed: int = 42,
     phase_fault: bool = False,
+    verified: bool = True,
 ) -> tuple[_Branch, ...]:
     """Enumerate both raw Z outcomes on a shared noiseless surgery trajectory."""
     import stim
@@ -138,7 +140,14 @@ def _instrument(
             raise RuntimeError("resource readout parity mismatch")
         bit = raw ^ target_x
         apply_s = bool(bit ^ incoming.x)
-        if apply_s:
+        if apply_s and verified:
+            if not surgery_phase._apply(
+                branch,
+                surgery_phase._preparation(phase_fault=phase_fault),
+                surgery_phase._transfer(),
+            ):
+                raise ValueError("Y resource rejected before data interaction")
+        elif apply_s:
             # Compute logical Z parity, phase its odd sector, then uncompute.
             branch.do(stim.Circuit("CX 0 2 1 2\nS 2"))
             if phase_fault:

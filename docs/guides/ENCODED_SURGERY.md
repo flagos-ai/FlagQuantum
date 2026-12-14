@@ -317,7 +317,8 @@ x_out   = x
 z_out   = z XOR b XOR (x AND NOT m)
 ```
 
-The conditional S computes the first data row's Z parity onto wire 2,
+The default conditional S consumes a checked Y resource as described below.
+The direct reference path computes the first row's Z parity onto wire 2,
 applies S there, then reverses the parity gates. For x=1 and m=0 the
 identity S T = Z T-dagger accounts for the extra outgoing Z. The output
 code checks must all retain positive sign.
@@ -343,7 +344,77 @@ at the logical operator level. Stim does not propagate a physical magic
 state through a non-Clifford statevector circuit.
 
 Two negative controls expose the limits. A logical Z on the resource
-changes the output to Z T. A single Z on wire 2 just after conditional S
+changes the output to Z T. On the direct path a Z on wire 2 just after S
 propagates through uncomputation to Z0 Z1 Z2, a logical Z invisible to
 the output checks. The ideal injection is therefore a correctness
 reference. The preceding CNOT single-fault results do not extend to T.
+
+## Verified conditional S and noisy 15-to-1 resources
+
+Run the two CPU examples from the source checkout with Stim and PyTorch.
+
+```sh
+python -m examples.qec.surgery_phase
+python -m examples.qec.surgery_distillation
+python -m pytest -q tests/qec/test_surgery_distillation.py
+```
+
+### Rejecting a bad Y state before its first data interaction
+
+The S branch reuses auxiliary wires 9 through 17. It prepares encoded
+plus, computes the row parity onto wire 11, phases it and uncomputes.
+Eight code checks and a flagged logical Y measurement verify this resource.
+A Z on the parity wire after S propagates to a logical Z on the auxiliary
+block. The logical Y sign now catches it. The injected fault raises an
+explicit rejection in the T example. The lower-level test retries with a
+fresh auxiliary and verifies that the same data and reference survive.
+
+Nine transversal CNOTs couple data to the accepted Y block. Measure all
+nine auxiliary wires in Z. Vote across the three row parities and apply
+logical Z to the data for an odd majority. This completes S on the data.
+The direct parity circuit remains available for the negative control.
+
+| Injected slot | Rejected before coupling | Clean | Ideal recovery needed | Failed |
+|---|---:|---:|---:|---:|
+| Preparation and verification | 1,374 | 180 | 45 | 0 |
+| Transfer and readout | 0 | 54 | 108 | 0 |
+
+These are counts of isolated Pauli insertions, not physical rejection
+probabilities. The sweep varies every nonidentity Pauli on each operation's
+quantum operands after gates and resets or before measurements. For a
+classically controlled slot it inserts the data error regardless of the
+control value. Some insertions have identical or trivial effects. It uses
+a seeded stabilizer trajectory per case, ideal classical processing and
+ideal final Z feedforward. Recovery selects a weight-one correction using
+only ideal output stabilizer signs, then verifies both reference correlations.
+This diagnostic recovery is separate from the running injection circuit.
+It excludes correlated multi-location faults and noisy recovery.
+
+### From a factory density matrix to the T channel
+
+The independent Z model enumerates the 32,768 binary patterns with columns
+1 through 15 of the four-bit parity check matrix. Keep zero XOR syndrome,
+and count odd accepted weight as a logical Z. There are 2,048 accepted
+patterns, none of weight one or two and 35 of weight three. At 1% independent
+input Z probability the perfect-check acceptance is 0.86009033 and conditional
+logical Z probability is 0.0000360877.
+
+The separate native model uses FifteenToOneFactory.to_ir, the CPU complex128
+density-matrix executor and error-rate scaler 0.1. Project the four low-order
+check wires onto plus and divide the retained output by its acceptance.
+This preserves the two-by-two density matrix, including off-diagonal terms.
+For each occupied eigenstate, sum the unnormalized injection maps over both
+measurement outcomes and weight the resulting Choi matrix by its eigenvalue.
+Tests compare acceptance and conditional infidelity with the native factory
+estimate and verify trace preservation of the injected channel.
+
+| Factory distances (X, Z, measurement) | Physical error | Acceptance | T entanglement infidelity |
+|---|---:|---:|---:|
+| (7, 3, 3) | 0.0001 | 0.99694626 | 4.3941e-8 |
+| (9, 3, 3) | 0.001 | 0.75919017 | 2.6099e-4 |
+| (17, 7, 7) | 0.001 | 0.98511277 | 4.5065e-8 |
+
+The factory model includes its own effective injection and storage noise.
+Downstream surgery, the verified S and the interface between factory and
+data are ideal in this table. The S fault sweep is a separate experiment.
+These figures cannot be interpreted as end-to-end physical T error rates.
