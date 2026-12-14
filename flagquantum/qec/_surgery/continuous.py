@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -50,8 +51,8 @@ class _Continuous(_Machine):
         self.clock = 0
         self.pending: list[_Row] = []
 
-    def _compile(self, events: list[_Row], wire: int | None) -> _Program:
-        data = tuple(range(self.n))
+    def _compile(self, events: list[_Row], wire: int | None, width: int) -> _Program:
+        data = tuple(range(width))
 
         def schedule(r: _Register, ideal: stim.Circuit) -> None:
             r.watch = data
@@ -65,14 +66,14 @@ class _Continuous(_Machine):
                         if len(e["wires"]) == 2:
                             q, t = e["wires"]
                         else:
-                            q, t = e["wires"][0], self.n
+                            q, t = e["wires"][0], width
                             r.watch = (*data, t)
                         r.cx(q, t)
                         ideal.append("CX", [q, t])
                 elif op == "move":
                     q = e["wires"][0]
                     if e["patch"] == "resource":
-                        q = self.n
+                        q = width
                         r.watch = (*data, q)
                     # Relabel the destination. Discarding the vacated SWAP
                     # half leaves 12 of 15 nonidentity pairs on the payload.
@@ -85,61 +86,94 @@ class _Continuous(_Machine):
                     r.rounds(data, cycles=e["end"] - e["start"])
 
         c = _window(
-            self.n, (), self.d, self.noise or 0.001, inject=wire, schedule=schedule
+            width, (), self.d, self.noise or 0.001, inject=wire, schedule=schedule
         )
         return _Program(c, self.noise)
 
-    def _run(self, events: list[_Row], ctx: _Row, wire: int | None = None) -> None:
-        rows = ctx["rows"]
-        if not events or not len(rows):
-            return
-        program = self._compile(events, wire)
-        self.counts["probes"] += 1
+    def _decode(
+        self,
+        events: list[_Row],
+        wires: tuple[int, ...],
+        wire: int | None,
+        shots: int,
+        number: int,
+    ) -> tuple[Any, Counter[str], list[_Row]]:
+        # Remap absolute fault addresses to this independent encoded register.
+        timed: dict[int, list[tuple[str, int]]] = {}
+        for cycle, errors in self.timed.items():
+            for axis, address in errors:
+                q, site = divmod(address, self.d**2)
+                if q in wires:
+                    timed.setdefault(cycle, []).append(
+                        (axis, wires.index(q) * self.d**2 + site)
+                    )
+        counts: Counter[str] = Counter()
+        history: list[_Row] = []
+        program = self._compile(events, wire, len(wires))
         probe = _Probe(
             program,
-            len(rows),
-            self.seed + self.counts["probes"],
+            shots,
+            self.seed + number,
             self.window,
             self.commit,
-            self.counts,
+            counts,
         )
         for e in events:
             duration = e["end"] - e["start"]
-            before = self.counts["detection_events"]
+            before = counts["detection_events"]
             decisions = probe.decoder.decisions
             faults = {}
             if e["op"] == "syndrome":
                 offset = e["wires"][0] * self.d**2
                 local = self.forced.get((e["gate_index"], e["register"]), {})
                 faults = {k: [(a, offset + i) for a, i in v] for k, v in local.items()}
-            for cycle, errors in self.timed.items():
+            for cycle, errors in timed.items():
                 if e["start"] <= cycle < e["end"]:
                     faults.setdefault(cycle - e["start"], []).extend(errors)
-                    self.counts["timed_fault_shots"] += len(rows) * len(errors)
+                    counts["timed_fault_shots"] += shots * len(errors)
             probe.advance(duration, faults)
-            self.counts["extraction_shot_cycles"] += duration * len(rows)
+            counts["extraction_shot_cycles"] += duration * shots
             if self.trace:
-                self.history.append(
+                history.append(
                     dict(
-                        probe=self.counts["probes"],
+                        probe=number,
                         gate=e.get("gate_index"),
                         register=e.get("register", e["op"]),
                         start=e["start"],
                         end=e["end"],
-                        active=len(rows),
-                        detections=self.counts["detection_events"] - before,
+                        active=shots,
+                        detections=counts["detection_events"] - before,
                         decisions=probe.decoder.decisions - decisions,
                         peak_rounds=probe.decoder.peak_rounds,
                     )
                 )
-        before = self.counts["detection_events"]
-        ctx["decoded"] = probe.finish()
+        before = counts["detection_events"]
+        decoded = probe.finish()
         if self.trace:
             # Attribute final parity checks to the last event without adding
             # an extra cycle to the reserved timeline.
-            tail = self.counts["detection_events"] - before
-            self.history[-1]["boundary_detections"] = tail
-            self.history[-1]["detections"] += tail
+            tail = counts["detection_events"] - before
+            history[-1]["boundary_detections"] = tail
+            history[-1]["detections"] += tail
+        return decoded, counts, history
+
+    def _merge_stats(self, counts: Counter[str], history: list[_Row]) -> None:
+        peak = counts.pop("peak_buffered_rounds", 0)
+        self.counts["peak_buffered_rounds"] = max(
+            self.counts["peak_buffered_rounds"], peak
+        )
+        self.counts.update(counts)
+        self.history.extend(history)
+
+    def _run(self, events: list[_Row], ctx: _Row, wire: int | None = None) -> None:
+        rows = ctx["rows"]
+        if not events or not len(rows):
+            return
+        self.counts["probes"] += 1
+        ctx["decoded"], counts, history = self._decode(
+            events, tuple(range(self.n)), wire, len(rows), self.counts["probes"]
+        )
+        self._merge_stats(counts, history)
         for q in range(self.n):
             if q != wire:
                 self._correct(ctx, q, 2 * q)

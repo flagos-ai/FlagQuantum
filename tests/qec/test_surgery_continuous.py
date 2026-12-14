@@ -3,7 +3,6 @@
 import pytest
 
 import flagquantum as fq
-from flagquantum.errors import CapabilityError
 from flagquantum.experimental.qec import (
     compile_surgery_execution,
     iter_surgery_instructions,
@@ -99,9 +98,16 @@ def test_branch_storage_and_factory_wait():
     assert sum(r["probabilities"].values()) == pytest.approx(1)
 
 
-def test_overlaps_and_fault_bounds():
-    with pytest.raises(CapabilityError, match="serial plan"):
-        run_surgery_vm(_plan(fq.Circuit(2).h(0).h(1), slots=2), mode="continuous")
+def test_overlapping_histories():
+    p = _plan(fq.Circuit(2).h(0).h(1).h(0).h(1), slots=2)
+    r = _run(p, faults=_fault(2, 1))
+    assert r["probabilities"]["01"] == pytest.approx(1)
+    assert r["counts"]["wire_shot_cycles"] == 2 * 6 * 16
+    assert r["counts"]["timed_fault_shots"] == 3 * 16
+    assert r["counts"]["probes"] == 2
+
+
+def test_fault_bounds():
     p = _plan(fq.Circuit(1).h(0))
     for faults in (_fault(3), _fault(0, 1), _fault(0, sites=(9,))):
         with pytest.raises(ValueError, match="timed data fault"):

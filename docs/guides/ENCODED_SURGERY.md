@@ -1450,8 +1450,9 @@ statistics per active syndrome instruction in statevector mode.
 
 Use `mode="continuous"` to keep a joint encoded register and a sliding
 matching decoder across H and CX gates, frame instructions, transfers
-and storage. Compile with `parallelism=(1,)`. The executor rejects
-overlapping operations. The statevector size limits above still apply.
+and storage. Compile with `parallelism=(1,)` for the joint serial register.
+Overlapping plans select the parallel executor described below.
+The statevector size limits above still apply.
 The example CLI accepts `--mode continuous` with the same compressed inputs.
 
 ```python
@@ -1526,3 +1527,74 @@ differently.
 
 This comparison changes both the noise exposure and the decoding
 boundaries. It cannot isolate the effect of an individual noise source.
+
+### Parallel syndrome extraction and decoding
+
+Use `mode="parallel"` for a fixed decoding model across schedules.
+The VM also chooses this executor for `mode="continuous"` when the
+validated schedule has more than one operation in flight. The design
+parameter `parallelism` bounds concurrent gate reservations. The VM
+parameter `workers` bounds host decoder threads from 1 to 10 and
+defaults to 4. The CLI accepts `--mode parallel --workers 4`.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import (
+    compile_surgery_execution,
+    optimize_surgery_resources,
+    run_surgery_vm,
+)
+
+c = fq.Circuit(4).x(1).x(3).cx(1, 0).cx(3, 2).cx(0, 2)
+choice = optimize_surgery_resources(
+    c, distances=(3,), parallelism=(4,), physical_error=0,
+    physical_qubit_budget=100000, error_budget=0.1,
+)
+plan = compile_surgery_execution(c, choice)
+r = run_surgery_vm(plan, mode="parallel", workers=4, trace=True, shots=32)
+assert r["peak_parallel"] == 2
+assert r["counts"]["wire_shot_cycles"] == 4 * 32 * plan["cycles"]
+assert r["probabilities"]["1101"] > 0.999999
+```
+
+Both initial CX reservations cover cycles [1, 34). The final CX uses
+outputs from both and covers [34, 79). The 32 shots cover 2528 global
+shot cycles and 10112 data-wire shot cycles, including idle wires.
+
+A data wire maintains its history through single-wire operations and
+storage. At CX entry, both histories close. A joint two-wire decoder
+covers outbound movement, surgery and return. The wires then resume
+independent histories. Resource readout closes only the affected history.
+Logical states and Pauli frames survive these boundaries. Physical
+syndromes restart from ideal encoded references. The model omits
+correlated noise between independent lanes and does not measure physical
+decoder latency. The ten-wire and total amplitude limits still apply.
+
+Each worker receives a local detector history and a deterministic seed.
+The dispatcher applies corrections in dependency order and keeps readout
+randomness independent of worker completion order. In the trace, `wires`
+identifies the data wires covered by a probe, `start` is inclusive and
+`end` is exclusive. For each wire at each cycle, the sum of active shots
+over all covering records equals the shot count. Movement and feedback
+durations can overlap, so their sums can exceed the global cycle count.
+
+#### Schedule comparison using the parallel executor
+
+The same three circuits use distance 3, 1000 shots, window 9, commit 3
+and noise 0.001. Supply and routing use the resource optimizer defaults
+with physical error set to zero for scheduling. The parallelism options
+are (1,) and (4,). Both columns use independent wire histories and joint
+CX channels. The table reports scheduled cycles and mean target output
+probabilities. Changing the schedule can change the sampled error paths.
+
+| Circuit | Serial cycles | Parallel cycles | Serial probability | Parallel probability |
+| --- | ---: | ---: | ---: | ---: |
+| Bernstein-Vazirani | 104 | 86 | 95.00% | 95.70% |
+| Grover | 100 | 89 | 96.60% | 96.60% |
+| Phase estimation | 639 | 565 | 67.80% | 68.75% |
+
+All noiseless targets had probability one within numerical precision.
+On the parallel schedules, one and four decoder threads gave identical
+traces, frame counts and probabilities for the same seeds. Scheduled
+cycles describe the simulated controller timeline. Host runtime and
+statistical significance were not benchmarked.

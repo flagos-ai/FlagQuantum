@@ -286,6 +286,11 @@ class _Machine:
         elif name not in ("prepare_plus", "prepare_y"):
             raise ValueError(f"unsupported instruction {name}")
 
+    def execute(self, events: Iterable[_Row], workers: int) -> _Row:
+        for event in events:
+            self.dispatch(event)
+        return self.result()
+
     def result(self) -> _Row:
         if self.locations != self.homes:
             raise ValueError("unreturned control patch")
@@ -318,19 +323,21 @@ def run_surgery_vm(
     noise: float = 0.0,
     window: int = 9,
     commit: int = 3,
-    mode: Literal["statevector", "control", "continuous"] = "statevector",
+    mode: Literal["statevector", "control", "continuous", "parallel"] = "statevector",
+    workers: int = 4,
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
     """Execute a patch plan or verify and execute its absolute instruction stream.
 
     Statevector mode runs Stim detector probes and sliding PyMatching per
-    logical operation. Continuous mode shares syndrome history across serial
-    operations until a resource readout or program end. Control mode
+    logical operation. Continuous mode uses a joint register for serial
+    plans and independent decoder lanes for overlapping plans. Parallel
+    mode always uses lanes with up to workers threads. Control mode
     replays ideal branches and frames only.
     Fault addresses use lowered gate indices and gate-local register names.
     """
-    if mode not in ("statevector", "control", "continuous"):
+    if mode not in ("statevector", "control", "continuous", "parallel"):
         raise ValueError("unknown VM mode")
     if any(type(v) is not int for v in (shots, seed, window, commit)) or not (
         1 <= shots <= 100000 and 0 <= seed < 2**63 and 1 <= commit < window
@@ -348,8 +355,17 @@ def run_surgery_vm(
         raise CapabilityError(
             "statevector VM supports up to ten wires and 2**21 amplitudes across shots"
         )
+    if type(workers) is not int or not 1 <= workers <= 10:
+        raise ValueError("workers must be between 1 and 10")
     engine: type[_Machine] = _Machine
-    if mode == "continuous":
+    parallel = mode == "parallel" or (
+        mode == "continuous" and plan["peak_parallel"] > 1
+    )
+    if parallel:
+        from flagquantum.qec._surgery.parallel import _Parallel
+
+        engine = _Parallel
+    elif mode == "continuous":
         from flagquantum.qec._surgery.continuous import _Continuous
 
         engine = _Continuous
@@ -364,8 +380,7 @@ def run_surgery_vm(
         faults=faults,
         trace=trace,
     )
-    for event in _instructions(plan, events):
-        machine.dispatch(event)
+    result = machine.execute(_instructions(plan, events), workers)
     return dict(
         mode=mode,
         shots=shots,
@@ -377,8 +392,10 @@ def run_surgery_vm(
         schedule_identity=plan["schedule_identity"],
         scope="Ideal control replay without syndrome sampling or output probabilities."
         if mode == "control"
+        else "Parallel wire histories with joint CX decoding and ideal boundaries at CX entry, CX exit and resource readouts."
+        if parallel
         else "Serial continuous extraction through Clifford gates, storage and transfers. Ideal resource inputs and reference boundaries at destructive readouts."
         if mode == "continuous"
         else "Independent encoded probes per gate. Ideal transfers, idle periods, raw resources and reference boundaries.",
-        **machine.result(),
+        **result,
     )
