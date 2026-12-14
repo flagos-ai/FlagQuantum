@@ -221,3 +221,63 @@ the Bell input. Ideal final checks and four joint Pauli observables
 replace destructive readout. All 11,415 single faults on the remaining
 761 noisy CNOTs have the predicted observable flips. The diagnostic
 does not test noisy reference preparation or arbitrary hardware faults.
+
+## Chaining logical CNOTs without measuring the data
+
+Run `python -m examples.qec.surgery_sequence` to swap logical plus and
+logical zero. The fixed distance-three example appends CNOTs with control
+blocks 0, 1 and 0. The second operation exchanges the wire labels of the
+two patches and assumes both connectivities are available. No layout or
+routing cost is included. Neither data block is reset or directly read
+between gates.
+
+Each operation prepares auxiliary wires 9 through 17 in plus, projects
+the four Z checks, clears each negative sign with a corner X and verifies
+all eight checks. Split corrections stay immediate. Logical byproducts
+remain as parity expressions over absolute measurement indices. Given
+control c, target t, ZZ parity p, XX parity q and auxiliary result r, update
+
+```text
+X[t] ^= X[c] ^ p ^ r
+Z[c] ^= Z[t] ^ q
+```
+
+Other frame bits are unchanged. This rule is for CNOT. It cannot carry
+a Pauli correction unchanged through a non-Clifford operation.
+
+The noiseless demonstration applies pending corrections once after the
+third gate and checks both output signs without measuring the data.
+The noisy experiment instead measures block 0 in Z and block 1 in X
+and XORs the appropriate frame bits into the observables. These are
+separate runs. Syndrome decoding corrects terminal results offline.
+No inter-gate hardware decoder or real-time recovery is assumed.
+
+### Checks and observed limits
+
+Tests compare six successive prefixes against independent ideal Pauli
+propagation on entangled references. Two single-fault sweeps cover the
+same 2,427 noisy CNOTs, including the repeated auxiliary preparation.
+Each uses all 36,405 nonidentity gate and Pauli combinations. One reads
+the two output signs, the other uses ideal terminal stabilizer checks
+and four reference correlations. For both boundaries every single fault
+has a known signature and the predicted observable flips agree with
+the simulated flips. This verifies the stated observations under the
+restricted CNOT noise model. It does not certify hardware fault tolerance.
+
+With seed 42 and Stim 1.16, the same 2,000 shots at independent CNOT
+depolarization probability 0.001 produced 665 incorrect raw outputs.
+One or both measured logical signs counted as a single failure per shot.
+
+| Offline search | Corrected | Newly wrong | Unmatched | Residual |
+|---|---:|---:|---:|---:|
+| Up to two mechanisms globally | 276 | 3 | 770 | 392 |
+| Also try separate connected groups | 570 | 6 | 150 | 101 |
+
+For previously unmatched syndromes, connect active detectors sharing
+a model mechanism. Try the same bounded search within each connected
+component, then XOR the predictions. If any component fails to match,
+keep the whole raw result. Every shot counts. Inactive detectors can
+hide cancellations between faults, so this grouping is a heuristic.
+Preparation of the initial data, resets, measurements, single-qubit
+feedback and idling remain ideal. Results depend on sampler version,
+noise assumptions and batch size.

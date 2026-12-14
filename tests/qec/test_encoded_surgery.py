@@ -11,6 +11,7 @@ from examples.qec import encoded_surgery as demo
 from examples.qec import surgery_boundary as boundary
 from examples.qec import surgery_extraction as extraction
 from examples.qec import surgery_readout as repeated
+from examples.qec import surgery_sequence as sequence
 from flagquantum.qec import RotatedSurfaceCode
 
 stim = pytest.importorskip("stim", minversion="1.16")
@@ -403,3 +404,116 @@ def test_destructive_bell_signs_and_flags() -> None:
     assert not (terminal[:, 0] ^ terminal[:, 3] ^ terminal[:, 6]).any()
     assert not (terminal[:, 9] ^ terminal[:, 10] ^ terminal[:, 11]).any()
     assert not circuit.compile_detector_sampler(seed=44).sample(shots=64).any()
+
+
+def _swap_references() -> tuple[str, ...]:
+    return ("X30*X18*X21*X24", "Z30*Z18*Z19*Z20", "X31*X0*X3*X6", "Z31*Z0*Z1*Z2")
+
+
+def test_live_cnot_prefixes_and_reuse() -> None:
+    # Propagate independent reference stabilizers through an ideal two-wire
+    # circuit. The encoded prefix is copied only for diagnostic frame flushes.
+    generators = _reference_inputs()
+    ideal = stim.Circuit()
+    circuit = stim.Circuit("MPAD 0 1 1")
+    frame = sequence._Frame()
+    for control in (0, 1, 0, 0, 1, 1):
+        ideal.append("CX", [control, 1 - control])
+        frame = sequence._append(circuit, frame, control, 0)
+        diagnostic = circuit.copy()
+        assert frame.materialize(diagnostic) == sequence._Frame()
+        for seed in range(10):
+            sim = stim.TableauSimulator(seed=seed)
+            sim.set_state_from_stabilizers(generators)
+            sim.do(diagnostic)
+            _verify_patches(sim)
+            for block, axis in product((0, 1), ("X", "Z")):
+                logical = stim.PauliString(2)
+                logical[block] = axis
+                evolved = logical.after(ideal)
+                terms = [f"{axis}{30 + block}"]
+                for b in (0, 1):
+                    if evolved[b]:
+                        terms.append(demo._logical(18 * b, axis))
+                assert (
+                    sim.peek_observable_expectation(stim.PauliString("*".join(terms)))
+                    == 1
+                )
+
+
+def test_sequence_never_resets_or_reads_data_directly() -> None:
+    circuit = stim.Circuit()
+    sequence._swap(circuit, 0)
+    for op in circuit:
+        if op.name in ("R", "RX", "M", "MX"):
+            assert all(
+                t.value not in {*range(9), *range(18, 27)} for t in op.targets_copy()
+            )
+    with pytest.raises(ValueError, match="control"):
+        sequence._append(circuit, sequence._Frame(), 2, 0)
+
+
+def test_swap_terminal_signs_match_materialized_frame() -> None:
+    initial = demo._initialize("-", "1", seed=12)
+    circuit = initial.current_inverse_tableau().inverse().to_circuit()
+    frame = sequence._swap(circuit, 0)
+    for apply in (False, True):
+        output = circuit.copy()
+        remaining = frame.materialize(output) if apply else frame
+        sequence._readout(output, remaining)
+        samples = output.compile_sampler(seed=82).sample(shots=64)
+        for op in output:
+            if op.name == "OBSERVABLE_INCLUDE":
+                # First observable precedes the second nine-bit readout.
+                end = output.num_measurements - (
+                    9 if op.gate_args_copy()[0] == 0 else 0
+                )
+                parity = samples[:, end + op.targets_copy()[0].value].copy()
+                for bit in op.targets_copy()[1:]:
+                    parity ^= samples[:, end + bit.value]
+                assert parity.all()
+
+
+@pytest.mark.parametrize("reference", [False, True])
+def test_swap_every_single_gate_fault(reference: bool) -> None:
+    if reference:
+        sim = stim.TableauSimulator(seed=15)
+        sim.set_state_from_stabilizers(_reference_inputs())
+        circuit = sim.current_inverse_tableau().inverse().to_circuit()
+        frame = sequence._swap(circuit, 0.001)
+        frame.materialize(circuit)
+        for base in (0, 18):
+            for op in _checks(base):
+                support = "*".join(
+                    f"{'IXYZ'[op[i]]}{i}" for i in range(len(op)) if op[i]
+                )
+                circuit += stim.Circuit(f"MPP {support}\nDETECTOR rec[-1]")
+        for i, term in enumerate(_swap_references()):
+            circuit += stim.Circuit(f"MPP {term}\nOBSERVABLE_INCLUDE({i}) rec[-1]")
+    else:
+        circuit = sequence._experiment(0.001)
+    model = boundary.DetectorErrorModel.from_stim_text(
+        boundary.stim_circuit_to_dem_text(str(circuit))
+    )
+    detectors, flips = extraction._single_faults(circuit)
+    assert flips.shape == (36405, 4 if reference else 2)
+    assert flips.any()
+    predictions, unmatched = boundary._decode(model, detectors)
+    assert unmatched == 0
+    assert predictions.equal(flips)
+
+
+def test_separate_detector_groups_and_unmatched_shots() -> None:
+    import torch
+
+    model = boundary.DetectorErrorModel.from_stim_text(
+        "error(0.01) D0 L0\nerror(0.01) D1 L1\nerror(0.02) D2 L0\n"
+        "detector D0\ndetector D1\ndetector D2\ndetector D3\n"
+        "logical_observable L0\nlogical_observable L1\n"
+    )
+    rows = torch.tensor([[1, 1, 1, 0], [1, 1, 1, 1], [1, 0, 0, 0]], dtype=torch.bool)
+    _, unknown = boundary._decode(model, rows, pairs=True)
+    assert unknown == 2
+    frames, unknown = boundary._decode(model, rows, pairs=True, components=True)
+    assert unknown == 1
+    assert frames.tolist() == [[False, True], [False, False], [True, False]]

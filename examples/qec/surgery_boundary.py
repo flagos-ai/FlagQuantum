@@ -113,8 +113,8 @@ def _auxiliary(circuit: stim.Circuit, p: float) -> int:
     return last
 
 
-def _surgery(p: float) -> stim.Circuit:
-    """Map the original 15 feedback records to the expanded measurement log."""
+def _protocol(p: float, *, defer: bool) -> tuple[stim.Circuit, list[int]]:
+    """Optionally defer only the final logical X and Z byproducts."""
     import stim
 
     circuit = stim.Circuit()
@@ -133,6 +133,8 @@ def _surgery(p: float) -> stim.Circuit:
                         _detector(circuit, last - 1, last)
                 records.append(last)
         elif op.name in ("CX", "CZ"):
+            if defer and len(records) == 15:
+                continue
             for bit, wire in op.target_groups():
                 offset = records[bit.value] - circuit.num_measurements
                 circuit.append(op.name, [stim.target_rec(offset), wire])
@@ -140,7 +142,12 @@ def _surgery(p: float) -> stim.Circuit:
             records.append(_auxiliary(circuit, p))
         else:
             raise ValueError(f"unsupported surgery instruction {op}")
-    return circuit
+    return circuit, records
+
+
+def _surgery(p: float) -> stim.Circuit:
+    """Keep immediate physical feedback for the original Bell experiment."""
+    return _protocol(p, defer=False)[0]
 
 
 def _output(circuit: stim.Circuit, p: float) -> None:
@@ -202,12 +209,45 @@ def _pair_prediction(syndrome: int, table: dict[int, tuple[int, float]]) -> int 
     return max(scores, key=lambda frame: (scores[frame], -frame))
 
 
+def _component_prediction(
+    signature: int, neighbors: list[int], table: dict[int, tuple[int, float]]
+) -> int | None:
+    """Try separated groups of active detectors after whole-shot matching fails."""
+    remaining = signature
+    result = 0
+    while remaining:
+        frontier = remaining & -remaining
+        component = 0
+        while frontier:
+            bit = frontier & -frontier
+            component |= bit
+            remaining ^= bit
+            frontier = (frontier | neighbors[bit.bit_length() - 1]) & remaining
+        if component == signature:
+            return None
+        if component in table:
+            result ^= table[component][0]
+        else:
+            candidate = _pair_prediction(component, table)
+            if candidate is None:
+                return None
+            result ^= candidate
+    return result
+
+
 def _decode(
-    model: DetectorErrorModel, detectors: torch.Tensor, *, pairs: bool = False
+    model: DetectorErrorModel,
+    detectors: torch.Tensor,
+    *,
+    pairs: bool = False,
+    components: bool = False,
 ) -> tuple[torch.Tensor, int]:
     """Prefer exact single signatures. Count unmatched rows and retain raw bits."""
     import torch
 
+    if components and not pairs:
+        raise ValueError("component decoding requires pair search")
+    neighbors = [0] * model.num_detectors
     table: dict[int, tuple[int, float]] = {}
     for error in model.errors:
         key = _mask(error.detectors)
@@ -215,6 +255,9 @@ def _decode(
             raise ValueError("expected distinct nonempty single-fault signatures")
         if error.error_id is not None or not 0 < error.probability < 1:
             raise ValueError("expected independent DEM errors with finite odds")
+        if components:
+            for event in error.detectors:
+                neighbors[event] |= key
         table[key] = (
             _mask(error.observables),
             error.probability / (1 - error.probability),
@@ -229,6 +272,12 @@ def _decode(
             frame = table[signature][0]
         elif pairs and (candidate := _pair_prediction(signature, table)) is not None:
             frame = candidate
+        elif (
+            components
+            and (separate := _component_prediction(signature, neighbors, table))
+            is not None
+        ):
+            frame = separate
         else:
             unknown += 1
             continue
