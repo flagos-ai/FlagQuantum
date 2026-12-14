@@ -36,6 +36,11 @@ def main() -> None:
         action="store_true",
         help="Share accepted states across reserved lanes",
     )
+    parser.add_argument(
+        "--elastic",
+        action="store_true",
+        help="Pool across batches and dispatch gates at runtime",
+    )
     parser.add_argument("--noise", type=float, default=0.001)
     parser.add_argument("--physical-qubit-budget", type=int, default=1000000)
     parser.add_argument("--final-lanes", type=int, nargs="+")
@@ -65,6 +70,7 @@ def main() -> None:
         noise=args.noise,
         factory_noise=args.factory_noise,
         pooled=args.pooled,
+        elastic=args.elastic,
         distances=tuple(args.distances),
         final_lanes=tuple(args.final_lanes) if args.final_lanes else None,
         retry_plans=tuple(map(tuple, args.retry_plan)) if args.retry_plan else None,
@@ -83,6 +89,7 @@ def main() -> None:
             noise=args.noise,
             factory_noise=args.factory_noise,
             pooled=args.pooled,
+            elastic=args.elastic,
             seed=fresh_seed,
             workers=args.workers,
         )
@@ -93,6 +100,11 @@ def main() -> None:
             failures=failures,
             failure_rate=failures / shots,
         )
+        if args.elastic:
+            report["holdout"].update(
+                mean_cycles=replay["mean_cycles"],
+                cycle_histogram=replay["cycle_histogram"],
+            )
         if "factory" in replay:
             report["holdout"]["factory"] = replay["factory"]
             report["holdout"]["output_errors"] = (

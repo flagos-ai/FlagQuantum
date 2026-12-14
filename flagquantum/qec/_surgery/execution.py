@@ -403,6 +403,13 @@ def validate_surgery_execution(plan: _Row) -> _Row:
 def iter_surgery_instructions(plan: _Row) -> Iterator[_Row]:
     """Yield absolute events ordered by cycle, keeping repeated rounds compact."""
 
+    validate_surgery_execution(plan)
+    yield from _emit_instructions(plan)
+
+
+def _emit_instructions(plan: _Row) -> Iterator[_Row]:
+    """Expand checked templates for either static or dispatched operations."""
+
     def events(op: _Row) -> Iterator[tuple[int, int, int, _Row]]:
         for ins in plan["templates"][op["template"]]:
             start = op["start"] + ins["start"]
@@ -431,6 +438,5 @@ def iter_surgery_instructions(plan: _Row) -> Iterator[_Row]:
                 event.update(batch=op["batch"], lane=op["lane"])
             yield start, op["start"], op["index"], event
 
-    validate_surgery_execution(plan)
     for _, _, _, event in heapq.merge(*(events(op) for op in plan["operations"])):
         yield event

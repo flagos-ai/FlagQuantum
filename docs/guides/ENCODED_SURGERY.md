@@ -1961,3 +1961,77 @@ reserved run had 130 aborts and 51 wrong outputs in 2048 shots. The
 pooled run had 8 aborts and 67 wrong outputs. The corresponding total
 failure rates were 8.84% and 3.66%. These finite estimates apply to
 this workload and scheduler.
+
+### Elastic data execution with bounded inventory
+
+Set `elastic=True` and a numeric `factory_noise` in hybrid mode. This
+opt-in policy includes pooled dispatch. It uses the validated plan as
+a source of dependencies, routes, instruction durations and capacity.
+The supplied plan stays unchanged. Absolute event files and cycle-specific
+faults have fixed timestamps and are rejected in this mode. Gate-local
+faults still use the original lowered indices. The circuit must request
+magic states.
+
+```sh
+python -m examples.qec.surgery_vm --plan selected.json.gz --mode hybrid \
+  --noise 0.001 --factory-noise 0.001 --elastic --shots 128 \
+  --seed 2026 --trace --output elastic.json
+```
+
+The simulator schedules a full production calendar for all reserved
+batches, including gaps between requests. Each output lane stops after
+its first success within the batch. Earlier successes become available
+immediately. The calendar never adds extra batches. The data scheduler
+observes heralded arrivals and gate completions. It dispatches ready
+gates in lowered order, letting independent gates pass blocked gates.
+Every gate must have a free workspace, wires and route cells. Gates
+sharing a wire retain their original order. A T gate takes the oldest
+available state. Simultaneous arrivals can go directly to consumers.
+After dispatch, keep the freshest surplus in the plan's inventory,
+one tile per final lane. Storage Z parity uses the actual time between
+production and consumption. The dispatcher cannot see these hidden
+faults. If production is exhausted before all requests are filled,
+the shot aborts.
+
+The execution groups shots with identical arrival calendars. Each
+successful group runs hybrid decoding over its own retimed histories,
+including idle periods. Many distinct calendars can be expensive. The
+dispatcher models zero classical scheduling delay and ideal switching.
+This is an event simulation, not a device controller. The planner's
+error score and cycle budget describe its original fixed schedule.
+
+* `reserved_cycles` is the input plan duration. VM `cycles` is the longest
+  observed data completion time. `mean_cycles` and `cycle_histogram` use
+  only completed shots. With no completions the two duration statistics
+  are null and the histogram is empty. Factory work can outlast the data.
+* `factory.cross_batch_deliveries` counts deliveries on completed shots
+  used at or after the next batch's first possible output instant.
+  `peak_inventory` excludes direct handoffs. The reported raw-state
+  usage can increase when the plan has gaps between requests.
+* With tracing, `schedules` stores group sizes, absolute operations,
+  observed feedback and syndrome records. T operations identify the
+  actual producing batch, lane and production cycle.
+* `select_surgery_distance` and both command-line examples accept the
+  same elastic policy. The selector ranks eligible plans by physical
+  qubits and then mean completion time. Candidate `cycles` still records
+  the fixed plan duration. `max_cycles` records the observed maximum.
+  Aborts contribute to the failure-rate bound. Reapply the same policy
+  when running a selected plan.
+
+The following H, T, T-dagger, H runs used one final lane, seed 2026,
+two workers, zero planner noise and 0.001 for each execution noise rate.
+The comparison uses pooled fixed deadlines and elastic execution. Total
+failure includes aborts and completed shots with a nonzero result.
+
+| Distance | Attempts by stage | Shots | Fixed cycles | Elastic mean | Fixed failure | Elastic failure |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 4096 | 119 | 120.70 | 33.86% | 18.04% |
+| 3 | 2 | 2048 | 137 | 122.24 | 20.17% | 17.38% |
+| 5 | 2 | 2048 | 221 | 192.71 | 3.27% | 3.08% |
+| 5 | 2, 2 | 2048 | 415 | 372.90 | 81.54% | 80.86% |
+
+In the first row, filling a previously unused batch raised raw-state
+demand from 122880 to 184320. There were 767 cross-batch deliveries.
+Of 3918 completions, 371 took 137 cycles and the rest took 119. These
+are finite simulations. The two policies consume random draws differently.
+Small observed differences in failure rates may be sampling variation.

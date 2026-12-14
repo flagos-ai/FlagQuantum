@@ -72,6 +72,7 @@ def select_surgery_distance(
     noise: float = 0.001,
     factory_noise: float | None = None,
     pooled: bool = False,
+    elastic: bool = False,
     final_lanes: tuple[int, ...] | None = None,
     retry_plans: tuple[tuple[int, ...], ...] | None = None,
     shots: int = 1024,
@@ -92,6 +93,7 @@ def select_surgery_distance(
     Scheduling uses zero proxy noise. Supply both final_lanes and retry_plans
     for joint selection across their Cartesian product with the distance grid.
     Rank eligible designs by physical qubits, then cycles, then distance.
+    Elastic execution uses mean completion cycles for this tie break.
     The returned plan is available only when a candidate passes both budgets.
     """
     ir = ensure_circuit_ir(source)
@@ -127,6 +129,8 @@ def select_surgery_distance(
     ):
         raise ValueError("invalid seed, shots, decoder window, workers or bond limit")
     grid = sorted(set(distances))
+    if type(elastic) is not bool or (elastic and factory_noise is None):
+        raise ValueError("elastic selection requires factory_noise")
     joint = final_lanes is not None or retry_plans is not None
     if type(pooled) is not bool or ((joint or pooled) and factory_noise is None):
         raise ValueError("pooled dispatch and joint selection require factory_noise")
@@ -186,6 +190,7 @@ def select_surgery_distance(
             noise=noise,
             factory_noise=factory_noise,
             pooled=pooled,
+            elastic=elastic,
             workers=workers,
             window=window,
             commit=commit,
@@ -197,6 +202,12 @@ def select_surgery_distance(
             layout=plan["layout"],
             **_measure(result, expected, len(grid) * len(choices)),
         )
+        if elastic:
+            row.update(
+                mean_cycles=result["mean_cycles"],
+                cycle_histogram=result["cycle_histogram"],
+                max_cycles=result["cycles"],
+            )
         if previous is not None and not joint:
             comparisons.append(
                 dict(
@@ -211,7 +222,7 @@ def select_surgery_distance(
         previous = row
         if row["upper"] <= target_error:
             row["status"] = "eligible"
-            rank = (row["physical_qubits"], row["cycles"], d)
+            rank = (row["physical_qubits"], row.get("mean_cycles", row["cycles"]), d)
             if best is None or rank < best:
                 best = rank
                 winner = plan
@@ -229,10 +240,11 @@ def select_surgery_distance(
         plan=winner,
         candidates=rows,
         **(
-            dict(pooled=pooled, grid_size=len(grid) * len(choices))
-            if joint or pooled
+            dict(pooled=pooled or elastic, grid_size=len(grid) * len(choices))
+            if joint or pooled or elastic
             else {}
         ),
+        **({"elastic": True} if elastic else {}),
         comparisons=comparisons,
         confidence=0.95,
         expected=expected,

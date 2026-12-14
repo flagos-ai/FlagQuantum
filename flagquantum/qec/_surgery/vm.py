@@ -354,6 +354,7 @@ def run_surgery_vm(
     max_bond: int = 64,
     factory_noise: float | None = None,
     pooled: bool = False,
+    elastic: bool = False,
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
@@ -368,6 +369,8 @@ def run_surgery_vm(
     sample_counts and one_probabilities in wire order.
     Set factory_noise for A supply in hybrid mode. Set pooled to
     dispatch accepted outputs across lanes at fixed batch deadlines.
+    Elastic execution pools across batches and retimes independent gates.
+    It requires hybrid mode, a factory rate and a plan with magic demand.
     Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
@@ -393,6 +396,12 @@ def run_surgery_vm(
         raise ValueError("workers must be between 1 and 10")
     if type(pooled) is not bool or (pooled and factory_noise is None):
         raise ValueError("pooled requires factory_noise and a boolean flag")
+    if type(elastic) is not bool or (
+        elastic and (events is not None or factory_noise is None)
+    ):
+        raise ValueError(
+            "elastic execution requires factory_noise and no fixed event stream"
+        )
     requested = shots
     supply = None
     errors = {}
@@ -417,6 +426,22 @@ def run_surgery_vm(
             from flagquantum.qec._surgery.factory import _sample_factory
 
             validate_surgery_execution(plan)
+            if elastic:
+                from flagquantum.qec._surgery.elastic import _run_elastic
+
+                return _run_elastic(
+                    plan,
+                    shots,
+                    seed,
+                    noise,
+                    factory_noise,
+                    window,
+                    commit,
+                    workers,
+                    max_bond,
+                    list(faults),
+                    trace,
+                )
             supply, errors = _sample_factory(plan, shots, seed, factory_noise, pooled)
             shots = supply["completed_shots"]
         if shots:

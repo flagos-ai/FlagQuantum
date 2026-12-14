@@ -32,6 +32,11 @@ def main() -> None:
         action="store_true",
         help="Share accepted states across reserved lanes",
     )
+    parser.add_argument(
+        "--elastic",
+        action="store_true",
+        help="Pool across batches and dispatch gates at runtime",
+    )
     parser.add_argument("--noise", type=float, default=0)
     parser.add_argument("--shots", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
@@ -53,6 +58,7 @@ def main() -> None:
         noise=args.noise,
         factory_noise=args.factory_noise,
         pooled=args.pooled,
+        elastic=args.elastic,
         shots=args.shots,
         seed=args.seed,
         trace=args.trace,
