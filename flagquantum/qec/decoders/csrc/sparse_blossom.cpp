@@ -5,6 +5,8 @@
 #include <Python.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -323,7 +325,17 @@ constexpr char stream_name[] = "flagquantum.qec.window_stream";
 
 using Key = std::tuple<size_t, size_t, size_t>;
 
+// Entries belong to one compiled (left, stop, right) window. A hash
+// selects a slot, but only equality of the full syndrome permits reuse.
+struct Correction {
+    std::array<size_t, 4> events;
+    std::array<size_t, 8> flips;
+    size_t length = 0;
+    size_t count = 0;
+};
+
 struct Window {
+    std::vector<Correction> corrections;
     Key key;
     size_t edges = 0;
     std::unique_ptr<Matcher> matcher;
@@ -427,44 +439,108 @@ struct Stream {
     size_t hits = 0, builds = 0;
     std::deque<size_t> widths;
     std::vector<uint8_t> frame, data, prediction;
-    std::vector<size_t> events;
+    std::vector<std::vector<size_t>> active;
+    std::vector<size_t> scratch, flips;
+    size_t solves = 0, reused = 0, empty = 0;
 
-    Stream(GraphPtr g, size_t n, size_t w, size_t c, size_t cap)
+    Stream(GraphPtr g, size_t n, size_t w, size_t c, size_t cap, bool bounded)
         : graph(std::move(g)), shots(n), window(w), commit(c), capacity(cap),
-          frame(checked_size(n, graph->labels)), data(checked_size(n, cap)) {}
+          frame(checked_size(n, graph->labels)), data(checked_size(n, cap)),
+          active(bounded ? 0 : n), fixed(bounded) {}
+
+    // A fixed-capacity caller retains the original byte-bounded storage.
+    // Otherwise only fired detector indices survive between advances.
+    void fire(size_t shot, size_t detector) {
+        if (fixed) {
+            data[shot * capacity + columns + detector] = 1;
+        } else {
+            active[shot].push_back(columns + detector);
+        }
+    }
+
+    void correct(Window& w, const std::vector<size_t>& events) {
+        auto& m = *w.matcher;
+        if (events.back() >= m.detectors) {
+            throw std::invalid_argument("active isolated detector");
+        }
+        Correction* entry = nullptr;
+        if (events.size() <= 4 && graph->budget && w.edges <= graph->budget) {
+            if (w.corrections.empty()) w.corrections.resize(128);
+            size_t hash = events.size();
+            for (auto id : events) hash = hash * 31 + id;
+            entry = &w.corrections[hash % w.corrections.size()];
+            if (entry->length == events.size() &&
+                std::equal(events.begin(), events.end(), entry->events.begin())) {
+                flips.assign(entry->flips.begin(), entry->flips.begin() + entry->count);
+                ++reused;
+                return;
+            }
+        }
+        ++solves;
+        flips.clear();
+        if (m.observables > observable_capacity) {
+            prediction.assign(m.observables, 0);
+            decode_row(m.solver, events, prediction.data());
+            for (size_t i = 0; i < prediction.size(); ++i) {
+                if (prediction[i]) flips.push_back(i);
+            }
+        } else {
+            auto mask = decode_row(m.solver, events).obs_mask;
+            while (mask) {
+                flips.push_back(std::countr_zero(mask));
+                mask &= mask - 1;
+            }
+        }
+        if (entry && flips.size() <= entry->flips.size()) {
+            entry->length = events.size();
+            entry->count = flips.size();
+            std::copy(events.begin(), events.end(), entry->events.begin());
+            std::copy(flips.begin(), flips.end(), entry->flips.begin());
+        }
+    }
 
     void decide(size_t count, size_t offset) {
         if (offset && shots) {
             auto w = graph->get(start, start + offset, start + columns, hits, builds);
-            auto& m = *w->matcher;
-            for (size_t s = 0; s < shots; ++s) {
-                auto row = data.data() + s * capacity;
-                events.clear();
-                for (size_t i = 0; i < columns; ++i) {
-                    if (row[i]) {
-                        events.push_back(i);
+            for (size_t shot = 0; shot < shots; ++shot) {
+                auto& events = fixed ? scratch : active[shot];
+                auto row = fixed ? data.data() + shot * capacity : nullptr;
+                if (fixed) {
+                    events.clear();
+                    for (size_t i = 0; i < columns; ++i) {
+                        if (row[i]) events.push_back(i);
                     }
                 }
-                if (!events.empty()) {
-                    if (events.back() >= m.detectors) {
-                        throw std::invalid_argument("active isolated detector");
+                if (events.empty()) {
+                    ++empty;
+                    continue;
+                }
+                correct(*w, events);
+                // Rebase the surviving suffix once. Carries are parity
+                // toggles: insertion creates a defect, removal cancels it.
+                if (!fixed) {
+                    size_t kept = 0;
+                    for (auto id : events) {
+                        if (id >= offset) events[kept++] = id - offset;
                     }
-                    prediction.assign(m.observables, 0);
-                    auto mask = decode_row(m.solver, events, m.observables > observable_capacity
-                                                               ? prediction.data() : nullptr).obs_mask;
-                    if (m.observables <= observable_capacity) {
-                        for (size_t i = 0; i < m.observables; ++i) {
-                            prediction[i] = (mask >> i) & 1;
+                    events.resize(kept);
+                }
+                for (auto id : flips) {
+                    if (id < graph->labels) {
+                        frame[shot * graph->labels + id] ^= 1;
+                    } else {
+                        auto dest = w->destinations[id - graph->labels];
+                        if (fixed) {
+                            row[dest] ^= 1;
+                        } else {
+                            auto target = dest - offset;
+                            auto pos = std::lower_bound(events.begin(), events.end(), target);
+                            if (pos != events.end() && *pos == target) events.erase(pos);
+                            else events.insert(pos, target);
                         }
                     }
-                    for (size_t i = 0; i < graph->labels; ++i) {
-                        frame[s * graph->labels + i] ^= prediction[i];
-                    }
-                    for (size_t i = 0; i < w->destinations.size(); ++i) {
-                        row[w->destinations[i]] ^= prediction[graph->labels + i];
-                    }
                 }
-                std::memmove(row, row + offset, columns - offset);
+                if (fixed) std::memmove(row, row + offset, columns - offset);
             }
             ++decisions;
         }
@@ -495,8 +571,8 @@ struct Stream {
 
     // Check the complete packet before committing its first round. A fixed
     // buffer must fit the peak overlap, not necessarily the entire packet.
-    template <typename ReadBit>
-    void ingest(const std::vector<size_t>& rounds, size_t total, ReadBit read_bit) {
+    template <typename ReadRound>
+    void ingest(const std::vector<size_t>& rounds, size_t total, ReadRound read_round) {
         if (fixed && total > capacity - columns) {
             auto pending = widths;
             size_t left = start, visible = columns;
@@ -519,13 +595,40 @@ struct Stream {
         }
         size_t first = 0;
         for (size_t width : rounds) {
-            append(width, [&](uint8_t* dest, size_t shot) {
-                for (size_t j = 0; j < width; ++j) {
-                    dest[j] = read_bit(first + j, shot);
-                }
-            });
+            append(width, [&] { read_round(first, width); });
             first += width;
         }
+    }
+
+    // Stim is detector-major. Skip zero bytes and ignore padded SIMD lanes.
+    size_t detector_row(const uint8_t* row, size_t detector) {
+        size_t fired = 0;
+        for (size_t base = 0; base < shots; base += 8) {
+            unsigned bits = row[base / 8];
+            if (shots - base < 8) bits &= (1u << (shots - base)) - 1;
+            while (bits) {
+                fire(base + std::countr_zero(bits), detector);
+                bits &= bits - 1;
+                ++fired;
+            }
+        }
+        return fired;
+    }
+
+    size_t shot_row(const uint8_t* row, size_t shot, size_t first, size_t width) {
+        size_t fired = 0;
+        for (size_t pos = first; pos < first + width;) {
+            auto shift = pos % 8;
+            auto take = std::min(8 - shift, first + width - pos);
+            unsigned bits = (row[pos / 8] >> shift) & ((1u << take) - 1);
+            while (bits) {
+                fire(shot, pos - first + std::countr_zero(bits));
+                bits &= bits - 1;
+                ++fired;
+            }
+            pos += take;
+        }
+        return fired;
     }
 
     static void check_packed(const uint8_t* input, size_t bytes, size_t rows, size_t bits) {
@@ -548,10 +651,12 @@ struct Stream {
         size_t bits = by_detector ? shots : total;
         check_packed(input, bytes, by_detector ? total : shots, bits);
         size_t stride = (bits + 7) / 8;
-        ingest(rounds, total, [&](size_t j, size_t shot) {
-            size_t row = by_detector ? j : shot;
-            size_t bit = by_detector ? shot : j;
-            return (input[row * stride + bit / 8] >> (bit % 8)) & 1;
+        ingest(rounds, total, [&](size_t first, size_t width) {
+            if (by_detector) {
+                for (size_t j = 0; j < width; ++j) detector_row(input + (first + j) * stride, j);
+            } else {
+                for (size_t shot = 0; shot < shots; ++shot) shot_row(input + shot * stride, shot, first, width);
+            }
         });
     }
 
@@ -569,20 +674,15 @@ struct Stream {
             for (const auto& [ptr, length] : buffers) {
                 check_packed(ptr, length, 1, shots);
             }
-            ingest(rounds, total, [&](size_t j, size_t shot) {
-                auto bit = (buffers[j].first[shot / 8] >> (shot % 8)) & 1;
-                count += bit;
-                return bit;
+            ingest(rounds, total, [&](size_t pos, size_t width) {
+                for (size_t j = 0; j < width; ++j) count += detector_row(buffers[pos + j].first, j);
             });
         } else {
             const auto [ptr, length] = buffers.front();
             if (shots == 1) {
                 check_packed(ptr, length, 1, first + total);
-                ingest(rounds, total, [&](size_t j, size_t) {
-                    auto pos = first + j;
-                    auto bit = (ptr[pos / 8] >> (pos % 8)) & 1;
-                    count += bit;
-                    return bit;
+                ingest(rounds, total, [&](size_t pos, size_t width) {
+                    count += shot_row(ptr, 0, first + pos, width);
                 });
             } else {
                 auto stride = (shots + 7) / 8;
@@ -592,10 +692,10 @@ struct Stream {
                 if (stride) {
                     check_packed(ptr + first * stride, total * stride, total, shots);
                 }
-                ingest(rounds, total, [&](size_t j, size_t shot) {
-                    auto bit = (ptr[(first + j) * stride + shot / 8] >> (shot % 8)) & 1;
-                    count += bit;
-                    return bit;
+                ingest(rounds, total, [&](size_t pos, size_t width) {
+                    for (size_t j = 0; j < width; ++j) {
+                        count += detector_row(ptr + (first + pos + j) * stride, j);
+                    }
                 });
             }
         }
@@ -610,29 +710,51 @@ struct Stream {
             std::any_of(input, input + bytes, [](uint8_t b) { return b > 1; })) {
             throw std::invalid_argument("expected one binary detector row per shot");
         }
-        append(width, [&](uint8_t* dest, size_t shot) {
-            std::memcpy(dest, input + shot * width, width);
+        append(width, [&] {
+            for (size_t shot = 0; shot < shots; ++shot) {
+                for (size_t j = 0; j < width; ++j) {
+                    if (input[shot * width + j]) fire(shot, j);
+                }
+            }
         });
     }
 
-    template <typename CopyRow>
-    void append(size_t width, CopyRow copy_row) {
+    void sparse(const uint8_t* input, size_t width, size_t bytes) {
+        if (width > graph->rows.size() - start - columns || bytes % (2 * sizeof(int64_t))) {
+            throw std::invalid_argument("invalid sparse detector width or coordinates");
+        }
+        // Validate the complete immutable input before modifying the stream.
+        auto pair = [&](size_t i) {
+            uint64_t ids[2];
+            std::memcpy(ids, input + i, sizeof(ids));
+            return std::pair{ids[0], ids[1]};
+        };
+        std::pair<uint64_t, uint64_t> previous{};
+        for (size_t i = 0; i < bytes; i += 16) {
+            auto ids = pair(i);
+            if (ids.first >= shots || ids.second >= width || (i && ids <= previous)) {
+                throw std::invalid_argument("expected sorted unique in-range (shot, detector) pairs");
+            }
+            previous = ids;
+        }
+        append(width, [&] {
+            for (size_t i = 0; i < bytes; i += 16) {
+                auto [shot, detector] = pair(i);
+                fire(shot, detector);
+            }
+        });
+    }
+
+    template <typename Fill>
+    void append(size_t width, Fill fill) {
         size_t end = columns + width;
-        if (end > capacity) {
-            if (fixed) {
-                throw std::length_error("syndrome buffer capacity exceeded");
+        if (fixed && width) {
+            if (end > capacity) throw std::length_error("syndrome buffer capacity exceeded");
+            for (size_t shot = 0; shot < shots; ++shot) {
+                std::memset(data.data() + shot * capacity + columns, 0, width);
             }
-            data.resize(checked_size(shots, end));
-            if (columns) {
-                for (size_t s = shots; s-- > 0;) {
-                    std::memmove(data.data() + s * end, data.data() + s * capacity, columns);
-                }
-            }
-            capacity = end;
         }
-        for (size_t s = 0; width && s < shots; ++s) {
-            copy_row(data.data() + s * capacity + columns, s);
-        }
+        fill();
         columns = end;
         widths.push_back(width);
         peak_columns = std::max(peak_columns, columns);
@@ -695,18 +817,17 @@ PyObject* create_stream(PyObject*, PyObject* args) {
         return PyErr_Format(PyExc_ValueError, "invalid stream dimensions");
     }
     try {
-        auto stream = std::make_unique<Stream>(*g, n, w, c, cap < 0 ? 0 : cap);
-        stream->fixed = cap >= 0;
+        auto stream = std::make_unique<Stream>(*g, n, w, c, cap < 0 ? 0 : cap, cap >= 0);
         return wrap<Stream, stream_name>(std::move(stream));
     } catch (const std::exception&) {
         return PyErr_NoMemory();
     }
 }
 
-enum class Input { Dense, Packed, Record };
+enum class Input { Dense, Packed, Record, Sparse };
 
 PyObject* advance_impl(PyObject* args, Input mode) {
-    const bool packed = mode != Input::Dense;
+    const bool packed = mode == Input::Packed || mode == Input::Record;
     int separate = 0;
     Py_ssize_t end = 0;
     PyObject* widths = nullptr;
@@ -725,6 +846,8 @@ PyObject* advance_impl(PyObject* args, Input mode) {
                               &PyTuple_Type, &widths, &by_detector)) {
             return nullptr;
         }
+    } else if (mode == Input::Sparse) {
+        if (!PyArg_ParseTuple(args, "OO!n", &capsule, &PyBytes_Type, &input, &width)) return nullptr;
     } else if (!PyArg_ParseTuple(args, "O|O!n", &capsule, &PyBytes_Type, &input, &width)) {
         return nullptr;
     }
@@ -776,6 +899,8 @@ PyObject* advance_impl(PyObject* args, Input mode) {
                 fired = s->record(buffers, rounds, separate);
             } else if (packed) {
                 s->packet(reinterpret_cast<const uint8_t*>(data), size, rounds, by_detector);
+            } else if (mode == Input::Sparse) {
+                s->sparse(reinterpret_cast<const uint8_t*>(data), width, size);
             } else if (input) {
                 s->push(reinterpret_cast<uint8_t*>(data), width, size);
             } else {
@@ -883,11 +1008,9 @@ PyObject* advance_frame(PyObject*, PyObject* args) {
                 if (rows.count > c->detectors - c->consumed) {
                     throw std::invalid_argument("too many frame detectors");
                 }
-                s->append(rows.count, [&](uint8_t* dest, size_t shot) {
-                    auto src = rows.detectors + shot / 8;
+                s->append(rows.count, [&] {
                     for (size_t j = 0; j < rows.count; ++j) {
-                        dest[j] = (src[j * rows.detector_stride] >> (shot % 8)) & 1;
-                        fired += dest[j];
+                        fired += s->detector_row(rows.detectors + j * rows.detector_stride, j);
                     }
                 });
                 c->consumed += rows.count;
@@ -917,7 +1040,27 @@ PyObject* advance_frame(PyObject*, PyObject* args) {
     }
 }
 
+PyObject* push_sparse(PyObject*, PyObject* args) {
+    return advance_impl(args, Input::Sparse);
+}
+
+PyObject* stream_stats(PyObject*, PyObject* stream) {
+    auto s = static_cast<Stream*>(PyCapsule_GetPointer(stream, stream_name));
+    if (!s) return nullptr;
+    unsigned long long solves, reused, empty;
+    {
+        DetachedThread detached;
+        std::lock_guard<std::mutex> lock(s->graph->mutex);
+        solves = s->solves;
+        reused = s->reused;
+        empty = s->empty;
+    }
+    return Py_BuildValue("(KKK)", solves, reused, empty);
+}
+
 PyMethodDef methods[] = {
+    {"push_sparse", push_sparse, METH_VARARGS, "Push sorted shot and detector pairs."},
+    {"stream_stats", stream_stats, METH_O, "Return solver calls, exact reuses and empty windows."},
     {"advance_frame", advance_frame, METH_VARARGS, "Simulate and decode an observed range of rounds."},
     {"push_record", push_record, METH_VARARGS, "Read newly observed bits from packed Stim arrays."},
     {"push_packet", push_packet, METH_VARARGS, "Push little-endian packed rounds in sequence."},

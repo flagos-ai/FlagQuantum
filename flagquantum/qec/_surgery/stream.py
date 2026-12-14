@@ -158,6 +158,8 @@ class _Stream:
                 self._advance = ext.advance_stream
                 self._packet = ext.push_packet
                 self._record = ext.push_record
+                self._sparse = ext.push_sparse
+                self._stats = ext.stream_stats
             except (ImportError, AttributeError) as exc:
                 raise CapabilityError(
                     "rebuild the bundled Sparse Blossom extension for native streaming"
@@ -231,6 +233,24 @@ class _Stream:
             return self._update(self._record(self._stream, record, widths, end))
         except BufferError as exc:
             raise CapabilityError(str(exc)) from exc
+
+    def push_sparse(self, events: NDArray[np.int64], width: int) -> None:
+        """Push one round of sorted unique (shot, local detector) coordinates."""
+        if self.backend != "native":
+            raise CapabilityError("sparse events require native matching")
+        if events.ndim != 2 or events.shape[1] != 2 or events.dtype != np.int64:
+            raise ValueError("expected an int64 array of (shot, detector) pairs")
+        try:
+            self._update(self._sparse(self._stream, events.tobytes(), width))
+        except BufferError as exc:
+            raise CapabilityError(str(exc)) from exc
+
+    def matching_stats(self) -> dict[str, int]:
+        """Count actual solves, identical corrections and empty shot windows."""
+        if self.backend != "native":
+            raise CapabilityError("matching counters require native matching")
+        solves, reused, empty = self._stats(self._stream)
+        return dict(solves=solves, reused=reused, empty=empty)
 
     def push_packed(
         self, data: bytes, widths: tuple[int, ...], *, by_detector: bool = False

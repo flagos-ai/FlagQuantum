@@ -2320,9 +2320,9 @@ stream interface also accepts individual dense rows.
 The native packet uses little-endian bits with zero padding at the end
 of each row. Each packet carries its round widths separately. The decoder
 checks the total width, payload size, padding and fixed buffer capacity
-before consuming any rounds. Only the input payload is compressed. The
-working window still uses one byte per shot and detector. The capacity
-check accounts for intervening commits.
+before consuming any rounds. Fixed-capacity windows use one byte per shot
+and detector. The capacity check accounts for intervening commits.
+Dynamic native windows retain sorted detector indices.
 
 To time ready-to-consume single-shot packets, rebuild the C++ extension
 and run the following command. Omit `--packed` to time dense pushes.
@@ -2365,7 +2365,7 @@ These results describe a CPU replay and simulated feedback.
 
 Native hybrid probes now borrow the packed NumPy arrays exported by
 Stim 1.16.0 for the duration of each decoder call. Stim still materializes
-the export and the decoder retains its dense overlap window. The bridge
+the export. The bridge
 removes Python-side row concatenation, repacking and conversion to bytes.
 It counts the new events as it fills the window, before applying any
 carry corrections. The dense and prepacked interfaces remain available.
@@ -2442,8 +2442,8 @@ SIMD-padded detector rows directly into the matching window. It reuses
 the detector storage for the next fragment and keeps measurement history
 according to the circuit's maximum lookback. The Python interpreter lock
 is released during this loop. Only counters and the terminal observable
-frame cross the bridge. The existing matcher still owns a dense overlap
-window. Advancing beyond a VM boundary requires a new call.
+frame cross the bridge. The matcher retains uncommitted events
+across advances. Advancing beyond a VM boundary requires a new call.
 
 In the paired CPU replay, native and fused probes use the same seeds,
 shots and decision boundaries. The run order alternates within each pair.
@@ -2470,3 +2470,63 @@ the fused path. A separate same-host replay of 98304 trajectories across
 distances 3, 5 and 7 agreed with PyMatching on VM prefix counters, peak
 window dimensions, observed flips and final predictions. Stim seeds
 may give different samples across versions or SIMD configurations.
+
+### Sparse input and incremental overlap corrections
+
+Dynamic native and fused streams now maintain a sorted list of fired
+detectors per shot. Packed records skip zero bytes. At a decision, the
+stream drops committed events, rebases the surviving indices and toggles
+only the predicted carry destinations. An empty syndrome can skip
+matching. Fixed-capacity streams retain the byte-bounded detector
+buffer, including its dense scan. Detector capacity does not include
+matcher workspace, event lists or caches.
+
+The private native `_Stream.push_sparse(events, width)` accepts one
+round of sorted, unique (shot, detector) pairs as an N by 2 NumPy int64
+array. Detector indices are zero-based within the round. Supply the full
+width even when no detector fires. The decoder checks pair order and
+bounds before committing any part of that round. Coordinate input can
+be mixed with packed and dense pushes. Its byte snapshot costs 16 bytes
+per event. Use the existing packed input when that is smaller.
+
+A cached compiled window can remember up to 128 corrections for
+syndromes with at most four events and eight flipped labels. The exact
+event list must match within the same graph, left boundary, commit
+boundary and visible right edge. Hash collisions cause replacement.
+The cache is worker-local, bounded by the lifetime of the window, and
+disabled when the graph edge budget prevents retention. Each table
+uses about 14 KiB on a 64-bit host. No partially solved matching is
+carried into a different graph. `matching_stats()` counts solver calls,
+exact reuses and empty shot windows separately.
+
+```sh
+python -m examples.qec.surgery_sparse_replay --distances 3 5 --shots 1 128 \
+  --warmup 15 --samples 150 --output inputs.json
+```
+
+This command times prepared input, pushes and final decoding. It excludes
+event generation and conversion into the input format. Each mode owns a
+separate cache. At distance 5 for batches of 128, the coordinate payload
+averaged 41261 bytes versus 26304 detector-major packed bytes at noise
+0.001. A sparse internal representation does not require sending
+coordinates.
+
+A separate ARM64 replay compared the previous extension at 63ce8114
+and the updated one using identical inputs in alternating order. Each
+of three runs used the same seeds, 30 warmups and 300 new measured
+batches. Values below are medians of the three empirical P95 times in
+microseconds per batch. Packed service starts with prepared packets.
+Fused service includes Stim simulation. Both exclude stream construction.
+
+| Distance | Shots | Packed previous | Packed updated | Fused previous | Fused updated |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 5.38 | 5.38 | 119.29 | 119.21 |
+| 3 | 128 | 192.08 | 140.46 | 321.54 | 264.63 |
+| 5 | 1 | 32.83 | 31.50 | 547.50 | 548.33 |
+| 5 | 128 | 1420.75 | 1180.75 | 2105.71 | 1852.00 |
+
+At 128 shots, exact reuse accounted for 4.93% and 0.32% of nonempty
+shot windows at distances 3 and 5. Empty windows are excluded from
+these rates. The paired timings include all changes to ingestion and
+matching. Single-shot fused service showed little change. These CPU
+measurements do not establish a hardware feedback deadline.
