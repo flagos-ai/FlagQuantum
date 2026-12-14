@@ -52,6 +52,8 @@ class _Branch:
     incoming: _Pauli
     outgoing: _Pauli
     operator: torch.Tensor
+    target_x: bool
+    control_z: bool
 
     def logical(self) -> torch.Tensor:
         """Undo physical X^x Z^z in reverse order."""
@@ -168,7 +170,9 @@ def _instrument(
         # For pending X and bit zero, S T = Z T-dagger. Retain that extra Z.
         pending_z = incoming.z ^ data_z ^ (incoming.x and not bit)
         outgoing = _Pauli(incoming.x, pending_z)
-        branches.append(_Branch(raw, bit, apply_s, incoming, outgoing, operator))
+        branches.append(
+            _Branch(raw, bit, apply_s, incoming, outgoing, operator, target_x, data_z)
+        )
     return tuple(branches)
 
 

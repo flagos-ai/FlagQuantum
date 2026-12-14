@@ -418,3 +418,89 @@ The factory model includes its own effective injection and storage noise.
 Downstream surgery, the verified S and the interface between factory and
 data are ideal in this table. The S fault sweep is a separate experiment.
 These figures cannot be interpreted as end-to-end physical T error rates.
+
+## Compile a static Clifford+T program
+
+The source-checkout example composes FlagQuantum basis conversion, compiler
+dependencies, the internal factory scheduler and the protocol examples above.
+It produces a logical plan and optional ideal operator checks. No public API,
+hardware backend or physical routing contract is added.
+
+Run from the checkout. Verification needs Stim 1.16 and PyTorch. Planning
+alone does not import Stim.
+
+```sh
+python -m examples.qec.surgery_plan --verify > plan.json
+python -m examples.qec.surgery_plan --replay plan.json > replay.json
+cmp plan.json replay.json
+python -m pytest -q tests/qec/test_surgery_plan.py
+```
+
+For an existing circuit, pass `--ir input.json` and optionally
+`--machine machine.json`. These files contain a serialized CircuitIR and
+the machine assumptions object, respectively. Both are included in the
+plan as `source` and `estimate.assumptions`. Replay rebuilds from those
+inputs, ignoring saved steps, timings and trace values. A saved verification
+section requests fresh verification. Byte equality assumes the same software
+environment and seeded simulator behavior.
+
+```python
+import json
+from pathlib import Path
+import flagquantum as fq
+
+program = fq.Circuit(3).h(2).cx(2, 0).t(0).sdg(1).swap(0, 1)
+Path("input.json").write_text(json.dumps(program.to_ir().to_dict()), encoding="utf-8")
+```
+
+### Reading the schedule
+
+The source must be static and unitary. The planner accepts the repository's
+19 Clifford+T opcodes, including the two inverse phase gates. It refuses
+measurements, observables, custom matrices, channels and unsynthesized
+rotations. Plans use distance-three rotated patch templates. The optional
+dense unitary comparison is limited to one through six logical wires.
+Larger programs can still be planned.
+
+The basis converter supplies source decomposition records. Remaining
+square-root X gates expand to H S H or H S Z H. S-dagger becomes S Z and
+T-dagger becomes T S Z. The repository's exact ECR decomposition includes
+two inverse T gates to retain global phase. Counts follow the emitted
+program and do not represent a minimum T count.
+
+Each scheduled step refers to both its original instruction and the
+lowered instruction index. Follow predecessor indices rather than array
+positions because independent wires may start out of source order. The
+inventory records identify each consuming operation. Capacity failure
+yields reasons and no partial steps.
+
+The default two-wire example has seven source operations and nine scheduled
+steps. Its illustrative factory delivers at ticks 19 and 38 for the two
+injections. It finishes at tick 63. Changing the machine changes this
+estimate. The default factory footprint and period use the example values
+810 and 19 from the (7,3,3) model as fixed assumptions. No stochastic
+factory run, latency calibration or synchronization with a device is implied.
+A periodic supply constrains A states. The plan counts unconditional and
+maximum conditional Y demand but assumes Y states are ready. Timings charge
+the full injection slot even if S is skipped. The estimate covers provisioned
+data patches, A storage and factories only. Independent scratch space for
+concurrent protocols, routing, retries and a failure budget remain unmodeled.
+
+### Feedback and verification
+
+The first wire is operand zero. Each step reads local X and Z frame bits.
+The constant one is true. Evaluate updates sequentially by XORing terms and
+ANDing factors within each term. Unwritten output bits remain unchanged.
+Paulis only update the frame. H exchanges X and Z, S adds X into Z, and
+CNOT propagates X forward and Z backward, including the two measured
+byproducts. For T, the raw magic readout and the CNOT target byproduct
+determine the corrected bit. The guard selects the checked Y protocol.
+The final frame is applied before comparing logical operators.
+
+The checker runs two deterministic trajectories using reusable local
+templates. It checks H and S on references, extracts CNOT byproducts from
+the encoded circuit, and uses the complex T injection maps. It compares
+the composed logical operator with the independent FlagQuantum source
+unitary up to one global phase. A trace records the measurement inputs,
+conditional decisions and outgoing frames. This checks selected branches,
+not all combinations or a simultaneous physical execution of the register.
