@@ -281,3 +281,69 @@ hide cancellations between faults, so this grouping is a heuristic.
 Preparation of the initial data, resets, measurements, single-qubit
 feedback and idling remain ideal. Results depend on sampler version,
 noise assumptions and batch size.
+
+## Logical T injection with a resolved Pauli frame
+
+Run the following from the checkout with Stim and PyTorch.
+
+```sh
+python -m examples.qec.surgery_injection
+python -m pytest -q tests/qec/test_surgery_injection.py
+```
+
+This local CPU example consumes one logical resource vector
+`|A> = (|0> + exp(i pi/4)|1>)/sqrt(2)` per injection. It assumes the
+resource is available. No physical factory, encoding of a noisy resource
+or distillation circuit is simulated.
+
+### Recovering the conditional operators
+
+The data and resource code blocks each start entangled with a reference.
+Stim executes a sampled ideal Clifford surgery CNOT with the data as
+control. The example retains both possible raw logical Z readouts of the
+resource and checks the parity against the nine measured data wires.
+It samples the internal surgery records, so the two reported branches
+cover the final logical measurement for that trajectory.
+
+The physical input convention is X^x Z^z times the logical data state.
+Resolve the incoming frame against the preceding measurement log. Let a
+be the new target X byproduct and b the new control Z byproduct from the
+CNOT, computed without the incoming frame. All sums below are XOR.
+
+```text
+m       = raw XOR a
+apply S = m XOR x
+x_out   = x
+z_out   = z XOR b XOR (x AND NOT m)
+```
+
+The conditional S computes the first data row's Z parity onto wire 2,
+applies S there, then reverses the parity gates. For x=1 and m=0 the
+identity S T = Z T-dagger accounts for the extra outgoing Z. The output
+code checks must all retain positive sign.
+
+For each raw outcome the remaining logical data and two references
+define a three-qubit Choi state. All 64 Pauli expectations reconstruct
+its density matrix. The code checks purity and extracts a vector with
+one common phase. PyTorch contracts the resource leg with the supplied
+complex amplitudes, preserving the relative phase of the input columns.
+The factor sqrt(2) accounts for two normalized Bell pairs and the
+one-half probability of the projected Choi branch. The resulting map K
+retains its weight. For input v the branch probability is ||K v||^2.
+No branch is discarded, including zero-weight outcomes for other inputs.
+
+### Verification boundary
+
+The tests check all four incoming frames and both raw outcomes against
+the full T matrix up to a common phase per branch. For the ideal resource
+each corrected operator has K-dagger K = I/2. Two physical branch maps
+compose to S/2 after resolving only the outer frames. A separate test
+uses the recorded SWAP frame. The transfer between these experiments is
+at the logical operator level. Stim does not propagate a physical magic
+state through a non-Clifford statevector circuit.
+
+Two negative controls expose the limits. A logical Z on the resource
+changes the output to Z T. A single Z on wire 2 just after conditional S
+propagates through uncomputation to Z0 Z1 Z2, a logical Z invisible to
+the output checks. The ideal injection is therefore a correctness
+reference. The preceding CNOT single-fault results do not extend to T.
