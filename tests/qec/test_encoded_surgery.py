@@ -8,6 +8,7 @@ from typing import Literal
 import pytest
 
 from examples.qec import encoded_surgery as demo
+from examples.qec import surgery_boundary as boundary
 from examples.qec import surgery_extraction as extraction
 from examples.qec import surgery_readout as repeated
 from flagquantum.qec import RotatedSurfaceCode
@@ -291,3 +292,114 @@ def test_space_time_decoder_and_zero_syndrome() -> None:
     assert (
         report["residual"] == report["raw"] - report["corrected"] + report["introduced"]
     )
+
+
+def _legacy_gate_map(circuit: stim.Circuit) -> list[int]:
+    """Match the old product-major schedule to cycle-major tagged interactions."""
+    tags: dict[str, list[int]] = {}
+    pairs = []
+    for i, op in enumerate(circuit):
+        if op.name == "DEPOLARIZE2":
+            tags.setdefault(circuit[i - 1].tag, []).append(len(pairs))
+            pairs.append(op.targets_copy())
+    order = [
+        f"{axis}-{check}-{cycle}"
+        for axis in "ZX"
+        for check in range(4)
+        for cycle in range(3)
+    ]
+    mapped = [g for label in [*order, "aux", "output"] for g in tags[label]]
+    original = extraction._experiment(0.001)
+    assert [pairs[g] for g in mapped] == [
+        op.targets_copy() for op in original if op.name == "DEPOLARIZE2"
+    ]
+    assert len(set(mapped)) == 225
+    return mapped
+
+
+def test_all_flagged_faults_and_legacy_replay() -> None:
+    circuit = boundary._experiment(0.001)
+    assert circuit.num_detectors == 295
+    model = boundary.DetectorErrorModel.from_stim_text(
+        boundary.stim_circuit_to_dem_text(str(circuit))
+    )
+    detectors, flips = extraction._single_faults(circuit)
+    assert detectors.shape == (770 * 15, 295)
+    assert int(flips.any(dim=1).sum()) == 3192
+    predictions, unseen = boundary._decode(model, detectors)
+    assert unseen == 0
+    assert predictions.equal(flips)
+    old, errors = extraction._single_faults(extraction._experiment(0.001))
+    silent = (~old.any(dim=1) & errors.any(dim=1)).nonzero().flatten().tolist()
+    mapping = _legacy_gate_map(circuit)
+    replay = [15 * mapping[lane // 15] + lane % 15 for lane in silent]
+    assert len(replay) == 160
+    assert detectors[replay].any(dim=1).all()
+    assert int(flips[replay].any(dim=1).sum()) == 146
+
+
+def test_flagged_cnot_reference_channel() -> None:
+    sim = stim.TableauSimulator(seed=73)
+    sim.set_state_from_stabilizers(_reference_inputs())
+    circuit = sim.current_inverse_tableau().inverse().to_circuit()
+    circuit += boundary._surgery(0.001)
+    boundary._output(circuit, 0.001)
+    # Independent diagnostic boundary, with ideal reference and terminal checks.
+    for base in (0, 18):
+        for check in RotatedSurfaceCode().stabilizers:
+            axis = "X" if check.x_qubits else "Z"
+            support = "*".join(
+                f"{axis}{base + i}" for i in check.x_qubits or check.z_qubits
+            )
+            circuit += stim.Circuit(f"MPP {support}\nDETECTOR rec[-1]")
+    for index, op in enumerate(
+        ("X30*" + _XX, "Z30*Z0*Z1*Z2", "X31*X18*X21*X24", "Z31*" + _ZZ)
+    ):
+        circuit += stim.Circuit(f"MPP {op}\nOBSERVABLE_INCLUDE({index}) rec[-1]")
+    ideal = stim.TableauSimulator(seed=17)
+    ideal.do(circuit.without_noise())
+    _verify_channel(ideal)
+    model = boundary.DetectorErrorModel.from_stim_text(
+        boundary.stim_circuit_to_dem_text(str(circuit))
+    )
+    detectors, flips = extraction._single_faults(circuit)
+    assert flips.shape == (761 * 15, 4)
+    predictions, unknown = boundary._decode(model, detectors)
+    assert unknown == 0
+    assert predictions.equal(flips)
+
+
+def test_flagged_pair_decoder_on_same_shots() -> None:
+    text = str(boundary._experiment(0.001))
+    model = boundary.DetectorErrorModel.from_stim_text(
+        boundary.stim_circuit_to_dem_text(text)
+    )
+    with demo.compile_stim_sampler(text, seed=42) as sampler:
+        batch = sampler.sample(shots=10000)
+        singles, n1 = boundary._decode(model, batch.detectors)
+        pairs, n2 = boundary._decode(model, batch.detectors, pairs=True)
+        assert 0 < n2 < n1
+        assert (
+            0
+            < (pairs ^ batch.observables).any(dim=1).sum()
+            < (singles ^ batch.observables).any(dim=1).sum()
+        )
+
+
+def test_flagged_decoder_refuses_ambiguous_model() -> None:
+    import torch
+
+    model = boundary.DetectorErrorModel.from_stim_text(
+        "error(0.01) D0 L0\nerror(0.02) D0\ndetector D0\nlogical_observable L0\n"
+    )
+    with pytest.raises(ValueError, match="distinct"):
+        boundary._decode(model, torch.zeros((1, 1), dtype=torch.bool))
+
+
+def test_destructive_bell_signs_and_flags() -> None:
+    circuit = boundary._experiment(0)
+    samples = circuit.compile_sampler(seed=45).sample(shots=64)
+    terminal = samples[:, -18:]
+    assert not (terminal[:, 0] ^ terminal[:, 3] ^ terminal[:, 6]).any()
+    assert not (terminal[:, 9] ^ terminal[:, 10] ^ terminal[:, 11]).any()
+    assert not circuit.compile_detector_sampler(seed=44).sample(shots=64).any()

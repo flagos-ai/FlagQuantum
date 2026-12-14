@@ -156,3 +156,68 @@ these events from a clean shot.
 Tests verify the noiseless CNOT on entangled references, replay 90 fault
 locations and Pauli combinations using independent explicit error circuits,
 and check detector indices across time and between surgery and output.
+
+## Flagged merge and closed readout boundaries
+
+Run the follow-up with a fresh optional CSV path.
+
+```sh
+python -m examples.qec.surgery_boundary --faults flagged-faults.csv
+python -m pytest -q tests/qec/test_encoded_surgery.py
+```
+
+The earlier experiment remains a reproducible counterexample. This variant
+changes the schedule, terminal measurement and decoder together.
+
+* In each of three cycles per merge, measure the four seam products and
+  both patches' 16 checks. Compare seam outcomes across cycles. Extend the
+  two complementary checks that terminate at the seam onto the adjacent
+  bridge pairs. Their positive input signs persist throughout the merge.
+* For each weight-four product, bracket the middle two interactions with
+  two CNOTs between syndrome ancilla 32 and flag 33. For a Z check, the
+  flag starts in plus, controls both CNOTs and is measured in X. The dual
+  check exchanges bases and direction. The flag reports propagation from
+  the syndrome ancilla that could otherwise resemble a different data fault.
+* Check the auxiliary patch before measuring logical Z. Measure all nine
+  auxiliary data wires in Z after the three parity readings. Check its Z
+  stabilizers and compare the logical row with the last reported parity.
+* After three output rounds, apply nine transversal CNOTs, then measure
+  control in X and target in Z. Compute eight terminal check parities
+  and the two logical correlations from the 18 outcomes. This consumes
+  both blocks. It does not deliver a corrected quantum state for reuse.
+
+Every one of the 770 extraction, flag and terminal CNOTs has an independent
+two-qubit depolarizing channel of probability 0.001. Initial encoding,
+reset, measurement, idle time and classical feedback are ideal. This is
+a local CPU experiment. The previous schedule had 225 noisy CNOTs.
+
+### Verification and limits
+
+The lookup table comes from FlagQuantum's strict detector error model
+conversion. The fault sweep separately propagates the 15 nonidentity
+Pauli pairs at every gate using Stim's flip simulator. Unknown signatures
+leave the raw bits unchanged and count toward the denominator. The optional
+second pass tries unordered pairs of independent mechanisms for unmatched
+signatures, summing products of probability odds per predicted frame.
+It prefers the smaller frame mask on ties. This bounded decoder can
+miscorrect multiple faults that imitate simpler ones.
+
+| Population | Raw Bell failures | Residual | Unmatched |
+|---|---:|---:|---:|
+| 11,550 single faults | 3,192 | 0 | 0 |
+| 10,000 shots, single signatures | 1,865 | 827 | 1,685 |
+| Same shots, add pair search | 1,865 | 231 | 369 |
+
+The sampled rows use Stim 1.16, seed 42 and one batch. Pair search
+corrected 1,639 failures and introduced five. These are observations for
+the whole configuration. They do not isolate the effect of any one change.
+
+The test maps the original gate order by seam axis, check, cycle and
+interaction order, then checks both operands against all 225 original
+locations. All 160 formerly silent cases produced detector events. Of
+these, 146 required a Bell correction and 14 preserved both parities.
+For a separate channel diagnostic, two independent references replace
+the Bell input. Ideal final checks and four joint Pauli observables
+replace destructive readout. All 11,415 single faults on the remaining
+761 noisy CNOTs have the predicted observable flips. The diagnostic
+does not test noisy reference preparation or arbitrary hardware faults.
