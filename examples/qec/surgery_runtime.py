@@ -16,6 +16,7 @@ from examples.qec.surgery_channel import _Gates, _window
 from examples.qec.surgery_distance import _decoded_batches
 from examples.qec.surgery_feedback import _distill, _fault, _inject, _State
 from examples.qec.surgery_plan import _lower
+from examples.qec.surgery_transport import _DEFAULT_HARDWARE, _Hardware
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.errors import CapabilityError
 from flagquantum.simulation.unitary import get_unitary
@@ -63,8 +64,12 @@ def _sample(
     shots: int,
     seed: int,
     export: Path | None,
+    hardware: _Hardware = _DEFAULT_HARDWARE,
+    stats: dict[str, int] | None = None,
 ) -> tuple[_Errors, int]:
-    c = _window(width, gates, d, p, inject=inject, wait=wait, hold=hold)
+    c = _window(
+        width, gates, d, p, inject=inject, wait=wait, hold=hold, hardware=hardware
+    )
     if export:
         c.to_file(export)
     ideal = c.without_noise()
@@ -73,9 +78,15 @@ def _sample(
     )
     if ref.any():
         raise RuntimeError("unexpected reference sign")
-    if not p:
+    if not p and not hardware.swap_error:
         ideal.detector_error_model()
         return np.zeros((shots, c.num_observables), dtype=np.uint8), c.num_detectors
+    if hardware.window:
+        from examples.qec.surgery_stream import _online
+
+        return _online(
+            c, shots, seed, hardware.window, hardware.commit, stats
+        ), c.num_detectors
     packed = torch.cat(
         [
             actual ^ prediction
@@ -100,6 +111,7 @@ def _apply_window(
     seed: int,
     log: list[dict[str, Any]],
     export: Path | None,
+    hardware: _Hardware = _DEFAULT_HARDWARE,
 ) -> NDArray[np.bool_]:
     width = state.shape[1].bit_length() - 1
     errors = np.empty((len(state), 2 * (width + int(wire is not None))), dtype=np.uint8)
@@ -108,6 +120,7 @@ def _apply_window(
         rows = np.flatnonzero(group.reshape(-1) == i)
         name = f"window-{len(log):04d}.stim"
         batch_seed = seed + len(log)
+        stats: dict[str, int] = {}
         errors[rows], detectors = _sample(
             width,
             gates,
@@ -119,6 +132,8 @@ def _apply_window(
             len(rows),
             batch_seed,
             export / name if export else None,
+            hardware,
+            stats,
         )
         log.append(
             dict(
@@ -130,6 +145,7 @@ def _apply_window(
                 shots=len(rows),
                 seed=batch_seed,
                 detectors=detectors,
+                **stats,
                 nonzero_residuals=int(errors[rows].any(axis=1).sum()),
             )
         )
@@ -143,7 +159,28 @@ def _apply_window(
     if resources is None:
         raise ValueError("missing injection resource")
     bits = errors[:, 2 * wire] + 2 * errors[:, 2 * wire + 1] + 8 * errors[:, -1]
-    return _inject(state, 1 << (width - 1 - wire), resources, bits, rng)
+    guard = _inject(state, 1 << (width - 1 - wire), resources, bits, rng)
+    if hardware.feedback_cycles:
+        # Only past events may determine the guard. Decode storage during
+        # controller latency separately, before executing the chosen branch.
+        delay = np.full(len(state), hardware.feedback_cycles, dtype=np.int64)
+        _apply_window(
+            state,
+            (),
+            d,
+            p,
+            None,
+            None,
+            delay,
+            np.zeros_like(delay),
+            rng,
+            seed,
+            log,
+            export,
+            hardware,
+        )
+        log[-1]["controller_cycles"] = hardware.feedback_cycles
+    return guard
 
 
 def _run(
@@ -157,6 +194,7 @@ def _run(
     factory_distance: int | None = None,
     wait_noise: bool = True,
     export: Path | None = None,
+    hardware: _Hardware = _DEFAULT_HARDWARE,
 ) -> dict[str, Any]:
     ir = ensure_circuit_ir(source)
     program, owners = _lower(ir)
@@ -173,6 +211,21 @@ def _run(
         or factories < 1
     ):
         raise ValueError("invalid noise, shots, seed or factory count")
+    routes = []
+    for op in program:
+        if op.name in ("cx", "s", "t"):
+            control = op.wires[0]
+            target = op.wires[1] if op.name == "cx" else width
+            path = hardware.path(width, control, target)
+            if path:
+                routes.append(
+                    dict(
+                        gate=op.name,
+                        wires=op.wires,
+                        outbound=path,
+                        hops=hardware.hops(width, control, target),
+                    )
+                )
     if export:
         export.mkdir(parents=True, exist_ok=False)
     rng = np.random.default_rng(seed)
@@ -198,6 +251,8 @@ def _run(
     clock = zeros.copy()
     waited = zeros.copy()
     stored = zeros.copy()
+    moved = zeros.copy()
+    delayed = zeros.copy()
     log: list[dict[str, Any]] = []
     trace = []
     pending: _Gates = ()
@@ -217,7 +272,9 @@ def _run(
                 state = state[
                     :, cols ^ np.where(cols & mask, 1 << (width - 1 - op.wires[1]), 0)
                 ]
-                clock += 5 * d
+                hops = hardware.hops(width, q, op.wires[1])
+                moved += hops
+                clock += 5 * d + hops
         elif name in ("i", "x", "y", "z"):
             # Ideal Paulis change only the signs of propagated Pauli faults.
             if name in ("x", "y"):
@@ -247,9 +304,13 @@ def _run(
                 seed + 1,
                 log,
                 export,
+                hardware,
             )
             pending = ()
-            clock += 5 * d
+            hops = hardware.hops(width, q, width)
+            moved += hops
+            delayed += hardware.feedback_cycles
+            clock += 5 * d + hops + hardware.feedback_cycles
             if name == "s":
                 _fault(state, mask, guard.astype(np.uint8))
             elif guard.any():
@@ -267,10 +328,13 @@ def _run(
                     seed + 1,
                     log,
                     export,
+                    hardware,
                 )
                 _fault(selected, mask, correction.astype(np.uint8))
                 state[guard] = selected
-                clock[guard] += 5 * d
+                moved[guard] += hops
+                delayed[guard] += hardware.feedback_cycles
+                clock[guard] += 5 * d + hops + hardware.feedback_cycles
             trace.append(
                 dict(
                     source_index=owner,
@@ -285,7 +349,19 @@ def _run(
             raise CapabilityError(f"unsupported lowered gate {name}")
     if pending:
         _apply_window(
-            state, pending, d, p, None, None, zeros, zeros, rng, seed + 1, log, export
+            state,
+            pending,
+            d,
+            p,
+            None,
+            None,
+            zeros,
+            zeros,
+            rng,
+            seed + 1,
+            log,
+            export,
+            hardware,
         )
     target = get_unitary(ir, dtype=torch.complex128, device="cpu")[:, 0].numpy()
     if not np.allclose(np.linalg.norm(state, axis=1), 1, atol=1e-10, rtol=0):
@@ -298,6 +374,15 @@ def _run(
         shots=shots,
         seed=seed,
         wait_noise=wait_noise,
+        decoder="sliding_pymatching" if hardware.window else "sparse_blossom",
+        window_rounds=hardware.window,
+        commit_rounds=hardware.commit,
+        controller_cycles=hardware.feedback_cycles,
+        swap_error=hardware.swap_error,
+        blocked=sorted(hardware.blocked),
+        routes=routes,
+        mean_transfer_cycles=float(moved.mean()),
+        mean_controller_cycles=float(delayed.mean()),
         factory=factory,
         mean_wait_cycles=float(waited.mean()),
         mean_inventory_cycles=float(stored.mean()),
@@ -309,7 +394,61 @@ def _run(
         else None,
         feedback=trace,
         windows=log,
-        scope="One MWPM history through each injection readout or program end. Ideal feedback boundaries, Pauli gates, Y seeds and controller. No routing or spectator noise during active gates.",
+        scope="Independent histories at feedback boundaries. Ideal Pauli gates and Y seeds. No spectator noise during active gates. Routed transfers assume transversal inter-tile SWAPs. Sliding decisions approximate full matching.",
+    )
+
+
+def run(
+    source: object,
+    *,
+    distance: int = 3,
+    noise: float = 0.001,
+    shots: int = 2000,
+    seed: int = 42,
+    factories: int = 1,
+    factory_distance: int | None = None,
+    wait_noise: bool = True,
+    window: int = 0,
+    commit: int | None = None,
+    feedback_cycles: int = 0,
+    route: bool = False,
+    swap_error: float | None = None,
+    blocked: tuple[tuple[int, int], ...] = (),
+    export: Path | None = None,
+) -> dict[str, Any]:
+    """Run the small-program surgery example from a circuit or CircuitIR.
+
+    Use a positive window for incremental matching. Transfers are enabled
+    by route or by specifying swap_error. Times are in modeled QEC cycles.
+
+    Examples:
+        >>> import flagquantum as fq
+        >>> result = run(fq.Circuit(1).h(0), noise=0, shots=2)
+        >>> result["mean_cycles"]
+        3.0
+    """
+    if any(
+        type(x) is not int for x in (window, feedback_cycles, shots, seed, factories)
+    ) or (commit is not None and type(commit) is not int):
+        raise ValueError("counts and seeds must be integers")
+    hardware = _Hardware(
+        window=window,
+        commit=commit if commit is not None else (max(1, window // 3) if window else 0),
+        feedback_cycles=feedback_cycles,
+        swap_error=swap_error if swap_error is not None else (noise if route else None),
+        blocked=frozenset((x, y) for x, y in blocked),
+    )
+    return _run(
+        source,
+        distance,
+        noise,
+        shots,
+        seed,
+        factories=factories,
+        factory_distance=factory_distance,
+        wait_noise=wait_noise,
+        hardware=hardware,
+        export=export,
     )
 
 
@@ -326,6 +465,29 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--no-wait-noise", action="store_true")
     parser.add_argument("--export", type=Path)
+    parser.add_argument(
+        "--window",
+        type=int,
+        default=0,
+        help="Minimum detector rounds per sliding window, zero for full matching",
+    )
+    parser.add_argument(
+        "--commit", type=int, help="Rounds committed per window, default one third"
+    )
+    parser.add_argument("--feedback-cycles", type=int, default=0)
+    parser.add_argument(
+        "--route",
+        action="store_true",
+        help="Use physical patch transfers with gate noise",
+    )
+    parser.add_argument(
+        "--swap-error",
+        type=float,
+        help="Override SWAP depolarization and enable routing",
+    )
+    parser.add_argument(
+        "--blocked", nargs=2, type=int, action="append", default=[], metavar=("X", "Y")
+    )
     args = parser.parse_args()
     path = args.ir or args.plan
     if path:
@@ -335,16 +497,22 @@ def main() -> None:
         source = fq.Circuit(2).h(0).x(1).cx(0, 1).t(1).s(0).tdg(0).cx(1, 0).to_ir()
     print(
         json.dumps(
-            _run(
+            run(
                 source,
-                args.distance,
-                args.noise,
-                args.shots,
-                args.seed,
+                distance=args.distance,
+                noise=args.noise,
+                shots=args.shots,
+                seed=args.seed,
                 factories=args.factories,
                 factory_distance=args.factory_distance,
                 wait_noise=not args.no_wait_noise,
                 export=args.export,
+                window=args.window,
+                commit=args.commit,
+                feedback_cycles=args.feedback_cycles,
+                route=args.route,
+                swap_error=args.swap_error,
+                blocked=tuple((x, y) for x, y in args.blocked),
             ),
             indent=2,
             allow_nan=False,

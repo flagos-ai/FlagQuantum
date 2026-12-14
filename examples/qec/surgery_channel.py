@@ -9,6 +9,7 @@ import torch
 from examples.qec.encoded_surgery import _product
 from examples.qec.surgery_distance import _decoded_batches
 from examples.qec.surgery_program import _Register
+from examples.qec.surgery_transport import _DEFAULT_HARDWARE, _Hardware, _transfer
 
 if TYPE_CHECKING:
     import stim
@@ -51,6 +52,7 @@ def _window(
     inject: int | None = None,
     wait: int = 0,
     hold: int = 0,
+    hardware: _Hardware = _DEFAULT_HARDWARE,
 ) -> stim.Circuit:
     """Maintain one syndrome history until the next destructive feedback bit."""
     import stim
@@ -83,7 +85,7 @@ def _window(
         if name == "h":
             r.single(wires[0], "h")
         elif name == "cx":
-            r.cx(*wires)
+            _transfer(r, data, wires[0], wires[1], hardware)
         else:
             raise ValueError("window accepts only H and CX")
         ideal.append(name, wires)
@@ -92,7 +94,7 @@ def _window(
     if inject is not None:
         if hold:
             r.rounds((data,), cycles=hold)
-        r.cx(inject, data)
+        _transfer(r, data, inject, data, hardware)
         ideal.append("CX", [inject, data])
 
     def measure(term: str) -> int:

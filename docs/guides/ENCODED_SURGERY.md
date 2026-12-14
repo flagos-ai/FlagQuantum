@@ -831,3 +831,83 @@ than one individual standard error (about 0.0047). This comparison
 supports a latency improvement for this workload. It does not resolve
 a fidelity advantage. Shot grouping and seeds can couple runs, so the
 reported single-run errors should not be used as paired intervals.
+
+### Unified example runner with incremental MWPM, transport and feedback delay
+
+Install the optional Stim and PyMatching extras for incremental decoding.
+The Python entry point below and the CLI use the same runtime. This
+example does not change FlagQuantum's stable exports.
+
+```python
+import json
+from pathlib import Path
+import flagquantum as fq
+from examples.qec.surgery_runtime import run
+
+source = fq.Circuit(2).h(0).cx(0, 1).t(1)
+Path("input.json").write_text(json.dumps(source.to_ir().to_dict()), encoding="utf-8")
+result = run(source, distance=3, noise=.001, shots=3000, seed=381,
+             window=9, commit=3, route=True, feedback_cycles=4)
+print(result["mean_cycles"], result["mean_state_fidelity"])
+```
+
+```bash
+python -m examples.qec.surgery_runtime --ir input.json --shots 3000 --seed 381 \
+    --window 9 --commit 3 --route --feedback-cycles 4 --export probes
+python -m pytest -q tests/qec/test_surgery_stream.py
+```
+
+The runner also accepts a CircuitIR in Python or a saved plan through
+`--plan`. The plan supplies its source only. All resource, gate and
+input restrictions from the preceding runtime example still apply.
+
+**Incremental matching.** Window zero selects full-history Sparse Blossom
+within each feedback segment. A positive window selects PyMatching.
+Stim's flip simulator advances one tick at a time. Only ticks containing
+detectors count as rounds, including any final detector tail. The matcher
+uses the precompiled graph and detector bits released so far. It commits
+corrections beginning in the first commit rounds and carries endpoint
+parities into the retained overlap. Remaining rounds flush at the end.
+Logical flips are used only to score the final prediction.
+
+The requested window is a minimum. If any edge starting in the proposed
+commit band reaches a future detector, the decoder defers the decision
+until that detector arrives. A spectator can create a long gap between
+checks. Read `peak_rounds` for actual buffering and `commits_before_flush`
+for the number of early decisions. The graph and simulator can still
+retain full-experiment data. This causal simulation gives neither a
+hard memory bound nor a real-time processing guarantee. Matching in the
+overlap approximates unseen edges by the lightest boundary candidate.
+As before, decomposition approximates correlations in decoder weights.
+
+**Transport.** Routing is off by default. Enable it with `--route` or
+`--swap-error P`. The latter overrides the default physical noise for
+transfers. Repeat `--blocked X Y` to exclude corridor tiles. For each
+CNOT, move the target to the neighboring pad, remap its surgery gates
+there, then reverse the path. Both A and Y travel from the resource port
+and return there for readout. Each hop costs one modeled cycle and
+executes d² parallel SWAP pairs with two-qubit depolarization. The
+clock also charges hops for each conditional S actually taken. The
+serial schedule assumes transversal coupling between neighboring
+tiles. No device-level coupling or spectator noise is modeled.
+
+**Feedback.** Each T and S readout, including a conditional S, incurs
+the specified number of controller cycles. The readout decision is
+frozen first. An independent noisy storage experiment covers all data
+patches through the delay before applying the correction. Extra factory
+production during that time can change the next state delivery. The
+delay is an input parameter, independent of host decoding speed.
+
+A local run of the example above gave the following means. The first two
+rows set feedback delay to zero. The last row omits window and commit.
+
+| Matching | Transport | Feedback cycles per readout | Mean cycles | Mean fidelity |
+| --- | --- | ---: | ---: | ---: |
+| Sliding | Off | 0 | 43.205 | 0.9170 |
+| Sliding | On | 0 | 55.784 | 0.9208 |
+| Sliding | On | 4 | 61.823 | 0.9198 |
+| Full | On | 4 | 61.698 | 0.9197 |
+
+The delayed sliding run buffered up to 25 rounds with a nominal window
+of nine. Each fidelity standard error was about 0.005. The comparison
+cannot resolve small accuracy differences or establish a routing benefit.
