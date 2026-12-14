@@ -1,4 +1,4 @@
-"""Fuse a proved local fixed-point value into a terminal rotation table."""
+"""Preserve a proved fixed-point score and its sole rotation consumer."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from operator import add, mul, sub
 from typing import TYPE_CHECKING
 
 from .angles import REAL_LITERAL
-from .selector_rotations import emit_rotation_table, is_selector_helper
+from .selector_rotations import is_selector_helper
 from .syntax import Expression, Function, Parameter, Statement, Token, reject
 
 if TYPE_CHECKING:
@@ -286,7 +286,7 @@ def lower_computed_rotation(owner: _Adapt, statements: tuple[Statement, ...]) ->
     evaluate = exact_expression(
         matched.expression, {port.name.text for port, _ in operands}
     )
-    result = []
+    scores = []
     for basis in range(1 << len(locations)):
         values: dict[str, Fraction] = {}
         offset = 0
@@ -302,26 +302,15 @@ def lower_computed_rotation(owner: _Adapt, statements: tuple[Statement, ...]) ->
                 "precision",
                 "fixed-point rotation index is not exactly representable",
             )
-        result.append(angles[int(index)])
-    original_locations = locations
-    for bit in reversed(range(len(locations))):
-        mask = 1 << bit
-        if all(angle == result[index ^ mask] for index, angle in enumerate(result)):
-            locations = (*locations[:bit], *locations[bit + 1 :])
-            result = [angle for index, angle in enumerate(result) if not index & mask]
-    retained = {value for value, _ in locations}
-    for value, wire in original_locations:
-        if value not in retained:
-            # Resource pruning must not bypass the original initialization check.
-            owner.effect_op(
-                "qreg.control_phase",
-                compute.token,
-                (value,),
-                indices=(wire,),
-                angle=0.0,
-            )
-            retained.add(value)
-    emit_rotation_table(
-        owner, select.token, axis.token.text, locations, target, tuple(result)
+        scores.append(int(index))
+    # Keep every read, even if the direct table later prunes a selector.
+    owner.effect_op(
+        "qreg.computed_rotation",
+        select.token,
+        tuple(value for value, _ in (*locations, target)),
+        indices=tuple(wire for _, wire in (*locations, target)),
+        axis=axis.token.text,
+        scores=tuple(scores),
+        angles=tuple(angles[score] for score in scores),
     )
     return True

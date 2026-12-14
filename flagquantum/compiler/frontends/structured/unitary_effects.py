@@ -12,6 +12,7 @@ PURE_EFFECTS = frozenset(
     {
         "qreg.gate",
         "qreg.pair_gate",
+        "qreg.computed_rotation",
         "qreg.control_x",
         "qreg.xor",
         "qreg.array_phase_flip",
@@ -96,6 +97,7 @@ def _inverse_specs(
             )
         elif op.name in {
             "qreg.gate",
+            "qreg.computed_rotation",
             "qreg.control_qft",
             "qreg.inplace_prepare_amplitudes",
             "qreg.unitary_call",

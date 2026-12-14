@@ -1186,6 +1186,24 @@ Exact numeric region boundary tests are in
 native and Circuit acceptance is in
 `tests/integration/test_synthesis_native_rainbow_direct.py`.
 
+### Computed rotation candidates
+
+For a fresh, exactly representable fixed-point score with a single read-only
+rotation consumer, the adapter retains the checked input bits, score indices
+and reachable angles in one private `qreg.computed_rotation` effect. Verification
+checks every read before pruning and requires a unique angle per score.
+The direct schedules prune irrelevant inputs and use a cyclic Gray rotation.
+The additional `materialized` candidate uses the retain schedule, computes
+the varying score bits into clean storage, rotates, then reverses the compute.
+If more score bits vary than there are input bits, distinct reachable scores
+receive dense labels to bound the table by the input domain.
+
+Both paths use the same target and final resource estimator. The selector
+compares whole-program alternatives, with one extra candidate for all matched
+regions together. It does not search combinations of per-region decisions.
+See `tests/integration/test_synthesis_qmod_rainbow_bruteforce.py` for the
+width refusal, full-state checks and depth tradeoff.
+
 ### Repeated unsigned definitions and nested scalar phases
 
 One capture reuses an unsigned expression definition when its specialized AST,

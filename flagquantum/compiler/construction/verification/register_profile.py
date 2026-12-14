@@ -63,6 +63,7 @@ _ATTRIBUTES = MappingProxyType(
         "qreg.type2_transform": frozenset({"kind"}),
         "qreg.rzz": frozenset({"angle"}),
         "qreg.pauli_rotation": frozenset({"support", "angle"}),
+        "qreg.computed_rotation": frozenset({"axis", "indices", "scores", "angles"}),
         "qreg.pair_gate": frozenset({"gate"}),
         "qreg.control_h": frozenset(),
         "qreg.control_x": frozenset(),
@@ -548,7 +549,13 @@ def verify_operation_attributes(op: Operation) -> None:
         assert attributes is not None
         attributes = attributes | {"angle"}
     if (
-        op.name in {"qreg.gate", "qreg.control_qft", "qreg.inplace_prepare_amplitudes"}
+        op.name
+        in {
+            "qreg.gate",
+            "qreg.computed_rotation",
+            "qreg.control_qft",
+            "qreg.inplace_prepare_amplitudes",
+        }
         and "inverse" in op.attributes
     ):
         if op.attributes["inverse"] is not True:

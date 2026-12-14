@@ -43,6 +43,8 @@ def preserves_basis_labels(op: Operation, readonly: set[tuple[Value, int]]) -> b
             axis == "Z" or (operands[0], wire) not in readonly
             for wire, axis in op.attributes["support"]
         )
+    if op.name == "qreg.computed_rotation":
+        return (operands[-1], op.attributes["indices"][-1]) not in readonly
     if op.name == "qreg.pair_gate":
         gate = op.attributes.get("gate")
         if gate in {"cz", "rzz"}:

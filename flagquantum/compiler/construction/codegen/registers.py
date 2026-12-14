@@ -32,6 +32,9 @@ from flagquantum.compiler.construction.codegen.boolean import (
     BooleanCandidateError,
     lower_boolean_value,
 )
+from flagquantum.compiler.construction.codegen.computed_rotation import (
+    computed_rotation,
+)
 from flagquantum.compiler.construction.codegen.controls import (
     _array_controlled_x as _array_controlled_x,
 )
@@ -132,6 +135,7 @@ def schedule_register_program(
     scheduling: Schedule = "retain",
     boolean_values: bool = False,
     _allow_empty_boolean: bool = False,
+    _materialize_scores: bool = False,
     _clean_qubits: int | None = None,
     _max_effects: int = 4096,
 ) -> RegisterCandidate:
@@ -230,6 +234,7 @@ def schedule_register_program(
                     scheduling=scheduling,
                     boolean_values=boolean_values,
                     _allow_empty_boolean=True,
+                    _materialize_scores=_materialize_scores,
                     _clean_qubits=(
                         None
                         if _clean_qubits is None
@@ -452,6 +457,17 @@ def schedule_register_program(
         elif op.name == "qreg.control_h":
             control, target = (bindings[value.id][0] for value in op.operands[1:])
             gates = controlled_instruction(Instruction("h", (target,)), (control,))
+        elif op.name == "qreg.computed_rotation":
+            ports = tuple(
+                bindings[value.id][-1 - index]
+                for value, index in zip(
+                    op.operands[1:], op.attributes["indices"], strict=True
+                )
+            )
+            gates, used_workspace = computed_rotation(
+                op, ports, position, n_qubits, _materialize_scores
+            )
+            control_workspace = max(control_workspace, used_workspace)
         elif op.name == "qreg.pauli_rotation":
             pauli_target = op.operands[1]
             pauli_control = (
