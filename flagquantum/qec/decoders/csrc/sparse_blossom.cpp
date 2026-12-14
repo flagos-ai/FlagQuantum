@@ -481,10 +481,7 @@ struct Stream {
         return offset;
     }
 
-    // Check the complete packet before committing its first round. A fixed
-    // buffer must fit the peak overlap, not necessarily the entire packet.
-    void packet(const uint8_t* input, size_t bytes, const std::vector<size_t>& rounds,
-                bool by_detector) {
+    size_t packet_width(const std::vector<size_t>& rounds) const {
         size_t total = 0;
         for (size_t width : rounds) {
             if (width > graph->rows.size() - start - columns - total) {
@@ -492,19 +489,13 @@ struct Stream {
             }
             total += width;
         }
-        size_t bits = by_detector ? shots : total;
-        size_t rows = by_detector ? total : shots;
-        size_t stride = (bits + 7) / 8;
-        if (bytes != checked_size(rows, stride)) {
-            throw std::invalid_argument("packed syndrome size mismatch");
-        }
-        if (bits % 8) {
-            for (size_t i = 0; i < rows; ++i) {
-                if (input[(i + 1) * stride - 1] >> (bits % 8)) {
-                    throw std::invalid_argument("nonzero packed syndrome padding");
-                }
-            }
-        }
+        return total;
+    }
+
+    // Check the complete packet before committing its first round. A fixed
+    // buffer must fit the peak overlap, not necessarily the entire packet.
+    template <typename ReadBit>
+    void ingest(const std::vector<size_t>& rounds, size_t total, ReadBit read_bit) {
         if (fixed && total > capacity - columns) {
             auto pending = widths;
             size_t left = start, visible = columns;
@@ -529,13 +520,85 @@ struct Stream {
         for (size_t width : rounds) {
             append(width, [&](uint8_t* dest, size_t shot) {
                 for (size_t j = 0; j < width; ++j) {
-                    size_t row = by_detector ? first + j : shot;
-                    size_t bit = by_detector ? shot : first + j;
-                    dest[j] = (input[row * stride + bit / 8] >> (bit % 8)) & 1;
+                    dest[j] = read_bit(first + j, shot);
                 }
             });
             first += width;
         }
+    }
+
+    static void check_packed(const uint8_t* input, size_t bytes, size_t rows, size_t bits) {
+        size_t stride = (bits + 7) / 8;
+        if (bytes != checked_size(rows, stride)) {
+            throw std::invalid_argument("packed syndrome size mismatch");
+        }
+        if (bits % 8) {
+            for (size_t i = 0; i < rows; ++i) {
+                if (input[(i + 1) * stride - 1] >> (bits % 8)) {
+                    throw std::invalid_argument("nonzero packed syndrome padding");
+                }
+            }
+        }
+    }
+
+    void packet(const uint8_t* input, size_t bytes, const std::vector<size_t>& rounds,
+                bool by_detector) {
+        size_t total = packet_width(rounds);
+        size_t bits = by_detector ? shots : total;
+        check_packed(input, bytes, by_detector ? total : shots, bits);
+        size_t stride = (bits + 7) / 8;
+        ingest(rounds, total, [&](size_t j, size_t shot) {
+            size_t row = by_detector ? j : shot;
+            size_t bit = by_detector ? shot : j;
+            return (input[row * stride + bit / 8] >> (bit % 8)) & 1;
+        });
+    }
+
+    // Stim returns either a complete packed prefix or individual detector
+    // rows. Read each newly observed bit once, before overlap corrections.
+    size_t record(const std::vector<std::pair<const uint8_t*, size_t>>& buffers,
+                  const std::vector<size_t>& rounds, bool separate) {
+        size_t total = packet_width(rounds);
+        size_t first = start + columns;
+        size_t count = 0;
+        if (separate) {
+            if (buffers.size() != total) {
+                throw std::invalid_argument("wrong number of detector rows");
+            }
+            for (const auto& [ptr, length] : buffers) {
+                check_packed(ptr, length, 1, shots);
+            }
+            ingest(rounds, total, [&](size_t j, size_t shot) {
+                auto bit = (buffers[j].first[shot / 8] >> (shot % 8)) & 1;
+                count += bit;
+                return bit;
+            });
+        } else {
+            const auto [ptr, length] = buffers.front();
+            if (shots == 1) {
+                check_packed(ptr, length, 1, first + total);
+                ingest(rounds, total, [&](size_t j, size_t) {
+                    auto pos = first + j;
+                    auto bit = (ptr[pos / 8] >> (pos % 8)) & 1;
+                    count += bit;
+                    return bit;
+                });
+            } else {
+                auto stride = (shots + 7) / 8;
+                if (length != checked_size(first + total, stride)) {
+                    throw std::invalid_argument("packed syndrome size mismatch");
+                }
+                if (stride) {
+                    check_packed(ptr + first * stride, total * stride, total, shots);
+                }
+                ingest(rounds, total, [&](size_t j, size_t shot) {
+                    auto bit = (ptr[(first + j) * stride + shot / 8] >> (shot % 8)) & 1;
+                    count += bit;
+                    return bit;
+                });
+            }
+        }
+        return count;
     }
 
     void push(const uint8_t* input, size_t width, size_t bytes) {
@@ -639,14 +702,24 @@ PyObject* create_stream(PyObject*, PyObject* args) {
     }
 }
 
-PyObject* advance_impl(PyObject* args, bool packed) {
+enum class Input { Dense, Packed, Record };
+
+PyObject* advance_impl(PyObject* args, Input mode) {
+    const bool packed = mode != Input::Dense;
+    int separate = 0;
+    Py_ssize_t end = 0;
     PyObject* widths = nullptr;
     int by_detector = 0;
     PyObject* capsule;
     PyObject* input = nullptr;
     Py_ssize_t width = -1, size = 0;
     char* data = nullptr;
-    if (packed) {
+    if (mode == Input::Record) {
+        if (!PyArg_ParseTuple(args, "OOO!n", &capsule, &input, &PyTuple_Type, &widths, &end)) {
+            return nullptr;
+        }
+        separate = PyTuple_Check(input);
+    } else if (packed) {
         if (!PyArg_ParseTuple(args, "OO!O!p", &capsule, &PyBytes_Type, &input,
                               &PyTuple_Type, &widths, &by_detector)) {
             return nullptr;
@@ -655,7 +728,7 @@ PyObject* advance_impl(PyObject* args, bool packed) {
         return nullptr;
     }
     auto s = static_cast<Stream*>(PyCapsule_GetPointer(capsule, stream_name));
-    if (!s || (input && PyBytes_AsStringAndSize(input, &data, &size) < 0)) {
+    if (!s || (mode != Input::Record && input && PyBytes_AsStringAndSize(input, &data, &size) < 0)) {
         return nullptr;
     }
     try {
@@ -672,13 +745,35 @@ PyObject* advance_impl(PyObject* args, bool packed) {
                 rounds.push_back(n);
             }
         }
+        std::vector<std::pair<const uint8_t*, size_t>> buffers;
+        size_t fired = 0;
+        if (mode == Input::Record) {
+            // y# borrows contiguous storage from exporters without a release
+            // callback. The argument tuple owns the arrays until we return.
+            auto n = separate ? PyTuple_Size(input) : 1;
+            buffers.reserve(n);
+            for (Py_ssize_t i = 0; i < n; ++i) {
+                auto obj = separate ? PyTuple_GetItem(input, i) : input;
+                const char* ptr;
+                Py_ssize_t length;
+                if (!PyArg_Parse(obj, "y#", &ptr, &length)) {
+                    return nullptr;
+                }
+                buffers.emplace_back(reinterpret_cast<const uint8_t*>(ptr), length);
+            }
+        }
         std::vector<uint8_t> result;
         Py_ssize_t start, decisions, peak_rounds, columns, hits, builds;
         {
             DetachedThread detached;
             std::lock_guard<std::mutex> lock(s->graph->mutex);
             s->hits = s->builds = 0;
-            if (packed) {
+            if (mode == Input::Record) {
+                if (end < 0 || static_cast<size_t>(end) != s->start + s->columns + s->packet_width(rounds)) {
+                    throw std::invalid_argument("detector record is out of sequence");
+                }
+                fired = s->record(buffers, rounds, separate);
+            } else if (packed) {
                 s->packet(reinterpret_cast<const uint8_t*>(data), size, rounds, by_detector);
             } else if (input) {
                 s->push(reinterpret_cast<uint8_t*>(data), width, size);
@@ -696,6 +791,10 @@ PyObject* advance_impl(PyObject* args, bool packed) {
             hits = s->hits;
             builds = s->builds;
         }
+        if (mode == Input::Record) {
+            return Py_BuildValue("(nnnnnnK)", start, decisions, peak_rounds, columns, hits, builds,
+                                 static_cast<unsigned long long>(fired));
+        }
         return Py_BuildValue("(nnnnnny#)", start, decisions, peak_rounds, columns, hits, builds,
                              result.empty() ? "" : reinterpret_cast<char*>(result.data()),
                              static_cast<Py_ssize_t>(result.size()));
@@ -709,14 +808,19 @@ PyObject* advance_impl(PyObject* args, bool packed) {
 }
 
 PyObject* advance_stream(PyObject*, PyObject* args) {
-    return advance_impl(args, false);
+    return advance_impl(args, Input::Dense);
 }
 
 PyObject* push_packet(PyObject*, PyObject* args) {
-    return advance_impl(args, true);
+    return advance_impl(args, Input::Packed);
+}
+
+PyObject* push_record(PyObject*, PyObject* args) {
+    return advance_impl(args, Input::Record);
 }
 
 PyMethodDef methods[] = {
+    {"push_record", push_record, METH_VARARGS, "Read newly observed bits from packed Stim arrays."},
     {"push_packet", push_packet, METH_VARARGS, "Push little-endian packed rounds in sequence."},
     {"create_graph", create_graph, METH_VARARGS, "Compile a streaming detector graph."},
     {"create_stream", create_stream, METH_VARARGS, "Allocate a syndrome stream."},

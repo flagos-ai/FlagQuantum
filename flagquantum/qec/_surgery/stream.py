@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict, deque
 from threading import local
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -18,6 +18,14 @@ if TYPE_CHECKING:
     import stim
 
 _Bits = NDArray[np.uint8]
+_Result = TypeVar("_Result", bytes, int)
+
+
+def _read_individual_rows(end: int, total: int, shots: int) -> bool:
+    """Avoid per-detector calls for short tails of modest records."""
+    if end - total <= 8 * total:
+        return False
+    return end > 4096 or end * ((shots + 7) // 8) > 65536
 
 
 class _Window(NamedTuple):
@@ -149,6 +157,7 @@ class _Stream:
 
                 self._advance = ext.advance_stream
                 self._packet = ext.push_packet
+                self._record = ext.push_record
             except (ImportError, AttributeError) as exc:
                 raise CapabilityError(
                     "rebuild the bundled Sparse Blossom extension for native streaming"
@@ -180,7 +189,7 @@ class _Stream:
             else None
         )
 
-    def _update(self, result: tuple[int, int, int, int, int, int, bytes]) -> bytes:
+    def _update(self, result: tuple[int, int, int, int, int, int, _Result]) -> _Result:
         (
             self.start,
             self.decisions,
@@ -194,6 +203,34 @@ class _Stream:
         state.hits += hits
         state.builds += builds
         return output
+
+    def push_stim(self, sim: stim.FlipSimulator, widths: tuple[int, ...]) -> int:
+        """Consume the newly observed suffix and return its raw event count."""
+        if self.backend != "native":
+            raise CapabilityError("Stim record input requires native matching")
+        if sim.batch_size != self.shots:
+            raise ValueError("Stim batch size does not match the decoder")
+        end = sim.num_detectors
+        total = sum(widths)
+        before = end - total
+        if before < 0 or total < 0:
+            raise ValueError("invalid detector record width")
+        # Stim exports a complete prefix or a single row. Limit repeated
+        # history reads for long probes. Keep the new arrays private until
+        # native decoding returns, including while the GIL is released.
+        if _read_individual_rows(end, total, self.shots):
+            record = tuple(
+                sim.get_detector_flips(detector_index=i, bit_packed=True)
+                for i in range(before, end)
+            )
+        elif self.shots == 1:
+            record = sim.get_detector_flips(instance_index=0, bit_packed=True)
+        else:
+            record = sim.get_detector_flips(bit_packed=True)
+        try:
+            return self._update(self._record(self._stream, record, widths, end))
+        except BufferError as exc:
+            raise CapabilityError(str(exc)) from exc
 
     def push_packed(
         self, data: bytes, widths: tuple[int, ...], *, by_detector: bool = False

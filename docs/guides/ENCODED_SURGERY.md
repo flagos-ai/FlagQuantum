@@ -2360,3 +2360,61 @@ two streaming decoders yielded 13 and 82 cycles at a 1 microsecond
 cycle for distances 3 and 5 respectively. Neither met five cycles.
 At 10 microseconds per cycle the responses were 2 and 4 cycles.
 These results describe a CPU replay and simulated feedback.
+
+### Reading packed Stim records directly
+
+Native hybrid probes now borrow the packed NumPy arrays exported by
+Stim 1.16.0 for the duration of each decoder call. Stim still materializes
+the export and the decoder retains its dense overlap window. The bridge
+removes Python-side row concatenation, repacking and conversion to bytes.
+It counts the new events as it fills the window, before applying any
+carry corrections. The dense and prepacked interfaces remain available.
+
+A single shot uses a detector bit vector, including prefixes ending in
+the middle of a byte. Multiple shots use detector-major packed rows.
+The decoder checks the cumulative detector count against its own stream
+position and consumes only the new suffix. For small tails whose prior
+history is more than eight times the new width, individual row reads
+avoid repeated large exports when the prefix exceeds 4096 detectors or
+its detector-major representation exceeds 64 KiB. These cutoffs are
+CPU heuristics. The buffer capacity still applies to the working window.
+
+Run the paired measurement and the separate calibration as follows.
+
+```sh
+python -m examples.qec.surgery_record_replay --distances 3 5 --shots 1 19 128 \
+  --samples 300 --warmup 20 --output paired.json
+python -m examples.qec.surgery_calibrate --distances 3 5 --backend native \
+  --stim-record --samples 300 --warmup 20 --cycle-ns 1000000 --output record.json
+```
+
+The paired measurement rotates three implementations over the same live
+injection prefixes. Each interval includes detector export, raw event
+counting, ingestion and decoding through the final frame. Times exclude
+simulation steps, graph construction and stream initialization. The
+middle column of timings uses the revised read strategy while retaining
+the previous copy operations. Values below are empirical P95 in
+microseconds per batch on the ARM64 development host, with rounding
+to the higher sample and 300 trials after 20 warmups.
+
+| Distance | Shots | Previous | Revised reads with copies | Borrowed arrays |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 22.17 | 15.17 | 12.63 |
+| 3 | 19 | 52.00 | 45.92 | 47.46 |
+| 3 | 128 | 192.42 | 190.58 | 190.00 |
+| 5 | 1 | 115.00 | 62.25 | 54.46 |
+| 5 | 19 | 324.21 | 291.13 | 286.88 |
+| 5 | 128 | 1433.62 | 1375.92 | 1374.38 |
+
+Most single-shot savings came from the revised tail reads. Borrowing
+arrays gave little additional benefit at 128 shots. At distance 3 with
+19 shots the copy control had a slightly lower P95 than borrowing.
+
+The separate `--stim-record` calibration includes export. The older
+`--packed` calibration assumes the input bytes are ready. Both combine
+terminal readout with the last service segment. For two simultaneous T
+requests, two streaming decoders and one controller cycle, the record
+profile yielded simulated responses of 9 and 48 cycles at distances
+3 and 5 with a 1 microsecond cycle. At 2 microseconds distance 3 took
+4 cycles. At 5 microseconds distance 5 took 5 cycles. These are modeled
+responses based on per-segment P95 values, without device transport.

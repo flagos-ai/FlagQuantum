@@ -124,29 +124,10 @@ class _Probe:
     def _flush(self) -> None:
         if not self._widths:
             return
-        before = self.sim.num_detectors - sum(self._widths)
-        by_detector = self.decoder.shots > 1
-        if before > 8 * sum(self._widths):
-            # Stim has no range getter. Bound historical reads on long probes.
-            rows = [
-                self.sim.get_detector_flips(detector_index=i, bit_packed=by_detector)
-                for i in range(before, self.sim.num_detectors)
-            ]
-            if by_detector:
-                data = b"".join(row.tobytes() for row in rows)
-            else:
-                data = np.packbits(np.asarray(rows), bitorder="little").tobytes()
-        elif by_detector:
-            # Stim stores the shot axis packed. Avoid unpacking every shot
-            # into Python arrays just to repack it for the native stream.
-            data = self.sim.get_detector_flips(bit_packed=True)[before:].tobytes()
-        else:
-            bits = self.sim.get_detector_flips(instance_index=0)[before:]
-            data = np.packbits(bits, bitorder="little").tobytes()
         previous = self.decoder.decisions
-        self.decoder.push_packed(data, tuple(self._widths), by_detector=by_detector)
+        fired = self.decoder.push_stim(self.sim, tuple(self._widths))
         self._pending -= (self.decoder.decisions - previous) * self.decoder.commit
-        self.counts["detection_events"] += int.from_bytes(data, "little").bit_count()
+        self.counts["detection_events"] += fired
         self._widths.clear()
 
     def _push(self, fragment: stim.Circuit) -> None:

@@ -146,7 +146,72 @@ def test_prepacked_calibration_preserves_decision_times():
     args = (3, 9, 3, 0.001, 2, 1, 2026)
     dense = _measure(*args, backend="native")
     packed = _measure(*args, backend="native", packed=True)
-    assert dense["ends"] == packed["ends"] == [9, 12, 15]
+    record = _measure(*args, backend="native", stim_record=True)
+    assert dense["ends"] == packed["ends"] == record["ends"] == [9, 12, 15]
     assert np.shape(packed["samples_ns"]) == (2, 3)
     with pytest.raises(ValueError, match="native"):
         _measure(*args, packed=True)
+
+
+@pytest.mark.parametrize("shots", [1, 2, 8, 19, 65])
+def test_stim_non_aligned_prefixes(shots):
+    stim = pytest.importorskip("stim")
+    sim = stim.FlipSimulator(batch_size=shots, seed=1234)
+    n = 39
+    graph = DecodingGraph(n, 1, tuple(Edge((i, n), 0.1, (0,)) for i in range(n)))
+    stream = _Stream(graph, shots, 3, 1, backend="native")
+    before = 0
+    # The final two prefixes both begin partway through a byte.
+    for widths in [(3,), (2, 3, 5), (8, 9), (1,), (8,)]:
+        sim.do(
+            stim.Circuit("R 0\nX_ERROR(0.5) 0\nM 0\nDETECTOR rec[-1]\n") * sum(widths)
+        )
+        raw = sim.get_detector_flips()
+        assert stream.push_stim(sim, widths) == int(raw[before:].sum())
+        before = sim.num_detectors
+    np.testing.assert_array_equal(stream.finish()[:, 0], raw.sum(axis=0) % 2)
+
+
+def test_stim_rejects_stale_record_before_mutating():
+    stim = pytest.importorskip("stim")
+    sim = stim.FlipSimulator(batch_size=1)
+    sim.do(stim.Circuit("R 0\nM 0\nDETECTOR rec[-1]\n") * 3)
+    stream = _Stream(DecodingGraph(6, 1), 1, 2, 1, backend="native")
+    with pytest.raises(ValueError, match="sequence"):
+        stream.push_stim(sim, (2,))
+    with pytest.raises(ValueError, match="batch size"):
+        stream.push_stim(stim.FlipSimulator(batch_size=2), (3,))
+    with pytest.raises(ValueError, match="width"):
+        stream.push_stim(sim, (4,))
+    assert stream.push_stim(sim, (3,)) == 0
+    with pytest.raises(ValueError, match="sequence"):
+        stream.push_stim(sim, (3,))
+    sim.do(stim.Circuit("DETECTOR rec[-1]\n") * 3)
+    assert stream.push_stim(sim, (3,)) == 0
+    assert not stream.finish().any()
+
+
+def test_stim_rejects_invalid_row_buffers():
+    stream = ext.create_stream(ext.create_graph(2, 9, (), 0), 9, 3, 1, -1)
+    with pytest.raises(ValueError, match="number"):
+        ext.push_record(stream, (bytes(2),), (2,), 2)
+    with pytest.raises(ValueError, match="padding"):
+        ext.push_record(stream, (bytes(2), bytes([0, 2])), (2,), 2)
+    with pytest.raises(ValueError, match="size"):
+        ext.push_record(stream, bytes(3), (2,), 2)
+    with pytest.raises((ValueError, BufferError, TypeError)):
+        ext.push_record(stream, np.zeros(8, np.uint8)[::2], (2,), 2)
+    assert ext.push_record(stream, np.zeros((2, 2), np.uint8), (2,), 2)[-1] == 0
+
+
+@pytest.mark.parametrize("shots", [1, 17])
+def test_long_stim_record_reads_only_new_rows(shots):
+    stim = pytest.importorskip("stim")
+    sim = stim.FlipSimulator(batch_size=shots, seed=499)
+    graph = DecodingGraph(4100, 1, (Edge((4099, 4100), 0.1, (0,)),))
+    stream = _Stream(graph, shots, 3, 1, backend="native")
+    sim.do(stim.Circuit("R 0\nM 0\n") + stim.Circuit("DETECTOR rec[-1]\n") * 4099)
+    assert stream.push_stim(sim, (4099,)) == 0
+    sim.do(stim.Circuit("X_ERROR(1) 0\nM 0\nDETECTOR rec[-1]"))
+    assert stream.push_stim(sim, (1,)) == shots
+    assert stream.finish().all()

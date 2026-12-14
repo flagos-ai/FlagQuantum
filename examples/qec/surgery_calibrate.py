@@ -26,14 +26,18 @@ def _measure(
     seed: int,
     backend: str = "pymatching",
     packed: bool = False,
+    stim_record: bool = False,
 ) -> dict:
-    program = _Program.gate("inject", d, noise)
-    if packed and backend != "native":
+    if packed and stim_record:
+        raise ValueError("choose one input mode")
+    grouped = packed or stim_record
+    if grouped and backend != "native":
         raise ValueError("packed calibration requires native matching")
+    program = _Program.gate("inject", d, noise)
     # Decision boundaries depend only on topology and detector counts.
     # Establish them with zero syndromes, without reading a future sample.
     stops = set()
-    if packed:
+    if grouped:
         planner = _Stream(program.graph, 1, window, commit, backend=backend)
         for i, fragment in enumerate(program.rounds, 1):
             if fragment.num_detectors:
@@ -59,17 +63,21 @@ def _measure(
             probe.sim.do(fragment)
             after = probe.sim.num_detectors
             previous = decoder.decisions
-            if packed:
+            if grouped:
                 if after > before:
                     widths.append(after - before)
                 if widths and (i in stops or i == len(program.rounds) + 1):
-                    bits = probe.sim.get_detector_flips(instance_index=0)[
-                        after - sum(widths) :
-                    ]
-                    payload = np.packbits(bits, bitorder="little").tobytes()
                     packet = tuple(widths)
-                    start = perf_counter_ns()
-                    decoder.push_packed(payload, packet)
+                    if stim_record:
+                        start = perf_counter_ns()
+                        decoder.push_stim(probe.sim, packet)
+                    else:
+                        bits = probe.sim.get_detector_flips(instance_index=0)[
+                            after - sum(widths) :
+                        ]
+                        payload = np.packbits(bits, bitorder="little").tobytes()
+                        start = perf_counter_ns()
+                        decoder.push_packed(payload, packet)
                     elapsed += perf_counter_ns() - start
                     widths.clear()
             elif after > before:
@@ -119,7 +127,13 @@ def main() -> None:
     parser.add_argument(
         "--backend", choices=("pymatching", "native"), default="pymatching"
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--stim-record",
+        action="store_true",
+        help="include Stim record export and direct native decoding",
+    )
+    mode.add_argument(
         "--packed",
         action="store_true",
         help="time prepacked packets at native decision boundaries",
@@ -134,8 +148,8 @@ def main() -> None:
         or not 1 <= a.commit < a.window
     ):
         parser.error("invalid calibration settings")
-    if a.packed and a.backend != "native":
-        parser.error("--packed requires --backend native")
+    if (a.packed or a.stim_record) and a.backend != "native":
+        parser.error("--packed and --stim-record require --backend native")
     if a.output.exists():
         parser.error("use a new output path")
     profile = dict(
@@ -150,6 +164,7 @@ def main() -> None:
         host=platform.machine(),
         backend=a.backend,
         packed=a.packed,
+        stim_record=a.stim_record,
         python=platform.python_version(),
         pymatching=version("pymatching"),
         stim=version("stim"),
@@ -166,6 +181,7 @@ def main() -> None:
             a.seed,
             a.backend,
             a.packed,
+            a.stim_record,
         )
         profile["distances"][str(d)] = row
         print(d, row["ends"], row["service_ns"])
