@@ -1,0 +1,85 @@
+"""Run a fixed distance sweep and independently check a selected Bell plan."""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+from pathlib import Path
+
+import flagquantum as fq
+from examples.qec.surgery_hybrid import _pairs
+from flagquantum.experimental.qec import (
+    run_surgery_vm,
+    select_surgery_distance,
+)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workload", choices=("bell", "pairs"), required=True)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="New directory for the report and any selected plan",
+    )
+    parser.add_argument("--distances", type=int, nargs="+", default=(3, 5, 7))
+    parser.add_argument("--target-error", type=float, default=0.01)
+    parser.add_argument("--noise", type=float, default=0.001)
+    parser.add_argument("--physical-qubit-budget", type=int, default=1000000)
+    parser.add_argument("--shots", type=int)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--seed", type=int)
+    args = parser.parse_args()
+    wide = args.workload == "pairs"
+    c = _pairs() if wide else fq.Circuit(2).h(0).cx(0, 1).cx(0, 1).h(0)
+    expected = "0" * (100 if wide else 2)
+    shots = args.shots if args.shots is not None else (1024 if wide else 8192)
+    seed = args.seed if args.seed is not None else (2026 if wide else 2027)
+    if args.output.exists():
+        parser.error("use a new output directory")
+    report = select_surgery_distance(
+        c,
+        expected=expected,
+        target_error=args.target_error,
+        physical_qubit_budget=args.physical_qubit_budget,
+        noise=args.noise,
+        distances=tuple(args.distances),
+        shots=shots,
+        workers=args.workers,
+        seed=seed,
+    )
+    # Use new samples only after selection. Keep them out of the decision.
+    plan = report["plan"]
+    if plan is not None:
+        fresh_seed = seed ^ (1 << 62)
+        replay = run_surgery_vm(
+            plan,
+            mode="hybrid",
+            shots=shots,
+            noise=args.noise,
+            seed=fresh_seed,
+            workers=args.workers,
+        )
+        failures = shots - replay["sample_counts"].get(expected, 0)
+        report["holdout"] = dict(
+            seed=fresh_seed,
+            shots=shots,
+            failures=failures,
+            failure_rate=failures / shots,
+        )
+    args.output.mkdir(parents=True, exist_ok=False)
+    if plan is not None:
+        with gzip.open(args.output / "selected.json.gz", "wt", encoding="utf-8") as f:
+            json.dump(plan, f, allow_nan=False)
+    (args.output / "report.json").write_text(
+        json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+    )
+    for row in report["candidates"]:
+        print({k: v for k, v in row.items() if k not in ("counts", "layout")})
+    print(report["status"], report["selected_distance"], report.get("holdout"))
+
+
+if __name__ == "__main__":
+    main()

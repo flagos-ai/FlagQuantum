@@ -1,0 +1,201 @@
+"""Select surface-code distance from a fixed grid of simulated output checks."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.qec._surgery.design import optimize_surgery_resources
+from flagquantum.qec._surgery.execution import compile_surgery_execution
+from flagquantum.qec._surgery.optimizer import _lower_bound
+from flagquantum.qec._surgery.vm import run_surgery_vm
+
+_Row = dict[str, Any]
+
+
+def _interval(failures: int, shots: int, choices: int) -> tuple[float, float]:
+    """Simultaneous 95% two-sided KL intervals over a fixed distance grid."""
+    # Allocate one tail to each of failure and success for every candidate.
+    return (
+        _lower_bound(failures / shots, shots, 2 * choices),
+        1 - _lower_bound((shots - failures) / shots, shots, 2 * choices),
+    )
+
+
+def _measure(result: _Row, expected: str, choices: int) -> _Row:
+    checks = [(i, bit) for i, bit in enumerate(expected) if bit != "*"]
+    samples = result["sample_counts"]
+    shots = result["shots"]
+    if sum(samples.values()) != shots:
+        raise RuntimeError("incomplete logical samples")
+    failures = sum(
+        count
+        for bits, count in samples.items()
+        if any(bits[i] != bit for i, bit in checks)
+    )
+    marginals = result["one_probabilities"]
+    mean = sum(
+        marginals[i] if bit == "0" else 1 - marginals[i] for i, bit in checks
+    ) / len(checks)
+    lo, hi = _interval(failures, shots, choices)
+    return dict(
+        shots=shots,
+        failures=failures,
+        failure_rate=failures / shots,
+        lower=lo,
+        upper=hi,
+        mean_bit_error=mean,
+        peak_bond=result["peak_bond"],
+        counts=result["counts"],
+    )
+
+
+def select_surgery_distance(
+    source: object,
+    *,
+    expected: str,
+    target_error: float,
+    physical_qubit_budget: int,
+    distances: tuple[int, ...] = (3, 5, 7),
+    noise: float = 0.001,
+    shots: int = 1024,
+    seed: int = 2026,
+    parallelism: int | None = None,
+    feedback_cycles: int = 2,
+    workers: int = 4,
+    window: int = 9,
+    commit: int = 3,
+    max_bond: int = 64,
+) -> _Row:
+    """Choose the least physical space meeting a simulated output-error target.
+
+    Use one expected character per wire, with '*' for ignored outputs.
+    Each shot fails if any checked wire differs. The target applies to
+    the simultaneous upper confidence limit over the entire requested grid.
+    Resource scheduling assumes ideal factory outputs and uses zero proxy
+    noise. The hybrid VM applies noise during execution. The returned plan
+    is available only when at least one distance passes both budgets.
+    """
+    ir = ensure_circuit_ir(source)
+    if (
+        not isinstance(expected, str)
+        or len(expected) != ir.n_wires
+        or set(expected) - set("01*")
+        or not expected.strip("*")
+    ):
+        raise ValueError(
+            "expected must check at least one wire with 0 or 1 and use * for ignored wires"
+        )
+    if type(target_error) not in (int, float) or not 0 <= target_error < 1:
+        raise ValueError("invalid target_error")
+    if not distances or any(
+        type(d) is not int or d < 3 or d % 2 == 0 for d in distances
+    ):
+        raise ValueError("require odd distances >= 3")
+    if type(noise) not in (int, float) or not 0 <= noise < 0.01:
+        raise ValueError("invalid noise")
+    if any(
+        type(x) is not int for x in (seed, shots, window, commit, workers, max_bond)
+    ) or not (
+        0 <= seed < 2**63
+        and 1 <= shots <= 100000
+        and 1 <= commit < window
+        and 1 <= workers <= 10
+        and max_bond > 0
+    ):
+        raise ValueError("invalid seed, shots, decoder window, workers or bond limit")
+    grid = sorted(set(distances))
+    slots = ir.n_wires if parallelism is None else parallelism
+    rng = np.random.default_rng(seed)
+    rows: list[_Row] = []
+    winner = None
+    best = None
+    previous = None
+    comparisons = []
+    for d in grid:
+        design = optimize_surgery_resources(
+            ir,
+            distances=(d,),
+            parallelism=(slots,),
+            physical_qubit_budget=physical_qubit_budget,
+            physical_error=0,
+            raw_state_error=0,
+            error_budget=0,
+            feedback_cycles=feedback_cycles,
+        )
+        row = dict(
+            distance=d,
+            seed=int(rng.integers(0, 2**62)),
+            physical_qubits=design["minimum_physical_qubits"],
+            status="over_budget",
+        )
+        rows.append(row)
+        if design["selected"] is None:
+            continue
+        plan = compile_surgery_execution(ir, design)
+        result = run_surgery_vm(
+            plan,
+            mode="hybrid",
+            shots=shots,
+            seed=row["seed"],
+            noise=noise,
+            workers=workers,
+            window=window,
+            commit=commit,
+            max_bond=max_bond,
+        )
+        row.update(
+            physical_qubits=plan["physical_qubits"],
+            cycles=plan["cycles"],
+            layout=plan["layout"],
+            **_measure(result, expected, len(grid)),
+        )
+        if previous is not None:
+            comparisons.append(
+                dict(
+                    distances=[previous["distance"], d],
+                    change="decrease"
+                    if row["upper"] < previous["lower"]
+                    else "increase"
+                    if row["lower"] > previous["upper"]
+                    else "unresolved",
+                )
+            )
+        previous = row
+        if row["upper"] <= target_error:
+            row["status"] = "eligible"
+            rank = (row["physical_qubits"], row["cycles"], d)
+            if best is None or rank < best:
+                best = rank
+                winner = plan
+        else:
+            row["status"] = (
+                "over_target" if row["lower"] > target_error else "inconclusive"
+            )
+    return dict(
+        status="selected"
+        if winner
+        else "no_distance_confirmed"
+        if previous
+        else "insufficient_budget",
+        selected_distance=winner["distance"] if winner else None,
+        plan=winner,
+        candidates=rows,
+        comparisons=comparisons,
+        confidence=0.95,
+        expected=expected,
+        target_error=target_error,
+        physical_qubit_budget=physical_qubit_budget,
+        noise=noise,
+        seed=seed,
+        shots=shots,
+        window=window,
+        commit=commit,
+        workers=workers,
+        max_bond=max_bond,
+        parallelism=slots,
+        feedback_cycles=feedback_cycles,
+        scope="Hybrid VM output mismatch per shot. Simultaneous two-sided KL bounds over this grid. Ideal resource inputs and reference boundaries.",
+    )

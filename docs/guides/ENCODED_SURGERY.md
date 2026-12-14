@@ -1674,3 +1674,81 @@ The noisy counts describe these finite simulations with ideal input
 resources and local decoding boundaries. They do not establish a
 threshold, a hardware fidelity or a general capacity for arbitrary
 100-wire entanglement.
+
+### Select distance from simulated logical outputs
+
+Use a known output check and a fixed set of candidate distances.
+Wire zero is the leftmost character. A star ignores a wire. For example,
+`expected="*1"` checks only the second wire. A shot fails when at least one
+checked bit disagrees. For a circuit with random ideal outputs, check only
+deterministic positions or first uncompute into a known output.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import select_surgery_distance
+
+c = fq.Circuit(2).h(0).cx(0, 1).cx(0, 1).h(0)
+report = select_surgery_distance(
+    c, expected="00", target_error=0.01,
+    physical_qubit_budget=1000000, distances=(3, 5, 7),
+    noise=0.001, shots=8192, seed=2027,
+)
+print(report["status"], report["selected_distance"])
+```
+
+For each distance the resource optimizer chooses its shortest affordable
+schedule at the requested parallelism, which defaults to the wire count.
+Scheduling sets the analytical noise and raw state error to zero so the
+proxy score cannot filter out the distances to be tested. The hybrid VM
+uses the requested noise and an independent seed per candidate. Replaying
+the selected plan requires the candidate seed and the VM noise in the
+report. The zero scheduling error score carries no empirical information.
+
+The denominator is the number of trajectories. Errors on several wires
+in one shot count once. The separate `mean_bit_error` averages the
+per-wire marginal mismatch probabilities. Each two-sided interval in
+`lower` and `upper` inverts a Bernoulli KL tail bound with tail probability
+0.05 divided by twice the size of the deduplicated grid. This yields at
+least 95% simultaneous coverage for one fixed sweep under independent
+shots. Zero observed errors still give a positive upper limit. An
+adjacent decrease or increase is reported only for disjoint intervals.
+The intervals cover sampling uncertainty only.
+
+Candidates over the physical budget are skipped. The selector requires
+the upper bound to meet `target_error` and ranks eligible plans by
+physical qubits, then cycles, then distance. The report includes a
+replayable `plan` on success. It returns a null plan when the budget
+excludes every candidate or no tested upper bound meets the target.
+An interval crossing the target is inconclusive. The grid can be
+nonmonotone. No improvement beyond the observed grid is assumed.
+
+Run the two reference sweeps from the repository root with new output
+directories. Each selected plan receives an additional independent run
+that does not affect the selection.
+
+```sh
+python -m examples.qec.surgery_scaling --workload bell --output distance-bell
+python -m examples.qec.surgery_scaling --workload pairs --output distance-pairs
+```
+
+Both runs use the hybrid VM, noise 0.001, window 9, commit 3, a 1%
+whole-output failure target and a budget of one million physical qubits.
+The two-wire run uses 8192 shots per distance and seed 2027. The
+100-wire Bell-pair circuit above uses 1024 shots per distance and seed
+2026. All bits must return to zero.
+
+| Wires | Distance | Physical qubits | Cycles | Failed shots | Failure rate | Simultaneous interval |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 3 | 342 | 72 | 313 | 3.821% | 3.201–4.512% |
+| 2 | 5 | 950 | 120 | 48 | 0.586% | 0.362–0.887% |
+| 2 | 7 | 1862 | 168 | 12 | 0.146% | 0.051–0.319% |
+| 100 | 3 | 12810 | 166 | 993 | 96.973% | 95.016–98.347% |
+| 100 | 5 | 35530 | 272 | 382 | 37.305% | 32.718–42.049% |
+| 100 | 7 | 69594 | 378 | 48 | 4.688% | 2.920–7.018% |
+
+The two-wire selector chose distance 5. Independent replay failed 44
+times in 8192 shots. The 100-wire sweep returned no confirmed distance.
+At distance 7 the mean mismatch per wire was 0.049% while the failure
+rate across the entire output was 4.688%. These checks do not measure
+arbitrary logical phase errors, establish a threshold, or include
+imperfect input resources and inter-lane noise correlations.
