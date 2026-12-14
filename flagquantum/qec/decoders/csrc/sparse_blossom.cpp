@@ -53,17 +53,21 @@ void dispose_matcher(PyObject* capsule) {
     delete static_cast<Matcher*>(PyCapsule_GetPointer(capsule, capsule_name));
 }
 
-std::unique_ptr<Matcher> make_matcher(
-    size_t detectors, size_t observables, const std::vector<Edge>& edges) {
-    // Use PyMatching 2.4's weight discretization. Even weights make collisions
-    // occur at integer times.
+double weight_scale(const std::vector<Edge>& edges) {
     double maximum = 0;
     bool integral = true;
     for (const auto& edge : edges) {
         maximum = std::max(maximum, edge.weight);
         integral &= std::round(edge.weight) == edge.weight;
     }
-    double scale = integral ? 1.0 : max_half_weight / maximum;
+    return integral ? 1.0 : max_half_weight / maximum;
+}
+
+std::unique_ptr<Matcher> make_matcher(
+    size_t detectors, size_t observables, const std::vector<Edge>& edges) {
+    // Use PyMatching 2.4's weight discretization. Even weights make collisions
+    // occur at integer times.
+    double scale = weight_scale(edges);
     const bool wide = observables > observable_capacity;
     pm::SearchGraph search(wide ? detectors : 0);
     const std::vector<size_t> empty;
@@ -326,7 +330,7 @@ constexpr char stream_name[] = "flagquantum.qec.window_stream";
 using Key = std::tuple<size_t, size_t, size_t>;
 
 // Entries belong to one compiled (left, stop, right) window. A hash
-// selects a slot, but only equality of the full syndrome permits reuse.
+// selects a slot, but only equality of the full component syndrome permits reuse.
 struct Correction {
     std::array<size_t, 4> events;
     std::array<size_t, 8> flips;
@@ -336,6 +340,57 @@ struct Correction {
 
 struct Window {
     std::vector<Correction> corrections;
+    std::vector<size_t> component;
+    size_t parts = 0;
+    struct Direct {
+        size_t other;
+        std::vector<size_t> labels;
+    };
+    std::vector<std::vector<Direct>> direct;
+
+    // Any alternative to a direct pair uses distinct incident edges at
+    // both ends, even when both defects go to the virtual boundary.
+    // Compare in the solver's integer units and leave ties to Blossom.
+    void index_pairs(size_t n, std::vector<Edge>& edges) {
+        const double scale = weight_scale(edges);
+        std::vector<double> minimum(n, max_half_weight);
+        for (auto& e : edges) {
+            e.weight = std::round(scale * e.weight);
+            minimum[e.first] = std::min(minimum[e.first], e.weight);
+            if (e.second != n) minimum[e.second] = std::min(minimum[e.second], e.weight);
+        }
+        direct.resize(n);
+        for (auto& e : edges) {
+            if (e.second != n && e.weight < minimum[e.first] + minimum[e.second]) {
+                direct[e.first].push_back({e.second, std::move(e.observables)});
+            }
+        }
+    }
+
+    // The virtual boundary can absorb any number of defects. Only real
+    // detector edges couple decisions. Keep the original matcher so all
+    // components retain the same quantization, edge order and label space.
+    void partition(size_t n, const std::vector<Edge>& edges) {
+        component.resize(n);
+        std::iota(component.begin(), component.end(), 0);
+        auto root = [&](size_t i) {
+            while (component[i] != i) {
+                component[i] = component[component[i]];
+                i = component[i];
+            }
+            return i;
+        };
+        for (const auto& e : edges) {
+            if (e.second == n) continue;
+            auto a = root(e.first), b = root(e.second);
+            component[std::max(a, b)] = std::min(a, b);
+        }
+        // Parents precede children, so renumber in place.
+        for (size_t i = 0; i < n; ++i) {
+            component[i] = component[i] == i ? parts++ : component[component[i]];
+        }
+    }
+
     Key key;
     size_t edges = 0;
     std::unique_ptr<Matcher> matcher;
@@ -412,6 +467,8 @@ struct WindowGraph {
         w->edges = edges.size();
         ++builds;
         if (budget && w->edges <= budget) {
+            w->partition(detectors, edges);
+            w->index_pairs(detectors, edges);
             while (windows.size() >= 64 || retained > budget - w->edges) {
                 retained -= windows.back()->edges;
                 windows.pop_back();
@@ -458,11 +515,47 @@ struct Stream {
         }
     }
 
+    size_t part_solves = 0, part_hits = 0, partial = 0, direct_pairs = 0;
+    std::vector<std::vector<size_t>> groups;
+    std::vector<size_t> touched;
+
     void correct(Window& w, const std::vector<size_t>& events) {
-        auto& m = *w.matcher;
-        if (events.back() >= m.detectors) {
+        if (events.back() >= w.matcher->detectors) {
             throw std::invalid_argument("active isolated detector");
         }
+        flips.clear();
+        const auto before = part_solves + direct_pairs, hits_before = part_hits;
+        if (w.parts <= 1 || events.size() == 1) {
+            match_part(w, events);
+        } else {
+            if (groups.size() < w.parts) groups.resize(w.parts);
+            try {
+                touched.clear();
+                for (auto id : events) {
+                    auto part = w.component[id];
+                    if (groups[part].empty()) touched.push_back(part);
+                    groups[part].push_back(id);
+                }
+                for (auto part : touched) {
+                    match_part(w, groups[part]);
+                    groups[part].clear();
+                }
+            } catch (...) {
+                // A failed solve must not hide defects on a retry.
+                for (auto part : touched) groups[part].clear();
+                throw;
+            }
+        }
+        if (before == part_solves + direct_pairs) {
+            ++reused;
+        } else {
+            ++solves;
+            if (part_hits != hits_before) ++partial;
+        }
+    }
+
+    void match_part(Window& w, const std::vector<size_t>& events) {
+        const auto first = flips.size();
         Correction* entry = nullptr;
         if (events.size() <= 4 && graph->budget && w.edges <= graph->budget) {
             if (w.corrections.empty()) w.corrections.resize(128);
@@ -471,18 +564,40 @@ struct Stream {
             entry = &w.corrections[hash % w.corrections.size()];
             if (entry->length == events.size() &&
                 std::equal(events.begin(), events.end(), entry->events.begin())) {
-                flips.assign(entry->flips.begin(), entry->flips.begin() + entry->count);
-                ++reused;
+                flips.insert(flips.end(), entry->flips.begin(), entry->flips.begin() + entry->count);
+                ++part_hits;
                 return;
             }
         }
-        ++solves;
-        flips.clear();
+        compute_part(w, events);
+        if (entry && flips.size() - first <= entry->flips.size()) {
+            entry->length = events.size();
+            entry->count = flips.size() - first;
+            std::copy(events.begin(), events.end(), entry->events.begin());
+            std::copy(flips.begin() + first, flips.end(), entry->flips.begin());
+        }
+    }
+
+    void compute_part(Window& w, const std::vector<size_t>& events) {
+        auto& m = *w.matcher;
+        if (events.size() == 2 && !w.direct.empty()) {
+            for (const auto& pair : w.direct[events.front()]) {
+                if (pair.other == events.back()) {
+                    flips.insert(flips.end(), pair.labels.begin(), pair.labels.end());
+                    ++direct_pairs;
+                    return;
+                }
+            }
+        }
+        ++part_solves;
         if (m.observables > observable_capacity) {
             prediction.assign(m.observables, 0);
             decode_row(m.solver, events, prediction.data());
-            for (size_t i = 0; i < prediction.size(); ++i) {
-                if (prediction[i]) flips.push_back(i);
+            const auto end = prediction.data() + prediction.size();
+            auto cur = prediction.data();
+            while (auto found = std::memchr(cur, 1, end - cur)) {
+                cur = static_cast<uint8_t*>(found);
+                flips.push_back(cur++ - prediction.data());
             }
         } else {
             auto mask = decode_row(m.solver, events).obs_mask;
@@ -490,12 +605,6 @@ struct Stream {
                 flips.push_back(std::countr_zero(mask));
                 mask &= mask - 1;
             }
-        }
-        if (entry && flips.size() <= entry->flips.size()) {
-            entry->length = events.size();
-            entry->count = flips.size();
-            std::copy(events.begin(), events.end(), entry->events.begin());
-            std::copy(flips.begin(), flips.end(), entry->flips.begin());
         }
     }
 
@@ -1058,9 +1167,25 @@ PyObject* stream_stats(PyObject*, PyObject* stream) {
     return Py_BuildValue("(KKK)", solves, reused, empty);
 }
 
+PyObject* component_stats(PyObject*, PyObject* stream) {
+    auto s = static_cast<Stream*>(PyCapsule_GetPointer(stream, stream_name));
+    if (!s) return nullptr;
+    unsigned long long solves, reused, partial, pairs;
+    {
+        DetachedThread detached;
+        std::lock_guard<std::mutex> lock(s->graph->mutex);
+        solves = s->part_solves;
+        reused = s->part_hits;
+        partial = s->partial;
+        pairs = s->direct_pairs;
+    }
+    return Py_BuildValue("(KKKK)", solves, reused, partial, pairs);
+}
+
 PyMethodDef methods[] = {
     {"push_sparse", push_sparse, METH_VARARGS, "Push sorted shot and detector pairs."},
-    {"stream_stats", stream_stats, METH_O, "Return solver calls, exact reuses and empty windows."},
+    {"component_stats", component_stats, METH_O, "Return solves, reuses, partially reused windows and direct pairs."},
+    {"stream_stats", stream_stats, METH_O, "Return solved, reused and empty shot windows."},
     {"advance_frame", advance_frame, METH_VARARGS, "Simulate and decode an observed range of rounds."},
     {"push_record", push_record, METH_VARARGS, "Read newly observed bits from packed Stim arrays."},
     {"push_packet", push_packet, METH_VARARGS, "Push little-endian packed rounds in sequence."},

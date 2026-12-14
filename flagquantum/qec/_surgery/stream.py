@@ -160,6 +160,7 @@ class _Stream:
                 self._record = ext.push_record
                 self._sparse = ext.push_sparse
                 self._stats = ext.stream_stats
+                self._component_stats = ext.component_stats
             except (ImportError, AttributeError) as exc:
                 raise CapabilityError(
                     "rebuild the bundled Sparse Blossom extension for native streaming"
@@ -246,11 +247,23 @@ class _Stream:
             raise CapabilityError(str(exc)) from exc
 
     def matching_stats(self) -> dict[str, int]:
-        """Count actual solves, identical corrections and empty shot windows."""
+        """Count shot windows requiring any solve, fully reused windows and empty windows."""
         if self.backend != "native":
             raise CapabilityError("matching counters require native matching")
         solves, reused, empty = self._stats(self._stream)
         return dict(solves=solves, reused=reused, empty=empty)
+
+    def component_stats(self) -> dict[str, int]:
+        """Count Blossom calls, cache hits, partially reused windows and direct pairs."""
+        if self.backend != "native":
+            raise CapabilityError("component counters require native matching")
+        solves, hits, partial, pairs = self._component_stats(self._stream)
+        return dict(
+            component_solves=solves,
+            component_hits=hits,
+            partial_windows=partial,
+            direct_pairs=pairs,
+        )
 
     def push_packed(
         self, data: bytes, widths: tuple[int, ...], *, by_detector: bool = False

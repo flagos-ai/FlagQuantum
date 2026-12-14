@@ -61,6 +61,7 @@ def _measure(
                 times[name].append(elapsed)
                 if name == "sparse":
                     stats.update(stream.matching_stats())
+                    stats.update(stream.component_stats())
         if i >= warmup:
             sizes["dense"] += sum(row.nbytes for row in rows)
             sizes["packed"] += sum(len(data) for data, _ in packed)

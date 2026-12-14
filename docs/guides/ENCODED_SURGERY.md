@@ -2490,14 +2490,14 @@ be mixed with packed and dense pushes. Its byte snapshot costs 16 bytes
 per event. Use the existing packed input when that is smaller.
 
 A cached compiled window can remember up to 128 corrections for
-syndromes with at most four events and eight flipped labels. The exact
+component syndromes with at most four events and eight flipped labels. The exact
 event list must match within the same graph, left boundary, commit
 boundary and visible right edge. Hash collisions cause replacement.
 The cache is worker-local, bounded by the lifetime of the window, and
 disabled when the graph edge budget prevents retention. Each table
 uses about 14 KiB on a 64-bit host. No partially solved matching is
-carried into a different graph. `matching_stats()` counts solver calls,
-exact reuses and empty shot windows separately.
+carried into a different graph. See the component counters below for
+the distinction between shot windows and individual solver calls.
 
 ```sh
 python -m examples.qec.surgery_sparse_replay --distances 3 5 --shots 1 128 \
@@ -2512,7 +2512,7 @@ averaged 41261 bytes versus 26304 detector-major packed bytes at noise
 coordinates.
 
 A separate ARM64 replay compared the previous extension at 63ce8114
-and the updated one using identical inputs in alternating order. Each
+and 6b3afe8d using identical inputs in alternating order. Each
 of three runs used the same seeds, 30 warmups and 300 new measured
 batches. Values below are medians of the three empirical P95 times in
 microseconds per batch. Packed service starts with prepared packets.
@@ -2530,3 +2530,83 @@ shot windows at distances 3 and 5. Empty windows are excluded from
 these rates. The paired timings include all changes to ingestion and
 matching. Single-shot fused service showed little change. These CPU
 measurements do not establish a hardware feedback deadline.
+
+### Matching independent detector components
+
+For each retained window, the native decoder partitions the clipped graph
+using only edges between real detectors. The virtual boundary can absorb
+arbitrarily many defects, so it imposes no shared parity constraint.
+A connected component without a boundary still needs even parity.
+The decoder preserves detector order within each component and uses
+the original window's weight scale, label space and matcher. Shared
+logical labels and carry corrections combine by XOR.
+
+A new shot can reuse an unchanged component while another component
+requires matching. The event indices identify the component within
+that exact window. Moving a window can change connectivity, weights or
+carry labels, so it always requires a separate lookup. An uncached
+window uses the original whole-syndrome solve. The additional retained
+index uses space linear in detector count, edges and their labels.
+
+For a component with exactly two fired detectors, let the lightest
+incident weights at the two detectors be a and b. Every alternative
+to their direct edge uses two distinct incident edges, including a
+solution that sends both defects to the boundary. All weights are
+nonnegative. A direct edge strictly lighter than a + b is therefore
+optimal. The index checks this sufficient condition after integer
+quantization. Ties and inconclusive bounds go through normal matching
+or exact cache lookup.
+
+The private native stream exposes two sets of counters.
+
+- `matching_stats()` classifies each shot window once. A solve includes
+  a direct pair or a Blossom call. Reuse means every active component
+  hit the cache. Empty windows have no events.
+- `component_stats()` separates Blossom calls, component cache hits and
+  direct pairs. The partial window counter counts windows with both
+  cache hits and newly computed corrections. It overlaps the first
+  counter's solved windows. With retention disabled, a whole nonempty
+  window counts as one Blossom call.
+
+#### Single-shot commits and full injection replay
+
+A paired ARM64 CPU replay compared 6b3afe8d with component matching
+on identical inputs. The injection circuit used noise 0.001, a nine-round
+window and a three-round commit. All entries are medians of three P95
+measurements in microseconds, using the higher order statistic in each
+run. The same seeds repeat across runs. A positive change means slower
+service. Graph creation, stream creation and hardware I/O are excluded.
+
+The first experiment times a single prepared, detector-major round
+push that commits one window. It excludes noncommitting pushes and
+final drain. After 30 warmups each run used 1,000 shots with retained
+windows or 100 shots with fresh graphs. Fresh graphs include window
+compilation in the timed call. Commits within a shot are correlated.
+
+| Distance | Window | Commits per run | Previous | Component | Change |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | Retained | 3000 | 1.167 | 1.375 | +17.8% |
+| 3 | Fresh | 300 | 187.958 | 200.209 | +6.5% |
+| 5 | Retained | 6000 | 4.625 | 4.708 | +1.8% |
+| 5 | Fresh | 600 | 1145.834 | 1176.125 | +2.6% |
+
+The second experiment times all packets and final drain for one batch.
+Packed service uses prepared detector data. Fused service includes Stim
+simulation. Each run used 30 warmups and 300 measured batches. The last
+column counts runs with a lower P95 out of three.
+
+| Distance | Shots | Mode | Previous | Component | Change | Faster runs |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | 1 | packed | 5.21 | 5.92 | +13.6% | 0 |
+| 3 | 1 | fused | 102.46 | 102.17 | -0.3% | 1 |
+| 3 | 128 | packed | 138.12 | 103.88 | -24.8% | 3 |
+| 3 | 128 | fused | 248.54 | 217.17 | -12.6% | 3 |
+| 5 | 1 | packed | 28.46 | 28.83 | +1.3% | 0 |
+| 5 | 1 | fused | 548.58 | 550.42 | +0.3% | 0 |
+| 5 | 128 | packed | 1060.75 | 964.12 | -9.1% | 3 |
+| 5 | 128 | fused | 1617.58 | 1509.29 | -6.7% | 3 |
+
+Component counters describe algorithmic work. They do not predict a
+deadline. Partitioning, indexing and multiple small solves add costs,
+particularly on fresh windows. Replay results depend on the device,
+the graph, the error model and the fraction of reusable syndromes.
