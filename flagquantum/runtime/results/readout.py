@@ -10,7 +10,7 @@ from typing import TypedDict
 
 import torch
 
-from flagquantum.core.ir.circuit import MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.runtime.measurements import execute_measurements
 from flagquantum.runtime.planner.synthesis import CheckedExecution
 from flagquantum.runtime.results import ExecutionResult
@@ -192,8 +192,9 @@ def _validate_registers(
         )
 
 
-def sparse_probabilities(
+def _sparse_probabilities(
     checked: CheckedExecution,
+    program: CircuitIR,
     *,
     registers: Sequence[str],
     max_support: int,
@@ -213,11 +214,10 @@ def sparse_probabilities(
     plan = checked.plan
     if plan.state_mode != "statevector" or plan.device not in ("cpu", "cuda:0"):
         raise ValueError("sparse readout requires a CPU or CUDA statevector plan")
-    program, _ = checked._inspect()
     indices = uniform_permutation_indices(
         program.instructions, program.n_wires, torch.device(plan.device), max_support
     )
-    weights: list[float] | None = None
+    amplitudes = None
     if indices is None:
         from flagquantum.simulation.statevector.sparse_interference import sparse_state
 
@@ -228,10 +228,6 @@ def sparse_probabilities(
             torch.complex64 if plan.precision == "complex64" else torch.complex128,
             max_support,
         )
-        weights = amplitudes.abs().square().cpu().tolist()
-        tolerance = 1e-5 if plan.precision == "complex64" else 1e-10
-        if not math.isclose(math.fsum(weights), 1.0, abs_tol=tolerance, rel_tol=0):
-            raise ValueError("sparse state is not normalized")
     if str(indices.device) != plan.device:
         raise ValueError("support device differs from the checked plan")
     groups = tuple(
@@ -239,20 +235,38 @@ def sparse_probabilities(
     )
     count = indices.numel()
     values: dict[tuple[int, ...], float] = {}
-    for position, label in enumerate(indices.cpu().tolist()):
-        parts = []
-        for shifts in groups:
-            word = 0
-            for shift in shifts:
-                word = (word << 1) | ((label >> shift) & 1)
-            parts.append(word)
-        key = tuple(parts)
-        if key not in values and len(values) >= max_keys:
-            raise ValueError("sparse marginal exceeds max_keys")
-        values[key] = values.get(key, 0.0) + (
-            1 / count if weights is None else weights[position]
-        )
     bits = sum(map(len, groups))
+    if indices.is_cuda:
+        from flagquantum.simulation.statevector.sparse_interference import marginal_rows
+
+        rows = marginal_rows(indices, amplitudes, groups)
+        if len(rows) > max_keys:
+            raise ValueError("sparse marginal exceeds max_keys")
+        for packed, probability in rows:
+            shift = bits
+            parts = []
+            for group in groups:
+                shift -= len(group)
+                parts.append((int(packed) >> shift) & ((1 << len(group)) - 1))
+            values[tuple(parts)] = probability
+    else:
+        weights = amplitudes.abs().square().tolist() if amplitudes is not None else None
+        for position, label in enumerate(indices.tolist()):
+            parts = []
+            for shifts in groups:
+                word = 0
+                for shift in shifts:
+                    word = (word << 1) | ((label >> shift) & 1)
+                parts.append(word)
+            key = tuple(parts)
+            if key not in values and len(values) >= max_keys:
+                raise ValueError("sparse marginal exceeds max_keys")
+            values[key] = values.get(key, 0.0) + (
+                1 / count if weights is None else weights[position]
+            )
+    tolerance = 1e-5 if plan.precision == "complex64" else 1e-10
+    if not math.isclose(math.fsum(values.values()), 1.0, abs_tol=tolerance, rel_tol=0):
+        raise ValueError("sparse state is not normalized")
     return Distribution(
         values,
         {
@@ -268,8 +282,9 @@ def sparse_probabilities(
     )
 
 
-def prefer_sparse(
+def _prefer_sparse(
     checked: CheckedExecution,
+    program: CircuitIR,
     registers: Sequence[str],
     *,
     max_dense_bytes: int,
@@ -290,7 +305,6 @@ def prefer_sparse(
     plan = checked.plan
     if plan.state_mode != "statevector":
         raise ValueError("automatic readout requires a statevector plan")
-    program, _ = checked._inspect()
     bound = (
         support_bound(program.instructions, program.n_wires)
         if plan.device in ("cpu", "cuda:0")
