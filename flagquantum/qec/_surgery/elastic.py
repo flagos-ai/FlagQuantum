@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from flagquantum.qec._surgery.controller import _Controller, _Timing
 from flagquantum.qec._surgery.execution import _emit_instructions
 from flagquantum.qec._surgery.hybrid import _Hybrid
 from flagquantum.qec._surgery.parallel import _Parallel
@@ -17,7 +18,9 @@ _Row = dict[str, Any]
 
 
 def _dispatch(
-    plan: _Row, arrivals: list[tuple[int, int, int]]
+    plan: _Row,
+    arrivals: list[tuple[int, int, int]],
+    controller: _Controller | None = None,
 ) -> tuple[list[_Row], int, int]:
     """Start ready gates in lowered order. Observe only released states."""
     capacity = plan["factory_levels"][-1]["lanes"]
@@ -29,7 +32,11 @@ def _dispatch(
     corridor: dict[int, int] = {}
     now = peak = stock = 0
     scheduled = []
-    while pending:
+    while pending or (controller and controller.pending):
+        if controller:
+            controller.process(now, slots, wire, corridor)
+            if controller.missed:
+                return [], peak, stock
         while releases and releases[0][0] <= now:
             inventory.append(releases.popleft())
         # A gate waiting for supply must not block independent gates behind it.
@@ -51,6 +58,9 @@ def _dispatch(
             slot = slots.index(min(slots))
             end = now + op["end"] - op["start"]
             row = dict(op, start=now, end=end, slot=slot)
+            row.pop("feedback_extension", None)
+            if controller:
+                controller.submit(row)
             if magic:
                 ready, batch, lane = inventory.popleft()
                 row.update(batch=batch, lane=lane, produced=ready)
@@ -69,14 +79,16 @@ def _dispatch(
         future = [t for t in slots if t > now]
         if releases:
             future.append(releases[0][0])
+        if controller and controller.pending:
+            future.append(controller.pending[0][0])
         if pending and not future:
             return [], peak, stock
-        if pending:
+        if pending or (controller and controller.pending):
             now = min(future)
     return scheduled, peak, stock
 
 
-def _schedules(plan: _Row, shots: int, pipeline: _Pipeline):
+def _schedules(plan: _Row, shots: int, pipeline: _Pipeline, timing: _Timing):
     """Batch trajectories by heralded availability, never by hidden faults."""
     top = plan["factory_levels"][-1]
     width = top["lanes"]
@@ -98,7 +110,8 @@ def _schedules(plan: _Row, shots: int, pipeline: _Pipeline):
         arrivals = [
             (int(t), *divmod(j, width)) for j, t in enumerate(pattern) if t >= 0
         ]
-        ops, peak, stock = _dispatch(plan, arrivals)
+        controller = _Controller(plan, timing) if timing.enabled else None
+        ops, peak, stock = _dispatch(plan, arrivals, controller)
         errors = {}
         carried = 0
         for op in ops:
@@ -112,7 +125,7 @@ def _schedules(plan: _Row, shots: int, pipeline: _Pipeline):
                 carried += len(rows)
             z = pipeline.store(-1, hidden[rows, j], np.full(len(rows), age))
             errors[op["index"]] = z.astype(np.uint8)
-        yield ops, peak, stock, carried, errors, len(rows)
+        yield ops, peak, stock, carried, errors, len(rows), controller
 
 
 def _run_elastic(
@@ -127,6 +140,7 @@ def _run_elastic(
     max_bond: int,
     faults: list[_Row],
     trace: bool,
+    timing: _Timing,
 ) -> _Row:
     if not plan["magic_states"]:
         raise ValueError("elastic execution requires magic-state demand")
@@ -144,7 +158,29 @@ def _run_elastic(
     groups = []
     peak_stock = peak_parallel = peak_bond = carried = faulty = completed = 0
     rng = np.random.default_rng([seed, 1503])
-    for ops, peak, stock, reused, errors, size in _schedules(plan, shots, pipeline):
+    timeouts = 0
+    responses: Counter[int] = Counter()
+    totals: Counter[str] = Counter(
+        rounds=0, queue_cycles=0, service_cycles=0, extra_cycles=0
+    )
+    for ops, peak, stock, reused, errors, size, controller in _schedules(
+        plan, shots, pipeline, timing
+    ):
+        if controller:
+            for job in controller.jobs:
+                responses[job["response_cycles"]] += size
+                for key in ("rounds", "queue_cycles", "service_cycles", "extra_cycles"):
+                    totals[key] += size * job[key]
+            if controller.missed:
+                timeouts += size
+            if trace and not ops:
+                groups.append(
+                    dict(
+                        shots=size,
+                        aborted="deadline" if controller.missed else "supply",
+                        controller_jobs=controller.jobs,
+                    )
+                )
         peak_stock = max(peak_stock, stock)
         if not ops:
             continue
@@ -165,7 +201,9 @@ def _run_elastic(
             trace=trace,
         )
         machine.resource_errors = errors
-        result = machine.execute(_emit_instructions(runtime), workers)
+        result = machine.execute(
+            _emit_instructions(runtime, retimed=timing.enabled), workers
+        )
         samples.update(result["sample_counts"])
         probs += size * np.asarray(result["one_probabilities"])
         frame_x += result["frame_x_counts"]
@@ -187,6 +225,7 @@ def _run_elastic(
                     shots=size,
                     cycles=cycles,
                     operations=ops,
+                    **(dict(controller_jobs=controller.jobs) if controller else {}),
                     one_probabilities=result["one_probabilities"],
                     sample_counts=result["sample_counts"],
                     feedback=result["feedback"],
@@ -204,14 +243,27 @@ def _run_elastic(
         noise=factory_noise,
         stages=pipeline.stages,
         completed_shots=completed,
-        aborted_shots=shots - completed,
+        aborted_shots=shots - completed - timeouts,
         raw_states=15 * pipeline.stages[0]["attempts"],
         inventory_capacity=stage["lanes"],
         peak_inventory=peak_stock,
         cross_batch_deliveries=carried,
         faulty_deliveries=faulty,
     )
+    control = {}
+    if timing.enabled:
+        control["controller"] = dict(
+            controller_latency=timing.latency,
+            decoder_rounds_per_cycle=timing.rate,
+            feedback_deadline=timing.deadline,
+            timeout_shots=timeouts,
+            jobs=sum(responses.values()),
+            response_histogram={str(k): v for k, v in sorted(responses.items())},
+            max_response=max(responses, default=None),
+            **totals,
+        )
     return dict(
+        **control,
         mode="hybrid",
         shots=shots,
         seed=seed,

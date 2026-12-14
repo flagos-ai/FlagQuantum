@@ -407,13 +407,16 @@ def iter_surgery_instructions(plan: _Row) -> Iterator[_Row]:
     yield from _emit_instructions(plan)
 
 
-def _emit_instructions(plan: _Row) -> Iterator[_Row]:
+def _emit_instructions(plan: _Row, *, retimed: bool = False) -> Iterator[_Row]:
     """Expand checked templates for either static or dispatched operations."""
 
     def events(op: _Row) -> Iterator[tuple[int, int, int, _Row]]:
+        shift = 0
         for ins in plan["templates"][op["template"]]:
-            start = op["start"] + ins["start"]
-            end = op["start"] + ins["end"]
+            start = op["start"] + ins["start"] + shift
+            if retimed and ins["op"] == "feedback":
+                shift += op.get("feedback_extension", {}).get(ins["frame"], 0)
+            end = op["start"] + ins["end"] + shift
             event = dict(
                 ins,
                 start=start,

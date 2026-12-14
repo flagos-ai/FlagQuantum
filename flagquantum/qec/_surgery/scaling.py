@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.qec._surgery.controller import _Timing
 from flagquantum.qec._surgery.design import _positive, optimize_surgery_resources
 from flagquantum.qec._surgery.execution import compile_surgery_execution
 from flagquantum.qec._surgery.optimizer import _lower_bound
@@ -30,6 +31,7 @@ def _measure(result: _Row, expected: str, choices: int) -> _Row:
     samples = result["sample_counts"]
     shots = result["shots"]
     lost = result.get("factory", {}).get("aborted_shots", 0)
+    lost += result.get("controller", {}).get("timeout_shots", 0)
     if sum(samples.values()) + lost != shots:
         raise RuntimeError("incomplete logical samples")
     failures = lost + sum(
@@ -53,6 +55,7 @@ def _measure(result: _Row, expected: str, choices: int) -> _Row:
         upper=hi,
         mean_bit_error=mean,
         peak_bond=result.get("peak_bond"),
+        **({"controller": result["controller"]} if "controller" in result else {}),
         **(
             dict(factory=result["factory"], output_errors=failures - lost)
             if "factory" in result
@@ -73,6 +76,9 @@ def select_surgery_distance(
     factory_noise: float | None = None,
     pooled: bool = False,
     elastic: bool = False,
+    controller_latency: int = 0,
+    decoder_rounds_per_cycle: int | None = None,
+    feedback_deadline: int | None = None,
     final_lanes: tuple[int, ...] | None = None,
     retry_plans: tuple[tuple[int, ...], ...] | None = None,
     shots: int = 1024,
@@ -129,6 +135,8 @@ def select_surgery_distance(
     ):
         raise ValueError("invalid seed, shots, decoder window, workers or bond limit")
     grid = sorted(set(distances))
+    timing = _Timing(controller_latency, decoder_rounds_per_cycle, feedback_deadline)
+    timing.validate(elastic)
     if type(elastic) is not bool or (elastic and factory_noise is None):
         raise ValueError("elastic selection requires factory_noise")
     joint = final_lanes is not None or retry_plans is not None
@@ -191,6 +199,9 @@ def select_surgery_distance(
             factory_noise=factory_noise,
             pooled=pooled,
             elastic=elastic,
+            controller_latency=controller_latency,
+            decoder_rounds_per_cycle=decoder_rounds_per_cycle,
+            feedback_deadline=feedback_deadline,
             workers=workers,
             window=window,
             commit=commit,
@@ -245,6 +256,15 @@ def select_surgery_distance(
             else {}
         ),
         **({"elastic": True} if elastic else {}),
+        **(
+            dict(
+                controller_latency=controller_latency,
+                decoder_rounds_per_cycle=decoder_rounds_per_cycle,
+                feedback_deadline=feedback_deadline,
+            )
+            if timing.enabled
+            else {}
+        ),
         comparisons=comparisons,
         confidence=0.95,
         expected=expected,

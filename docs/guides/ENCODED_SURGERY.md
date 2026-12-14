@@ -2035,3 +2035,77 @@ demand from 122880 to 184320. There were 767 cross-batch deliveries.
 Of 3918 completions, 371 took 137 cycles and the rest took 119. These
 are finite simulations. The two policies consume random draws differently.
 Small observed differences in failure rates may be sampling variation.
+
+### Shared feedback decoder and response deadlines
+
+For elastic runs, `run_surgery_vm` and `select_surgery_distance` accept
+three optional integer parameters. Defaults keep the previous execution
+model. Both CLI examples expose the same settings, including the independent
+replay after selection.
+
+```sh
+python -m examples.qec.surgery_vm --plan selected.json.gz --mode hybrid \
+  --elastic --factory-noise 0.001 --noise 0.001 --shots 128 --trace \
+  --controller-latency 1 --decoder-rounds-per-cycle 8 \
+  --feedback-deadline 6 --output timed.json
+```
+
+* `decoder_rounds_per_cycle` is the positive throughput of a single
+  first-in, first-out decoder shared across injection lanes in one shot.
+  Each A or Y readout submits all five syndrome blocks at once. At
+  distance d this reserves ceil(5d / throughput) cycles. Omitting the
+  parameter gives zero service time. Simultaneous requests use lowered
+  gate index order. VM worker count controls host parallelism only.
+* `controller_latency` is the nonnegative delay after decoding, default
+  zero. Communication for one job can overlap decoding of the next.
+* `feedback_deadline` is the maximum allowed interval from resource
+  readout to availability of the decision. It includes queueing, service
+  and post-decode latency. Equality passes. The default has no deadline.
+  A missed reservation aborts the shot immediately upon admission to
+  the queue. This conservative check also reserves conditional Y jobs
+  when their quantum branch will be skipped.
+
+Only response time beyond the plan's feedback allowance extends a gate.
+The dispatcher holds the affected wires, workspace and route until the
+updated end. It shifts subsequent readouts and operations and simulates
+the longer histories, including storage of waiting resources. Jobs enter
+the queue in readout order even when their gates started in a different
+order. Independent lanes can continue. No deadline is applied to the
+unused portion of an existing feedback allowance.
+
+The `controller` report counts reservations through the first failure,
+including the job that would violate the deadline. The response histogram
+and sums of queue, service and extra cycles count jobs across all shots.
+Overlapping waits must not be summed to infer the elapsed circuit time.
+Use `mean_cycles` for completion time conditional on success of scheduling.
+With tracing, `schedules[].controller_jobs` gives per-group readout times,
+response components and deadline status. The VM partitions requested
+shots into completed shots, `factory.aborted_shots` for exhausted supply
+and `controller.timeout_shots` for missed reservations. The selector
+adds both abort categories to completed output mismatches. The first
+observed failure determines the category, so a tighter deadline can
+reduce the number of shots reaching a later supply failure.
+
+This model covers injection feedback only. It omits competing background
+decoder traffic, partial decoding before readout, transport contention
+and hardware-specific execution times. The results describe simulated
+capacity requirements, without measuring wall-clock decoder throughput.
+
+#### Example with concurrent injections
+
+Two independent wires each apply H, T, T-dagger and H. Use distance 3,
+two lanes, two attempts, two parallel slots, zero planner noise and
+0.001 for both execution rates. The 512 shots use seed 2026. With one
+cycle of post-decode latency and a six-cycle deadline, two simultaneous
+15-round jobs need a throughput of at least eight rounds per cycle.
+At seven, each job takes three cycles and the second response takes
+seven. At eight, each takes two and the second response takes five.
+A sweep of integer rates 1 through 15 first observed zero missed
+reservations at eight. Other circuits may have different bursts.
+
+With throughput five, disabling the deadline yielded 25 supply failures
+and 138 wrong outputs. Enforcing the deadline yielded 409 timeouts,
+12 supply failures and 24 wrong outputs. At throughput 15 with the
+deadline, there were no timeouts, 25 supply failures and 127 wrong
+outputs. These counts illustrate why reported completion time alone
+cannot establish reliability.

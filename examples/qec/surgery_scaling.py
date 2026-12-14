@@ -41,6 +41,9 @@ def main() -> None:
         action="store_true",
         help="Pool across batches and dispatch gates at runtime",
     )
+    parser.add_argument("--controller-latency", type=int, default=0)
+    parser.add_argument("--decoder-rounds-per-cycle", type=int)
+    parser.add_argument("--feedback-deadline", type=int)
     parser.add_argument("--noise", type=float, default=0.001)
     parser.add_argument("--physical-qubit-budget", type=int, default=1000000)
     parser.add_argument("--final-lanes", type=int, nargs="+")
@@ -71,6 +74,9 @@ def main() -> None:
         factory_noise=args.factory_noise,
         pooled=args.pooled,
         elastic=args.elastic,
+        controller_latency=args.controller_latency,
+        decoder_rounds_per_cycle=args.decoder_rounds_per_cycle,
+        feedback_deadline=args.feedback_deadline,
         distances=tuple(args.distances),
         final_lanes=tuple(args.final_lanes) if args.final_lanes else None,
         retry_plans=tuple(map(tuple, args.retry_plan)) if args.retry_plan else None,
@@ -90,6 +96,9 @@ def main() -> None:
             factory_noise=args.factory_noise,
             pooled=args.pooled,
             elastic=args.elastic,
+            controller_latency=args.controller_latency,
+            decoder_rounds_per_cycle=args.decoder_rounds_per_cycle,
+            feedback_deadline=args.feedback_deadline,
             seed=fresh_seed,
             workers=args.workers,
         )
@@ -105,10 +114,14 @@ def main() -> None:
                 mean_cycles=replay["mean_cycles"],
                 cycle_histogram=replay["cycle_histogram"],
             )
+        if "controller" in replay:
+            report["holdout"]["controller"] = replay["controller"]
         if "factory" in replay:
             report["holdout"]["factory"] = replay["factory"]
             report["holdout"]["output_errors"] = (
-                failures - replay["factory"]["aborted_shots"]
+                failures
+                - replay["factory"]["aborted_shots"]
+                - replay.get("controller", {}).get("timeout_shots", 0)
             )
     args.output.mkdir(parents=True, exist_ok=False)
     if plan is not None:

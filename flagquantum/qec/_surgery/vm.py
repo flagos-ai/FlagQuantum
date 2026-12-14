@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery.controller import _Timing
 from flagquantum.qec._surgery.execution import iter_surgery_instructions
 from flagquantum.qec._surgery.feedback import _fault
 from flagquantum.qec._surgery.probe import _Probe, _Program
@@ -355,6 +356,9 @@ def run_surgery_vm(
     factory_noise: float | None = None,
     pooled: bool = False,
     elastic: bool = False,
+    controller_latency: int = 0,
+    decoder_rounds_per_cycle: int | None = None,
+    feedback_deadline: int | None = None,
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
@@ -371,6 +375,8 @@ def run_surgery_vm(
     dispatch accepted outputs across lanes at fixed batch deadlines.
     Elastic execution pools across batches and retimes independent gates.
     It requires hybrid mode, a factory rate and a plan with magic demand.
+    Optional controller timing reserves serial decode service at readout
+    and a fixed response latency. Deadlines include queueing and service.
     Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
@@ -396,6 +402,8 @@ def run_surgery_vm(
         raise ValueError("workers must be between 1 and 10")
     if type(pooled) is not bool or (pooled and factory_noise is None):
         raise ValueError("pooled requires factory_noise and a boolean flag")
+    timing = _Timing(controller_latency, decoder_rounds_per_cycle, feedback_deadline)
+    timing.validate(elastic)
     if type(elastic) is not bool or (
         elastic and (events is not None or factory_noise is None)
     ):
@@ -441,6 +449,7 @@ def run_surgery_vm(
                     max_bond,
                     list(faults),
                     trace,
+                    timing,
                 )
             supply, errors = _sample_factory(plan, shots, seed, factory_noise, pooled)
             shots = supply["completed_shots"]

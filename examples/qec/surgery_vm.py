@@ -37,6 +37,9 @@ def main() -> None:
         action="store_true",
         help="Pool across batches and dispatch gates at runtime",
     )
+    parser.add_argument("--controller-latency", type=int, default=0)
+    parser.add_argument("--decoder-rounds-per-cycle", type=int)
+    parser.add_argument("--feedback-deadline", type=int)
     parser.add_argument("--noise", type=float, default=0)
     parser.add_argument("--shots", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
@@ -59,6 +62,9 @@ def main() -> None:
         factory_noise=args.factory_noise,
         pooled=args.pooled,
         elastic=args.elastic,
+        controller_latency=args.controller_latency,
+        decoder_rounds_per_cycle=args.decoder_rounds_per_cycle,
+        feedback_deadline=args.feedback_deadline,
         shots=args.shots,
         seed=args.seed,
         trace=args.trace,
