@@ -1,5 +1,8 @@
 """Experimental QEC entry points; implementations belong to QEC."""
 
+from flagquantum.qec._surgery.design import (
+    optimize_surgery_resources as optimize_surgery_resources,
+)
 from flagquantum.qec._surgery.optimizer import optimize_surgery as optimize_surgery
 from flagquantum.qec._surgery.runtime import run_surgery as run_surgery
 from flagquantum.qec._surgery.scale import (
@@ -18,4 +21,5 @@ __all__ = (
     "run_surgery",
     "optimize_surgery",
     "estimate_surgery_resources",
+    "optimize_surgery_resources",
 )

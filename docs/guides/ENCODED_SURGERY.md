@@ -1184,3 +1184,114 @@ Entries are predicted cycles. At 1000 wires the three configurations
 reserve 471614, 528314 and 673312 physical qubits respectively. The
 widest adder reaches its dependency-only critical path in the last
 configuration. Further factory throughput cannot shorten that path.
+
+## Selecting routed designs for wide programs
+
+`optimize_surgery_resources` adds budgeted design search to the wide
+scheduler. Use it for an analytical comparison. For small circuits that
+need a sampled fidelity screen, use `optimize_surgery` instead. The two
+error criteria are different.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import optimize_surgery_resources
+
+program = fq.Circuit(1000)
+for wire in range(1000):
+    program.h(wire).t(wire)
+report = optimize_surgery_resources(
+    program, physical_qubit_budget=8_000_000, error_budget=0.01,
+    physical_error=0.001, raw_state_error=0.001, cycle_ns=1000,
+)
+if report["selected"] is not None:
+    choice = report["selected"]
+    print(choice["layout"], choice["factory_counts"], choice["cycles"])
+else:
+    print(report["status"], report["minimum_physical_qubits"])
+```
+
+Lower the program once. Compare data distances 23, 25, 27 and 29, up to
+16 or 64 simultaneous gates, one or four final lanes, two placements
+and five retry plans. Each tuple in `retry_plans` lists the maximum
+attempts including the initial attempt, from raw inputs to final states.
+The defaults are (4,), (5,), (7,), (5, 2) and (7, 2). Both the number
+of levels and the retry limits are configurable. Each upstream stage
+has eight times as many lanes and a distance two less than the next
+stage, down to three. Without T gates the factory is removed.
+
+### Placement and timing
+
+Data occupy odd row and column coordinates. The grid has ceil(sqrt(n))
+data columns and enough rows for all wires, with intervening tracks and
+an outer border. Number wires in row order or reverse every other row.
+A CX uses the horizontal track above the control and, if required, the
+vertical track left of the target. T delivery uses the vertical track
+left of its destination from an ideal top-edge distribution bus. Other
+operations use local workspaces. Charge d cycles per visited corridor
+tile for T delivery and twice that for a round-trip CX. Reserve all
+visited tiles for the full gate duration. Shared routes serialize in
+lowered order. This policy can delay otherwise independent gates.
+
+Use `trace=True` for the winner's operations. Each corridor entry is
+a row-major cell ID, decoded using divmod with the layout width.
+`transfer_gate_cycles` sums transfer costs across gates and can exceed
+elapsed cycles due to overlap. The score uses the scheduled makespan.
+
+### Retry and error model
+
+Within a stage every lane reserves all its attempts, keeping the first
+accepted result in a dedicated tile. Reserve fresh inputs for each
+attempt. A cap of a adds a minus one single-attempt periods to the
+first-output time and multiplies the period by a. The next stage uses
+this updated timing. `raw_state_capacity` counts reserved raw inputs
+through the last requested output batch. It is not expected consumption.
+
+The model score is the sum of three terms. It can exceed one.
+
+- `tile_error` sums the Gidney-Fowler logical rate per tile-cycle over
+  the full schedule, including idle grid cells, workspaces, inventory,
+  staging, retry storage and factory footprints at their own distances.
+  Convert each stage's factory footprint to whole tiles, rounding up.
+- `retry_exhaustion` sums the rejection probability raised to each
+  attempt cap over the lane jobs reserved at all levels.
+- `magic_error` multiplies T demand by the final conditional error.
+  The illustrative channel assumes 15 independent inputs. It rejects
+  exactly one or two faulty inputs and counts all higher weights as
+  accepted errors. The next stage uses this conditional error as its
+  input rate. Logical tile faults are charged separately.
+
+These are planning assumptions. This proxy does not simulate the
+distillation circuit, correlated noise, hardware control, distance
+conversion or physical factory-to-bus placement. The error budget
+screens modeled costs and cannot certify output fidelity.
+
+Skip schedules above the physical budget. Among remaining candidates
+with scores at most the error budget, minimize cycles, then qubits,
+then error score. If no candidate qualifies the selection is null.
+The status distinguishes an insufficient footprint budget from an
+insufficient error budget on the searched grid.
+
+### Reproduce the design search
+
+```sh
+python -m examples.qec.surgery_design --output designs.json
+python -m examples.qec.surgery_design --error-budget 0.001 --output tighter.json
+```
+
+Both commands use the same 1000-wire programs and a limit of eight
+million physical qubits. Use fresh output paths. The assumed cycle
+duration is one microsecond.
+
+The local runs evaluated 160 designs per circuit and budget before
+qubit pruning. All four winners used snake placement and 16 slots.
+
+| Workload | Error budget | Distance | Lanes | Attempts | Physical qubits | Reserved cycles | Score |
+| --- | ---: | ---: | --- | --- | ---: | ---: | ---: |
+| Ripple carry | 1% | 25 | 4 | 7 | 5406650 | 18652857 | 0.4005% |
+| Ripple carry | 0.1% | 27 | 32 / 4 | 5 / 2 | 7024482 | 20143225 | 0.0834% |
+| Ising | 1% | 23 | 4 | 4 | 4576218 | 1105733 | 0.4532% |
+| Ising | 0.1% | 25 | 32 / 4 | 5 / 2 | 6014770 | 5519269 | 0.0744% |
+
+Pairs in the table list upstream and final stages in order. These
+cycle counts include routing and reserved retries. The all-to-all
+example above omits those terms and uses different distances.

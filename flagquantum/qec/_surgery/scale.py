@@ -19,7 +19,9 @@ from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 
 
 def _pipeline(
-    distances: tuple[int, ...], counts: tuple[int, ...]
+    distances: tuple[int, ...],
+    counts: tuple[int, ...],
+    attempts: tuple[int, ...] | None = None,
 ) -> list[dict[str, int]]:
     """Group complete upstream batches and reserve a staging buffer per level."""
     levels = []
@@ -34,8 +36,10 @@ def _pipeline(
             first += (batches - 1) * period
             buffer = inputs * 2 * distances[index - 1] ** 2
         latency = 6 * d
-        first += latency
+        slots = attempts[index] if attempts else 1
         period = max(latency, batches * period)
+        first += latency + (slots - 1) * period
+        period *= slots
         levels.append(
             dict(
                 distance=d,
@@ -59,6 +63,8 @@ def _schedule(
     slots: int,
     levels: list[dict[str, int]],
     trace: bool,
+    paths: list[tuple[int, ...]] | None = None,
+    hop_cycles: int = 0,
 ) -> dict[str, Any]:
     """Dispatch the earliest source index that has both operands and supply."""
     ops = dag.program.instructions
@@ -73,17 +79,26 @@ def _schedule(
     def ready(i: int) -> None:
         heapq.heappush(injections if ops[i].name == "t" else ordinary, i)
 
+    last_use: dict[int, int] = {}
+    costs = []
     for item in dag.instructions:
         i = item.instruction_index
-        pending.append(len(item.predecessors))
-        for parent in item.predecessors:
+        parents = set(item.predecessors)
+        path = paths[i] if paths else ()
+        for cell in path:
+            if cell in last_use:
+                parents.add(last_use[cell])
+            last_use[cell] = i
+        cost = durations[ops[i].name] + len(path) * hop_cycles * (
+            2 if ops[i].name == "cx" else 1
+        )
+        costs.append(cost)
+        pending.append(len(parents))
+        for parent in parents:
             children[parent].append(i)
         if not pending[i]:
             ready(i)
-        ends.append(
-            max((ends[p] for p in item.predecessors), default=0)
-            + durations[ops[i].name]
-        )
+        ends.append(max((ends[p] for p in parents), default=0) + cost)
 
     now = peak = stock = batches = blocked = 0
     next_output = levels[-1]["first_output"] if levels else 0
@@ -108,7 +123,7 @@ def _schedule(
                 remaining -= 1
             else:
                 i = heapq.heappop(ordinary)
-            end = now + durations[ops[i].name]
+            end = now + costs[i]
             heapq.heappush(running, (end, i))
             if trace:
                 history.append(
@@ -119,6 +134,7 @@ def _schedule(
                         wires=ops[i].wires,
                         start=now,
                         end=end,
+                        **({"corridor": paths[i]} if paths is not None else {}),
                     )
                 )
         peak = max(peak, len(running))
@@ -136,6 +152,28 @@ def _schedule(
         output_batches=batches,
         **({"operations": history} if trace else {}),
     )
+
+
+def _prepare(source: object) -> tuple[CircuitSchedule, list[int]]:
+    ir = ensure_circuit_ir(source)
+    if any(
+        any(
+            k in op.metadata
+            for k in ("conditions", "condition_clauses", "is_dynamic", "is_channel")
+        )
+        for op in ir
+    ):
+        raise CapabilityError("expected static unconditional gates")
+    program, owners = _lower(
+        ir, max_added_operations=max(256, 16 * len(ir.instructions))
+    )
+    dag = schedule_circuit_dependencies(program, target_snapshot_id="parallel_surgery")
+    return dag, owners
+
+
+def _durations(distance: int, feedback_cycles: int) -> dict[str, int]:
+    inject = 5 * distance + feedback_cycles
+    return dict(i=1, x=1, y=1, z=1, h=distance, cx=5 * distance, s=inject, t=2 * inject)
 
 
 def estimate_surgery_resources(
@@ -186,25 +224,12 @@ def estimate_surgery_resources(
     ):
         raise ValueError("cycle_ns must be positive and finite")
     ir = ensure_circuit_ir(source)
-    if any(
-        any(
-            k in op.metadata
-            for k in ("conditions", "condition_clauses", "is_dynamic", "is_channel")
-        )
-        for op in ir
-    ):
-        raise CapabilityError("expected static unconditional gates")
-    program, owners = _lower(
-        ir, max_added_operations=max(256, 16 * len(ir.instructions))
-    )
-    dag = schedule_circuit_dependencies(program, target_snapshot_id="parallel_surgery")
+    dag, owners = _prepare(ir)
+    program = dag.program
     counts = Counter(op.name for op in program)
     slots = min(max_parallel or ir.n_wires, ir.n_wires)
     levels = _pipeline(factory_distances, factory_counts) if counts["t"] else []
-    inject = 5 * distance + feedback_cycles
-    durations = dict(
-        i=1, x=1, y=1, z=1, h=distance, cx=5 * distance, s=inject, t=2 * inject
-    )
+    durations = _durations(distance, feedback_cycles)
     timing = _schedule(dag, owners, durations, slots, levels, trace)
     batches = timing["output_batches"]
     needed = counts["t"]
