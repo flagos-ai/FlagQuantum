@@ -2,6 +2,9 @@
 
 from flagquantum.qec._surgery.optimizer import optimize_surgery as optimize_surgery
 from flagquantum.qec._surgery.runtime import run_surgery as run_surgery
+from flagquantum.qec._surgery.scale import (
+    estimate_surgery_resources as estimate_surgery_resources,
+)
 from flagquantum.qec.decoders.sparse_blossom import (
     SparseBlossomDecoder as SparseBlossomDecoder,
 )
@@ -14,4 +17,5 @@ __all__ = (
     "run_stim_matching_experiment",
     "run_surgery",
     "optimize_surgery",
+    "estimate_surgery_resources",
 )

@@ -1101,3 +1101,86 @@ raise an error. This is an offline simulation search and may be slow.
 - A null selection with `insufficient_budget` means no footprint fits.
   With `insufficient_fidelity`, no in-budget option passed the statistical
   screen. Neither result rules out solutions beyond the search grid.
+
+## Wide-circuit resource estimates
+
+Use the experimental analytical entry point for static Clifford+T programs
+that exceed the six-wire trajectory limit. This path constructs no dense
+state or unitary. The simulator and its fidelity optimizer retain their
+existing scope. For compound operations such as CCX, first choose an
+explicit Clifford+T decomposition.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import estimate_surgery_resources
+
+circuit = fq.Circuit(1000)
+for wire in range(1000):
+    circuit.h(wire).t(wire)
+report = estimate_surgery_resources(
+    circuit, distance=15, max_parallel=64,
+    factory_distances=(7, 15), factory_counts=(64, 8),
+    physical_qubit_budget=700000, cycle_ns=1000,
+)
+print(report["status"], report["cycles"], report["qubits"])
+```
+
+The compiler supplies per-wire predecessors after lowering. The dispatcher
+processes completions and factory deliveries before gate starts at the same
+cycle. It gives the earliest eligible lowered index priority and skips a
+waiting T when an independent operation can run. Each gate takes one slot.
+The default slot count equals the wire count. Set `trace=True` to include
+start and end cycles, wires and source indices. With G lowered operations
+and E dependencies, dispatch takes O(E + G log G) time and O(G + E) space.
+
+A Pauli or identity costs one cycle, H costs d and CX costs 5d. An S
+injection costs 5d plus the feedback delay. Each T reserves twice that
+duration to include a conditional S. Lowered adjoints also pay for their
+explicit correction gates. The report gives the dependency-only critical
+path, the serial gate sum, actual peak concurrency and the scheduled
+makespan. Supply-blocked cycles count elapsed intervals with at least one
+free slot and a ready T lacking stock. They can overlap other work.
+
+Factory tuples run from raw inputs to the final outputs. Each 15-to-1
+lane consumes 15 states and emits one after six times its code distance
+in cycles. For n downstream lanes and m upstream lanes, collect
+b = ceil(15n/m) complete upstream batches, discarding any excess. Add
+(b - 1) upstream periods and the downstream processing latency to the
+upstream first-output time. The new period is the larger of b upstream
+periods and the downstream latency. Faster upstream production is paced
+to this demand. Each new final batch replaces unused inventory. Counts
+cover batches delivered through the last T request, excluding unfinished
+work. The model assumes unlimited raw supply, successful distillation,
+free distance conversion, all-to-all connectivity and no physical routing.
+
+A tile costs twice its squared distance. Reserve one data tile per wire,
+two work tiles per slot, a data-distance inventory tile per final lane,
+and 15 upstream-distance staging tiles per downstream lane. Factory
+footprints use FifteenToOneFactory. Programs without T gates reserve no
+factories or buffers. A budget marks oversized designs as `over_budget`
+while retaining the estimate. Timing and space do not imply fidelity.
+
+### Reproduce the wide examples
+
+```sh
+python -m examples.qec.surgery_scale --widths 100 1000 --output scale.json
+```
+
+Use a new output path. Each adder uses two equally sized registers, a
+carry wire and an overflow wire. Each CCX uses the compiler's seven-T
+decomposition. The open Ising chain uses four first-order steps of
+nearest-neighbor ZZ rotations and transverse X rotations by pi/4.
+Data distance is 15, stage distances are 7 and 15, and each final lane
+has eight first-stage lanes. Each cycle is modeled as one microsecond.
+
+| Wires | Workload | 1 slot, 1 final lane | 64 slots, 1 final lane | 64 slots, 8 final lanes |
+| ---: | --- | ---: | ---: | ---: |
+| 100 | Ripple carry | 190391 | 132931 | 129731 |
+| 100 | Ising | 193984 | 71893 | 9253 |
+| 1000 | Ripple carry | 1938191 | 1351081 | 1318631 |
+| 1000 | Ising | 1950784 | 719893 | 90253 |
+
+Entries are predicted cycles. At 1000 wires the three configurations
+reserve 471614, 528314 and 673312 physical qubits respectively. The
+widest adder reaches its dependency-only critical path in the last
+configuration. Further factory throughput cannot shorten that path.
