@@ -911,3 +911,69 @@ rows set feedback delay to zero. The last row omits window and commit.
 The delayed sliding run buffered up to 25 rounds with a nominal window
 of nine. Each fidelity standard error was about 0.005. The comparison
 cannot resolve small accuracy differences or establish a routing benefit.
+
+## Running surgery from the experimental SDK
+
+Install the local wheel with the `stim` and `pymatching` extras. The runner
+ships inside the package and takes a Circuit or CircuitIR with one to six
+wires, zero input and static Clifford+T operations. The stable root API is
+unchanged. The benchmark and CLI below run from a source checkout.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import run_surgery
+
+result = run_surgery(
+    fq.Circuit(2).h(0).cx(0, 1), shots=1000, window=9, commit=3,
+    syndrome_bytes=524288, route=True, feedback_cycles=2,
+)
+print(result["mean_state_fidelity"], result["mean_cycles"])
+```
+
+With a positive window, `syndrome_bytes` caps the retained uint8 detector
+history per batch. The decoder first computes how many columns a trajectory
+needs, including delayed commits across long edges. It rejects budgets
+below that minimum and splits larger shot counts into batches. Inspect
+`syndrome_buffer_bytes`, `decoder_batch_shots`, `decoder_batches` and
+`peak_rounds` in each noisy window. Batch boundaries affect random streams.
+The budget excludes incoming arrays, simulator state, matching graphs,
+solver workspace and Python overhead. Long dependencies can still require
+history proportional to circuit length.
+
+Pass `--topology mesh.json` to `python -m examples.qec.surgery_runtime`
+alongside `--window 9 --commit 3 --syndrome-bytes 524288`. The JSON object
+accepts either or both of the following undirected allowlists.
+
+- `tile_links` lists adjacent coordinate pairs. For a two-wire CX,
+  `{"tile_links":[[[3,1],[2,1]],[[2,1],[2,0]],[[2,0],[1,0]],[[1,0],[1,1]]]}`
+  permits the transfers and both seam connections. Supplying this list
+  enables routing. Disconnected layouts fail.
+- `couplings` lists physical probe wire pairs such as `[[0,1],[1,2]]`.
+  The runner checks CX and SWAP operations in the adaptive probe windows,
+  including repeated checks. Missing pairs fail. This check assumes the
+  existing wire assignment and does not synthesize a device mapping.
+
+## Known-answer algorithm benchmarks
+
+```sh
+python -m examples.qec.surgery_benchmark --shots 1000 --noise 0.001 --syndrome-bytes 524288 --output algorithms.json
+```
+
+Use a new output path. Each case checks the full register against a dense
+unitary and 16 noiseless trajectories before simulating noise. All three
+clean fidelities were one within rounding. The local distance-three run
+used seeds 930 through 932, a nine-round window, three-round commits,
+two feedback cycles and a mesh missing the link from (2,1) to (3,1).
+Only tile connectivity was constrained in this benchmark.
+
+| Algorithm | Target | Mean fidelity ± standard error | Mean cycles | Peak history bytes | Peak rounds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bernstein-Vazirani | 1010 | 0.9820 ± 0.0042 | 70 | 524032 | 42 |
+| Grover | 11 | 0.9780 ± 0.0046 | 68 | 232000 | 13 |
+| Phase estimation | 011 | 0.6826 ± 0.0143 | 458.2 | 523920 | 214 |
+
+The targets include the restored oracle ancilla for secret 101 and the
+eigenstate wire for phase 1/4. Fidelity here averages the probability of
+the target state across trajectories. These are hybrid simulation results
+with idealized boundaries and modeled cycle counts. A single distance
+and noise point cannot establish error suppression with increasing distance.
