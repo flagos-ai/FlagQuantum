@@ -1821,3 +1821,68 @@ An independent d=11 check using a separate seed produced 3 failures in
 1.0145%, just above the 1% target. The screening decision therefore
 passes while the independent check alone is inconclusive. The second
 batch was excluded from the selection and the five-distance intervals.
+
+### Single-stage A-state supply during hybrid execution
+
+Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to
+sample the reserved factory slots. Omit it to keep ideal resource inputs.
+Both the selection and the independent replay accept the same rate.
+
+```sh
+python -m examples.qec.surgery_vm --plan selected.json.gz --mode hybrid \
+  --noise 0.001 --factory-noise 0.001 --workers 2 --shots 1024 \
+  --seed 1636767308333337990 --output noisy-supply.json
+```
+
+The rate feeds the existing five-logical-wire 15-to-1 density-matrix
+model. Projecting four checks onto plus gives the acceptance probability
+and the normalized output state. The simulator twirls this state in the
+A basis, sampling an unheralded Z with probability
+`1 - <A|rho|A>`. During injection that Z propagates to the control
+without telling the decoder. This approximation drops off-diagonal
+coherence in the A basis. Y inputs and reference boundaries remain ideal.
+Multi-stage supply and non-hybrid modes reject this option.
+
+Every requested lane draws independent attempts up to the plan limit.
+A state produced early waits until its scheduled pickup. During that
+wait, independent logical Z errors at the Gidney-Fowler per-cycle rate
+r give an odd parity probability of `(1 - (1 - 2r)^age) / 2`. Data wires
+already accumulate idle noise under the fixed schedule. No gate is
+advanced on early success or delayed beyond its reserved deadline.
+The factory report counts all requested slots, even if a different
+slot fails in the same shot. Storage faults count odd parities.
+Faulty deliveries include cancellations between storage and injection
+errors by counting only the final Z parity.
+
+One exhausted slot aborts the shot. Only completed shots contribute to
+data histories, output samples and bit marginals. With no completions
+the sample histogram is empty and marginals are null. The selector
+counts aborted shots plus completed shots with an output mismatch,
+divided by all requested shots. Its confidence intervals use this total.
+The planner still uses its original resource estimates.
+
+For a single wire with H, T, T-dagger and H, use distance 3, one
+parallel slot, zero planner noise and `retry_plans=((cap,),)`.
+The following fixed schedules used 8192 shots each, seed 2026, two
+workers and 0.001 for both VM rates. The expected result is zero.
+
+| Attempts allowed | Cycles | Supply aborts | Wrong outputs | Total failure | Wrong outputs with ideal supply |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 119 | 1976 | 915 | 35.291% | 393 |
+| 2 | 137 | 252 | 1342 | 19.458% | 421 |
+| 4 | 173 | 2 | 1881 | 22.986% | 451 |
+
+Two attempts gave the lowest observed total here. From two to four
+attempts, the sum of accepted-state waiting times increased from
+289490 to 1169536 cycles. The storage model and fixed deadlines matter
+when comparing policies. These results do not establish a general
+retry limit.
+
+Replaying the 100-wire distance-11 plan with the command above gave
+51 retries across 4096 requested states, zero aborts and zero faulty
+deliveries. Both this run and the ideal-supply run returned all zeros
+in all 1024 shots. They reuse the screening seed, so this comparison
+does not independently validate the 1% target. A separate supply-only
+simulation with seed 20261214 drew 100000 sets of four states. It
+produced 4088 retries, no exhausted sets and 11 faulty deliveries
+among 400000 states. That simulation excludes data-wire errors.

@@ -28,17 +28,21 @@ def _measure(result: _Row, expected: str, choices: int) -> _Row:
     checks = [(i, bit) for i, bit in enumerate(expected) if bit != "*"]
     samples = result["sample_counts"]
     shots = result["shots"]
-    if sum(samples.values()) != shots:
+    lost = result.get("factory", {}).get("aborted_shots", 0)
+    if sum(samples.values()) + lost != shots:
         raise RuntimeError("incomplete logical samples")
-    failures = sum(
+    failures = lost + sum(
         count
         for bits, count in samples.items()
         if any(bits[i] != bit for i, bit in checks)
     )
     marginals = result["one_probabilities"]
-    mean = sum(
-        marginals[i] if bit == "0" else 1 - marginals[i] for i, bit in checks
-    ) / len(checks)
+    mean = (
+        None
+        if lost == shots
+        else sum(marginals[i] if bit == "0" else 1 - marginals[i] for i, bit in checks)
+        / len(checks)
+    )
     lo, hi = _interval(failures, shots, choices)
     return dict(
         shots=shots,
@@ -47,7 +51,12 @@ def _measure(result: _Row, expected: str, choices: int) -> _Row:
         lower=lo,
         upper=hi,
         mean_bit_error=mean,
-        peak_bond=result["peak_bond"],
+        peak_bond=result.get("peak_bond"),
+        **(
+            dict(factory=result["factory"], output_errors=failures - lost)
+            if "factory" in result
+            else {}
+        ),
         counts=result["counts"],
     )
 
@@ -60,6 +69,7 @@ def select_surgery_distance(
     physical_qubit_budget: int,
     distances: tuple[int, ...] = (3, 5, 7),
     noise: float = 0.001,
+    factory_noise: float | None = None,
     shots: int = 1024,
     seed: int = 2026,
     parallelism: int | None = None,
@@ -74,8 +84,8 @@ def select_surgery_distance(
     Use one expected character per wire, with '*' for ignored outputs.
     Each shot fails if any checked wire differs. The target applies to
     the simultaneous upper confidence limit over the entire requested grid.
-    Resource scheduling assumes ideal factory outputs and uses zero proxy
-    noise. The hybrid VM applies noise during execution. The returned plan
+    With factory_noise, exhausted deliveries also count as failures.
+    Scheduling uses zero proxy noise. The hybrid VM applies noise during execution. The returned plan
     is available only when at least one distance passes both budgets.
     """
     ir = ensure_circuit_ir(source)
@@ -94,6 +104,10 @@ def select_surgery_distance(
         type(d) is not int or d < 3 or d % 2 == 0 for d in distances
     ):
         raise ValueError("require odd distances >= 3")
+    if factory_noise is not None and (
+        type(factory_noise) not in (int, float) or not 0 <= factory_noise < 0.01
+    ):
+        raise ValueError("invalid factory_noise")
     if type(noise) not in (int, float) or not 0 <= noise < 0.01:
         raise ValueError("invalid noise")
     if any(
@@ -141,6 +155,7 @@ def select_surgery_distance(
             shots=shots,
             seed=row["seed"],
             noise=noise,
+            factory_noise=factory_noise,
             workers=workers,
             window=window,
             commit=commit,
@@ -197,5 +212,8 @@ def select_surgery_distance(
         max_bond=max_bond,
         parallelism=slots,
         feedback_cycles=feedback_cycles,
-        scope="Hybrid VM output mismatch per shot. Simultaneous two-sided KL bounds over this grid. Ideal resource inputs and reference boundaries.",
+        **({"factory_noise": factory_noise} if factory_noise is not None else {}),
+        scope="Hybrid VM output mismatch or supply exhaustion per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
+        if factory_noise is not None
+        else "Hybrid VM output mismatch per shot. Simultaneous two-sided KL bounds over this grid. Ideal resource inputs and reference boundaries.",
     )

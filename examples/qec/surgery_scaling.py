@@ -26,6 +26,11 @@ def main() -> None:
     )
     parser.add_argument("--distances", type=int, nargs="+", default=(3, 5, 7))
     parser.add_argument("--target-error", type=float, default=0.01)
+    parser.add_argument(
+        "--factory-noise",
+        type=float,
+        help="Single-stage A factory physical error rate (hybrid only)",
+    )
     parser.add_argument("--noise", type=float, default=0.001)
     parser.add_argument("--physical-qubit-budget", type=int, default=1000000)
     parser.add_argument("--shots", type=int)
@@ -45,6 +50,7 @@ def main() -> None:
         target_error=args.target_error,
         physical_qubit_budget=args.physical_qubit_budget,
         noise=args.noise,
+        factory_noise=args.factory_noise,
         distances=tuple(args.distances),
         shots=shots,
         workers=args.workers,
@@ -59,6 +65,7 @@ def main() -> None:
             mode="hybrid",
             shots=shots,
             noise=args.noise,
+            factory_noise=args.factory_noise,
             seed=fresh_seed,
             workers=args.workers,
         )
@@ -69,6 +76,11 @@ def main() -> None:
             failures=failures,
             failure_rate=failures / shots,
         )
+        if "factory" in replay:
+            report["holdout"]["factory"] = replay["factory"]
+            report["holdout"]["output_errors"] = (
+                failures - replay["factory"]["aborted_shots"]
+            )
     args.output.mkdir(parents=True, exist_ok=False)
     if plan is not None:
         with gzip.open(args.output / "selected.json.gz", "wt", encoding="utf-8") as f:

@@ -112,6 +112,7 @@ class _Machine:
         self.log: list[_Row] = []
         self.history: list[_Row] = []
         self.forced, self.flips = _faults(plan, faults, control)
+        self.resource_errors: dict[int, np.ndarray] = {}
         self.hybrid = hybrid
         if not control and hybrid is None:
             self.cols = np.arange(1 << self.n)
@@ -212,6 +213,11 @@ class _Machine:
         if not self.control:
             if self.hybrid is not None:
                 self.hybrid.phase(q, rows, one, e["register"] == "A.raw")
+                if self.resource_errors and e["register"] == "A.raw":
+                    # Z on the injected target propagates to the control.
+                    self.hybrid.pauli(
+                        q, rows, self.resource_errors[e["gate_index"]][rows]
+                    )
             else:
                 angle = np.pi / (4 if e["register"] == "A.raw" else 2)
                 phase = np.exp(1j * angle * np.where(one, -1, 1))
@@ -346,6 +352,7 @@ def run_surgery_vm(
     ] = "statevector",
     workers: int = 4,
     max_bond: int = 64,
+    factory_noise: float | None = None,
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
@@ -358,6 +365,8 @@ def run_surgery_vm(
     replays ideal branches and frames only. Hybrid mode uses parallel
     histories with stabilizer and bounded MPS components. It returns
     sample_counts and one_probabilities in wire order.
+    Set factory_noise for reserved single-stage A supply in hybrid mode.
+    Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
     if mode not in ("statevector", "control", "continuous", "parallel", "hybrid"):
@@ -380,6 +389,18 @@ def run_surgery_vm(
         )
     if type(workers) is not int or not 1 <= workers <= 10:
         raise ValueError("workers must be between 1 and 10")
+    requested = shots
+    supply = None
+    errors = {}
+    if factory_noise is not None:
+        if (
+            mode != "hybrid"
+            or type(factory_noise) not in (int, float)
+            or not 0 <= factory_noise < 0.01
+        ):
+            raise ValueError(
+                "factory_noise requires hybrid mode and a rate in [0, 0.01)"
+            )
     engine: type[_Machine] = _Machine
     hybrid = None
     if mode == "hybrid":
@@ -387,7 +408,15 @@ def run_surgery_vm(
 
         if type(max_bond) is not int or max_bond < 1:
             raise ValueError("max_bond must be a positive integer")
-        hybrid = _Hybrid(plan, shots, seed, max_bond)
+        if factory_noise is not None:
+            from flagquantum.qec._surgery.execution import validate_surgery_execution
+            from flagquantum.qec._surgery.factory import _sample_factory
+
+            validate_surgery_execution(plan)
+            supply, errors = _sample_factory(plan, shots, seed, factory_noise)
+            shots = supply["completed_shots"]
+        if shots:
+            hybrid = _Hybrid(plan, shots, seed, max_bond)
     parallel = mode in ("parallel", "hybrid") or (
         mode == "continuous" and plan["peak_parallel"] > 1
     )
@@ -399,22 +428,38 @@ def run_surgery_vm(
         from flagquantum.qec._surgery.continuous import _Continuous
 
         engine = _Continuous
-    machine = engine(
-        plan,
-        shots,
-        seed,
-        noise,
-        window,
-        commit,
-        mode == "control",
-        hybrid=hybrid,
-        faults=faults,
-        trace=trace,
-    )
-    result = machine.execute(_instructions(plan, events), workers)
+    if shots:
+        machine = engine(
+            plan,
+            shots,
+            seed,
+            noise,
+            window,
+            commit,
+            mode == "control",
+            hybrid=hybrid,
+            faults=faults,
+            trace=trace,
+        )
+        machine.resource_errors = errors
+        result = machine.execute(_instructions(plan, events), workers)
+    else:
+        _faults(plan, faults, False)
+        for _ in _instructions(plan, events):
+            pass
+        result = dict(
+            sample_counts={},
+            one_probabilities=None,
+            counts={},
+            feedback=[],
+            syndrome_trace=[],
+            workers=workers,
+        )
+    if supply is not None:
+        result["factory"] = supply
     return dict(
         mode=mode,
-        shots=shots,
+        shots=requested,
         seed=seed,
         noise=noise,
         window=window,

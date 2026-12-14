@@ -22,6 +22,11 @@ def main() -> None:
     )
     parser.add_argument("--max-bond", type=int, default=64)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--factory-noise",
+        type=float,
+        help="Single-stage A factory physical error rate (hybrid only)",
+    )
     parser.add_argument("--noise", type=float, default=0)
     parser.add_argument("--shots", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
@@ -41,6 +46,7 @@ def main() -> None:
         workers=args.workers,
         max_bond=args.max_bond,
         noise=args.noise,
+        factory_noise=args.factory_noise,
         shots=args.shots,
         seed=args.seed,
         trace=args.trace,
