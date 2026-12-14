@@ -43,7 +43,7 @@ def _depth(gates: _Gates) -> int:
 
 
 def factor_products(
-    wires: Sequence[int],
+    input_qubits: Sequence[int],
     output: Sequence[int],
     targets: Mapping[int, list[int]],
     original: _Gates,
@@ -51,13 +51,13 @@ def factor_products(
     """Compare exact schedules at fixed width, preserving the original as a fallback."""
 
     def controls(mask: int) -> tuple[int, ...]:
-        return tuple(w for i, w in enumerate(wires) if mask >> i & 1)
+        return tuple(w for i, w in enumerate(input_qubits) if mask >> i & 1)
 
     # Index all single-variable extensions of every eligible common factor.
     groups: dict[int, list[int]] = {}
     for term in sorted(targets):
         if term.bit_count() >= 3:
-            for i in range(len(wires)):
+            for i in range(len(input_qubits)):
                 if term >> i & 1:
                     groups.setdefault(term ^ (1 << i), []).append(term)
     remaining = set(targets)
@@ -108,7 +108,7 @@ def factor_products(
         remaining.discard(factor)
     for mask in sorted(remaining):
         gates.extend(direct[mask])
-    width = max((*wires, *output)) + 1
+    width = max((*input_qubits, *output)) + 1
     candidate = tuple(merge_self_inverse(CircuitIR(width, tuple(gates))).instructions)
     if (
         len(candidate) <= len(original)
