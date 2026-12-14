@@ -22,7 +22,6 @@ def _channel(gate: str, d: int, p: float) -> stim.Circuit:
     to get its reference partner. Injection needs only Z on the consumed
     target, measured destructively, so bit two is unused in that case.
     """
-    import stim
 
     if (
         gate not in ("h", "cx", "inject", "storage")
@@ -32,7 +31,33 @@ def _channel(gate: str, d: int, p: float) -> stim.Circuit:
         or not 0 <= p < 0.5
     ):
         raise ValueError("invalid channel, distance or noise")
-    width = 1 if gate in ("storage", "h") else 2
+    if gate == "inject":
+        return _window(1, (), d, p, inject=0)
+    if gate == "storage":
+        return _window(1, (), d, p, wait=d)
+    wires = (0,) if gate == "h" else (0, 1)
+    return _window(len(wires), ((gate, wires),), d, p)
+
+
+_Gates = tuple[tuple[str, tuple[int, ...]], ...]
+
+
+def _window(
+    data: int,
+    gates: _Gates,
+    d: int,
+    p: float,
+    *,
+    inject: int | None = None,
+    wait: int = 0,
+    hold: int = 0,
+) -> stim.Circuit:
+    """Maintain one syndrome history until the next destructive feedback bit."""
+    import stim
+
+    if wait < 0 or hold < 0 or (inject is None and hold):
+        raise ValueError("invalid storage duration")
+    width = data + int(inject is not None)
     r = _Register(width, d, p, initialize=False)
     ref = r.bridge.stop + 1
 
@@ -53,12 +78,22 @@ def _channel(gate: str, d: int, p: float) -> stim.Circuit:
     # Leave the reusable scratch space in |0>.
     generators.extend(stim.PauliString(f"Z{j}") for j in range(width * r.n, ref))
     r.c += stim.Tableau.from_stabilizers(generators).to_circuit()
-    if gate == "storage":
-        r.rounds((0,))
-    elif gate == "h":
-        r.single(0, "h")
-    else:
-        r.cx(0, 1)
+    ideal = stim.Circuit()
+    for name, wires in gates:
+        if name == "h":
+            r.single(wires[0], "h")
+        elif name == "cx":
+            r.cx(*wires)
+        else:
+            raise ValueError("window accepts only H and CX")
+        ideal.append(name, wires)
+    if wait:
+        r.rounds(tuple(range(data)), cycles=wait)
+    if inject is not None:
+        if hold:
+            r.rounds((data,), cycles=hold)
+        r.cx(inject, data)
+        ideal.append("CX", [inject, data])
 
     def measure(term: str) -> int:
         r.c += stim.Circuit("MPP " + term)
@@ -66,20 +101,28 @@ def _channel(gate: str, d: int, p: float) -> stim.Circuit:
         return r.count - 1
 
     for q in range(width):
-        if gate == "inject" and q == 1:
+        if q == data:
             continue
         for i, (a, w) in enumerate(r.checks):
             bit = measure(_product(a, tuple(q * r.n + j for j in w)))
             r.parity(r.history[q, i] | {bit})
     for q in range(width):
         for i, a in enumerate("XZ"):
-            if gate == "inject" and q == 1 and a == "X":
+            if q == data and a == "X":
                 continue
-            dual = "Z" if a == "X" else "X"
-            partner = f"{dual if gate == 'h' else a}{ref + q}"
-            if width == 2 and ((q == 0 and a == "X") or (q == 1 and a == "Z")):
-                partner += f"*{a}{ref + 1 - q}"
-            if gate == "inject" and q == 1:
+            # (P tensor (U† P U)^T) stabilizes the encoded Choi state.
+            # Transposition flips each Y. Account for the resulting sign
+            # by inverting the first reference measurement factor.
+            pulled = stim.PauliString(width)
+            pulled[q] = a
+            pulled = pulled.before(ideal)
+            negative = (pulled.sign.real < 0) ^ (sum(v == 2 for v in pulled) % 2 == 1)
+            partner = "*".join(
+                f"{'IXYZ'[v]}{ref + j}" for j, v in enumerate(pulled) if v
+            )
+            if negative:
+                partner = "!" + partner
+            if q == data:
                 bits = r.read(q, "Z") | {measure(partner)}
             else:
                 bits = r.frame[q, a] | {measure(logical(q, a) + "*" + partner)}

@@ -58,7 +58,12 @@ class _Register:
         else:
             self.c.append("DETECTOR", refs)
 
-    def rounds(self, blocks: tuple[int, ...], merge: str = "") -> set[int]:
+    def rounds(
+        self, blocks: tuple[int, ...], merge: str = "", *, cycles: int | None = None
+    ) -> set[int]:
+        repetitions = self.d if cycles is None else cycles
+        if repetitions < 1 or (merge and repetitions != self.d):
+            raise ValueError("positive cycles required and merges need d rounds")
         if merge:
             checks, seams = _geometry(self.d, merge)
             opposite = "X" if merge == "Z" else "Z"
@@ -92,15 +97,15 @@ class _Register:
             bit = self.count - 1
             if key in self.history:
                 self.parity(self.history[key] | {bit})
-            self.history[key] = {bit + (self.d - 1) * stride}
+            self.history[key] = {bit + (repetitions - 1) * stride}
             steady += fragment
             steady.append(
                 "DETECTOR", [stim.target_rec(-stride - 1), stim.target_rec(-1)]
             )
         self.c.append("TICK")
         steady.append("TICK")
-        self.c += steady * (self.d - 1)
-        self.count += (self.d - 1) * stride
+        self.c += steady * (repetitions - 1)
+        self.count += (repetitions - 1) * stride
         seam = set()
         if merge:
             for i in range(len(seams)):

@@ -759,3 +759,75 @@ the data-channel draws. Each row consumes 10,000 accepted A states.
 
 Stim and numerical library builds can change exact samples. These
 results do not establish an end-to-end fault-tolerance threshold.
+
+### Decode until feedback and schedule finite factory supply
+
+The runtime example uses one detector history across consecutive H and
+CX operations, data waiting rounds and the next injection. It closes the
+history at a destructive resource readout or the end of the program.
+The classical host then applies the sampled joint residual, resolves the
+guard and schedules any conditional S. Each subsequent window starts with
+an ideal syndrome boundary. This is offline MWPM within feedback windows.
+There is no streaming decoder spanning a feedback decision.
+
+The example accepts the same static IR and saved plan sources as
+`surgery_feedback`. A saved plan supplies its source only. For the
+following comparison, create a circuit with consecutive T demands.
+
+```python
+import json
+from pathlib import Path
+import flagquantum as fq
+
+source = fq.Circuit(2).h(0).cx(0, 1).t(0).t(1).tdg(0).cx(1, 0)
+Path("source.json").write_text(json.dumps(source.to_ir().to_dict()), encoding="utf-8")
+```
+
+```bash
+for n in 1 2
+do
+    python -m examples.qec.surgery_runtime --ir source.json --shots 4000 \
+        --seed 318 --factory-distance 5 --factories "$n" \
+        --export "probes-$n" > "run-$n.json"
+    python -m examples.qec.surgery_runtime --ir source.json --shots 4000 \
+        --seed 318 --factory-distance 5 --factories "$n" \
+        --no-wait-noise > "control-$n.json"
+done
+python -m pytest -q tests/qec/test_surgery_runtime.py
+```
+
+Each factory has one output slot. The first jobs start at cycle zero.
+Each attempt costs six times the factory distance in cycles. Geometric
+attempt counts use the 15-to-1 model's acceptance probability. A T takes
+the earliest available state and releases that slot for the next pending
+job. Production stops at the known total demand. A late delivery adds
+noisy extraction rounds on every data patch. An early delivery adds
+storage rounds on the resource at data distance until consumption.
+The control option removes both kinds of A-related storage noise while
+retaining queue timing and Y storage. A changed feedback bit can alter
+subsequent completion times.
+
+The serial clock charges d cycles for H and 5d for each CX or injection,
+including a conditional S only on trajectories taking that branch.
+Paulis have zero cost. Y resources are assumed ready after d rounds of
+storage in parallel with data work. Ages are accumulated across consumed
+A states and are not extra elapsed time. Each exported Stim file groups
+trajectories with the same window and storage durations. Its ticks include
+resource checks that overlap other work. Use the runtime clock for elapsed
+time. No hardware routing, controller delays or idle noise on spectator
+patches during active gates are simulated.
+
+At data distance 3 and p = 0.001 the local runs gave the following
+results. Factory footprints exclude data and scratch patches. The two
+runs use the same attempt counts, with 12,373 attempts for 12,000 states.
+
+| Factories | Factory qubits | Mean wait | Mean summed A age | Mean cycles | P95 cycles | Mean state fidelity |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 770 | 29.75 | 0.00 | 145.38 | 180 | 0.8960 |
+| 2 | 1540 | 12.93 | 36.10 | 128.50 | 150 | 0.8953 |
+
+The control runs both gave 0.9066. The two noisy means differ by less
+than one individual standard error (about 0.0047). This comparison
+supports a latency improvement for this workload. It does not resolve
+a fidelity advantage. Shot grouping and seeds can couple runs, so the
+reported single-run errors should not be used as paired intervals.

@@ -61,6 +61,24 @@ def _phase(
     return int(guard.sum())
 
 
+def _distill(
+    fd: int, p: float
+) -> tuple[FifteenToOneFactory, float, torch.Tensor, torch.Tensor, NDArray[np.float64]]:
+    model = FifteenToOneFactory(fd, fd, fd)
+    acceptance, rho = _factory_state(model, p, 0.1)
+    if not 0 < acceptance <= 1 + 1e-12 or not torch.allclose(
+        rho, rho.mH, atol=1e-12, rtol=0
+    ):
+        raise ValueError("invalid postselected factory output")
+    acceptance = min(1.0, acceptance)
+    weights, vectors = torch.linalg.eigh((rho + rho.mH) / 2)
+    if weights.min().item() < -1e-12 or abs(weights.sum().item() - 1) > 1e-12:
+        raise ValueError("expected a positive normalized factory state")
+    probs = weights.clamp_min(0).numpy()
+    probs /= probs.sum()
+    return model, acceptance, rho, vectors, probs
+
+
 def _run(
     source: object,
     d: int,
@@ -122,18 +140,7 @@ def _run(
     rng = np.random.default_rng(seed + 4)
     factory = None
     if counts["t"]:
-        model = FifteenToOneFactory(fd, fd, fd)
-        acceptance, rho = _factory_state(model, p, 0.1)
-        if not 0 < acceptance <= 1 + 1e-12 or not torch.allclose(
-            rho, rho.mH, atol=1e-12, rtol=0
-        ):
-            raise ValueError("invalid postselected factory output")
-        acceptance = min(1.0, acceptance)
-        weights, vectors = torch.linalg.eigh((rho + rho.mH) / 2)
-        if weights.min().item() < -1e-12 or abs(weights.sum().item() - 1) > 1e-12:
-            raise ValueError("expected a positive normalized factory state")
-        probs = weights.clamp_min(0).numpy()
-        probs /= probs.sum()
+        model, acceptance, rho, vectors, probs = _distill(fd, p)
         consumed = counts["t"] * shots
         attempts = int(rng.geometric(acceptance, consumed).sum())
         factory = dict(
