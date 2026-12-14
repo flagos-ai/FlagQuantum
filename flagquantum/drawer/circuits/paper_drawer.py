@@ -1,15 +1,42 @@
 """Render explicit circuit columns for paper figures."""
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from flagquantum.drawer.circuits.ir_adapter import to_drawable_circuit
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
-# Gate label, target qubit, and (control qubit, required bit) pairs.
-CircuitGate = tuple[str, int, tuple[tuple[int, int], ...]]
+
+class _Control(NamedTuple):
+    qubit: int
+    bit: int
+    measurement: int | None = None
+
+
+CircuitGate = tuple[str, int, tuple[_Control, ...]]
+
+
+def _measurement_spans(
+    columns: Sequence[CircuitGate],
+) -> dict[int, dict[int, int]]:
+    """Map each measurement column to the next quantum use of its row.
+
+    Classical reads refer to saved results and do not consume the row.
+    The exclusive end may be the sentinel just past the final column.
+    """
+    spans: dict[int, dict[int, int]] = {}
+    active: dict[int, int] = {}
+    for step, (label, target, controls) in enumerate(columns):
+        quantum = [control.qubit for control in controls if control.measurement is None]
+        for qubit in (target, *quantum):
+            if qubit in active:
+                spans[qubit][active.pop(qubit)] = step
+        if label == "measure":
+            active[target] = step
+            spans.setdefault(target, {})[step] = len(columns)
+    return spans
 
 
 def draw_paper_circuit(
@@ -24,26 +51,25 @@ def draw_paper_circuit(
     from matplotlib.patches import Arc, Circle, Rectangle
 
     drawable = to_drawable_circuit(program)
-    wire_count = drawable.n_wires
+    wire_count = drawable.n_qubits
     gates = _circuit_columns(drawable.op_history)
-    measured: dict[int, int] = {}
+    spans = _measurement_spans(gates)
     wire_range = range(wire_count)
     if wire_count < 1 or not gates or width_mm <= 0:
         raise ValueError("Provide wires, gates, and a positive figure width.")
-    for column, (label, target, controls) in enumerate(gates, 1):
-        wires = [target, *(wire for wire, _ in controls)]
+    for label, target, controls in gates:
+        wires = [target, *(control.qubit for control in controls)]
         if any(wire not in wire_range for wire in wires) or len(set(wires)) != len(
             wires
         ):
             raise ValueError(
                 "Each gate needs distinct, valid target and control wires."
             )
-        if target in measured or any(bit not in (0, 1) for _, bit in controls):
-            raise ValueError("Invalid measured target or control bit.")
+        if any(control.bit not in (0, 1) for control in controls):
+            raise ValueError("Invalid control bit.")
         if label == "measure":
             if controls:
                 raise ValueError("Measurement does not accept controls.")
-            measured[target] = column
     for labels in (inputs, outputs):
         if labels and any(wire not in wire_range for wire in labels):
             raise ValueError("Wire labels must reference existing wires.")
@@ -57,22 +83,28 @@ def draw_paper_circuit(
     ax.set(xlim=(-0.95, end + 0.95), ylim=(wire_count - 0.25, -0.75), aspect="equal")
     ax.axis("off")
     for wire in wire_range:
-        split = measured.get(wire, end)
-        ax.plot((0.48, split), (wire, wire), color=ink, lw=0.8, ls="-", marker="")
-        if wire in measured:
+        start = 0.48
+        for step, stop in spans.get(wire, {}).items():
+            split = step + 1
+            if start < split:
+                ax.plot(
+                    (start, split), (wire, wire), color=ink, lw=0.8, ls="-", marker=""
+                )
+            start = min(stop + 1, end)
             for offset in (-0.052, 0.052):
                 ax.plot(
-                    (split, end),
+                    (split, start),
                     (wire + offset,) * 2,
                     color=ink,
                     lw=0.65,
                     ls="-",
                     marker="",
                 )
+        if start < end:
+            ax.plot((start, end), (wire, wire), color=ink, lw=0.8, ls="-", marker="")
     for column, (label, target, controls) in enumerate(gates, 1):
-        for wire, bit in controls:
-            classical = measured.get(wire, column) < column
-            offsets = (-0.052, 0.052) if classical else (0,)
+        for wire, bit, measurement in controls:
+            offsets = (-0.052, 0.052) if measurement is not None else (0,)
             for offset in offsets:
                 ax.plot(
                     (column + offset,) * 2,
@@ -178,8 +210,8 @@ def _circuit_columns(operations: Sequence[dict[str, Any]]) -> list[CircuitGate]:
     from flagquantum.errors import ValidationError
 
     columns: list[CircuitGate] = []
-    measured_bits: dict[int, int] = {}
-    for op in operations:
+    measured_bits: dict[int, tuple[int, int]] = {}
+    for step, op in enumerate(operations):
         name = op["name"]
         wires = op["qubits"]
         metadata = op["metadata"]
@@ -188,7 +220,7 @@ def _circuit_columns(operations: Sequence[dict[str, Any]]) -> list[CircuitGate]:
                 "Paper circuit drawing does not support this instruction."
             )
         if name == "measure":
-            measured_bits[metadata["classical_bit"]] = wires[0]
+            measured_bits[metadata["classical_bit"]] = (wires[0], step)
         pattern = decode_controlled_pauli(name)
         if metadata.get("quantum_controls"):
             controls = tuple(tuple(pair) for pair in metadata["quantum_controls"])
@@ -210,12 +242,13 @@ def _circuit_columns(operations: Sequence[dict[str, Any]]) -> list[CircuitGate]:
             raise ValidationError(f"Paper circuit drawing does not support {name!r}.")
         try:
             classical = tuple(
-                (measured_bits[bit], value)
+                _Control(measured_bits[bit][0], value, measured_bits[bit][1])
                 for bit, value in metadata.get("conditions", ())
             )
         except KeyError as error:
             raise ValidationError(
                 "Classical control has no preceding measurement."
             ) from error
-        columns.append((label, wires[-1], classical + controls))
+        quantum = tuple(_Control(wire, bit) for wire, bit in controls)
+        columns.append((label, wires[-1], classical + quantum))
     return columns
