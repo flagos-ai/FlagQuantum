@@ -1,0 +1,58 @@
+"""Run the patch VM on a compressed plan and optional timed event file."""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+from pathlib import Path
+
+from flagquantum.experimental.qec import run_surgery_vm
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--events", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--mode", choices=("control", "statevector"), default="statevector"
+    )
+    parser.add_argument("--noise", type=float, default=0)
+    parser.add_argument("--shots", type=int, default=64)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--faults", type=Path, help="JSON array of local fault addresses"
+    )
+    parser.add_argument("--trace", action="store_true")
+    parser.add_argument("--window", type=int, default=9)
+    parser.add_argument("--commit", type=int, default=3)
+    args = parser.parse_args()
+    if args.output.exists():
+        parser.error("use a new output path")
+    with gzip.open(args.plan, "rt", encoding="utf-8") as f:
+        plan = json.load(f)
+    options = dict(
+        mode=args.mode,
+        noise=args.noise,
+        shots=args.shots,
+        seed=args.seed,
+        trace=args.trace,
+        window=args.window,
+        commit=args.commit,
+        faults=json.loads(args.faults.read_text(encoding="utf-8"))
+        if args.faults
+        else (),
+    )
+    if args.events:
+        with gzip.open(args.events, "rt", encoding="utf-8") as f:
+            result = run_surgery_vm(plan, map(json.loads, f), **options)
+    else:
+        result = run_surgery_vm(plan, **options)
+    with args.output.open("x", encoding="utf-8") as f:
+        json.dump(result, f, indent=2, allow_nan=False)
+        f.write("\n")
+
+
+if __name__ == "__main__":
+    main()

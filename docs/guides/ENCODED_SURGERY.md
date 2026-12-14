@@ -1380,3 +1380,68 @@ totals but cannot uniquely establish the source program.
 The event counts retain repeated measurement rounds and consecutive
 move steps as compact instructions. Round counts sum across operations
 including conditional reservations and may overlap across slots.
+
+## Execute a timed plan
+
+Use the experimental VM with a compact plan or pass its absolute event
+iterator as the second argument. The VM compares each incoming record
+with the validated expansion and rejects missing, extra and changed events.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import (
+    compile_surgery_execution,
+    optimize_surgery_resources,
+    run_surgery_vm,
+)
+
+c = fq.Circuit(1).h(0).t(0).tdg(0).h(0)
+design = optimize_surgery_resources(
+    c, distances=(3,), physical_error=0,
+    physical_qubit_budget=100000, error_budget=0.1,
+)
+plan = compile_surgery_execution(c, design)
+result = run_surgery_vm(plan, shots=64, seed=42, trace=True)
+assert result["probabilities"]["0"] > 0.999999
+```
+
+The default statevector mode requires Stim and PyMatching. It starts in
+the all-zero state and supports up to ten logical wires and a total of
+2**21 amplitudes across shots. Each H, CX or resource injection uses an
+independent encoded reference experiment. Stim produces detectors round by
+round. The matching decoder commits a prefix of a full window and flushes
+at the gate boundary. For zero simulation noise, the decoder still uses a
+0.001 noise model to assign weights for injected faults. The noise argument
+is independent of the error assumptions used to select the plan.
+
+Actual logical faults affect the simulated state and resource readout.
+Decoder predictions update a separate Pauli frame. Each trajectory uses
+its own corrected readout to enable the conditional S and Z operations.
+The reported probabilities average final Born probabilities after frame
+correction, with wire zero on the left. They do not measure state fidelity.
+Transfer, idle time, feedback waits, reference boundaries and supplied
+resource states are ideal. The VM does not simulate continuous syndrome
+history across gates or certify hardware timing.
+
+Pass a JSON array through `--faults` or supply `faults` in Python.
+For example, `[{"gate": 0, "register": "H.rotate", "round": 0, "site": 0,
+"pauli": "Z"}]` inserts a Z after the first round on the first control
+data site. Gate numbers refer to lowered operations. Sites and rounds
+start at zero within each register. Use `{"gate": 1, "register": "A.raw",
+"flip": true}` to invert a T readout. Faults affect all active trajectories
+at that address. Skipped branches keep their reserved cycles.
+
+For wide plans, replay the controller from the repository root.
+
+```sh
+python -m examples.qec.surgery_vm --plan ising.json.gz \
+  --events ising.jsonl.gz --mode control --shots 8 --seed 930 --output replay.json
+```
+
+Control mode tracks locations, samples ideal equatorial resource outcomes
+and propagates frames. It accepts readout flips only and returns no quantum
+output distribution. Event counts refer to compact records. Transfer steps,
+syndrome rounds and feedback counts sum over active shots. The injected
+Pauli count records executed fault addresses before shot expansion. Use
+`trace=True` to record feedback readiness and branch counts, plus detector
+statistics per active syndrome instruction in statevector mode.
