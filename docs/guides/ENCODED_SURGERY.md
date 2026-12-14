@@ -1042,3 +1042,62 @@ Both of the latter differences had intervals spanning zero. This run
 supports prioritizing injection quality for this circuit. The model
 omits spectator noise during active gates and uses idealized reference
 boundaries. One noise setting and one circuit cannot establish a threshold.
+
+## Selecting a configuration under a qubit budget
+
+The experimental optimizer takes a static program, a target mean state
+fidelity and a physical-qubit budget. It uses the same zero input,
+Clifford+T lowering and serial feedback model as the runner. Install both
+the Stim and PyMatching extras. The stable API remains unchanged.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import optimize_surgery, run_surgery
+
+circuit = fq.Circuit(2).h(0).cx(0, 1).t(1)
+report = optimize_surgery(circuit, target_fidelity=0.8, physical_qubit_budget=1200)
+choice = report["selected"]
+if choice is not None:
+    replay = run_surgery(circuit, **choice["run_options"])
+    print(choice["qubits"], replay["mean_cycles"])
+else:
+    print(report["status"], report["minimum_physical_qubits"])
+```
+
+For the phase estimation example on the mesh with one missing link, run
+
+```sh
+python -m examples.qec.surgery_optimize --target 0.75 --budget 1500 --cycle-ns 1000 --output decision.json
+```
+
+Use a fresh output path. Supply `--ir circuit.json` for a different
+CircuitIR on the complete rectangular tile grid. The Python entry point
+also accepts a custom adjacent tile link allowlist. Unsupported routes
+raise an error. This is an offline simulation search and may be slow.
+
+- Data and factory distances independently range over 3, 5 and 7 by
+  default. Set `distances` to change the grid. Factory count ranges from
+  one to the smaller of T demand and `max_factories` (default two).
+  Programs with no T demand reserve zero factories and zero inventory.
+- Each grid tile costs twice the squared data distance. The mesh reserves
+  all three rows and twice the wire count plus one columns. Each factory
+  adds its modeled 15-to-1 footprint and one data-distance inventory tile.
+  Distance conversion, control electronics and hardware calibration are
+  outside this model. Over-budget options are skipped before simulation.
+- Eager factories start at cycle zero. Aligned factories start one nominal
+  period before the first T request, clipped at zero. Identical schedules
+  are evaluated once. Retries and conditional corrections remain active.
+- Each remaining candidate runs full PyMatching with the same seed and
+  shot count. For M candidates, the one-sided lower limit q for sample
+  mean p solves N times binary KL(p || q) equal to log(M / 0.05). The
+  union bound gives simultaneous 95% coverage under independent bounded
+  trajectories within each configuration. Correlation across configurations
+  is allowed. Even a perfect sample gives a lower limit below one.
+- The eligible option with the lowest sampled mean cycles wins. Ties favor
+  fewer physical qubits, then a higher lower limit. Cycle estimates are
+  modeled execution times. Only specifying `cycle_ns` enables nanosecond
+  estimates. The report includes the 95th percentile, routes, feedback
+  summary, replay settings and every candidate's status.
+- A null selection with `insufficient_budget` means no footprint fits.
+  With `insufficient_fidelity`, no in-budget option passed the statistical
+  screen. Neither result rules out solutions beyond the search grid.

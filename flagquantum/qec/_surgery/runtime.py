@@ -207,6 +207,7 @@ def _run(
     *,
     factories: int = 1,
     factory_distance: int | None = None,
+    factory_start: int = 0,
     wait_noise: bool = True,
     export: Path | None = None,
     hardware: _Hardware = _DEFAULT_HARDWARE,
@@ -226,6 +227,8 @@ def _run(
         or factories < 1
     ):
         raise ValueError("invalid noise, shots, seed or factory count")
+    if type(factory_start) is not int or not 0 <= factory_start < 2**31:
+        raise ValueError("invalid factory start cycle")
     hardware.validate(width)
     routes = []
     for op in program:
@@ -253,7 +256,9 @@ def _run(
             _, _, _, vectors, probs = _distill(fd, 0.0)
         attempts = rng.geometric(acceptance, (shots, demand))
         supply = _Supply(attempts, factories, 6 * fd)
+        supply.ready += factory_start
         factory = dict(
+            start_cycle=factory_start,
             count=factories,
             distance=fd,
             qubits=factories * model.n_physical_qubits(),
@@ -432,10 +437,12 @@ def run_surgery(
     seed: int = 42,
     factories: int = 1,
     factory_distance: int | None = None,
+    factory_start: int = 0,
     wait_noise: bool = True,
     window: int = 0,
     commit: int | None = None,
     feedback_cycles: int = 0,
+    full_pymatching: bool = False,
     route: bool = False,
     swap_error: float | None = None,
     blocked: tuple[tuple[int, int], ...] = (),
@@ -446,6 +453,8 @@ def run_surgery(
 ) -> dict[str, Any]:
     """Simulate a static Clifford+T program by lattice surgery from a circuit or CircuitIR.
 
+    Set factory_start to delay the initial production batch by that many cycles.
+    Set full_pymatching for offline PyMatching with window zero.
     Use a positive window for incremental matching. The optional syndrome_bytes
     limit caps retained detector bytes per batch, excluding simulator and graph
     memory. Set route, swap_error or undirected tile_links to enable transfers.
@@ -464,7 +473,10 @@ def run_surgery(
         type(x) is not int for x in (window, feedback_cycles, shots, seed, factories)
     ) or (commit is not None and type(commit) is not int):
         raise ValueError("counts and seeds must be integers")
+    if type(full_pymatching) is not bool:
+        raise ValueError("full_pymatching must be a boolean")
     hardware = _Hardware(
+        full_pymatching=full_pymatching,
         window=window,
         commit=commit if commit is not None else (max(1, window // 3) if window else 0),
         feedback_cycles=feedback_cycles,
@@ -488,6 +500,7 @@ def run_surgery(
         seed,
         factories=factories,
         factory_distance=factory_distance,
+        factory_start=factory_start,
         wait_noise=wait_noise,
         hardware=hardware,
         export=export,

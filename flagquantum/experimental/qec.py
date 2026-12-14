@@ -1,5 +1,6 @@
 """Experimental QEC entry points; implementations belong to QEC."""
 
+from flagquantum.qec._surgery.optimizer import optimize_surgery as optimize_surgery
 from flagquantum.qec._surgery.runtime import run_surgery as run_surgery
 from flagquantum.qec.decoders.sparse_blossom import (
     SparseBlossomDecoder as SparseBlossomDecoder,
@@ -8,4 +9,9 @@ from flagquantum.qec.execution.experiments import (
     run_stim_matching_experiment as run_stim_matching_experiment,
 )
 
-__all__ = ("SparseBlossomDecoder", "run_stim_matching_experiment", "run_surgery")
+__all__ = (
+    "SparseBlossomDecoder",
+    "run_stim_matching_experiment",
+    "run_surgery",
+    "optimize_surgery",
+)
