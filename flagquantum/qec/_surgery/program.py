@@ -20,6 +20,7 @@ class _Register:
 
         self.d, self.n, self.p = d, d * d, p
         self.locations = [q * self.n for q in range(width + 1)]
+        self.watch: tuple[int, ...] = ()
         self.aux = width
         self.bridge = range((width + 1) * self.n, (width + 1) * self.n + d)
         self.extract = _extractor(self.bridge.stop, p)
@@ -79,6 +80,12 @@ class _Register:
             key = (blocks[i // local], i % local) if i < len(checks) else (-1, i)
             data = tuple(locations[j // self.n] + j % self.n for j in w)
             mapped.append((key, self.extract(a, data)))
+        # Spectator checks share the tick and retain their own check histories.
+        for q in self.watch:
+            if q not in blocks:
+                for i, (a, support) in enumerate(self.checks):
+                    sites = tuple(self.locations[q] + j for j in support)
+                    mapped.append(((q, i), self.extract(a, sites)))
         # Only the first round sees a boundary change. Encode subsequent
         # rounds as a Stim loop with identical relative record offsets.
         import stim

@@ -16,7 +16,9 @@ def main() -> None:
     parser.add_argument("--events", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
-        "--mode", choices=("control", "statevector"), default="statevector"
+        "--mode",
+        choices=("control", "statevector", "continuous"),
+        default="statevector",
     )
     parser.add_argument("--noise", type=float, default=0)
     parser.add_argument("--shots", type=int, default=64)

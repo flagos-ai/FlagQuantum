@@ -155,7 +155,7 @@ class _Machine:
                 else ("cx" if len(e["wires"]) == 2 else "inject")
             )
             if kind not in self.programs:
-                self.programs[kind] = _Program(kind, self.d, self.noise)
+                self.programs[kind] = _Program.gate(kind, self.d, self.noise)
             self.counts["probes"] += 1
             ctx["probe"] = _Probe(
                 self.programs[kind],
@@ -231,6 +231,11 @@ class _Machine:
                 )
             )
 
+    def _decode_cx(self, ctx: _Row, q: int, target: int) -> None:
+        self._cx(q, target)
+        self._correct(ctx, q)
+        self._correct(ctx, target, 2)
+
     def dispatch(self, e: _Row) -> None:
         i, slot, name = e["gate_index"], e["slot"], e["op"]
         ctx = self.contexts.get(slot)
@@ -255,9 +260,7 @@ class _Machine:
         elif name == "decode_frame":
             if e["target"] == "target":
                 target = e["wires"][1]
-                self._cx(q, target)
-                self._correct(ctx, q)
-                self._correct(ctx, target, 2)
+                self._decode_cx(ctx, q, target)
         elif name == "read_z":
             if e["patch"] == "resource":
                 self._read(e, ctx, q)
@@ -315,17 +318,19 @@ def run_surgery_vm(
     noise: float = 0.0,
     window: int = 9,
     commit: int = 3,
-    mode: Literal["statevector", "control"] = "statevector",
+    mode: Literal["statevector", "control", "continuous"] = "statevector",
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
     """Execute a patch plan or verify and execute its absolute instruction stream.
 
     Statevector mode runs Stim detector probes and sliding PyMatching per
-    logical operation. Control mode replays ideal branches and frames only.
+    logical operation. Continuous mode shares syndrome history across serial
+    operations until a resource readout or program end. Control mode
+    replays ideal branches and frames only.
     Fault addresses use lowered gate indices and gate-local register names.
     """
-    if mode not in ("statevector", "control"):
+    if mode not in ("statevector", "control", "continuous"):
         raise ValueError("unknown VM mode")
     if any(type(v) is not int for v in (shots, seed, window, commit)) or not (
         1 <= shots <= 100000 and 0 <= seed < 2**63 and 1 <= commit < window
@@ -337,14 +342,27 @@ def run_surgery_vm(
         or (mode == "control" and noise)
     ):
         raise ValueError("invalid noise for VM mode")
-    if mode == "statevector" and (
+    if mode != "control" and (
         plan["logical_qubits"] > 10 or shots * (1 << plan["logical_qubits"]) > 2**21
     ):
         raise CapabilityError(
             "statevector VM supports up to ten wires and 2**21 amplitudes across shots"
         )
-    machine = _Machine(
-        plan, shots, seed, noise, window, commit, mode == "control", faults, trace
+    engine: type[_Machine] = _Machine
+    if mode == "continuous":
+        from flagquantum.qec._surgery.continuous import _Continuous
+
+        engine = _Continuous
+    machine = engine(
+        plan,
+        shots,
+        seed,
+        noise,
+        window,
+        commit,
+        mode == "control",
+        faults=faults,
+        trace=trace,
     )
     for event in _instructions(plan, events):
         machine.dispatch(event)
@@ -359,6 +377,8 @@ def run_surgery_vm(
         schedule_identity=plan["schedule_identity"],
         scope="Ideal control replay without syndrome sampling or output probabilities."
         if mode == "control"
+        else "Serial continuous extraction through Clifford gates, storage and transfers. Ideal resource inputs and reference boundaries at destructive readouts."
+        if mode == "continuous"
         else "Independent encoded probes per gate. Ideal transfers, idle periods, raw resources and reference boundaries.",
         **machine.result(),
     )

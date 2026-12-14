@@ -1445,3 +1445,84 @@ syndrome rounds and feedback counts sum over active shots. The injected
 Pauli count records executed fault addresses before shot expansion. Use
 `trace=True` to record feedback readiness and branch counts, plus detector
 statistics per active syndrome instruction in statevector mode.
+
+### Continuous syndrome extraction on serial plans
+
+Use `mode="continuous"` to keep a joint encoded register and a sliding
+matching decoder across H and CX gates, frame instructions, transfers
+and storage. Compile with `parallelism=(1,)`. The executor rejects
+overlapping operations. The statevector size limits above still apply.
+The example CLI accepts `--mode continuous` with the same compressed inputs.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental.qec import (
+    compile_surgery_execution,
+    optimize_surgery_resources,
+    run_surgery_vm,
+)
+
+c = fq.Circuit(2).h(1).h(1)
+choice = optimize_surgery_resources(
+    c, distances=(3,), parallelism=(1,), physical_error=0,
+    physical_qubit_budget=100000, error_budget=0.1,
+)
+plan = compile_surgery_execution(c, choice)
+r = run_surgery_vm(
+    plan, mode="continuous", trace=True, window=5, commit=2,
+    faults=[dict(cycle=2, wire=1, site=0, pauli="Z")],
+)
+assert r["counts"]["probes"] == 1
+assert r["syndrome_trace"][0]["detections"] == 0
+assert r["syndrome_trace"][1]["detections"] > 0
+assert r["probabilities"]["00"] > 0.999999
+```
+
+Here the fault follows the last extraction round of the first H. The
+second H sees its syndrome using the history retained from the first H.
+Absolute addresses use zero-based cycle, logical wire and patch-local
+data site. They also work during feedback latency, idle periods and
+movement. A fault on a data wire applies to every trajectory, including
+shots that skip a conditional operation. Gate-local faults still apply
+only to active trajectories.
+
+Each data patch undergoes extraction every scheduled cycle, including
+spectators during surgery and factory stalls. A transfer step takes d
+rounds and adds an independent single-qubit depolarizing channel of
+strength 0.8 times the noise parameter on each moved site. This is the
+marginal of a two-qubit depolarizing SWAP fault with the vacated half
+discarded. Spatial correlations and coupler-specific calibration are
+outside this model.
+
+The decoder flushes at destructive resource readout and program end.
+A fresh encoded reference experiment starts after each such boundary,
+carrying forward the logical trajectory and Pauli frame. A skipped Y
+injection stores the data until the matching branch boundary. Resource
+inputs and reference boundaries remain ideal. The simulator constructs
+the detector graph for each segment in memory before streaming its
+observations. Long segments can be expensive.
+
+With tracing enabled, `probe` groups intervals sharing a decoder. The
+last interval includes final parity checks in `detections` and reports
+their contribution in `boundary_detections`. The sum of interval duration
+times active shots equals `extraction_shot_cycles`, which must equal
+the plan cycle count times shots. Concurrent checks on several patches
+count once per trajectory and cycle.
+
+#### Serial comparison
+
+Each row uses the same serial schedule in both modes, distance 3, 1000
+trajectories, noise 0.001, window 9 and commit 3. The circuits come from
+`examples.qec.surgery_benchmark._cases`. The table reports mean target
+output probability. All three noiseless cases reached 1 within numerical
+precision. Sampling streams differ because the two modes group operations
+differently.
+
+| Circuit | Target | Seed | Cycles | Independent gates | Continuous |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bernstein-Vazirani | 1010 | 931 | 104 | 99.20% | 93.90% |
+| Grover | 11 | 933 | 100 | 98.70% | 95.00% |
+| Phase estimation | 011 | 935 | 639 | 87.65% | 67.20% |
+
+This comparison changes both the noise exposure and the decoding
+boundaries. It cannot isolate the effect of an individual noise source.

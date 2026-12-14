@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import torch
@@ -52,6 +53,7 @@ def _window(
     wait: int = 0,
     hold: int = 0,
     hardware: _Hardware = _DEFAULT_HARDWARE,
+    schedule: Callable[[_Register, stim.Circuit], None] | None = None,
 ) -> stim.Circuit:
     """Maintain one syndrome history until the next destructive feedback bit."""
     import stim
@@ -83,6 +85,8 @@ def _window(
         r.c.append("TICK")
     begin = len(r.c)
     ideal = stim.Circuit()
+    if schedule is not None:
+        schedule(r, ideal)
     for name, wires in gates:
         if name == "h":
             r.single(wires[0], "h")
@@ -93,7 +97,7 @@ def _window(
         ideal.append(name, wires)
     if wait:
         r.rounds(tuple(range(data)), cycles=wait)
-    if inject is not None:
+    if inject is not None and schedule is None:
         if hardware.ideal_injection:
             # Keep preceding gates, data waits and transfer noise unchanged.
             from flagquantum.qec._surgery.distance import _extractor

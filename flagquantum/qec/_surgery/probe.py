@@ -23,8 +23,11 @@ _Bits = NDArray[np.uint8]
 class _Program:
     """Compile one gate channel. Keep fault injection out of the matching graph."""
 
-    def __init__(self, gate: str, distance: int, noise: float) -> None:
-        c = _channel(gate, distance, noise or 0.001)
+    @classmethod
+    def gate(cls, gate: str, distance: int, noise: float) -> _Program:
+        return cls(_channel(gate, distance, noise or 0.001), noise)
+
+    def __init__(self, c: stim.Circuit, noise: float) -> None:
         text = stim_circuit_to_dem_text(str(c), decompose_errors=True)
         model = DetectorErrorModel.from_stim_text(
             text, use_decomp_suggestions=True

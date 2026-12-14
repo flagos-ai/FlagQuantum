@@ -1,0 +1,194 @@
+"""Joint encoded histories for serial timed patch plans."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery.channel import _window
+from flagquantum.qec._surgery.probe import _Probe, _Program
+from flagquantum.qec._surgery.vm import _Machine, _Row
+
+if TYPE_CHECKING:
+    import stim
+
+    from flagquantum.qec._surgery.program import _Register
+
+
+class _Continuous(_Machine):
+    """Delay the joint output Pauli channel until the next classical decision."""
+
+    def __init__(
+        self, plan: _Row, *args: Any, faults: Iterable[_Row], **kwargs: Any
+    ) -> None:
+        local = []
+        self.timed: dict[int, list[tuple[str, int]]] = {}
+        for item in faults:
+            if not isinstance(item, dict) or "cycle" not in item:
+                local.append(item)
+                continue
+            cycle, wire, site, axis = (
+                item.get(k) for k in ("cycle", "wire", "site", "pauli")
+            )
+            n = plan["distance"] ** 2
+            if (
+                len(item) != 4
+                or type(cycle) is not int
+                or not 0 <= cycle < plan["cycles"]
+                or type(wire) is not int
+                or not 0 <= wire < plan["logical_qubits"]
+                or type(site) is not int
+                or not 0 <= site < n
+                or axis not in ("X", "Y", "Z")
+            ):
+                raise ValueError("invalid timed data fault")
+            self.timed.setdefault(cycle, []).append((axis, wire * n + site))
+        super().__init__(plan, *args, faults=local, **kwargs)
+        self.clock = 0
+        self.pending: list[_Row] = []
+
+    def _compile(self, events: list[_Row], wire: int | None) -> _Program:
+        data = tuple(range(self.n))
+
+        def schedule(r: _Register, ideal: stim.Circuit) -> None:
+            r.watch = data
+            for e in events:
+                op = e["op"]
+                if op == "syndrome":
+                    if e["stage"] == "rotate":
+                        r.single(e["wires"][0], "h")
+                        ideal.append("H", e["wires"])
+                    elif e["stage"] == "prepare":
+                        if len(e["wires"]) == 2:
+                            q, t = e["wires"]
+                        else:
+                            q, t = e["wires"][0], self.n
+                            r.watch = (*data, t)
+                        r.cx(q, t)
+                        ideal.append("CX", [q, t])
+                elif op == "move":
+                    q = e["wires"][0]
+                    if e["patch"] == "resource":
+                        q = self.n
+                        r.watch = (*data, q)
+                    # Relabel the destination. Discarding the vacated SWAP
+                    # half leaves 12 of 15 nonidentity pairs on the payload.
+                    for _ in range(e["steps"]):
+                        r.c.append(
+                            "DEPOLARIZE1", range(q * r.n, (q + 1) * r.n), 0.8 * r.p
+                        )
+                        r.rounds(r.watch)
+                else:
+                    r.rounds(data, cycles=e["end"] - e["start"])
+
+        c = _window(
+            self.n, (), self.d, self.noise or 0.001, inject=wire, schedule=schedule
+        )
+        return _Program(c, self.noise)
+
+    def _run(self, events: list[_Row], ctx: _Row, wire: int | None = None) -> None:
+        rows = ctx["rows"]
+        if not events or not len(rows):
+            return
+        program = self._compile(events, wire)
+        self.counts["probes"] += 1
+        probe = _Probe(
+            program,
+            len(rows),
+            self.seed + self.counts["probes"],
+            self.window,
+            self.commit,
+            self.counts,
+        )
+        for e in events:
+            duration = e["end"] - e["start"]
+            before = self.counts["detection_events"]
+            decisions = probe.decoder.decisions
+            faults = {}
+            if e["op"] == "syndrome":
+                offset = e["wires"][0] * self.d**2
+                local = self.forced.get((e["gate_index"], e["register"]), {})
+                faults = {k: [(a, offset + i) for a, i in v] for k, v in local.items()}
+            for cycle, errors in self.timed.items():
+                if e["start"] <= cycle < e["end"]:
+                    faults.setdefault(cycle - e["start"], []).extend(errors)
+                    self.counts["timed_fault_shots"] += len(rows) * len(errors)
+            probe.advance(duration, faults)
+            self.counts["extraction_shot_cycles"] += duration * len(rows)
+            if self.trace:
+                self.history.append(
+                    dict(
+                        probe=self.counts["probes"],
+                        gate=e.get("gate_index"),
+                        register=e.get("register", e["op"]),
+                        start=e["start"],
+                        end=e["end"],
+                        active=len(rows),
+                        detections=self.counts["detection_events"] - before,
+                        decisions=probe.decoder.decisions - decisions,
+                        peak_rounds=probe.decoder.peak_rounds,
+                    )
+                )
+        before = self.counts["detection_events"]
+        ctx["decoded"] = probe.finish()
+        if self.trace:
+            # Attribute final parity checks to the last event without adding
+            # an extra cycle to the reserved timeline.
+            tail = self.counts["detection_events"] - before
+            self.history[-1]["boundary_detections"] = tail
+            self.history[-1]["detections"] += tail
+        for q in range(self.n):
+            if q != wire:
+                self._correct(ctx, q, 2 * q)
+        if wire is not None:
+            # Present the control and consumed resource to the VM readout.
+            indices = [2 * wire, 2 * wire + 1, 2 * self.n, 2 * self.n + 1]
+            ctx["decoded"] = tuple(bits[:, indices] for bits in ctx["decoded"])
+
+    def _syndrome(self, e: _Row, ctx: _Row) -> None:
+        self.pending.append(e)
+        self.counts["syndrome_rounds"] += len(ctx["rows"]) * e["rounds"]
+
+    def _decode_cx(self, ctx: _Row, q: int, target: int) -> None:
+        self._cx(q, target)
+
+    def _read(self, e: _Row, ctx: _Row, q: int) -> None:
+        self._run(self.pending, ctx, q)
+        self.pending.clear()
+        super()._read(e, ctx, q)
+
+    def dispatch(self, e: _Row) -> None:
+        start, end = e["start"], e["end"]
+        if start < self.clock:
+            raise CapabilityError(
+                "continuous mode requires a serial plan with parallelism=(1,)"
+            )
+        if start > self.clock:
+            self.pending.append(dict(op="idle", start=self.clock, end=start))
+            self.counts["idle_cycles"] += start - self.clock
+        self.clock = end
+        if e["op"] == "prepare_y" and e["guard"]:
+            ctx = self.contexts[e["slot"]]
+            active = ctx[e["guard"]]
+            skipped = np.setdiff1d(self.rows, active, assume_unique=True)
+            # Inactive shots store all data for the reserved Y surgery.
+            duration = 5 * self.d
+            idle = dict(op="skipped_y", start=start, end=start + duration)
+            self._run([*self.pending, idle], dict(rows=skipped))
+            self.counts["skipped_y_shot_cycles"] += duration * len(skipped)
+            if not len(active):
+                self.pending.clear()
+        super().dispatch(e)
+        if end > start and e["op"] in ("feedback", "move", "pauli_frame"):
+            # Reserved feedback time also elapses on a skipped branch.
+            self.pending.append(e)
+            self.counts[e["op"] + "_cycles"] += end - start
+
+    def result(self) -> _Row:
+        self._run(self.pending, dict(rows=self.rows))
+        if self.counts["extraction_shot_cycles"] != self.shots * self.clock:
+            raise RuntimeError("incomplete continuous history")
+        return super().result()
