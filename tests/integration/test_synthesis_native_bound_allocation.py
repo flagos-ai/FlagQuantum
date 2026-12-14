@@ -225,9 +225,19 @@ def test_bound_width_operation_and_workspace_budgets_are_not_bypassed() -> None:
         "allocate(bits,x)\nallocate(bits,y)\nhadamard_transform(x)\n"
         "hadamard_transform(y)\nresult |= x*x+y",
     )
-    with pytest.raises(synth.SynthesisError):
+    # Three-bit operands can now borrow and restore output qubits.
+    narrow = synth.synthesize(compute, classical_inputs={"bits": 3}, max_workspace=0)
+    assert narrow.report["workspace_qubits"] == 0
+    assert narrow.circuit.n_wires == 12
+    joint = narrow.probabilities(fq.run(narrow), registers=("x", "y", "result"))
+    expected = {(x, y, x * x + y): 1 / 64 for x in range(8) for y in range(8)}
+    assert dict(joint) == pytest.approx(expected, abs=1e-12)
+
+    # Ten input qubits exceed the bounded Boolean lowering profile.
+    with pytest.raises(synth.SynthesisError, match="max_workspace"):
         synth.synthesize(
             compute,
-            classical_inputs={"bits": 3},
+            classical_inputs={"bits": 5},
             max_workspace=0,
+            max_qubits=40,
         )
