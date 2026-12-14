@@ -1,5 +1,5 @@
 name: Nightly CPU
-run-name: "Issue #1318 trace statevector heap and live outputs"
+run-name: "Issue #1318 paired single-qubit reuse replay"
 on:
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ jobs:
     concurrency:
       group: flagquantum-gh-5
       queue: max
-    timeout-minutes: 30
+    timeout-minutes: 48
     env:
       COVERAGE_CORE: sysmon
       OMP_NUM_THREADS: "1"
@@ -31,7 +31,7 @@ jobs:
           profile: coverage-py3.12
           registry-token: ${{ github.token }}
       - name: Replay historical coverage selection with four workers
-        timeout-minutes: 23
+        timeout-minutes: 40
         shell: bash
         run: |
           report="$(mktemp -d "$RUNNER_TEMP/fq-1318-shard.XXXXXXXX")"
@@ -669,79 +669,43 @@ jobs:
 
           def pytest_runtest_logfinish(nodeid, location):
               record("between tests", nodeid)
-          import ctypes
-          import functools
-          import time
-          import weakref
           import pytest
-
-
-          class Heap(ctypes.Structure):
-              _fields_ = [(name, ctypes.c_size_t) for name in
-                          "arena ordblks smblks hblks hblkhd usmblks fsmblks uordblks fordblks keepcost".split()]
-
+          import hashlib
+          import ctypes
 
           @pytest.hookimpl(hookwrapper=True)
           def pytest_runtest_call(item):
               if not worker or item.name != "test_wide_full_state_at_original_first_time":
                   yield
                   return
-              import torch
-              from flagquantum.simulation.statevector import local, operations
+              from flagquantum.simulation.statevector import single_qubit_cpu
+              quantum = item.module.quantum
+              evolve = quantum.evolve
+              stats = {"reused": 0, "worker": worker}
+              workspace = getattr(single_qubit_cpu, "SingleQubitWorkspace", None)
+              if workspace:
+                  take = workspace.take_output
+                  def count(self, state, matrix):
+                      previous = self.spare
+                      result = take(self, state, matrix)
+                      if result is previous:
+                          stats["reused"] += 1
+                      return result
+                  workspace.take_output = count
 
-              libc = ctypes.CDLL(None)
-              libc.mallinfo2.restype = Heap
-              live = weakref.WeakValueDictionary()
-              counts = {}
-              original = []
-              with (report / "heap.jsonl").open("w", buffering=1) as trace:
-                  def snapshot(label):
-                      heap = libc.mallinfo2()
-                      rss = int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
-                      data = {key: getattr(heap, key) for key in ("arena","hblkhd","uordblks","fordblks","keepcost")}
-                      data.update(seconds=time.monotonic(), label=label, rss=rss, live=len(live), worker=worker)
-                      trace.write(json.dumps(data) + "\n")
+              def observe(*args, **kwargs):
+                  result = evolve(*args, **kwargs)
+                  stats["digest"] = hashlib.sha256(result.amplitudes.detach().cpu().numpy().tobytes()).hexdigest()
+                  return result
 
-                  def instrument(module, name):
-                      func = getattr(module, name)
-                      original.append((module, name, func))
-                      @functools.wraps(func)
-                      def measured(*args, **kwargs):
-                          start = libc.mallinfo2()
-                          result = func(*args, **kwargs)
-                          end = libc.mallinfo2()
-                          key = name
-                          if name == "_apply_matrix":
-                              key += f"/{len(args[2])}q"
-                          data = counts.setdefault(key, [0, 0, 0, 0, 0])
-                          data[0] += 1
-                          data[1] += end.arena - start.arena
-                          data[2] += end.uordblks - start.uordblks
-                          if isinstance(result, torch.Tensor):
-                              live[id(result)] = result
-                              data[3] += result.numel() * result.element_size()
-                              data[4] = max(data[4], len(live))
-                          if data[0] % 64 == 1 or end.arena - start.arena >= 32 * 1024**2:
-                              snapshot(key)
-                          return result
-                      setattr(module, name, measured)
-
-                  snapshot("entry")
-                  try:
-                      for name in ("_apply_cx_sequence", "_apply_matrix", "_apply_disjoint_dense_step",
-                                   "_apply_diagonal_matrix", "_execute_statevector_program"):
-                          instrument(local, name)
-                      for name in ("apply_single_qubit_matrix_cpu", "_apply_matrix_layout"):
-                          if hasattr(operations, name):
-                              instrument(operations, name)
-                      yield
-                  finally:
-                      for module, name, func in original:
-                          setattr(module, name, func)
-                      snapshot("after_test")
-                      (report / "op-counts.json").write_text(json.dumps(counts))
-                      libc.malloc_trim(0)
-                      snapshot("after_trim")
+              quantum.evolve = observe
+              try:
+                  yield
+              finally:
+                  quantum.evolve = evolve
+                  if workspace:
+                      workspace.take_output = take
+                  (report / "result.json").write_text(json.dumps(stats))
           PY
           cat > "$report/replay.py" <<'PY'
           import json
@@ -856,17 +820,29 @@ jobs:
             exit 1
           fi
           grep -F 'Reconstructed' "$report/collection.log"
-          "$FQ_CI_PRIVATE/bin/python" -u "$report/replay.py" run 2>&1 | tee "$report/four-worker.log"
+          for variant in baseline candidate; do
+            if [[ "$variant" == candidate ]]; then
+              echo "ZGlmZiAtLWdpdCBhL2ZsYWdxdWFudHVtL3NpbXVsYXRpb24vc3RhdGV2ZWN0b3IvbG9jYWwucHkgYi9mbGFncXVhbnR1bS9zaW11bGF0aW9uL3N0YXRldmVjdG9yL2xvY2FsLnB5CmluZGV4IGMzZDVjNWQ1YS4uNDhhZDY4OGExIDEwMDY0NAotLS0gYS9mbGFncXVhbnR1bS9zaW11bGF0aW9uL3N0YXRldmVjdG9yL2xvY2FsLnB5CisrKyBiL2ZsYWdxdWFudHVtL3NpbXVsYXRpb24vc3RhdGV2ZWN0b3IvbG9jYWwucHkKQEAgLTEyMCw2ICsxMjAsNyBAQCBmcm9tIC5wcm9ncmFtIGltcG9ydCAoCiAgICAgX1N0YXRldmVjdG9yQ1pHcmFwaFN0ZXAsCiAgICAgX1N0YXRldmVjdG9ySGFkYW1hcmRDb250cm9sbGVkUGhhc2VHcmFwaFN0ZXAsCiApCitmcm9tIC5zaW5nbGVfcXViaXRfY3B1IGltcG9ydCBTaW5nbGVRdWJpdFdvcmtzcGFjZSwgYXBwbHlfc2luZ2xlX3F1Yml0X21hdHJpeF9jcHUKIGZyb20gLnN0YXRpc3RpY3MgaW1wb3J0IF9TdGF0ZXZlY3RvckV4ZWN1dGlvblN0YXRpc3RpY3MKIAogaWYgVFlQRV9DSEVDS0lORzoKQEAgLTI3MCw2ICsyNzEsNyBAQCBkZWYgX2FwcGx5X2dhdGVfbWF0cml4KAogICAgIG5fd2lyZXM6IGludCwKICAgICAqLAogICAgIHVzZXNfZGlhZ29uYWxfa2VybmVsOiBib29sLAorICAgIHdvcmtzcGFjZTogU2luZ2xlUXViaXRXb3Jrc3BhY2UgfCBOb25lID0gTm9uZSwKICAgICBsYXlvdXQ6IHR1cGxlW3R1cGxlW2ludCwgLi4uXSwgdHVwbGVbaW50LCAuLi5dXSB8IE5vbmUgPSBOb25lLAogKSAtPiB0b3JjaC5UZW5zb3I6CiAgICAgIiIiQXBwbHkgYW4gYWxyZWFkeS1idWlsdCBtYXRyaXggdGhyb3VnaCBpdHMgYWRtaXR0ZWQgbnVtZXJpY2FsIGtlcm5lbC4KQEAgLTI4MSw2ICsyODMsMTUgQEAgZGVmIF9hcHBseV9nYXRlX21hdHJpeCgKIAogICAgIGlmIF91c2VfZWxlbWVudHdpc2Vfc2luZ2xlX3dpcmUoc3RhdGUsIHdpcmVzKToKICAgICAgICAgcmV0dXJuIF9hcHBseV9zaW5nbGVfd2lyZV9tYXRyaXgoc3RhdGUsIG1hdHJpeCwgd2lyZXNbMF0sIG5fd2lyZXMpCisgICAgaWYgKAorICAgICAgICB3b3Jrc3BhY2UgaXMgbm90IE5vbmUKKyAgICAgICAgYW5kIGxlbih3aXJlcykgPT0gMQorICAgICAgICBhbmQgbm90IHVzZXNfZGlhZ29uYWxfa2VybmVsCisgICAgICAgIGFuZCBzdGF0ZS5pc19jb250aWd1b3VzKCkKKyAgICApOgorICAgICAgICByZXR1cm4gYXBwbHlfc2luZ2xlX3F1Yml0X21hdHJpeF9jcHUoCisgICAgICAgICAgICBzdGF0ZSwgbWF0cml4LCBxdWJpdD13aXJlc1swXSwgbl9xdWJpdHM9bl93aXJlcywgd29ya3NwYWNlPXdvcmtzcGFjZQorICAgICAgICApCiAgICAgYXBwbHlfZ2F0ZSA9IF9hcHBseV9kaWFnb25hbF9tYXRyaXggaWYgdXNlc19kaWFnb25hbF9rZXJuZWwgZWxzZSBfYXBwbHlfbWF0cml4CiAgICAgcmV0dXJuIGFwcGx5X2dhdGUoc3RhdGUsIG1hdHJpeCwgd2lyZXMsIG5fd2lyZXMsIGxheW91dD1sYXlvdXQpCiAKQEAgLTI5Miw2ICszMDMsNyBAQCBkZWYgX2FwcGx5X2Z1c2VkX2dhdGVfc3RlcCgKICAgICBwYXJhbWV0ZXJfYmluZGluZ3M6IHR1cGxlW3RvcmNoLlRlbnNvciwgLi4uXSB8IE5vbmUsCiAgICAgcnhfcnlfcnpfbWF0cmljZXM6IGRpY3RbaW50LCB0b3JjaC5UZW5zb3JdLAogICAgIHJvdGF0aW9uX21hdHJpY2VzOiBkaWN0W2ludCwgdG9yY2guVGVuc29yXSwKKyAgICB3b3Jrc3BhY2U6IFNpbmdsZVF1Yml0V29ya3NwYWNlIHwgTm9uZSA9IE5vbmUsCiApIC0+IHRvcmNoLlRlbnNvcjoKICAgICBpZiAoCiAgICAgICAgIHN0YXRlLmlzX2N1ZGEKQEAgLTM4NSw2ICszOTcsNyBAQCBkZWYgX2FwcGx5X2Z1c2VkX2dhdGVfc3RlcCgKICAgICAgICAgc3RlcC53aXJlcywKICAgICAgICAgY2lyY3VpdC5uX3F1Yml0cywKICAgICAgICAgdXNlc19kaWFnb25hbF9rZXJuZWw9c3RlcC5kaWFnb25hbCwKKyAgICAgICAgd29ya3NwYWNlPXdvcmtzcGFjZSwKICAgICAgICAgbGF5b3V0PXN0ZXAubGF5b3V0LAogICAgICkKIApAQCAtNjYxLDYgKzY3NCwxMSBAQCBkZWYgX2V4ZWN1dGVfc3RhdGV2ZWN0b3JfcHJvZ3JhbSgKICAgICAgICAgb3V0cHV0WzosIDBdID0gMQogICAgIHJldXNlX2NsaWZmb3JkX291dHB1dCA9IGNsaWZmb3JkX21hdGNoaW5nX291dHB1dF9yZXVzZV9lbmFibGVkKHByb2dyYW0pCiAgICAgb3duc19vdXRwdXQgPSBvd25zX2lucHV0CisgICAgc2luZ2xlX3F1Yml0X3dvcmtzcGFjZSA9ICgKKyAgICAgICAgU2luZ2xlUXViaXRXb3Jrc3BhY2UoKQorICAgICAgICBpZiBjaXJjdWl0Lm5fcXViaXRzID49IDIwIGFuZCBvdXRwdXQuZGV2aWNlLnR5cGUgPT0gImNwdSIKKyAgICAgICAgZWxzZSBOb25lCisgICAgKQogICAgIGNsaWZmb3JkX3NjcmF0Y2g6IHRvcmNoLlRlbnNvciB8IE5vbmUgPSBOb25lCiAgICAgY3hfcnp6X3N3YXBfc2NyYXRjaDogdG9yY2guVGVuc29yIHwgTm9uZSA9IE5vbmUKICAgICBmb3Igc3RlcCBpbiBwcm9ncmFtOgpAQCAtODMxLDYgKzg0OSw3IEBAIGRlZiBfZXhlY3V0ZV9zdGF0ZXZlY3Rvcl9wcm9ncmFtKAogICAgICAgICAgICAgICAgIHBhcmFtZXRlcl9iaW5kaW5ncywKICAgICAgICAgICAgICAgICBiYXRjaGVkX3J4X3J5X3J6X21hdHJpY2VzLAogICAgICAgICAgICAgICAgIGJhdGNoZWRfcm90YXRpb25fbWF0cmljZXMsCisgICAgICAgICAgICAgICAgd29ya3NwYWNlPXNpbmdsZV9xdWJpdF93b3Jrc3BhY2UgaWYgb3duc19vdXRwdXQgZWxzZSBOb25lLAogICAgICAgICAgICAgKQogICAgICAgICAgICAgY29udGludWUKICAgICAgICAgaW5zdHJ1Y3Rpb24gPSBzdGVwLmluc3RydWN0aW9uCkBAIC05MTcsNiArOTM2LDcgQEAgZGVmIF9leGVjdXRlX3N0YXRldmVjdG9yX3Byb2dyYW0oCiAgICAgICAgICAgICAgICAgaW5zdHJ1Y3Rpb24ud2lyZXMsCiAgICAgICAgICAgICAgICAgY2lyY3VpdC5uX3F1Yml0cywKICAgICAgICAgICAgICAgICB1c2VzX2RpYWdvbmFsX2tlcm5lbD1fZGlhZ29uYWxfcmVnaW9uKChpbnN0cnVjdGlvbiwpKSwKKyAgICAgICAgICAgICAgICB3b3Jrc3BhY2U9c2luZ2xlX3F1Yml0X3dvcmtzcGFjZSBpZiBvd25zX291dHB1dCBlbHNlIE5vbmUsCiAgICAgICAgICAgICAgICAgbGF5b3V0PXN0ZXAubGF5b3V0LAogICAgICAgICAgICAgKQogICAgIHJldHVybiBvdXRwdXQKZGlmZiAtLWdpdCBhL2ZsYWdxdWFudHVtL3NpbXVsYXRpb24vc3RhdGV2ZWN0b3Ivc2luZ2xlX3F1Yml0X2NwdS5weSBiL2ZsYWdxdWFudHVtL3NpbXVsYXRpb24vc3RhdGV2ZWN0b3Ivc2luZ2xlX3F1Yml0X2NwdS5weQppbmRleCA1OGE3YTZmN2UuLmFmNWQyYTM3NyAxMDA2NDQKLS0tIGEvZmxhZ3F1YW50dW0vc2ltdWxhdGlvbi9zdGF0ZXZlY3Rvci9zaW5nbGVfcXViaXRfY3B1LnB5CisrKyBiL2ZsYWdxdWFudHVtL3NpbXVsYXRpb24vc3RhdGV2ZWN0b3Ivc2luZ2xlX3F1Yml0X2NwdS5weQpAQCAtMyw2ICszLDcgQEAKIGZyb20gX19mdXR1cmVfXyBpbXBvcnQgYW5ub3RhdGlvbnMKIAogaW1wb3J0IG9zCitmcm9tIGRhdGFjbGFzc2VzIGltcG9ydCBkYXRhY2xhc3MKIAogaW1wb3J0IHRvcmNoCiAKQEAgLTEyLDEyICsxMywzNyBAQCBkZWYgX3ByZWFsbG9jYXRlZF9vdXRwdXRfZW5hYmxlZCgpIC0+IGJvb2w6CiAgICAgcmV0dXJuIHZhbHVlIG5vdCBpbiB7IjAiLCAiZmFsc2UiLCAib2ZmIiwgIm5vIn0KIAogCitAZGF0YWNsYXNzCitjbGFzcyBTaW5nbGVRdWJpdFdvcmtzcGFjZToKKyAgICAiIiJFeGNoYW5nZSBvd25lZCBpbnB1dCBhbmQgb3V0cHV0IHN0b3JhZ2Ugd2l0aGluIG9uZSBleGVjdXRpb24gd2luZG93LiIiIgorCisgICAgc3BhcmU6IHRvcmNoLlRlbnNvciB8IE5vbmUgPSBOb25lCisKKyAgICBkZWYgdGFrZV9vdXRwdXQoc2VsZiwgc3RhdGU6IHRvcmNoLlRlbnNvciwgbWF0cml4OiB0b3JjaC5UZW5zb3IpIC0+IHRvcmNoLlRlbnNvcjoKKyAgICAgICAgaWYgKAorICAgICAgICAgICAgdHlwZShzdGF0ZSkgaXMgbm90IHRvcmNoLlRlbnNvcgorICAgICAgICAgICAgb3IgdHlwZShtYXRyaXgpIGlzIG5vdCB0b3JjaC5UZW5zb3IKKyAgICAgICAgICAgIG9yIHN0YXRlLnJlcXVpcmVzX2dyYWQKKyAgICAgICAgICAgIG9yIG1hdHJpeC5yZXF1aXJlc19ncmFkCisgICAgICAgICAgICBvciB0b3JjaC5fQy5fYXJlX2Z1bmN0b3JjaF90cmFuc2Zvcm1zX2FjdGl2ZSgpCisgICAgICAgICAgICBvciB0b3JjaC5hdXRvZ3JhZC5mb3J3YXJkX2FkLnVucGFja19kdWFsKHN0YXRlKS50YW5nZW50IGlzIG5vdCBOb25lICAjIHR5cGU6IGlnbm9yZVtuby11bnR5cGVkLWNhbGxdCisgICAgICAgICAgICBvciB0b3JjaC5hdXRvZ3JhZC5mb3J3YXJkX2FkLnVucGFja19kdWFsKG1hdHJpeCkudGFuZ2VudCBpcyBub3QgTm9uZSAgIyB0eXBlOiBpZ25vcmVbbm8tdW50eXBlZC1jYWxsXQorICAgICAgICApOgorICAgICAgICAgICAgcmV0dXJuIHRvcmNoLmVtcHR5X2xpa2Uoc3RhdGUpCisgICAgICAgIHJlc3VsdCA9IHNlbGYuc3BhcmUKKyAgICAgICAgc2VsZi5zcGFyZSA9IHN0YXRlCisgICAgICAgIGlmIHJlc3VsdCBpcyBOb25lIG9yIHJlc3VsdC5zaGFwZSAhPSBzdGF0ZS5zaGFwZSBvciByZXN1bHQuZHR5cGUgIT0gc3RhdGUuZHR5cGU6CisgICAgICAgICAgICByZXR1cm4gdG9yY2guZW1wdHlfbGlrZShzdGF0ZSkKKyAgICAgICAgcmV0dXJuIHJlc3VsdAorCisKIGRlZiBhcHBseV9zaW5nbGVfcXViaXRfbWF0cml4X2NwdSgKICAgICBzdGF0ZTogdG9yY2guVGVuc29yLAogICAgIG1hdHJpeDogdG9yY2guVGVuc29yLAogICAgICosCiAgICAgcXViaXQ6IGludCwKICAgICBuX3F1Yml0czogaW50LAorICAgIHdvcmtzcGFjZTogU2luZ2xlUXViaXRXb3Jrc3BhY2UgfCBOb25lID0gTm9uZSwKICkgLT4gdG9yY2guVGVuc29yOgogICAgICIiIkFwcGx5IG9uZSBDUFUgZ2F0ZSBieSB2aXNpdGluZyBjb250aWd1b3VzIGFtcGxpdHVkZSBwYWlycyBkaXJlY3RseS4iIiIKIApAQCAtMzksNyArNjUsMTEgQEAgZGVmIGFwcGx5X3NpbmdsZV9xdWJpdF9tYXRyaXhfY3B1KAogICAgIGlmIF9wcmVhbGxvY2F0ZWRfb3V0cHV0X2VuYWJsZWQoKSBhbmQgbm90ICgKICAgICAgICAgc3RhdGUucmVxdWlyZXNfZ3JhZCBvciBtYXRyaXgucmVxdWlyZXNfZ3JhZAogICAgICk6Ci0gICAgICAgIHJlc3VsdCA9IHRvcmNoLmVtcHR5X2xpa2Uoc3RhdGUpCisgICAgICAgIHJlc3VsdCA9ICgKKyAgICAgICAgICAgIHRvcmNoLmVtcHR5X2xpa2Uoc3RhdGUpCisgICAgICAgICAgICBpZiB3b3Jrc3BhY2UgaXMgTm9uZQorICAgICAgICAgICAgZWxzZSB3b3Jrc3BhY2UudGFrZV9vdXRwdXQoc3RhdGUsIG1hdHJpeCkKKyAgICAgICAgKQogICAgICAgICByZXN1bHRfcGFpcmVkID0gcmVzdWx0LnJlc2hhcGUoYnN6LCAtMSwgMiwgc3RyaWRlKQogICAgICAgICByZXN1bHRfemVybyA9IHJlc3VsdF9wYWlyZWRbOiwgOiwgMCwgOl0KICAgICAgICAgcmVzdWx0X29uZSA9IHJlc3VsdF9wYWlyZWRbOiwgOiwgMSwgOl0K" | base64 -d | git apply -
+            fi
+            mkdir "$report/$variant"
+            cp "$report"/{matched.txt,replay.py,fq1318_worker_memory.py,historical.txt} "$report/$variant/"
+            export COVERAGE_FILE="$report/$variant/.coverage"
+            "$FQ_CI_PRIVATE/bin/python" -u "$report/$variant/replay.py" run 2>&1 | tee "$report/$variant/four-worker.log"
+            cat "$report/$variant/result.json"
+          done
+          python3 - "$report" <<'PY'
+          from pathlib import Path
+          import json,sys
+          base, candidate = [json.loads((Path(sys.argv[1])/variant/"result.json").read_text()) for variant in ("baseline","candidate")]
+          assert base["digest"] == candidate["digest"] and candidate["reused"] > 0
+          PY
       - uses: ./.github/actions/upload-artifact
         if: ${{ always() && env.FQ_1318_REPORT != '' }}
         with:
           name: issue-1318-four-worker-diagnostic
           path: |
-            ${{ env.FQ_1318_REPORT }}/four-worker.log
-            ${{ env.FQ_1318_REPORT }}/memory-samples.jsonl
-            ${{ env.FQ_1318_REPORT }}/heap.jsonl
-            ${{ env.FQ_1318_REPORT }}/op-counts.json
-            ${{ env.FQ_1318_REPORT }}/historical.txt
-            ${{ env.FQ_1318_REPORT }}/matched.txt
-            ${{ env.FQ_1318_REPORT }}/uncollected.txt
+            ${{ env.FQ_1318_REPORT }}/*/four-worker.log
+            ${{ env.FQ_1318_REPORT }}/*/memory-samples.jsonl
+            ${{ env.FQ_1318_REPORT }}/*/result.json
+            ${{ env.FQ_1318_REPORT }}/*/matched.txt
           retention-days: 7
