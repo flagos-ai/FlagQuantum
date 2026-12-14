@@ -37,7 +37,7 @@ def _materialize(
         table[code] = angle
 
     # Boolean Möbius transform, all output bits in parallel. Each set bit
-    # contributes one XOR monomial to a fresh zero score wire.
+    # contributes one XOR monomial to a score qubit initialized to zero.
     for i in range(len(inputs)):
         mask = 1 << i
         for index in range(len(codes)):
