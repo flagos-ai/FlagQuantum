@@ -1,6 +1,7 @@
 """Paired warm CUDA probe. Only the mask kernel switch changes between samples."""
 
 import json
+import math
 import os
 from importlib.util import find_spec
 from statistics import median
@@ -27,7 +28,14 @@ def check_kernel() -> None:
 def measure(x: int, y: int) -> dict[str, object]:
     program = build(x, y, 0.73).to_device("cuda")
     samples: dict[str, list[float]] = {"0": [], "1": []}
-    reference = None
+    # The parity phase and final pair of Hadamards leave only equal high bits.
+    reference: dict[tuple[int, ...], float] = {}
+    for high, factor in enumerate((math.cos(0.73 / 2), math.sin(0.73 / 2))):
+        weight = factor**2 / (1 << (x + y - 2))
+        for a in range(high << (x - 1), (high + 1) << (x - 1)):
+            for b in range(high << (y - 1), (high + 1) << (y - 1)):
+                key = (a * a + b,)
+                reference[key] = reference.get(key, 0.0) + weight
     for trial in range(7):
         for switch in ("01" if trial % 2 == 0 else "10"):
             with patch.dict(os.environ, FLAGQUANTUM_SPARSE_TRITON=switch):
@@ -36,10 +44,9 @@ def measure(x: int, y: int) -> dict[str, object]:
                 observed = program.auto_probabilities(registers=("result",))
                 torch.cuda.synchronize()
                 elapsed = (perf_counter_ns() - start) / 1e6
-            if reference is None:
-                reference = observed
             if observed.keys() != reference.keys() or any(
-                abs(observed[k] - reference[k]) > 1e-12 for k in observed
+                not math.isclose(observed[k], reference[k], rel_tol=0, abs_tol=1e-12)
+                for k in observed
             ):
                 raise ValueError("marginal mismatch")
             if trial:

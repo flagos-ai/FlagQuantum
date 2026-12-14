@@ -144,6 +144,7 @@ The first launch can incur JIT compilation. An actual launch error propagates.
 
 ```bash
 python -m benchmarks.synthesis.sparse_batch
+python -m benchmarks.synthesis.gpu_gate --output hardware-run/synth-sparse.json
 python -m benchmarks.synthesis.algorithm_states --qiskit
 python -m benchmarks.synthesis.algorithm_states --device cuda
 ```
@@ -151,11 +152,18 @@ python -m benchmarks.synthesis.algorithm_states --device cuda
 The paired CUDA probe alternates eager and Triton execution for the same
 checked programs, keeping device aggregation enabled in both cases. It
 checks the mask kernel against CPU integer operations before timing.
-The four-wire algorithm cases compare complete sparse amplitudes and
-both probability interfaces for QFT on input 5, two-bit phase estimation,
-and two Grover iterations. The optional Qiskit comparison uses independent
-circuits. Automatic execution selects dense statevectors for these small
-examples. No general workload speedup follows from these checks.
+The single-GPU workflow also checks analytic output probabilities on
+40 and 50 wires. After warmup it collects six timings per mode in alternating
+order. A fused median exceeding 110% of the eager median at either width
+fails this development check. It cannot detect a slowdown shared by both modes.
+
+Algorithm probes compare full sparse amplitudes and both probability interfaces
+for QFT, QPE, Grover, Bernstein–Vazirani, Deutsch–Jozsa, Simon and four-layer
+MaxCut QAOA. The optional Qiskit comparison uses independent circuits.
+For dense execution on Ascend, initialize Torch-FL before importing PyTorch
+and run `benchmarks.synthesis.dense_algorithms` with `--device flagos` and
+`--precision complex64` or `--precision complex128`. This checks result placement
+and precision. CUDA sparse performance does not imply Ascend support.
 
 The [original-case catalog](../../examples/synthesis/CATALOG.md) separates Qmod
 execution coverage from runnable native counterparts and independent Circuit
