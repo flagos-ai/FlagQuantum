@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -49,6 +50,26 @@ def _geometry(d: int, merge: str) -> tuple[list[_Check], list[_Check]]:
     return patches, seams
 
 
+def _extractor(anc: int, p: float) -> Callable[[str, tuple[int, ...]], stim.Circuit]:
+    import stim
+
+    @cache
+    def extract(axis: str, wires: tuple[int, ...]) -> stim.Circuit:
+        # Order the first two interactions across the logical string to
+        # prevent a single ancilla fault from advancing along that string.
+        fragment = stim.Circuit()
+        fragment.append("RX" if axis == "X" else "R", [anc])
+        fragment.append("Z_ERROR" if axis == "X" else "X_ERROR", [anc], p)
+        for q in wires:
+            pair = (anc, q) if axis == "X" else (q, anc)
+            fragment.append("CX", pair)
+            fragment.append("DEPOLARIZE2", pair, p)
+        fragment.append("MX" if axis == "X" else "M", [anc], p)
+        return fragment
+
+    return extract
+
+
 def _bell(d: int, basis: str, p: float) -> stim.Circuit:
     """Measure one Bell stabilizer, retaining its CSS detector sector."""
     import stim
@@ -73,19 +94,7 @@ def _bell(d: int, basis: str, p: float) -> stim.Circuit:
         end = count
         return [stim.target_rec(i - end) for i in bits]
 
-    @cache
-    def extract(axis: str, wires: tuple[int, ...]) -> stim.Circuit:
-        # Order the first two interactions across the logical string to
-        # prevent a single ancilla fault from advancing along that string.
-        fragment = stim.Circuit()
-        fragment.append("RX" if axis == "X" else "R", [anc])
-        fragment.append("Z_ERROR" if axis == "X" else "X_ERROR", [anc], p)
-        for q in wires:
-            pair = (anc, q) if axis == "X" else (q, anc)
-            fragment.append("CX", pair)
-            fragment.append("DEPOLARIZE2", pair, p)
-        fragment.append("MX" if axis == "X" else "M", [anc], p)
-        return fragment
+    extract = _extractor(anc, p)
 
     reset("X", range(2 * n))
     reset("Z", range(2 * n, 3 * n))
@@ -151,7 +160,9 @@ def _wilson(failures: int, shots: int) -> tuple[float, float]:
     return (center - radius) / (shots + z * z), (center + radius) / (shots + z * z)
 
 
-def _decode(c: stim.Circuit, shots: int, seed: int) -> dict[str, object]:
+def _decode(
+    c: stim.Circuit, shots: int, seed: int, *, decompose: bool = False
+) -> dict[str, object]:
     import torch
 
     from flagquantum.qec import DetectorErrorModel
@@ -161,7 +172,11 @@ def _decode(c: stim.Circuit, shots: int, seed: int) -> dict[str, object]:
 
     if shots < 1:
         raise ValueError("shots must be positive")
-    model = DetectorErrorModel.from_stim_text(stim_circuit_to_dem_text(str(c)))
+    text = stim_circuit_to_dem_text(str(c), decompose_errors=decompose)
+    model = DetectorErrorModel.from_stim_text(text, use_decomp_suggestions=decompose)
+    if decompose:
+        # Approximate cross-sector correlations only in the matching weights.
+        model = model.merge_duplicate_mechanisms()
     graph = DecodingGraph.from_detector_error_model(model)
     decoder = SparseBlossomDecoder(graph)
     sampler = c.compile_detector_sampler(seed=seed)

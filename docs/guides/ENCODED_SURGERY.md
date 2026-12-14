@@ -610,3 +610,73 @@ single noise setting does not establish a threshold. The two experiments
 do not measure a joint Bell failure rate or an arbitrary-input CNOT
 channel. The serial ancilla assumes unrestricted coupling and no idle
 noise. The routed Clifford+T fragment exporter remains distance three.
+
+### Finite-distance noise scan
+
+Use the same Bell protocol at every point. The second command increases
+the shot count around the observed crossings and uses fresh seeds.
+
+```bash
+python -m examples.qec.surgery_scan > scan.json
+python -m examples.qec.surgery_scan --shots 20000 --seed 2200 \
+    --noise .006 .007 .008 .009 .010 .012 > refined.json
+```
+
+Rows report the two marginal failure rates separately. For each adjacent
+distance pair, a bracket begins at the last sampled noise level where the
+larger distance has a lower rate with disjoint 95% Wilson intervals. It
+ends at the next point showing the opposite ordering with disjoint
+intervals. An empty list indicates insufficient evidence on that grid.
+This descriptive rule has no simultaneous confidence guarantee. The
+refined grid is exploratory because the initial scan informed its choice.
+
+| Distances | XX bracket | ZZ bracket |
+| --- | --- | --- |
+| 3 and 5 | 0.6% to 0.8% | 0.6% to 0.8% |
+| 5 and 7 | 0.7% to 0.9% | 0.7% to 1.0% |
+
+These finite-size observations use the specified Bell noise model. They
+cannot determine an asymptotic threshold or a hardware error budget.
+
+### Compile a logical program with variable distance
+
+The serial example shares the static compiler's CircuitIR lowering. Give
+it a source IR or the source field of an existing plan. The default builds
+a three-wire GHZ circuit with H on wire zero and CNOTs from 0 to 1 and
+from 1 to 2. Choose a new path for each export.
+
+```bash
+python -m examples.qec.surgery_program --distance 5 --observable XXX \
+    --shots 10000 --seed 75 --export ghz.stim > ghz.json
+python -m examples.qec.surgery_program --ir source.json --observable ZIZ
+python -m examples.qec.surgery_program --plan saved.json --observable ZZ
+python -m pytest -q tests/qec/test_surgery_program.py
+```
+
+Supply a deterministic product of I, X and Z in wire order with at least
+one measured wire. The input starts in logical zero. The lowered gates
+may be I, X, Y, Z, H and CX. Phase and magic-state protocols remain
+outside this backend. It rebuilds from the source, without using the
+plan's distances, schedule, resource assumptions or tile routes. Use
+the distance and noise arguments to set physical parameters explicitly.
+
+One auxiliary patch and one bridge are reused across logical CNOTs.
+The compiler carries check histories through merges, splits and Hadamard
+quarter turns. A product of same-axis checks relates opposite boundary
+strings. The tracked parity includes these changes, bridge endpoints,
+seam measurements and auxiliary readouts. Absolute reference signs are
+checked against the lowered logical tableau. A repeated Stim block holds
+the stationary rounds after each boundary change. Large programs remain
+subject to the Stim adapter's source and expanded instruction limits.
+
+Both detector sectors enter one Sparse Blossom graph. Stim decomposition
+suggestions approximate correlated faults by independent components for
+matching weights only. The sampler uses the original noisy circuit. The
+Bell model's reset, measurement and two-qubit noise also apply here, with
+single-qubit depolarization after H. Pauli gates and patch permutations
+are ideal. Inactive wires incur no idle faults. No postselection is used.
+
+For the default GHZ program at p = 0.002, 10,000 shots per distance and
+seed 70 plus the distance, XXX failed 405, 112 and 30 times at distances
+3, 5 and 7. This measures one deterministic parity per run. It does not
+estimate a full logical channel or certify non-Clifford execution.
