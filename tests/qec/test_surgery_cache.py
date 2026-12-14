@@ -8,7 +8,6 @@ import pytest
 
 import flagquantum as fq
 from examples.qec.surgery_throughput import _inputs
-from flagquantum.errors import CapabilityError
 from flagquantum.experimental.qec import (
     compile_surgery_execution,
     optimize_surgery_resources,
@@ -79,11 +78,11 @@ def test_thread_local_solvers(backend):
     assert p.cache.local.builds == 0
 
 
-def test_native_rejects_excess_carry_labels():
+def test_native_wide_carry_labels():
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     p = _Program.gate("inject", 5, 0.001)
-    with pytest.raises(CapabilityError, match="64"):
-        _run(p.cache, _inputs(p, 2, 123), "native")
+    rows = _inputs(p, 1024, 123)
+    np.testing.assert_array_equal(_run(p.cache, rows, "native"), _run(p.cache, rows))
 
 
 def test_same_native_capsule_and_error_recovery():
@@ -129,3 +128,16 @@ def test_native_hybrid_parity(elastic):
     assert actual == reference
     with pytest.raises(ValueError, match="hybrid"):
         run_surgery_vm(p, matching_backend="native")
+
+
+@pytest.mark.parametrize("backend", ["pymatching", "native"])
+def test_boolean_detector_blocks(backend):
+    if backend == "native":
+        pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    p = _Program.gate("inject", 5, 0.003)
+    rows = _inputs(p, 128, 903)
+    expected = _run(p.cache, rows)
+    boolean = [r.astype(bool) for r in rows]
+    np.testing.assert_array_equal(_run(p.cache, boolean, backend), expected)
+    for original, row in zip(rows, boolean, strict=True):
+        np.testing.assert_array_equal(original, row)

@@ -7,6 +7,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <deque>
+#include <list>
+#include <map>
+#include <numeric>
+#include <tuple>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -56,22 +61,66 @@ std::unique_ptr<Matcher> make_matcher(
         integral &= std::round(edge.weight) == edge.weight;
     }
     double scale = integral ? 1.0 : max_half_weight / maximum;
+    const bool wide = observables > observable_capacity;
+    pm::SearchGraph search(wide ? detectors : 0);
+    const std::vector<size_t> empty;
     pm::MatchingGraph graph(detectors, observables, 2 * scale);
     for (const auto& edge : edges) {
         auto weight = 2 * static_cast<pm::signed_weight_int>(std::round(scale * edge.weight));
         if (edge.second != detectors) {
-            graph.add_edge(edge.first, edge.second, weight, edge.observables);
+            graph.add_edge(edge.first, edge.second, weight, wide ? empty : edge.observables);
+            if (wide) {
+                search.add_edge(edge.first, edge.second, weight, edge.observables);
+            }
         }
     }
     // Match the upstream insertion order, including for tied paths.
     for (const auto& edge : edges) {
         if (edge.second == detectors) {
             auto weight = 2 * static_cast<pm::signed_weight_int>(std::round(scale * edge.weight));
-            graph.add_boundary_edge(edge.first, weight, edge.observables);
+            graph.add_boundary_edge(edge.first, weight, wide ? empty : edge.observables);
+            if (wide) {
+                search.add_boundary_edge(edge.first, weight, edge.observables);
+            }
         }
     }
     return std::unique_ptr<Matcher>(new Matcher{
-        pm::Mwpm(pm::GraphFlooder(std::move(graph))), detectors, observables, {}});
+        pm::Mwpm(pm::GraphFlooder(std::move(graph)), pm::SearchFlooder(std::move(search))),
+        detectors, observables, {}});
+}
+
+bool read_edges(PyObject* records, Py_ssize_t detectors, Py_ssize_t observables, std::vector<Edge>& edges) {
+    const auto edge_count = PyTuple_Size(records);
+    edges.reserve(edge_count);
+    for (Py_ssize_t index = 0; index < edge_count; ++index) {
+        Py_ssize_t first;
+        Py_ssize_t second;
+        double weight;
+        PyObject* labels;
+        if (!PyArg_ParseTuple(PyTuple_GetItem(records, index), "nndO!",
+                              &first, &second, &weight, &PyTuple_Type, &labels)) {
+            return false;
+        }
+        if (first < 0 || first >= second || second > detectors ||
+            !std::isfinite(weight) || weight < 0 || weight > max_half_weight) {
+            PyErr_SetString(PyExc_ValueError, "Invalid detector edge or weight.");
+            return false;
+        }
+        Edge edge{static_cast<size_t>(first), static_cast<size_t>(second), weight, {}};
+        for (Py_ssize_t label = 0; label < PyTuple_Size(labels); ++label) {
+            const auto id = PyLong_AsSsize_t(PyTuple_GetItem(labels, label));
+            if (PyErr_Occurred()) {
+                return false;
+            }
+            if (id < 0 || id >= observables) {
+                PyErr_SetString(PyExc_ValueError, "Logical observable index is outside the graph.");
+                return false;
+            }
+            edge.observables.push_back(static_cast<size_t>(id));
+        }
+        edges.push_back(std::move(edge));
+    }
+    return true;
 }
 
 PyObject* create(PyObject*, PyObject* arguments) {
@@ -88,35 +137,8 @@ PyObject* create(PyObject*, PyObject* arguments) {
 
     try {
         std::vector<Edge> edges;
-        const auto edge_count = PyTuple_Size(records);
-        edges.reserve(edge_count);
-        for (Py_ssize_t index = 0; index < edge_count; ++index) {
-            Py_ssize_t first;
-            Py_ssize_t second;
-            double weight;
-            PyObject* labels;
-            if (!PyArg_ParseTuple(PyTuple_GetItem(records, index), "nndO!",
-                                  &first, &second, &weight, &PyTuple_Type, &labels)) {
-                return nullptr;
-            }
-            if (first < 0 || first >= second || second > detectors ||
-                !std::isfinite(weight) || weight < 0 || weight > max_half_weight) {
-                PyErr_SetString(PyExc_ValueError, "Invalid detector edge or weight.");
-                return nullptr;
-            }
-            Edge edge{static_cast<size_t>(first), static_cast<size_t>(second), weight, {}};
-            for (Py_ssize_t label = 0; label < PyTuple_Size(labels); ++label) {
-                const auto id = PyLong_AsSsize_t(PyTuple_GetItem(labels, label));
-                if (PyErr_Occurred()) {
-                    return nullptr;
-                }
-                if (id < 0 || id >= observables) {
-                    PyErr_SetString(PyExc_ValueError, "Logical observable index is outside the graph.");
-                    return nullptr;
-                }
-                edge.observables.push_back(static_cast<size_t>(id));
-            }
-            edges.push_back(std::move(edge));
+        if (!read_edges(records, detectors, observables, edges)) {
+            return nullptr;
         }
         auto matcher = make_matcher(detectors, observables, edges);
         PyObject* capsule = PyCapsule_New(matcher.get(), capsule_name, dispose_matcher);
@@ -132,7 +154,8 @@ PyObject* create(PyObject*, PyObject* arguments) {
     }
 }
 
-pm::MatchingResult decode_row(pm::Mwpm& solver, const std::vector<size_t>& events) {
+pm::MatchingResult decode_row(pm::Mwpm& solver, const std::vector<size_t>& events,
+                              uint8_t* wide = nullptr) {
     solver.flooder.queue.cur_time = 0;
     for (size_t detector : events) {
         solver.create_detection_event(&solver.flooder.graph.nodes[detector]);
@@ -150,6 +173,18 @@ pm::MatchingResult decode_row(pm::Mwpm& solver, const std::vector<size_t>& event
         throw std::invalid_argument("No perfect matching exists for this syndrome.");
     }
     pm::MatchingResult result;
+    if (wide) {
+        // Recover all label parities along matched paths in a single solve.
+        std::vector<pm::CompressedEdge> matches;
+        for (size_t detector : events) {
+            const auto& node = solver.flooder.graph.nodes[detector];
+            if (node.region_that_arrived) {
+                solver.shatter_blossom_and_extract_match_edges(node.region_that_arrived_top, matches);
+            }
+        }
+        solver.extract_paths_from_match_edges(matches, wide, result.weight);
+        return result;
+    }
     for (size_t detector : events) {
         const auto& node = solver.flooder.graph.nodes[detector];
         if (node.region_that_arrived) {
@@ -282,7 +317,307 @@ PyObject* decode_batch_with_weights(PyObject*, PyObject* arguments) {
     return decode_batch_impl(arguments, false, false, true);
 }
 
+constexpr char graph_name[] = "flagquantum.qec.window_graph";
+constexpr char stream_name[] = "flagquantum.qec.window_stream";
+
+using Key = std::tuple<size_t, size_t, size_t>;
+
+struct Window {
+    Key key;
+    size_t edges = 0;
+    std::unique_ptr<Matcher> matcher;
+    std::vector<size_t> destinations;
+};
+
+struct WindowGraph {
+    size_t labels, budget, retained = 0;
+    std::vector<std::vector<Edge>> rows;
+    std::vector<size_t> reach;
+    std::list<std::shared_ptr<Window>> windows;
+    std::mutex mutex;
+
+    WindowGraph(size_t n, size_t m, size_t limit, std::vector<Edge> edges)
+        : labels(m), budget(limit), rows(n), reach(n) {
+        for (auto& edge : edges) {
+            if (edge.second < n) {
+                reach[edge.first] = std::max(reach[edge.first], edge.second + 1);
+            }
+            rows[edge.first].push_back(std::move(edge));
+        }
+    }
+
+    std::shared_ptr<Window> get(size_t left, size_t stop, size_t right, size_t& hits, size_t& builds) {
+        Key key(left, stop, right);
+        for (auto it = windows.begin(); it != windows.end(); ++it) {
+            if ((*it)->key == key) {
+                ++hits;
+                windows.splice(windows.begin(), windows, it);
+                return windows.front();
+            }
+        }
+        auto w = std::make_shared<Window>();
+        w->key = key;
+        std::vector<Edge> edges;
+        std::map<size_t, size_t> endpoints;
+        size_t detectors = 0;
+        for (size_t i = left; i < right; ++i) {
+            // Clipped edges compete at a virtual boundary. Preserve insertion
+            // order even if a later candidate has lower weight.
+            std::vector<const Edge*> selected;
+            std::map<size_t, size_t> positions;
+            for (const auto& e : rows[i]) {
+                auto [pos, added] = positions.emplace(std::min(e.second, right), selected.size());
+                if (added) {
+                    selected.push_back(&e);
+                } else if (e.weight < selected[pos->second]->weight) {
+                    selected[pos->second] = &e;
+                }
+            }
+            for (auto e : selected) {
+                size_t j = std::min(e->second, right);
+                detectors = std::max(detectors, (j == right ? i : j) - left + 1);
+                Edge local{i - left, j - left, e->weight, {}};
+                if (i < stop) {
+                    local.observables = e->observables;
+                    if (e->second >= stop && e->second < rows.size()) {
+                        auto [pos, added] = endpoints.emplace(j, labels + endpoints.size());
+                        if (added) {
+                            w->destinations.push_back(j - left);
+                        }
+                        local.observables.push_back(pos->second);
+                    }
+                }
+                edges.push_back(std::move(local));
+            }
+        }
+        for (auto& e : edges) {
+            if (e.second == right - left) {
+                e.second = detectors;
+            }
+        }
+        w->matcher = make_matcher(detectors, labels + endpoints.size(), edges);
+        w->edges = edges.size();
+        ++builds;
+        if (budget && w->edges <= budget) {
+            while (windows.size() >= 64 || retained > budget - w->edges) {
+                retained -= windows.back()->edges;
+                windows.pop_back();
+            }
+            windows.push_front(w);
+            retained += w->edges;
+        }
+        return w;
+    }
+};
+
+using GraphPtr = std::shared_ptr<WindowGraph>;
+
+size_t checked_size(size_t shots, size_t width) {
+    if (width && shots > PY_SSIZE_T_MAX / width) {
+        throw std::bad_alloc();
+    }
+    return shots * width;
+}
+
+struct Stream {
+    GraphPtr graph;
+    size_t shots, window, commit, capacity;
+    size_t start = 0, columns = 0, peak_columns = 0, peak_rounds = 0, decisions = 0;
+    size_t hits = 0, builds = 0;
+    std::deque<size_t> widths;
+    std::vector<uint8_t> frame, data, prediction;
+    std::vector<size_t> events;
+
+    Stream(GraphPtr g, size_t n, size_t w, size_t c, size_t cap)
+        : graph(std::move(g)), shots(n), window(w), commit(c), capacity(cap),
+          frame(checked_size(n, graph->labels)), data(checked_size(n, cap)) {}
+
+    void decide(size_t count, size_t offset) {
+        if (offset && shots) {
+            auto w = graph->get(start, start + offset, start + columns, hits, builds);
+            auto& m = *w->matcher;
+            for (size_t s = 0; s < shots; ++s) {
+                auto row = data.data() + s * capacity;
+                events.clear();
+                for (size_t i = 0; i < columns; ++i) {
+                    if (row[i]) {
+                        events.push_back(i);
+                    }
+                }
+                if (!events.empty()) {
+                    if (events.back() >= m.detectors) {
+                        throw std::invalid_argument("active isolated detector");
+                    }
+                    prediction.assign(m.observables, 0);
+                    auto mask = decode_row(m.solver, events, m.observables > observable_capacity
+                                                               ? prediction.data() : nullptr).obs_mask;
+                    if (m.observables <= observable_capacity) {
+                        for (size_t i = 0; i < m.observables; ++i) {
+                            prediction[i] = (mask >> i) & 1;
+                        }
+                    }
+                    for (size_t i = 0; i < graph->labels; ++i) {
+                        frame[s * graph->labels + i] ^= prediction[i];
+                    }
+                    for (size_t i = 0; i < w->destinations.size(); ++i) {
+                        row[w->destinations[i]] ^= prediction[graph->labels + i];
+                    }
+                }
+                std::memmove(row, row + offset, columns - offset);
+            }
+            ++decisions;
+        }
+        start += offset;
+        columns -= offset;
+        widths.erase(widths.begin(), widths.begin() + count);
+    }
+
+    void push(const uint8_t* input, size_t width, size_t bytes) {
+        if (width > graph->rows.size() - start - columns) {
+            throw std::invalid_argument("too many detectors");
+        }
+        if (bytes != checked_size(shots, width) ||
+            std::any_of(input, input + bytes, [](uint8_t b) { return b > 1; })) {
+            throw std::invalid_argument("expected one binary detector row per shot");
+        }
+        size_t end = columns + width;
+        if (end > capacity) {
+            if (fixed) {
+                throw std::length_error("syndrome buffer capacity exceeded");
+            }
+            data.resize(checked_size(shots, end));
+            if (columns) {
+                for (size_t s = shots; s-- > 0;) {
+                    std::memmove(data.data() + s * end, data.data() + s * capacity, columns);
+                }
+            }
+            capacity = end;
+        }
+        for (size_t s = 0; width && s < shots; ++s) {
+            std::memcpy(data.data() + s * capacity + columns, input + s * width, width);
+        }
+        columns = end;
+        widths.push_back(width);
+        peak_columns = std::max(peak_columns, columns);
+        peak_rounds = std::max(peak_rounds, widths.size());
+        while (widths.size() >= window) {
+            auto offset = std::accumulate(widths.begin(), widths.begin() + commit, size_t{0});
+            auto first = graph->reach.begin() + start;
+            if (std::any_of(first, first + offset, [&](size_t r) { return r > start + columns; })) {
+                break;
+            }
+            decide(commit, offset);
+        }
+    }
+
+    bool fixed = false;
+};
+
+template <typename T, const char* Name>
+PyObject* wrap(std::unique_ptr<T> value) {
+    auto capsule = PyCapsule_New(value.get(), Name, [](PyObject* obj) {
+        delete static_cast<T*>(PyCapsule_GetPointer(obj, Name));
+    });
+    if (capsule) {
+        value.release();
+    }
+    return capsule;
+}
+
+PyObject* create_graph(PyObject*, PyObject* args) {
+    Py_ssize_t n, m, budget;
+    PyObject* records;
+    if (!PyArg_ParseTuple(args, "nnO!n", &n, &m, &PyTuple_Type, &records, &budget)) {
+        return nullptr;
+    }
+    if (n < 0 || m < 0 || budget < 0) {
+        return PyErr_Format(PyExc_ValueError, "negative graph size or cache budget");
+    }
+    try {
+        std::vector<Edge> edges;
+        if (!read_edges(records, n, m, edges)) {
+            return nullptr;
+        }
+        return wrap<GraphPtr, graph_name>(std::make_unique<GraphPtr>(
+            std::make_shared<WindowGraph>(n, m, budget, std::move(edges))));
+    } catch (const std::exception&) {
+        return PyErr_NoMemory();
+    }
+}
+
+PyObject* create_stream(PyObject*, PyObject* args) {
+    PyObject* capsule;
+    Py_ssize_t n, w, c, cap;
+    if (!PyArg_ParseTuple(args, "Onnnn", &capsule, &n, &w, &c, &cap)) {
+        return nullptr;
+    }
+    auto g = static_cast<GraphPtr*>(PyCapsule_GetPointer(capsule, graph_name));
+    if (!g) {
+        return nullptr;
+    }
+    if (n < 0 || c < 1 || w <= c || cap < -1) {
+        return PyErr_Format(PyExc_ValueError, "invalid stream dimensions");
+    }
+    try {
+        auto stream = std::make_unique<Stream>(*g, n, w, c, cap < 0 ? 0 : cap);
+        stream->fixed = cap >= 0;
+        return wrap<Stream, stream_name>(std::move(stream));
+    } catch (const std::exception&) {
+        return PyErr_NoMemory();
+    }
+}
+
+PyObject* advance_stream(PyObject*, PyObject* args) {
+    PyObject* capsule;
+    PyObject* input = nullptr;
+    Py_ssize_t width = -1, size = 0;
+    char* data = nullptr;
+    if (!PyArg_ParseTuple(args, "O|O!n", &capsule, &PyBytes_Type, &input, &width)) {
+        return nullptr;
+    }
+    auto s = static_cast<Stream*>(PyCapsule_GetPointer(capsule, stream_name));
+    if (!s || (input && PyBytes_AsStringAndSize(input, &data, &size) < 0)) {
+        return nullptr;
+    }
+    try {
+        std::vector<uint8_t> result;
+        Py_ssize_t start, decisions, rounds, columns, hits, builds;
+        {
+            DetachedThread detached;
+            std::lock_guard<std::mutex> lock(s->graph->mutex);
+            s->hits = s->builds = 0;
+            if (input) {
+                s->push(reinterpret_cast<uint8_t*>(data), width, size);
+            } else {
+                if (s->start + s->columns != s->graph->rows.size()) {
+                    throw std::invalid_argument("incomplete detector stream");
+                }
+                s->decide(s->widths.size(), s->columns);
+                result = s->frame;
+            }
+            start = s->start;
+            decisions = s->decisions;
+            rounds = s->peak_rounds;
+            columns = s->peak_columns;
+            hits = s->hits;
+            builds = s->builds;
+        }
+        return Py_BuildValue("(nnnnnny#)", start, decisions, rounds, columns, hits, builds,
+                             result.empty() ? "" : reinterpret_cast<char*>(result.data()),
+                             static_cast<Py_ssize_t>(result.size()));
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    } catch (const std::length_error& e) {
+        return PyErr_Format(PyExc_BufferError, "%s", e.what());
+    } catch (const std::exception& e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
 PyMethodDef methods[] = {
+    {"create_graph", create_graph, METH_VARARGS, "Compile a streaming detector graph."},
+    {"create_stream", create_stream, METH_VARARGS, "Allocate a syndrome stream."},
+    {"advance_stream", advance_stream, METH_VARARGS, "Push one round or flush the stream."},
     {"create", create, METH_VARARGS, "Compile a graph for sparse blossom matching."},
     {"decode_batch", decode_batch, METH_VARARGS, "Decode dense rows of detector bits."},
     {"decode_packed_batch", decode_packed_batch, METH_VARARGS, "Decode packed rows of detector bits."},

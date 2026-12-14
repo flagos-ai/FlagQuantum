@@ -2198,7 +2198,7 @@ A program owns the graph, detector adjacency and the farthest nonboundary
 endpoint at each detector. The latter preserves the rule that an unseen
 endpoint postpones a decision. Within one graph, cache keys include the
 left edge, commit boundary, visible right edge and backend. Each worker
-retains at most 64 windows and 32768 matching edges per graph. Oversize
+retains at most 64 windows and 32768 matching edges per graph per backend. Oversize
 windows are compiled without retention. The mutable solver is local to
 the calling thread. Frames, syndrome rows and carry bits belong to each
 stream. The syndrome byte limit covers the detector buffer separately.
@@ -2206,16 +2206,21 @@ stream. The syndrome byte limit covers the detector buffer separately.
 PyMatching remains the default. Select `matching_backend="native"` in
 the hybrid VM or distance selector to use FlagQuantum's bundled C++
 Sparse Blossom solver. Both VM and selector examples expose
-`--matching-backend native`. The native batch loop releases the Python
-interpreter lock. A per-matcher mutex protects the mutable arenas when
-callers share one instance. Independent matchers can run concurrently.
-Native windows require 1 to 64 labels including carry destinations.
-A window that exceeds the limit raises a capability error. The distance-5
-injection with a nine-round window and three-round commits can require
-82 labels. Use PyMatching for that configuration.
+`--matching-backend native`. After rebuilding the extension, each
+native push copies a binary detector block into the C++ stream. Window
+selection, clipping, matching, parity transfer and buffer compaction
+run with the Python interpreter lock released. Each worker owns its
+graph cache. A graph mutex serializes access to shared solver arenas.
+
+Up to 64 combined logical and carry labels fit in the native mask.
+Wider windows recover parity by tracing matched paths through the
+bundled search graph. This covers the 82-label distance-5 injection
+window. The standalone Sparse Blossom batch API keeps its 64-label
+limit. Wide windows require extra search storage beyond the syndrome
+buffer. A Python call and a byte copy per detector block remain.
 
 ```sh
-python -m examples.qec.surgery_calibrate --distances 3 --backend native \
+python -m examples.qec.surgery_calibrate --distances 3 5 --backend native \
   --samples 100 --warmup 10 --cycle-ns 1000 --output native.json
 python -m examples.qec.surgery_throughput --distance 3 --backend native \
   --batch 1024 --repeats 128 --workers 1 2 4 --trials 5 --output cpu.json
@@ -2230,7 +2235,9 @@ all timed push and finish calls within each trial before taking the
 higher empirical 95th percentile. They exclude graph preparation,
 simulator sampling, stream construction and transport.
 
-| Distance | Previous PyMatching P95 | Cached PyMatching P95 | Cached native P95 |
+Historical measurements before moving the window loop to C++
+
+| Distance | Previous PyMatching P95 | Cached PyMatching P95 | Python-managed native P95 |
 | ---: | ---: | ---: | ---: |
 | 3 | 2576.29 us | 74.42 us | 67.30 us |
 | 5 | 19063.75 us | 149.54 us | Unsupported |
@@ -2248,6 +2255,8 @@ replays is split between real threads. The timed interval covers stream
 construction, input pushes and final decisions. Results are median
 injection trajectories per second over five trials.
 
+Historical throughput with Python-managed windows
+
 | Distance | Backend | Shots per batch | One thread | Two threads | Four threads |
 | ---: | --- | ---: | ---: | ---: | ---: |
 | 3 | Native | 1 | 17370 | 15697 | 13509 |
@@ -2258,8 +2267,42 @@ injection trajectories per second over five trials.
 Threading helped the large native batch on this host. It reduced
 throughput for single-shot replay. These figures exclude fresh detector
 generation and do not establish closed-loop hardware timing. In the
-two-synchronized-T scheduling check, the new distance-3 native profile
+two-synchronized-T scheduling check, the earlier distance-3 native profile
 gave 63 cycles at 1 microsecond per cycle and 4 at 10 microseconds,
 with two streaming decoder lanes and one cycle of controller latency.
 Only the latter met the five-cycle deadline. The original profile in
 this comparison was remeasured before the change on the same host.
+
+### Native streaming measurements
+
+On the ARM64 development host with Python 3.12.14, Stim 1.16.0 and
+PyMatching 2.4.0, 100 single-shot injection trials after ten warmups
+gave these whole-stream times. Both backends used seed 2026 and noise
+0.001. Host scheduling affects tail latency.
+
+| Distance | PyMatching median | PyMatching P95 | C++ median | C++ P95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 75.46 us | 80.29 us | 12.54 us | 33.67 us |
+| 5 | 163.71 us | 375.87 us | 41.63 us | 98.50 us |
+
+Native trajectories per second with the same replay procedure
+
+| Distance | Batch | Replays per trial | One thread | Two threads | Four threads |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 2048 | 83538 | 26806 | 13008 |
+| 3 | 1024 | 128 | 755973 | 1205417 | 2056050 |
+| 5 | 512 | 48 | 101486 | 161507 | 260926 |
+
+For two simultaneous T requests, two streaming decoders and one
+controller cycle, simulated worst responses at 1, 5 and 10 microseconds
+per cycle were 32, 4 and 3 cycles at distance 3 and 94, 9 and 4 at
+distance 5. These simulations use per-segment P95 service times.
+They exclude device I/O and do not guarantee hardware deadlines.
+
+A separate replay checked injection, CX, H and storage at distances
+3, 5 and 7 with noise 0.003, windows of 9 and 5 rounds and commits
+of 3 and 1 respectively. All 98304 trajectories agreed with PyMatching
+on final logical frames. Commit positions, decision counts and peak
+buffer dimensions agreed after each push. Both matchers use the same
+underlying decoding algorithm. This check measures implementation
+agreement and does not establish a logical error threshold.

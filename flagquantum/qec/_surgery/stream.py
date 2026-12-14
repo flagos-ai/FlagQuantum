@@ -29,7 +29,8 @@ class _Window(NamedTuple):
 
 class _Local(local):
     def __init__(self) -> None:
-        self.windows: OrderedDict[tuple[int, int, int, str], _Window] = OrderedDict()
+        self.windows: OrderedDict[tuple[int, int, int], _Window] = OrderedDict()
+        self.native: Any = None
         self.edges = 0
         self.hits = 0
         self.builds = 0
@@ -53,8 +54,8 @@ class _WindowCache:
                 reach[i] = max(reach[i], j)
         self.reach = reach
 
-    def get(self, left: int, stop: int, right: int, backend: str) -> _Window:
-        key = (left, stop, right, backend)
+    def get(self, left: int, stop: int, right: int) -> _Window:
+        key = (left, stop, right)
         state = self.local
         windows = state.windows
         if key in windows:
@@ -72,7 +73,7 @@ class _WindowCache:
             state.edges += entry.edges
         return entry
 
-    def _compile(self, left: int, stop: int, right: int, backend: str) -> _Window:
+    def _compile(self, left: int, stop: int, right: int) -> _Window:
         # Edges leaving the visible interval compete as parallel boundary
         # edges in the uncommitted overlap only.
         candidates: dict[tuple[int, int], DecodingGraphEdge] = {}
@@ -95,37 +96,18 @@ class _WindowCache:
             records.append((i - left, j - left, edge.weight, tuple(ids)))
         output = labels + len(endpoints)
         width = right - left
-        if backend == "native":
-            if not 1 <= output <= 64:
-                raise CapabilityError(
-                    f"native window needs {output} labels, supported range is 1 to 64"
-                )
-            try:
-                from flagquantum.qec.decoders import _sparse_blossom
-            except ImportError as exc:
-                raise CapabilityError(
-                    "build the bundled Sparse Blossom extension for native decoding"
-                ) from exc
-            solver = _sparse_blossom.create(width, output, tuple(records))
+        from pymatching import Matching
 
-            def decode(data: _Bits) -> _Bits:
-                raw = _sparse_blossom.decode_batch(solver, data.tobytes())
-                return np.frombuffer(raw, dtype=np.uint8).reshape(len(data), output)
-
-            n = width
-        else:
-            from pymatching import Matching
-
-            matcher = Matching()
-            for u, v, weight, faults in records:
-                if v == width:
-                    matcher.add_boundary_edge(u, fault_ids=set(faults), weight=weight)
-                else:
-                    matcher.add_edge(u, v, fault_ids=set(faults), weight=weight)
-            n = matcher.num_detectors
-            if n:
-                matcher.ensure_num_fault_ids(output)
-            decode = matcher.decode_batch
+        matcher = Matching()
+        for u, v, weight, faults in records:
+            if v == width:
+                matcher.add_boundary_edge(u, fault_ids=set(faults), weight=weight)
+            else:
+                matcher.add_edge(u, v, fault_ids=set(faults), weight=weight)
+        n = matcher.num_detectors
+        if n:
+            matcher.ensure_num_fault_ids(output)
+        decode = matcher.decode_batch
         destinations = np.fromiter((i - left for i in endpoints), dtype=np.intp)
         if len(destinations) and destinations.max() >= width:
             raise RuntimeError("cannot commit an unseen endpoint")
@@ -151,8 +133,6 @@ class _Stream:
         self.window, self.commit = window, commit
         self.graph = graph
         self.start = 0
-        self.queue: deque[_Bits] = deque()
-        self.frame = np.zeros((shots, graph.num_observables), dtype=np.uint8)
         if backend not in ("pymatching", "native"):
             raise ValueError("unknown matching backend")
         self.backend = backend
@@ -162,13 +142,73 @@ class _Stream:
         self.decisions = 0
         self.peak_rounds = 0
         self.peak_columns = 0
+        self.shots = shots
+        if backend == "native":
+            try:
+                from flagquantum.qec.decoders import _sparse_blossom as ext
+
+                self._advance = ext.advance_stream
+            except (ImportError, AttributeError) as exc:
+                raise CapabilityError(
+                    "rebuild the bundled Sparse Blossom extension for native streaming"
+                ) from exc
+            state = self.cache.local
+            if state.native is None:
+                state.native = ext.create_graph(
+                    graph.num_detectors,
+                    graph.num_observables,
+                    tuple(
+                        (*e.detectors, e.weight, tuple(e.observables))
+                        for e in graph.edges
+                    ),
+                    self.cache.edge_budget,
+                )
+            self._stream = ext.create_stream(
+                state.native,
+                shots,
+                window,
+                commit,
+                -1 if capacity is None else capacity,
+            )
+            return
+        self.queue: deque[_Bits] = deque()
+        self.frame = np.zeros((shots, graph.num_observables), dtype=np.uint8)
         self.buffer = (
             np.empty((shots, capacity), dtype=np.uint8)
             if capacity is not None
             else None
         )
 
+    def _update(self, result: tuple[int, int, int, int, int, int, bytes]) -> bytes:
+        (
+            self.start,
+            self.decisions,
+            self.peak_rounds,
+            self.peak_columns,
+            hits,
+            builds,
+            output,
+        ) = result
+        state = self.cache.local
+        state.hits += hits
+        state.builds += builds
+        return output
+
     def push(self, events: _Bits) -> None:
+        if self.backend == "native":
+            if (
+                events.ndim != 2
+                or len(events) != self.shots
+                or events.dtype not in (np.uint8, np.bool_)
+            ):
+                raise ValueError("expected one binary detector row per shot")
+            try:
+                self._update(
+                    self._advance(self._stream, events.tobytes(), events.shape[1])
+                )
+            except BufferError as exc:
+                raise CapabilityError(str(exc)) from exc
+            return
         if events.ndim != 2 or len(events) != len(self.frame) or np.any(events > 1):
             raise ValueError("expected one binary detector row per shot")
         if (
@@ -185,7 +225,7 @@ class _Stream:
             row[:] = events
             self.queue.append(row)
         else:
-            self.queue.append(events.copy())
+            self.queue.append(events.astype(np.uint8, copy=True))
         self.peak_columns = max(self.peak_columns, end)
         self.peak_rounds = max(self.peak_rounds, len(self.queue))
         # A spectator can go many ticks without extraction. Never decide
@@ -198,6 +238,13 @@ class _Stream:
             self._decide(self.commit)
 
     def finish(self) -> _Bits:
+        if self.backend == "native":
+            raw = self._update(self._advance(self._stream))
+            return (
+                np.frombuffer(raw, dtype=np.uint8)
+                .reshape(self.shots, self.graph.num_observables)
+                .copy()
+            )
         if self.start + sum(r.shape[1] for r in self.queue) != self.graph.num_detectors:
             raise ValueError("incomplete detector stream")
         if self.queue:
@@ -216,7 +263,7 @@ class _Stream:
             self.start += self.queue.popleft().shape[1]
         if self.start == left or len(self.frame) == 0:
             return
-        compiled = self.cache.get(left, self.start, right, self.backend)
+        compiled = self.cache.get(left, self.start, right)
         n = compiled.detectors
         labels = self.graph.num_observables
         # Isolated trailing detectors can occur on unused reference patches.
