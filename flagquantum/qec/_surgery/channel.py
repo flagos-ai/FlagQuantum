@@ -94,6 +94,12 @@ def _window(
     if wait:
         r.rounds(tuple(range(data)), cycles=wait)
     if inject is not None:
+        if hardware.ideal_injection:
+            # Keep preceding gates, data waits and transfer noise unchanged.
+            from flagquantum.qec._surgery.distance import _extractor
+
+            r.p = 0.0
+            r.extract = _extractor(r.bridge.stop, 0.0)
         if hold:
             r.rounds((data,), cycles=hold)
         _transfer(r, data, inject, data, hardware)

@@ -19,6 +19,7 @@ class _Register:
         import stim
 
         self.d, self.n, self.p = d, d * d, p
+        self.locations = [q * self.n for q in range(width + 1)]
         self.aux = width
         self.bridge = range((width + 1) * self.n, (width + 1) * self.n + d)
         self.extract = _extractor(self.bridge.stop, p)
@@ -71,12 +72,12 @@ class _Register:
                 for axis, support in self.checks
             ]
             seams = []
-        locations = (*blocks, self.aux + 1)
+        locations = (*(self.locations[q] for q in blocks), (self.aux + 1) * self.n)
         local = len(self.checks)
         mapped = []
         for i, (a, w) in enumerate(checks + seams):
             key = (blocks[i // local], i % local) if i < len(checks) else (-1, i)
-            data = tuple(locations[j // self.n] * self.n + j % self.n for j in w)
+            data = tuple(locations[j // self.n] + j % self.n for j in w)
             mapped.append((key, self.extract(a, data)))
         # Only the first round sees a boundary change. Encode subsequent
         # rounds as a Stim loop with identical relative record offsets.

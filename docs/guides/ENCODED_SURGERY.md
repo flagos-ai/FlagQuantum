@@ -977,3 +977,68 @@ eigenstate wire for phase 1/4. Fidelity here averages the probability of
 the target state across trajectories. These are hybrid simulation results
 with idealized boundaries and modeled cycle counts. A single distance
 and noise point cannot establish error suppression with increasing distance.
+
+## Phase estimation across code distances
+
+From a source checkout with the Stim and PyMatching extras, run
+
+```sh
+python -m examples.qec.surgery_qpe_sweep --larger-factories --output qpe.json
+```
+
+Use a new path. Add `--distance 5` to run only the distance-five group.
+The sweep checks the ideal target 011 and uses full-history PyMatching
+within each adaptive segment, with independent seeds per condition.
+This offline reference has no streaming memory cap. Compare distances
+using the new baseline at each distance. The previous sliding-window
+benchmark uses a different decoder and sampling scheme.
+
+Each baseline uses matching data and factory distances, one factory,
+six accepted T states, two feedback cycles per readout and the same
+missing tile link as the algorithm benchmark. Four controls preserve
+the scheduling rules. Actual branch decisions and queue times can vary.
+
+| Mode | Noise removed | Still modeled |
+| --- | --- | --- |
+| ideal_factory_output | Errors in each accepted T state at delivery from the factory | Retries, storage and injection |
+| ideal_injection | Accepted T state errors, T and S resource storage, injection CX surgery and destructive readout | Preceding gates, data waits, transfers and controller storage |
+| ideal_transport | Depolarization on transfer SWAPs | Original transfer paths, durations and surgery checks |
+| ideal_feedback | Storage noise during the two controller cycles | Latency and its effect on factory inventory |
+
+The first two interventions overlap. Do not add their gains. The optional
+larger-factory trials instead change the physical model by increasing
+factory distance while holding data distance fixed. They retain all
+noise terms and recompute acceptance, production period and queue times.
+
+The JSON includes each trial's seed, topology, window statistics and mean
+target probability. The three contrast lists compare adjacent baselines,
+individual noise controls against their baseline and factory upgrades
+against the same data distance. A gain of 0.01 means one percentage point.
+Intervals use the difference of independent means plus or minus 1.96 times
+the root sum of squared standard errors. These pointwise approximations
+can be unreliable near unit fidelity or for small samples. They do not
+adjust for multiple comparisons or systematic modeling errors.
+
+### Local phase estimation results
+
+With 1,000 trajectories per condition at physical noise 0.001, raising
+both distances from three to five increased mean fidelity by 25.14
+percentage points. Raising both from five to seven added 6.10 points.
+The table also includes changes to the factory alone.
+
+| Data distance | Factory distance | Factory qubits | Mean fidelity |
+| ---: | ---: | ---: | ---: |
+| 3 | 3 | 282 | 0.6781 |
+| 3 | 5 | 770 | 0.8210 |
+| 3 | 7 | 1498 | 0.8315 |
+| 5 | 5 | 770 | 0.9295 |
+| 5 | 7 | 1498 | 0.9745 |
+| 7 | 7 | 1498 | 0.9905 |
+
+At distance three, ideal accepted states raised fidelity to 0.8235.
+Idealizing the entire injection path raised it to 0.9275. Turning off
+transfer or feedback storage noise separately gave 0.6655 and 0.6766.
+Both of the latter differences had intervals spanning zero. This run
+supports prioritizing injection quality for this circuit. The model
+omits spectator noise during active gates and uses idealized reference
+boundaries. One noise setting and one circuit cannot establish a threshold.

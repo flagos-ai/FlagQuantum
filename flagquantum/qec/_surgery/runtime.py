@@ -69,6 +69,18 @@ def _sample(
     )
     if export:
         c.to_file(export)
+    if hardware.full_pymatching and (p or hardware.swap_error):
+        # Both arrays use flips relative to the same noiseless reference.
+        import pymatching
+
+        matcher = pymatching.Matching.from_detector_error_model(
+            c.detector_error_model(decompose_errors=True)
+        )
+        events, actual = c.compile_detector_sampler(seed=seed).sample(
+            shots, separate_observables=True
+        )
+        predicted = matcher.decode_batch(events)
+        return (actual ^ predicted).astype(np.uint8), c.num_detectors
     ideal = c.without_noise()
     _, ref = ideal.compile_m2d_converter(skip_reference_sample=True).convert(
         measurements=ideal.reference_sample()[None, :], separate_observables=True
@@ -171,7 +183,7 @@ def _apply_window(
             state,
             (),
             d,
-            p,
+            0.0 if hardware.ideal_feedback else p,
             None,
             None,
             delay,
@@ -237,6 +249,8 @@ def _run(
     factory = None
     if demand:
         model, acceptance, _, vectors, probs = _distill(fd, p)
+        if hardware.ideal_injection or hardware.ideal_factory_output:
+            _, _, _, vectors, probs = _distill(fd, 0.0)
         attempts = rng.geometric(acceptance, (shots, demand))
         supply = _Supply(attempts, factories, 6 * fd)
         factory = dict(
@@ -378,7 +392,9 @@ def _run(
         shots=shots,
         seed=seed,
         wait_noise=wait_noise,
-        decoder="sliding_pymatching" if hardware.window else "sparse_blossom",
+        decoder="sliding_pymatching"
+        if hardware.window
+        else ("full_pymatching" if hardware.full_pymatching else "sparse_blossom"),
         window_rounds=hardware.window,
         commit_rounds=hardware.commit,
         controller_cycles=hardware.feedback_cycles,

@@ -27,7 +27,15 @@ class _Hardware:
     couplings: frozenset[tuple[int, int]] | None = None
     syndrome_bytes: int | None = None
 
+    # Internal controls for fixed-schedule noise ablations.
+    full_pymatching: bool = False
+    ideal_injection: bool = False
+    ideal_feedback: bool = False
+    ideal_factory_output: bool = False
+
     def __post_init__(self) -> None:
+        if self.full_pymatching and self.window:
+            raise ValueError("full matching requires window=0")
         if (self.window, self.commit) != (0, 0) and not 1 <= self.commit < self.window:
             raise ValueError(
                 "require 1 <= commit < window or both zero for offline MWPM"
@@ -130,7 +138,6 @@ def _relocate(c: stim.Circuit, origin: int, dest: int, n: int) -> stim.Circuit:
 def _transfer(
     r: _Register, data: int, control: int, target: int, hw: _Hardware
 ) -> None:
-    import stim
 
     path = hw.path(data, control, target)
     if len(path) < 2:
@@ -150,10 +157,13 @@ def _transfer(
             r.c.append("TICK")
 
     move(addresses)
-    prefix = r.c
-    r.c = stim.Circuit()
-    r.cx(control, target)
-    r.c = prefix + _relocate(r.c, addresses[0], addresses[-1], r.n)
+    # Only the syndrome checks address the moved target during CX.
+    # Map it while emitting checks, avoiding a second pass over every gate.
+    r.locations[target] = addresses[-1]
+    try:
+        r.cx(control, target)
+    finally:
+        r.locations[target] = target * r.n
     move(addresses[::-1])
 
 

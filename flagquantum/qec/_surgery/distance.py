@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from functools import cache
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from flagquantum.qec import RotatedSurfaceCode
@@ -56,10 +56,11 @@ def _geometry(d: int, merge: str) -> tuple[list[_Check], list[_Check]]:
     return patches, seams
 
 
+@lru_cache(maxsize=12)
 def _extractor(anc: int, p: float) -> Callable[[str, tuple[int, ...]], stim.Circuit]:
     import stim
 
-    @cache
+    @lru_cache(maxsize=4096)
     def extract(axis: str, wires: tuple[int, ...]) -> stim.Circuit:
         # Order the first two interactions across the logical string to
         # prevent a single ancilla fault from advancing along that string.
