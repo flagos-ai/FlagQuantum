@@ -4,6 +4,9 @@ inputs:
   artifact-id:
     description: Artifact ID returned by the current run's reference producer.
     required: true
+  wheels-id:
+    description: Current producer artifact containing shared large wheels.
+    required: true
   profile:
     description: Reference artifact profile, either full or graphviz.
     required: true
@@ -18,11 +21,13 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         FQ_REFERENCE_ARTIFACT_ID: ${{ inputs.artifact-id }}
+        FQ_REFERENCE_WHEELS_ID: ${{ inputs.wheels-id }}
         FQ_REFERENCE_PROFILE: ${{ inputs.profile }}
       run: |
         bundle_root="$(mktemp -d "$RUNNER_TEMP/fq-reference-environment.XXXXXX")"
         trap 'rm -rf -- "$bundle_root"' EXIT
         env -u LD_LIBRARY_PATH /usr/bin/python3 -m tools.ci.ci_reference_environment download \
+          --wheels-id "$FQ_REFERENCE_WHEELS_ID" \
           --artifact-id "$FQ_REFERENCE_ARTIFACT_ID" \
           --bundle "$bundle_root/verified" \
           --profile "$FQ_REFERENCE_PROFILE"
