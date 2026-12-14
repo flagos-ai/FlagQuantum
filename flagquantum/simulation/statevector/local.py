@@ -51,6 +51,7 @@ from .controlled_phase import (
     _apply_hadamard_controlled_phase_graph_cpu,
     _controlled_phase_graph_factors_cpu,
 )
+from .cpu_workspace import CPUStateWorkspace
 from .cx_sequence_cpu import try_apply_buffered_cpu_cx_sequence
 from .cz_graph import _apply_cz_graph_cpu, _cached_cz_graph_signs, _cz_graph_signs_cpu
 from .dense_fusion_cpu import _apply_cx_rzz_swap_sequence
@@ -270,6 +271,7 @@ def _apply_gate_matrix(
     n_wires: int,
     *,
     uses_diagonal_kernel: bool,
+    workspace: CPUStateWorkspace | None = None,
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
 ) -> torch.Tensor:
     """Apply an already-built matrix through its admitted numerical kernel.
@@ -281,6 +283,10 @@ def _apply_gate_matrix(
 
     if _use_elementwise_single_wire(state, wires):
         return _apply_single_wire_matrix(state, matrix, wires[0], n_wires)
+    if workspace is not None and not uses_diagonal_kernel:
+        return _apply_matrix(
+            state, matrix, wires, n_wires, layout=layout, workspace=workspace
+        )
     apply_gate = _apply_diagonal_matrix if uses_diagonal_kernel else _apply_matrix
     return apply_gate(state, matrix, wires, n_wires, layout=layout)
 
@@ -292,6 +298,7 @@ def _apply_fused_gate_step(
     parameter_bindings: tuple[torch.Tensor, ...] | None,
     rx_ry_rz_matrices: dict[int, torch.Tensor],
     rotation_matrices: dict[int, torch.Tensor],
+    workspace: CPUStateWorkspace | None = None,
 ) -> torch.Tensor:
     if (
         state.is_cuda
@@ -385,6 +392,7 @@ def _apply_fused_gate_step(
         step.wires,
         circuit.n_qubits,
         uses_diagonal_kernel=step.diagonal,
+        workspace=workspace,
         layout=step.layout,
     )
 
@@ -454,6 +462,7 @@ def _apply_disjoint_dense_step(
     parameter_bindings: tuple[torch.Tensor, ...] | None,
     rx_ry_rz_matrices: dict[int, torch.Tensor],
     rotation_matrices: dict[int, torch.Tensor],
+    workspace: CPUStateWorkspace | None = None,
 ) -> torch.Tensor:
     matrices = tuple(
         _dense_region_matrix(
@@ -490,7 +499,9 @@ def _apply_disjoint_dense_step(
             state = _apply_matrix(state, matrix, (wire,), circuit.n_qubits)
         return state
     matrix = _batched_kronecker_product(matrices, batch_size=state.shape[0])
-    return _apply_matrix(state, matrix, wires, circuit.n_qubits)
+    if workspace is None:
+        return _apply_matrix(state, matrix, wires, circuit.n_qubits)
+    return _apply_matrix(state, matrix, wires, circuit.n_qubits, workspace=workspace)
 
 
 def _dense_region_matrix(
@@ -523,6 +534,7 @@ def _apply_cx_sequence(
     circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorCXSequenceStep,
     state: torch.Tensor,
+    workspace: CPUStateWorkspace | None = None,
 ) -> torch.Tensor:
     """Apply a compiled CX sequence through the available local kernel."""
 
@@ -556,7 +568,7 @@ def _apply_cx_sequence(
             state, step.controls, step.targets, circuit.n_qubits
         )
     buffered = try_apply_buffered_cpu_cx_sequence(
-        state, step.controls, step.targets, circuit.n_qubits
+        state, step.controls, step.targets, circuit.n_qubits, workspace=workspace
     )
     if buffered is not None:
         return buffered
@@ -661,9 +673,11 @@ def _execute_statevector_program(
         output[:, 0] = 1
     reuse_clifford_output = clifford_matching_output_reuse_enabled(program)
     owns_output = owns_input
+    cpu_workspace = CPUStateWorkspace.for_program(output, circuit.n_qubits)
     clifford_scratch: torch.Tensor | None = None
     cx_rzz_swap_scratch: torch.Tensor | None = None
     for step in program:
+        workspace = cpu_workspace if owns_output else None
         if isinstance(step, _StatevectorCliffordMatchingStep):
             native_output, clifford_scratch = apply_native_clifford_matching(
                 step,
@@ -779,6 +793,7 @@ def _execute_statevector_program(
                     parameter_bindings,
                     batched_rx_ry_rz_matrices,
                     batched_rotation_matrices,
+                    workspace=workspace,
                 )
             owns_output = True
             continue
@@ -791,7 +806,7 @@ def _execute_statevector_program(
             )
             continue
         if isinstance(step, _StatevectorCXSequenceStep):
-            output = _apply_cx_sequence(circuit, step, output)
+            output = _apply_cx_sequence(circuit, step, output, workspace=workspace)
             continue
         if isinstance(step, _StatevectorCXSequenceRZZSwapStep):
             previous = output
@@ -831,6 +846,7 @@ def _execute_statevector_program(
                 parameter_bindings,
                 batched_rx_ry_rz_matrices,
                 batched_rotation_matrices,
+                workspace=workspace,
             )
             continue
         instruction = step.instruction
@@ -917,6 +933,7 @@ def _execute_statevector_program(
                 instruction.wires,
                 circuit.n_qubits,
                 uses_diagonal_kernel=_diagonal_region((instruction,)),
+                workspace=workspace,
                 layout=step.layout,
             )
     return output

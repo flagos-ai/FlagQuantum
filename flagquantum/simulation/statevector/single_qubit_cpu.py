@@ -6,6 +6,8 @@ import os
 
 import torch
 
+from .cpu_workspace import CPUStateWorkspace
+
 
 def _preallocated_output_enabled() -> bool:
     value = os.getenv("FQ_CPU_SINGLE_QUBIT_PREALLOCATE_OUTPUT", "1").strip().lower()
@@ -18,6 +20,7 @@ def apply_single_qubit_matrix_cpu(
     *,
     qubit: int,
     n_qubits: int,
+    workspace: CPUStateWorkspace | None = None,
 ) -> torch.Tensor:
     """Apply one CPU gate by visiting contiguous amplitude pairs directly."""
 
@@ -39,7 +42,11 @@ def apply_single_qubit_matrix_cpu(
     if _preallocated_output_enabled() and not (
         state.requires_grad or matrix.requires_grad
     ):
-        result = torch.empty_like(state)
+        result = (
+            torch.empty_like(state)
+            if workspace is None or not workspace.accepts(state, matrix)
+            else workspace.take_output(state)
+        )
         result_paired = result.reshape(bsz, -1, 2, stride)
         result_zero = result_paired[:, :, 0, :]
         result_one = result_paired[:, :, 1, :]

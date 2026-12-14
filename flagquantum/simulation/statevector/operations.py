@@ -23,6 +23,7 @@ from .clifford_matching import (
     _reorder_disjoint_clifford_matchings,
     fuse_native_disjoint_clifford_matchings,
 )
+from .cpu_workspace import CPUStateWorkspace
 from .dense_fusion_cpu import (
     _fuse_cx_rzz_swap_sequences,
     _fuse_swap_sequences,
@@ -696,6 +697,8 @@ def _apply_matrix(
     wires: Sequence[int],
     n_wires: int,
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
+    *,
+    workspace: CPUStateWorkspace | None = None,
 ) -> torch.Tensor:
     wires = tuple(wires)
     if matrix.ndim == 3 and state.device.type in {"cuda", "flagos"}:
@@ -724,8 +727,14 @@ def _apply_matrix(
     if state.device.type == "cpu" and state.is_contiguous():
         if len(wires) == 1:
             return apply_single_qubit_matrix_cpu(
-                state, matrix, qubit=wires[0], n_qubits=n_wires
+                state, matrix, qubit=wires[0], n_qubits=n_wires, workspace=workspace
             )
+        if workspace is not None and workspace.accepts(state, matrix):
+            perm, _ = layout or _statevector_layout(n_wires, wires)
+            matrix = matrix.to(device=state.device, dtype=state.dtype)
+            if matrix.ndim == 2:
+                matrix = matrix.expand(state.shape[0], -1, -1)
+            return workspace.apply_dense(state, matrix, perm)
     return _apply_matrix_layout(state, matrix, wires, n_wires, layout=layout)
 
 
