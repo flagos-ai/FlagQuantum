@@ -2109,3 +2109,84 @@ and 138 wrong outputs. Enforcing the deadline yielded 409 timeouts,
 deadline, there were no timeouts, 25 supply failures and 127 wrong
 outputs. These counts illustrate why reported completion time alone
 cannot establish reliability.
+
+### Incremental service, decoder pools and local calibration
+
+The hybrid VM already pushes detector rounds through a causal sliding
+matching window. Elastic controller timing can now overlap service with
+extraction. Both `run_surgery_vm` and `select_surgery_distance` accept
+`streaming=True`, `decoder_count` and `decoder_profile`. Without these
+options the original single-decoder timing is preserved. The number
+of modeled decoders is independent of host worker threads.
+
+An injection with 5d rounds releases its first segment after the window
+fills, then releases more at the commit interval and flushes at readout.
+With an analytical rate the cost per segment is the number of new
+rounds divided by the rate, rounded up. A window covering the whole
+injection reduces to one release at readout. The analytical release
+grid assumes no stalls. A measured profile uses observed decision
+boundaries instead. The dispatcher assigns the first segment to the
+earliest available decoder, breaking ties by decoder index. All later
+segments of that injection stay on that decoder to preserve matching
+state. Other injections may use intervening gaps. Each lane serves
+released work in arrival order, breaking ties by gate index. Only the
+final response is tested against the readout deadline.
+
+With tracing, each controller job records its decoder and segment
+arrival, service start and end cycles. Queue time sums segment waits.
+The response time runs from readout until the last segment completes
+plus controller latency. The aggregate `decoder_busy_cycles` counts
+all segment reservations, including work on partially processed jobs
+when another job causes an abort. The job histogram counts only jobs
+that reached their last segment.
+
+Generate a calibration in a fresh output file and replay a matching
+plan with the same decoder window and commit settings.
+
+```sh
+python -m examples.qec.surgery_calibrate --distances 3 5 --samples 100 \
+  --warmup 10 --cycle-ns 1000000 --output profile.json
+python -m examples.qec.surgery_vm --plan selected.json.gz --mode hybrid \
+  --elastic --factory-noise 0.001 --noise 0.001 --streaming \
+  --decoder-count 2 --decoder-profile profile.json --controller-latency 1 \
+  --feedback-deadline 5 --trace --output calibrated.json
+```
+
+Pass the parsed JSON as `decoder_profile` in Python. A profile replaces
+`decoder_rounds_per_cycle`. The requested distance must have an entry.
+An explicit cycle duration in the plan must agree with the profile.
+The calibration times one-shot Stream.push and Stream.finish calls on
+an isolated injection graph, including matching graph construction
+inside the decision. It excludes graph compilation for the probe,
+Stim sampling, detector conversion and stream initialization. The
+calibration uses the higher empirical 95th percentile of each segment.
+For streaming, round each cost up to a whole simulated cycle. For
+batch service, sum those same costs and round up once at readout.
+A sum of segment percentiles does not estimate an end-to-end percentile.
+
+This model extrapolates isolated host timings to independent decoder
+lanes. It does not measure parallel speedup, contention, communication
+jitter or hardware performance. Full VM histories can include movement
+and idle prefixes absent from the calibration graph. Recalibrate after
+changing the decoder, host or window. A cycle duration is a modeling
+input, not an inferred clock frequency.
+
+In a two-wire H, T, T-dagger, H simulation at distance 3, a local ARM64
+calibration with window 9 and commit 3 produced segment boundaries at
+rounds 9, 12 and 15. The measured segment costs were 550876, 791167 and
+1219207 ns. At an illustrative 1 ms per cycle, the three services cost
+one, one and two cycles. Batch service costs three cycles. With one
+cycle of controller latency and a five-cycle deadline, 512 shots at
+seed 2026 gave the following results. Both noise rates were 0.001.
+
+| Policy | Lanes | Max response | Timeout | Supply abort | Wrong output | Correct output |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Batch | 1 | 7 | 505 | 7 | 0 | 0 |
+| Streaming | 1 | 5 | 0 | 25 | 137 | 350 |
+| Batch | 2 | 4 | 0 | 25 | 149 | 338 |
+| Streaming | 2 | 3 | 0 | 25 | 138 | 349 |
+
+The first row has no completed data trajectories. A separate schedule
+check with two synchronized T gates and two streaming decoders took
+2558 response cycles at 1 microsecond per cycle, far beyond the same
+deadline. Zero timeouts at 1 ms do not establish microsecond readiness.

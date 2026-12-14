@@ -159,6 +159,7 @@ def _run_elastic(
     peak_stock = peak_parallel = peak_bond = carried = faulty = completed = 0
     rng = np.random.default_rng([seed, 1503])
     timeouts = 0
+    busy = [0] * timing.decoders
     responses: Counter[int] = Counter()
     totals: Counter[str] = Counter(
         rounds=0, queue_cycles=0, service_cycles=0, extra_cycles=0
@@ -167,6 +168,8 @@ def _run_elastic(
         plan, shots, pipeline, timing
     ):
         if controller:
+            for lane, service in enumerate(controller.busy):
+                busy[lane] += size * service
             for job in controller.jobs:
                 responses[job["response_cycles"]] += size
                 for key in ("rounds", "queue_cycles", "service_cycles", "extra_cycles"):
@@ -261,6 +264,14 @@ def _run_elastic(
             response_histogram={str(k): v for k, v in sorted(responses.items())},
             max_response=max(responses, default=None),
             **totals,
+            **timing.settings(),
+            **(
+                dict(
+                    decoder_busy_cycles=busy, segments=timing.segments(plan["distance"])
+                )
+                if timing.settings()
+                else {}
+            ),
         )
     return dict(
         **control,

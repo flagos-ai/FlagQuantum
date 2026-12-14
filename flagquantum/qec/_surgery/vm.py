@@ -359,6 +359,9 @@ def run_surgery_vm(
     controller_latency: int = 0,
     decoder_rounds_per_cycle: int | None = None,
     feedback_deadline: int | None = None,
+    decoder_count: int = 1,
+    streaming: bool = False,
+    decoder_profile: _Row | None = None,
     faults: Iterable[_Row] = (),
     trace: bool = False,
 ) -> _Row:
@@ -377,6 +380,9 @@ def run_surgery_vm(
     It requires hybrid mode, a factory rate and a plan with magic demand.
     Optional controller timing reserves serial decode service at readout
     and a fixed response latency. Deadlines include queueing and service.
+    Streaming releases incremental work at window boundaries. Decoder count
+    models independent service lanes. Pass a measured decoder_profile in
+    place of decoder_rounds_per_cycle for distance-specific segment timing.
     Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
@@ -402,7 +408,16 @@ def run_surgery_vm(
         raise ValueError("workers must be between 1 and 10")
     if type(pooled) is not bool or (pooled and factory_noise is None):
         raise ValueError("pooled requires factory_noise and a boolean flag")
-    timing = _Timing(controller_latency, decoder_rounds_per_cycle, feedback_deadline)
+    timing = _Timing(
+        controller_latency,
+        decoder_rounds_per_cycle,
+        feedback_deadline,
+        decoder_count,
+        streaming,
+        decoder_profile,
+        window,
+        commit,
+    )
     timing.validate(elastic)
     if type(elastic) is not bool or (
         elastic and (events is not None or factory_noise is None)

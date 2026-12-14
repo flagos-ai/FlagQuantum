@@ -37,6 +37,9 @@ def main() -> None:
         action="store_true",
         help="Pool across batches and dispatch gates at runtime",
     )
+    parser.add_argument("--decoder-count", type=int, default=1)
+    parser.add_argument("--streaming", action="store_true")
+    parser.add_argument("--decoder-profile", type=Path)
     parser.add_argument("--controller-latency", type=int, default=0)
     parser.add_argument("--decoder-rounds-per-cycle", type=int)
     parser.add_argument("--feedback-deadline", type=int)
@@ -50,6 +53,11 @@ def main() -> None:
     parser.add_argument("--window", type=int, default=9)
     parser.add_argument("--commit", type=int, default=3)
     args = parser.parse_args()
+    profile = (
+        json.loads(args.decoder_profile.read_text(encoding="utf-8"))
+        if args.decoder_profile
+        else None
+    )
     if args.output.exists():
         parser.error("use a new output path")
     with gzip.open(args.plan, "rt", encoding="utf-8") as f:
@@ -65,6 +73,9 @@ def main() -> None:
         controller_latency=args.controller_latency,
         decoder_rounds_per_cycle=args.decoder_rounds_per_cycle,
         feedback_deadline=args.feedback_deadline,
+        decoder_count=args.decoder_count,
+        streaming=args.streaming,
+        decoder_profile=profile,
         shots=args.shots,
         seed=args.seed,
         trace=args.trace,

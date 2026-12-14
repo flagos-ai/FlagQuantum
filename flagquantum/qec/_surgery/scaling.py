@@ -79,6 +79,9 @@ def select_surgery_distance(
     controller_latency: int = 0,
     decoder_rounds_per_cycle: int | None = None,
     feedback_deadline: int | None = None,
+    decoder_count: int = 1,
+    streaming: bool = False,
+    decoder_profile: _Row | None = None,
     final_lanes: tuple[int, ...] | None = None,
     retry_plans: tuple[tuple[int, ...], ...] | None = None,
     shots: int = 1024,
@@ -135,7 +138,16 @@ def select_surgery_distance(
     ):
         raise ValueError("invalid seed, shots, decoder window, workers or bond limit")
     grid = sorted(set(distances))
-    timing = _Timing(controller_latency, decoder_rounds_per_cycle, feedback_deadline)
+    timing = _Timing(
+        controller_latency,
+        decoder_rounds_per_cycle,
+        feedback_deadline,
+        decoder_count,
+        streaming,
+        decoder_profile,
+        window,
+        commit,
+    )
     timing.validate(elastic)
     if type(elastic) is not bool or (elastic and factory_noise is None):
         raise ValueError("elastic selection requires factory_noise")
@@ -202,6 +214,7 @@ def select_surgery_distance(
             controller_latency=controller_latency,
             decoder_rounds_per_cycle=decoder_rounds_per_cycle,
             feedback_deadline=feedback_deadline,
+            **timing.settings(),
             workers=workers,
             window=window,
             commit=commit,
@@ -265,6 +278,7 @@ def select_surgery_distance(
             if timing.enabled
             else {}
         ),
+        **timing.settings(),
         comparisons=comparisons,
         confidence=0.95,
         expected=expected,
@@ -280,7 +294,9 @@ def select_surgery_distance(
         parallelism=slots,
         feedback_cycles=feedback_cycles,
         **({"factory_noise": factory_noise} if factory_noise is not None else {}),
-        scope="Hybrid VM output mismatch or supply exhaustion per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
+        scope="Hybrid VM output mismatch, supply exhaustion or missed controller deadline per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
+        if timing.enabled
+        else "Hybrid VM output mismatch or supply exhaustion per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
         if factory_noise is not None
         else "Hybrid VM output mismatch per shot. Simultaneous two-sided KL bounds over this grid. Ideal resource inputs and reference boundaries.",
     )

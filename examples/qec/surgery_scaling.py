@@ -41,6 +41,9 @@ def main() -> None:
         action="store_true",
         help="Pool across batches and dispatch gates at runtime",
     )
+    parser.add_argument("--decoder-count", type=int, default=1)
+    parser.add_argument("--streaming", action="store_true")
+    parser.add_argument("--decoder-profile", type=Path)
     parser.add_argument("--controller-latency", type=int, default=0)
     parser.add_argument("--decoder-rounds-per-cycle", type=int)
     parser.add_argument("--feedback-deadline", type=int)
@@ -58,6 +61,11 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--seed", type=int)
     args = parser.parse_args()
+    profile = (
+        json.loads(args.decoder_profile.read_text(encoding="utf-8"))
+        if args.decoder_profile
+        else None
+    )
     wide = args.workload == "pairs"
     c = _pairs() if wide else fq.Circuit(2).h(0).cx(0, 1).cx(0, 1).h(0)
     expected = "0" * (100 if wide else 2)
@@ -77,6 +85,9 @@ def main() -> None:
         controller_latency=args.controller_latency,
         decoder_rounds_per_cycle=args.decoder_rounds_per_cycle,
         feedback_deadline=args.feedback_deadline,
+        decoder_count=args.decoder_count,
+        streaming=args.streaming,
+        decoder_profile=profile,
         distances=tuple(args.distances),
         final_lanes=tuple(args.final_lanes) if args.final_lanes else None,
         retry_plans=tuple(map(tuple, args.retry_plan)) if args.retry_plan else None,
@@ -99,6 +110,9 @@ def main() -> None:
             controller_latency=args.controller_latency,
             decoder_rounds_per_cycle=args.decoder_rounds_per_cycle,
             feedback_deadline=args.feedback_deadline,
+            decoder_count=args.decoder_count,
+            streaming=args.streaming,
+            decoder_profile=profile,
             seed=fresh_seed,
             workers=args.workers,
         )
