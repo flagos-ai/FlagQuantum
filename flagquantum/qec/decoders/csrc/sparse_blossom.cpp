@@ -472,6 +472,72 @@ struct Stream {
         widths.erase(widths.begin(), widths.begin() + count);
     }
 
+    size_t ready(const std::deque<size_t>& pending, size_t left, size_t visible) const {
+        auto offset = std::accumulate(pending.begin(), pending.begin() + commit, size_t{0});
+        auto first = graph->reach.begin() + left;
+        if (std::any_of(first, first + offset, [&](size_t r) { return r > left + visible; })) {
+            return SIZE_MAX;
+        }
+        return offset;
+    }
+
+    // Check the complete packet before committing its first round. A fixed
+    // buffer must fit the peak overlap, not necessarily the entire packet.
+    void packet(const uint8_t* input, size_t bytes, const std::vector<size_t>& rounds,
+                bool by_detector) {
+        size_t total = 0;
+        for (size_t width : rounds) {
+            if (width > graph->rows.size() - start - columns - total) {
+                throw std::invalid_argument("too many detectors");
+            }
+            total += width;
+        }
+        size_t bits = by_detector ? shots : total;
+        size_t rows = by_detector ? total : shots;
+        size_t stride = (bits + 7) / 8;
+        if (bytes != checked_size(rows, stride)) {
+            throw std::invalid_argument("packed syndrome size mismatch");
+        }
+        if (bits % 8) {
+            for (size_t i = 0; i < rows; ++i) {
+                if (input[(i + 1) * stride - 1] >> (bits % 8)) {
+                    throw std::invalid_argument("nonzero packed syndrome padding");
+                }
+            }
+        }
+        if (fixed && total > capacity - columns) {
+            auto pending = widths;
+            size_t left = start, visible = columns;
+            for (size_t width : rounds) {
+                visible += width;
+                if (visible > capacity) {
+                    throw std::length_error("syndrome buffer capacity exceeded");
+                }
+                pending.push_back(width);
+                while (pending.size() >= window) {
+                    auto offset = ready(pending, left, visible);
+                    if (offset == SIZE_MAX) {
+                        break;
+                    }
+                    left += offset;
+                    visible -= offset;
+                    pending.erase(pending.begin(), pending.begin() + commit);
+                }
+            }
+        }
+        size_t first = 0;
+        for (size_t width : rounds) {
+            append(width, [&](uint8_t* dest, size_t shot) {
+                for (size_t j = 0; j < width; ++j) {
+                    size_t row = by_detector ? first + j : shot;
+                    size_t bit = by_detector ? shot : first + j;
+                    dest[j] = (input[row * stride + bit / 8] >> (bit % 8)) & 1;
+                }
+            });
+            first += width;
+        }
+    }
+
     void push(const uint8_t* input, size_t width, size_t bytes) {
         if (width > graph->rows.size() - start - columns) {
             throw std::invalid_argument("too many detectors");
@@ -480,6 +546,13 @@ struct Stream {
             std::any_of(input, input + bytes, [](uint8_t b) { return b > 1; })) {
             throw std::invalid_argument("expected one binary detector row per shot");
         }
+        append(width, [&](uint8_t* dest, size_t shot) {
+            std::memcpy(dest, input + shot * width, width);
+        });
+    }
+
+    template <typename CopyRow>
+    void append(size_t width, CopyRow copy_row) {
         size_t end = columns + width;
         if (end > capacity) {
             if (fixed) {
@@ -494,16 +567,15 @@ struct Stream {
             capacity = end;
         }
         for (size_t s = 0; width && s < shots; ++s) {
-            std::memcpy(data.data() + s * capacity + columns, input + s * width, width);
+            copy_row(data.data() + s * capacity + columns, s);
         }
         columns = end;
         widths.push_back(width);
         peak_columns = std::max(peak_columns, columns);
         peak_rounds = std::max(peak_rounds, widths.size());
         while (widths.size() >= window) {
-            auto offset = std::accumulate(widths.begin(), widths.begin() + commit, size_t{0});
-            auto first = graph->reach.begin() + start;
-            if (std::any_of(first, first + offset, [&](size_t r) { return r > start + columns; })) {
+            auto offset = ready(widths, start, columns);
+            if (offset == SIZE_MAX) {
                 break;
             }
             decide(commit, offset);
@@ -567,12 +639,19 @@ PyObject* create_stream(PyObject*, PyObject* args) {
     }
 }
 
-PyObject* advance_stream(PyObject*, PyObject* args) {
+PyObject* advance_impl(PyObject* args, bool packed) {
+    PyObject* widths = nullptr;
+    int by_detector = 0;
     PyObject* capsule;
     PyObject* input = nullptr;
     Py_ssize_t width = -1, size = 0;
     char* data = nullptr;
-    if (!PyArg_ParseTuple(args, "O|O!n", &capsule, &PyBytes_Type, &input, &width)) {
+    if (packed) {
+        if (!PyArg_ParseTuple(args, "OO!O!p", &capsule, &PyBytes_Type, &input,
+                              &PyTuple_Type, &widths, &by_detector)) {
+            return nullptr;
+        }
+    } else if (!PyArg_ParseTuple(args, "O|O!n", &capsule, &PyBytes_Type, &input, &width)) {
         return nullptr;
     }
     auto s = static_cast<Stream*>(PyCapsule_GetPointer(capsule, stream_name));
@@ -580,13 +659,28 @@ PyObject* advance_stream(PyObject*, PyObject* args) {
         return nullptr;
     }
     try {
+        std::vector<size_t> rounds;
+        if (packed) {
+            for (Py_ssize_t i = 0; i < PyTuple_Size(widths); ++i) {
+                auto n = PyLong_AsSsize_t(PyTuple_GetItem(widths, i));
+                if (PyErr_Occurred()) {
+                    return nullptr;
+                }
+                if (n < 0) {
+                    return PyErr_Format(PyExc_ValueError, "negative detector width");
+                }
+                rounds.push_back(n);
+            }
+        }
         std::vector<uint8_t> result;
-        Py_ssize_t start, decisions, rounds, columns, hits, builds;
+        Py_ssize_t start, decisions, peak_rounds, columns, hits, builds;
         {
             DetachedThread detached;
             std::lock_guard<std::mutex> lock(s->graph->mutex);
             s->hits = s->builds = 0;
-            if (input) {
+            if (packed) {
+                s->packet(reinterpret_cast<const uint8_t*>(data), size, rounds, by_detector);
+            } else if (input) {
                 s->push(reinterpret_cast<uint8_t*>(data), width, size);
             } else {
                 if (s->start + s->columns != s->graph->rows.size()) {
@@ -597,12 +691,12 @@ PyObject* advance_stream(PyObject*, PyObject* args) {
             }
             start = s->start;
             decisions = s->decisions;
-            rounds = s->peak_rounds;
+            peak_rounds = s->peak_rounds;
             columns = s->peak_columns;
             hits = s->hits;
             builds = s->builds;
         }
-        return Py_BuildValue("(nnnnnny#)", start, decisions, rounds, columns, hits, builds,
+        return Py_BuildValue("(nnnnnny#)", start, decisions, peak_rounds, columns, hits, builds,
                              result.empty() ? "" : reinterpret_cast<char*>(result.data()),
                              static_cast<Py_ssize_t>(result.size()));
     } catch (const std::bad_alloc&) {
@@ -614,7 +708,16 @@ PyObject* advance_stream(PyObject*, PyObject* args) {
     }
 }
 
+PyObject* advance_stream(PyObject*, PyObject* args) {
+    return advance_impl(args, false);
+}
+
+PyObject* push_packet(PyObject*, PyObject* args) {
+    return advance_impl(args, true);
+}
+
 PyMethodDef methods[] = {
+    {"push_packet", push_packet, METH_VARARGS, "Push little-endian packed rounds in sequence."},
     {"create_graph", create_graph, METH_VARARGS, "Compile a streaming detector graph."},
     {"create_stream", create_stream, METH_VARARGS, "Allocate a syndrome stream."},
     {"advance_stream", advance_stream, METH_VARARGS, "Push one round or flush the stream."},

@@ -148,6 +148,7 @@ class _Stream:
                 from flagquantum.qec.decoders import _sparse_blossom as ext
 
                 self._advance = ext.advance_stream
+                self._packet = ext.push_packet
             except (ImportError, AttributeError) as exc:
                 raise CapabilityError(
                     "rebuild the bundled Sparse Blossom extension for native streaming"
@@ -193,6 +194,22 @@ class _Stream:
         state.hits += hits
         state.builds += builds
         return output
+
+    def push_packed(
+        self, data: bytes, widths: tuple[int, ...], *, by_detector: bool = False
+    ) -> None:
+        """Push consecutive rounds, little-endian within each byte.
+
+        Default rows are shots with detectors concatenated across rounds.
+        Stim's detector-major layout instead packs shots within each detector.
+        Only the last byte of each row may contain zero padding.
+        """
+        if self.backend != "native":
+            raise CapabilityError("packed rounds require native matching")
+        try:
+            self._update(self._packet(self._stream, data, widths, by_detector))
+        except BufferError as exc:
+            raise CapabilityError(str(exc)) from exc
 
     def push(self, events: _Bits) -> None:
         if self.backend == "native":

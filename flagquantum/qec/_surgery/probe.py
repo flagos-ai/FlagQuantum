@@ -118,11 +118,47 @@ class _Probe:
         )
         self.offset = 0
         self.counts = counts
+        self._widths: list[int] = []
+        self._pending = 0
+
+    def _flush(self) -> None:
+        if not self._widths:
+            return
+        before = self.sim.num_detectors - sum(self._widths)
+        by_detector = self.decoder.shots > 1
+        if before > 8 * sum(self._widths):
+            # Stim has no range getter. Bound historical reads on long probes.
+            rows = [
+                self.sim.get_detector_flips(detector_index=i, bit_packed=by_detector)
+                for i in range(before, self.sim.num_detectors)
+            ]
+            if by_detector:
+                data = b"".join(row.tobytes() for row in rows)
+            else:
+                data = np.packbits(np.asarray(rows), bitorder="little").tobytes()
+        elif by_detector:
+            # Stim stores the shot axis packed. Avoid unpacking every shot
+            # into Python arrays just to repack it for the native stream.
+            data = self.sim.get_detector_flips(bit_packed=True)[before:].tobytes()
+        else:
+            bits = self.sim.get_detector_flips(instance_index=0)[before:]
+            data = np.packbits(bits, bitorder="little").tobytes()
+        previous = self.decoder.decisions
+        self.decoder.push_packed(data, tuple(self._widths), by_detector=by_detector)
+        self._pending -= (self.decoder.decisions - previous) * self.decoder.commit
+        self.counts["detection_events"] += int.from_bytes(data, "little").bit_count()
+        self._widths.clear()
 
     def _push(self, fragment: stim.Circuit) -> None:
         before = self.sim.num_detectors
         self.sim.do(fragment)
         if self.sim.num_detectors > before:
+            if self.decoder.backend == "native":
+                self._widths.append(self.sim.num_detectors - before)
+                self._pending += 1
+                if self._pending >= self.decoder.window:
+                    self._flush()
+                return
             events = np.stack(
                 [
                     self.sim.get_detector_flips(detector_index=i)
@@ -142,11 +178,14 @@ class _Probe:
             for pauli, q in faults.get(i, ()):
                 self.sim.do(stim.Circuit(f"{pauli}_ERROR(1) {q}"))
                 self.counts["injected_paulis"] += 1
+        # Keep externally visible prefix decisions synchronous with the VM.
+        self._flush()
 
     def finish(self) -> tuple[_Bits, _Bits]:
         if self.offset != len(self.program.rounds):
             raise ValueError("incomplete syndrome history")
         self._push(self.program.tail)
+        self._flush()
         self.counts["commits_before_flush"] += self.decoder.decisions
         predicted = self.decoder.finish()
         actual = self.sim.get_observable_flips().T.astype(np.uint8)

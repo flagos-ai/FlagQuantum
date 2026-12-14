@@ -25,8 +25,22 @@ def _measure(
     warmup: int,
     seed: int,
     backend: str = "pymatching",
+    packed: bool = False,
 ) -> dict:
     program = _Program.gate("inject", d, noise)
+    if packed and backend != "native":
+        raise ValueError("packed calibration requires native matching")
+    # Decision boundaries depend only on topology and detector counts.
+    # Establish them with zero syndromes, without reading a future sample.
+    stops = set()
+    if packed:
+        planner = _Stream(program.graph, 1, window, commit, backend=backend)
+        for i, fragment in enumerate(program.rounds, 1):
+            if fragment.num_detectors:
+                previous = planner.decisions
+                planner.push(np.zeros((1, fragment.num_detectors), dtype=np.uint8))
+                if planner.decisions > previous and i < len(program.rounds):
+                    stops.add(i)
     runs = []
     boundaries = None
     for k in range(warmup + samples):
@@ -37,6 +51,7 @@ def _measure(
         times = []
         ends = []
         elapsed = 0
+        widths = []
         # Generate detector rows outside the timed section. Replay them through
         # a fresh stream and record actual prefix decisions, including stalls.
         for i, fragment in enumerate([*program.rounds, program.tail], 1):
@@ -44,7 +59,20 @@ def _measure(
             probe.sim.do(fragment)
             after = probe.sim.num_detectors
             previous = decoder.decisions
-            if after > before:
+            if packed:
+                if after > before:
+                    widths.append(after - before)
+                if widths and (i in stops or i == len(program.rounds) + 1):
+                    bits = probe.sim.get_detector_flips(instance_index=0)[
+                        after - sum(widths) :
+                    ]
+                    payload = np.packbits(bits, bitorder="little").tobytes()
+                    packet = tuple(widths)
+                    start = perf_counter_ns()
+                    decoder.push_packed(payload, packet)
+                    elapsed += perf_counter_ns() - start
+                    widths.clear()
+            elif after > before:
                 bits = np.stack(
                     [
                         probe.sim.get_detector_flips(detector_index=j)
@@ -91,6 +119,11 @@ def main() -> None:
     parser.add_argument(
         "--backend", choices=("pymatching", "native"), default="pymatching"
     )
+    parser.add_argument(
+        "--packed",
+        action="store_true",
+        help="time prepacked packets at native decision boundaries",
+    )
     parser.add_argument("--output", type=Path, required=True)
     a = parser.parse_args()
     if (
@@ -101,6 +134,8 @@ def main() -> None:
         or not 1 <= a.commit < a.window
     ):
         parser.error("invalid calibration settings")
+    if a.packed and a.backend != "native":
+        parser.error("--packed requires --backend native")
     if a.output.exists():
         parser.error("use a new output path")
     profile = dict(
@@ -114,6 +149,7 @@ def main() -> None:
         statistic="p95 higher",
         host=platform.machine(),
         backend=a.backend,
+        packed=a.packed,
         python=platform.python_version(),
         pymatching=version("pymatching"),
         stim=version("stim"),
@@ -121,7 +157,15 @@ def main() -> None:
     )
     for d in sorted(set(a.distances)):
         row = _measure(
-            d, a.window, a.commit, a.noise, a.samples, a.warmup, a.seed, a.backend
+            d,
+            a.window,
+            a.commit,
+            a.noise,
+            a.samples,
+            a.warmup,
+            a.seed,
+            a.backend,
+            a.packed,
         )
         profile["distances"][str(d)] = row
         print(d, row["ends"], row["service_ns"])

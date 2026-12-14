@@ -2217,7 +2217,7 @@ Wider windows recover parity by tracing matched paths through the
 bundled search graph. This covers the 82-label distance-5 injection
 window. The standalone Sparse Blossom batch API keeps its 64-label
 limit. Wide windows require extra search storage beyond the syndrome
-buffer. A Python call and a byte copy per detector block remain.
+buffer. The dense input path makes one Python call and byte copy per detector block.
 
 ```sh
 python -m examples.qec.surgery_calibrate --distances 3 5 --backend native \
@@ -2306,3 +2306,57 @@ on final logical frames. Commit positions, decision counts and peak
 buffer dimensions agreed after each push. Both matchers use the same
 underlying decoding algorithm. This check measures implementation
 agreement and does not establish a logical error threshold.
+
+### Packed native syndrome input
+
+Native hybrid probes group consecutive detector rounds up to the next
+possible commit, flushing any partial group when the VM requests a
+prefix or a final result. Rounds still enter the matching window in
+order. A deferred commit retries as soon as another round arrives.
+Multi-shot probes can use Stim's detector-major packed records directly.
+Single-shot probes pack detectors across round boundaries. The private
+stream interface also accepts individual dense rows.
+
+The native packet uses little-endian bits with zero padding at the end
+of each row. Each packet carries its round widths separately. The decoder
+checks the total width, payload size, padding and fixed buffer capacity
+before consuming any rounds. Only the input payload is compressed. The
+working window still uses one byte per shot and detector. The capacity
+check accounts for intervening commits.
+
+To time ready-to-consume single-shot packets, rebuild the C++ extension
+and run the following command. Omit `--packed` to time dense pushes.
+
+```sh
+python -m examples.qec.surgery_calibrate --distances 3 5 --backend native \
+  --packed --samples 300 --warmup 20 --cycle-ns 1000000 --output packed.json
+```
+
+The calibration planner replays zero events to locate prefix decisions
+from graph topology and round widths. It merges the terminal readout
+with the last segment. The profile records the input mode in `packed`.
+The measured interval includes pushes and final decoding. It excludes
+packing, sampling, transport, graph construction and stream creation.
+A VM requesting intermediate prefixes can cause extra packet flushes.
+
+A separate paired ARM64 replay rotated the execution order of three
+input paths on identical injection samples. Each path had 20 warmups
+and 300 measurements at noise 0.001. The table shows whole-stream P95
+times using the higher empirical percentile. The final column includes
+NumPy concatenation, packing and conversion to bytes. Round widths and
+group boundaries were precomputed. This replay flushes every decision
+and the remaining tail separately, so its packet counts can exceed
+the number of calibration segments.
+
+| Distance | Pushes dense / packed | Payload bytes dense / packed | Dense | Prepacked | Pack and push |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 16 / 4 | 340 / 43 | 23.00 us | 12.38 us | 21.79 us |
+| 5 | 26 / 7 | 1644 / 207 | 62.88 us | 41.46 us | 64.29 us |
+
+The distance-5 gain disappeared when converting dense NumPy blocks
+inside the timed loop. The byte counts exclude width metadata. The
+two-injection scheduling simulation using prepacked calibration and
+two streaming decoders yielded 13 and 82 cycles at a 1 microsecond
+cycle for distances 3 and 5 respectively. Neither met five cycles.
+At 10 microseconds per cycle the responses were 2 and 4 cycles.
+These results describe a CPU replay and simulated feedback.
