@@ -34,6 +34,8 @@ def test_catalog_scope() -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.unit
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 def test_cuda_matches_ordered_reference(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("triton")
