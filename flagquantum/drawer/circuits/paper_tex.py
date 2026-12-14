@@ -3,7 +3,10 @@
 from collections.abc import Mapping
 
 from flagquantum.drawer.circuits.ir_adapter import to_drawable_circuit
-from flagquantum.drawer.circuits.paper_drawer import _circuit_columns
+from flagquantum.drawer.circuits.paper_drawer import (
+    _circuit_columns,
+    _measurement_spans,
+)
 
 
 def source_link(key: str, x: float, y: float, width: float, height: float) -> str:
@@ -36,11 +39,8 @@ def paper_circuit_tex(
         positions.append(x)
         previous_width = width
     end = x + previous_width / 2 + 1.4
-    measured = {
-        target: x
-        for x, (label, target, _) in zip(positions, columns, strict=True)
-        if label == "measure"
-    }
+    spans = _measurement_spans(columns)
+    positions.append(end)
 
     lines = [
         r"\begin{tikzpicture}[x=1mm,y=-4.6mm,line width=.36pt,",
@@ -49,27 +49,32 @@ def paper_circuit_tex(
         r"every node/.style={font=\fontsize{8}{9}\selectfont}]",
     ]
     for wire in range(circuit.n_qubits):
-        split = measured.get(wire, end)
-        lines.append(rf"\draw (0,{wire}) -- ({split:g},{wire});")
-        if wire in measured:
-            lines.append(rf"\draw[doublewire] ({split:g},{wire}) -- ({end:g},{wire});")
-    for step, (x, (label, target, controls)) in enumerate(
-        zip(positions, columns, strict=True)
-    ):
+        start = 0.0
+        for step, stop in spans.get(wire, {}).items():
+            split = positions[step]
+            if start < split:
+                lines.append(rf"\draw ({start:g},{wire}) -- ({split:g},{wire});")
+            start = positions[stop]
+            lines.append(
+                rf"\draw[doublewire] ({split:g},{wire}) -- ({start:g},{wire});"
+            )
+        if start < end:
+            lines.append(rf"\draw ({start:g},{wire}) -- ({end:g},{wire});")
+    for step, (label, target, controls) in enumerate(columns):
+        x = positions[step]
         lines.append(source_link(f"gate-0-{step}", x, target, 4, 3))
-        for wire, bit in controls:
-            split = measured.get(wire, end)
-            classical = split < x
+        for wire, bit, measurement in controls:
+            classical = measurement is not None
             kind = "classical" if classical else "quantum" if bit == 0 else "gate"
             lines.append(source_link(f"{kind}-0-{step}", x, wire, 2.2, 2.2))
-            if classical:
+            if measurement is not None:
                 lines.append(
                     source_link(f"classical-0-{step}", x, (wire + target) / 2, 2, 2.6)
                 )
                 left = (
-                    split + 2.8
+                    positions[measurement] + 2.8
                 )  # Leave the measurement symbol independently clickable.
-                if left < x:
+                if left < x and step < spans[wire][measurement]:
                     lines.append(
                         source_link(
                             f"classical-0-{step}", (left + x) / 2, wire, x - left, 1.6
@@ -77,7 +82,7 @@ def paper_circuit_tex(
                     )
             style = "[doublewire]" if classical else ""
             lines.append(rf"\draw{style} ({x:g},{wire}) -- ({x:g},{target});")
-        for wire, bit in controls:
+        for wire, bit, _ in controls:
             fill = "black" if bit else "white"
             lines.append(
                 rf"\filldraw[fill={fill}] ({x:g},{wire}) circle[radius=.43mm];"
