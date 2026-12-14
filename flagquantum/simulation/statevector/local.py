@@ -421,10 +421,13 @@ def _apply_disjoint_dense_step(
     rx_ry_rz_matrices: dict[int, torch.Tensor],
     rotation_matrices: dict[int, torch.Tensor],
     workspace: CPUStateWorkspace | None = None,
+    *,
+    initial_layer: bool = False,
 ) -> torch.Tensor:
-    # Round the Kronecker product once, including mixed H/rotation layers.
+    # Preserve the initial product state rounding used by seeded optimizers.
+    # Widen subsequent H layers to limit accumulated norm loss.
     # The large gradient path below applies matrices separately.
-    wide = state.shape[0] < 64 and _wide_hadamard(state)
+    wide = not initial_layer and state.shape[0] < 64 and _wide_hadamard(state)
     matrices = tuple(
         _dense_region_matrix(
             circuit,
@@ -647,7 +650,7 @@ def _execute_statevector_program(
     cpu_workspace = CPUStateWorkspace.for_program(output, circuit.n_qubits)
     clifford_scratch: torch.Tensor | None = None
     cx_rzz_swap_scratch: torch.Tensor | None = None
-    for step in program:
+    for step_index, step in enumerate(program):
         workspace = cpu_workspace if owns_output else None
         if isinstance(step, _StatevectorCliffordMatchingStep):
             native_output, clifford_scratch = apply_native_clifford_matching(
@@ -765,6 +768,7 @@ def _execute_statevector_program(
                     batched_rx_ry_rz_matrices,
                     batched_rotation_matrices,
                     workspace=workspace,
+                    initial_layer=step_index == 0,
                 )
             owns_output = True
             continue
