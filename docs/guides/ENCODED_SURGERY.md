@@ -2603,10 +2603,12 @@ report = qec.estimate_surgery_stratified(
 For fourth order alone use `direct_four=True` and omit the final budget.
 The sampler requires a certified single lane with two observables and a
 directed partition at each requested order from four onwards. It supports
-fixed budgets through order five. Leave `sampling_workers`,
+budgets through order five. Leave `sampling_workers`,
 `effect_backend`, `refine_four` and `bound_eight` at their defaults.
-Adaptive allocation, staged stopping and checkpoint resume require CPU
-sampling. Incompatible options raise an error.
+For adaptive allocation or staged stopping, supply an explicit
+`decoder_devices` tuple, even for a single GPU. Checkpoint resume and
+automatic cutoff extension still require CPU sampling. Incompatible
+options raise an error.
 
 The host prepares conditional CDFs and the packed effect table. A private
 Torch generator draws double precision uniforms on the device. Tensor
@@ -2725,7 +2727,7 @@ workload and compare complete estimates before interpreting timings.
 
 #### Reusing CUDA processes for directed estimates
 
-For repeated fixed-budget runs, the experimental `SurgeryProcessPool`
+For repeated runs, the experimental `SurgeryProcessPool`
 starts one Python process per visible CUDA index you supply. The regular
 estimator keeps its single-process default. Run this example in a Python
 file with an importable main module. The guard prevents spawned workers
@@ -2768,6 +2770,34 @@ as in the explicit device tuple above. Even an idle process contributes
 a zero count when the parent combines subgroup failures. The report gives
 the process count in `decoder_distribution["world_size"]` and the per-process
 thread budgets in `workers_per_rank`.
+
+For a fixed total cost, pass `adaptive=True` to `pool.estimate` to use
+an independent pilot when the sampled budget can fund it. Pilot draws
+count toward `total_shots` and are excluded from inference. Alternatively,
+pass `target_width` for staged allocation using time-uniform confidence
+sequences. This takes precedence over the pilot. For example, inside the
+same context manager:
+
+```python
+report = pool.estimate(
+    plan, expected="0", noise=1e-6, seed=2041,
+    shots_by_order=(1, 32, 32, 64, 2621441, 7864320),
+    batch_shots=100000, sampling_kernel="triton", target_width=6e-18,
+)
+print(report["total_shots"], report["stop_reason"], report["stages"][-1]["width"])
+```
+
+The target applies to the full interval including the omitted tail.
+Check `target_met` before interpreting a run that consumed its budget.
+Each stage uses only earlier observations to choose the next allocation.
+Within an adaptive subgroup, a free process claims the next batch from
+a shared counter. The parent checks coverage and combines failure counts
+before releasing the next subgroup. Per-device counts can vary with load.
+With the same hardware and software, seed and batch size, the batch
+streams match the explicit device tuple regardless of which process
+runs them. Small groups can leave devices idle and frequent barriers
+can cost more than the saved sampling work. Fixed runs retain round-robin
+assignment and cross-subgroup pipelining.
 
 The default 300-second timeout applies separately to startup responses
 and each group of replies. A worker failure, timeout or disagreement

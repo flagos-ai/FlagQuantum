@@ -24,11 +24,16 @@ pytestmark = pytest.mark.unit
 
 def _request(pool, seed=1):
     return pool.estimate(
-        {}, expected="0", noise=1e-6, shots_by_order=(1, 1, 1, 1, 5), seed=seed
+        {},
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 1, 1, 1, 5),
+        seed=seed,
+        adaptive=seed == 7,
     )
 
 
-def _fake_worker(pipe, device, index, width):
+def _fake_worker(pipe, device, index, width, counter):
     pipe.send(("ready", os.getpid()))
     while (job := pipe.recv()) is not None:
         seed = job["seed"]
@@ -109,6 +114,7 @@ def test_pool_lifecycle(fake):
         (4, "timed out"),
         (5, "subgroup mismatch"),
         (6, "reports disagree"),
+        (7, "incomplete adaptive batch coverage"),
     ],
 )
 def test_abort(fake, seed, match):
@@ -222,6 +228,75 @@ def test_real_pool():
             assert actual["shards"] == ref.pop("decoder_distribution")["shards"]
             assert report == ref
             assert [p.pid for p in pool._children] == pids
+        for policy in (
+            dict(adaptive=True),
+            dict(target_width=1.0),
+            dict(target_width=1e-30),
+        ):
+            opts.update(shots_by_order=(1, 32, 32, 64, 1025, 2049), expected="0")
+            ref = qec.estimate_surgery_stratified(
+                plan,
+                **opts,
+                **policy,
+                direct_five=True,
+                matching_backend="native",
+                decoder_device="cuda",
+                decoder_devices=devices,
+                decoder_workers=3,
+                decoder_pipeline=True,
+                sampling_device="cuda",
+            )
+            report = pool.estimate(plan, **opts, **policy)
+            dist = report.pop("decoder_distribution")
+            assert "on demand" in dist["rank_ownership"]
+            ref.pop("decoder_distribution")
+            assert report == ref
+            if "adaptive" in policy:
+                assert report["pilot_shots"] > 0
+            elif policy["target_width"] == 1:
+                assert report["target_met"] and report["total_shots"] < 3075
+            else:
+                assert report["stop_reason"] == "budget_exhausted"
+                assert report["total_shots"] == 3075
         with pytest.raises(RuntimeError, match="requires certified directed orders"):
             pool.estimate(_plan(distance=7, gates=4), **opts)
         assert not pool._children
+
+
+@pytest.mark.distributed_cpu
+def test_dynamic_ranges(monkeypatch):
+    """A fast rank can consume the tail before a slow rank asks for work."""
+    monkeypatch.setattr(torch.cuda, "device", lambda d: nullcontext())
+    seen = []
+    claims = iter([0, 2, 3, 1, 3, 3])
+    counts = []
+
+    def claim(count):
+        assert count == 3
+        return next(claims)
+
+    def reduce(key, shots, hits):
+        assert key == (5, 2, 3, 1) and shots == 7
+        counts.append(hits)
+        return 7
+
+    for rank in range(3):
+
+        def draw(size, seed, key, index, owner=rank):
+            seen.append((owner, index, size))
+            return size
+
+        token = _process_rank.set(_Rank(rank, 3, reduce, claim))
+        try:
+            with ThreadPoolExecutor(1) as lane, ThreadPoolExecutor(1) as retries:
+                matcher = SimpleNamespace(
+                    device=rank, submit_count=lambda data, *a, **kw: lambda: data
+                )
+                group = _DeviceGroup([_Worker(matcher, lane)], retries, 1, True)
+                samplers = {rank: SimpleNamespace(draw_batch=draw)}
+                assert group.submit_device(samplers, 7, 3, 11, (5, 2, 3, 1), 0)() == 7
+                assert group.lanes[0].batches == 2 - rank
+        finally:
+            _process_rank.reset(token)
+    assert seen == [(0, 0, 3), (0, 2, 1), (1, 1, 3)]
+    assert counts == [4, 3, 0]

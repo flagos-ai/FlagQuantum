@@ -674,9 +674,10 @@ def estimate_surgery_stratified(
             within a sampling group. Requires an accelerator.
         sampling_kernel: Select fused "triton" proposals for CUDA sampling
             or use the default "torch" tensor operations.
-        sampling_device: Use "cuda" to sample and pack fixed directed batches
+        sampling_device: Use "cuda" to sample and pack directed batches
             on each selected CUDA device alongside its decoder. Uses a separate
-            device random stream. The default "cpu" preserves existing draws.
+            device random stream. Adaptive runs require explicit decoder_devices.
+            The default "cpu" preserves existing draws.
         sampling_workers: CPU threads for directed draws (1 to 32). Positive
             values use independent batch streams, with one running inline.
             Zero preserves the original per-group random stream.
@@ -794,13 +795,14 @@ def estimate_surgery_stratified(
         or sampling_workers
         or effect_backend != "numpy"
         or not direct_four
-        or adaptive
-        or target_width is not None
+        or ((adaptive or target_width is not None) and decoder_devices is None)
+        or checkpoint is not None
+        or auto_extend
         or refine_four
         or bound_eight
     ):
         raise ValueError(
-            "CUDA sampling_device requires CUDA decoding, fixed directed budgets, default effects and no CPU sampling workers or refinements"
+            "CUDA sampling_device requires CUDA decoding, directed budgets, default effects and no CPU sampling workers, refinements, checkpoints or auto-extension. Adaptive sampling requires decoder_devices"
         )
     if sampling_workers and not direct_four:
         raise ValueError("sampling_workers requires directed sampling")
@@ -1261,10 +1263,17 @@ def estimate_surgery_stratified(
             # Spend a final partial group here when no further full look fits.
             if pool - count * sampled < sampled:
                 assigned[min(assigned)] += pool - count * sampled
-        # CUDA sampling has fixed budgets and independently seeded batches.
+        # Only fixed budgets are known before the first observation.
         # Each lane executes its own queue in order, so it can cross a subgroup
         # boundary while another lane is still processing the previous group.
-        if device_samplers and group is not None and group.pipeline and group.width > 1:
+        if (
+            not adaptive
+            and target_width is None
+            and device_samplers
+            and group is not None
+            and group.pipeline
+            and group.width > 1
+        ):
             reference = strata[0]["conditional_rate"]
             for order, law in ((4, four), (5, five)):
                 if law is None:

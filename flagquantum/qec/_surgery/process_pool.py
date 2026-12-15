@@ -1,4 +1,4 @@
-"""Single-host CUDA processes for fixed-budget directed surgery estimates."""
+"""Single-host CUDA processes for directed surgery estimates."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import traceback
 from multiprocessing.connection import Connection, wait
 from threading import Lock
 from time import monotonic
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import torch
 
@@ -22,12 +22,22 @@ from flagquantum.qec._surgery.strata import estimate_surgery_stratified
 
 if TYPE_CHECKING:
     from multiprocessing.process import BaseProcess
+    from multiprocessing.sharedctypes import Synchronized
     from types import TracebackType
 
     from flagquantum.qec._surgery.vm import _Row
 
 
-def _worker(pipe: Connection, device: int, index: int, width: int) -> None:
+def _worker(
+    pipe: Connection, device: int, index: int, width: int, counter: Synchronized
+) -> None:
+    def claim(count: int) -> int:
+        with counter.get_lock():
+            index = counter.value
+            if index < count:
+                counter.value = index + 1
+            return index
+
     def reduce(key: tuple[int, ...], shots: int, hits: int) -> int:
         pipe.send(("reduce", (key, shots, hits)))
         return pipe.recv()
@@ -35,8 +45,9 @@ def _worker(pipe: Connection, device: int, index: int, width: int) -> None:
     try:
         torch.cuda.set_device(device)
         pipe.send(("ready", os.getpid()))
-        rank = _Rank(index, width, reduce)
         while (request := pipe.recv()) is not None:
+            dynamic = request["adaptive"] or request["target_width"] is not None
+            rank = _Rank(index, width, reduce, claim if dynamic else None)
             token = _process_rank.set(rank)
             try:
                 report = estimate_surgery_stratified(
@@ -55,7 +66,11 @@ def _worker(pipe: Connection, device: int, index: int, width: int) -> None:
 
 
 def _merge(
-    reports: list[_Row], devices: tuple[int, ...], workers: tuple[int, ...]
+    reports: list[_Row],
+    devices: tuple[int, ...],
+    workers: tuple[int, ...],
+    *,
+    dynamic: bool = False,
 ) -> _Row:
     shards = []
     for rank, report in enumerate(reports):
@@ -87,9 +102,13 @@ def _merge(
             local_world_size=len(devices),
             node_count=1,
             distribution_semantics="data_parallel_replicated",
-            rank_ownership="one process per device, directed batches in round-robin order",
+            rank_ownership="one process per device, directed batches claimed on demand"
+            if dynamic
+            else "one process per device, directed batches in round-robin order",
             memory="replicated host plan, sampling and matching tables per rank",
-            communication="host pipes for requests, subgroup failure counts and reports",
+            communication="shared batch cursor and host pipes for subgroup counts and reports"
+            if dynamic
+            else "host pipes for requests, subgroup failure counts and reports",
             scalability_claim_allowed=False,
             blockers=["single host", "replicated decoder", "host synchronization"],
             workers_per_rank=list(workers),
@@ -144,12 +163,13 @@ class SurgeryProcessPool:
                 raise RuntimeError("surgery process pool cannot be reopened")
             ctx = mp.get_context("spawn")
             try:
+                self._counter = ctx.Value("Q", 0)
                 for i, device in enumerate(self._devices):
                     parent, child = ctx.Pipe()
                     self._pipes.append(parent)
                     proc = ctx.Process(
                         target=_worker,
-                        args=(child, device, i, len(self._devices)),
+                        args=(child, device, i, len(self._devices), self._counter),
                         daemon=True,
                     )
                     try:
@@ -163,9 +183,9 @@ class SurgeryProcessPool:
                 raise
         return self
 
-    def _receive(self, expected: str | None = None) -> tuple[str, list]:
+    def _receive(self, expected: str | None = None) -> tuple[str, list[Any]]:
         pending = {pipe: i for i, pipe in enumerate(self._pipes)}
-        values = [None] * len(pending)
+        values: list[Any] = [None] * len(pending)
         deadline = monotonic() + self._timeout
         while pending:
             ready = wait(list(pending), timeout=max(0.0, deadline - monotonic()))
@@ -199,16 +219,20 @@ class SurgeryProcessPool:
         batch_shots: int = 512,
         seed: int = 2026,
         confidence: float = 0.95,
+        adaptive: bool = False,
+        target_width: float | None = None,
         sampling_kernel: Literal["torch", "triton"] = "torch",
         split_eight: bool = False,
         bound_four: bool = False,
         window: int = 9,
         commit: int = 3,
     ) -> _Row:
-        """Estimate a fixed directed budget through order four or five.
+        """Estimate a directed budget through order four or five.
 
         Uses native matching, CUDA sampling, pipelined retries and the same
         batch-indexed streams as explicit devices in estimate_surgery_stratified.
+        Set adaptive=True for independent pilot allocation or target_width
+        for sequential stopping. In both cases ranks claim batches on demand.
         The budget length selects fourth- or fifth-order directed sampling.
         """
         if not isinstance(shots_by_order, tuple) or len(shots_by_order) not in (5, 6):
@@ -225,6 +249,8 @@ class SurgeryProcessPool:
             batch_shots=batch_shots,
             seed=seed,
             confidence=confidence,
+            adaptive=adaptive,
+            target_width=target_width,
             matching_backend="native",
             decoder_device="cuda",
             decoder_pipeline=True,
@@ -233,6 +259,7 @@ class SurgeryProcessPool:
             window=window,
             commit=commit,
         )
+        dynamic = adaptive or target_width is not None
         with self._lock:
             if self._closed or not self._children:
                 raise RuntimeError("use an open surgery process pool")
@@ -242,12 +269,20 @@ class SurgeryProcessPool:
                 while True:
                     kind, values = self._receive()
                     if kind == "done":
-                        return _merge(values, self._devices, self._workers)
+                        return _merge(
+                            values, self._devices, self._workers, dynamic=dynamic
+                        )
                     if kind != "reduce" or any(v[:2] != values[0][:2] for v in values):
                         raise RuntimeError("surgery subgroup mismatch")
                     hits = sum(v[2] for v in values)
                     if not 0 <= hits <= values[0][1]:
                         raise RuntimeError("invalid subgroup failure count")
+                    if dynamic:
+                        # All lanes drained this subgroup and are waiting for hits.
+                        count = (values[0][1] + batch_shots - 1) // batch_shots
+                        if self._counter.value != count:
+                            raise RuntimeError("incomplete adaptive batch coverage")
+                        self._counter.value = 0
                     for pipe in self._pipes:
                         pipe.send(hits)
             except BaseException:

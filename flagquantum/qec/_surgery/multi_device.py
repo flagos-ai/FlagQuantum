@@ -31,6 +31,7 @@ class _Rank:
     index: int
     width: int
     reduce: Callable[[tuple[int, ...], int, int], int]
+    claim: Callable[[int], int] | None = None
 
 
 # Set only around an estimate inside a spawned worker. Submission threads
@@ -129,7 +130,7 @@ class _DeviceGroup:
     ) -> Callable[[], int]:
         """Queue each strided range on its device and defer the group barrier."""
 
-        def run(lane: _Worker, indices: range) -> int:
+        def run(lane: _Worker, indices: Iterable[int]) -> int:
             matcher = lane.matcher
             sampler = samplers[matcher.device]
             pending = None
@@ -159,6 +160,20 @@ class _DeviceGroup:
         width = self.width
         rank = self.rank
         count = (shots + batch - 1) // batch
+        if rank is not None and rank.claim is not None:
+            # Adaptive subgroups are drained before the next one starts.
+            # Claim only when ready to submit, preserving the global RNG index.
+            claim = rank.claim
+            lane = self.lanes[0]
+
+            def indices_for_rank() -> Iterator[int]:
+                while (index := claim(count)) < count:
+                    lane.batches += 1
+                    yield index
+
+            task = lane.executor.submit(run, lane, indices_for_rank())
+            return lambda: rank.reduce(key, shots, task.result())
+
         for first in range(min(width, count)):
             owner = (self.cursor + first) % width
             if rank is not None and owner != rank.index:
