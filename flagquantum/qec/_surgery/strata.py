@@ -18,6 +18,7 @@ from numpy.typing import NDArray
 from flagquantum.qec._surgery.allocation import _plan_allocation
 from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.checkpoint import _Checkpoint
+from flagquantum.qec._surgery.directed_sampling import _STREAM, _draw_batches
 from flagquantum.qec._surgery.effect_lookup import _Batch, _effect_lookup, _Lookup
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
@@ -411,6 +412,8 @@ def _sample_directed(
     pilot: bool,
     stage: int,
     eight_shots: int | None,
+    sampling_workers: int,
+    sampling_pool: ThreadPoolExecutor | None,
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
     order = 5 if isinstance(law, _Five) else 4
@@ -425,14 +428,6 @@ def _sample_directed(
         groups[1] = ("other_visible", budget - eight_shots, 0.0)
         groups.append(("length_eight", eight_shots, 0.0))
 
-    def draws(
-        n: int,
-        draw: Callable[[int, np.random.Generator], NDArray[np.int64]],
-        rng: np.random.Generator,
-    ) -> Iterator[NDArray[np.int64]]:
-        for start in range(0, n, batch):
-            yield draw(min(n - start, batch), rng)
-
     rows = []
     for i, (name, n, rate) in enumerate(groups):
         hits = 0
@@ -440,9 +435,6 @@ def _sample_directed(
             key = (order, 0, i) if pilot else (order, i)
             if stage:
                 key = (order, 2, stage, i)
-            rng = np.random.default_rng(
-                np.random.SeedSequence(layout.seed, spawn_key=key)
-            )
             draw = (
                 law.eight.draw
                 if isinstance(law, _Four)
@@ -451,7 +443,9 @@ def _sample_directed(
                 else law.other
             )
 
-            batches = draws(n, draw, rng)
+            batches = _draw_batches(
+                draw, n, batch, layout.seed, key, sampling_workers, sampling_pool
+            )
             if layout.group is not None:
                 hits = layout.group.count(batches, lookup, int(reference))
             else:
@@ -543,6 +537,7 @@ def estimate_surgery_stratified(
     decoder_workers: int = 1,
     decoder_device: Literal["cpu", "mps", "cuda", "flagos", "auto"] = "cpu",
     decoder_pipeline: bool = False,
+    sampling_workers: int = 0,
     decoder_devices: tuple[int, ...] | None = None,
     effect_backend: Literal["numpy", "flaggems"] = "numpy",
     window: int = 9,
@@ -616,6 +611,9 @@ def estimate_surgery_stratified(
             It requires native matching and keeps other workloads on CPU.
         decoder_pipeline: Overlap native retries with the next accelerator batch
             within a sampling group. Requires an accelerator.
+        sampling_workers: CPU threads for directed draws (1 to 32). Positive
+            values use independent batch streams, with one running inline.
+            Zero preserves the original per-group random stream.
         decoder_devices: Optional local CUDA indices for parallel directed
             sampling with native matching and NumPy effects. Other orders
             stay on the CPU. Each worker owns its matching tables.
@@ -717,6 +715,10 @@ def estimate_surgery_stratified(
         raise ValueError(
             "decoder_pipeline must be boolean and requires mps, cuda, flagos or auto when enabled"
         )
+    if type(sampling_workers) is not int or not 0 <= sampling_workers <= 32:
+        raise ValueError("sampling_workers must be an integer from 0 to 32")
+    if sampling_workers and not direct_four:
+        raise ValueError("sampling_workers requires directed sampling")
     if decoder_devices is not None:
         if decoder_device != "cuda" or effect_backend != "numpy" or not direct_four:
             raise ValueError(
@@ -843,6 +845,8 @@ def estimate_surgery_stratified(
         raise ValueError(
             "decoder_devices requires a certified single-lane directed partition"
         )
+    if sampling_workers and four is None:
+        raise ValueError("sampling_workers requires a certified directed partition")
     conditional_four = (
         four is not None
         and isinstance(four.support, _Anchor)
@@ -883,6 +887,8 @@ def estimate_surgery_stratified(
                 pilot,
                 stage,
                 eight_shots,
+                sampling_workers,
+                sampling_pool,
             )
         n = sizes[k] if exact[k] else budget
         key = (k, 0) if pilot else (k,)
@@ -996,6 +1002,8 @@ def estimate_surgery_stratified(
         )
         if refine_four == "direct":
             config["conditional_four"] = conditional_four
+        if sampling_workers:
+            config["sampling_stream"] = _STREAM
         saved = _Checkpoint(checkpoint, config, extra_shots)
         _validate_budget(
             sum(shots_by_order) + saved.extra, batch_shots, seed, confidence
@@ -1036,6 +1044,11 @@ def estimate_surgery_stratified(
             if decoder_workers > 1 or decoder_pipeline or decoder_devices is not None
             else nullcontext()
         ) as decoder_pool,
+        (
+            ThreadPoolExecutor(sampling_workers, thread_name_prefix="surgery-sample")
+            if sampling_workers > 1
+            else nullcontext()
+        ) as sampling_pool,
         _device_group(
             decoder_devices,
             directed_graph,
@@ -1155,6 +1168,11 @@ def estimate_surgery_stratified(
             decoder_auto_cpu_records=layout.route.cpu_rows,
         )
     return dict(
+        **(
+            {"sampling_workers": sampling_workers, "sampling_stream": _STREAM}
+            if sampling_workers
+            else {}
+        ),
         **device_info,
         **effect_info,
         strata=strata,

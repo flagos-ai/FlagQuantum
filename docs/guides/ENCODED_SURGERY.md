@@ -2456,6 +2456,28 @@ for CPU semantic checks. The estimator rejects interpreter mode for
 a device request. Offline compilation and interpreter tests provide no
 device throughput measurements.
 
+#### Parallel directed fault sampling
+
+On a certified directed fourth-order partition, set `sampling_workers=4`
+in `estimate_surgery_stratified` to prefetch fault IDs on four CPU
+threads. The same pool handles directed fifth-order and length-eight
+draws when available. Ordinary draws and exact strata are unchanged.
+This option works independently of the decoder device and retry pool.
+
+The default (`0`) preserves the original per-group stream and report.
+Values from 1 to 32 select `sampling_stream="directed-batch-v1"` and
+report the requested `sampling_workers`. Use 1 as the inline reference.
+Each batch has a separate generator keyed by seed, order, pilot or
+inference stage, subgroup and batch index. A fixed seed can therefore
+give different results when switching from zero to a positive value.
+Keep the batch size and stream mode fixed for checkpoint resume.
+Changing between positive worker counts preserves draw order, including
+partial final batches, and permits reuse of the same checkpoint.
+
+The sampler queues at most twice the worker count in batches, separate
+from decoder queues. Budget host memory for those IDs and concurrent
+rejection draws. Thread contention and small groups can limit throughput.
+
 #### Experimental directed replay across local CUDA devices
 
 Pass a nonempty tuple of distinct visible CUDA indices to
@@ -2474,8 +2496,8 @@ print(report["decoder_distribution"]["shards"])
 
 This path requires NumPy effects and a successful directed fourth-order
 partition with one final lane and two observables. It also distributes
-directed fifth-order batches when enabled. The caller draws mechanism IDs
-from the original per-group stream. Device threads receive disjoint batches
+directed fifth-order batches when enabled. By default the caller draws mechanism
+IDs from the per-group stream. Device threads receive disjoint batches
 in round-robin order, gather packed effects on the host and match on their
 assigned devices. The caller sums integer failures before computing group
 rates and confidence bounds. Changing the device tuple leaves the draw

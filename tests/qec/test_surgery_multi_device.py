@@ -78,7 +78,8 @@ def test_batch_ownership(monkeypatch: pytest.MonkeyPatch, pipeline: bool) -> Non
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("pipeline", [False, True])
-def test_two_device_estimate(pipeline: bool) -> None:
+@pytest.mark.parametrize("workers", [0, 4])
+def test_two_device_estimate(pipeline: bool, workers: int) -> None:
     if torch.cuda.device_count() < 2 or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires two CUDA devices")
     pytest.importorskip("stim", minversion="1.16")
@@ -97,13 +98,14 @@ def test_two_device_estimate(pipeline: bool) -> None:
         decoder_workers=2,
     )
     run = qec.estimate_surgery_stratified
-    cpu = run(plan, **opts)
+    cpu = run(plan, **opts, sampling_workers=int(bool(workers)))
     initial = torch.cuda.current_device()
     result = run(
         plan,
         **opts,
         decoder_device="cuda",
         decoder_devices=(1, 0),
+        sampling_workers=workers,
         decoder_pipeline=pipeline,
     )
     assert torch.cuda.current_device() == initial
@@ -116,4 +118,7 @@ def test_two_device_estimate(pipeline: bool) -> None:
     assert all(s["records"] > 0 for s in shards)
     assert sum(s["records"] for s in shards) == 1282
     assert sum(s["fallback_records"] for s in shards) == retries
+    if workers:
+        assert result.pop("sampling_workers") == workers
+        assert cpu.pop("sampling_workers") == 1
     assert result == cpu
