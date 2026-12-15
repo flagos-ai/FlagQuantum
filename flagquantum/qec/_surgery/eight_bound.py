@@ -42,18 +42,24 @@ def _words(eight: _Eight) -> Iterator[_Ids]:
 
     def expand(prefix: _Ids, state: _Ids) -> Iterator[_Ids]:
         depth = prefix.shape[1]
-        if depth == 4:
-            yield prefix
-            return
         offsets, ids = choices[3 - depth]
         start = offsets[state]
         counts = offsets[state + 1] - start
         ends = counts.cumsum()
+        shifts = start - ends + counts
         width = int(ends[-1])
         for base in range(0, width, 65536):
             pos = np.arange(base, min(base + 65536, width))
             parent = np.searchsorted(ends, pos, side="right")
-            edge = ids[start[parent] + pos - ends[parent] + counts[parent]]
+            edge = ids[shifts[parent] + pos]
+            if depth == 3:
+                # The suffix mask already guarantees terminal acceptance.
+                block = np.empty((len(parent), 4), dtype=np.int64, order="F")
+                for k in range(3):
+                    block[:, k] = prefix[:, k][parent]
+                block[:, 3] = edge
+                yield block
+                continue
             yield from expand(
                 np.column_stack((prefix[parent], edge)), table[state[parent], edge]
             )
@@ -120,20 +126,25 @@ class _Proof:
         # All advancing edges have fixed orientation. The unique possible
         # sideways edge must be tested in both directions. Distances may
         # use arbitrary shortcuts, so they underestimate any completion.
-        first = self.first[words]
-        unique = (first == first.min(axis=1)[:, None]).sum(axis=1) == 1
-        temporal = self.escape[words[:, 0, None], words[:, 1:]].all(axis=1)
+        a, b, c, d = words.T
+        # Compare the two pair minima. The smaller must be unique in
+        # its own pair and strictly smaller than the other pair's minimum.
+        x, y, z, w = self.first[a], self.first[b], self.first[c], self.first[d]
+        left, right = np.minimum(x, y), np.minimum(z, w)
+        unique = ((left < right) & (x != y)) | ((right < left) & (z != w))
+        temporal = self.escape[a, b] & self.escape[a, c] & self.escape[a, d]
         safe = unique & ~temporal
         triangle = np.zeros(len(words), dtype=bool)
-        limit = self.high[words].sum(axis=1) * (1 + 1e-12)
+        limit = (self.high[a] + self.high[b] + self.high[c] + self.high[d]) * (
+            1 + 1e-12
+        )
         for src, dst in self.orientations:
-            u, v = src[words], dst[words]
-            cost = (
-                self.distance[self.start, u[:, 0]] + self.distance[v[:, -1], self.end]
-            )
+            u = src[a], src[b], src[c], src[d]
+            v = dst[a], dst[b], dst[c], dst[d]
+            cost = self.distance[self.start, u[0]] + self.distance[v[3], self.end]
             for i in range(3):
-                cost += self.distance[v[:, i], u[:, i + 1]]
-                triangle |= (v[:, i] == u[:, i + 1]) & self.adj[u[:, i], v[:, i + 1]]
+                cost += self.distance[v[i], u[i + 1]]
+                triangle |= (v[i] == u[i + 1]) & self.adj[u[i], v[i + 1]]
             safe &= cost > limit
         # Two sides of a triangle can always be replaced by the third,
         # preserving detector and logical parity and leaving at most three.
@@ -153,7 +164,7 @@ def _certify_eight(
     masses = []
     checked = []
     for words in _words(eight):
-        values = eight.totals[words].prod(axis=1)
+        values = _products(eight.totals, words)
         checked.append(float(values.sum()))
         keep = ~proof.corrected(words)
         if keep.any():
@@ -169,11 +180,17 @@ def _certify_eight(
     return residual / eight.weight
 
 
+def _products(totals: _Weights, words: _Ids | NDArray[np.uint16]) -> _Weights:
+    """Multiply in edge order without materializing a four-column weight array."""
+    a, b, c, d = words.T
+    return totals[a] * totals[b] * totals[c] * totals[d]
+
+
 def _cdf(eight: _Eight, words: NDArray[np.uint16]) -> _Weights:
     """Use the same summation order for compiled and persisted selections."""
     cdf = np.empty(len(words))
     for start in range(0, len(cdf), 65536):
         part = slice(start, start + 65536)
-        cdf[part] = eight.totals[words[part]].prod(axis=1)
+        cdf[part] = _products(eight.totals, words[part])
     np.cumsum(cdf, out=cdf)
     return cdf

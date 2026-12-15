@@ -1569,3 +1569,43 @@ def test_bound_eight_transfers_only_proven_mass_and_preserves_replays() -> None:
     assert fallback == qec.estimate_surgery_stratified(plan, window=6, **opts)
     with pytest.raises(ValueError, match="bound_eight must be boolean"):
         qec.estimate_surgery_stratified(plan, bound_eight=1, **opts)
+
+
+def test_eight_expansion_preserves_order_across_block_boundary() -> None:
+    from flagquantum.qec._surgery.eight import _Eight
+    from flagquantum.qec._surgery.eight_bound import _cdf, _products, _words
+
+    # Each of four positions accepts 17 distinct edges. The last block
+    # boundary splits the children of a single three-edge prefix.
+    table = np.full((6, 68), -1, dtype=np.int64)
+    for i in range(4):
+        table[i, 17 * i : 17 * (i + 1)] = i + 1
+    ids = np.arange(68)
+    odds = np.random.default_rng(2041).uniform(0.01, 1, len(ids))
+    eight = _Eight((table, ids, 4), ids, odds)
+    blocks = list(_words(eight))
+    assert [len(block) for block in blocks] == [65536, 17**4 - 65536]
+    expected = np.array(list(itertools.product(*np.split(ids, 4))))
+    np.testing.assert_array_equal(np.concatenate(blocks), expected)
+    mass = odds[expected].prod(axis=1)
+    np.testing.assert_array_equal(
+        np.concatenate([_products(odds, block) for block in blocks]), mass
+    )
+    np.testing.assert_array_equal(
+        _cdf(eight, expected.astype(np.uint16)), mass.cumsum()
+    )
+
+
+def test_eight_unique_earliest_detector_for_every_tie_pattern() -> None:
+    from flagquantum.qec._surgery.eight_bound import _Proof
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    edges = [(0, _START), *((i, i + 1) for i in range(5)), (5, _END)]
+    costs = np.ones(len(edges))
+    escape = np.zeros((len(edges), len(edges)), dtype=bool)
+    proof = _Proof(edges, costs, costs, escape)
+    # Isolate the unique-minimum check from the cost and triangle tests.
+    proof.distance.fill(10)
+    words = np.array(list(itertools.product(range(1, 5), repeat=4)))
+    expected = [list(row).count(min(row)) == 1 for row in words]
+    np.testing.assert_array_equal(proof.corrected(words), expected)
