@@ -168,7 +168,7 @@ def test_conflicting_pairings_and_high_carry_bit() -> None:
 
 @pytest.mark.parametrize(
     ("device", "backend", "workers"),
-    [("cuda", "native", 1), ("mps", "pymatching", 1), ("mps", "native", 11)],
+    [("unknown", "native", 1), ("mps", "pymatching", 1), ("mps", "native", 11)],
 )
 def test_invalid_device_options(device: str, backend: str, workers: int) -> None:
     pytest.importorskip("stim", minversion="1.16")

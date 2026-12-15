@@ -37,7 +37,7 @@ from flagquantum.qec._surgery.vm import _Row, _validate_decoder
 if TYPE_CHECKING:
     import stim
 
-    from flagquantum.qec._surgery.metal import _MetalReplay
+    from flagquantum.qec._surgery.accelerator import _AcceleratorReplay
     from flagquantum.qec._surgery.stream import _WindowCache
 
 _Bits = NDArray[np.uint8]
@@ -146,7 +146,8 @@ class _Layout(_LanePlan):
     replay_caches: dict[_Program, _WindowCache]
     decoder_pool: ThreadPoolExecutor | None
     decoder_workers: int
-    metal: dict[_Program, _MetalReplay] | None = None
+    accelerators: dict[_Program, _AcceleratorReplay] | None = None
+    decoder_device: str = "cpu"
 
     pipeline: bool = False
 
@@ -214,7 +215,8 @@ class _Layout(_LanePlan):
         vm.replay_caches = self.replay_caches
         vm.decoder_pool = self.decoder_pool
         vm.decoder_workers = self.decoder_workers
-        vm.metal = self.metal
+        vm.accelerators = self.accelerators
+        vm.decoder_device = self.decoder_device
         if self.pipeline:
             vm.prepare()
 
@@ -237,25 +239,28 @@ class _Replay(_DecodingVM):
     replay_caches: dict[_Program, _WindowCache]
     decoder_pool: ThreadPoolExecutor | None
     decoder_workers: int
-    metal: dict[_Program, _MetalReplay] | None = None
+    accelerators: dict[_Program, _AcceleratorReplay] | None = None
+    decoder_device: str = "cpu"
     packed_effects = False
     cursor = 0
     offset = 0
 
     prepared: list[tuple[_Bits, _Bits, Callable[[], tuple[_Bits, int]]]] | None = None
 
-    def _matcher(self, program: _Program) -> _MetalReplay:
+    def _matcher(self, program: _Program) -> _AcceleratorReplay:
+        from flagquantum.qec._surgery.accelerator import _TritonReplay
         from flagquantum.qec._surgery.metal import _MetalReplay
 
-        assert self.metal is not None
-        if program not in self.metal:
+        assert self.accelerators is not None
+        if program not in self.accelerators:
             graph = program.graph
             if isinstance(graph, _NativeGraph):
                 graph = graph.materialize()
-            self.metal[program] = _MetalReplay(
+            matcher = _TritonReplay if self.decoder_device == "cuda" else _MetalReplay
+            self.accelerators[program] = matcher(
                 graph, program.detector_widths, self.window, self.commit
             )
-        return self.metal[program]
+        return self.accelerators[program]
 
     def prepare(self) -> None:
         # Branch-free schedules supply all lane syndromes before frame dispatch.
@@ -272,7 +277,7 @@ class _Replay(_DecodingVM):
     ) -> _Bits:
         if self.prepared is not None:
             return self.prepared[self.cursor - 1][2]()[0]
-        if self.metal is not None:
+        if self.accelerators is not None:
             return self._matcher(program).decode(
                 events, pool=self.decoder_pool, workers=self.decoder_workers
             )[0]
@@ -465,7 +470,7 @@ def estimate_surgery_stratified(
     confidence: float = 0.95,
     matching_backend: str = "pymatching",
     decoder_workers: int = 1,
-    decoder_device: Literal["cpu", "mps"] = "cpu",
+    decoder_device: Literal["cpu", "mps", "cuda"] = "cpu",
     decoder_pipeline: bool = False,
     window: int = 9,
     commit: int = 3,
@@ -529,11 +534,12 @@ def estimate_surgery_stratified(
         decoder_workers: Maximum native decoding threads (1 through 10).
             Sampling and logical frame updates stay on the calling thread.
             May change on resume without changing the random streams.
-        decoder_device: Use "cpu" by default or experimental "mps" for
+        decoder_device: Use "cpu" by default, or experimental "mps" (Metal)
+            or "cuda" (Triton on CUDA or ROCm) for
             byte-aligned native windows. decoder_workers limits CPU retries.
             Ambiguous and oversized syndromes replay on native CPU.
-        decoder_pipeline: Overlap native retries with the next Metal batch
-            within a sampling group. Requires decoder_device="mps".
+        decoder_pipeline: Overlap native retries with the next accelerator batch
+            within a sampling group. Requires "mps" or "cuda".
         window: Decoder window in rounds.
         commit: Committed rounds per decision.
 
@@ -549,7 +555,7 @@ def estimate_surgery_stratified(
         the initial tail. shots_by_order preserves the original request.
         After an extension, extra_shots reports the cumulative increase.
         total_shots and the stage history include all restored work.
-        With mps, decoder_records and decoder_fallback_records count lane
+        On accelerators, decoder_records and decoder_fallback_records count lane
         records processed in this invocation, excluding restored work.
     """
     import stim
@@ -618,15 +624,15 @@ def estimate_surgery_stratified(
         raise ValueError("decoder_workers must be between 1 and 10")
     if decoder_workers > 1 and matching_backend != "native":
         raise ValueError("multiple decoder_workers require native matching")
-    if decoder_device not in ("cpu", "mps"):
-        raise ValueError("decoder_device must be cpu or mps")
-    if decoder_device == "mps" and matching_backend != "native":
-        raise ValueError("mps requires native matching")
+    if decoder_device not in ("cpu", "mps", "cuda"):
+        raise ValueError("decoder_device must be cpu, mps or cuda")
+    if decoder_device != "cpu" and matching_backend != "native":
+        raise ValueError(f"{decoder_device} requires native matching")
     if type(decoder_pipeline) is not bool or (
-        decoder_pipeline and decoder_device != "mps"
+        decoder_pipeline and decoder_device == "cpu"
     ):
         raise ValueError(
-            "decoder_pipeline must be boolean and requires mps when enabled"
+            "decoder_pipeline must be boolean and requires mps or cuda when enabled"
         )
     events = list(_emit_instructions(plan))
     if any(
@@ -899,7 +905,8 @@ def estimate_surgery_stratified(
     strata: list[_Row] = saved.strata if saved is not None else []
     layout.pipeline = decoder_pipeline
     layout.decoder_workers = decoder_workers
-    layout.metal = {} if decoder_device == "mps" else None
+    layout.decoder_device = decoder_device
+    layout.accelerators = {} if decoder_device != "cpu" else None
     with (
         ThreadPoolExecutor(
             max_workers=decoder_workers, thread_name_prefix="surgery-decode"
@@ -986,12 +993,14 @@ def estimate_surgery_stratified(
                 pool += saved.extra
                 sequential["extra_shots"] = saved.extra
     device_info = {}
-    if layout.metal is not None:
+    if layout.accelerators is not None:
         device_info = dict(
-            decoder_device="mps",
+            decoder_device=decoder_device,
             **({"decoder_pipeline": True} if decoder_pipeline else {}),
-            decoder_records=sum(m.records for m in layout.metal.values()),
-            decoder_fallback_records=sum(m.fallback for m in layout.metal.values()),
+            decoder_records=sum(m.records for m in layout.accelerators.values()),
+            decoder_fallback_records=sum(
+                m.fallback for m in layout.accelerators.values()
+            ),
         )
     return dict(
         **device_info,

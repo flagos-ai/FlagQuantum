@@ -2342,6 +2342,44 @@ CPU fallback and sampling. Large batches can amortize dispatch costs.
 Compare against native CPU decoding with the same sampling configuration
 and inspect the fallback fraction before selecting a device.
 
+#### Experimental Triton matching
+
+Set `decoder_device="cuda"` for the Triton kernel on the current PyTorch
+CUDA device. PyTorch ROCm builds also use the CUDA device interface.
+This path needs a compatible accelerator, the optional Triton runtime
+with `triton.language.gather`, and the native Sparse Blossom extension.
+It does not automatically select a different device. CPU and Metal
+estimates do not import the optional kernel.
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, shots_by_order=(1, 256, 256, 2048, 65536),
+    matching_backend="native", decoder_device="cuda", decoder_workers=4,
+    decoder_pipeline=True, batch_shots=2048, certify_triples=True, seed=2041,
+)
+print(report["decoder_records"], report["decoder_fallback_records"])
+```
+
+The window limits, native weight scale, CPU retry policy and checkpoint
+rules are shared with Metal. Triton assigns one program to each packed
+trajectory. A prefix sum gathers up to eight defects per component,
+including a boundary endpoint for odd counts. The kernel evaluates the
+105 perfect matchings on eight slots. Unused slots may pair only with
+each other. The minimum cost determines the correction unless optimal
+paths or pairings disagree on the frame. Those trajectories replay on
+the CPU. The kernel keeps future detector toggles in a 64-bit carry and
+leaves the original packed input unchanged.
+
+For a device check, run
+`python -m pytest -q tests/qec/test_surgery_triton.py -m gpu`
+with interpreter mode disabled. Check for skipped tests and compare the
+full output against the native CPU reference before timing a new target.
+In a separate process, use
+`TRITON_INTERPRET=1 python -m pytest -q tests/qec/test_surgery_triton.py -k interpreter`
+for CPU semantic checks. The estimator rejects interpreter mode for
+a device request. Offline compilation and interpreter tests provide no
+device throughput measurements.
+
 For an end-to-end comparison, use identical per-order budgets, seed,
 noise, window, commit, batch size and sampling options. Keep separate
 checkpoints for different backends. Inspect `triple_certificate`,
