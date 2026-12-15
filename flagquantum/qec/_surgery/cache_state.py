@@ -5,13 +5,16 @@ from __future__ import annotations
 import hashlib
 import os
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_bytes
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from time import monotonic, sleep
+from typing import TypeVar
 
+_T = TypeVar("_T")
 _lock = Lock()
 _counts: Counter[tuple[str, str]] = Counter()
 
@@ -26,7 +29,24 @@ def stats(layer: str) -> dict[str, int | float | None]:
         hits = _counts[layer, "hits"]
         misses = _counts[layer, "misses"]
         waits = _counts[layer, "waits"]
+        diagnostics = (
+            {}
+            if layer == "memory"
+            else {
+                name: _counts[layer, name]
+                for name in (
+                    "coalesced",
+                    "timeouts",
+                    "lock_errors",
+                    "write_errors",
+                    "invalid_records",
+                    "collisions",
+                    "read_errors",
+                )
+            }
+        )
     return dict(
+        **diagnostics,
         hits=hits,
         misses=misses,
         waits=waits,
@@ -93,3 +113,81 @@ def publication_lock(folder: Path) -> Iterator[None]:
         yield
     finally:
         os.close(fd)
+
+
+def wait_seconds() -> float:
+    """Bound each slot wait even for malformed environment values."""
+    try:
+        seconds = float(os.environ.get("FQ_SURGERY_CACHE_WAIT_SECONDS", "30"))
+    except ValueError:
+        return 30.0
+    return seconds if 0 <= seconds <= 3600 else 30.0
+
+
+@contextmanager
+def _claim(layer: str, path: Path) -> Iterator[bool]:
+    """Hold a stable, bounded slot lock through compilation and publication."""
+    if os.name != "posix":
+        yield True
+        return
+    import fcntl
+
+    folder = path.parent.parent / ".surgery-locks"
+    fd = None
+    publish = False
+    try:
+        try:
+            folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            folder.mkdir(mode=0o700, exist_ok=True)
+            if folder.is_symlink():
+                raise OSError("symlinked surgery lock directory")
+            fd = os.open(
+                folder / (path.name + ".lock"),
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
+                0o600,
+            )
+            deadline = monotonic() + wait_seconds()
+            delay = 0.002
+            waiting = False
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    publish = True
+                    break
+                except BlockingIOError:
+                    if not waiting:
+                        record(layer, "waits")
+                        waiting = True
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        record(layer, "timeouts")
+                        break
+                    sleep(min(delay, remaining))
+                    delay = min(0.05, delay * 2)
+        except OSError:
+            record(layer, "lock_errors")
+        yield publish
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+@contextmanager
+def lookup(
+    layer: str, path: Path, read: Callable[[], _T | None]
+) -> Iterator[tuple[_T | None, bool]]:
+    """Count a logical lookup once, including a second read after contention."""
+    value = read()
+    if value is not None:
+        record(layer, "hits")
+        yield value, False
+        return
+    with _claim(layer, path) as publish:
+        # A writer may have finished between the optimistic read and flock.
+        value = read()
+        if value is not None:
+            record(layer, "coalesced")
+            record(layer, "hits")
+        else:
+            record(layer, "misses")
+        yield value, publish and value is None

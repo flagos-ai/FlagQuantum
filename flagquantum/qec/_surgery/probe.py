@@ -228,6 +228,30 @@ class _ProgramCache:
         self.entries[key] = (program, cost)
         self.retained += cost
 
+    @staticmethod
+    def _load(
+        schedule: tuple[Any, ...], backend: str | None, build: Callable[[], _Program]
+    ) -> _Program:
+        if backend is None:
+            return build()
+        template = _Template.for_job(schedule, backend)
+        if template is None:
+            return build()
+        with metrics.lookup(
+            "templates",
+            template.path,
+            lambda: template.read(backend in ("native", "fused")),
+        ) as (prepared, publish):
+            if prepared is not None:
+                return _Program.restore(prepared, backend)
+            program = build()
+            if publish and program.graph_key is not None:
+                try:
+                    template.write(program.graph_key, program.round_texts)
+                except (OSError, CapabilityError, ValueError):
+                    metrics.record("templates", "write_errors")
+            return program
+
     def get(
         self,
         key: tuple[Any, ...],
@@ -260,26 +284,7 @@ class _ProgramCache:
         # across Stim imports, graph generation or waiting on another worker.
         try:
             started = perf_counter_ns()
-            template = (
-                _Template.for_job(schedule, backend) if backend is not None else None
-            )
-            prepared = (
-                template.read(backend in ("native", "fused")) if template else None
-            )
-            if template is not None:
-                metrics.record(
-                    "templates", "hits" if prepared is not None else "misses"
-                )
-            if prepared is not None and backend is not None:
-                program = _Program.restore(prepared, backend)
-            else:
-                program = build()
-                if template is not None and program.graph_key is not None:
-                    try:
-                        template.write(program.graph_key, program.round_texts)
-                    except (OSError, CapabilityError, ValueError):
-                        # Optional publication cannot prevent a valid live run.
-                        pass
+            program = self._load(schedule, backend, build)
             cost = (
                 program.graph.num_edges
                 + program.graph.num_detectors

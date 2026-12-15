@@ -125,6 +125,7 @@ class _Template:
                 max(c.num_observables for c in fragments),
             )
             graph = disk._read(disk._graph_path(self.root, key), key, shape, direct)
+            metrics.record("graphs", "hits" if graph is not None else "misses")
             if graph is None:
                 return None
             return _Prepared(graph, key, fragments, tuple(strings[i] for i in indices))

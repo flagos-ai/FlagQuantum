@@ -64,6 +64,8 @@ def surgery_cache_info() -> _Row:
         version=__version__,
         memory=memory,
         directory=str(root) if root else None,
+        process_locking=root is not None and os.name == "posix",
+        wait_seconds=cache_state.wait_seconds(),
         graphs=_usage(root, "graphs", "fqg"),
         templates=_usage(root, "templates", "fqt"),
     )

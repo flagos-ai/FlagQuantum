@@ -145,14 +145,24 @@ _TAG_SIZE = 64
 
 
 def _record(path: Path, key: bytes | None = None) -> tuple[bytes, bytes, bytes] | None:
+    layer = "graphs" if path.suffix == ".fqg" else "templates"
     try:
         if not path.is_file() or path.is_symlink():
             return None
         with path.open("rb") as stream:
             data = stream.read(_MAX_BYTES + 1)
-    except OSError:
+    except FileNotFoundError:
         return None
-    if not 64 <= len(data) <= _MAX_BYTES or (key is not None and data[:32] != key):
+    except OSError:
+        if key is not None:
+            metrics.record(layer, "read_errors")
+        return None
+    if not 64 <= len(data) <= _MAX_BYTES:
+        if key is not None:
+            metrics.record(layer, "invalid_records")
+        return None
+    if key is not None and data[:32] != key:
+        metrics.record(layer, "collisions")
         return None
     stored, checksum, payload = data[:32], data[32:64], data[64:]
     if (
@@ -162,6 +172,8 @@ def _record(path: Path, key: bytes | None = None) -> tuple[bytes, bytes, bytes] 
         return stored, payload[:-_TAG_SIZE], payload[-_TAG_SIZE:]
     if hashlib.sha256(stored + payload).digest() == checksum:
         return stored, payload, b""
+    if key is not None:
+        metrics.record(layer, "invalid_records")
     return None
 
 
@@ -179,8 +191,7 @@ def _read(
         try:
             graph = _decode(payload, circuit, direct)
         except (ValueError, struct.error):
-            pass
-    metrics.record("graphs", "hits" if graph is not None else "misses")
+            metrics.record("graphs", "invalid_records")
     return graph
 
 
@@ -233,25 +244,27 @@ def _cached_graph(
     *,
     direct: bool = False,
 ) -> tuple[DecodingGraph | _NativeGraph, bytes | None]:
-    """Use a direct-mapped slot. Collisions and concurrent replacement are misses."""
+    """Reuse a validated graph or coordinate publication in its direct-mapped slot."""
     root = os.environ.get("FQ_SURGERY_CACHE_DIR")
-    if not root:
+    if not root or 64 + _TAG_SIZE + _HEADER.size > _MAX_BYTES:
         return build(), None
     token = metrics.generation(Path(root), __version__)
     key = _key(circuit, native, noise, token=token)
     path = _graph_path(Path(root), key)
-    graph = _read(path, key, circuit, direct)
-    if graph is not None:
-        return graph, key
-    graph = build()
-    if (graph.num_detectors, graph.num_observables) == (
-        circuit.num_detectors,
-        circuit.num_observables,
+    with metrics.lookup("graphs", path, lambda: _read(path, key, circuit, direct)) as (
+        graph,
+        publish,
     ):
-        try:
-            if _write(path, key, graph, metrics.tag(__version__, token)):
-                return graph, key
-        except OSError:
-            # A read-only or full cache should not prevent execution.
-            pass
-    return graph, None
+        if graph is not None:
+            return graph, key
+        built = build()
+        if publish and (built.num_detectors, built.num_observables) == (
+            circuit.num_detectors,
+            circuit.num_observables,
+        ):
+            try:
+                if _write(path, key, built, metrics.tag(__version__, token)):
+                    return built, key
+            except OSError:
+                metrics.record("graphs", "write_errors")
+        return built, None

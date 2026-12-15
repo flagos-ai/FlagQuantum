@@ -2824,7 +2824,8 @@ edges. Larger graphs bypass storage. The complete key and a checksum
 cover the binary payload. A reader reconstructs validated graph objects
 using the current circuit dimensions. A missing, corrupt or incompatible
 entry triggers compilation. A temporary file in the same directory is
-atomically renamed on publication. Concurrent misses can duplicate work.
+atomically renamed on publication. POSIX workers coordinate cold misses
+through the slot locks described below.
 Slot collisions replace a record and can reduce hit rates. Failed writes
 leave normal execution available. The checksum detects damage and does
 not authenticate writers. Use a trusted directory. Stop writers before
@@ -2981,7 +2982,8 @@ or factory retiming can introduce histories absent from the static plan.
 Lookup counters accumulate in the current process across directories and
 invalidations. Each layer reports hits divided by hits plus misses, or
 null before the first lookup. Concurrent callers waiting for a pending
-compile count as waits. A memory hit bypasses both disk layers. A
+compile in memory count as waits. A disk wait can also produce a hit
+or miss after the slot is checked again. A memory hit bypasses both disk layers. A
 template hit requires a valid referenced graph. Memory units sum edges,
 detectors and rounds. File and byte counts include all occupied slots in
 the configured directory, including obsolete records. These counts can
@@ -3034,3 +3036,57 @@ A later pass can reclaim it. Stop older writers before pruning because
 they do not take the lock and may replace tagged records. Older readers
 treat tagged records as misses. For full removal including legacy data,
 stop writers and remove the two data subdirectories.
+
+
+### Share cold compilation across processes
+
+Point workers at the same trusted local directory before starting them.
+On POSIX filesystems with working advisory locks the VM coordinates
+cold template and graph requests automatically.
+
+```sh
+export FQ_SURGERY_CACHE_DIR="$PWD/.fq-cache"
+export FQ_SURGERY_CACHE_WAIT_SECONDS=30
+```
+
+A valid disk hit needs no compilation lock. After a miss, the worker
+claims the corresponding slot and rechecks its full key and checksum.
+Only a continuing miss requires compilation. A template holds its slot
+while building the graph and publishing the round table. The two layers
+have separate lock files, and graph builders never acquire template
+locks. Unrelated slots can compile concurrently. Slot collisions may
+serialize unrelated keys. Native matcher state stays process-local.
+
+The wait limit applies separately to each slot. The default is 30 seconds.
+Values from 0 to 3600 seconds are accepted, including fractions. Invalid
+values use the default. Zero tries the lock once without waiting. On
+timeout or lock failure, the worker checks the slot one last time and
+can compile locally without publishing to that slot. Other layers can
+still cache their own results. Failed builds release the lock. The OS
+releases a crashed owner's lock once the last open descriptor closes.
+A waiter can then build any missing record. Timeouts, uncacheable results,
+invalidations and publication failures can lead to duplicate work.
+
+The hidden `.surgery-locks` directory holds at most 128 lock files per
+layer under the default layout. They remain after invalidation and
+pruning so all workers lock the same inode. Leave these files in place
+until workers stop. They are excluded from reported data bytes. Systems
+without POSIX support keep atomic publication and may compile in parallel
+on a miss. Use `surgery_cache_info()` to check `process_locking` and
+`wait_seconds`. The flag reports configuration and platform support.
+Consult the disk layer counters to detect actual filesystem failures.
+
+| Counter in graphs or templates | Meaning in this process |
+| --- | --- |
+| `waits` | Lookups that encountered a busy slot, including zero-timeout attempts |
+| `coalesced` | Initial misses served by a valid record on recheck, included in hits |
+| `timeouts` | Wait limits reached before obtaining the slot |
+| `lock_errors` | Failures opening or acquiring the compilation lock |
+| `read_errors`, `write_errors` | Record I/O failures and failed publication attempts |
+| `invalid_records` | Failed length, checksum or graph decoding checks |
+| `collisions` | Slot reads with a different full key |
+
+Hit and miss counts cover logical lookups. Record diagnostics count
+individual checks, so a damaged slot can be observed twice during a
+single lookup. A template checks its referenced graph as a separate
+graph lookup. An ordinary absent file is a miss without a read error.
