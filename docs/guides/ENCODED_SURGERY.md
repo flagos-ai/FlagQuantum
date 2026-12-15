@@ -2403,7 +2403,7 @@ tables = info["accelerator_tables"]
 print(tables["hits"], tables["misses"], tables["waits"], tables["bytes"])
 ```
 
-The process holds at most four entries and 128 MiB of pair and plan
+The process holds at most eight entries and 128 MiB of pair and plan
 tensors in total across devices. The least recently used entries are
 evicted first. This budget excludes graph keys, temporary allocations,
 allocator reserves and tensors held by active estimates after eviction.
@@ -2455,6 +2455,49 @@ In a separate process, use
 for CPU semantic checks. The estimator rejects interpreter mode for
 a device request. Offline compilation and interpreter tests provide no
 device throughput measurements.
+
+#### Experimental directed replay across local CUDA devices
+
+Pass a nonempty tuple of distinct visible CUDA indices to
+`decoder_devices`. For example, use a deterministic single-wire plan
+at distance seven with two Hadamard gates.
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, seed=2041, direct_four=True,
+    shots_by_order=(1, 32, 32, 64, 1048577), batch_shots=8192,
+    matching_backend="native", decoder_device="cuda",
+    decoder_devices=(0, 1), decoder_pipeline=True, decoder_workers=4,
+)
+print(report["decoder_distribution"]["shards"])
+```
+
+This path requires NumPy effects and a successful directed fourth-order
+partition with one final lane and two observables. It also distributes
+directed fifth-order batches when enabled. The caller draws mechanism IDs
+from the original per-group stream. Device threads receive disjoint batches
+in round-robin order, gather packed effects on the host and match on their
+assigned devices. The caller sums integer failures before computing group
+rates and confidence bounds. Changing the device tuple leaves the draw
+order and batch boundaries intact. Keep the same seed and batch size
+for parity checks. Ordinary groups and the zero-fault baseline use CPU.
+
+The implementation uses one host process, one submission thread per
+device and a shared native retry pool bounded by `decoder_workers`.
+At most one batch per requested device is outstanding on average, or
+two with pipelining. A short group can leave some devices idle. All
+devices retain full matching tables. Device indices are local to the
+visible set and can be reordered. The API rejects invalid indices and
+does not select a replacement device after failure.
+
+`decoder_records` and `decoder_fallback_records` aggregate directed rows
+and native retries for this invocation. `decoder_distribution` reports
+one process, the data-parallel ownership model and each device's batch,
+record and retry counts. No distributed process group is required.
+A larger device count does not increase the maximum supported graph
+size. Host draws, memory transfers, retry work and setup can limit
+throughput. Measure a single-device tuple first using the same total
+workload and compare complete estimates before interpreting timings.
 
 #### Experimental FlagOS and FlagGems support
 

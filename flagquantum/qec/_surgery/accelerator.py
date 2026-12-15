@@ -138,6 +138,7 @@ def _tables(
 
 
 _Events = NDArray[np.uint8] | torch.Tensor
+_HostTables = Callable[[], tuple[NDArray[np.int32], NDArray[np.int32]]]
 
 
 class _AcceleratorReplay(ABC):
@@ -147,7 +148,13 @@ class _AcceleratorReplay(ABC):
     mutates_input = False
 
     def __init__(
-        self, graph: DecodingGraph, widths: tuple[int, ...], window: int, commit: int
+        self,
+        graph: DecodingGraph,
+        widths: tuple[int, ...],
+        window: int,
+        commit: int,
+        *,
+        host_tables: _HostTables | None = None,
     ):
         self.records = self.fallback = 0
         self.resident = self.resident_retries = 0
@@ -159,11 +166,15 @@ class _AcceleratorReplay(ABC):
         self.cache = _WindowCache(graph)
         self.device = self._prepare()
         key = _TableKey(graph, tuple(widths), window, commit, self.device)
-        tables = _pair_tables.get(key, self._upload)
+        tables = _pair_tables.get(key, lambda: self._upload(host_tables))
         self.pairs, self.plan, self.block = tables.pairs, tables.plan, tables.block
 
-    def _upload(self) -> _DeviceTables:
-        pairs, plan = _tables(self.graph, self.widths, self.window, self.commit)
+    def _upload(self, host_tables: _HostTables | None) -> _DeviceTables:
+        pairs, plan = (
+            host_tables()
+            if host_tables is not None
+            else _tables(self.graph, self.widths, self.window, self.commit)
+        )
         # Blocking uploads complete before publishing to other callers.
         return _DeviceTables(
             torch.from_numpy(pairs).to(self.device, non_blocking=False),

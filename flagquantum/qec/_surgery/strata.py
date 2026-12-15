@@ -28,6 +28,11 @@ from flagquantum.qec._surgery.four import _build_four, _Four
 from flagquantum.qec._surgery.four_anchor import _Anchor
 from flagquantum.qec._surgery.graph_cache import _NativeGraph
 from flagquantum.qec._surgery.importance import _DecodingVM, _model
+from flagquantum.qec._surgery.multi_device import (
+    _device_group,
+    _DeviceGroup,
+    _validate_devices,
+)
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
@@ -152,6 +157,7 @@ class _Layout(_LanePlan):
     accelerators: dict[_Program, _AcceleratorReplay] | None = None
     decoder_device: str = "cpu"
 
+    group: _DeviceGroup | None = None
     route: _Route | None = None
     pipeline: bool = False
 
@@ -423,10 +429,9 @@ def _sample_directed(
         n: int,
         draw: Callable[[int, np.random.Generator], NDArray[np.int64]],
         rng: np.random.Generator,
-    ) -> Iterator[_Batch]:
+    ) -> Iterator[NDArray[np.int64]]:
         for start in range(0, n, batch):
-            ids = draw(min(n - start, batch), rng)
-            yield lookup(ids)
+            yield draw(min(n - start, batch), rng)
 
     rows = []
     for i, (name, n, rate) in enumerate(groups):
@@ -446,19 +451,24 @@ def _sample_directed(
                 else law.other
             )
 
-            pending = None
-            for bits in draws(n, draw, rng):
-                finish = _directed_count(
-                    layout, plan, events, bits, mismatch, reference
-                )
+            batches = draws(n, draw, rng)
+            if layout.group is not None:
+                hits = layout.group.count(batches, lookup, int(reference))
+            else:
+                pending = None
+                for ids in batches:
+                    bits = lookup(ids)
+                    finish = _directed_count(
+                        layout, plan, events, bits, mismatch, reference
+                    )
+                    if pending is not None:
+                        hits += pending()
+                    if layout.pipeline:
+                        pending = finish
+                    else:
+                        hits += finish()
                 if pending is not None:
                     hits += pending()
-                if layout.pipeline:
-                    pending = finish
-                else:
-                    hits += finish()
-            if pending is not None:
-                hits += pending()
             rate = hits / n
         lo, hi = _interval(hits, n, alpha) if n else (rate, rate)
         share = float(law.shares[i])
@@ -533,6 +543,7 @@ def estimate_surgery_stratified(
     decoder_workers: int = 1,
     decoder_device: Literal["cpu", "mps", "cuda", "flagos", "auto"] = "cpu",
     decoder_pipeline: bool = False,
+    decoder_devices: tuple[int, ...] | None = None,
     effect_backend: Literal["numpy", "flaggems"] = "numpy",
     window: int = 9,
     commit: int = 3,
@@ -605,6 +616,9 @@ def estimate_surgery_stratified(
             It requires native matching and keeps other workloads on CPU.
         decoder_pipeline: Overlap native retries with the next accelerator batch
             within a sampling group. Requires an accelerator.
+        decoder_devices: Optional local CUDA indices for parallel directed
+            sampling with native matching and NumPy effects. Other orders
+            stay on the CPU. Each worker owns its matching tables.
         effect_backend: Select NumPy or strict FlagGems index_select for packed
             exact and directed fault effects, independently of matching.
         window: Decoder window in rounds.
@@ -703,6 +717,12 @@ def estimate_surgery_stratified(
         raise ValueError(
             "decoder_pipeline must be boolean and requires mps, cuda, flagos or auto when enabled"
         )
+    if decoder_devices is not None:
+        if decoder_device != "cuda" or effect_backend != "numpy" or not direct_four:
+            raise ValueError(
+                "decoder_devices requires cuda, NumPy effects and directed sampling"
+            )
+        _validate_devices(decoder_devices)
     events = list(_emit_instructions(plan))
     if any(
         e["guard"]
@@ -817,6 +837,12 @@ def estimate_surgery_stratified(
                 refine_four,
                 bound_eight,
             )
+    if decoder_devices is not None and (
+        four is None or layout.models[0][1].num_observables != 2
+    ):
+        raise ValueError(
+            "decoder_devices requires a certified single-lane directed partition"
+        )
     conditional_four = (
         four is not None
         and isinstance(four.support, _Anchor)
@@ -992,10 +1018,12 @@ def estimate_surgery_stratified(
             route.matcher.device.type if route.matcher is not None else "cpu"
         )
         decoder_pipeline = decoder_pipeline and route.matcher is not None
-    layout.pipeline = decoder_pipeline
+    layout.pipeline = decoder_pipeline and decoder_devices is None
     layout.decoder_workers = decoder_workers
     layout.decoder_device = decoder_device
-    layout.accelerators = {} if decoder_device != "cpu" else None
+    layout.accelerators = (
+        {} if decoder_device != "cpu" and decoder_devices is None else None
+    )
     if layout.route is not None and layout.route.matcher is not None:
         layout.accelerators = {layout.models[0][0]: layout.route.matcher}
     effect_info: _Row = {}
@@ -1005,10 +1033,21 @@ def estimate_surgery_stratified(
             ThreadPoolExecutor(
                 max_workers=decoder_workers, thread_name_prefix="surgery-decode"
             )
-            if decoder_workers > 1 or decoder_pipeline
+            if decoder_workers > 1 or decoder_pipeline or decoder_devices is not None
             else nullcontext()
         ) as decoder_pool,
+        _device_group(
+            decoder_devices,
+            directed_graph,
+            layout.models[0][0].detector_widths if decoder_devices else (),
+            window,
+            commit,
+            decoder_pool,
+            decoder_workers,
+            decoder_pipeline,
+        ) as group,
     ):
+        layout.group = group
         layout.decoder_pool = decoder_pool
         if not strata and exact[0]:
             strata.append(run_order(0, budgets[0], None))
@@ -1087,7 +1126,7 @@ def estimate_surgery_stratified(
             if saved is not None and saved.extra:
                 pool += saved.extra
                 sequential["extra_shots"] = saved.extra
-    device_info = {}
+    device_info = group.summary() if group is not None else {}
     if layout.accelerators is not None:
         device_info = dict(
             decoder_device=decoder_device,

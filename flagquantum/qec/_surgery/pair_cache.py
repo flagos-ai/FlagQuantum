@@ -52,7 +52,7 @@ class _DeviceTables:
 class _PairCache:
     """Build each key once per generation without blocking other devices."""
 
-    def __init__(self, limit: int = 4, budget: int = 128 * 1024**2):
+    def __init__(self, limit: int = 8, budget: int = 128 * 1024**2):
         self.limit = limit
         self.budget = budget
         self.lock = Lock()
