@@ -231,6 +231,25 @@ class _Readout(_Hybrid):
 class _DecodingVM(_Parallel):
     """Decode supplied events and return them to the normal frame dispatcher."""
 
+    def _predict(
+        self, program: _Program, events: _Bits, packed: bool, replay_cache: _WindowCache
+    ) -> _Bits:
+        decoder = _Stream(
+            program.graph,
+            len(events),
+            self.window,
+            self.commit,
+            cache=replay_cache,
+            backend=program.backend,
+        )
+        if packed:
+            return decoder.decode_packed_record(events, program.detector_widths)
+        start = 0
+        for width in program.detector_widths:
+            decoder.push(events[:, start : start + width])
+            start += width
+        return decoder.finish()
+
     def _decode_events(
         self,
         program: _Program,
@@ -251,22 +270,7 @@ class _DecodingVM(_Parallel):
                 if program.backend == "pymatching"
                 else program.cache.fork(None)
             )
-        decoder = _Stream(
-            program.graph,
-            len(rows),
-            self.window,
-            self.commit,
-            cache=replay_cache,
-            backend=program.backend,
-        )
-        if packed:
-            predicted = decoder.decode_packed_record(events, program.detector_widths)
-        else:
-            start = 0
-            for width in program.detector_widths:
-                decoder.push(events[:, start : start + width])
-                start += width
-            predicted = decoder.finish()
+        predicted = self._predict(program, events, packed, replay_cache)
         # Hand a completed job back to the normal frame and feedback dispatcher.
         self.counts["probes"] += 1
         cycles = local[-1]["end"] - local[0]["start"]

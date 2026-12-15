@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import math
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import nullcontext
 from itertools import combinations, islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -140,6 +141,8 @@ class _Layout(_LanePlan):
     models: list[tuple[_Program, stim.DetectorErrorModel]]
 
     replay_caches: dict[_Program, _WindowCache]
+    decoder_pool: ThreadPoolExecutor | None
+    decoder_workers: int
 
     def _warm(self, program: _Program) -> None:
         # Sequential replay batches share compiled windows, never a live
@@ -180,6 +183,8 @@ class _Layout(_LanePlan):
         vm.errors = bits
         vm.models = self.models
         vm.replay_caches = self.replay_caches
+        vm.decoder_pool = self.decoder_pool
+        vm.decoder_workers = self.decoder_workers
         for event in events:
             vm.dispatch(event)
         vm.result()
@@ -194,9 +199,34 @@ class _Replay(_DecodingVM):
     errors: _Bits
     models: list[tuple[_Program, stim.DetectorErrorModel]]
     replay_caches: dict[_Program, _WindowCache]
+    decoder_pool: ThreadPoolExecutor | None
+    decoder_workers: int
     packed_effects = False
     cursor = 0
     offset = 0
+
+    def _predict(
+        self, program: _Program, events: _Bits, packed: bool, replay_cache: _WindowCache
+    ) -> _Bits:
+        # Native single-shot streams use a different component shortcut.
+        # Keep multi-shot slices at least two rows wide, including the tail.
+        parts = min(self.decoder_workers, len(events) // 2)
+        predict = super()._predict
+        if self.decoder_pool is None or parts < 2:
+            return predict(program, events, packed, replay_cache)
+        # Each thread gets its own native handle via the cache's thread-local
+        # state. Restore row order before applying the logical frame.
+        jobs = [
+            self.decoder_pool.submit(
+                predict,
+                program,
+                events[i * len(events) // parts : (i + 1) * len(events) // parts],
+                packed,
+                replay_cache,
+            )
+            for i in range(parts)
+        ]
+        return np.concatenate([job.result() for job in jobs])
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
@@ -362,6 +392,7 @@ def estimate_surgery_stratified(
     seed: int = 2026,
     confidence: float = 0.95,
     matching_backend: str = "pymatching",
+    decoder_workers: int = 1,
     window: int = 9,
     commit: int = 3,
 ) -> _Row:
@@ -421,6 +452,9 @@ def estimate_surgery_stratified(
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
         matching_backend: Either pymatching or native.
+        decoder_workers: Maximum native decoding threads (1 through 10).
+            Sampling and logical frame updates stay on the calling thread.
+            May change on resume without changing the random streams.
         window: Decoder window in rounds.
         commit: Committed rounds per decision.
 
@@ -499,6 +533,10 @@ def estimate_surgery_stratified(
     )
     if matching_backend == "fused":
         raise ValueError("stratification requires pymatching or native matching")
+    if type(decoder_workers) is not int or not 1 <= decoder_workers <= 10:
+        raise ValueError("decoder_workers must be between 1 and 10")
+    if decoder_workers > 1 and matching_backend != "native":
+        raise ValueError("multiple decoder_workers require native matching")
     events = list(_emit_instructions(plan))
     if any(
         e["guard"]
@@ -765,83 +803,92 @@ def estimate_surgery_stratified(
             sum(shots_by_order) + saved.extra, batch_shots, seed, confidence
         )
     strata: list[_Row] = saved.strata if saved is not None else []
-    if not strata and exact[0]:
-        strata.append(run_order(0, budgets[0], None))
-    allocation: list[_Row] = []
-    if adaptive and target_width is None:
-        allocation = _plan_allocation(
-            budgets,
-            exact,
-            eight_active,
-            alpha,
-            lambda k, n, extra: run_order(k, n, extra, pilot=True),
+    layout.decoder_workers = decoder_workers
+    with (
+        ThreadPoolExecutor(
+            max_workers=decoder_workers, thread_name_prefix="surgery-decode"
         )
-    pilot_shots = sum(r["pilot_shots"] for r in allocation)
-    assigned: dict[int, int] = {}
-    eight_count = None
-    for row in allocation:
-        k = row["order"]
-        assigned[k] = assigned.get(k, 0) + row["shots"]
-        if row["subgroup"] == "length_eight":
-            eight_count = row["shots"]
-
-    first_stage = 0
-    if target_width is not None and sampled:
-        first_stage = 1
-        count = min(2048, max(1, pool // (16 * sampled)))
-        if eight_active:
-            eight_count = count
-        assigned = {
-            k: count * (2 if k == 4 and eight_active else 1)
-            for k in range(len(budgets))
-            if not exact[k]
-        }
-        # Spend a final partial group here when no further full look fits.
-        if pool - count * sampled < sampled:
-            assigned[min(assigned)] += pool - count * sampled
-    for k in range(len(strata), len(budgets)):
-        budget = budgets[k]
-        if proved and 1 <= k <= 3:
-            # A corrected trajectory has the same output as the zero-fault
-            # reference, which may itself disagree with the user's expectation.
-            rate = strata[0]["conditional_rate"]
-            mass = masses[k]
-            strata.append(
-                dict(
-                    order=k,
-                    mass=mass,
-                    shots=0,
-                    failures=0,
-                    exact=True,
-                    certified_patterns=sizes[k],
-                    packed_effects=False,
-                    conditional_rate=rate,
-                    conditional_lower=rate,
-                    conditional_upper=rate,
-                    contribution=mass * rate,
-                    lower=mass * rate,
-                    upper=mass * rate,
-                )
+        if decoder_workers > 1
+        else nullcontext()
+    ) as decoder_pool:
+        layout.decoder_pool = decoder_pool
+        if not strata and exact[0]:
+            strata.append(run_order(0, budgets[0], None))
+        allocation: list[_Row] = []
+        if adaptive and target_width is None:
+            allocation = _plan_allocation(
+                budgets,
+                exact,
+                eight_active,
+                alpha,
+                lambda k, n, extra: run_order(k, n, extra, pilot=True),
             )
-            continue
-        strata.append(
-            run_order(k, assigned.get(k, budget), eight_count, stage=first_stage)
-        )
-    sequential = {}
-    if target_width is not None:
-        sequential = _stages(
-            strata,
-            pool,
-            tail,
-            alpha,
-            target_width,
-            lambda k, n, extra, stage: run_order(k, n, extra, stage=stage),
-            tilted=tilted,
-            checkpoint=saved,
-        )
-        if saved is not None and saved.extra:
-            pool += saved.extra
-            sequential["extra_shots"] = saved.extra
+        pilot_shots = sum(r["pilot_shots"] for r in allocation)
+        assigned: dict[int, int] = {}
+        eight_count = None
+        for row in allocation:
+            k = row["order"]
+            assigned[k] = assigned.get(k, 0) + row["shots"]
+            if row["subgroup"] == "length_eight":
+                eight_count = row["shots"]
+
+        first_stage = 0
+        if target_width is not None and sampled:
+            first_stage = 1
+            count = min(2048, max(1, pool // (16 * sampled)))
+            if eight_active:
+                eight_count = count
+            assigned = {
+                k: count * (2 if k == 4 and eight_active else 1)
+                for k in range(len(budgets))
+                if not exact[k]
+            }
+            # Spend a final partial group here when no further full look fits.
+            if pool - count * sampled < sampled:
+                assigned[min(assigned)] += pool - count * sampled
+        for k in range(len(strata), len(budgets)):
+            budget = budgets[k]
+            if proved and 1 <= k <= 3:
+                # A corrected trajectory has the same output as the zero-fault
+                # reference, which may itself disagree with the user's expectation.
+                rate = strata[0]["conditional_rate"]
+                mass = masses[k]
+                strata.append(
+                    dict(
+                        order=k,
+                        mass=mass,
+                        shots=0,
+                        failures=0,
+                        exact=True,
+                        certified_patterns=sizes[k],
+                        packed_effects=False,
+                        conditional_rate=rate,
+                        conditional_lower=rate,
+                        conditional_upper=rate,
+                        contribution=mass * rate,
+                        lower=mass * rate,
+                        upper=mass * rate,
+                    )
+                )
+                continue
+            strata.append(
+                run_order(k, assigned.get(k, budget), eight_count, stage=first_stage)
+            )
+        sequential = {}
+        if target_width is not None:
+            sequential = _stages(
+                strata,
+                pool,
+                tail,
+                alpha,
+                target_width,
+                lambda k, n, extra, stage: run_order(k, n, extra, stage=stage),
+                tilted=tilted,
+                checkpoint=saved,
+            )
+            if saved is not None and saved.extra:
+                pool += saved.extra
+                sequential["extra_shots"] = saved.extra
     return dict(
         strata=strata,
         **(
@@ -914,6 +961,7 @@ def estimate_surgery_stratified(
         distance=plan["distance"],
         expected=expected,
         matching_backend=matching_backend,
+        **({"decoder_workers": decoder_workers} if decoder_workers > 1 else {}),
         window=window,
         commit=commit,
         batch_shots=batch_shots,

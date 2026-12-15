@@ -224,3 +224,90 @@ def test_native_matching_certificate(
     assert not requested["triple_certificate"]["certified"]
     assert not requested["conditional_four"] and not requested["directed_five"]
     assert requested["strata"] == ordinary["strata"]
+
+
+@pytest.mark.parametrize("workers", [0, True, 1.5, 11, 2])
+def test_invalid_decoder_workers(workers: object) -> None:
+    pytest.importorskip("stim", minversion="1.16")
+    from flagquantum.experimental import qec
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    with pytest.raises(ValueError, match="decoder_workers"):
+        qec.estimate_surgery_stratified(
+            _plan(),
+            expected="0",
+            noise=0.001,
+            shots_by_order=(1,),
+            decoder_workers=workers,
+        )
+
+
+def test_native_parallel_replay_restart_and_extension(tmp_path: Path) -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    pytest.importorskip("stim", minversion="1.16")
+    from flagquantum.experimental import qec
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    plan = _plan(distance=3, gates=2)
+    options = dict(
+        matching_backend="native",
+        expected="0",
+        noise=0.003,
+        shots_by_order=(1, 32, 64, 128),
+        batch_shots=11,
+        target_width=1e-12,
+        seed=42,
+    )
+    run = qec.estimate_surgery_stratified
+    one, many = tmp_path / "one.json", tmp_path / "many.json"
+    baseline = run(plan, checkpoint=one, **options)
+    parallel = run(plan, checkpoint=many, decoder_workers=4, **options)
+    assert parallel == dict(baseline, decoder_workers=4)
+    assert run(plan, checkpoint=many, **options) == baseline
+    serial = run(plan, checkpoint=one, extra_shots=83, **options)
+    resumed = run(plan, checkpoint=many, decoder_workers=3, extra_shots=83, **options)
+    assert resumed == dict(serial, decoder_workers=3)
+
+
+def test_native_parallel_shards_have_private_handles_and_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, get_ident
+
+    from flagquantum.qec._surgery.probe import _Program
+    from flagquantum.qec._surgery.strata import _Replay
+
+    graph = DecodingGraph(
+        7, 2, tuple(DecodingGraphEdge((i, 7), 0.01, (i % 2,)) for i in range(7))
+    )
+    program = _Program.__new__(_Program)
+    program._setup(graph, "native")
+    program.detector_widths = (1, 3, 3)
+    vm = _Replay.__new__(_Replay)
+    vm.window, vm.commit = 2, 1
+    vm.decoder_workers = 3
+    events = np.arange(127, dtype=np.uint8)[:, None]
+    expected = _Stream(graph, len(events), 2, 1, backend="native").decode_packed_record(
+        events, program.detector_widths
+    )
+    barrier = Barrier(3, timeout=10)
+    handles = {}
+    original = _Stream.decode_packed_record
+
+    def track(self, bits, widths):
+        handle = self.cache.local.native
+        assert handles.setdefault(get_ident(), handle) is handle
+        barrier.wait()
+        return original(self, bits, widths)
+
+    monkeypatch.setattr(_Stream, "decode_packed_record", track)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        vm.decoder_pool = pool
+        for batch in (events, events[::-1]):
+            predicted = vm._predict(program, batch, True, program.cache)
+            np.testing.assert_array_equal(
+                predicted, expected if batch is events else expected[::-1]
+            )
+    assert len({id(h) for h in handles.values()}) == 3

@@ -2235,6 +2235,32 @@ one estimate reuse the native matcher and its bounded window cache.
 The handle is private to the estimate and is rebuilt on resume. These
 optimizations are independent of the `packed_effects` flag.
 
+For CPU parallelism within a batch, set `decoder_workers` from 2 to 10
+with native matching. For example, keep the sampling batch fixed while
+varying the decoder thread limit.
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, shots_by_order=(1, 256, 256, 2048, 65536),
+    matching_backend="native", decoder_workers=4, batch_shots=2048,
+    certify_triples=True, seed=2041,
+)
+```
+
+The default is one worker. The caller draws faults and builds detector
+records in the original order. Workers decode contiguous trajectory
+ranges with independent native matchers and window caches. The caller
+joins predictions in row order before updating the logical frame. Each
+parallel range contains at least two shots to preserve the native
+multi-shot matching path. Batches below four shots run on the caller.
+Threads are reused across batches and joined before the estimate exits.
+
+The report includes `decoder_workers` only for parallel requests. It is
+a limit, not a count of active cores. Additional matchers can increase
+memory use, and small batches may run faster serially. Keep the same
+`batch_shots` when resuming a checkpoint. The worker limit may change
+because it affects only decoding after random draws.
+
 For an end-to-end comparison, use identical per-order budgets, seed,
 noise, window, commit, batch size and sampling options. Keep separate
 checkpoints for different backends. Inspect `triple_certificate`,
