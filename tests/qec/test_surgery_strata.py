@@ -141,3 +141,96 @@ def test_feedback_is_rejected() -> None:
         qec.estimate_surgery_stratified(
             _plan(fq.Circuit(1).t(0)), expected="0", noise=0.001, shots_by_order=(1, 10)
         )
+
+
+def test_pair_ranks_batch_boundaries_and_large_offsets() -> None:
+    for n in (2, 3, 19, 100):
+        starts = strata._pair_starts(n)
+        expected = list(itertools.combinations(range(n), 2))
+        assert starts[-1] == len(expected)
+        for start in range(0, len(expected), 17):
+            block = expected[start : start + 17]
+            np.testing.assert_array_equal(
+                strata._pair_indices(starts, start, len(block)), block
+            )
+    n = 100000
+    starts = strata._pair_starts(n)
+    np.testing.assert_array_equal(
+        strata._pair_indices(starts, math.comb(n, 2) - 1, 1), [[n - 2, n - 1]]
+    )
+
+
+def test_packed_effects_match_stim_with_separators_and_padding() -> None:
+    model = stim.DetectorErrorModel(
+        "error(0.1) D0 D9 L1 ^ D7 D8 L8\n"
+        "error(0) D0\nerror(0.3) D7 D8 L1\nerror(0.2) D9 D10 L8"
+    )
+    table = strata._effects([(None, model), (None, model)], 16)
+    assert table is not None
+    assert not table[4:8].any()
+    pairs = np.array(list(itertools.combinations([0, 2, 3, 8, 10, 11], 2)))
+    flips = table[pairs[:, 0]] ^ table[pairs[:, 1]]
+    mask = np.zeros((len(pairs), 16), dtype=np.uint8)
+    mask[np.arange(len(pairs))[:, None], pairs] = 1
+    packed = np.packbits(mask, axis=1, bitorder="little")
+    expected = []
+    for i in range(2):
+        det, obs, _ = model.compile_sampler(seed=42).sample(
+            len(pairs),
+            bit_packed=True,
+            recorded_errors_to_replay=packed[:, i : i + 1].copy(),
+        )
+        expected.extend([det, obs])
+    np.testing.assert_array_equal(flips, np.column_stack(expected))
+
+
+@pytest.mark.parametrize("backend", ["pymatching", "native"])
+def test_packed_matches_fallback_across_lanes(
+    monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    def model(program):
+        last = program.graph.num_detectors - 1
+        return stim.DetectorErrorModel(
+            f"error(0.1) L1\nerror(0) L0\nerror(0.3) L0\nerror(0.2) L0 L1\ndetector D{last}"
+        )
+
+    monkeypatch.setattr(strata, "_model", model)
+    plan = _plan(fq.Circuit(2).h(0).h(1).h(0).h(1))
+
+    def run():
+        return qec.estimate_surgery_stratified(
+            plan,
+            expected="00",
+            noise=0.001,
+            shots_by_order=(1, 6, 15, 3),
+            batch_shots=4,
+            matching_backend=backend,
+        )
+
+    accelerated = run()
+    monkeypatch.setattr(strata, "_EFFECT_LIMIT", 0)
+    fallback = run()
+    assert [s.pop("packed_effects") for s in accelerated["strata"]] == [
+        False,
+        True,
+        True,
+        False,
+    ]
+    assert not any(s.pop("packed_effects") for s in fallback["strata"])
+    assert accelerated == fallback
+
+
+def test_full_distance_three_pairs() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    result = qec.estimate_surgery_stratified(
+        plan,
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 695, 241165),
+        batch_shots=2048,
+    )
+    pairs = result["strata"][2]
+    assert pairs["packed_effects"] and pairs["exact"]
+    assert pairs["shots"] == math.comb(result["mechanisms"], 2)
+    assert pairs["failures"] == 18418
+    assert pairs["contribution"] == pytest.approx(8.709107670671934e-10, abs=1e-20)

@@ -2204,6 +2204,27 @@ the other orders' samples unchanged. Intrinsically random ideal outputs
 are sampled jointly to preserve correlations. Impossible counts above
 the mechanism count are omitted and `total_shots` reports actual work.
 
+For exact orders one and two the estimator can precompute each mechanism's
+packed detector and logical observable flips. The two-fault replay
+combines these masks by XOR before passing the result to the same
+window decoder. Shared flips cancel. Both faults retain their own
+probabilities, including when they affect different lanes. The
+enumerator visits every unordered pair of distinct positive-probability
+mechanisms once. It generates only one batch of pair indices at a time.
+
+The row's `packed_effects` flag reports use of this optimization.
+If the lookup table would exceed 32 MiB, the estimator uses ordinary
+Stim replay with the same enumeration budget. The limit covers the
+lookup table alone. Batch buffers and the decoder require additional
+memory. Sampling and exact higher orders continue to use Stim replay.
+
+For example, the distance-seven two-H execution model at noise 1e-6
+has 12,567 mechanisms. A budget of 78,958,461 for entry two covers all
+pairs. The required budget depends on the compiled schedule, so check
+`report["strata"][2]["exact"]` before interpreting a zero count.
+Pair coverage alone does not bound the contribution from triples or
+higher orders.
+
 The reported `conditional_lower` and `conditional_upper` are two-sided
 Clopper-Pearson limits with Bonferroni correction over sampled orders.
 Exact orders have zero interval width. Multiplication by `mass` yields

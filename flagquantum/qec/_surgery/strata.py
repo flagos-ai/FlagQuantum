@@ -49,6 +49,54 @@ def _interval(hits: int, n: int, alpha: float) -> tuple[float, float]:
     return lo, hi
 
 
+# Bound the optional packed lookup table independently of the shot budget.
+_EFFECT_LIMIT = 32 * 1024**2
+
+
+def _effects(
+    models: list[tuple[_Program, stim.DetectorErrorModel]], width: int
+) -> _Bits | None:
+    """Map byte-aligned mechanism IDs to packed detector and observable flips."""
+    stride = sum(
+        (m.num_detectors + 7) // 8 + (m.num_observables + 7) // 8 for _, m in models
+    )
+    if width * stride > _EFFECT_LIMIT:
+        return None
+    table = np.zeros((width, stride), dtype=np.uint8)
+    base = offset = 0
+    for _, model in models:
+        observables = offset + (model.num_detectors + 7) // 8
+        row = base
+        for op in model:
+            if op.type != "error":
+                continue
+            for target in op.targets_copy():
+                if target.is_separator():
+                    continue
+                start = observables if target.is_logical_observable_id() else offset
+                table[row, start + target.val // 8] ^= 1 << (target.val % 8)
+            row += 1
+        base += 8 * ((model.num_errors + 7) // 8)
+        offset = observables + (model.num_observables + 7) // 8
+    return table
+
+
+def _pair_starts(size: int) -> NDArray[np.int64]:
+    """First pair rank for each left index, ending with the total pair count."""
+    rows = np.arange(size, dtype=np.int64)
+    return rows * (2 * size - rows - 1) // 2
+
+
+def _pair_indices(
+    starts: NDArray[np.int64], start: int, count: int
+) -> NDArray[np.int64]:
+    """Unrank a contiguous range of the strict upper triangle in row order."""
+    rank = np.arange(start, start + count, dtype=np.int64)
+    left = np.searchsorted(starts, rank, side="right") - 1
+    right = left + 1 + (rank - starts[left])
+    return np.column_stack((left, right))
+
+
 class _Layout(_LanePlan):
     """Collect one independent model per execution, including repeated lanes."""
 
@@ -65,7 +113,13 @@ class _Layout(_LanePlan):
         self.ideal.append("CX", [q, t])
 
     def _replay_flips(
-        self, plan: _Row, events: list[_Row], bits: _Bits, checked: list[int]
+        self,
+        plan: _Row,
+        events: list[_Row],
+        bits: _Bits,
+        checked: list[int],
+        *,
+        packed_effects: bool = False,
     ) -> _Bits:
         # Control mode propagates the Pauli frame without a dense logical state.
         vm = _Replay(
@@ -80,6 +134,7 @@ class _Layout(_LanePlan):
             trace=False,
         )
         vm.matching_backend = self.matching_backend
+        vm.packed_effects = packed_effects
         vm.errors = bits
         vm.models = self.models
         for event in events:
@@ -95,6 +150,7 @@ class _Replay(_DecodingVM):
 
     errors: _Bits
     models: list[tuple[_Program, stim.DetectorErrorModel]]
+    packed_effects = False
     cursor = 0
     offset = 0
 
@@ -105,12 +161,18 @@ class _Replay(_DecodingVM):
             raise RuntimeError("unexpected conditional decoder lane")
         program, model = self.models[self.cursor]
         self.cursor += 1
-        end = self.offset + (model.num_errors + 7) // 8
-        bits = np.ascontiguousarray(self.errors[:, self.offset : end])
+        if self.packed_effects:
+            middle = self.offset + (model.num_detectors + 7) // 8
+            end = middle + (model.num_observables + 7) // 8
+            events = self.errors[:, self.offset : middle]
+            actual = self.errors[:, middle:end]
+        else:
+            end = self.offset + (model.num_errors + 7) // 8
+            bits = np.ascontiguousarray(self.errors[:, self.offset : end])
+            events, actual, _ = model.compile_sampler(seed=0).sample(
+                self.shots, bit_packed=True, recorded_errors_to_replay=bits
+            )
         self.offset = end
-        events, actual, _ = model.compile_sampler(seed=0).sample(
-            self.shots, bit_packed=True, recorded_errors_to_replay=bits
-        )
         return self._decode_events(
             program,
             local,
@@ -160,6 +222,7 @@ def estimate_surgery_stratified(
     Returns:
         Per-order conditional rates and weighted contributions, their partial
         sum and simultaneous bounds including all unexamined tail mass.
+        Each row reports whether it used packed_effects for exact replay.
     """
     import stim
 
@@ -221,6 +284,7 @@ def estimate_surgery_stratified(
     sampled = exact.count(False)
     alpha = (1 - confidence) / max(1, sampled)
     log_empty = float(np.log1p(-p).sum())
+    effects = _effects(layout.models, len(p)) if any(exact[1:3]) else None
     strata = []
     for k, budget in enumerate(budgets):
         n = sizes[k] if exact[k] else budget
@@ -231,23 +295,36 @@ def estimate_surgery_stratified(
             else None
         )
         law = _Count(p, k)
-        patterns = combinations(ids, k) if exact[k] else None
+        packed = effects is not None and exact[k] and k in (1, 2)
+        if packed and k == 2:
+            starts = _pair_starts(len(ids))
+        patterns = combinations(ids, k) if exact[k] and not packed else None
         hits = 0
         totals = []
         for start in range(0, n, batch_shots):
             count = min(batch_shots, n - start)
-            bits = np.zeros((count, len(p) // 8), dtype=np.uint8)
             chosen = None
-            if patterns is None:
-                law.force(bits, rng)
+            if packed and effects is not None:
+                if k == 1:
+                    chosen = ids[start : start + count, None]
+                    bits = effects[chosen[:, 0]]
+                else:
+                    chosen = ids[_pair_indices(starts, start, count)]
+                    bits = effects[chosen[:, 0]] ^ effects[chosen[:, 1]]
             else:
-                chosen = np.array(list(islice(patterns, count)), dtype=np.int64)
-                np.bitwise_or.at(
-                    bits,
-                    (np.arange(count)[:, None], chosen // 8),
-                    (1 << (chosen % 8)).astype(np.uint8),
-                )
-            flips = layout._replay_flips(plan, events, bits, checked)
+                bits = np.zeros((count, len(p) // 8), dtype=np.uint8)
+                if patterns is None:
+                    law.force(bits, rng)
+                else:
+                    chosen = np.array(list(islice(patterns, count)), dtype=np.int64)
+                    np.bitwise_or.at(
+                        bits,
+                        (np.arange(count)[:, None], chosen // 8),
+                        (1 << (chosen % 8)).astype(np.uint8),
+                    )
+            flips = layout._replay_flips(
+                plan, events, bits, checked, packed_effects=packed
+            )
             ideal = (signs < 0) if sampler is None else sampler.sample(count)
             wrong = np.any((ideal ^ flips) != target, axis=1)
             hits += int(wrong.sum())
@@ -270,6 +347,7 @@ def estimate_surgery_stratified(
                 shots=n,
                 failures=hits,
                 exact=exact[k],
+                packed_effects=packed,
                 conditional_rate=rate,
                 conditional_lower=lo,
                 conditional_upper=hi,
