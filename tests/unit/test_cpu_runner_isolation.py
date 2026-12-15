@@ -220,6 +220,7 @@ def test_cpu_wheel_mirror_fallback_preserves_the_official_hosted_route(
         env={
             **os.environ,
             "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+            "PIP_INDEX_URL": "https://pypi.org/simple",
             "PIP_CALL_LOG": str(log),
             "MIRROR_FAILURE": mirror_failure,
             "CACHE_STATE": cache_state,
