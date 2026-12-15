@@ -30,7 +30,9 @@ class _Anchor:
     Sort edges by first detector, breaking ties by edge index. On a
     short trail all other edges are compatible with the first edge in
     the window containing the first committed correction or error.
-    Otherwise a failure requires zero syndrome on the commit.
+    In paired mode the last two edges must also be compatible with
+    the second edge. All pairs on a common short trail pass these
+    checks. Otherwise a failure requires zero syndrome on the commit.
     Then a,b start together. If c,d start apart, the first
     remaining committed endpoint of a,b must be the start of c, or
     both must lie outside the commit. Distinct projected edges sharing
@@ -38,8 +40,14 @@ class _Anchor:
     """
 
     def __init__(
-        self, edges: list[tuple[int, int]], windows: list[_Row], eight: _Eight
+        self,
+        edges: list[tuple[int, int]],
+        windows: list[_Row],
+        eight: _Eight,
+        *,
+        paired: bool = False,
     ):
+        self.paired = paired
         first, second = np.asarray(edges, dtype=np.int64).T
         self.order = np.argsort(first, kind="stable")
         self.rank = np.argsort(self.order)
@@ -64,10 +72,22 @@ class _Anchor:
         self.end = end
         self.links &= later
         values = self.links * weight
-        # Each anchored triple is counted once in increasing order.
-        triples = values * _after(values * _after(values))
-        self.weight = float(weight @ triples.sum(axis=1))
-        del triples
+        if paired:
+            # For each a, restrict b,c,d to its neighbors. For every b,
+            # sum increasing pairs c,d that are also neighbors of b.
+            self.weight = 0.0
+            for i, row in enumerate(self.links):
+                ids = np.flatnonzero(row)
+                if len(ids) < 3:
+                    continue
+                common = self.links[np.ix_(ids, ids)] * weight[ids]
+                pairs = (common * _after(common)).sum(axis=1)
+                self.weight += float(weight[i] * np.sum(weight[ids] * pairs))
+        else:
+            # Each anchored triple is counted once in increasing order.
+            triples = values * _after(values * _after(values))
+            self.weight = float(weight @ triples.sum(axis=1))
+            del triples
         self.cdf = np.cumsum(values, axis=1, out=values)
         stars = weight * self.cdf[:, -1] ** 3 / 6
 
@@ -82,6 +102,8 @@ class _Anchor:
             x, y = a[start : start + 128], b[start : start + 128]
             valid = later[y] * weight
             compatible = self.links[x, y, None] & self.links[x]
+            if paired:
+                compatible &= self.links[y]
             complete = self._unrestricted(x[:, None], y[:, None], col)
             last = _after(valid)
             matched = _after(valid * compatible)
@@ -107,6 +129,8 @@ class _Anchor:
     def contains(self, projected: _Ids) -> NDArray[np.bool_]:
         a, b, c, d = np.sort(self.rank[projected], axis=1).T
         star = self.links[a, b] & self.links[a, c] & self.links[a, d]
+        if self.paired:
+            star &= self.links[b, c] & self.links[b, d]
         silent = (self.first[a] == self.first[b]) & (
             (self.first[c] == self.first[d]) | self._unrestricted(a, b, c)
         )
@@ -143,7 +167,11 @@ class _Anchor:
         a, b, c, d = out.T
         keep = (a < b) & (b < c) & (c < d)
         star = self.links[a, b] & self.links[a, c] & self.links[a, d]
-        keep &= ~repeat | (
-            ~star & ((self.first[c] == self.first[d]) | self._unrestricted(a, b, c))
-        )
+        suffix = (self.first[c] == self.first[d]) | self._unrestricted(a, b, c)
+        keep &= ~repeat | (~star & suffix)
+        if self.paired:
+            # Keep ownership with the original proposal, including silent
+            # sets that lose their star under the stronger pair test.
+            silent = (self.first[a] == self.first[b]) & suffix
+            keep &= silent | (self.links[b, c] & self.links[b, d])
         return self.eight.resolve(self.order[out[keep]], rng)

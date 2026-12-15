@@ -336,7 +336,7 @@ def estimate_surgery_stratified(
     direct_four: bool = False,
     split_eight: bool = False,
     bound_four: bool = False,
-    refine_four: bool = False,
+    refine_four: bool | Literal["pair"] = False,
     bound_eight: bool = False,
     direct_five: bool = False,
     adaptive: bool = False,
@@ -373,6 +373,8 @@ def estimate_surgery_stratified(
             eight and sample only the remaining possible failures elsewhere.
         refine_four: Request bound_four and try a window-local path and
             committed-syndrome test with direct conditional proposals.
+            "pair" also checks compatibility with the second edge and
+            reports whether the stronger cover was used in paired_four.
         bound_eight: Request bound_four and try to certify corrections
             on eight-edge paths by triangle contraction and strict costs.
             Enumerates up to 16 million projected selections before sampling.
@@ -459,11 +461,13 @@ def estimate_surgery_stratified(
         raise ValueError("tilted must be boolean or 'multiscale'")
     if tilted and target_width is None:
         raise ValueError("tilted requires target_width")
-    if type(refine_four) is not bool:
-        raise ValueError("refine_four must be boolean")
+    if type(refine_four) is not bool and not (
+        type(refine_four) is str and refine_four == "pair"
+    ):
+        raise ValueError("refine_four must be boolean or 'pair'")
     if type(bound_eight) is not bool:
         raise ValueError("bound_eight must be boolean")
-    bound_four = bound_four or direct_five or refine_four or bound_eight
+    bound_four = bound_four or direct_five or bool(refine_four) or bound_eight
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
     certify_triples = certify_triples or direct_four
@@ -835,6 +839,15 @@ def estimate_surgery_stratified(
                 )
             }
             if auto_extend
+            else {}
+        ),
+        **(
+            {
+                "paired_four": four is not None
+                and isinstance(four.support, _Anchor)
+                and four.support.paired
+            }
+            if refine_four == "pair"
             else {}
         ),
         **(

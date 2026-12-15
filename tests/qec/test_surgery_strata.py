@@ -3,6 +3,7 @@
 import itertools
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -673,6 +674,10 @@ def test_bound_retains_observed_window_cut_failure() -> None:
     refined = _build_four(program.graph, model, rates, windows, True, True, True)
     assert refined is not None and refined.support is not None
     assert refined.support.contains(ids).all()
+    pair = _build_four(program.graph, model, rates, windows, True, True, "pair")
+    assert pair is not None and pair.support is not None
+    assert pair.shares[1] < refined.shares[1]
+    assert pair.support.contains(ids).all()
 
 
 def test_five_exhaustive_partition_and_conditional_draws() -> None:
@@ -1182,7 +1187,8 @@ def test_tilted_near_cancellation_rounds_outward() -> None:
         assert 0 < Decimal(lo) <= exact
 
 
-def test_anchor_weight_silent_syndromes_and_conditional_sampling() -> None:
+@pytest.mark.parametrize("paired", [False, True])
+def test_anchor_weight_silent_syndromes_and_conditional_sampling(paired: bool) -> None:
     from flagquantum.qec._surgery.eight import _Eight, _transitions
     from flagquantum.qec._surgery.four_anchor import _Anchor
     from flagquantum.qec._surgery.paths import _END, _START
@@ -1201,10 +1207,16 @@ def test_anchor_weight_silent_syndromes_and_conditional_sampling() -> None:
         dict(left=0, stop=2, right=12, gap=None),
         dict(left=2, stop=12, right=12, gap=None),
     ]
-    support = _Anchor(edges, windows, eight)
+    support = _Anchor(edges, windows, eight, paired=paired)
     mass = 0.0
     inclusion = np.zeros(len(ids))
     silent_only = 0
+    # The two straight routes can switch lanes only at the first detector.
+    routes = [
+        {start, *range(3 + lane, 13, 2), 13 + lane} | ({2} if start != lane else set())
+        for start in (0, 1)
+        for lane in (0, 1)
+    ]
     for selected in itertools.combinations(range(len(ids) - 1), 4):
         projected = ids[list(selected)]
         if len(set(projected)) != 4:
@@ -1215,6 +1227,17 @@ def test_anchor_weight_silent_syndromes_and_conditional_sampling() -> None:
         silent = all(committed.count(v) % 2 == 0 for v in committed)
         path = eight.terminal(projected[None, :])[0] >= 0
         keep = support.contains(projected[None, ::-1])[0]
+        if paired:
+            linked = all(
+                any({x, y} <= route for route in routes)
+                for x, y in ((a, b), (a, c), (a, d), (b, c), (b, d))
+            )
+            ends = [v for i in (a, b) for v in edges[i][1:] if 0 <= v < stop]
+            possible = edges[a][0] == edges[b][0] and (
+                edges[c][0] == edges[d][0]
+                or min(ends, default=stop) == min(edges[c][0], stop)
+            )
+            assert keep == (linked or possible)
         if silent or path:
             assert keep
         if silent and not path:
@@ -1235,7 +1258,8 @@ def test_anchor_weight_silent_syndromes_and_conditional_sampling() -> None:
     )
 
 
-def test_anchor_retains_paths_from_earlier_correction_windows() -> None:
+@pytest.mark.parametrize("paired", [False, True])
+def test_anchor_retains_paths_from_earlier_correction_windows(paired: bool) -> None:
     from flagquantum.qec._surgery.eight import _Eight, _transitions
     from flagquantum.qec._surgery.four_anchor import _Anchor
     from flagquantum.qec._surgery.paths import _END, _START
@@ -1253,11 +1277,11 @@ def test_anchor_retains_paths_from_earlier_correction_windows() -> None:
         dict(left=0, stop=6, right=42, gap=7),
         dict(left=6, stop=48, right=48, gap=None),
     ]
-    support = _Anchor(edges, windows, eight)
+    support = _Anchor(edges, windows, eight, paired=paired)
     temporal = np.array(list(itertools.combinations([0, *range(56, 63)], 4)))
     assert support.contains(temporal).all()
     assert (
-        not _Anchor(edges, windows[1:], eight)
+        not _Anchor(edges, windows[1:], eight, paired=paired)
         .contains(np.array([[57, 58, 59, 60]]))
         .any()
     )
@@ -1295,6 +1319,55 @@ def test_refine_four_mass_budget_and_fallback() -> None:
     assert fallback == qec.estimate_surgery_stratified(plan, window=6, **opts)
     with pytest.raises(ValueError, match="refine_four must be boolean"):
         qec.estimate_surgery_stratified(plan, refine_four=1, **opts)
+
+
+def test_paired_four_partition_and_checkpoint(tmp_path: Path) -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 2, 3, 4, 1024, 64),
+        direct_five=True,
+        target_width=1e-22,
+        tilted="multiscale",
+    )
+    baseline = qec.estimate_surgery_stratified(plan, refine_four=True, **opts)
+    path = tmp_path / "pair.json"
+    result = qec.estimate_surgery_stratified(
+        plan, refine_four="pair", checkpoint=path, **opts
+    )
+    assert result["paired_four"] and result["refine_four"] and result["directed_five"]
+    assert result["total_shots"] == baseline["total_shots"]
+    for order in (4, 5):
+        groups = result["strata"][order]["subgroups"]
+        old = baseline["strata"][order]["subgroups"]
+        assert sum(g["share"] for g in groups) == pytest.approx(1)
+        assert groups[0]["share"] == old[0]["share"]
+        assert groups[1]["share"] < old[1]["share"]
+        assert groups[2]["share"] > old[2]["share"]
+    assert result["strata"][4]["subgroups"][1]["share"] == pytest.approx(
+        0.00016095984218, rel=1e-8
+    )
+    assert (
+        result["strata"][4]["subgroups"][3]["share"]
+        == baseline["strata"][4]["subgroups"][3]["share"]
+    )
+    with pytest.raises(ValueError, match="incompatible configuration"):
+        qec.estimate_surgery_stratified(plan, refine_four=True, checkpoint=path, **opts)
+    resumed = qec.estimate_surgery_stratified(
+        plan, refine_four="pair", checkpoint=path, extra_shots=128, **opts
+    )
+    assert resumed["stages"][:-1] == result["stages"]
+    assert resumed["total_shots"] == result["total_shots"] + 128
+    fallback = qec.estimate_surgery_stratified(
+        plan, refine_four="pair", window=6, **opts
+    )
+    assert not fallback.pop("paired_four")
+    assert fallback == qec.estimate_surgery_stratified(
+        plan, refine_four=True, window=6, **opts
+    )
+    with pytest.raises(ValueError, match="refine_four must"):
+        qec.estimate_surgery_stratified(plan, refine_four="invalid", **opts)
 
 
 def test_eight_cost_proof_retains_ties_escapes_and_silent_starts() -> None:

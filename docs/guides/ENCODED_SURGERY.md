@@ -2521,6 +2521,42 @@ odds and reject shortest and eight-edge classes already accounted for.
 The residual still requires replay. The proof applies only to the
 certified model and decoder configuration.
 
+### Checking both leading edges of a fourth-order selection
+
+Pass `refine_four="pair"` in a new experiment to tighten the
+`other_visible` cover. The estimator first tries the single-edge
+refinement above. When that succeeds and window right cuts are
+nondecreasing, it also requires c and d to be compatible with b in
+the path class. Every four-edge subset of a common short logical or
+escaping trail passes all five pair checks. The second edge sees at
+least as far as the first, and the path table includes earlier cuts.
+The silent-commit class remains unchanged.
+
+For each a, restrict the adjacency matrix to its later compatible
+neighbors. For each b in that matrix, sum the products of odds over
+increasing pairs c,d in its row and multiply by the odds of a and b.
+Add the silent candidates outside this smaller class, subtracting
+overlaps using the common neighbors of a,b. This uses quadratic
+storage and work proportional to the sum of squared neighbor counts
+for the path mass. It retains the original proposal ownership when
+rejecting samples. A silent candidate that used to qualify on a path
+still enters through that proposal alone.
+
+Check `result["paired_four"]` to see whether the new cover was used.
+It must reduce the positive residual mass and retain over 1% proposal
+acceptance. Otherwise the previous eligible cover remains in use. The
+same partition feeds the lifted order-five sampler. Keep the chosen
+mode unchanged on checkpoint resume.
+
+For fixed independent draws, let M be the residual probability mass
+and F the mass of outcomes differing from the certified reference in
+that group. Excluded patterns are corrected, so F stays fixed. The
+variance of the weighted contribution per draw is F times (M - F),
+including when the reference itself disagrees with the expected bit.
+Shrinking M therefore reduces this variance for positive F. Rejection
+and setup costs can increase, and the total staged width also depends
+on the other groups and the observed failure counts.
+
 ### Certifying corrections on eight-edge logical paths
 
 Set `bound_eight=True` to request the fourth-order cost bound and

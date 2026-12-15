@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -191,7 +191,7 @@ class _Four:
         edges: list[tuple[int, int]],
         windows: list[_Row],
         total: float,
-        refine: bool = False,
+        refine: bool | Literal["pair"] = False,
     ) -> None:
         if self.eight is None:
             return
@@ -204,12 +204,17 @@ class _Four:
         if not (0 < remaining < self.shares[1] and acceptance > 0.01):
             return
         if refine:
-            anchor = _Anchor(edges, windows, self.eight)
-            residual = anchor.weight / total - self.shares[0] - self.shares[3]
-            rate = residual * total / anchor.proposal[-1]
-            if 0 < residual < remaining and rate > 0.01:
-                support = anchor
+            for paired in (False, True) if refine == "pair" else (False,):
+                candidate = _Anchor(edges, windows, self.eight, paired=paired)
+                residual = candidate.weight / total - self.shares[0] - self.shares[3]
+                rate = residual * total / candidate.proposal[-1]
+                if not (0 < residual < remaining and rate > 0.01):
+                    break
+                support = candidate
                 remaining, acceptance = residual, rate
+                # A later edge must see at least the owner's right cut.
+                if np.any(np.diff(candidate.end) < 0):
+                    break
         self.support = support
         self.margins = margins
         self.acceptance = float(acceptance)
@@ -267,7 +272,7 @@ def _build_four(
     windows: list[_Row],
     split_eight: bool = False,
     bound_four: bool = False,
-    refine_four: bool = False,
+    refine_four: bool | Literal["pair"] = False,
     bound_eight: bool = False,
 ) -> _Four | None:
     projection = _projection(graph, model)
