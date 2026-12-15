@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from importlib.machinery import PathFinder
 from importlib.metadata import version
 from pathlib import Path
@@ -286,6 +286,46 @@ def _calibrate(
     )
 
 
+def _single_trial(
+    plan: Placement,
+    prior: Placement,
+    single: list[float],
+    dual: list[float],
+    expected_runs: int,
+) -> dict | None:
+    """Bound the estimated cost of obtaining a local one-worker median."""
+    a, b = prior.single_seconds, prior.dual_seconds
+    measured = dual[0] if len(dual) == 1 else plan.dual_seconds
+    if (
+        plan.reason != "predicted_dual_advantage"
+        or not plan.neighbors
+        or len(single) >= 2
+        or not dual
+        or len(prior.devices) != 2
+        or a is None
+        or b is None
+        or measured is None
+        or measured > (0.84 if len(dual) == 1 else 0.92) * b
+        or any(t > 0.92 * b for t in dual[-2:])
+        or (single and measured <= 0.92 * single[0])
+    ):
+        return None
+    needed = 2 - len(single)
+    # Price the outstanding trials at the original estimate, even after
+    # a fast first observation. Reserve two later runs to use the result.
+    exposure = needed * max(0.0, a - measured)
+    budget = 0.10 * expected_runs * measured
+    return dict(
+        allowed=expected_runs >= needed + 2 and exposure <= budget,
+        remaining_samples=needed,
+        expected_runs=expected_runs,
+        estimated_extra_seconds=exposure,
+        budget_seconds=budget,
+        prior_dual_seconds=b,
+        observed_dual_seconds=measured,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=Path, required=True)
@@ -432,6 +472,24 @@ def main() -> None:
                 raise ValueError("GPU pool changed during sparse probe")
             devices = fresh
         plan = choose_placement(devices, **settings, calibration=estimate)
+    sampling = None
+    if (
+        opts.probe == "auto"
+        and opts.cards == "auto"
+        and args.repeat == 1
+        and shape is not None
+        and shots >= 32 * PROBE_SHOTS
+        and plan.neighbors
+        and len(plan.devices) == 2
+        and dual
+        and len(single) < 2
+        and probe["status"] == "skipped"
+    ):
+        prior = choose_placement(devices, **{**settings, "single": (), "dual": ()})
+        if probe_reason(prior, shape, shots) == "uncertain_transfer":
+            sampling = _single_trial(plan, prior, single, dual, opts.expected_runs)
+            if sampling and sampling["allowed"]:
+                plan = replace(plan, devices=plan.devices[:1], reason="sample_single")
     width = len(plan.devices)
     folder = opts.runs / uuid4().hex
     folder.mkdir(parents=True)
@@ -467,6 +525,7 @@ def main() -> None:
     verify(folder, args.repeat, width, shots)
     predicted = plan.single_seconds if width == 1 else plan.dual_seconds
     receipt = dict(
+        sampling=sampling,
         economics=economics,
         assessment=risk,
         probe=probe,

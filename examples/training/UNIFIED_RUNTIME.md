@@ -361,6 +361,36 @@ initial estimate away from the threshold. Cache hits do not extend
 expiry. The receipt separates `probe.seconds` from worker `seconds`.
 Measure the parent process externally for total wall time.
 
+### Checking a one-sided timing history
+
+A batch can keep choosing two workers after a costly reference overestimates
+both widths. Only the chosen width then receives local measurements. With
+`--probe auto`, the scheduler can run a requested job on one worker to
+establish the missing local median. It launches no extra job. This applies
+only to automatic, single-request launches with two eligible devices, a
+fixed batch, at least 32,768 shots per basis and an initially uncertain
+transfer that favored two workers. A launch using a timing probe or its
+cached result cannot also take a trial.
+
+A lone two-worker measurement must beat the original two-worker estimate
+by at least 16%. With more observations, both the latest two and the local
+median must beat it by at least 8%. The current choice must still favor
+two workers. A one-worker observation that already supports the 8% dual
+advantage stops exploration. Two one-worker measurements end sampling.
+
+The scheduler prices each outstanding trial at the positive difference
+between the original single-worker prediction and observed two-worker
+time. The sum must fit within 10% of the estimated remaining worker time
+at the observed two-worker rate, including the current launch. At least
+two subsequent jobs must remain after the trials. This check estimates
+exposure and cannot guarantee a wall-time bound. Use decreasing
+`--expected-runs` values. The default horizon of one disables trials.
+
+A trial receipt records `decision.reason=sample_single`. The `sampling`
+field records the estimate, budget, remaining samples and whether the trial
+was allowed. Time belongs to the requested worker and is already included
+in wall time. Use `--probe off` to disable sampling as well as calibration.
+
 ### Device eligibility
 
 Eligible devices must have utilization at most 20% and at least the

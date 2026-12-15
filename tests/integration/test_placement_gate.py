@@ -198,3 +198,90 @@ def test_cold_decision_replay():
     result = gate.score(*groups, gate.Limits(min_saved_percent=5))
     assert result["failures"] == [] and result["accuracy"] == 1
     assert result["probe_seconds"] == 11
+
+
+@pytest.mark.parametrize(
+    "single,dual,horizon,mode,cards,reason",
+    [
+        ([], [16], 17, "auto", "auto", "sample_single"),
+        ([14], [16], 16, "auto", "auto", "predicted_single_preferred"),
+        ([], [16, 16], 16, "auto", "auto", "sample_single"),
+        ([14], [16, 16], 15, "auto", "auto", "sample_single"),
+        ([], [19, 19], 16, "auto", "auto", "sample_single"),
+        ([], [16], 1, "auto", "auto", "predicted_dual_advantage"),
+        ([], [19], 17, "auto", "auto", "predicted_dual_advantage"),
+        ([], [16, 20], 16, "auto", "auto", "predicted_dual_advantage"),
+        ([18], [16, 16], 16, "auto", "auto", "predicted_dual_advantage"),
+        ([14, 14], [16, 16], 15, "auto", "auto", "insufficient_dual_advantage"),
+        ([], [16, 16], 6, "auto", "auto", "predicted_dual_advantage"),
+        ([], [16, 16], 16, "off", "auto", "predicted_dual_advantage"),
+        ([], [16, 16], 16, "auto", "2", "explicit_trial"),
+    ],
+)
+def test_one_sided_worker_feedback(
+    tmp_path, monkeypatch, single, dual, horizon, mode, cards, reason
+):
+    from examples.training import scheduled_runtime as sched
+
+    shots = 35001
+    target = sched.Workload(7, 5, 132, 512)
+    profiles = {
+        sched.Workload(11, 6, 120, 512): {shots: ([25.9] * 2, [22.45] * 2)},
+        sched.Workload(7, 3, 256, 256): {shots: ([11.54] * 2, [14.57] * 2)},
+        target: {shots: (single, dual)},
+    }
+    for name in ("RANK", "WORLD_SIZE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(sched, "history", lambda *a, **kw: profiles)
+    monkeypatch.setattr(
+        sched,
+        "inventory",
+        lambda: [sched.DeviceLoad(k, "H", "1", 80000, 0) for k in ("a", "b")],
+    )
+    monkeypatch.setattr(sched, "version", lambda name: "test")
+    monkeypatch.setattr(sched, "_measure", lambda *_: pytest.fail("extra probe"))
+    monkeypatch.setattr(sched, "verify", lambda *_: None)
+    launches = []
+    monkeypatch.setattr(
+        sched.subprocess,
+        "run",
+        lambda *a, **kw: launches.append(kw["env"]["CUDA_VISIBLE_DEVICES"]),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "scheduler",
+            "--runs",
+            str(tmp_path),
+            "--probe",
+            mode,
+            "--cards",
+            cards,
+            "--expected-runs",
+            str(horizon),
+            "--",
+            "--sparse-distance",
+            "7",
+            "--sparse-rounds",
+            "5",
+            "--sparse-shots",
+            str(shots),
+            "--sparse-workspace-mib",
+            "512",
+            "--sparse-batch-size",
+            "132",
+        ],
+    )
+    sched.main()
+    rec = json.loads(next(tmp_path.glob("*/receipt.json")).read_text())
+    assert rec["decision"]["reason"] == reason
+    assert launches == [",".join(rec["decision"]["devices"])]
+    if reason == "sample_single":
+        assert rec["width"] == 1 and rec["sampling"]["allowed"]
+        assert (
+            rec["sampling"]["estimated_extra_seconds"]
+            <= rec["sampling"]["budget_seconds"]
+        )
+    elif horizon == 6:
+        assert not rec["sampling"]["allowed"]
