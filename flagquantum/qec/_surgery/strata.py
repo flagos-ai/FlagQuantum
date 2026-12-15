@@ -1203,7 +1203,7 @@ def estimate_surgery_stratified(
         _device_group(
             decoder_devices,
             directed_graph,
-            layout.models[0][0].detector_widths if decoder_devices else (),
+            layout.models[0][0] if decoder_devices else None,
             window,
             commit,
             decoder_pool,

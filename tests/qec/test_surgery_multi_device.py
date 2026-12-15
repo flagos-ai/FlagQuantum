@@ -122,3 +122,43 @@ def test_two_device_estimate(pipeline: bool, workers: int) -> None:
         assert result.pop("sampling_workers") == workers
         assert cpu.pop("sampling_workers") == 1
     assert result == cpu
+
+
+def test_cpu_retries_share_topology_per_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    from threading import Barrier
+
+    from flagquantum.qec._surgery.accelerator import _TritonReplay
+    from flagquantum.qec._surgery.multi_device import _device_group
+    from flagquantum.qec._surgery.stream import _WindowCache
+    from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
+
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    graph = DecodingGraph(8, 1, (DecodingGraphEdge((0, 8), 0.1, (0,)),))
+    program = SimpleNamespace(cache=_WindowCache(graph), detector_widths=(8,))
+    monkeypatch.setattr(torch.cuda, "device", lambda index: nullcontext())
+    monkeypatch.setattr(
+        torch.cuda, "current_stream", lambda: SimpleNamespace(synchronize=lambda: None)
+    )
+    monkeypatch.setattr(_TritonReplay, "_prepare", lambda self: torch.device("cpu"))
+    events = np.array([[1], [0]], dtype=np.uint8)
+    gate = Barrier(2, timeout=10)
+
+    def retry(lanes):
+        a, b = (lane.matcher for lane in lanes)
+        assert a.cache is b.cache and a.cache is not program.cache
+        assert a.cache.edges is program.cache.edges
+        assert a.cache.local.native is None
+        assert a._retry(events).tolist() == [[1], [0]]
+        handle = a.cache.local.native
+        gate.wait()
+        assert b._retry(events[::-1].copy()).tolist() == [[0], [1]]
+        assert b.cache.local.native is handle
+        return handle
+
+    with ThreadPoolExecutor(2) as pool:
+        for _ in range(2):
+            with _device_group((0, 1), graph, program, 2, 1, pool, 2, True) as group:
+                assert group is not None
+                tasks = [pool.submit(retry, group.lanes) for _ in range(2)]
+                assert tasks[0].result() is not tasks[1].result()
+    assert program.cache.local.native is None

@@ -2693,6 +2693,10 @@ as does `decoder_records` for explicit device tuples.
 
 The implementation uses one host process, one submission thread per
 device and a shared native retry pool bounded by `decoder_workers`.
+Within one estimate, all devices reuse the compiled program's graph
+topology for CPU retries. Each CPU thread keeps its own native matcher
+across batches from different devices. Each retry creates a fresh
+syndrome stream. Device counters and batch ownership remain separate.
 At most one batch per requested device is outstanding on average, or
 two with pipelining. A short group can leave some devices idle. All
 devices retain full matching tables. Device indices are local to the

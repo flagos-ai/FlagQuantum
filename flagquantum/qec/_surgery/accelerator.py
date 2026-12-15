@@ -174,6 +174,7 @@ class _AcceleratorReplay(ABC):
         commit: int,
         *,
         host_tables: _HostTables | None = None,
+        retry_cache: _WindowCache | None = None,
     ):
         self.records = self.fallback = 0
         self.resident = self.resident_retries = 0
@@ -182,7 +183,7 @@ class _AcceleratorReplay(ABC):
         self.widths = widths
         self.window = window
         self.commit = commit
-        self.cache = _WindowCache(graph)
+        self.cache = retry_cache if retry_cache is not None else _WindowCache(graph)
         self.device = self._prepare()
         key = _TableKey(graph, tuple(widths), window, commit, self.device)
         tables = _pair_tables.get(key, lambda: self._upload(host_tables))
@@ -211,7 +212,7 @@ class _AcceleratorReplay(ABC):
 
     def _retry(self, events: NDArray[np.uint8]) -> NDArray[np.uint8]:
         stream = _Stream(
-            self.graph,
+            self.cache.graph,
             len(events),
             self.window,
             self.commit,

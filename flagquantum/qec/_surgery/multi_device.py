@@ -19,6 +19,7 @@ from flagquantum.qec._surgery.accelerator import _tables, _TritonReplay
 if TYPE_CHECKING:
     from flagquantum.qec._surgery.device_sampling import _DeviceSampler
     from flagquantum.qec._surgery.effect_lookup import _Lookup
+    from flagquantum.qec._surgery.probe import _Program
     from flagquantum.qec._surgery.vm import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
 
@@ -196,7 +197,7 @@ class _DeviceGroup:
 def _device_group(
     devices: tuple[int, ...] | None,
     graph: DecodingGraph | None,
-    widths: tuple[int, ...],
+    program: _Program | None,
     window: int,
     commit: int,
     retries: ThreadPoolExecutor | None,
@@ -206,7 +207,11 @@ def _device_group(
     if devices is None:
         yield None
         return
-    assert graph is not None and retries is not None
+    assert graph is not None and retries is not None and program is not None
+    widths = program.detector_widths
+    # All lanes replay the same compiled program. Fork once per estimate so
+    # each CPU thread can reuse its own native matcher across device queues.
+    retry_cache = program.cache.fork(None)
 
     @lru_cache(maxsize=1)
     def host_tables() -> tuple[NDArray[np.int32], NDArray[np.int32]]:
@@ -217,7 +222,12 @@ def _device_group(
         for index in devices:
             with torch.cuda.device(index):
                 matcher = _TritonReplay(
-                    graph, widths, window, commit, host_tables=host_tables
+                    graph,
+                    widths,
+                    window,
+                    commit,
+                    host_tables=host_tables,
+                    retry_cache=retry_cache,
                 )
                 torch.cuda.current_stream().synchronize()
             executor = stack.enter_context(
