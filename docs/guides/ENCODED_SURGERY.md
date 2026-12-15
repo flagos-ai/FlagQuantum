@@ -2613,8 +2613,16 @@ The default `sampling_kernel="torch"` uses the original tensor operations.
 Both paths use the same Torch uniform draws and preserve the order of
 accepted candidates. The Triton sampler computes a prefix sum within
 each tile of 128 proposals and uses cumulative tile counts to compact
-the accepted rows in order. Each rejection round reads its accepted
-count once to size the next draw. A stable sort groups fifth-order
+the accepted rows in order. At low acceptance, consecutive draws can
+reach the same proposal limit. The Triton sampler groups up to four
+such rounds, retaining each original random draw and reading the last
+two cumulative counts together. The penultimate count verifies that
+the final draw still needed the full limit. If the draw should have
+shrunk or sampling should have stopped, the sampler restores its private
+generator and repeats the first round alone. This trades temporary
+storage for fewer host waits. Other rounds read one count at a time.
+
+A stable sort groups fifth-order
 mixture rows and transfers both group boundaries together. A Triton
 kernel gathers and XORs all four or five packed effects in one launch
 per batch without materializing intermediate packed rows. The single-lane

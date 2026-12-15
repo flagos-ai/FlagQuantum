@@ -14,6 +14,11 @@ from flagquantum.qec._surgery.four import _Four
 from flagquantum.qec._surgery.four_bound import _Support
 
 
+def _proposal_size(n: int, remaining: int, acceptance: float) -> int:
+    """Bound a rejection round without changing the generator's draw shape."""
+    return min(4 * n, max(16, int(remaining * 1.1 / acceptance)))
+
+
 def _cdf(weights: NDArray[np.float64]) -> NDArray[np.float64]:
     cumulative = weights.cumsum(axis=-1)
     total = cumulative[..., -1:]
@@ -256,6 +261,11 @@ class _DeviceSampler:
         distinct = edges.sort(1).values.diff(dim=1).ne(0).all(1)
         return ids[distinct & (self._terminal(edges) < 0)]
 
+    def _rejection_step(
+        self, n: int, remaining: int, order: int, acceptance: float
+    ) -> torch.Tensor:
+        return self._candidates(_proposal_size(n, remaining, acceptance), order)
+
     def _residual(self, n: int, order: int) -> torch.Tensor:
         acceptance = (
             self.tables.acceptance if order == 4 else self.tables.five_acceptance
@@ -263,8 +273,7 @@ class _DeviceSampler:
         chunks = []
         remaining = n
         while remaining:
-            size = min(4 * n, max(16, int(remaining * 1.1 / acceptance)))
-            accepted = self._candidates(size, order)
+            accepted = self._rejection_step(n, remaining, order, acceptance)
             chunks.append(accepted[:remaining])
             remaining -= len(chunks[-1])
         return torch.cat(chunks)

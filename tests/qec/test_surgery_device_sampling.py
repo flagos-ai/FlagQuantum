@@ -391,3 +391,40 @@ def test_fused_effect_packing():
                 _TritonSampler._pack_effects(sampler, ids),
                 _DeviceSampler._pack_effects(sampler, ids),
             )
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("accepted", [0, 120, 150, 600])
+def test_grouped_rejection_preserves_rng_and_tail(accepted):
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.qec._surgery.triton_sampling import _TritonSampler
+
+    class Scripted(_TritonSampler):
+        def __init__(self):
+            self.device = torch.device("cuda")
+            self.generator = torch.Generator(device=self.device).manual_seed(81)
+
+        def _propose_round(self, n, order, ids, counts):
+            # Force a nonempty partial tile, including a zero-acceptance case.
+            ids[:n] = torch.randint(
+                10000, (n, order), generator=self.generator, device=self.device
+            )
+            counts.zero_()
+            if accepted:
+                tail = n % 128
+                counts[-1] = tail
+                full, rest = divmod(accepted - tail, 128)
+                counts[:full] = 128
+                counts[full] = rest
+
+    batched, serial = Scripted(), Scripted()
+    n = 517
+    result = batched._rejection_step(n, n, 4, 0.055)
+    # At 150 accepted per round the fourth draw must shrink. At 600,
+    # even the first draw suffices. Both require rewinding the generator.
+    rounds = 4 if accepted <= 120 else 1
+    expected = torch.cat([serial._candidates(4 * n, 4) for _ in range(rounds)])
+    assert torch.equal(result, expected)
+    assert torch.equal(batched.generator.get_state(), serial.generator.get_state())

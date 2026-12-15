@@ -8,7 +8,7 @@ import torch
 import triton
 import triton.language as tl
 
-from flagquantum.qec._surgery.device_sampling import _DeviceSampler
+from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _proposal_size
 
 
 @triton.jit
@@ -215,7 +215,62 @@ class _TritonSampler(_DeviceSampler):
         )
         return packed
 
+    def _rejection_step(
+        self, n: int, remaining: int, order: int, acceptance: float
+    ) -> torch.Tensor:
+        size = _proposal_size(n, remaining, acceptance)
+        # At low acceptance several consecutive rounds normally hit the
+        # same 4*n cap. Predict only the initial run and bound temporary
+        # storage to four rounds. Small draws often change size early.
+        if size < 4 * n or n < 512 or acceptance > 0.125:
+            return self._candidates(size, order)
+        rounds = min(4, int(remaining / (size * acceptance)))
+        if rounds < 2:
+            return self._candidates(size, order)
+        state = self.generator.get_state()
+        accepted, prior = self._proposals(size, order, rounds)
+        # The remaining count decreases monotonically. Checking the size
+        # before the last round also certifies every preceding draw shape.
+        if (
+            prior >= remaining
+            or _proposal_size(n, remaining - prior, acceptance) != size
+        ):
+            self.generator.set_state(state)
+            return self._candidates(size, order)
+        return accepted
+
     def _candidates(self, n: int, order: int) -> torch.Tensor:
+        return self._proposals(n, order, 1)[0]
+
+    def _proposals(self, n: int, order: int, rounds: int) -> tuple[torch.Tensor, int]:
+        """Compact tiles in draw order and read the last two totals together."""
+        tiles = triton.cdiv(n, 128)
+        total = rounds * tiles
+        ids = torch.empty((total * 128, order), device=self.device, dtype=torch.long)
+        counts = torch.empty(total, device=self.device, dtype=torch.int32)
+        # Keep the original RNG calls. Pad each round to a tile boundary
+        # so the joint prefix sum preserves draw order even for partial tiles.
+        for i in range(rounds):
+            first = i * tiles
+            stop = first + tiles
+            self._propose_round(
+                n, order, ids[first * 128 : stop * 128], counts[first:stop]
+            )
+        ends = counts.cumsum(0, dtype=torch.int64)
+        if rounds == 1:
+            size, prior = int(ends[-1].item()), 0
+        else:
+            prior, size = ends[-tiles - 1 :: tiles].tolist()
+        if total == 1:
+            return ids[:size], prior
+        result = ids.new_empty((size, order))
+        if size:
+            _compact[(total,)](ids, ends, result, order, 128)
+        return result, prior
+
+    def _propose_round(
+        self, n: int, order: int, ids: torch.Tensor, counts: torch.Tensor
+    ) -> None:
         four = order == 4
         if four:
             blocks = torch.searchsorted(
@@ -226,10 +281,7 @@ class _TritonSampler(_DeviceSampler):
             blocks = None
             probs, indices = self.tables.visible_cdf, self.tables.visible
         width = probs.shape[-1]
-        ids = torch.empty((n, order), device=self.device, dtype=torch.long)
-        tiles = triton.cdiv(n, 128)
-        counts = torch.empty(tiles, device=self.device, dtype=torch.int32)
-        _propose[(tiles,)](
+        _propose[(len(counts),)](
             blocks,
             self._uniform(n, order),
             probs,
@@ -255,16 +307,6 @@ class _TritonSampler(_DeviceSampler):
             self.tables.split,
             128,
         )
-        ends = counts.cumsum(0, dtype=torch.int64)
-        # Read one count for the next rejection round. Allocate only the
-        # accepted rows so repeated draws do not retain entire proposals.
-        size = int(ends[-1].item())
-        if tiles == 1:
-            return ids[:size]
-        result = ids.new_empty((size, order))
-        if size:
-            _compact[(tiles,)](ids, ends, result, order, 128)
-        return result
 
     @staticmethod
     def _groups(kind: torch.Tensor) -> Iterator[torch.Tensor]:
