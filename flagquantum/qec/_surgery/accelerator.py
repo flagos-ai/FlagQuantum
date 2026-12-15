@@ -8,6 +8,7 @@ import os
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import numpy as np
 import torch
@@ -232,6 +233,7 @@ class _AcceleratorReplay(ABC):
         key = _TableKey(graph, tuple(widths), window, commit, self.device)
         tables = _pair_tables.get(key, lambda: self._upload(host_tables))
         self.count_mask = tables.count_mask
+        self.retry_mask = np.frombuffer(tables.retry_mask, dtype=np.uint8)
         self.pairs, self.plan, self.block = tables.pairs, tables.plan, tables.block
 
     def _upload(self, host_tables: _HostTables | None) -> _DeviceTables:
@@ -249,6 +251,7 @@ class _AcceleratorReplay(ABC):
             torch.from_numpy(plan).to(self.device, non_blocking=False),
             _block_size(plan),
             None if mask is None else torch.from_numpy(mask).to(self.device),
+            b"" if mask is None else mask.tobytes(),
         )
 
     @abstractmethod
@@ -259,7 +262,14 @@ class _AcceleratorReplay(ABC):
     def _match(self, data: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
 
-    def _retry(self, events: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    def _retry(
+        self, events: NDArray[np.uint8], *, count_only: bool = False
+    ) -> NDArray[np.uint8]:
+        # Native multi-shot decoding solves detector components separately.
+        # Keep the same graph, cuts and edge order for tie breaking. A true
+        # singleton can use a joint solve and must retain the full syndrome.
+        if count_only and len(events) > 1 and self.retry_mask.size:
+            events = events & self.retry_mask
         stream = _Stream(
             self.cache.graph,
             len(events),
@@ -353,16 +363,21 @@ class _AcceleratorReplay(ABC):
         pool: ThreadPoolExecutor | None,
         workers: int,
         defer: bool,
+        *,
+        count_only: bool = False,
     ) -> Callable[[], NDArray[np.uint8]]:
         # Preserve native multi-shot semantics for one unresolved row.
         rows = len(retry)
         if rows == 1 and batch_size > 1:
             retry = np.repeat(retry, 2, axis=0)
+        decode = (
+            partial(self._retry, count_only=True)
+            if count_only and self.retry_mask.size
+            else self._retry
+        )
         if defer and pool is not None:
-            return _submit_ranges(
-                retry, self._retry, pool, max(1, min(workers, rows // 48))
-            )
-        values = _decode_ranges(retry, self._retry, pool, workers, minimum=48)
+            return _submit_ranges(retry, decode, pool, max(1, min(workers, rows // 48)))
+        values = _decode_ranges(retry, decode, pool, workers, minimum=48)
         return lambda: values
 
     def submit_count(
@@ -423,7 +438,12 @@ class _AcceleratorReplay(ABC):
         retry = torch.index_select(packed, 0, indices).cpu().numpy()
         actual = (retry[:, width] >> 1) & 1
         join = self._schedule_retry(
-            np.ascontiguousarray(retry[:, :width]), len(packed), pool, workers, defer
+            np.ascontiguousarray(retry[:, :width]),
+            len(packed),
+            pool,
+            workers,
+            defer,
+            count_only=True,
         )
 
         def finish() -> int:

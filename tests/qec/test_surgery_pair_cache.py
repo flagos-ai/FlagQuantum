@@ -148,6 +148,7 @@ def test_cross_replay_reuse_and_release(
 def test_count_mask_is_charged_to_matching_table_budget() -> None:
     tables = replace(_value(), count_mask=torch.ones(2, dtype=torch.uint8))
     assert tables.size == 18
+    assert replace(tables, retry_mask=bytes(2)).size == 20
     store = _PairCache(budget=17)
     assert store.get(_key(), lambda: tables) is tables
     assert store.info()["bytes"] == 0

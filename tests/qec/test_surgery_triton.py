@@ -457,6 +457,8 @@ def test_count_projection_preserves_native_retries_and_full_decode() -> None:
     replay = _TritonReplay(graph, (8,), 2, 1)
     other = _TritonReplay(graph, (8,), 2, 1)
     assert replay.count_mask is other.count_mask
+    assert replay.retry_mask.tolist() == [240]
+    assert not replay.retry_mask.flags.writeable
     assert replay.count_mask is not None and replay.count_mask.tolist() == [240]
     events = np.arange(256, dtype=np.uint8).reshape(-1, 1)
     expected = replay._retry(events)
@@ -466,9 +468,10 @@ def test_count_projection_preserves_native_retries_and_full_decode() -> None:
     seen = []
 
     class Checked(_TritonReplay):
-        def _retry(self, rows: np.ndarray) -> np.ndarray:
+        def _retry(self, rows: np.ndarray, *, count_only: bool = False) -> np.ndarray:
+            assert count_only
             seen.extend(rows[:, 0].tolist())
-            return super()._retry(rows)
+            return super()._retry(rows, count_only=count_only)
 
     counter = Checked(graph, (8,), 2, 1)
     packed = torch.from_numpy(np.column_stack((events, events))).cuda()
@@ -484,3 +487,35 @@ def test_count_projection_preserves_native_retries_and_full_decode() -> None:
     np.testing.assert_array_equal(
         packed.cpu().numpy(), np.column_stack((events, events))
     )
+
+
+def test_native_count_retries_preserve_target_and_single_shot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    monkeypatch.setattr(_TritonReplay, "_prepare", lambda self: torch.device("cpu"))
+    replay = _TritonReplay(_two_squares(), (8,), 2, 1)
+    replay.retry_mask = np.array([240], dtype=np.uint8)
+    events = np.arange(256, dtype=np.uint8).reshape(-1, 1)
+    original = events.copy()
+    expected = replay._retry(events)
+    assert expected[3, 0] == 1
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for defer in (False, True):
+            counts = replay._schedule_retry(
+                events, 256, pool, 3, defer, count_only=True
+            )()
+            np.testing.assert_array_equal(counts[:, 1], expected[:, 1])
+            assert not counts[:, 0].any()
+            full = replay._schedule_retry(events, 256, pool, 3, defer)()
+            np.testing.assert_array_equal(full, expected)
+    # A real single shot keeps both components. A singleton retry from a
+    # larger batch uses two copies to retain native multi-shot semantics.
+    one = events[3:4]
+    single = replay._schedule_retry(one, 1, None, 1, False, count_only=True)()
+    np.testing.assert_array_equal(single, replay._retry(one))
+    padded = replay._schedule_retry(one, 2, None, 1, False, count_only=True)()
+    np.testing.assert_array_equal(padded, np.zeros((2, 2), dtype=np.uint8))
+    np.testing.assert_array_equal(events, original)

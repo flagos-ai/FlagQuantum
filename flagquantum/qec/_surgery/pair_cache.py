@@ -28,12 +28,14 @@ class _DeviceTables:
     plan: torch.Tensor
     block: int
     count_mask: torch.Tensor | None = None
+    retry_mask: bytes = b""
 
     @property
     def size(self) -> int:
         return (
             self.pairs.nbytes
             + self.plan.nbytes
+            + len(self.retry_mask)
             + (0 if self.count_mask is None else self.count_mask.nbytes)
         )
 

@@ -2565,11 +2565,18 @@ that observable. It follows physical detector edges across the entire
 graph, including edges that carry corrections to later windows. The
 shared boundary can absorb defects independently. A component is kept
 if any edge can toggle observable 1 or any visible detector lacks a
-finite path to the boundary in any window. The packed mask shares the
-matching table cache and its byte budget. Full predictions still use
-all detectors, and native retries always receive the original record.
-Consequently the fallback count for single-lane counting can be lower
-than for full predictions on the same records.
+finite path to the boundary in any window. The matching table cache
+accounts for both device and host copies of the packed mask.
+
+CPU retries start from the original records. For CUDA single-lane
+counts, native multi-shot decoding solves components independently,
+so the retry worker applies the same mask to a private copy. The
+decoder keeps the full graph, weight quantization, edge order and
+window schedule. A single retry from a larger batch retains the two
+copies used to preserve multi-shot semantics. A true single-shot solve
+can combine components and keeps all detectors. Full predictions also
+keep all detectors. The host mask only reduces retry work and does
+not affect which rows are sent back by the device.
 
 The shared path table stores one representative frame for each pair
 and up to two XOR differences from that frame. A single difference
