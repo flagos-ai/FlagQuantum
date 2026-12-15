@@ -1,5 +1,7 @@
 """Parity checks for complete packed records and causal window commits."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -106,3 +108,100 @@ def test_two_corrections_in_one_future_byte(backend: str) -> None:
     events[:, 1] = events[:, 0]
     decoder = _Stream(graph, len(events), 2, 1, backend=backend)
     assert not decoder.decode_packed_record(events, (8, 8, 8)).any()
+
+
+def test_native_record_keeps_packed_non_aligned_rounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    widths = (3, 5, 7, 4, 2)
+    graph = DecodingGraph(
+        21, 2, tuple(DecodingGraphEdge((i, 21), 0.01, (i % 2,)) for i in range(21))
+    )
+    cache = _WindowCache(graph)
+    rng = np.random.default_rng(115)
+    for shots in (37, 1, 13):
+        bits = rng.integers(2, size=(shots, 21), dtype=np.uint8)
+        expected = _reference(graph, widths, bits, 3, 1)
+        storage = np.zeros((shots, 5), dtype=np.uint8)
+        storage[:, 1:4] = np.packbits(bits, axis=1, bitorder="little")
+        decoder = _Stream(graph, shots, 3, 1, cache=cache, backend="native")
+
+        def unexpected(*args):
+            pytest.fail("native replay should consume the complete packet")
+
+        monkeypatch.setattr(decoder, "push", unexpected)
+        actual = decoder.decode_packed_record(storage[:, 1:4], widths)
+        np.testing.assert_array_equal(actual, expected)
+        assert decoder.start == 21
+
+
+def test_native_replay_cache_is_local_to_each_estimate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    pytest.importorskip("stim", minversion="1.16")
+    from flagquantum.experimental import qec
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    plan = _plan(distance=3, gates=2)
+    options = dict(
+        expected="0",
+        noise=0.001,
+        shots_by_order=(1, 32, 64, 128),
+        batch_shots=11,
+        target_width=1e-12,
+        seed=42,
+    )
+    original = _Stream.decode_packed_record
+    handles = []
+
+    def track(self, events, widths):
+        if self.backend == "native":
+            handles.append(self.cache.local.native)
+        return original(self, events, widths)
+
+    monkeypatch.setattr(_Stream, "decode_packed_record", track)
+    path = tmp_path / "native.json"
+    run = qec.estimate_surgery_stratified
+    first = run(plan, matching_backend="native", checkpoint=path, **options)
+    assert len(handles) > 1 and all(h is handles[0] for h in handles)
+    handle = handles[0]
+    handles.clear()
+    fresh = run(plan, matching_backend="native", **options)
+    assert fresh == first
+    assert handles[0] is not handle
+    reference = run(plan, matching_backend="pymatching", **options)
+    assert dict(first, matching_backend="pymatching") == reference
+    handles.clear()
+    assert run(plan, matching_backend="native", checkpoint=path, **options) == first
+    assert not handles
+    extended = run(
+        plan, matching_backend="native", checkpoint=path, extra_shots=64, **options
+    )
+    assert extended["stages"][: len(first["stages"])] == first["stages"]
+    assert extended["total_shots"] == first["total_shots"] + 64
+    assert handles and handles[0] is not handle
+
+
+def test_native_matching_keeps_certificate_fallback() -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    pytest.importorskip("stim", minversion="1.16")
+    from flagquantum.experimental import qec
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    plan = _plan(distance=7, gates=2)
+    opts = dict(
+        matching_backend="native",
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 32, 32, 64, 256, 128),
+        seed=2041,
+    )
+    requested = qec.estimate_surgery_stratified(
+        plan, refine_four="direct", direct_five=True, bound_eight=True, **opts
+    )
+    ordinary = qec.estimate_surgery_stratified(plan, **opts)
+    assert not requested["triple_certificate"]["certified"]
+    assert not requested["conditional_four"] and not requested["directed_five"]
+    assert requested["strata"] == ordinary["strata"]

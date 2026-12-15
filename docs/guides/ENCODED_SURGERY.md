@@ -2226,9 +2226,24 @@ same commit boundaries as the round stream. It skips rows with zero
 syndrome in that window and applies corrections to future endpoints
 in a private packed copy. Multiple toggles in one byte accumulate by
 XOR. Active isolated detectors still raise an error. Unaligned rounds
-and native matching follow the ordinary round stream. This internal
-optimization is independent of the `packed_effects` flag and requires
-no change to sampling options or checkpoints.
+use the ordinary PyMatching round stream.
+
+With `matching_backend="native"`, the Sparse Blossom packet reader
+accepts packed records even when rounds cross byte boundaries. Each
+batch starts a fresh syndrome stream. Batches of the same program in
+one estimate reuse the native matcher and its bounded window cache.
+The handle is private to the estimate and is rebuilt on resume. These
+optimizations are independent of the `packed_effects` flag.
+
+For an end-to-end comparison, use identical fixed per-order budgets,
+seed, noise, window, commit and batch size. Leave certification and
+directed sampling off. The triple certificate below requires a
+PyMatching graph. Requesting it with native matching records an
+unsuccessful check and retains ordinary sampling, including for orders
+that would otherwise use a directed sampler. Check `triple_certificate`
+and `conditional_four` when requesting those features. Agreement on
+sampled syndromes does not establish the certificate for another
+backend. Use separate checkpoints for different backends.
 
 For example, the distance-seven two-H execution model at noise 1e-6
 has 12,567 mechanisms. A budget of 78,958,461 for entry two covers all

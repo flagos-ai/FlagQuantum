@@ -33,6 +33,8 @@ from flagquantum.qec._surgery.vm import _Row, _validate_decoder
 if TYPE_CHECKING:
     import stim
 
+    from flagquantum.qec._surgery.stream import _WindowCache
+
 _Bits = NDArray[np.uint8]
 _Floats = NDArray[np.float64]
 
@@ -136,7 +138,13 @@ class _Layout(_LanePlan):
     ideal: stim.Circuit
     models: list[tuple[_Program, stim.DetectorErrorModel]]
 
+    replay_caches: dict[_Program, _WindowCache]
+
     def _warm(self, program: _Program) -> None:
+        # Sequential replay batches share compiled windows, never a live
+        # syndrome stream or a native matcher from a different experiment.
+        if program.backend == "native" and program not in self.replay_caches:
+            self.replay_caches[program] = program.cache.fork(None)
         self.models.append((program, _model(program)))
 
     def _hadamard(self, q: int) -> None:
@@ -170,6 +178,7 @@ class _Layout(_LanePlan):
         vm.packed_effects = packed_effects
         vm.errors = bits
         vm.models = self.models
+        vm.replay_caches = self.replay_caches
         for event in events:
             vm.dispatch(event)
         vm.result()
@@ -183,6 +192,7 @@ class _Replay(_DecodingVM):
 
     errors: _Bits
     models: list[tuple[_Program, stim.DetectorErrorModel]]
+    replay_caches: dict[_Program, _WindowCache]
     packed_effects = False
     cursor = 0
     offset = 0
@@ -217,6 +227,7 @@ class _Replay(_DecodingVM):
                 actual, axis=1, count=model.num_observables, bitorder="little"
             ),
             packed=True,
+            replay_cache=self.replay_caches.get(program),
         )
 
     def _correct(self, ctx: _Row, q: int, offset: int = 0) -> None:
@@ -501,6 +512,7 @@ def estimate_surgery_stratified(
     layout.matching_backend = matching_backend
     layout.ideal = stim.Circuit()
     layout.models = []
+    layout.replay_caches = {}
     for event in events:
         layout.dispatch(event)
     layout._finish_plan()

@@ -23,7 +23,7 @@ from flagquantum.qec._surgery.parallel import _Parallel
 from flagquantum.qec._surgery.paths import _Directed
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
-from flagquantum.qec._surgery.stream import _Stream
+from flagquantum.qec._surgery.stream import _Stream, _WindowCache
 from flagquantum.qec._surgery.vm import _Row, _validate_decoder
 
 if TYPE_CHECKING:
@@ -242,16 +242,21 @@ class _DecodingVM(_Parallel):
         actual: _Bits,
         *,
         packed: bool = False,
+        replay_cache: _WindowCache | None = None,
     ) -> Future:
         # Use the nominal decoder even on tilted trajectories.
+        if replay_cache is None:
+            replay_cache = (
+                program.cache
+                if program.backend == "pymatching"
+                else program.cache.fork(None)
+            )
         decoder = _Stream(
             program.graph,
             len(rows),
             self.window,
             self.commit,
-            cache=program.cache
-            if program.backend == "pymatching"
-            else program.cache.fork(None),
+            cache=replay_cache,
             backend=program.backend,
         )
         if packed:

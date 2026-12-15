@@ -321,7 +321,12 @@ class _Stream:
             or events.shape != (self.shots, (total + 7) // 8)
         ):
             raise ValueError("incomplete detector stream")
-        if self.backend != "pymatching" or any(w % 8 for w in widths):
+        if self.backend == "native":
+            # The native packet reader accepts non-byte-aligned rounds
+            # and advances exactly the same causal cuts as separate pushes.
+            self.push_packed(events.tobytes(), widths)
+            return self.finish()
+        if any(w % 8 for w in widths):
             dense = np.unpackbits(events, axis=1, count=total, bitorder="little")
             start = 0
             for width in widths:
