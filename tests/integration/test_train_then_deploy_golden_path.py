@@ -183,3 +183,15 @@ def test_preflight_rejects_wrong_phase_even_with_identical_energy() -> None:
     valid = create_deployment_package(bound, backend=backend, shots=1024)
     with pytest.raises(ValueError, match="final VQE energy"):
         verify_compiled_vqe(bound, valid, observable, torch.tensor(-1.0))
+
+
+def test_ansatz_preserves_the_parameter_binding_contract() -> None:
+    import torch
+
+    from examples.training import train_parameterized_circuit_then_deploy as example
+
+    values = torch.tensor([0.2, -0.1, 0.3], requires_grad=True)
+    bound = example.ansatz(values)
+    assert bound.n_qubits == 2
+    with pytest.raises(ValueError):
+        example.ansatz(values[:2])

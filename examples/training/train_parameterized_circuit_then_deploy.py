@@ -42,6 +42,17 @@ def circuit_template() -> fq.Circuit:
     return circuit
 
 
+def ansatz(parameters: torch.Tensor) -> fq.Circuit:
+    """Bind concrete parameter tensors for differentiable training."""
+
+    return circuit_template().bind_parameters(
+        {
+            parameter: value
+            for parameter, value in zip(PARAMETERS, parameters, strict=True)
+        }
+    )
+
+
 def main() -> None:
     observable = (fq.Z(0) @ fq.Z(1)) + 0.2 * fq.Z(0)
     hamiltonian = Hamiltonian.from_observable(observable)
