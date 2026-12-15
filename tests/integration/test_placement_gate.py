@@ -561,3 +561,27 @@ def test_gate_separates_resource_score_from_elapsed_time():
     assert not result["failures"]
     with pytest.raises(ValueError, match="objective"):
         gate.score([candidate[0], baseline[0]], baseline, gate.Limits())
+
+
+@pytest.mark.parametrize("shots", ["0", "65537"])
+def test_invalid_sparse_shots_fail_before_trace_creation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shots: str
+) -> None:
+    root = tmp_path / "trace"
+    with pytest.raises(SystemExit) as exc:
+        benchmark.measure(
+            root,
+            tmp_path / "missing",
+            2,
+            ["--sparse-distance", "9", "--sparse-shots", shots],
+            None,
+        )
+    assert exc.value.code == 2
+    assert "--sparse-shots: expected 1..65536" in capsys.readouterr().err
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("shots", [1, 65536])
+def test_sparse_shot_limits_are_inclusive(shots: int) -> None:
+    args = benchmark.arguments().parse_args(["--sparse-shots", str(shots)])
+    assert args.sparse_shots == shots

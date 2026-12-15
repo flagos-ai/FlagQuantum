@@ -257,6 +257,9 @@ observations for a retrospective accuracy estimate.
 
 ### Compare paired placement runs
 
+The workflow accepts 1 through 65,536 sparse shots per basis. The shared
+parser checks `--sparse-shots` before scheduling workers or creating a trace.
+
 Use a private directory of verified scheduler receipts and a fresh output
 path. Reserve two matching CUDA devices by full UUID as described above.
 Use the same environment that created the history. The following example

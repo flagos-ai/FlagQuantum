@@ -4,6 +4,13 @@ import argparse
 from pathlib import Path
 
 
+def _sparse_shots(value: str) -> int:
+    shots = int(value)
+    if not 1 <= shots <= 65536:
+        raise argparse.ArgumentTypeError("expected 1..65536 shots per basis")
+    return shots
+
+
 def arguments() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
@@ -30,7 +37,9 @@ def arguments() -> argparse.ArgumentParser:
         help="Enable a separate sharded circuit-level memory study",
     )
     parser.add_argument("--sparse-rounds", type=int)
-    parser.add_argument("--sparse-shots", type=int)
+    parser.add_argument(
+        "--sparse-shots", type=_sparse_shots, help="Shots per basis (1..65536)"
+    )
     parser.add_argument(
         "--sparse-autotune",
         action="store_true",
