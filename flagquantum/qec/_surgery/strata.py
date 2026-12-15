@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery.allocation import _plan_allocation
 from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
@@ -206,6 +207,8 @@ def _sample_directed(
     budget: int,
     batch: int,
     alpha: float,
+    pilot: bool,
+    eight_shots: int | None,
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
     order = 5 if isinstance(law, _Five) else 4
@@ -215,7 +218,8 @@ def _sample_directed(
         ("corrected", 0, reference),
     ]
     if isinstance(law, _Four) and law.eight is not None:
-        eight_shots = max(1, budget // (4 if law.support is not None else 32))
+        if eight_shots is None:
+            eight_shots = max(1, budget // (4 if law.support is not None else 32))
         groups[1] = ("other_visible", budget - eight_shots, 0.0)
         groups.append(("length_eight", eight_shots, 0.0))
     rows = []
@@ -223,7 +227,9 @@ def _sample_directed(
         hits = 0
         if n:
             rng = np.random.default_rng(
-                np.random.SeedSequence(layout.seed, spawn_key=(order, i))
+                np.random.SeedSequence(
+                    layout.seed, spawn_key=(order, 0, i) if pilot else (order, i)
+                )
             )
             draw = (
                 law.eight.draw
@@ -300,6 +306,7 @@ def estimate_surgery_stratified(
     split_eight: bool = False,
     bound_four: bool = False,
     direct_five: bool = False,
+    adaptive: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -329,6 +336,10 @@ def estimate_surgery_stratified(
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.
+        adaptive: Pool sampled budgets across orders and subgroups. Spend
+            up to 1/32 on an independent pilot and use the rest for inference.
+            Exact rows retain their original costs. Combine with direct_five
+            to include the directed fourth- and fifth-order samplers.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -340,6 +351,9 @@ def estimate_surgery_stratified(
         Per-order conditional rates and weighted contributions, their partial
         sum and simultaneous bounds including all unexamined tail mass.
         Each row reports whether it used packed_effects for exact replay.
+        With adaptive=True, allocation reports pilot and inference counts
+        per sampled group. total_shots includes pilots, whereas strata
+        report inference counts only.
     """
     import stim
 
@@ -354,6 +368,8 @@ def estimate_surgery_stratified(
         raise ValueError("bound_four must be boolean")
     if type(direct_five) is not bool:
         raise ValueError("direct_five must be boolean")
+    if type(adaptive) is not bool:
+        raise ValueError("adaptive must be boolean")
     bound_four = bound_four or direct_five
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
@@ -454,51 +470,31 @@ def estimate_surgery_stratified(
     log_empty = float(np.log1p(-p).sum())
     if not proved and any(exact[1:3]):
         effects = _effects(layout.models, len(p))
-    strata: list[_Row] = []
-    for k, budget in enumerate(budgets):
-        if proved and 1 <= k <= 3:
-            # A corrected trajectory has the same output as the zero-fault
-            # reference, which may itself disagree with the user's expectation.
-            rate = strata[0]["conditional_rate"]
-            mass = masses[k]
-            strata.append(
-                dict(
-                    order=k,
-                    mass=mass,
-                    shots=0,
-                    failures=0,
-                    exact=True,
-                    certified_patterns=sizes[k],
-                    packed_effects=False,
-                    conditional_rate=rate,
-                    conditional_lower=rate,
-                    conditional_upper=rate,
-                    contribution=mass * rate,
-                    lower=mass * rate,
-                    upper=mass * rate,
-                )
-            )
-            continue
+
+    def run_order(
+        k: int, budget: int, eight_shots: int | None, *, pilot: bool = False
+    ) -> _Row:
         directed = four if k == 4 else five if k == 5 else None
         if directed is not None and effects is not None:
-            strata.append(
-                _sample_directed(
-                    directed,
-                    layout,
-                    plan,
-                    events,
-                    effects,
-                    int((signs[0] < 0) ^ target[0]),
-                    strata[0]["conditional_rate"],
-                    masses[k],
-                    budget,
-                    batch_shots,
-                    alpha,
-                )
+            return _sample_directed(
+                directed,
+                layout,
+                plan,
+                events,
+                effects,
+                int((signs[0] < 0) ^ target[0]),
+                strata[0]["conditional_rate"],
+                masses[k],
+                budget,
+                batch_shots,
+                alpha,
+                pilot,
+                eight_shots,
             )
-            continue
         n = sizes[k] if exact[k] else budget
-        rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(k,)))
+        rng = np.random.default_rng(
+            np.random.SeedSequence(seed, spawn_key=(k, 0) if pilot else (k,))
+        )
         sampler = (
             layout.ideal.compile_sampler(seed=int(rng.integers(2**63)))
             if not certain
@@ -550,24 +546,81 @@ def estimate_surgery_stratified(
             rate = hits / n
             lo, hi = _interval(hits, n, alpha)
         mass = masses[k]
-        strata.append(
-            dict(
-                order=k,
-                mass=mass,
-                shots=n,
-                failures=hits,
-                exact=exact[k],
-                packed_effects=packed,
-                conditional_rate=rate,
-                conditional_lower=lo,
-                conditional_upper=hi,
-                contribution=mass * rate,
-                lower=mass * lo,
-                upper=mass * hi,
-            )
+        return dict(
+            order=k,
+            mass=mass,
+            shots=n,
+            failures=hits,
+            exact=exact[k],
+            packed_effects=packed,
+            conditional_rate=rate,
+            conditional_lower=lo,
+            conditional_upper=hi,
+            contribution=mass * rate,
+            lower=mass * lo,
+            upper=mass * hi,
         )
+
+    # Directed rows, including pilot rows, need the actual zero-fault
+    # reference because a static Pauli frame may change the readout.
+    strata: list[_Row] = []
+    if exact[0]:
+        strata.append(run_order(0, budgets[0], None))
+    allocation: list[_Row] = []
+    if adaptive:
+        allocation = _plan_allocation(
+            budgets,
+            exact,
+            eight_active,
+            alpha,
+            lambda k, n, extra: run_order(k, n, extra, pilot=True),
+        )
+    pilot_shots = sum(r["pilot_shots"] for r in allocation)
+    assigned: dict[int, int] = {}
+    eight_count = None
+    for row in allocation:
+        k = row["order"]
+        assigned[k] = assigned.get(k, 0) + row["shots"]
+        if row["subgroup"] == "length_eight":
+            eight_count = row["shots"]
+
+    for k in range(len(strata), len(budgets)):
+        budget = budgets[k]
+        if proved and 1 <= k <= 3:
+            # A corrected trajectory has the same output as the zero-fault
+            # reference, which may itself disagree with the user's expectation.
+            rate = strata[0]["conditional_rate"]
+            mass = masses[k]
+            strata.append(
+                dict(
+                    order=k,
+                    mass=mass,
+                    shots=0,
+                    failures=0,
+                    exact=True,
+                    certified_patterns=sizes[k],
+                    packed_effects=False,
+                    conditional_rate=rate,
+                    conditional_lower=rate,
+                    conditional_upper=rate,
+                    contribution=mass * rate,
+                    lower=mass * rate,
+                    upper=mass * rate,
+                )
+            )
+            continue
+        strata.append(run_order(k, assigned.get(k, budget), eight_count))
     return dict(
         strata=strata,
+        **(
+            {
+                "adaptive": bool(allocation),
+                "allocation": allocation,
+                "pilot_shots": pilot_shots,
+            }
+            if adaptive
+            else {}
+        ),
         **({"directed_five": five is not None} if direct_five else {}),
         **(
             {"bound_four": four is not None and four.support is not None}
@@ -583,7 +636,7 @@ def estimate_surgery_stratified(
         covered_failure_rate=math.fsum(x["contribution"] for x in strata),
         lower=min(1.0, math.fsum(x["lower"] for x in strata)),
         upper=min(1.0, math.fsum([tail, *(x["upper"] for x in strata)])),
-        total_shots=sum(x["shots"] for x in strata),
+        total_shots=pilot_shots + sum(x["shots"] for x in strata),
         shots_by_order=list(shots_by_order),
         confidence=confidence,
         stratum_confidence=1 - alpha if sampled else None,

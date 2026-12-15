@@ -768,3 +768,97 @@ def test_direct_five_fallback_and_validation() -> None:
     assert result == qec.estimate_surgery_stratified(plan, bound_four=True, **opts)
     with pytest.raises(ValueError, match="direct_five"):
         qec.estimate_surgery_stratified(plan, direct_five=1, **opts)
+
+
+def test_adaptive_pilot_is_charged_and_excluded_from_inference() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    opts = dict(expected="0", noise=0.001, batch_shots=37, seed=92)
+    result = qec.estimate_surgery_stratified(
+        plan, shots_by_order=(1, 96, 160), adaptive=True, **opts
+    )
+    assert result["adaptive"] and result["pilot_shots"] == 8
+    assert result["total_shots"] == 257
+    assert [r["order"] for r in result["allocation"]] == [1, 2]
+    assert all(
+        r["pilot_shots"] == 4 and r["subgroup"] is None for r in result["allocation"]
+    )
+    counts = tuple(r["shots"] for r in result["strata"])
+    assert sum(counts) == 249 and counts[0] == 1
+    assert counts[1] > counts[2] > 0
+    fixed = qec.estimate_surgery_stratified(plan, shots_by_order=counts, **opts)
+    assert fixed["strata"] == result["strata"]
+    assert fixed["lower"] == result["lower"] and fixed["upper"] == result["upper"]
+    assert "allocation" not in fixed
+
+
+def test_adaptive_intrinsic_randomness_and_pooled_budget() -> None:
+    plan = _plan(fq.Circuit(1).h(0))
+    opts = dict(expected="1", noise=1e-5, adaptive=True, batch_shots=63)
+    first = qec.estimate_surgery_stratified(plan, shots_by_order=(64, 960), **opts)
+    second = qec.estimate_surgery_stratified(plan, shots_by_order=(960, 64), **opts)
+    assert first["allocation"] == second["allocation"]
+    assert first["strata"] == second["strata"]
+    assert first["allocation"][0]["order"] == 0
+    assert first["pilot_shots"] == 32 and first["total_shots"] == 1024
+    assert first["lower"] < 0.5 < first["upper"]
+
+
+def test_adaptive_directed_subgroups_and_pauli_reference() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0).x(0), 7)
+    opts = dict(
+        noise=1e-6,
+        shots_by_order=(1, 16, 16, 16, 1024, 256, 128),
+        direct_five=True,
+        adaptive=True,
+        batch_shots=64,
+    )
+    r = qec.estimate_surgery_stratified(plan, expected="1", **opts)
+    assert r["adaptive"] and r["directed_five"]
+    assert r["total_shots"] == 1409 and r["pilot_shots"] == 44
+    assert [g["subgroup"] for g in r["allocation"]] == [
+        "other_visible",
+        "length_eight",
+        "residual",
+        None,
+    ]
+    assert r["strata"][0]["conditional_rate"] == 0
+    assert r["strata"][4]["subgroups"][2]["conditional_rate"] == 0
+    assert [g["shots"] for g in r["allocation"]] == [
+        r["strata"][4]["subgroups"][1]["shots"],
+        r["strata"][4]["subgroups"][3]["shots"],
+        r["strata"][5]["shots"],
+        r["strata"][6]["shots"],
+    ]
+    assert r["total_shots"] == r["pilot_shots"] + sum(t["shots"] for t in r["strata"])
+    other = qec.estimate_surgery_stratified(plan, expected="0", **opts)
+    for a, b in zip(r["allocation"], other["allocation"], strict=True):
+        assert a["shots"] == b["shots"] > 0
+        assert a["pilot_failures"] + b["pilot_failures"] == a["pilot_shots"]
+    for a, b in zip(r["strata"], other["strata"], strict=True):
+        assert a["conditional_rate"] + b["conditional_rate"] == pytest.approx(1)
+
+
+def test_adaptive_fallback_and_validation() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    for budget in ((1,), (1, 128), (1, 20, 43)):
+        opts = dict(expected="0", noise=1e-6, shots_by_order=budget)
+        result = qec.estimate_surgery_stratified(plan, adaptive=True, **opts)
+        assert not result.pop("adaptive")
+        assert result.pop("allocation") == [] and result.pop("pilot_shots") == 0
+        assert result == qec.estimate_surgery_stratified(plan, **opts)
+    with pytest.raises(ValueError, match="adaptive"):
+        qec.estimate_surgery_stratified(plan, adaptive=1, **opts)
+
+
+def test_allocation_reacts_to_variance_without_starving_zero_hits() -> None:
+    from flagquantum.qec._surgery.allocation import _allocate
+
+    rows = [
+        dict(mass=mass, pilot_shots=100, pilot_failures=hits)
+        for mass, hits in ((0.2, 0), (0.2, 50), (0.2, 100), (0.0, 0))
+    ]
+    _allocate(rows, 10**7, 0.01)
+    a, b, c, d = [r["shots"] for r in rows]
+    assert a + b + c + d == 10**7
+    assert b > a > 1 and d == 1
+    assert a == pytest.approx(c, rel=0.01)

@@ -2528,6 +2528,69 @@ The resulting independent mixture uses one binomial interval allocation
 and the full fifth-order budget. Use the weighted contribution when
 combining orders. The raw failure count describes residual draws only.
 
+### Allocating a pooled budget with an independent pilot
+
+Set `adaptive=True` to let the estimator redistribute shots between
+sampled orders and their sampled subgroups. This option is independent
+of the proof and directed sampling options. For example, use both
+options on the distance-seven plan above.
+
+```python
+result = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6,
+    direct_five=True, adaptive=True,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 65536, 8192),
+    batch_shots=2048, seed=2041,
+)
+for row in result["allocation"]:
+    print(row["order"], row["subgroup"], row["pilot_shots"],
+          row["pilot_failures"], row["shots"])
+assert result["total_shots"] == result["pilot_shots"] + sum(
+    row["shots"] for row in result["strata"]
+)
+```
+
+Eligibility for full enumeration and proofs is determined from the
+original `shots_by_order` request. Exact orders retain their actual
+costs. The estimator pools the budgets for all remaining orders. If
+the fourth-order split is active, the two sampled groups participate
+separately. The fifth-order residual mixture remains one group. The
+pool replaces the fixed fractions described above.
+
+With B pooled shots and G sampled groups, each group gets
+`min(4096, B // (32 * G))` pilot shots. If G is below two or the pilot
+would be empty, the original allocation is used, `adaptive` is false,
+`pilot_shots` is zero and `allocation` is empty. Omitting the option
+preserves the fixed-budget output format.
+
+For a group of unconditional mass m, pilot mismatch fraction p and
+planned inference size n, the allocation heuristic estimates the
+contribution to the interval width as
+
+```text
+m * sqrt((a/n)^2 + 4*z^2*p*(1-p)/n)
+```
+
+Here a is the negative natural logarithm of half the per-group error
+probability and z is the corresponding upper standard normal quantile.
+The first term approximates the zero-hit limit. Each group starts with
+one inference shot. The group with the largest predicted marginal
+reduction gets the next increment, approximately 1/128 of its current
+size rounded down, with at least one shot and capped by the remaining
+budget. A pilot with no failures can still receive substantial budget.
+
+Pilot draws use separate random streams. Once allocation is fixed, only
+fresh inference draws enter the point estimates and Clopper–Pearson
+intervals. Conditional on the pilot, the same simultaneous coverage
+argument and unexamined tail bound apply. The width model is used only
+for planning. Rare events missed by a short pilot and ordinary sampling
+variation can yield wider intervals than a fixed allocation.
+
+The returned `shots_by_order` preserves the request. When adaptive
+allocation runs, `allocation` records each sampled group's order,
+subgroup name (or `None`), unconditional mass, pilot shots, pilot
+failures and inference shots. The stratum and subgroup counts exclude
+pilot draws. The overall `total_shots` includes them.
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to
