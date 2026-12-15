@@ -391,6 +391,9 @@ def test_ordinary_budget_counts_matrix_children() -> None:
         "flagquantum/runtime/unified.py",
         "flagquantum/qec/decoders/_ai/joint_osd.py",
         "examples/training/_probe_history.py",
+        "examples/training/placement_gate.py",
+        "examples/training/placement_benchmark.py",
+        "flagquantum/runtime/_placement_policy.py",
     ],
 )
 def test_workflow_changes_select_cpu_and_qec(path: str) -> None:
@@ -408,3 +411,4 @@ def test_workflow_changes_select_cpu_and_qec(path: str) -> None:
     ]
     assert files.count("tests/integration/test_workflow_contract.py") == 1
     assert "tests/integration/test_sparse_runtime.py" in files
+    assert files.count("tests/integration/test_placement_gate.py") == 1

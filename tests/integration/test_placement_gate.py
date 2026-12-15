@@ -1,0 +1,200 @@
+"""CPU contracts for paired placement measurement and regression decisions."""
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from examples.training import placement_benchmark as benchmark
+from examples.training import placement_gate as gate
+
+pytestmark = pytest.mark.benchmark_contract
+
+
+def test_gate_does_not_average_away_regressions():
+    candidate = [gate.Launch(2, 13, 10, 2, True)] * 2
+    baseline = [gate.Launch(1, 12, 11.5, 0, False)] * 2
+    result = gate.score(candidate, baseline, gate.Limits())
+    assert result["preferred_cards"] == 2
+    assert result["accuracy"] == 1
+    assert result["failures"] == ["net_time", "probe_cost", "negative_transfer"]
+    result = gate.score(baseline, candidate, gate.Limits())
+    assert result["failures"] == ["placement_accuracy"]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1, True, 0, 1.5])
+def test_invalid_cost_or_incomplete_trace(bad):
+    with pytest.raises(ValueError):
+        gate.score(
+            [gate.Launch(2, bad, 2, 0, False)] * 2,
+            [gate.Launch(1, 3, 2, 0, False)] * 2,
+            gate.Limits(),
+        )
+
+
+def test_no_oracle_without_both_widths():
+    group = [gate.Launch(2, 12, 10, 0, False)] * 2
+    with pytest.raises(ValueError, match="each width"):
+        gate.score(group, group, gate.Limits())
+
+
+def test_measure_and_audit(tmp_path, monkeypatch, capsys):
+    seed = tmp_path / "history" / "shared" / "receipt.json"
+    seed.parent.mkdir(parents=True)
+    seed.write_text("{}")
+    trace = tmp_path / "trace"
+    launches = []
+    clock = [0.0]
+    monkeypatch.setattr(benchmark.time, "perf_counter", lambda: clock[0])
+
+    def worker(command, check):
+        assert check
+
+        def option(name):
+            return command[command.index(name) + 1]
+
+        arm = option("--probe")
+        horizon = int(option("--expected-runs"))
+        launches.append((arm, horizon))
+        folder = Path(option("--runs")) / str(len(launches))
+        folder.mkdir()
+        width = 1 if arm == "auto" else 2
+        elapsed = 10 if width == 1 else 13
+        paid = arm == "auto" and horizon == 2
+        clock[0] += elapsed + int(paid)
+        row = dict(
+            status="verified",
+            width=width,
+            finished=clock[0],
+            seconds=elapsed,
+            profile=dict(workflow=dict(sparse_shots=100)),
+            probe=dict(status="measured" if paid else "skipped", seconds=int(paid)),
+            economics=dict(transfer=dict(reason="applied")) if paid else None,
+        )
+        (folder / "receipt.json").write_text(json.dumps(row))
+        digest = hashlib.sha256(b"test").hexdigest()
+        for name in ("verified.qasm", "sparse_x.stim", "sparse_z.stim"):
+            (folder / name).write_bytes(b"test")
+        basis = dict(
+            shots=100,
+            placements=[dict(shots=100 // width) for _ in range(width)],
+            sha256=digest,
+            input_sha256=digest,
+            prediction_sha256=digest,
+            errors=0,
+            raw_flips=0,
+        )
+        report = dict(
+            placement=dict(world_size=width, training_and_decoder="cuda"),
+            training=dict(sharded=width == 2),
+            sparse_memory=dict(world_size=width, bases=dict(x=basis, z=basis)),
+            verification=dict(fidelity=1, energy=0),
+            deployment=dict(qasm_sha256=digest),
+        )
+        (folder / "report.json").write_text(json.dumps(report))
+
+    monkeypatch.setattr(benchmark.subprocess, "run", worker)
+    benchmark.measure(trace, seed.parents[1], 2, ["--sparse-distance", "7"], 10.95)
+    assert launches == [("auto", 2), ("off", 2), ("off", 1), ("auto", 1)]
+    assert seed.read_text() == "{}"
+    argv = ["gate", "--case", str(trace), "auto", "off"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert gate.main() == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["negative_transfer_rate"] == 0
+    assert summary["cases"][0]["candidate_seconds"] == 21
+    monkeypatch.setattr(sys, "argv", argv + ["--min-saved-percent", "25"])
+    assert gate.main() == 1
+    assert json.loads(capsys.readouterr().out)["cases"][0]["failures"] == ["net_time"]
+    (trace / "auto" / "1" / "verified.qasm").write_bytes(b"tamper")
+    with pytest.raises(SystemExit) as exc:
+        gate.main()
+    assert exc.value.code == 2
+
+
+def test_cold_decision_replay():
+    """Check the current policy on fixed, rounded paired timings, without a GPU."""
+    from dataclasses import asdict
+
+    from examples.training._probe_history import transfer_gain
+    from flagquantum.runtime._placement_policy import (
+        DeviceLoad,
+        Workload,
+        calibrated_times,
+        choose_placement,
+        probe_budget,
+        probe_reason,
+    )
+
+    devices = [DeviceLoad(k, "test", "1", 80000, 0) for k in ("a", "b")]
+    target = Workload(7, 5, 132, 512)
+    shots = 35001
+    refs = {
+        Workload(11, 6, 120, 512): {shots: ([25.90] * 2, [22.45] * 2)},
+        Workload(7, 3, 256, 256): {shots: ([11.54] * 2, [14.57] * 2)},
+    }
+    options = dict(workload=target, workspace_mib=512, profiles=refs, shots=shots)
+    initial = choose_placement(devices, **options)
+    assert probe_reason(initial, target, shots) == "uncertain_transfer"
+    assert len(initial.devices) == 2
+    before = probe_budget(initial, shots, expected_runs=18, cost_hint=10.95)
+    assert not before.allow_new
+    records = [
+        dict(
+            finished=i,
+            profile=dict(workflow=dict(sparse_shots=32769)),
+            width=w,
+            seconds=t,
+        )
+        for i, (w, t) in enumerate(((2, 16), (1, 14), (1, 14), (2, 16)))
+    ]
+    records[0].update(
+        single=[],
+        dual=[],
+        assessment="uncertain_transfer",
+        decision=asdict(initial),
+        economics=dict(
+            action="skip_cost", feedback_limits=[0, None], opportunity_per_run=0.5
+        ),
+    )
+    evidence = transfer_gain(
+        target,
+        {Workload(7, 5, 128, 512): records, Workload(7, 6, 140, 512): records},
+        initial,
+        shots,
+        before.feedback_limits,
+    )
+    after = probe_budget(
+        initial,
+        shots,
+        expected_runs=18,
+        cost_hint=10.95,
+        transfer_factor=evidence.multiplier,
+    )
+    assert after.allow_new and after.minimum_runs == 18
+    calibration = calibrated_times(initial, shots, [[0.148, 0.464]] * 4)
+    groups = []
+    for corrected in (True, False):
+        group = []
+        samples = ([], [])
+        for i in range(18):
+            plan = choose_placement(
+                devices,
+                **options,
+                single=samples[0],
+                dual=samples[1],
+                calibration=calibration if corrected else None,
+            )
+            width = len(plan.devices)
+            worker = 14 if width == 1 else 16
+            samples[width - 1].append(worker)
+            probe = 11 if corrected and i == 0 else 0
+            group.append(
+                gate.Launch(width, worker + probe, worker, probe, corrected and i == 0)
+            )
+        groups.append(group)
+    result = gate.score(*groups, gate.Limits(min_saved_percent=5))
+    assert result["failures"] == [] and result["accuracy"] == 1
+    assert result["probe_seconds"] == 11

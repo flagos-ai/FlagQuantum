@@ -175,6 +175,58 @@ weights and the measured endpoints. An empty list means this estimate
 did not use other configurations. Latency can change sharply at batch
 boundaries. Check new regions with direct trials.
 
+### Compare paired placement runs
+
+Use a private directory of verified scheduler receipts and a fresh output
+path. Reserve two matching CUDA devices by full UUID as described above.
+Use the same environment that created the history. The following example
+compares automatic calibration with disabled probing. It starts 36 worker
+jobs and may launch additional timing probes.
+
+```bash
+export PYTHONPATH=.:tools/validation/src OMP_NUM_THREADS=1
+python -m examples.training.placement_benchmark \
+  --history run/history --output run/comparison --pairs 18 \
+  --probe-cost-seconds 10.95 -- --distance 3 --rounds 2 --shots 129 \
+  --pilot-shots 64 --logical --circuit-pauli --sparse-distance 7 \
+  --sparse-rounds 5 --sparse-shots 35001 --sparse-batch-size 132 \
+  --sparse-workspace-mib 512 --sparse-balance --sparse-balance-interval auto
+python -m examples.training.placement_gate --case run/comparison auto off
+```
+
+The example cost is a planning hint. Use an estimate appropriate for the
+allocation. Each arm starts with a copy of the same receipt history and
+receives feedback only from its own launches. Order alternates by pair.
+The decreasing horizon counts independent launches. Wall time includes
+probe time, process setup and verification. The second command rechecks
+the saved trace on CPU. Keep traces private since profiles identify local
+paths and devices.
+
+Expect a JSON summary. Supply one or more `--case DIRECTORY CANDIDATE BASELINE`
+triples, each with its own directory. Use distinct Python identifiers for
+the arm names. Each trace needs times.json in chronological order, one
+row of [arm, remaining launches, cards, elapsed seconds] per launch, and
+the matching scheduler output folders under each named arm. Start with
+the candidate. Keep seed receipts separate from measured reports.
+
+By default each case must avoid a wall-time regression, agree on at least
+90 percent of candidate launches with the measured width preference, and
+spend at most 10 percent of candidate wall time probing. Override these
+operating thresholds using `--min-saved-percent`, `--min-accuracy` and
+`--max-probe-fraction`. The preference uses pooled worker medians and the
+same 8 percent dual advantage rule. It is a retrospective consistency
+check sensitive to load and selection bias. It requires two observations
+at each width. If both policies always choose the same width, the trace
+cannot establish that preference and the gate returns an input error.
+
+Negative transfer rate counts slower comparisons among cases that actually
+applied a transfer adjustment. It is null when none applied. A case can
+fail independently of the average. Exit codes are 0 for pass, 1 for a
+threshold failure and 2 for invalid or insufficient evidence when auditing.
+The focused PR tests replay deterministic decisions and exercise malformed
+traces on CPU. Hardware timings require an explicit benchmark run and do
+not form a release or scalability claim.
+
 ### Budgeting calibration across launches
 
 Pass `--expected-runs N` before the workflow separator. Count the
