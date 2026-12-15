@@ -56,6 +56,10 @@ _Bits = NDArray[np.uint8]
 _Floats = NDArray[np.float64]
 
 
+class _CudaTailError(ValueError):
+    """The omitted tail leaves no width for CUDA sampling uncertainty."""
+
+
 def _masses(p: _Floats, stop: int) -> tuple[list[float], float]:
     """Poisson-binomial recurrence with an absorbing overflow bin."""
     mass = [1.0] + [0.0] * stop
@@ -650,7 +654,8 @@ def estimate_surgery_stratified(
         extra_shots: Cumulative additional sampled budget above the original
             cap for an exhausted checkpoint. Omit to keep the saved cap.
         auto_extend: With target_width, extend the cutoff before sampling
-            if the omitted tail exceeds the target. Share the original
+            if the omitted tail exceeds the target. CUDA can extend order four
+            to five and rejects a fifth-order tail at or above the target. Share the original
             budget across all sampled orders, including the new ones.
         tilted: With target_width, True selects a fixed odds-ratio grid.
             "multiscale" reserves error for finer scales on future draws.
@@ -797,12 +802,11 @@ def estimate_surgery_stratified(
         or not direct_four
         or ((adaptive or target_width is not None) and decoder_devices is None)
         or checkpoint is not None
-        or auto_extend
         or refine_four
         or bound_eight
     ):
         raise ValueError(
-            "CUDA sampling_device requires CUDA decoding, directed budgets, default effects and no CPU sampling workers, refinements, checkpoints or auto-extension. Adaptive sampling requires decoder_devices"
+            "CUDA sampling_device requires CUDA decoding, directed budgets, default effects and no CPU sampling workers, refinements or checkpoints. Adaptive sampling requires decoder_devices"
         )
     if sampling_workers and not direct_four:
         raise ValueError("sampling_workers requires directed sampling")
@@ -837,19 +841,36 @@ def estimate_surgery_stratified(
     budgets = shots_by_order[: len(ids) + 1]
     initial = len(budgets) - 1
     cap = sum(budgets)
-    if reuse_lane:
+
+    def masses_at(order: int) -> tuple[list[float], float]:
+        if not reuse_lane:
+            return _masses(p[ids], order)
         token = layout.models[0][0].preparation_token
         masses, tail = _prepare(
-            ("masses", token, initial), lambda: _masses(p[ids], initial)
+            ("masses", token, order), lambda: _masses(p[ids], order)
         )
-        masses = masses.copy()
-    else:
-        masses, tail = _masses(p[ids], initial)
+        return masses.copy(), tail
+
+    masses, tail = masses_at(initial)
     initial_tail = tail
-    if auto_extend and target_width is not None and tail > target_width:
-        # At most three positive orders can cost zero via the certificate.
-        limit = min(len(ids), cap - 1 + (3 if certify_triples else 0))
-        masses, tail = _extend_cutoff(p[ids], initial, target_width, limit)
+    if auto_extend and target_width is not None:
+        if sampling_device == "cuda":
+            if initial not in (4, 5):
+                raise ValueError("CUDA auto_extend requires order four or five")
+            if initial == 4 and tail >= target_width:
+                masses, tail = masses_at(5)
+            if tail >= target_width:
+                raise _CudaTailError(
+                    f"CUDA order-five tail_mass={tail!r} leaves no room for "
+                    f"sampling uncertainty at target_width={target_width!r}. "
+                    "Use CPU sampling with auto_extend or increase target_width."
+                )
+            if len(masses) == 6:
+                direct_five = bound_four = split_eight = True
+        elif tail > target_width:
+            # At most three positive orders can cost zero via the certificate.
+            limit = min(len(ids), cap - 1 + (3 if certify_triples else 0))
+            masses, tail = _extend_cutoff(p[ids], initial, target_width, limit)
     added = len(masses) - len(budgets)
     # A placeholder reserves one draw for each new order. It never
     # increases the replay cap, even when a singleton is enumerated.

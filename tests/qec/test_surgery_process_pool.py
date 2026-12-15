@@ -258,6 +258,23 @@ def test_real_pool():
             else:
                 assert report["stop_reason"] == "budget_exhausted"
                 assert report["total_shots"] == 3075
+        for width in (report["tail_mass"], 1e-19):
+            with pytest.raises(ValueError, match="order-five tail_mass"):
+                pool.estimate(plan, **opts, target_width=width, auto_extend=True)
+        manual = pool.estimate(plan, **opts, target_width=6e-18)
+        fourth = dict(opts, shots_by_order=(1, 32, 32, 64, 3074))
+        extended = pool.estimate(plan, **fourth, target_width=6e-18, auto_extend=True)
+        cutoff = extended.pop("cutoff")
+        assert cutoff["initial"] == 4 and cutoff["final"] == 5
+        assert cutoff["sampled_budget"] == 3074
+        assert cutoff["initial_tail"] > 6e-18 > extended["tail_mass"]
+        for row in (manual, extended):
+            row.pop("decoder_distribution")
+            row.pop("shots_by_order")
+        assert extended == manual
+        unchanged = pool.estimate(plan, **fourth, target_width=1.0, auto_extend=True)
+        assert unchanged["cutoff"]["final"] == 4 and unchanged["target_met"]
+        assert [p.pid for p in pool._children] == pids
         with pytest.raises(RuntimeError, match="requires certified directed orders"):
             pool.estimate(_plan(distance=7, gates=4), **opts)
         assert not pool._children
@@ -300,3 +317,32 @@ def test_dynamic_ranges(monkeypatch):
             _process_rank.reset(token)
     assert seen == [(0, 0, 3), (0, 2, 1), (1, 1, 3)]
     assert counts == [4, 3, 0]
+
+
+@pytest.mark.parametrize("budget", [(1, 32, 32, 64, 512), (1, 32, 32, 64, 256, 256)])
+def test_tail_rejected_before_certificate_or_sampling(monkeypatch, budget):
+    from flagquantum.qec._surgery import strata
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    def forbidden(*args, **kwargs):
+        pytest.fail(
+            "unreachable tail should be detected before certification or replay"
+        )
+
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(strata, "_certify", forbidden)
+    monkeypatch.setattr(strata._Layout, "_replay_flips", forbidden)
+    with pytest.raises(ValueError, match="order-five tail_mass=.*target_width=1e-19"):
+        qec.estimate_surgery_stratified(
+            _plan(7, 2),
+            expected="0",
+            noise=1e-6,
+            shots_by_order=budget,
+            target_width=1e-19,
+            auto_extend=True,
+            direct_four=True,
+            matching_backend="native",
+            decoder_device="cuda",
+            decoder_devices=(0,),
+            sampling_device="cuda",
+        )

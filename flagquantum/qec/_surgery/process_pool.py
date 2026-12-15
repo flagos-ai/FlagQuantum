@@ -18,7 +18,7 @@ from flagquantum.qec._surgery.multi_device import (
     _Rank,
     _validate_devices,
 )
-from flagquantum.qec._surgery.strata import estimate_surgery_stratified
+from flagquantum.qec._surgery.strata import _CudaTailError, estimate_surgery_stratified
 
 if TYPE_CHECKING:
     from multiprocessing.process import BaseProcess
@@ -54,6 +54,9 @@ def _worker(
                     **request, decoder_devices=(device,)
                 )
                 torch.cuda.synchronize(device)
+            except _CudaTailError as exc:
+                pipe.send(("unreachable", str(exc)))
+                continue
             finally:
                 _process_rank.reset(token)
             pipe.send(("done", report))
@@ -221,6 +224,7 @@ class SurgeryProcessPool:
         confidence: float = 0.95,
         adaptive: bool = False,
         target_width: float | None = None,
+        auto_extend: bool = False,
         sampling_kernel: Literal["torch", "triton"] = "torch",
         split_eight: bool = False,
         bound_four: bool = False,
@@ -233,10 +237,17 @@ class SurgeryProcessPool:
         batch-indexed streams as explicit devices in estimate_surgery_stratified.
         Set adaptive=True for independent pilot allocation or target_width
         for sequential stopping. In both cases ranks claim batches on demand.
-        The budget length selects fourth- or fifth-order directed sampling.
+        The budget length selects the initial order. With target_width,
+        auto_extend can raise order four to five within the same budget.
+        An unreachable fifth-order tail raises ValueError before sampling
+        and leaves the pool available for a revised request.
         """
         if not isinstance(shots_by_order, tuple) or len(shots_by_order) not in (5, 6):
             raise ValueError("shots_by_order must end at fourth or fifth order")
+        if type(auto_extend) is not bool:
+            raise ValueError("auto_extend must be boolean")
+        if auto_extend and target_width is None:
+            raise ValueError("auto_extend requires target_width")
         request = dict(
             plan=plan,
             expected=expected,
@@ -251,6 +262,7 @@ class SurgeryProcessPool:
             confidence=confidence,
             adaptive=adaptive,
             target_width=target_width,
+            auto_extend=auto_extend,
             matching_backend="native",
             decoder_device="cuda",
             decoder_pipeline=True,
@@ -268,6 +280,10 @@ class SurgeryProcessPool:
                     pipe.send(dict(request, decoder_workers=workers))
                 while True:
                     kind, values = self._receive()
+                    if kind == "unreachable":
+                        if any(message != values[0] for message in values):
+                            raise RuntimeError("surgery ranks disagree on omitted tail")
+                        break
                     if kind == "done":
                         return _merge(
                             values, self._devices, self._workers, dynamic=dynamic
@@ -288,6 +304,7 @@ class SurgeryProcessPool:
             except BaseException:
                 self._shutdown(True)
                 raise
+            raise ValueError(values[0])
 
     def _shutdown(self, failed: bool) -> None:
         self._closed = True

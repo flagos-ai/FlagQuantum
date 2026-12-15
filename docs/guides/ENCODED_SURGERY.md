@@ -2606,8 +2606,9 @@ directed partition at each requested order from four onwards. It supports
 budgets through order five. Leave `sampling_workers`,
 `effect_backend`, `refine_four` and `bound_eight` at their defaults.
 For adaptive allocation or staged stopping, supply an explicit
-`decoder_devices` tuple, even for a single GPU. Checkpoint resume and
-automatic cutoff extension still require CPU sampling. Incompatible
+`decoder_devices` tuple, even for a single GPU. CUDA can extend order
+four to five with `auto_extend=True`. Higher cutoffs and checkpoint resume
+still require CPU sampling. Incompatible
 options raise an error.
 
 The host prepares conditional CDFs and the packed effect table. A private
@@ -2798,6 +2799,39 @@ streams match the explicit device tuple regardless of which process
 runs them. Small groups can leave devices idle and frequent barriers
 can cost more than the saved sampling work. Fixed runs retain round-robin
 assignment and cross-subgroup pipelining.
+
+To check the omitted tail before spending the sampling budget, pass
+`auto_extend=True` with `target_width`. Start at order four with five
+budget entries. For example, inside the same pool:
+
+```python
+try:
+    report = pool.estimate(
+        plan, expected="0", noise=1e-6, seed=2041,
+        shots_by_order=(1, 32, 32, 64, 10485761),
+        batch_shots=100000, sampling_kernel="triton",
+        target_width=6e-18, auto_extend=True,
+    )
+except ValueError as exc:
+    print(exc)
+else:
+    print(report["cutoff"], report["tail_mass"], report["target_met"])
+```
+
+When the fourth-order tail is at least the target, CUDA selects the
+fifth-order directed partition before drawing any samples. The two orders
+share the original sampling budget. The report preserves the requested
+`shots_by_order` and records the selected order in `cutoff["final"]`.
+A six-entry budget starts the check at order five.
+
+If the fifth-order tail is at least the target, no width remains for
+sampling uncertainty. The estimator raises `ValueError` with the tail and
+target. When all workers agree on that rejection, the pool remains usable.
+Increase the target or use CPU sampling with automatic cutoff extension
+for higher orders. Passing the tail check still leaves statistical
+uncertainty, so inspect `target_met` after sampling. With the default
+`auto_extend=False`, the original cutoff is retained and a tight target
+can consume the entire budget.
 
 The default 300-second timeout applies separately to startup responses
 and each group of replies. A worker failure, timeout or disagreement
