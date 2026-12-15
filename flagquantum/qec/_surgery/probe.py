@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
 from flagquantum.qec._surgery.channel import _channel
+from flagquantum.qec._surgery.graph_cache import _cached_graph
 from flagquantum.qec._surgery.stream import _Stream, _WindowCache
 from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
@@ -106,14 +107,18 @@ class _Program:
 
     def __init__(self, c: stim.Circuit, noise: float, *, native: bool = False) -> None:
         source = None if native else str(c)
-        if source is None or len(source.encode("utf-8")) > 1_048_576:
-            self.graph = _native_graph(c)
-        else:
+        use_native = source is None or len(source.encode("utf-8")) > 1_048_576
+
+        def build() -> DecodingGraph:
+            if use_native or source is None:
+                return _native_graph(c)
             text = stim_circuit_to_dem_text(source, decompose_errors=True)
             model = DetectorErrorModel.from_stim_text(
                 text, use_decomp_suggestions=True
             ).merge_duplicate_mechanisms()
-            self.graph = DecodingGraph.from_detector_error_model(model)
+            return DecodingGraph.from_detector_error_model(model)
+
+        self.graph = _cached_graph(c, use_native, noise, build)
         self.cache = _WindowCache(self.graph)
         self.idle: deque[Any] | None = None
         self.backend = "pymatching"

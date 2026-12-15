@@ -2777,3 +2777,63 @@ sensitive to individual runs. These measurements apply to repeated
 histories that fit in the cache. A new process, new schedule, different
 noise model or eviction may require fresh compilation. The measurements
 do not predict physical device feedback latency.
+
+### Reusing decoding graphs after a process restart
+
+Set `FQ_SURGERY_CACHE_DIR` to a private, writable directory before
+starting the VM. Leave it unset or empty to disable disk access. For
+example, run the same surgery workload in two separate interpreters
+with this environment setting.
+
+```sh
+export FQ_SURGERY_CACHE_DIR="$PWD/.fq-cache"
+```
+
+The first process publishes each eligible graph under `surgery-graphs/`.
+The next process can skip the detector error model and graph conversion.
+In-memory program reuse takes precedence. Changing the environment does
+not flush existing in-memory entries. The disk cache contains edge
+endpoints, probabilities and observable labels. It does not persist
+shots, corrections, simulator state or live matchers. Each process still
+constructs its circuit, validates the graph and prepares native windows.
+
+A SHA-256 key covers the format revision, FlagQuantum and Stim versions,
+PyMatching version for native graph conversion, conversion path, noise,
+dimensions and generated circuit. Ordered instructions include tags,
+targets, unrounded arguments and nested repeat blocks. A changed key is
+a miss. Bump the format revision for incompatible graph compiler changes
+within one release. Old files remain eligible for replacement.
+
+Each of 128 slots holds at most one 4 MiB record with at most 131,072
+edges. Larger graphs bypass storage. The complete key and a checksum
+cover the JSON payload. A reader reconstructs validated graph objects
+using the current circuit dimensions. A missing, corrupt or incompatible
+entry triggers compilation. A temporary file in the same directory is
+atomically renamed on publication. Concurrent misses can duplicate work.
+Slot collisions replace a record and can reduce hit rates. Failed writes
+leave normal execution available. The checksum detects damage and does
+not authenticate writers. Use a trusted directory. Stop writers before
+removing the cache subdirectory to reclaim space.
+
+#### First VM call in a fresh process
+
+The ARM64 test launches a new isolated Python interpreter for every
+measurement. It runs H on wire zero followed by CX from zero to one.
+Each hybrid VM call uses 32 shots, two workers, noise 0.001, a nine-round
+window and a three-round commit. Each configuration has five matched
+triples with a new seed and empty directory per triple. The writer exits
+before the reader starts. The off run alternates between first and last.
+Every graph lookup in the reader was a hit. All three results in each
+triple matched, including execution traces.
+
+| Distance | Backend | Off ms | First write ms | Reload ms | Whole process off ms | Whole process reload ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | native | 278.28 | 286.47 | 175.16 | 974.62 | 870.57 |
+| 3 | fused | 261.10 | 275.77 | 185.74 | 929.43 | 910.03 |
+| 5 | native | 1087.57 | 1185.34 | 468.41 | 1794.41 | 1148.78 |
+| 5 | fused | 1080.72 | 1078.38 | 466.84 | 1740.30 | 1128.54 |
+
+Entries are medians. VM time excludes imports and plan construction.
+Whole-process time includes startup, imports, plan creation, the VM
+call, result hashing, IPC and shutdown. The three modes use the same
+wheel. These measurements describe this circuit and host only.
