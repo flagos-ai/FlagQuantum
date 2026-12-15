@@ -2517,9 +2517,15 @@ tests for each proposal batch. A second kernel follows all four transitions
 of a length-eight path and resolves the mechanism for each selected edge.
 The default `sampling_kernel="torch"` uses the original tensor operations.
 Both paths use the same Torch uniform draws and preserve the order of
-accepted candidates. Compaction, mixture grouping and packed effect
-lookup still use Torch. The fused path requires Triton and incurs a
-first-use compilation cost. Its report adds `sampling_kernel="triton"`.
+accepted candidates. The Triton sampler computes a prefix sum within
+each tile of 128 proposals and uses cumulative tile counts to compact
+the accepted rows in order. Each rejection round reads its accepted
+count once to size the next draw. A stable sort groups fifth-order
+mixture rows and transfers both group boundaries together. Torch still
+packs the effects. The single-lane CUDA decoder uses the retry count
+already returned by its summary for fixed-size retry selection.
+The fused path requires Triton and incurs a first-use compilation cost.
+Its report adds `sampling_kernel="triton"`.
 
 The report identifies `sampling_stream="torch-cuda-group-v1"`.
 `sampling_records` excludes the exact baseline included in

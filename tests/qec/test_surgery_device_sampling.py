@@ -160,3 +160,28 @@ def test_cuda_replay(monkeypatch, mixed):
     ):
         result.pop(key)
     assert result == ref
+
+
+@pytest.mark.gpu
+def test_stable_device_groups_and_compaction():
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    triton = pytest.importorskip("triton")
+    from flagquantum.qec._surgery.triton_sampling import _compact, _TritonSampler
+
+    for values in ([2], [0, 0, 0], [2, 0, 2, 0], [1, 2, 0, 1, 2] * 53):
+        kind = torch.tensor(values, device="cuda")
+        for k, rows in enumerate(_TritonSampler._groups(kind)):
+            assert rows.tolist() == [i for i, x in enumerate(values) if x == k]
+    for order in (4, 5):
+        for counts in ([0], [1], [128], [0, 128, 0, 37, 1], [128, 0, 1]):
+            n = (len(counts) - 1) * 128 + max(counts[-1], 1)
+            ids = torch.arange(n * order, device="cuda").view(n, order)
+            ends = torch.tensor(counts, device="cuda").cumsum(0)
+            result = torch.full_like(ids, -1)
+            _compact[(triton.cdiv(n, 128),)](ids, ends, result, order, 128)
+            expected = torch.cat(
+                [ids[i * 128 : i * 128 + c] for i, c in enumerate(counts)]
+            )
+            assert torch.equal(result[: len(expected)], expected)
+            assert (result[len(expected) :] == -1).all()

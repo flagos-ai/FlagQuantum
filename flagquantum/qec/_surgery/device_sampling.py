@@ -166,13 +166,17 @@ class _DeviceSampler:
             remaining -= len(chunks[-1])
         return torch.cat(chunks)
 
+    @staticmethod
+    def _groups(kind: torch.Tensor) -> Iterator[torch.Tensor]:
+        for k in range(3):
+            yield torch.nonzero(kind == k).flatten()
+
     def draw(self, n: int, order: int, subgroup: int) -> torch.Tensor:
         if order == 4:
             return self._eight(n) if subgroup == 3 else self._residual(n, 4)
         kind = torch.searchsorted(self.mix, self._uniform(n), right=True)
         ids = torch.empty((n, 5), device=self.device, dtype=torch.long)
-        for k in range(3):
-            rows = torch.nonzero(kind == k).flatten()
+        for k, rows in enumerate(self._groups(kind)):
             count = len(rows)
             if not count:
                 continue

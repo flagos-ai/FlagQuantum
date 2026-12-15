@@ -342,7 +342,13 @@ class _AcceleratorReplay(ABC):
         self.device_counted += len(packed) - rows
         if not rows:
             return lambda: hits
-        indices = torch.nonzero(missing).flatten()
+        # The summary already supplied the exact size. Avoid a second
+        # host wait to discover it when gathering CUDA retry rows.
+        indices = (
+            torch.nonzero_static(missing, size=rows)
+            if missing.is_cuda
+            else torch.nonzero(missing)
+        ).flatten()
         retry = torch.index_select(packed, 0, indices).cpu().numpy()
         actual = (retry[:, width] >> 1) & 1
         join = self._schedule_retry(

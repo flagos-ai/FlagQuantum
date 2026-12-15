@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import torch
 import triton
 import triton.language as tl
@@ -61,7 +63,7 @@ def _propose(
     rank,
     table,
     out,
-    mask,
+    counts,
     n,
     width,
     edges,
@@ -81,11 +83,12 @@ def _propose(
     else:
         start = row * 0
     projected = ()
+    mechanisms = ()
     for k in tl.static_range(order):
         u = tl.load(uniforms + row * order + k)
         index = _search(cdf, start, start + width - 1, u, depth)
         mechanism = tl.load(indices + index)
-        tl.store(out + row * order + k, mechanism, offset < n)
+        mechanisms += (mechanism,)
         projected += (tl.load(projection + mechanism),)
     a, b, c, d = projected[0], projected[1], projected[2], projected[3]
     keep = (a != b) & (a != c) & (a != d) & (b != c) & (b != d) & (c != d)
@@ -122,7 +125,31 @@ def _propose(
             nxt = tl.load(table + state * edges + path[j], state >= 0, other=-1)
             state = nxt
         keep &= state < threshold
-    tl.store(mask + row, keep, offset < n)
+    # Preserve proposal order within each tile. Tail lanes must never
+    # contribute to the scan, even if their duplicated candidate passes.
+    valid = keep & (offset < n)
+    flags = valid.to(tl.int32)
+    local = tl.cumsum(flags, axis=0) - 1
+    base = tl.program_id(0).to(tl.int64) * tile
+    for k in tl.static_range(order):
+        tl.store(out + (base + local) * order + k, mechanisms[k], valid)
+    tl.store(counts + tl.program_id(0), tl.sum(flags, axis=0))
+
+
+@triton.jit
+def _compact(source, ends, out, order: tl.constexpr, tile: tl.constexpr):
+    # Exclusive tile offsets give deterministic destinations regardless
+    # of the execution order of the programs.
+    pid = tl.program_id(0)
+    first = tl.load(ends + pid - 1, pid > 0, other=0)
+    last = tl.load(ends + pid)
+    lane = tl.arange(0, tile)
+    valid = lane < last - first
+    src = (pid.to(tl.int64) * tile + lane) * order
+    dst = (first + lane) * order
+    for k in tl.static_range(order):
+        value = tl.load(source + src + k, valid, other=0)
+        tl.store(out + dst + k, value, valid)
 
 
 @triton.jit
@@ -160,7 +187,7 @@ def _paths(
 
 
 class _TritonSampler(_DeviceSampler):
-    """Reuse Torch's group generator and stable compaction for identical batches."""
+    """Keep the original random stream and compact accepted rows in order."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -181,8 +208,9 @@ class _TritonSampler(_DeviceSampler):
             probs, indices = self.visible_cdf, self.visible
         width = probs.shape[-1]
         ids = torch.empty((n, order), device=self.device, dtype=torch.long)
-        keep = torch.empty(n, device=self.device, dtype=torch.bool)
-        _propose[(triton.cdiv(n, 128),)](
+        tiles = triton.cdiv(n, 128)
+        counts = torch.empty(tiles, device=self.device, dtype=torch.int32)
+        _propose[(tiles,)](
             blocks,
             self._uniform(n, order),
             probs,
@@ -197,7 +225,7 @@ class _TritonSampler(_DeviceSampler):
             getattr(self, "rank", None),
             getattr(self, "table", None),
             ids,
-            keep,
+            counts,
             n,
             width,
             len(self.first),
@@ -208,7 +236,26 @@ class _TritonSampler(_DeviceSampler):
             self.split,
             128,
         )
-        return ids[keep]
+        ends = counts.cumsum(0, dtype=torch.int64)
+        # Read one count for the next rejection round. Allocate only the
+        # accepted rows so repeated draws do not retain entire proposals.
+        size = int(ends[-1].item())
+        if tiles == 1:
+            return ids[:size]
+        result = ids.new_empty((size, order))
+        if size:
+            _compact[(tiles,)](ids, ends, result, order, 128)
+        return result
+
+    @staticmethod
+    def _groups(kind: torch.Tensor) -> Iterator[torch.Tensor]:
+        # One boundary transfer replaces three dynamic nonzero calls.
+        ordered, rows = kind.sort(stable=True)
+        cuts = torch.searchsorted(ordered, torch.arange(1, 3, device=kind.device))
+        a, b = cuts.tolist()
+        yield rows[:a]
+        yield rows[a:b]
+        yield rows[b:]
 
     def _eight(self, n: int) -> torch.Tensor:
         ids = torch.empty((n, 4), device=self.device, dtype=torch.long)
