@@ -2591,6 +2591,72 @@ allocation runs, `allocation` records each sampled group's order,
 subgroup name (or `None`), unconditional mass, pilot shots, pilot
 failures and inference shots. The stratum and subgroup counts exclude
 pilot draws. The overall `total_shots` includes them.
+### Stopping at a target interval width
+
+Pass `target_width` to use repeated allocation and a time-uniform
+confidence sequence. The target is the **full absolute width** on
+the total mismatch probability, including all unexamined tail mass.
+Choose a value in (0, 1]. This mode works with ordinary strata or with
+the directed options. The example uses the distance-seven plan above.
+
+```python
+result = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, direct_five=True,
+    target_width=1.25e-18,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 65536, 8192),
+    batch_shots=2048, seed=2041,
+)
+print(result["stop_reason"], result["total_shots"])
+for look in result["stages"]:
+    print(look["total_shots"], look["lower"], look["upper"], look["width"])
+```
+
+The original budgets still determine enumeration and proof eligibility.
+Exact rows run once. Pool the budgets of the sampled orders. For a pool
+of B shots and G sampled groups, the first look uses
+`min(2048, max(1, B // (16 * G)))` draws per group. Each new stage adds
+roughly half the cumulative sampled count, with at least one draw per
+group and a hard cap at the remaining budget. A remainder too small to
+fund a separate look goes into the current stage. The marginal width
+heuristic from the pilot allocator now uses cumulative observations
+and starts from the existing counts. Each stage uses fresh random
+streams. All draws contribute to estimation, including the first look.
+
+For a group with s failures in n trials and candidate probability p,
+mix the Bernoulli likelihood over a Beta(a, a) distribution with
+a = 0.1. The likelihood ratio is
+
+```text
+M(p) = Beta(s+a, n-s+a) / (Beta(a,a) * p^s * (1-p)^(n-s))
+```
+
+Here Beta denotes the beta function. For background, see [Howard et al. on
+time-uniform confidence sequences](https://arxiv.org/pdf/1810.08240).
+For the true conditional probability
+this is a nonnegative martingale starting at one, or a supermartingale
+at the endpoints. By Ville's inequality, the probability of ever
+reaching 1/alpha is at most alpha. Invert this test in log space with
+alpha equal to the total error allowance divided by G. The union bound
+covers all groups at every look, even when their sample counts depend
+on previous outcomes. Exact contributions enter both limits. Add the
+tail to the upper limit. Compute the width as the sum of weighted group
+widths and the tail to avoid cancellation near probability one.
+
+The first look meeting the target returns `target_met=True` and
+`stop_reason="target_width"`. Otherwise the estimator returns
+`stop_reason="budget_exhausted"` and the achieved interval. A target
+below the omitted tail is unreachable at this cutoff. Even a completely
+enumerated run reports one look. The `shots` and `failures` arrays at
+each look are cumulative and follow the order of `allocation`. Look
+totals also include exact replay costs. `interval_method` is
+`"beta_mixture_cs"`. Supplying `adaptive=True` alongside `target_width`
+uses this staged mode with zero pilot cost. Omitting `target_width`
+preserves the previous inference modes.
+
+Time-uniform intervals can be wider than fixed-sample intervals. The
+confidence guarantee concerns coverage at the stopping time. The
+empirical point estimate may be biased by stopping. Decide on the
+desired precision before running comparisons.
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to

@@ -862,3 +862,128 @@ def test_allocation_reacts_to_variance_without_starving_zero_hits() -> None:
     assert a + b + c + d == 10**7
     assert b > a > 1 and d == 1
     assert a == pytest.approx(c, rel=0.01)
+
+
+def test_bernoulli_sequence_simultaneous_crossing_probability() -> None:
+    from flagquantum.qec._surgery.sequential import _sequence
+
+    # Absorb every path at the FIRST missed interval. Summing marginal
+    # noncoverage at the last look alone would miss optional stopping.
+    alpha = 0.05
+    rates = np.array([0, 1e-4, 0.01, 0.1, 0.3, 0.5, 0.95, 1])
+    alive = np.ones((len(rates), 1))
+    for n in range(1, 65):
+        following = np.zeros((len(rates), n + 1))
+        following[:, 1:] += alive * rates[:, None]
+        following[:, :-1] += alive * (1 - rates[:, None])
+        for k in range(n + 1):
+            lo, hi = _sequence(k, n, alpha)
+            assert 0 <= lo <= k / n <= hi <= 1
+            following[(rates < lo) | (rates > hi), k] = 0
+        alive = following
+    assert np.all(alive.sum(axis=1) >= 1 - alpha)
+    assert np.any(alive.sum(axis=1) < 0.9999)
+
+
+def test_sequence_likelihood_threshold_and_symmetry() -> None:
+    from scipy.special import betaln
+
+    from flagquantum.qec._surgery.sequential import _sequence
+
+    for k, n in ((0, 1), (0, 1000000), (1, 300000), (49, 100), (73, 73)):
+        lo, hi = _sequence(k, n, 0.01)
+        opposite = _sequence(n - k, n, 0.01)
+        assert (lo, hi) == pytest.approx((1 - opposite[1], 1 - opposite[0]), abs=1e-12)
+        for endpoint in (lo, hi):
+            if 0 < endpoint < 1:
+                log_ratio = (
+                    betaln(k + 0.1, n - k + 0.1)
+                    - betaln(0.1, 0.1)
+                    - k * math.log(endpoint)
+                    - (n - k) * math.log1p(-endpoint)
+                )
+                assert log_ratio == pytest.approx(math.log(100), abs=1e-6)
+
+
+def test_staged_optional_stopping_uses_same_prefix_and_all_shots() -> None:
+    plan = _plan(fq.Circuit(1).h(0))
+    opts = dict(expected="0", noise=0, shots_by_order=(8192,), batch_shots=71, seed=19)
+    full = qec.estimate_surgery_stratified(plan, target_width=1e-12, **opts)
+    assert full["total_shots"] == 8192 and not full["target_met"]
+    assert full["stop_reason"] == "budget_exhausted"
+    early = qec.estimate_surgery_stratified(
+        plan, target_width=0.10, adaptive=True, **opts
+    )
+    assert early["target_met"] and early["stop_reason"] == "target_width"
+    assert early["interval_method"] == "beta_mixture_cs"
+    assert early["pilot_shots"] == 0
+    assert 1 < len(early["stages"]) < len(full["stages"])
+    assert early["stages"] == full["stages"][: len(early["stages"])]
+    assert all(r["width"] > 0.10 for r in early["stages"][:-1])
+    last = early["stages"][-1]
+    assert last["width"] <= 0.10
+    assert last["lower"] == early["lower"] and last["upper"] == early["upper"]
+    assert early["total_shots"] == last["shots"][0] == early["strata"][0]["shots"]
+    assert early["strata"][0]["failures"] == last["failures"][0]
+
+
+def test_stages_directed_accounting_and_exact_rows() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0).x(0), 7)
+    opts = dict(
+        noise=1e-6,
+        shots_by_order=(1, 8, 8, 8, 512, 256, 128),
+        direct_five=True,
+        target_width=1e-25,
+        batch_shots=64,
+    )
+    result = qec.estimate_surgery_stratified(plan, expected="1", **opts)
+    assert result["total_shots"] == 897 and result["pilot_shots"] == 0
+    assert not result["target_met"] and result["adaptive"]
+    assert len(result["stages"]) > 2
+    assert result["stages"][-1]["shots"] == [g["shots"] for g in result["allocation"]]
+    for stage in result["stages"]:
+        assert stage["total_shots"] == 1 + sum(stage["shots"])
+        assert stage["width"] == pytest.approx(
+            stage["upper"] - stage["lower"], rel=1e-10, abs=1e-30
+        )
+    for a, b in itertools.pairwise(result["stages"]):
+        assert all(v > u for u, v in zip(a["shots"], b["shots"], strict=True))
+    for s in result["strata"][4:6]:
+        assert s["shots"] == sum(g["shots"] for g in s["subgroups"])
+        assert s["failures"] == sum(g["failures"] for g in s["subgroups"])
+        for key in ("lower", "upper", "contribution"):
+            assert math.isclose(
+                s[key], sum(g[key] for g in s["subgroups"]), rel_tol=1e-12
+            )
+    opposite = qec.estimate_surgery_stratified(plan, expected="0", **opts)
+    assert [s["shots"] for s in result["stages"]] == [
+        s["shots"] for s in opposite["stages"]
+    ]
+    assert opposite["stages"][-1]["width"] == pytest.approx(
+        result["stages"][-1]["width"], rel=1e-9, abs=1e-30
+    )
+
+
+def test_stage_tail_floor_and_tiny_budget() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    opts = dict(expected="0", noise=0.001, target_width=1e-15)
+    exact = qec.estimate_surgery_stratified(plan, shots_by_order=(1,), **opts)
+    assert not exact["target_met"] and exact["allocation"] == []
+    assert exact["stages"][0]["width"] == exact["tail_mass"] > 0
+    small = qec.estimate_surgery_stratified(plan, shots_by_order=(1, 1, 2), **opts)
+    assert small["total_shots"] == 4 and len(small["stages"]) == 1
+    assert not small["target_met"]
+
+
+@pytest.mark.parametrize(
+    "width", [0, -0.01, True, 1.1, float("nan"), float("inf"), "0.5"]
+)
+def test_invalid_stage_width(width: object) -> None:
+    with pytest.raises(ValueError, match="target_width"):
+        qec.estimate_surgery_stratified(
+            _plan(fq.Circuit(1).h(0)),
+            expected="0",
+            noise=0,
+            shots_by_order=(10,),
+            target_width=width,
+        )

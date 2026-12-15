@@ -1,4 +1,4 @@
-"""Fixed-budget fault-count strata for branch-free surgery executions."""
+"""Budgeted fault-count strata for branch-free surgery executions."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from flagquantum.qec._surgery.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
+from flagquantum.qec._surgery.sequential import _stages
 from flagquantum.qec._surgery.triples import _certify
 from flagquantum.qec._surgery.vm import _Row, _validate_decoder
 
@@ -208,6 +209,7 @@ def _sample_directed(
     batch: int,
     alpha: float,
     pilot: bool,
+    stage: int,
     eight_shots: int | None,
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
@@ -226,10 +228,11 @@ def _sample_directed(
     for i, (name, n, rate) in enumerate(groups):
         hits = 0
         if n:
+            key = (order, 0, i) if pilot else (order, i)
+            if stage:
+                key = (order, 2, stage, i)
             rng = np.random.default_rng(
-                np.random.SeedSequence(
-                    layout.seed, spawn_key=(order, 0, i) if pilot else (order, i)
-                )
+                np.random.SeedSequence(layout.seed, spawn_key=key)
             )
             draw = (
                 law.eight.draw
@@ -307,6 +310,7 @@ def estimate_surgery_stratified(
     bound_four: bool = False,
     direct_five: bool = False,
     adaptive: bool = False,
+    target_width: float | None = None,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -336,10 +340,13 @@ def estimate_surgery_stratified(
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.
-        adaptive: Pool sampled budgets across orders and subgroups. Spend
+        adaptive: Without target_width, pool sampled budgets across orders and subgroups. Spend
             up to 1/32 on an independent pilot and use the rest for inference.
             Exact rows retain their original costs. Combine with direct_five
             to include the directed fourth- and fifth-order samplers.
+        target_width: Positive absolute full width at most one. Enables staged
+            allocation with time-uniform confidence sequences in place of
+            a separate pilot. Stop at the target or the sampled budget cap.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -353,7 +360,8 @@ def estimate_surgery_stratified(
         Each row reports whether it used packed_effects for exact replay.
         With adaptive=True, allocation reports pilot and inference counts
         per sampled group. total_shots includes pilots, whereas strata
-        report inference counts only.
+        report inference counts only. With target_width, stages records
+        cumulative looks and target_met reports success including the tail.
     """
     import stim
 
@@ -370,6 +378,10 @@ def estimate_surgery_stratified(
         raise ValueError("direct_five must be boolean")
     if type(adaptive) is not bool:
         raise ValueError("adaptive must be boolean")
+    if target_width is not None and (
+        type(target_width) not in (int, float) or not 0 < target_width <= 1
+    ):
+        raise ValueError("target_width must be in (0, 1]")
     bound_four = bound_four or direct_five
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
@@ -472,7 +484,12 @@ def estimate_surgery_stratified(
         effects = _effects(layout.models, len(p))
 
     def run_order(
-        k: int, budget: int, eight_shots: int | None, *, pilot: bool = False
+        k: int,
+        budget: int,
+        eight_shots: int | None,
+        *,
+        pilot: bool = False,
+        stage: int = 0,
     ) -> _Row:
         directed = four if k == 4 else five if k == 5 else None
         if directed is not None and effects is not None:
@@ -489,12 +506,14 @@ def estimate_surgery_stratified(
                 batch_shots,
                 alpha,
                 pilot,
+                stage,
                 eight_shots,
             )
         n = sizes[k] if exact[k] else budget
-        rng = np.random.default_rng(
-            np.random.SeedSequence(seed, spawn_key=(k, 0) if pilot else (k,))
-        )
+        key = (k, 0) if pilot else (k,)
+        if stage:
+            key = (k, 2, stage)
+        rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=key))
         sampler = (
             layout.ideal.compile_sampler(seed=int(rng.integers(2**63)))
             if not certain
@@ -567,7 +586,7 @@ def estimate_surgery_stratified(
     if exact[0]:
         strata.append(run_order(0, budgets[0], None))
     allocation: list[_Row] = []
-    if adaptive:
+    if adaptive and target_width is None:
         allocation = _plan_allocation(
             budgets,
             exact,
@@ -584,6 +603,21 @@ def estimate_surgery_stratified(
         if row["subgroup"] == "length_eight":
             eight_count = row["shots"]
 
+    pool = sum(budgets[k] for k in range(len(budgets)) if not exact[k])
+    first_stage = 0
+    if target_width is not None and sampled:
+        first_stage = 1
+        count = min(2048, max(1, pool // (16 * sampled)))
+        if eight_active:
+            eight_count = count
+        assigned = {
+            k: count * (2 if k == 4 and eight_active else 1)
+            for k in range(len(budgets))
+            if not exact[k]
+        }
+        # Spend a final partial group here when no further full look fits.
+        if pool - count * sampled < sampled:
+            assigned[min(assigned)] += pool - count * sampled
     for k in range(len(strata), len(budgets)):
         budget = budgets[k]
         if proved and 1 <= k <= 3:
@@ -609,7 +643,19 @@ def estimate_surgery_stratified(
                 )
             )
             continue
-        strata.append(run_order(k, assigned.get(k, budget), eight_count))
+        strata.append(
+            run_order(k, assigned.get(k, budget), eight_count, stage=first_stage)
+        )
+    sequential = {}
+    if target_width is not None:
+        sequential = _stages(
+            strata,
+            pool,
+            tail,
+            alpha,
+            target_width,
+            lambda k, n, extra, stage: run_order(k, n, extra, stage=stage),
+        )
     return dict(
         strata=strata,
         **(
@@ -618,9 +664,10 @@ def estimate_surgery_stratified(
                 "allocation": allocation,
                 "pilot_shots": pilot_shots,
             }
-            if adaptive
+            if adaptive and target_width is None
             else {}
         ),
+        **sequential,
         **({"directed_five": five is not None} if direct_five else {}),
         **(
             {"bound_four": four is not None and four.support is not None}

@@ -12,13 +12,16 @@ if TYPE_CHECKING:
     from flagquantum.qec._surgery.vm import _Row
 
 
-def _allocate(rows: list[_Row], remaining: int, alpha: float) -> None:
+def _allocate(
+    rows: list[_Row], remaining: int, alpha: float, *, extend: bool = False
+) -> None:
     """Approximately minimize the sum of mass-weighted interval widths.
 
     Interpolate between the large-n zero-hit upper limit and the normal
     width at the pilot rate. Use the marginal width decrease to assign
     small geometric increments. The reported intervals never use this
-    approximation or any pilot observation.
+    approximation. In staged mode, extend cumulative counts by the
+    requested increment. In pilot mode, start fresh inference counts.
     """
     from scipy.special import ndtri
 
@@ -30,7 +33,7 @@ def _allocate(rows: list[_Row], remaining: int, alpha: float) -> None:
         count = row["pilot_shots"]
         variance = hits * (count - hits) / count**2
         scales.append(4 * z * z * variance)
-        row["shots"] = 1
+        row["shots"] = count + 1 if extend else 1
 
     def priority(i: int) -> tuple[float, int]:
         n = rows[i]["shots"]
@@ -41,6 +44,8 @@ def _allocate(rows: list[_Row], remaining: int, alpha: float) -> None:
 
     queue = [priority(i) for i in range(len(rows))]
     heapq.heapify(queue)
+    if remaining < len(rows):
+        raise ValueError("each sampled group needs at least one shot")
     remaining -= len(rows)
     while remaining:
         _, i = queue[0]
