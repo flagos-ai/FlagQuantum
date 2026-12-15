@@ -718,7 +718,7 @@ def test_scheduler_probe_policy(
     monkeypatch.setattr(scheduler, "_measure", lambda *_: [[0.164, 0.1]] * 4)
     pilot, _ = scheduler._calibrate(plan, shape, 64000, [])
 
-    def history(folder, profile, now, *, probes, costs):
+    def history(folder, profile, now, *, probes, costs, outcomes):
         if hit:
             probes.append(dict(pilot, finished=now - 1))
         costs.append((now - 1, cost))
@@ -929,3 +929,108 @@ def test_probe_cost_history_is_scoped_and_does_not_extend_reuse(tmp_path):
     history(tmp_path, profile, now, probes=probes, costs=costs)
     assert probes == []
     assert sorted(costs) == [(now - 87000, 8), (now - 300, 7)]
+
+
+def test_pair_cost_priority_and_shrunk_forecast():
+    from flagquantum.runtime._placement_policy import Anchor, probe_budget
+
+    _, plan = _uncertain_plan()
+    a, b = plan.neighbors
+    a = replace(a, weight=0.8, sources=(Anchor(64000, 20, 20),))
+    b = replace(b, weight=0.2, sources=(Anchor(64000, 20, 15),))
+    plan = replace(plan, neighbors=(a, b))
+    args = dict(expected_runs=7, costs=[1], matched_costs=[8, 9, 10])
+    base = probe_budget(plan, 64000, **args)
+    assert base.cost_source == "reference_median" and base.cost_samples == 3
+    assert base.cost_seconds == 9 and not base.allow_new
+    positive = probe_budget(plan, 64000, ratios=[float("nan"), -1, 2], **args)
+    assert positive.gain_multiplier == pytest.approx(4 / 3)
+    assert positive.paired_shot_counts == 1 and positive.raw_opportunity_per_run == 1
+    assert positive.minimum_runs == 7 and positive.allow_new
+    negative = probe_budget(plan, 64000, ratios=[0, 0], cost_hint=4, **args)
+    assert negative.gain_multiplier == 0.5 and not negative.allow_new
+    assert negative.cost_samples == 0 and negative.cost_source == "explicit"
+    assert negative.minimum_runs == 9
+
+
+def test_verified_paired_feedback_and_support(tmp_path):
+    from dataclasses import asdict
+
+    from examples.training._probe_history import gain_ratios, pair_costs
+    from examples.training.scheduled_runtime import fingerprint, history
+
+    shape, plan = _uncertain_plan()
+    args = dict(
+        sparse_distance=shape.distance,
+        sparse_rounds=shape.rounds,
+        sparse_workspace_mib=shape.workspace_mib,
+        sparse_batch_size=shape.batch_size,
+        sparse_shots=64000,
+    )
+    profile = dict(workflow=args)
+
+    def write(i, width, t, **extra):
+        sub = tmp_path / str(i)
+        sub.mkdir()
+        source = dict(workflow=dict(args, sparse_shots=60000))
+        row = dict(
+            profile=source,
+            key=fingerprint(source),
+            finished=i,
+            status="verified",
+            width=width,
+            seconds=t,
+        )
+        row.update(extra)
+        (sub / "receipt.json").write_text(json.dumps(row))
+
+    pilot = dict(
+        status="measured",
+        shots_per_basis=1024,
+        seconds=9,
+        reference=asdict(plan.neighbors[0].workload),
+        original_devices=["x"],
+    )
+    write(1, 1, 25)
+    write(
+        2,
+        2,
+        20,
+        single=[],
+        dual=[],
+        assessment="uncertain_transfer",
+        decision=asdict(plan),
+        probe=pilot,
+        economics=dict(
+            action="probe",
+            feedback_limits=[0, 1],
+            raw_opportunity_per_run=4,
+            opportunity_per_run=1,
+        ),
+    )
+    write(3, 1, 25, probe=dict(pilot, status="cached"))
+    write(4, 2, 20, probe=dict(pilot, reference={}))
+    write(5, 1, 25, status="failed")
+    write(6, 1, 25)
+
+    def read(now):
+        out = []
+        history(tmp_path, profile, now, outcomes=out)
+        return out
+
+    assert gain_ratios(read(5), plan, 64000, (0, 1)) == []
+    rows = read(6)
+    assert pair_costs(rows, plan) == [9]
+    assert gain_ratios(rows, plan, 64000, (0, 1)) == [1.25]
+    assert gain_ratios(rows, plan, 64000, (0, None)) == []
+    assert gain_ratios(rows, plan, 60000, (0, 1)) == []
+    assert gain_ratios(rows, plan, 40000, (0, 1)) == []
+    assert (
+        gain_ratios(rows, replace(plan, neighbors=plan.neighbors[::-1]), 64000, (0, 1))
+        == []
+    )
+    assert read(700000) == []
+    for row in rows:
+        if row["width"] == 2:
+            row["seconds"] = 30
+    assert gain_ratios(rows, plan, 64000, (0, 1)) == [0]

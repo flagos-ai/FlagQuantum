@@ -187,7 +187,9 @@ active calibration.
 
 A valid cached probe is free to reuse. For a new probe the scheduler
 uses the median of up to five recent successful measurements from
-verified jobs with the same fixed workload and environment. Probe costs
+verified jobs with the same fixed workload and environment. Costs for
+the current probe reference take priority over the broader workload
+median. The receipt records the source and sample count. Probe costs
 can come from different sparse shot counts because the probe itself
 uses a fixed sample count. Cost history lasts seven days. A cache hit
 never counts as a new measurement. With no measurements the scheduler
@@ -209,6 +211,25 @@ The scheduler weights these limited savings by reference similarity.
 A fresh probe still requires savings strictly above cost and all risk
 checks below. Reference times are scenarios, not calibrated probabilities.
 Actual probes may be noisy and subsequent choices may change again.
+
+For cold decisions, verified history can correct opportunity estimates.
+Use only the same target workload and environment from the last seven
+days. A different shot count within a factor of 1.25 qualifies if a cold
+forecast used the same initial width, ordered reference workloads, exact
+versus interpolated support and feedback limits. Each count needs at least
+two verified timings for each width starting with the forecast launch.
+A one-sided history supplies no observed switching benefit.
+
+For each qualifying count, compare the two recent worker medians under
+the selection rule. Divide the recoverable worker time by the original
+unadjusted first-launch opportunity and cap the ratio at two. Use one
+ratio per count and the most recent five counts. With n ratios, the
+multiplier is (2 + n times the median ratio) / (2 + n). Two neutral
+observations temper sparse evidence. The multiplier applies to savings
+before the payback search. It leaves placement, risk checks and cached
+probe reuse unchanged. These observational comparisons cannot identify
+the causal savings from a probe. The receipt exposes `paired_shot_counts`,
+`gain_multiplier` and `raw_opportunity_per_run`.
 
 Inspect `economics.action` in receipt.json. The values are `skip_cost`,
 `probe` or `reuse`. A null economics field means there was no economic

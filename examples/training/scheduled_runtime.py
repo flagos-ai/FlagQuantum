@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import flagquantum
+from examples.training._probe_history import gain_ratios, pair_costs
 from examples.training._unified_args import arguments
 from flagquantum.runtime._placement_policy import (
     PROBE_SHOTS,
@@ -102,6 +103,7 @@ def history(
     *,
     probes: list[dict] | None = None,
     costs: list[tuple[float, float]] | None = None,
+    outcomes: list[dict] | None = None,
 ) -> dict[Workload | None, dict[int, tuple[list[float], list[float]]]]:
     """Group verified timings by workload, shot count and launch width."""
     times: list[tuple[float, int, int, float, Workload | None]] = []
@@ -132,6 +134,8 @@ def history(
                 and type(seconds) in (int, float)
                 and 0 < seconds <= 86400
             ):
+                if outcomes is not None and fixed and shape == target:
+                    outcomes.append(r)
                 pilot = r.get("probe")
                 if (
                     costs is not None
@@ -336,7 +340,10 @@ def main() -> None:
     key = fingerprint(profile)
     cached = []
     costs = []
-    profiles = history(opts.runs, profile, time.time(), probes=cached, costs=costs)
+    outcomes = []
+    profiles = history(
+        opts.runs, profile, time.time(), probes=cached, costs=costs, outcomes=outcomes
+    )
     shape = workload(profile["workflow"])
     samples = profiles.get(shape, {})
     single, dual = samples.get(shots, ([], []))
@@ -363,15 +370,19 @@ def main() -> None:
         and risk != "no_eligible_pair"
         and (cached or risk == "uncertain_transfer")
     ):
-        proposal = probe_budget(
-            plan,
-            shots,
+        budget_args = dict(
             expected_runs=opts.expected_runs,
             single=single,
             dual=dual,
             costs=[t for _, t in sorted(costs)],
             cost_hint=opts.probe_cost_seconds,
+            matched_costs=pair_costs(outcomes, plan),
         )
+        proposal = probe_budget(plan, shots, **budget_args)
+        if not single and not dual and proposal.raw_opportunity_per_run > 0:
+            ratios = gain_ratios(outcomes, plan, shots, proposal.feedback_limits)
+            if ratios:
+                proposal = probe_budget(plan, shots, ratios=ratios, **budget_args)
         probe, estimate = _calibrate(
             plan,
             shape,

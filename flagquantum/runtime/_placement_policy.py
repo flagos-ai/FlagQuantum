@@ -350,6 +350,10 @@ class ProbeBudget:
     minimum_runs: int | None
     allow_new: bool
     feedback_limits: tuple[int | None, ...]
+    raw_opportunity_per_run: float
+    gain_multiplier: float
+    paired_shot_counts: int
+    cost_samples: int
 
 
 def _feedback_limit(
@@ -386,6 +390,8 @@ def probe_budget(
     dual: Sequence[float] = (),
     costs: Sequence[float] = (),
     cost_hint: float | None = None,
+    matched_costs: Sequence[float] = (),
+    ratios: Sequence[float] = (),
 ) -> ProbeBudget:
     """Estimate the benefit of correcting the current choice across nearby workloads.
 
@@ -398,8 +404,11 @@ def probe_budget(
     if cost_hint is not None and not _valid(cost_hint):
         raise ValidationError("probe cost must be finite and in (0, 86400]")
     recent = [t for t in costs if _valid(t)][-5:]
+    paired = [t for t in matched_costs if _valid(t)][-5:]
     if cost_hint is not None:
         cost, source = float(cost_hint), "explicit"
+    elif paired:
+        cost, source = float(median(paired)), "reference_median"
     elif recent:
         cost, source = float(median(recent)), "recent_median"
     else:
@@ -425,8 +434,13 @@ def probe_budget(
         gains.append(neighbor.weight * abs(a - b))
         limits.append(_feedback_limit(width, prior, (a, b), single, dual))
 
+    # Two neutral observations damp the influence of sparse validation data.
+    valid = [r for r in ratios if type(r) in (int, float) and 0 <= r <= 2][-5:]
+    count = len(valid)
+    factor = (2 + count * median(valid)) / (2 + count) if valid else 1.0
+
     def savings(runs: int) -> float:
-        return sum(
+        return factor * sum(
             gain * (runs if limit is None else min(limit, runs))
             for gain, limit in zip(gains, limits, strict=True)
         )
@@ -453,4 +467,8 @@ def probe_budget(
         minimum,
         projected > cost,
         tuple(limits),
+        sum(gains),
+        factor,
+        count,
+        0 if cost_hint is not None else len(paired or recent),
     )
