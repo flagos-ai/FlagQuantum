@@ -40,13 +40,25 @@ def _decode_ranges(
     parts = min(workers, len(events) // max(2, minimum))
     if pool is None or parts < 2:
         return decode(events)
+    return _submit_ranges(events, decode, pool, parts)()
+
+
+def _submit_ranges(
+    events: _Bits,
+    decode: Callable[[_Bits], _Bits],
+    pool: ThreadPoolExecutor,
+    parts: int,
+) -> Callable[[], _Bits]:
+    """Submit even a single range when the caller has more GPU work."""
+    if parts == 1:
+        return pool.submit(decode, events).result
     jobs = [
         pool.submit(
             decode, events[i * len(events) // parts : (i + 1) * len(events) // parts]
         )
         for i in range(parts)
     ]
-    return np.concatenate([job.result() for job in jobs])
+    return lambda: np.concatenate([job.result() for job in jobs])
 
 
 def _read_individual_rows(end: int, total: int, shots: int) -> bool:

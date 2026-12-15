@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
 from itertools import combinations, islice
@@ -147,6 +148,8 @@ class _Layout(_LanePlan):
     decoder_workers: int
     metal: dict[_Program, _MetalReplay] | None = None
 
+    pipeline: bool = False
+
     def _warm(self, program: _Program) -> None:
         # Sequential replay batches share compiled windows, never a live
         # syndrome stream or a native matcher from a different experiment.
@@ -160,6 +163,29 @@ class _Layout(_LanePlan):
     def _cx(self, q: int, t: int) -> None:
         self.ideal.append("CX", [q, t])
 
+    def _batches(
+        self,
+        plan: _Row,
+        events: list[_Row],
+        inputs: Iterable[tuple[_Bits, NDArray[np.int64] | None]],
+        checked: list[int],
+        packed: bool,
+    ) -> Iterator[tuple[_Bits, NDArray[np.int64] | None]]:
+        """Keep at most one previous batch outstanding, draining each group."""
+        pending = None
+        for bits, chosen in inputs:
+            finish = self._replay_flips(
+                plan, events, bits, checked, packed_effects=packed
+            )
+            if not self.pipeline:
+                yield finish(), chosen
+                continue
+            if pending is not None:
+                yield pending[0](), pending[1]
+            pending = finish, chosen
+        if pending is not None:
+            yield pending[0](), pending[1]
+
     def _replay_flips(
         self,
         plan: _Row,
@@ -168,7 +194,7 @@ class _Layout(_LanePlan):
         checked: list[int],
         *,
         packed_effects: bool = False,
-    ) -> _Bits:
+    ) -> Callable[[], _Bits]:
         # Control mode propagates the Pauli frame without a dense logical state.
         vm = _Replay(
             plan,
@@ -189,12 +215,18 @@ class _Layout(_LanePlan):
         vm.decoder_pool = self.decoder_pool
         vm.decoder_workers = self.decoder_workers
         vm.metal = self.metal
-        for event in events:
-            vm.dispatch(event)
-        vm.result()
-        if vm.cursor != len(self.models) or vm.offset != bits.shape[1]:
-            raise RuntimeError("incomplete decoder lane replay")
-        return vm.frame[checked].T >> 1
+        if self.pipeline:
+            vm.prepare()
+
+        def finish() -> _Bits:
+            for event in events:
+                vm.dispatch(event)
+            vm.result()
+            if vm.cursor != len(self.models) or vm.offset != bits.shape[1]:
+                raise RuntimeError("incomplete decoder lane replay")
+            return vm.frame[checked].T >> 1
+
+        return finish
 
 
 class _Replay(_DecodingVM):
@@ -210,20 +242,38 @@ class _Replay(_DecodingVM):
     cursor = 0
     offset = 0
 
+    prepared: list[tuple[_Bits, _Bits, Callable[[], tuple[_Bits, int]]]] | None = None
+
+    def _matcher(self, program: _Program) -> _MetalReplay:
+        from flagquantum.qec._surgery.metal import _MetalReplay
+
+        assert self.metal is not None
+        if program not in self.metal:
+            graph = program.graph
+            if isinstance(graph, _NativeGraph):
+                graph = graph.materialize()
+            self.metal[program] = _MetalReplay(
+                graph, program.detector_widths, self.window, self.commit
+            )
+        return self.metal[program]
+
+    def prepare(self) -> None:
+        # Branch-free schedules supply all lane syndromes before frame dispatch.
+        self.prepared = []
+        for program, model in self.models:
+            events, actual = self._records(model)
+            finish = self._matcher(program).submit(
+                events, pool=self.decoder_pool, workers=self.decoder_workers
+            )
+            self.prepared.append((events, actual, finish))
+
     def _predict(
         self, program: _Program, events: _Bits, packed: bool, replay_cache: _WindowCache
     ) -> _Bits:
+        if self.prepared is not None:
+            return self.prepared[self.cursor - 1][2]()[0]
         if self.metal is not None:
-            from flagquantum.qec._surgery.metal import _MetalReplay
-
-            if program not in self.metal:
-                graph = program.graph
-                if isinstance(graph, _NativeGraph):
-                    graph = graph.materialize()
-                self.metal[program] = _MetalReplay(
-                    graph, program.detector_widths, self.window, self.commit
-                )
-            return self.metal[program].decode(
+            return self._matcher(program).decode(
                 events, pool=self.decoder_pool, workers=self.decoder_workers
             )[0]
         predict = super()._predict
@@ -234,13 +284,7 @@ class _Replay(_DecodingVM):
             self.decoder_workers,
         )
 
-    def _enqueue(
-        self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
-    ) -> Future:
-        if inject or len(rows) != self.shots:
-            raise RuntimeError("unexpected conditional decoder lane")
-        program, model = self.models[self.cursor]
-        self.cursor += 1
+    def _records(self, model: stim.DetectorErrorModel) -> tuple[_Bits, _Bits]:
         if self.packed_effects:
             middle = self.offset + (model.num_detectors + 7) // 8
             end = middle + (model.num_observables + 7) // 8
@@ -253,6 +297,19 @@ class _Replay(_DecodingVM):
                 self.shots, bit_packed=True, recorded_errors_to_replay=bits
             )
         self.offset = end
+        return events, actual
+
+    def _enqueue(
+        self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
+    ) -> Future:
+        if inject or len(rows) != self.shots:
+            raise RuntimeError("unexpected conditional decoder lane")
+        program, model = self.models[self.cursor]
+        self.cursor += 1
+        if self.prepared is None:
+            events, actual = self._records(model)
+        else:
+            events, actual, _ = self.prepared[self.cursor - 1]
         return self._decode_events(
             program,
             local,
@@ -301,6 +358,19 @@ def _sample_directed(
             eight_shots = max(1, budget // (4 if law.support is not None else 32))
         groups[1] = ("other_visible", budget - eight_shots, 0.0)
         groups.append(("length_eight", eight_shots, 0.0))
+
+    def draws(
+        n: int,
+        draw: Callable[[int, np.random.Generator], NDArray[np.int64]],
+        rng: np.random.Generator,
+    ) -> Iterator[tuple[_Bits, None]]:
+        for start in range(0, n, batch):
+            ids = draw(min(n - start, batch), rng)
+            packed = effects[ids[:, 0]] ^ effects[ids[:, 1]]
+            for col in range(2, order):
+                packed ^= effects[ids[:, col]]
+            yield packed, None
+
     rows = []
     for i, (name, n, rate) in enumerate(groups):
         hits = 0
@@ -318,14 +388,10 @@ def _sample_directed(
                 and law.eight is not None
                 else law.other
             )
-            for start in range(0, n, batch):
-                ids = draw(min(n - start, batch), rng)
-                packed = effects[ids[:, 0]] ^ effects[ids[:, 1]]
-                for col in range(2, order):
-                    packed ^= effects[ids[:, col]]
-                flips = layout._replay_flips(
-                    plan, events, packed, [0], packed_effects=True
-                )
+
+            for flips, _ in layout._batches(
+                plan, events, draws(n, draw, rng), [0], True
+            ):
                 hits += int(np.count_nonzero(flips[:, 0] ^ mismatch))
             rate = hits / n
         lo, hi = _interval(hits, n, alpha) if n else (rate, rate)
@@ -400,6 +466,7 @@ def estimate_surgery_stratified(
     matching_backend: str = "pymatching",
     decoder_workers: int = 1,
     decoder_device: Literal["cpu", "mps"] = "cpu",
+    decoder_pipeline: bool = False,
     window: int = 9,
     commit: int = 3,
 ) -> _Row:
@@ -465,6 +532,8 @@ def estimate_surgery_stratified(
         decoder_device: Use "cpu" by default or experimental "mps" for
             byte-aligned native windows. decoder_workers limits CPU retries.
             Ambiguous and oversized syndromes replay on native CPU.
+        decoder_pipeline: Overlap native retries with the next Metal batch
+            within a sampling group. Requires decoder_device="mps".
         window: Decoder window in rounds.
         commit: Committed rounds per decision.
 
@@ -553,6 +622,12 @@ def estimate_surgery_stratified(
         raise ValueError("decoder_device must be cpu or mps")
     if decoder_device == "mps" and matching_backend != "native":
         raise ValueError("mps requires native matching")
+    if type(decoder_pipeline) is not bool or (
+        decoder_pipeline and decoder_device != "mps"
+    ):
+        raise ValueError(
+            "decoder_pipeline must be boolean and requires mps when enabled"
+        )
     events = list(_emit_instructions(plan))
     if any(
         e["guard"]
@@ -721,30 +796,33 @@ def estimate_surgery_stratified(
         patterns = combinations(ids, k) if exact[k] and not packed else None
         hits = 0
         totals = []
-        for start in range(0, n, batch_shots):
-            count = min(batch_shots, n - start)
-            chosen = None
-            if packed and effects is not None:
-                if k == 1:
-                    chosen = ids[start : start + count, None]
-                    bits = effects[chosen[:, 0]]
+
+        def draws() -> Iterator[tuple[_Bits, NDArray[np.int64] | None]]:
+            for start in range(0, n, batch_shots):
+                count = min(batch_shots, n - start)
+                chosen = None
+                if packed and effects is not None:
+                    if k == 1:
+                        chosen = ids[start : start + count, None]
+                        bits = effects[chosen[:, 0]]
+                    else:
+                        chosen = ids[_pair_indices(starts, start, count)]
+                        bits = effects[chosen[:, 0]] ^ effects[chosen[:, 1]]
                 else:
-                    chosen = ids[_pair_indices(starts, start, count)]
-                    bits = effects[chosen[:, 0]] ^ effects[chosen[:, 1]]
-            else:
-                bits = np.zeros((count, len(p) // 8), dtype=np.uint8)
-                if patterns is None:
-                    law.force(bits, rng)
-                else:
-                    chosen = np.array(list(islice(patterns, count)), dtype=np.int64)
-                    np.bitwise_or.at(
-                        bits,
-                        (np.arange(count)[:, None], chosen // 8),
-                        (1 << (chosen % 8)).astype(np.uint8),
-                    )
-            flips = layout._replay_flips(
-                plan, events, bits, checked, packed_effects=packed
-            )
+                    bits = np.zeros((count, len(p) // 8), dtype=np.uint8)
+                    if patterns is None:
+                        law.force(bits, rng)
+                    else:
+                        chosen = np.array(list(islice(patterns, count)), dtype=np.int64)
+                        np.bitwise_or.at(
+                            bits,
+                            (np.arange(count)[:, None], chosen // 8),
+                            (1 << (chosen % 8)).astype(np.uint8),
+                        )
+                yield bits, chosen
+
+        for flips, chosen in layout._batches(plan, events, draws(), checked, packed):
+            count = len(flips)
             ideal = (signs < 0) if sampler is None else sampler.sample(count)
             wrong = np.any((ideal ^ flips) != target, axis=1)
             hits += int(wrong.sum())
@@ -819,13 +897,14 @@ def estimate_surgery_stratified(
             sum(shots_by_order) + saved.extra, batch_shots, seed, confidence
         )
     strata: list[_Row] = saved.strata if saved is not None else []
+    layout.pipeline = decoder_pipeline
     layout.decoder_workers = decoder_workers
     layout.metal = {} if decoder_device == "mps" else None
     with (
         ThreadPoolExecutor(
             max_workers=decoder_workers, thread_name_prefix="surgery-decode"
         )
-        if decoder_workers > 1
+        if decoder_workers > 1 or decoder_pipeline
         else nullcontext()
     ) as decoder_pool:
         layout.decoder_pool = decoder_pool
@@ -910,6 +989,7 @@ def estimate_surgery_stratified(
     if layout.metal is not None:
         device_info = dict(
             decoder_device="mps",
+            **({"decoder_pipeline": True} if decoder_pipeline else {}),
             decoder_records=sum(m.records for m in layout.metal.values()),
             decoder_fallback_records=sum(m.fallback for m in layout.metal.values()),
         )

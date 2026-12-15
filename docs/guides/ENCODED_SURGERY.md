@@ -2284,13 +2284,39 @@ this invocation, including any pilots. A resumed estimate excludes
 previously completed stages from these two counters.
 
 On Metal, `decoder_workers` limits the CPU threads for unresolved
-records. The default is one. The GPU completes each batch before the
-CPU retries begin. The caller keeps small retries local. For at least
+records. The default is one. With the default synchronous schedule, the
+caller keeps small retries local. For at least
 96 unresolved records and multiple workers, the estimator splits the
 retries into contiguous groups of at least 48 records. The pool reuses
 a private matcher per thread and scatters predictions back to the
 original positions. Changing this limit on resume preserves sampling
 and does not count a retried record twice.
+
+Set `decoder_pipeline=True` with `decoder_device="mps"` to overlap
+CPU retries for one batch with sampling and Metal matching for the
+next. For example, keep the same estimator options as above and add
+the pipeline flag.
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, shots_by_order=(1, 256, 256, 2048, 65536),
+    matching_backend="native", decoder_device="mps", decoder_workers=4,
+    decoder_pipeline=True, batch_shots=2048, certify_triples=True, seed=2041,
+)
+```
+
+The caller runs the Metal kernel and reads its result before submitting
+the unresolved rows to the native worker pool. Even a single retry
+group can run in the background. At most two batches are in flight.
+The estimator applies frames in input order and drains pending work
+at the end of each sampling group before interval updates or checkpoint
+writes. A retry error propagates to the caller. A restart can switch
+the pipeline on or off without changing the random streams. The report
+includes `decoder_pipeline=True` only when enabled.
+
+Allow memory for a second batch of lane records and predictions.
+Single-batch groups cannot overlap. Measure both schedules for your
+workload as scheduling costs can outweigh the savings.
 
 The CPU precomputes shortest paths for each clipped window using the
 native integer cost scale. Each path carries the XOR of committed

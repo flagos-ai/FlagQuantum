@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import heapq
 import math
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -11,7 +12,12 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.stream import _decode_ranges, _Stream, _WindowCache
+from flagquantum.qec._surgery.stream import (
+    _decode_ranges,
+    _Stream,
+    _submit_ranges,
+    _WindowCache,
+)
 from flagquantum.qec.dem.graph import DecodingGraph
 
 _INF = (1 << 30) - 1
@@ -247,6 +253,17 @@ class _MetalReplay:
         workers: int = 1,
     ) -> tuple[NDArray[np.uint8], int]:
         """Return ordered predictions and the number of CPU fallback rows."""
+        return self.submit(events, pool=pool, workers=workers, defer=False)()
+
+    def submit(
+        self,
+        events: NDArray[np.uint8],
+        *,
+        pool: ThreadPoolExecutor | None,
+        workers: int,
+        defer: bool = True,
+    ) -> Callable[[], tuple[NDArray[np.uint8], int]]:
+        """Run Metal now and return a join for the native retry ranges."""
         if (
             events.dtype != np.uint8
             or events.ndim != 2
@@ -254,7 +271,10 @@ class _MetalReplay:
         ):
             raise ValueError("invalid packed detector rows")
         if not len(events):
-            return np.empty((0, self.graph.num_observables), dtype=np.uint8), 0
+            return lambda: (
+                np.empty((0, self.graph.num_observables), dtype=np.uint8),
+                0,
+            )
         if events.size > 2**31 - 1:
             raise ValueError("packed batch exceeds Metal indexing limit")
         data = torch.from_numpy(np.ascontiguousarray(events)).to("mps")
@@ -269,17 +289,25 @@ class _MetalReplay:
             bitorder="little",
             count=self.graph.num_observables,
         )
-        if rows:
-            # Preserve the native multi-shot component path even if only
-            # one row in a larger batch needs the CPU.
-            retry = events[missing]
-            if rows == 1 and len(events) > 1:
-                retry = np.repeat(retry, 2, axis=0)
-            # Only unresolved CPU rows enter the pool. Avoid scheduling
-            # many tiny jobs when the GPU resolves most of the batch.
+        self.records += len(events)
+        self.fallback += rows
+        if not rows:
+            return lambda: (values, 0)
+        # Preserve the native multi-shot path for a single unresolved row.
+        retry = events[missing]
+        if rows == 1 and len(events) > 1:
+            retry = np.repeat(retry, 2, axis=0)
+        if not defer or pool is None:
             values[missing] = _decode_ranges(
                 retry, self._retry, pool, workers, minimum=48
             )[:rows]
-        self.records += len(events)
-        self.fallback += rows
-        return values, rows
+            return lambda: (values, rows)
+        join = _submit_ranges(
+            retry, self._retry, pool, max(1, min(workers, rows // 48))
+        )
+
+        def finish() -> tuple[NDArray[np.uint8], int]:
+            values[missing] = join()[:rows]
+            return values, rows
+
+        return finish

@@ -1,7 +1,7 @@
 """Native objective, path ambiguity and Metal trajectory replay."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, get_ident
+from threading import Barrier, Event, get_ident
 
 import numpy as np
 import pytest
@@ -98,7 +98,8 @@ def test_metal_carries_and_overflow() -> None:
 @pytest.mark.gpu
 @metal
 @pytest.mark.parametrize("workers", [1, 4])
-def test_metal_estimator_matches_cpu(workers: int) -> None:
+@pytest.mark.parametrize("pipeline", [False, True])
+def test_metal_estimator_matches_cpu(workers: int, pipeline: bool) -> None:
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     pytest.importorskip("stim", minversion="1.16")
     from flagquantum.experimental import qec
@@ -114,7 +115,14 @@ def test_metal_estimator_matches_cpu(workers: int) -> None:
         batch_shots=127,
     )
     run = qec.estimate_surgery_stratified
-    result = run(plan, decoder_device="mps", decoder_workers=workers, **opts)
+    result = run(
+        plan,
+        decoder_device="mps",
+        decoder_workers=workers,
+        decoder_pipeline=pipeline,
+        **opts,
+    )
+    assert result.pop("decoder_pipeline", False) is pipeline
     assert result.pop("decoder_workers", 1) == workers
     assert result.pop("decoder_device") == "mps"
     assert result.pop("decoder_records") == result["total_shots"]
@@ -223,3 +231,93 @@ def test_parallel_retries_preserve_order_and_private_handles(
         np.testing.assert_array_equal(actual, expected[:2])
     assert len({id(h) for h in handles.values()}) == 3
     assert decoder.records == 606 and decoder.fallback == 303
+
+
+@pytest.mark.parametrize("pipeline", [True, 1, "async"])
+def test_pipeline_requires_explicit_metal(pipeline: object) -> None:
+    pytest.importorskip("stim", minversion="1.16")
+    from flagquantum.experimental import qec
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    with pytest.raises(ValueError, match="decoder_pipeline"):
+        qec.estimate_surgery_stratified(
+            _plan(),
+            expected="0",
+            noise=0.001,
+            shots_by_order=(1,),
+            matching_backend="native",
+            decoder_pipeline=pipeline,
+        )
+
+
+def test_ordered_pipeline_lookahead(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.qec._surgery.strata import _Layout
+
+    layout = _Layout.__new__(_Layout)
+    layout.pipeline = True
+    log = []
+
+    def submit(plan, events, bits, checked, **kwargs):
+        value = int(bits[0, 0])
+        log.append(("start", value))
+
+        def finish():
+            log.append(("join", value))
+            return bits
+
+        return finish
+
+    monkeypatch.setattr(layout, "_replay_flips", submit)
+    inputs = [(np.array([[i]], dtype=np.uint8), np.array([i])) for i in range(3)]
+    output = list(layout._batches({}, [], inputs, [0], False))
+    assert log == [
+        ("start", 0),
+        ("start", 1),
+        ("join", 0),
+        ("start", 2),
+        ("join", 1),
+        ("join", 2),
+    ]
+    for i, (bits, indices) in enumerate(output):
+        assert bits[0, 0] == i and indices is not None and indices[0] == i
+
+
+@pytest.mark.gpu
+@metal
+def test_next_metal_batch_can_finish_while_retry_is_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    decoder = _MetalReplay(_diamond(), (8,), 2, 1)
+    started, release = Event(), Event()
+    retry = decoder._retry
+
+    def blocked(data):
+        started.set()
+        assert release.wait(10)
+        return retry(data)
+
+    events = np.array([[9], [3]], dtype=np.uint8)
+    expected, _ = decoder.decode(events)
+    monkeypatch.setattr(decoder, "_retry", blocked)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            first = decoder.submit(events, pool=pool, workers=1)
+            assert started.wait(10)
+            second = decoder.submit(events[1:], pool=pool, workers=1)
+            actual, count = second()
+            assert count == 0
+            np.testing.assert_array_equal(actual, expected[1:])
+        finally:
+            release.set()
+        actual, count = first()
+        assert count == 1
+        np.testing.assert_array_equal(actual, expected)
+
+        def fail(data):
+            raise RuntimeError("retry failed")
+
+        monkeypatch.setattr(decoder, "_retry", fail)
+        join = decoder.submit(events, pool=pool, workers=1)
+        with pytest.raises(RuntimeError, match="retry failed"):
+            join()
