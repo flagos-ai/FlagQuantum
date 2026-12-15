@@ -113,9 +113,9 @@ same path does not change the key.
 
 ### Predicting a new sparse shot count
 
-Auto defaults to one worker. A second worker requires a predicted or
-measured time reduction of at least 8% and more than one 64-shot block
-per basis. Each estimate uses at most the last five successful timings
+Auto starts with one worker. Outside the bounded two-worker trial
+described below, a second worker requires a predicted or measured time
+reduction of at least 8% and more than one 64-shot block per basis. Each estimate uses at most the last five successful timings
 per width and size within seven days. The hardware pool, versions,
 native extension digest, working directory, OMP thread setting and
 non-sparse workflow arguments must match. The first interpolation
@@ -180,8 +180,8 @@ boundaries. Check new regions with direct trials.
 If `decision.reason` is `insufficient_history`, inspect both the local
 timings and the eligible reference range. A single-worker launch only
 updates the single-worker history. Repeating it cannot supply a missing
-two-worker measurement. The automatic sampling rule below applies only
-after an eligible transfer initially favors two workers.
+two-worker measurement. For a long run of independent requests, pass a
+decreasing `--expected-runs` count so the launcher can budget a trial.
 
 For example, a target (11, 6, 122, 512) excludes (7, 3, 256, 256)
 because 256 exceeds twice 122. Even with paired timings at
@@ -190,6 +190,33 @@ paired measurements at the target or add a second in-range reference
 such as (7, 3, 224, 256). Use the same device pool and environment.
 Check the next verified receipt for `decision.neighbors` or measured
 timings at both widths. The measured times determine the choice.
+
+### Trying two workers with insufficient history
+
+With automatic cards and `--probe auto`, the scheduler may use up to two
+requested jobs to collect the missing two-worker measurements. It requires
+two eligible matching devices, an explicit fixed sparse batch, at least
+32,768 shots per basis, one request per launch and no usable estimate for
+the second width. The latest two local single-worker measurements must
+each be within 10% of their rolling median. No separate job is launched.
+
+The scheduler reserves half the single-worker median for each missing
+measurement as an estimate of extra latency. The sum must fit within
+10% of the remaining single-worker time, including this launch. This
+requires ten remaining launches for two missing samples or five for one.
+The estimate does not bound actual delay or GPU consumption. A first
+two-worker sample as slow as the single-worker median or slower stops
+further trials while that evidence remains applicable. Once both medians
+exist, the normal 8% rule applies. Use `--probe off` to disable trials.
+
+For example, after two consistent single-worker timings of 26 seconds,
+ten remaining requests allow a total estimated overhead of 26 seconds.
+The trial receipt records `decision.reason=sample_dual` and the cost and
+budget in `sampling`. A denied request keeps `insufficient_history` with
+`sampling.reason` set to `short_horizon`, `unstable_single` or `slow_dual`
+when the scheduler evaluated the trial. The worker time is already
+included in the paired benchmark. A stopped trial can leave too few
+observations for a retrospective accuracy estimate.
 
 ### Compare paired placement runs
 
@@ -337,7 +364,7 @@ histories. Do not add the projections of overlapping horizons.
 ### Bounded calibration for uncertain decisions
 
 The launcher defaults to `--probe auto`. Use `--probe off` before
-the workflow separator `--` to disable both new probes and reuse,
+the workflow separator `--` to disable new probes, reuse and width trials,
 especially for a single latency-sensitive invocation. Automatic
 calibration can cost more than the time saved on the first request.
 The normal unified runtime CLI does not start probes.
@@ -402,7 +429,7 @@ two subsequent jobs must remain after the trials. This check estimates
 exposure and cannot guarantee a wall-time bound. Use decreasing
 `--expected-runs` values. The default horizon of one disables trials.
 
-A trial receipt records `decision.reason=sample_single`. The `sampling`
+A one-worker trial records `decision.reason=sample_single`. The `sampling`
 field records the estimate, budget, remaining samples and whether the trial
 was allowed. Time belongs to the requested worker and is already included
 in wall time. Use `--probe off` to disable sampling as well as calibration.

@@ -286,6 +286,45 @@ def _calibrate(
     )
 
 
+def _dual_trial(
+    plan: Placement,
+    single: list[float],
+    dual: list[float],
+    expected_runs: int,
+) -> dict | None:
+    """Price up to two productive dual launches without a transfer estimate."""
+    baseline = plan.single_seconds
+    if (
+        plan.reason != "insufficient_history"
+        or baseline is None
+        or len(single) < 2
+        or len(dual) >= 2
+    ):
+        return None
+    # No reliable dual prediction exists. Reserve half a single-worker
+    # runtime per missing measurement, even after a fast first trial.
+    needed = 2 - len(dual)
+    exposure = 0.5 * needed * baseline
+    budget = 0.10 * expected_runs * baseline
+    if exposure > budget:
+        reason = "short_horizon"
+    elif any(abs(t - baseline) > 0.10 * baseline for t in single[-2:]):
+        reason = "unstable_single"
+    elif dual and dual[0] >= baseline:
+        reason = "slow_dual"
+    else:
+        reason = "within_budget"
+    return dict(
+        allowed=reason == "within_budget",
+        reason=reason,
+        remaining_samples=needed,
+        expected_runs=expected_runs,
+        estimated_extra_seconds=exposure,
+        budget_seconds=budget,
+        observed_single_seconds=baseline,
+    )
+
+
 def _single_trial(
     plan: Placement,
     prior: Placement,
@@ -473,17 +512,25 @@ def main() -> None:
             devices = fresh
         plan = choose_placement(devices, **settings, calibration=estimate)
     sampling = None
-    if (
+    can_sample = (
         opts.probe == "auto"
         and opts.cards == "auto"
         and args.repeat == 1
         and shape is not None
         and shots >= 32 * PROBE_SHOTS
+        and probe["status"] == "skipped"
+    )
+    if can_sample and plan.reason == "insufficient_history":
+        sampling = _dual_trial(plan, single, dual, opts.expected_runs)
+        if sampling and sampling["allowed"]:
+            trial = choose_placement(devices, **{**settings, "cards": "2"})
+            plan = replace(trial, reason="sample_dual")
+    elif (
+        can_sample
         and plan.neighbors
         and len(plan.devices) == 2
         and dual
         and len(single) < 2
-        and probe["status"] == "skipped"
     ):
         prior = choose_placement(devices, **{**settings, "single": (), "dual": ()})
         if probe_reason(prior, shape, shots) == "uncertain_transfer":

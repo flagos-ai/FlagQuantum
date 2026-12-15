@@ -287,21 +287,19 @@ def test_one_sided_worker_feedback(
         assert not rec["sampling"]["allowed"]
 
 
-def test_dual_preference_recovers_after_trial_and_device_pressure(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+def simulated_launch(tmp_path, monkeypatch):
     """Exercise real receipt feedback across launches with a synthetic worker."""
-    from dataclasses import replace
     from types import SimpleNamespace
 
     from examples.training import scheduled_runtime as sched
-    from flagquantum.errors import ValidationError
 
     for key in ("RANK", "WORLD_SIZE"):
         monkeypatch.delenv(key, raising=False)
     available = [sched.DeviceLoad(key, "H", "1", 80000, 0) for key in ("a", "b")]
     devices = available.copy()
     clock = 1000.0
+    duration = 0
     launched = []
 
     def worker(cmd, *, env, **kwargs):
@@ -322,7 +320,9 @@ def test_dual_preference_recovers_after_trial_and_device_pressure(
     )
     monkeypatch.setattr(sched.subprocess, "run", worker)
 
-    def run(shape, cards="auto", remaining=1):
+    def run(shape, seconds, cards="auto", remaining=1, mode="auto", repeat=1):
+        nonlocal duration
+        duration = seconds
         argv = [
             "scheduler",
             "--runs",
@@ -331,11 +331,15 @@ def test_dual_preference_recovers_after_trial_and_device_pressure(
             cards,
             "--expected-runs",
             str(remaining),
+            "--probe",
+            mode,
             "--probe-cost-seconds",
             "10.95",
             "--",
             "--sparse-shots",
             "35001",
+            "--repeat",
+            str(repeat),
         ]
         for key, value in zip(
             ("distance", "rounds", "batch-size", "workspace-mib"), shape, strict=True
@@ -344,30 +348,39 @@ def test_dual_preference_recovers_after_trial_and_device_pressure(
         monkeypatch.setattr(sys, "argv", argv)
         sched.main()
 
+    return run, devices, launched
+
+
+def test_dual_preference_recovers_after_trial_and_device_pressure(
+    tmp_path, simulated_launch
+):
+    from dataclasses import replace
+
+    from flagquantum.errors import ValidationError
+
+    run, devices, launched = simulated_launch
+    available = devices.copy()
     for shape, timings in [
         ((11, 6, 120, 512), (25.9, 22.45)),
         ((7, 3, 256, 256), (11.54, 14.57)),
     ]:
         for width in (1, 2, 2, 1):
-            duration = timings[width - 1]
-            run(shape, str(width))
+            run(shape, timings[width - 1], str(width))
 
     target = (7, 5, 132, 512)
     launched.clear()
     for i, duration in enumerate((16, 23, 16)):
-        run(target, remaining=18 - i)
+        run(target, duration, remaining=18 - i)
     assert launched == ["a,b", "a", "a,b"]
     devices[0] = replace(available[0], utilization=95)
-    duration = 23
-    run(target, remaining=15)
+    run(target, 23, remaining=15)
     assert launched[-1] == "b"
     devices[1] = replace(available[1], free_mib=2000)
     with pytest.raises(ValidationError, match="no eligible"):
-        run(target, remaining=14)
+        run(target, 16, remaining=14)
     assert len(launched) == 4
     devices[:] = available
-    duration = 16
-    run(target, remaining=14)
+    run(target, 16, remaining=14)
     assert launched[-1] == "a,b"
     receipts = sorted(
         (json.loads(p.read_text()) for p in tmp_path.glob("*/receipt.json")),
@@ -411,3 +424,60 @@ def test_batch_range_can_block_and_restore_dual_transfer():
         else:
             assert plan.reason == "predicted_dual_advantage"
             assert len(plan.neighbors) == len(plan.devices) == 2
+
+
+@pytest.mark.parametrize(
+    "first,second,expected",
+    [
+        (23, 23, ["a,b", "a,b", "a,b"]),
+        (27, 27, ["a,b", "a", "a"]),
+        (25, 25, ["a,b", "a,b", "a"]),
+    ],
+)
+def test_dual_trial_feedback(tmp_path, simulated_launch, first, second, expected):
+    run, _, launches = simulated_launch
+    shape = (11, 6, 122, 512)
+    for horizon, seconds in zip(
+        range(12, 7, -1), (26, 26, first, second, second), strict=True
+    ):
+        run(shape, seconds, remaining=horizon)
+    assert launches == ["a", "a", *expected]
+    records = sorted(
+        (json.loads(f.read_text()) for f in tmp_path.glob("*/receipt.json")),
+        key=lambda r: r["finished"],
+    )
+    assert len(records) == 5
+    sample = records[2]["sampling"]
+    assert records[2]["decision"]["reason"] == "sample_dual"
+    assert sample["estimated_extra_seconds"] == sample["budget_seconds"] == 26
+    if first == 27:
+        assert records[3]["sampling"]["reason"] == "slow_dual"
+    else:
+        assert records[3]["sampling"]["remaining_samples"] == 1
+        assert records[4]["sampling"] is None
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["short", "unstable", "off", "repeat", "explicit", "busy", "different_model"],
+)
+def test_dual_trial_respects_limits(simulated_launch, case):
+    from dataclasses import replace
+
+    run, devices, launches = simulated_launch
+    shape = (11, 6, 122, 512)
+    run(shape, 26)
+    run(shape, 40 if case == "unstable" else 26)
+    if case == "busy":
+        devices[1] = replace(devices[1], utilization=99)
+    if case == "different_model":
+        devices[1] = replace(devices[1], model="other")
+    run(
+        shape,
+        26,
+        remaining=9 if case == "short" else 12,
+        mode="off" if case == "off" else "auto",
+        cards="1" if case == "explicit" else "auto",
+        repeat=2 if case == "repeat" else 1,
+    )
+    assert launches == ["a"] * 3
