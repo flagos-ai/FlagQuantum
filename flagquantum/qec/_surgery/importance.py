@@ -20,6 +20,7 @@ from flagquantum.qec._surgery.execution import (
 from flagquantum.qec._surgery.hybrid import _Hybrid
 from flagquantum.qec._surgery.optimizer import _lower_bound
 from flagquantum.qec._surgery.parallel import _Parallel
+from flagquantum.qec._surgery.paths import _Directed
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
 from flagquantum.qec._surgery.stream import _Stream
@@ -56,14 +57,18 @@ def _tilt(
     return proposal, math.fsum(terms)
 
 
-def _model(program: _Program) -> stim.DetectorErrorModel:
+def _circuit(program: _Program) -> stim.Circuit:
     import stim
 
     circuit = stim.Circuit()
     for fragment in program.rounds:
         circuit += fragment
     circuit += program.tail
-    return circuit.detector_error_model().flattened()
+    return circuit
+
+
+def _model(program: _Program) -> stim.DetectorErrorModel:
+    return _circuit(program).detector_error_model().flattened()
 
 
 def _candidates(
@@ -101,22 +106,31 @@ class _Law:
     """Proposals share the same detector and observable coordinates."""
 
     def __init__(
-        self, program: _Program, multiplier: float | tuple[float, ...]
+        self,
+        program: _Program,
+        multiplier: float | tuple[float, ...],
+        directed: bool = False,
     ) -> None:
         factors = multiplier if isinstance(multiplier, tuple) else (multiplier,)
-        self.target = _model(program)
+        circuit = _circuit(program)
+        self.target = circuit.detector_error_model().flattened()
+        self.directed = _Directed(circuit, self.target) if directed else None
         proposals = [_tilt(self.target, r) for r in factors]
         self.models = [model for model, _ in proposals]
         self.normalizers = np.array([z for _, z in proposals])
         self.log_odds = np.array([math.log(r) for r in factors])
 
     def draw(
-        self, tilted: NDArray[np.int64], rng: np.random.Generator
+        self,
+        tilted: NDArray[np.int64],
+        rng: np.random.Generator,
+        path_mask: NDArray[np.bool_] | None = None,
     ) -> tuple[_Bits, _Bits, _Floats]:
         n = len(tilted)
         events = np.empty((n, self.target.num_detectors), dtype=np.uint8)
         actual = np.empty((n, self.target.num_observables), dtype=np.uint8)
         active = np.empty(n)
+        path_log = np.zeros(n) if path_mask is not None else None
         # Sample the nominal group last to preserve seeded single-factor runs.
         for index in (*range(1, len(self.models) + 1), 0):
             model = self.models[index - 1] if index else self.target
@@ -128,15 +142,36 @@ class _Law:
             det, obs, errors = sampler.sample(
                 count, bit_packed=True, return_errors=True
             )
+            active[mask] = _POPCOUNT[errors].sum(axis=1)
+            if (
+                path_mask is not None
+                and self.directed is not None
+                and self.directed.paths
+            ):
+                if index == 0:
+                    selected = np.flatnonzero(path_mask[mask])
+                    if len(selected):
+                        subset = errors[selected]
+                        self.directed.force(subset, rng)
+                        errors[selected] = subset
+                        det[selected], obs[selected], _ = sampler.sample(
+                            len(selected),
+                            bit_packed=True,
+                            recorded_errors_to_replay=subset,
+                        )
+                        active[mask] = _POPCOUNT[errors].sum(axis=1)
+                assert path_log is not None
+                path_log[mask] = self.directed.log_ratio(errors, active[mask])
             events[mask] = np.unpackbits(
                 det, axis=1, count=events.shape[1], bitorder="little"
             )
             actual[mask] = np.unpackbits(
                 obs, axis=1, count=actual.shape[1], bitorder="little"
             )
-            active[mask] = _POPCOUNT[errors].sum(axis=1)
         # Evaluate every proposal on the same sampled mechanism pattern.
         ratios = active[:, None] * self.log_odds - self.normalizers
+        if path_log is not None:
+            return events, actual, np.column_stack((ratios, path_log))
         return events, actual, ratios[:, 0] if len(self.models) == 1 else ratios
 
 
@@ -179,28 +214,70 @@ class _WeightedVM(_Parallel):
         rng: np.random.Generator,
         nominal: float,
         shares: _Floats | None = None,
+        path_fraction: float = 0.0,
     ) -> tuple[_Bits, _Floats]:
         self.law = law
         self.sampler_rng = rng
         if shares is None:
             shares = np.ones(1)
-        boundaries = np.r_[nominal, nominal + (1 - nominal) * np.cumsum(shares)[:-1]]
-        self.tilted = np.searchsorted(boundaries, rng.random(self.shots), side="right")
+        split = nominal + (1 - nominal) * path_fraction
+        boundaries = np.r_[split, split + (1 - split) * np.cumsum(shares)[:-1]]
+        draws = rng.random(self.shots)
+        self.tilted = np.searchsorted(boundaries, draws, side="right")
+        self.path_draw = (draws >= nominal) & (draws < split)
+        self.directed_shots = 0
+        self.path_lengths: set[int] = set()
+        self.path_log = None
+        if path_fraction:
+            self.path_wire = rng.integers(self.n, size=self.shots)
+            self.path_cycle = rng.integers(self.end, size=self.shots)
+            self.path_log = np.full(self.shots, -np.inf)
+            self.coverage = np.zeros(self.shots, dtype=np.int64)
         self.log_ratio = np.zeros(
             self.shots if len(shares) == 1 else (self.shots, len(shares))
         )
         for event in _emit_instructions(plan):
             self.dispatch(event)
         result = self.result()
-        return result["samples"], _weights(_mixture(self.log_ratio, shares), nominal)
+        mixed = _mixture(self.log_ratio, shares)
+        if self.path_log is not None:
+            if np.any(self.coverage != self.n * self.end):
+                raise RuntimeError("incomplete wire-cycle partition")
+            mixed = np.logaddexp(
+                math.log1p(-path_fraction) + mixed,
+                math.log(path_fraction) + self.path_log,
+            )
+        return result["samples"], _weights(mixed, nominal)
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
     ) -> Future:
         program = self._compile(local, 0 if inject else None, len(wires))
-        events, actual, ratio = self.law(program).draw(
-            self.tilted[rows], self.sampler_rng
-        )
+        law = self.law(program)
+        if self.path_log is None:
+            events, actual, ratio = law.draw(self.tilted[rows], self.sampler_rng)
+        else:
+            # Uniform wire-cycle selection is independent of the realized guards.
+            # Marginalize over all lanes, even for globally tilted trajectories.
+            first, last = local[0]["start"], local[-1]["end"]
+            chosen = (
+                self.path_draw[rows]
+                & np.isin(self.path_wire[rows], wires)
+                & (self.path_cycle[rows] >= first)
+                & (self.path_cycle[rows] < last)
+            )
+            events, actual, logs = law.draw(self.tilted[rows], self.sampler_rng, chosen)
+            if law.directed is not None and law.directed.paths:
+                self.directed_shots += int(chosen.sum())
+                self.path_lengths.update(
+                    len(path.layers) for path in law.directed.paths
+                )
+            area = len(wires) * (last - first)
+            self.coverage[rows] += area
+            self.path_log[rows] = np.logaddexp(
+                self.path_log[rows], logs[:, -1] + math.log(area / (self.n * self.end))
+            )
+            ratio = logs[:, 0] if self.log_ratio.ndim == 1 else logs[:, :-1]
         self.log_ratio[rows] += ratio
         # Use the nominal decoder even on tilted trajectories.
         decoder = _Stream(
@@ -244,6 +321,7 @@ def estimate_surgery_importance(
     shots: int = 8192,
     batch_shots: int = 512,
     nominal_fraction: float = 0.1,
+    path_fraction: float = 0.0,
     seed: int = 2026,
     confidence: float = 0.95,
     matching_backend: str = "pymatching",
@@ -265,6 +343,8 @@ def estimate_surgery_importance(
         shots: Number of evaluation trajectories, excluding pilot samples.
         batch_shots: Maximum number of trajectories in each VM call.
         nominal_fraction: Probability of drawing a whole trajectory from the target.
+        path_fraction: Share of non-nominal draws using shortest boundary paths
+            and fixed fault counts in one random wire-cycle, in [0, 1).
         seed: Root seed for batch and detector sampling.
         confidence: Coverage for a single fixed-budget experiment.
         matching_backend: Either pymatching or native.
@@ -298,6 +378,10 @@ def estimate_surgery_importance(
     ):
         raise ValueError("invalid nominal_fraction")
 
+    if type(path_fraction) not in (float, int) or not 0 <= path_fraction < 1:
+        raise ValueError("invalid path_fraction")
+    directed = bool(path_fraction and noise and nominal_fraction < 1 and plan["cycles"])
+
     if odds_multiplier is None:
         factors = (
             _candidates(plan, noise, matching_backend, window, commit)
@@ -321,7 +405,7 @@ def estimate_surgery_importance(
 
     @lru_cache(maxsize=12)
     def law(program: _Program) -> _Law:
-        return _Law(program, factors)
+        return _Law(program, factors, directed) if directed else _Law(program, factors)
 
     checks = [(i, int(v)) for i, v in enumerate(expected) if v != "*"]
 
@@ -332,6 +416,8 @@ def estimate_surgery_importance(
         allocations = np.zeros(len(factors) + 1, dtype=np.int64)
         total = squares = weighted = second = largest = 0.0
         failures = underflows = 0
+        path_shots = directed_shots = 0
+        lengths: set[int] = set()
         for start in range(0, count, batch_shots):
             n = min(batch_shots, count - start)
             batch_seed = int(rng.integers(2**62))
@@ -349,7 +435,15 @@ def estimate_surgery_importance(
                 hybrid=hybrid,
             )
             vm.matching_backend = matching_backend
-            samples, weights = vm.sample(plan, law, rng, nominal_fraction, shares)
+            if directed:
+                samples, weights = vm.sample(
+                    plan, law, rng, nominal_fraction, shares, path_fraction
+                )
+                path_shots += int(vm.path_draw.sum())
+                directed_shots += vm.directed_shots
+                lengths.update(vm.path_lengths)
+            else:
+                samples, weights = vm.sample(plan, law, rng, nominal_fraction, shares)
             wrong = np.zeros(n, dtype=bool)
             for i, value in checks:
                 wrong |= samples[:, i] != value
@@ -371,8 +465,14 @@ def estimate_surgery_importance(
                     ratios + np.log(shares) - _mixture(ratios, shares)[:, None]
                 )
                 mass += errors @ responsibilities
+        if path_fraction:
+            allocations[0] -= path_shots
+            allocations = np.append(allocations, path_shots)
         return dict(
             shots=count,
+            path_shots=path_shots,
+            directed_shots=directed_shots,
+            path_lengths=sorted(lengths),
             proposal_failures=failures,
             underflowed_weights=underflows,
             component_shots=allocations.tolist(),
@@ -403,7 +503,9 @@ def estimate_surgery_importance(
     summary, _ = run(shots, eval_rng, shares, False)
     estimate = summary["failure_rate"]
     # The defensive component bounds each weighted indicator by 1 / nominal.
-    scale = 1.0 if factors == (1,) or noise == 0 else nominal_fraction
+    scale = (
+        1.0 if (factors == (1,) and not directed) or noise == 0 else nominal_fraction
+    )
     mean = min(1.0, estimate * scale)
     lower = _lower_bound(mean, shots, 2, alpha=1 - confidence) / scale
     upper = (1 - _lower_bound(1 - mean, shots, 2, alpha=1 - confidence)) / scale
@@ -424,6 +526,7 @@ def estimate_surgery_importance(
         if isinstance(odds_multiplier, tuple)
         else odds_multiplier,
         nominal_fraction=nominal_fraction,
+        path_fraction=path_fraction,
         seed=seed,
         batch_shots=batch_shots,
         matching_backend=matching_backend,

@@ -2052,6 +2052,58 @@ interpreting a tiny rate. Automatic selection can underperform a tuned
 single multiplier and cannot guarantee that the important error patterns
 were observed. Compiling additional proposals also costs time and memory.
 
+### Targeting shortest logical boundary paths
+
+For rare failures, set `path_fraction` to a value in [0, 1). The default
+zero leaves the preceding sampler unchanged. Try this with a static plan
+for two H gates on one logical wire and Z readout.
+
+```python
+result = qec.estimate_surgery_importance(
+    plan, expected="0", noise=1e-6, shots=15360, pilot_shots=1024,
+    path_fraction=0.9, seed=2027,
+)
+print(result["path_lengths"], result["directed_shots"])
+print(result["failure_rate"], result["failure_effective_sample_size"])
+```
+
+With the default nominal fraction of 0.1, this example assigns 10% to
+nominal trajectories, 9% to global odds multipliers and 81% to a local
+proposal. The pilot adapts only the relative global shares. With positive
+`path_fraction`, the last entry of `component_shots` counts local draws
+(`path_shots`). Each selects a uniform wire and cycle. Its containing
+decoder lane uses the local proposal, with all other lanes sampled at
+nominal noise. A lane without eligible paths stays nominal. The number
+actually targeted is `directed_shots`. Zero noise or an entirely nominal
+allocation disables targeting.
+
+Detector components are identified using Stim decomposition. For each
+consistent observable parity, split the boundary into two classes and
+find shortest paths between them. The reported `path_lengths` are the
+distinct lengths found across visited lanes. These projected lengths
+are heuristics for choosing faults, not certified circuit distances.
+All draws and likelihoods use the original independent DEM mechanisms,
+preserving joint detector and observable flips.
+
+* 20% of local draws choose a path family uniformly and walk its shortest
+  paths with outgoing probabilities proportional to mechanism probabilities.
+  A uniform subset of ceil(length / 2) steps fires. Other mechanisms in
+  this shortest-path graph stay off. Outside mechanisms remain nominal.
+* 80% condition the whole lane on exactly ceil(shortest length / 2)
+  active mechanisms. This covers failures outside the walks. A suffix
+  table sums products of odds to normalize and sample distinct subsets.
+  If a mechanism is certain, the local proposal uses only walks.
+
+The likelihood sums over compatible walks, including unobserved steps.
+For a realized trajectory the local density ratio is the average of lane
+ratios weighted by their wire-cycle areas, including guarded lanes.
+Combine that average with the global mixture and nominal component
+before inverting once. The same nominal decoder and defensive weight
+bound apply. Extra graph construction and likelihood evaluation cost
+time and memory. Check multiple seeds, failure effective sample size
+and maximum failure share. A high raw failure count alone can hide
+large uncertainty from failures outside the selected fault count.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to
