@@ -2726,3 +2726,54 @@ hardware communication. All four windows at distance three and seven
 windows at distance five fit the default budget. Fresh prepared streams
 built no matchers during service. This shifts work to setup and does
 not establish a hardware deadline.
+
+### Reusing compiled histories across VM executions
+
+Repeated calls to `run_surgery_vm` in the same Python process can reuse
+compiled gate and lane programs. The cache is automatic. A lane key
+includes distance, noise, matching backend, register width, injection
+wire and the ordered sequence of local operations, operands, stages,
+patch roles, move counts and durations. Gate keys include the channel,
+distance and noise. Absolute time, sampled flips, seeds, shot counts
+and injected faults belong to the current execution. Window boundaries
+are still checked separately by each matcher.
+
+The process keeps at most 12 recently used templates. Their combined
+number of edges, detectors and extraction rounds is limited to 131,072.
+Oversized entries bypass retention. This limit is a count, not a byte
+limit. Active tasks can hold evicted templates until they finish.
+Concurrent requests for the same missing key share a compilation.
+A failed compilation is not retained.
+
+Each retained native or fused template keeps up to two idle native graphs.
+A probe takes exclusive ownership of one graph or creates its own if
+all are busy. Only successful completion returns a graph to the pool.
+The native extension clears correction entries before reuse. The new
+probe has its own stream, counters, simulator or frame cursor, and seed.
+Individual native graphs retain the existing window and edge limits.
+PyMatching keeps its worker-local decoder storage. Rebuild the bundled
+extension when updating the Python package.
+
+#### Repeated VM jobs on ARM64
+
+Two isolated interpreters loaded the preceding wheel at 4102a223 and
+the updated wheel. Each call used an H on wire zero followed by CX
+from zero to one. Each hybrid job used two workers, 32 shots, noise
+0.001, window nine and commit three. Order alternated between versions.
+The two warmups and 24 measured jobs per configuration used changing
+seeds. All paired results matched, including traces. Each timing covers
+one complete VM call, including worker creation and teardown. Plan
+construction and process startup are excluded.
+
+| Distance | Backend | Previous P50 ms | Reuse P50 ms | Previous P95 ms | Reuse P95 ms |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | native | 191.104 | 1.573 | 194.808 | 1.760 |
+| 3 | fused | 193.787 | 1.496 | 200.619 | 1.622 |
+| 5 | native | 828.443 | 18.367 | 847.579 | 19.177 |
+| 5 | fused | 837.400 | 17.675 | 867.762 | 19.030 |
+
+Percentiles use the higher order statistic. The small sample makes P95
+sensitive to individual runs. These measurements apply to repeated
+histories that fit in the cache. A new process, new schedule, different
+noise model or eviction may require fresh compilation. The measurements
+do not predict physical device feedback latency.

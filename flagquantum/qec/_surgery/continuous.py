@@ -10,7 +10,7 @@ import numpy as np
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.channel import _window
-from flagquantum.qec._surgery.probe import _Probe, _Program
+from flagquantum.qec._surgery.probe import _Probe, _Program, _programs
 from flagquantum.qec._surgery.vm import _Machine, _Row
 
 if TYPE_CHECKING:
@@ -52,6 +52,27 @@ class _Continuous(_Machine):
         self.pending: list[_Row] = []
 
     def _compile(self, events: list[_Row], wire: int | None, width: int) -> _Program:
+        # Match exactly the inputs consumed by schedule(). Absolute cycles,
+        # fault addresses, shot counts and seeds belong to the new probe.
+        key = (
+            "lane",
+            self.d,
+            self.noise,
+            self.matching_backend,
+            width,
+            wire,
+            tuple(
+                (
+                    e["op"],
+                    tuple(e.get("wires", ())),
+                    e.get("stage"),
+                    e.get("patch"),
+                    e.get("steps"),
+                    e["end"] - e["start"],
+                )
+                for e in events
+            ),
+        )
         data = tuple(range(width))
 
         def schedule(r: _Register, ideal: stim.Circuit) -> None:
@@ -85,10 +106,15 @@ class _Continuous(_Machine):
                 else:
                     r.rounds(data, cycles=e["end"] - e["start"])
 
-        c = _window(
-            width, (), self.d, self.noise or 0.001, inject=wire, schedule=schedule
-        )
-        return _Program(c, self.noise, native=self.d >= 9)
+        def build() -> _Program:
+            c = _window(
+                width, (), self.d, self.noise or 0.001, inject=wire, schedule=schedule
+            )
+            program = _Program(c, self.noise, native=self.d >= 9)
+            program.backend = self.matching_backend
+            return program
+
+        return _programs.get(key, build)
 
     def _decode(
         self,

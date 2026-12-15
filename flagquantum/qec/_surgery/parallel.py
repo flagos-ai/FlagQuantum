@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from concurrent.futures import Future, ThreadPoolExecutor
-from threading import Lock
 from typing import Any
 
 import numpy as np
 
 from flagquantum.qec._surgery.continuous import _Continuous
-from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.vm import _Machine, _Row
 
 
@@ -26,8 +24,6 @@ class _Parallel(_Continuous):
         init = stim.FlipSimulator(batch_size=1, seed=0)
         init.do(stim.Circuit("DETECTOR"))
         init.get_detector_flips(detector_index=0)
-        self._templates: dict[tuple[Any, ...], _Program] = {}
-        self._template_lock = Lock()
         self.end = plan["cycles"]
         self.peak = plan["peak_parallel"]
         self.covered = [0] * self.n
@@ -35,35 +31,6 @@ class _Parallel(_Continuous):
         self.lanes: list[list[_Row]] = [[] for _ in self.until]
         self.jobs: dict[int, tuple[tuple[int, ...], Any, Future]] = {}
         self.pool: ThreadPoolExecutor
-
-    def _compile(self, events: list[_Row], wire: int | None, width: int) -> _Program:
-        # Repeated lanes share only immutable circuits and decoding graphs.
-        # Absolute addresses, sampled flips and decoder state stay per probe.
-        if self.hybrid is None:
-            return super()._compile(events, wire, width)
-        key = (
-            width,
-            wire,
-            tuple(
-                (
-                    e["op"],
-                    tuple(e["wires"]),
-                    e.get("stage"),
-                    e.get("patch"),
-                    e.get("steps"),
-                    e["end"] - e["start"],
-                )
-                for e in events
-            ),
-        )
-        with self._template_lock:
-            if key not in self._templates:
-                if len(self._templates) >= (4 if self.d >= 9 else 12):
-                    self._templates.pop(next(iter(self._templates)))
-                program = super()._compile(events, wire, width)
-                program.backend = self.matching_backend
-                self._templates[key] = program
-            return self._templates[key]
 
     def _submit(
         self,

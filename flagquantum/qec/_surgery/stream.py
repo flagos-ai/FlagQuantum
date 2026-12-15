@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+from copy import copy
 from threading import local
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
@@ -61,6 +62,13 @@ class _WindowCache:
             if j < graph.num_detectors:
                 reach[i] = max(reach[i], j)
         self.reach = reach
+
+    def fork(self, native: Any) -> _WindowCache:
+        """Share topology but give one probe its own native handle and counters."""
+        cache = copy(self)
+        cache.local = _Local()
+        cache.local.native = native
+        return cache
 
     def get(self, left: int, stop: int, right: int) -> _Window:
         key = (left, stop, right)

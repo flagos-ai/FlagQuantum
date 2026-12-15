@@ -1261,7 +1261,24 @@ PyObject* component_stats(PyObject*, PyObject* stream) {
     return Py_BuildValue("(KKKK)", solves, reused, partial, pairs);
 }
 
+// Only completed, exclusively owned VM matchers enter the idle pool.
+// Retain topology and allocations, never an earlier job's correction keys.
+PyObject* clear_corrections(PyObject*, PyObject* capsule) {
+    auto g = static_cast<GraphPtr*>(PyCapsule_GetPointer(capsule, graph_name));
+    if (!g) return nullptr;
+    {
+        DetachedThread detached;
+        std::lock_guard<std::mutex> lock((*g)->mutex);
+        for (auto& w : (*g)->windows) {
+            w->corrections.clear();
+            w->touched.clear();
+        }
+    }
+    Py_RETURN_NONE;
+}
+
 PyMethodDef methods[] = {
+    {"clear_corrections", clear_corrections, METH_O, "Discard syndrome cache entries between VM jobs."},
     {"prewarm_stream", prewarm_stream, METH_VARARGS, "Compile a cacheable window prefix."},
     {"push_sparse", push_sparse, METH_VARARGS, "Push sorted shot and detector pairs."},
     {"component_stats", component_stats, METH_O, "Return solves, reuses, partially reused windows and direct pairs."},

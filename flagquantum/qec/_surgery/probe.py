@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, OrderedDict, deque
+from collections.abc import Callable
+from concurrent.futures import Future
 from functools import cached_property
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -112,6 +115,7 @@ class _Program:
             ).merge_duplicate_mechanisms()
             self.graph = DecodingGraph.from_detector_error_model(model)
         self.cache = _WindowCache(self.graph)
+        self.idle: deque[Any] | None = None
         self.backend = "pymatching"
         self.rounds, self.tail = _ticks(c if noise else c.without_noise())
 
@@ -133,6 +137,62 @@ class _Program:
                 "fused matching requires a build with FQ_BUILD_EMBEDDED_STIM=1"
             ) from exc
         return prepare(tuple(_round_text(f) for f in [*self.rounds, self.tail]))
+
+
+class _ProgramCache:
+    """Bounded process-local VM templates, with one compiler per pending key."""
+
+    def __init__(self, limit: int = 12, budget: int = 131072) -> None:
+        self.limit = limit
+        self.budget = budget
+        self.retained = 0
+        self.entries: OrderedDict[tuple[Any, ...], tuple[_Program, int]] = OrderedDict()
+        self.pending: dict[tuple[Any, ...], Future[_Program]] = {}
+        self.lock = Lock()
+
+    def get(self, key: tuple[Any, ...], build: Callable[[], _Program]) -> _Program:
+        with self.lock:
+            if key in self.entries:
+                self.entries.move_to_end(key)
+                return self.entries[key][0]
+            future = self.pending.get(key)
+            owner = future is None
+            if future is None:
+                future = self.pending[key] = Future()
+        if not owner:
+            return future.result()
+        # Independent keys compile concurrently. Never hold the cache lock
+        # across Stim imports, graph generation or waiting on another worker.
+        try:
+            program = build()
+            cost = (
+                len(program.graph.edges)
+                + program.graph.num_detectors
+                + len(program.rounds)
+            )
+            if self.limit and cost <= self.budget:
+                if program.backend in ("native", "fused"):
+                    program.idle = deque(maxlen=2)
+                with self.lock:
+                    while (
+                        len(self.entries) >= self.limit
+                        or self.retained + cost > self.budget
+                    ):
+                        _, (_, removed) = self.entries.popitem(last=False)
+                        self.retained -= removed
+                    self.entries[key] = (program, cost)
+                    self.retained += cost
+            future.set_result(program)
+            return program
+        except BaseException as exc:
+            future.set_exception(exc)
+            raise
+        finally:
+            with self.lock:
+                del self.pending[key]
+
+
+_programs = _ProgramCache()
 
 
 class _Probe:
@@ -160,12 +220,22 @@ class _Probe:
             self._step = _sparse_blossom.advance_frame
         else:
             self.sim = stim.FlipSimulator(batch_size=shots, seed=seed)
+        cache = program.cache
+        self._idle = program.idle
+        if self._idle is not None:
+            # A deque pop transfers ownership atomically. Busy workers get
+            # independent matchers instead of waiting for an idle one.
+            try:
+                native = self._idle.pop()
+            except IndexError:
+                native = None
+            cache = cache.fork(native)
         self.decoder = _Stream(
             program.graph,
             shots,
             window,
             commit,
-            cache=program.cache,
+            cache=cache,
             backend="native" if self._fused else program.backend,
         )
         if self.decoder.backend == "native":
@@ -262,4 +332,12 @@ class _Probe:
         self.counts["decoded_blocks"] += len(actual)
         self.counts["nonzero_predictions"] += int(predicted.any(axis=1).sum())
         self.counts["residual_blocks"] += int((predicted ^ actual).any(axis=1).sum())
+        if self._idle is not None:
+            from flagquantum.qec.decoders import _sparse_blossom
+
+            state = self.decoder.cache.local
+            _sparse_blossom.clear_corrections(state.native)
+            self._idle.append(state.native)
+            state.native = None
+            self._idle = None
         return actual, predicted

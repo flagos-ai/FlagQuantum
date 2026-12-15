@@ -13,7 +13,7 @@ from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.controller import _Timing
 from flagquantum.qec._surgery.execution import iter_surgery_instructions
 from flagquantum.qec._surgery.feedback import _fault
-from flagquantum.qec._surgery.probe import _Probe, _Program
+from flagquantum.qec._surgery.probe import _Probe, _Program, _programs
 
 if TYPE_CHECKING:
     from flagquantum.qec._surgery.hybrid import _Hybrid
@@ -171,7 +171,10 @@ class _Machine:
                 else ("cx" if len(e["wires"]) == 2 else "inject")
             )
             if kind not in self.programs:
-                self.programs[kind] = _Program.gate(kind, self.d, self.noise)
+                self.programs[kind] = _programs.get(
+                    ("gate", kind, self.d, self.noise),
+                    lambda: _Program.gate(kind, self.d, self.noise),
+                )
             self.counts["probes"] += 1
             ctx["probe"] = _Probe(
                 self.programs[kind],
