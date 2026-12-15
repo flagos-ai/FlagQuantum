@@ -2879,6 +2879,36 @@ Time-uniform intervals can be wider than fixed-sample intervals. The
 confidence guarantee concerns coverage at the stopping time. The
 empirical point estimate may be biased by stopping. Decide on the
 desired precision before running comparisons.
+
+### Reserving finer odds tests for long runs
+
+For a new staged experiment, pass `tilted="multiscale"` to select
+`interval_method="multiscale_odds_cs"`. This is useful when later budget
+extensions may exceed the initial pool by orders of magnitude. With a
+fixed grid, even the smallest tilt leaves a positive limiting interval
+width at interior empirical rates. The multiscale family includes tilts
+approaching zero. It can give slightly wider intervals at first.
+
+For each sampled group, keep the two endpoint bets at 20% each and
+divide 48% of its error allowance equally among the signed original
+tests. Reserve 12% for all finer magnitudes. Number these from j = 1
+and divide the preceding magnitude by 1.6 each time. Each sign gets
+`0.12 * alpha / (2 * j * (j + 1))`. The series of weights
+`1/j - 1/(j+1)` sums to one. The same union bound therefore covers
+every future scale and look, even under adaptive allocation.
+
+At group count n, evaluate the original tests and enough finer tests
+to reach a magnitude at most `4/sqrt(n)`. Omitting the remaining tests
+can only widen the interval. Earlier thresholds never change. The
+allocator keeps the original grid heuristic for both odds methods.
+Forecasts use the selected tests at each projected group count. For
+multiscale odds the projected floor is the omitted tail, subject to
+finite precision and the maximum replay budget.
+
+Choose the method before sampling. An existing fixed-grid checkpoint
+cannot be converted into a multiscale run. Use a fresh path and
+independent draws for a new inferential experiment.
+
 ### Restarting staged estimates and extending the budget
 
 Pass `checkpoint` together with `target_width`. Use one trusted JSON file
@@ -2917,7 +2947,7 @@ If the first stage of an extension was interrupted before publication,
 repeat the call with the requested increase.
 
 The original order cutoff, strata, per-group error allowances and
-tilted test grid remain fixed. Added draws use fresh stage numbers.
+preassigned test family remain fixed. Added draws use fresh stage numbers.
 The time-uniform guarantees therefore extend to the additional looks.
 A larger budget cannot remove the omitted tail. Starting a new run
 with larger initial allowances may change the first stage, cutoff,

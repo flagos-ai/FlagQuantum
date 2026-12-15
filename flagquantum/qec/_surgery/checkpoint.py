@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from flagquantum.qec._surgery.cache_state import publication_lock
+from flagquantum.qec._surgery.sequential import _interval_method
 from flagquantum.version import __version__
 
 if TYPE_CHECKING:
@@ -58,7 +59,7 @@ class _Checkpoint:
             target_width=config["target"],
             confidence=config["confidence"],
             tail_mass=config["tail"],
-            interval_method="tilted_odds_cs" if config["tilted"] else "beta_mixture_cs",
+            interval_method=_interval_method(config["tilted"]),
             initial_pool=config["pool"],
             shots_by_order=config["budgets"],
         )

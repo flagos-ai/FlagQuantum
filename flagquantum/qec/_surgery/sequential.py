@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from flagquantum.qec._surgery.allocation import _allocate
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from flagquantum.qec._surgery.checkpoint import _Checkpoint
     from flagquantum.qec._surgery.vm import _Row
@@ -55,8 +55,38 @@ def _tilt_grid(pool: int) -> tuple[float, ...]:
     return tuple(grid)
 
 
+def _interval_method(tilted: bool | Literal["multiscale"]) -> str:
+    if tilted == "multiscale":
+        return "multiscale_odds_cs"
+    return "tilted_odds_cs" if tilted else "beta_mixture_cs"
+
+
+def _tilt_costs(
+    grid: tuple[float, ...], n: int, alpha: float, multiscale: bool
+) -> Iterator[tuple[float, float]]:
+    """Yield log-test thresholds per draw with preassigned error shares."""
+    base = 0.48 if multiscale else 0.6
+    cost = math.log(2 * len(grid) / (base * alpha)) / n
+    for t in grid:
+        yield t, cost
+    if multiscale:
+        # Both signs share 12% across all finer scales. The weights
+        # 1/j - 1/(j+1) sum to one, independently of future extensions.
+        t = grid[-1]
+        j = 0
+        while t > 4 / math.sqrt(n):
+            t /= 1.6
+            j += 1
+            yield t, math.log(2 * j * (j + 1) / (0.12 * alpha)) / n
+
+
 def _tilted_sequence(
-    hits: int, n: int, alpha: float, grid: tuple[float, ...]
+    hits: int,
+    n: int,
+    alpha: float,
+    grid: tuple[float, ...],
+    *,
+    multiscale: bool = False,
 ) -> tuple[float, float]:
     """Invert fixed odds-ratio tests, including all-hit and all-miss bets.
 
@@ -66,11 +96,10 @@ def _tilted_sequence(
     all sample counts. Infinite tilts spend 20% per side.
     """
     rate = hits / n
-    cost = math.log(2 * len(grid) / (0.6 * alpha)) / n
     boundary = math.log(5 / alpha) / n
     lo = math.exp(-boundary) if hits == n else 0.0
     hi = -math.expm1(-boundary) if not hits else 1.0
-    for t in grid:
+    for t, cost in _tilt_costs(grid, n, alpha, multiscale):
         lo = max(lo, math.expm1(t * rate - cost) / math.expm1(t))
         hi = min(hi, math.expm1(-t * rate - cost) / math.expm1(-t))
     # Allow for rounding the empirical rate, exponentials and division.
@@ -80,21 +109,21 @@ def _tilted_sequence(
     return max(0.0, lo - rate * slack), min(1.0, hi * (1 + slack))
 
 
-def _update(row: _Row, alpha: float, grid: tuple[float, ...]) -> None:
+def _update(row: _Row, alpha: float, grid: tuple[float, ...], multiscale: bool) -> None:
     """Replace a temporary stage interval with cumulative anytime bounds."""
     if row["exact"]:
         return
     if "subgroups" in row:
         groups = row["subgroups"]
         for group in groups:
-            _update(group, alpha, grid)
+            _update(group, alpha, grid, multiscale)
         for key in ("conditional_rate", "conditional_lower", "conditional_upper"):
             row[key] = math.fsum(g["share"] * g[key] for g in groups)
     else:
         hits, n = row["failures"], row["shots"]
         row["conditional_rate"] = hits / n
         row["conditional_lower"], row["conditional_upper"] = (
-            _tilted_sequence(hits, n, alpha, grid)
+            _tilted_sequence(hits, n, alpha, grid, multiscale=multiscale)
             if grid
             else _sequence(hits, n, alpha)
         )
@@ -126,7 +155,7 @@ def _stages(
     target: float,
     replay: Callable[[int, int, int, int], _Row],
     *,
-    tilted: bool = False,
+    tilted: bool | Literal["multiscale"] = False,
     checkpoint: _Checkpoint | None = None,
 ) -> _Row:
     """Adapt after each look using only previous observations.
@@ -149,7 +178,7 @@ def _stages(
         pool += checkpoint.extra
     while True:
         for row in strata:
-            _update(row, alpha, grid)
+            _update(row, alpha, grid, tilted == "multiscale")
         # Avoid subtracting two nearly equal totals near probability one.
         width = math.fsum(
             [
@@ -197,7 +226,7 @@ def _stages(
         target_width=target,
         target_met=width <= target,
         stop_reason="target_width" if width <= target else "budget_exhausted",
-        interval_method="tilted_odds_cs" if tilted else "beta_mixture_cs",
+        interval_method=_interval_method(tilted),
         stages=history,
         adaptive=bool(groups),
         pilot_shots=0,

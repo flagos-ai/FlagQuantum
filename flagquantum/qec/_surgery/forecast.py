@@ -79,7 +79,7 @@ def forecast_surgery_budget(
         masses = [g["mass"] for g in groups]
         current = last["width"]
         if (
-            method not in ("tilted_odds_cs", "beta_mixture_cs")
+            method not in ("tilted_odds_cs", "multiscale_odds_cs", "beta_mixture_cs")
             or not 0 < confidence < 1
             or not 0 <= tail <= current
             or counts != last["shots"]
@@ -105,7 +105,8 @@ def forecast_surgery_budget(
 
     k = len(groups)
     alpha = (1 - confidence) / max(1, k)
-    grid = _tilt_grid(pool) if k and method == "tilted_odds_cs" else ()
+    multiscale = method == "multiscale_odds_cs"
+    grid = _tilt_grid(pool) if k and method != "beta_mixture_cs" else ()
     used = sum(counts)
     unused = pool + extra - used
     limit = 2**53 - 1 - sum(budgets) - extra + unused
@@ -113,7 +114,7 @@ def forecast_surgery_budget(
     # At fixed interior rates the narrowest tilt still leaves a gap
     # as the likelihood cost tends to zero. Endpoint bets close that gap.
     floor = tail
-    if grid:
+    if grid and not multiscale:
         t = grid[-1]
         floor += math.fsum(
             m
@@ -160,7 +161,9 @@ def forecast_surgery_budget(
         for n, p, m in zip(proposed, rates, masses, strict=True):
             h = round(n * p)
             lo, hi = (
-                _tilted_sequence(h, n, alpha, grid) if grid else _sequence(h, n, alpha)
+                _tilted_sequence(h, n, alpha, grid, multiscale=multiscale)
+                if grid
+                else _sequence(h, n, alpha)
             )
             widths.append(m * (hi - lo))
         return proposed, math.fsum(widths)

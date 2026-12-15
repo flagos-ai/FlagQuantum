@@ -7,7 +7,7 @@ import math
 from concurrent.futures import Future
 from itertools import combinations, islice
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -344,7 +344,7 @@ def estimate_surgery_stratified(
     checkpoint: str | Path | None = None,
     extra_shots: int | None = None,
     auto_extend: bool = False,
-    tilted: bool = False,
+    tilted: bool | Literal["multiscale"] = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -396,9 +396,10 @@ def estimate_surgery_stratified(
         auto_extend: With target_width, extend the cutoff before sampling
             if the omitted tail exceeds the target. Share the original
             budget across all sampled orders, including the new ones.
-        tilted: With target_width, use fixed odds-ratio confidence sequences
-            and match the allocation heuristic to their error allowances.
-            This changes inference and allocation only, not the fault law.
+        tilted: With target_width, True selects a fixed odds-ratio grid.
+            "multiscale" reserves error for finer scales on future draws.
+            Both use the original grid size for allocation. False uses
+            beta-mixture confidence sequences.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -452,8 +453,10 @@ def estimate_surgery_stratified(
         raise ValueError("auto_extend must be boolean")
     if auto_extend and target_width is None:
         raise ValueError("auto_extend requires target_width")
-    if type(tilted) is not bool:
-        raise ValueError("tilted must be boolean")
+    if type(tilted) is not bool and not (
+        type(tilted) is str and tilted == "multiscale"
+    ):
+        raise ValueError("tilted must be boolean or 'multiscale'")
     if tilted and target_width is None:
         raise ValueError("tilted requires target_width")
     if type(refine_four) is not bool:
