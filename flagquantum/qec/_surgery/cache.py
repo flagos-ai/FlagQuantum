@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from flagquantum.qec._surgery import cache_state, graph_cache
+from flagquantum.qec._surgery import cache_state, eight_disk, graph_cache
 from flagquantum.qec._surgery.continuous import _Continuous
 from flagquantum.qec._surgery.eight_cache import _proofs
 from flagquantum.qec._surgery.execution import (
@@ -21,11 +21,12 @@ from flagquantum.version import __version__
 
 
 def _usage(root: Path | None, layer: str, suffix: str) -> _Row:
+    records = eight_disk if layer == eight_disk._LAYER else graph_cache
     files = size = 0
     if root:
         folder = root / ("surgery-" + layer)
         if not folder.is_symlink():
-            for slot in range(graph_cache._SLOTS):
+            for slot in range(records._SLOTS):
                 path = folder / f"{slot:02x}.{suffix}"
                 try:
                     if path.is_file() and not path.is_symlink():
@@ -37,8 +38,8 @@ def _usage(root: Path | None, layer: str, suffix: str) -> _Row:
         cache_state.stats(layer),
         files=files,
         bytes=size,
-        slots=graph_cache._SLOTS,
-        max_file_bytes=graph_cache._MAX_BYTES,
+        slots=records._SLOTS,
+        max_file_bytes=records._MAX_BYTES,
     )
 
 
@@ -49,6 +50,7 @@ def surgery_cache_info() -> _Row:
         JSON-ready counts, capacity limits and hit fractions. Waiters are
         separate from lookups. An unused layer has a null hit fraction.
         The eight_proofs layer counts retained projection and CDF bytes.
+        The eight_proofs_disk layer reports persistent projection slots.
     """
     root = cache_state.directory()
     with _programs.lock:
@@ -66,6 +68,7 @@ def surgery_cache_info() -> _Row:
         version=__version__,
         memory=memory,
         eight_proofs=_proofs.info(),
+        eight_proofs_disk=_usage(root, eight_disk._LAYER, "fqe"),
         directory=str(root) if root else None,
         process_locking=root is not None and os.name == "posix",
         wait_seconds=cache_state.wait_seconds(),
@@ -121,7 +124,11 @@ def prune_surgery_cache(*, version: str = __version__, dry_run: bool = False) ->
         raise ValueError("dry_run must be boolean")
     root = cache_state.directory()
     result: _Row = dict(version=version, dry_run=dry_run, removed=0, reclaimed_bytes=0)
-    for layer, suffix in (("graphs", "fqg"), ("templates", "fqt")):
+    for layer, suffix, records in (
+        ("graphs", "fqg", graph_cache),
+        ("templates", "fqt", graph_cache),
+        (eight_disk._LAYER, "fqe", eight_disk),
+    ):
         counts = result[layer] = dict(files=0, bytes=0)
         if root is None:
             continue
@@ -135,14 +142,14 @@ def prune_surgery_cache(*, version: str = __version__, dry_run: bool = False) ->
             if not token:
                 continue
             current = cache_state.tag(version, token)
-            for slot in range(graph_cache._SLOTS):
+            for slot in range(records._SLOTS):
                 path = folder / f"{slot:02x}.{suffix}"
-                record = graph_cache._record(path)
+                record = records._record(path)
                 if record is None:
                     continue
                 key, payload, tag = record
                 if (
-                    key[0] % graph_cache._SLOTS != slot
+                    key[0] % records._SLOTS != slot
                     or tag[:32] != current[:32]
                     or tag == current
                 ):

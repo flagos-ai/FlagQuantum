@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import TYPE_CHECKING
 
-from flagquantum.qec._surgery import cache_state
+from flagquantum.qec._surgery import cache_state, eight_disk
 from flagquantum.qec._surgery.eight_bound import _certify_eight
 from flagquantum.version import __version__
 
@@ -129,7 +129,9 @@ class _ProofCache:
             return result.fraction
 
         try:
-            fraction = _certify_eight(graph, edges, windows, eight)
+            fraction = eight_disk.load_or_build(
+                key, eight, lambda: _certify_eight(graph, edges, windows, eight)
+            )
             if eight.residual is not None and eight.cdf is not None:
                 eight.residual.setflags(write=False)
                 eight.cdf.setflags(write=False)

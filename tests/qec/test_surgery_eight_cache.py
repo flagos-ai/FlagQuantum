@@ -1,6 +1,10 @@
 """Process-local sharing and invalidation of certified eight-edge draws."""
 
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
 
@@ -8,7 +12,7 @@ import numpy as np
 import pytest
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import cache_state, eight_cache
+from flagquantum.qec._surgery import cache_state, eight_cache, eight_disk
 from flagquantum.qec._surgery.eight import _Eight, _transitions
 from flagquantum.qec._surgery.eight_cache import _ProofCache
 from flagquantum.qec._surgery.paths import _END, _START
@@ -64,6 +68,11 @@ def test_proof_reuse_preserves_caller_mechanisms_and_read_only_tables() -> None:
     np.testing.assert_array_equal(a, len(_EDGES) - 1 - b)
     assert cache.info()["hits"] == 1 and cache.info()["misses"] == 1
     assert cache.info()["bytes"] == first.cdf.nbytes + first.residual.nbytes
+
+
+@pytest.fixture(autouse=True)
+def _disable_external_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FQ_SURGERY_CACHE_DIR", raising=False)
 
 
 def test_proof_identity_and_generation(
@@ -166,3 +175,132 @@ def test_public_invalidation_releases_only_current_version(
     assert qec.surgery_cache_info()["eight_proofs"]["entries"] == 1
     assert qec.invalidate_surgery_cache(version=version)["released"] == 1
     assert qec.surgery_cache_info()["eight_proofs"]["bytes"] == 0
+
+
+def test_proof_disk_restart_and_rotation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
+    cache = _ProofCache()
+    first = _law()
+    cache.apply(_graph(), _EDGES, _WINDOWS, first)
+    draws = first.draw(100, np.random.default_rng(55))
+    child = """
+import runpy,sys
+sys.path.insert(0,sys.argv[1])
+m=runpy.run_path(sys.argv[2])
+qec=m["qec"]
+law=m["_law"]()
+m["_ProofCache"]().apply(m["_graph"](),m["_EDGES"],m["_WINDOWS"],law)
+info=qec.surgery_cache_info()
+assert info["eight_proofs_disk"]["hits"]==1, info
+print(law.draw(100,m["np"].random.default_rng(55)).tobytes().hex())
+qec.invalidate_surgery_cache(version=info["version"])
+"""
+    output = subprocess.check_output(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            child,
+            str(Path(eight_cache.__file__).resolve().parents[3]),
+            str(Path(__file__).resolve()),
+        ],
+        text=True,
+    )
+    assert output.strip() == draws.tobytes().hex()
+    cache.apply(_graph(), _EDGES, _WINDOWS, _law())
+    assert cache.info()["misses"] == 2
+
+
+@pytest.mark.parametrize(
+    "damage", ["truncated", "checksum", "index", "fraction", "oversize"]
+)
+def test_proof_disk_rebuilds_invalid_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
+    first = _law()
+    rate = _ProofCache().apply(_graph(), _EDGES, _WINDOWS, first)
+    (path,) = tmp_path.glob("surgery-eight_proofs_disk/*.fqe")
+    original = path.read_bytes()
+    if damage == "truncated":
+        path.write_bytes(original[:-1])
+    elif damage == "checksum":
+        path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    elif damage == "oversize":
+        path.write_bytes(
+            original[:64]
+            + eight_disk._HEADER.pack(b"FQE1", eight_disk._LIMIT + 1, rate)
+        )
+    else:
+        assert first.residual is not None
+        words = first.residual.copy()
+        if damage == "index":
+            words[0, 0] = len(_EDGES)
+        eight_disk._write(
+            path,
+            original[:32],
+            original[-64:],
+            rate if damage == "index" else rate / 2,
+            words,
+        )
+    before = qec.surgery_cache_info()["eight_proofs_disk"]
+    new = _law()
+    assert _ProofCache().apply(_graph(), _EDGES, _WINDOWS, new) == rate
+    after = qec.surgery_cache_info()["eight_proofs_disk"]
+    assert after["invalid_records"] > before["invalid_records"]
+    assert after["misses"] == before["misses"] + 1
+    assert path.read_bytes() == original
+    np.testing.assert_array_equal(first.cdf, new.cdf)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="directory locks require POSIX")
+def test_proof_disk_prunes_only_verified_retired_slots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
+    _ProofCache().apply(_graph(), _EDGES, _WINDOWS, _law())
+    info = qec.surgery_cache_info()
+    disk = info["eight_proofs_disk"]
+    assert disk["files"] == 1 and 0 < disk["bytes"] <= disk["max_file_bytes"]
+    assert not qec.prune_surgery_cache()["removed"]
+    qec.invalidate_surgery_cache(version=info["version"])
+    (path,) = tmp_path.glob("surgery-eight_proofs_disk/*.fqe")
+    original = path.read_bytes()
+    path.write_bytes(original[:-1])
+    assert not qec.prune_surgery_cache()["removed"]
+    path.write_bytes(original)
+    preview = qec.prune_surgery_cache(dry_run=True)
+    assert preview["eight_proofs_disk"] == dict(files=1, bytes=len(original))
+    assert not preview["removed"] and path.exists()
+    result = qec.prune_surgery_cache()
+    assert result["removed"] == 1 and result["reclaimed_bytes"] == len(original)
+    assert not path.exists()
+
+
+def test_proof_disk_failure_is_optional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
+    (tmp_path / "surgery-eight_proofs_disk").write_text("not a directory")
+    before = qec.surgery_cache_info()["eight_proofs_disk"]
+    assert _ProofCache().apply(_graph(), _EDGES, _WINDOWS, _law()) < 1
+    after = qec.surgery_cache_info()["eight_proofs_disk"]
+    assert after["write_errors"] == before["write_errors"] + 1
+    assert after["files"] == 0
+
+
+def test_proof_disk_avoids_stale_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
+    original = eight_cache._certify_eight
+
+    def rotate(*args):
+        cache_state.rotate(tmp_path, qec.surgery_cache_info()["version"])
+        return original(*args)
+
+    monkeypatch.setattr(eight_cache, "_certify_eight", rotate)
+    assert _ProofCache().apply(_graph(), _EDGES, _WINDOWS, _law()) < 1
+    assert qec.surgery_cache_info()["eight_proofs_disk"]["files"] == 0

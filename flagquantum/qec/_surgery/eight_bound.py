@@ -165,9 +165,15 @@ def _certify_eight(
     ):
         return 1.0
     eight.residual = np.concatenate(blocks)
-    eight.cdf = np.empty(len(eight.residual))
-    for start in range(0, len(eight.cdf), 65536):
-        part = slice(start, start + 65536)
-        eight.cdf[part] = eight.totals[eight.residual[part]].prod(axis=1)
-    np.cumsum(eight.cdf, out=eight.cdf)
+    eight.cdf = _cdf(eight, eight.residual)
     return residual / eight.weight
+
+
+def _cdf(eight: _Eight, words: NDArray[np.uint16]) -> _Weights:
+    """Use the same summation order for compiled and persisted selections."""
+    cdf = np.empty(len(words))
+    for start in range(0, len(cdf), 65536):
+        part = slice(start, start + 65536)
+        cdf[part] = eight.totals[words[part]].prod(axis=1)
+    np.cumsum(cdf, out=cdf)
+    return cdf

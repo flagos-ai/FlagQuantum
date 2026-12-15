@@ -2615,11 +2615,49 @@ An unsuccessful proof or exception leaves no retained entry. The
 `eight_proofs` counters are cumulative. A waiting caller increments
 `waits` separately from hits and misses.
 
-Proof arrays stay in memory even when disk caching is enabled. The
-cache observes the configured directory and release generation.
-Invalidating the running version drops local entries and prevents
-older in-flight builds from repopulating the cache. Active estimates
-can finish using their existing references.
+#### Sharing certificates across processes
+
+Set `FQ_SURGERY_CACHE_DIR` to a trusted private directory before starting
+the workers. Without it, only process-local reuse is enabled. With it,
+a memory miss checks a disk slot before enumerating the projections.
+Use the same directory for later processes.
+
+```sh
+export FQ_SURGERY_CACHE_DIR="$PWD/.fq-cache"
+```
+
+Inspect the two layers independently after a `bound_eight=True` call.
+
+```python
+info = qec.surgery_cache_info()
+print(info["eight_proofs"], info["eight_proofs_disk"])
+```
+
+A process loading an existing record reports a memory miss and a disk
+hit. A memory hit skips the disk lookup. The disk key includes the
+proof inputs above, the format revision, the FlagQuantum release and
+generation, and the NumPy, SciPy and PyMatching versions. Local memory
+epochs and random seeds do not enter the disk key.
+
+The `surgery-eight_proofs_disk` directory holds four direct-mapped
+`.fqe` slots. Each stores the residual mass fraction and four little-endian
+16-bit edge indices per surviving selection, up to 16 million selections.
+The limit is 128,000,144 bytes per slot including metadata. Allow extra
+space for temporary files during publication. The reader checks the
+full key, release tag, length, SHA-256 checksum and index bounds. It
+reconstructs the cumulative weights from the current grouped odds and
+checks the resulting total against the stored fraction. Physical draws,
+decoder state and empirical results remain local.
+
+Missing or damaged records trigger a fresh proof. Write failures leave
+the estimate available. Checksums detect corruption but do not authenticate
+writers. Only share the directory with trusted processes. POSIX workers
+coordinate through the same slot-lock protocol as graph compilation.
+Publication uses a temporary file followed by atomic replacement.
+Invalidating the running release retires the disk generation and drops
+local entries. Active estimates may finish. Use
+`qec.prune_surgery_cache(dry_run=True)["eight_proofs_disk"]` to preview
+retired proof records on POSIX systems.
 
 ### Directing the fifth-order budget
 
@@ -3967,10 +4005,10 @@ two-worker JSON results use a different timing setup.
 
 The same optional `FQ_SURGERY_CACHE_DIR` setting enables VM round
 templates. Keep this directory private. Templates reveal generated
-circuit instructions and parameters. Disable both caches by unsetting
+circuit instructions and parameters. Disable disk caching by unsetting
 the variable before starting the process. To remove stored data, stop
-writers and remove both the `surgery-templates` and `surgery-graphs`
-subdirectories.
+writers and remove the `surgery-templates`, `surgery-graphs` and
+`surgery-eight_proofs_disk` subdirectories.
 
 A template contains losslessly serialized Stim fragments, their ordered
 indices including the unticked tail, and the full key for the separate
@@ -4061,7 +4099,7 @@ it atomically changes that version's generation marker. Processes using
 this protocol observe the change on subsequent lookups. Active work
 can finish. Without a directory only the calling process is affected.
 Old slots are overwritten during normal replacement. To reclaim space
-immediately, stop writers and remove the two cache subdirectories. Keep
+immediately, stop writers and remove the three cache subdirectories. Keep
 generation markers while records remain. Older builds that predate
 generation markers cannot honor this operation.
 
@@ -4076,7 +4114,7 @@ from flagquantum.experimental import qec
 
 version = qec.surgery_cache_info()["version"]
 preview = qec.prune_surgery_cache(version=version, dry_run=True)
-print(preview["templates"], preview["graphs"])
+print(preview["templates"], preview["graphs"], preview["eight_proofs_disk"])
 cleanup = qec.prune_surgery_cache(version=version)
 print(cleanup["removed"], cleanup["reclaimed_bytes"])
 ```
@@ -4101,14 +4139,14 @@ started before invalidation may publish a retired record after the scan.
 A later pass can reclaim it. Stop older writers before pruning because
 they do not take the lock and may replace tagged records. Older readers
 treat tagged records as misses. For full removal including legacy data,
-stop writers and remove the two data subdirectories.
+stop writers and remove the three data subdirectories.
 
 
 ### Share cold compilation across processes
 
 Point workers at the same trusted local directory before starting them.
 On POSIX filesystems with working advisory locks the VM coordinates
-cold template and graph requests automatically.
+cold template, graph and eight-edge proof requests automatically.
 
 ```sh
 export FQ_SURGERY_CACHE_DIR="$PWD/.fq-cache"
@@ -4142,7 +4180,7 @@ on a miss. Use `surgery_cache_info()` to check `process_locking` and
 `wait_seconds`. The flag reports configuration and platform support.
 Consult the disk layer counters to detect actual filesystem failures.
 
-| Counter in graphs or templates | Meaning in this process |
+| Counter in each disk layer | Meaning in this process |
 | --- | --- |
 | `waits` | Lookups that encountered a busy slot, including zero-timeout attempts |
 | `coalesced` | Initial misses served by a valid record on recheck, included in hits |
