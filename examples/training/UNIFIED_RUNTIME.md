@@ -175,6 +175,22 @@ weights and the measured endpoints. An empty list means this estimate
 did not use other configurations. Latency can change sharply at batch
 boundaries. Check new regions with direct trials.
 
+### Diagnosing repeated single-worker fallback
+
+If `decision.reason` is `insufficient_history`, inspect both the local
+timings and the eligible reference range. A single-worker launch only
+updates the single-worker history. Repeating it cannot supply a missing
+two-worker measurement. The automatic sampling rule below applies only
+after an eligible transfer initially favors two workers.
+
+For example, a target (11, 6, 122, 512) excludes (7, 3, 256, 256)
+because 256 exceeds twice 122. Even with paired timings at
+(11, 6, 120, 512), this leaves only one eligible reference. Collect
+paired measurements at the target or add a second in-range reference
+such as (7, 3, 224, 256). Use the same device pool and environment.
+Check the next verified receipt for `decision.neighbors` or measured
+timings at both widths. The measured times determine the choice.
+
 ### Compare paired placement runs
 
 Use a private directory of verified scheduler receipts and a fresh output

@@ -285,3 +285,129 @@ def test_one_sided_worker_feedback(
         )
     elif horizon == 6:
         assert not rec["sampling"]["allowed"]
+
+
+def test_dual_preference_recovers_after_trial_and_device_pressure(
+    tmp_path, monkeypatch
+):
+    """Exercise real receipt feedback across launches with a synthetic worker."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from examples.training import scheduled_runtime as sched
+    from flagquantum.errors import ValidationError
+
+    for key in ("RANK", "WORLD_SIZE"):
+        monkeypatch.delenv(key, raising=False)
+    available = [sched.DeviceLoad(key, "H", "1", 80000, 0) for key in ("a", "b")]
+    devices = available.copy()
+    clock = 1000.0
+    launched = []
+
+    def worker(cmd, *, env, **kwargs):
+        nonlocal clock
+        visible = env["CUDA_VISIBLE_DEVICES"]
+        launched.append(visible)
+        assert ("torch.distributed.run" in cmd) == ("," in visible)
+        clock += duration
+
+    monkeypatch.setattr(
+        sched, "time", SimpleNamespace(time=lambda: clock, perf_counter=lambda: clock)
+    )
+    monkeypatch.setattr(sched, "inventory", lambda: devices)
+    monkeypatch.setattr(sched, "version", lambda name: "test")
+    monkeypatch.setattr(sched, "verify", lambda *_: None)
+    monkeypatch.setattr(
+        sched, "_measure", lambda *_: pytest.fail("unexpected calibration")
+    )
+    monkeypatch.setattr(sched.subprocess, "run", worker)
+
+    def run(shape, cards="auto", remaining=1):
+        argv = [
+            "scheduler",
+            "--runs",
+            str(tmp_path),
+            "--cards",
+            cards,
+            "--expected-runs",
+            str(remaining),
+            "--probe-cost-seconds",
+            "10.95",
+            "--",
+            "--sparse-shots",
+            "35001",
+        ]
+        for key, value in zip(
+            ("distance", "rounds", "batch-size", "workspace-mib"), shape, strict=True
+        ):
+            argv.extend(["--sparse-" + key, str(value)])
+        monkeypatch.setattr(sys, "argv", argv)
+        sched.main()
+
+    for shape, timings in [
+        ((11, 6, 120, 512), (25.9, 22.45)),
+        ((7, 3, 256, 256), (11.54, 14.57)),
+    ]:
+        for width in (1, 2, 2, 1):
+            duration = timings[width - 1]
+            run(shape, str(width))
+
+    target = (7, 5, 132, 512)
+    launched.clear()
+    for i, duration in enumerate((16, 23, 16)):
+        run(target, remaining=18 - i)
+    assert launched == ["a,b", "a", "a,b"]
+    devices[0] = replace(available[0], utilization=95)
+    duration = 23
+    run(target, remaining=15)
+    assert launched[-1] == "b"
+    devices[1] = replace(available[1], free_mib=2000)
+    with pytest.raises(ValidationError, match="no eligible"):
+        run(target, remaining=14)
+    assert len(launched) == 4
+    devices[:] = available
+    duration = 16
+    run(target, remaining=14)
+    assert launched[-1] == "a,b"
+    receipts = sorted(
+        (json.loads(p.read_text()) for p in tmp_path.glob("*/receipt.json")),
+        key=lambda r: r["finished"],
+    )
+    assert len(receipts) == 13
+    assert [r["decision"]["reason"] for r in receipts[-5:]] == [
+        "predicted_dual_advantage",
+        "sample_single",
+        "predicted_dual_advantage",
+        "no_eligible_pair",
+        "measured_dual_advantage",
+    ]
+
+
+def test_batch_range_can_block_and_restore_dual_transfer():
+    """Only directly measured references in range can support a transfer."""
+    from flagquantum.experimental.workflows import (
+        DeviceLoad,
+        Workload,
+        choose_placement,
+    )
+
+    devices = [DeviceLoad(key, "H", "1", 80000, 0) for key in ("a", "b")]
+    shots = 35001
+    target = Workload(11, 6, 122, 512)
+    refs = {Workload(11, 6, 120, 512): {shots: ([26, 26], [22, 23])}}
+    for batch in (256, 245, 244, 224):
+        profiles = {**refs, Workload(7, 3, batch, 256): {shots: ([11, 12], [14, 15])}}
+        plan = choose_placement(
+            devices,
+            workspace_mib=512,
+            shots=shots,
+            workload=target,
+            profiles=profiles,
+            single=[26, 27],
+        )
+        if batch > 2 * target.batch_size:
+            assert plan.reason == "insufficient_history"
+            assert not plan.neighbors and len(plan.devices) == 1
+        else:
+            assert plan.reason == "predicted_dual_advantage"
+            assert len(plan.neighbors) == len(plan.devices) == 2
