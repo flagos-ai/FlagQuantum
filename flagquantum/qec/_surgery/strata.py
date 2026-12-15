@@ -418,6 +418,7 @@ def _sample_directed(
     sampling_workers: int,
     sampling_pool: ThreadPoolExecutor | None,
     sampler: _DeviceSampler | None,
+    samplers: dict[torch.device, _DeviceSampler],
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
     order = 5 if isinstance(law, _Five) else 4
@@ -450,7 +451,12 @@ def _sample_directed(
             batches = _draw_batches(
                 draw, n, batch, layout.seed, key, sampling_workers, sampling_pool
             )
-            if layout.group is not None:
+            if samplers:
+                assert layout.group is not None
+                hits = layout.group.count_device(
+                    samplers, n, batch, layout.seed, key, int(reference)
+                )
+            elif layout.group is not None:
                 hits = layout.group.count(batches, lookup, int(reference))
             else:
                 pending = None
@@ -624,7 +630,7 @@ def estimate_surgery_stratified(
         sampling_kernel: Select fused "triton" proposals for CUDA sampling
             or use the default "torch" tensor operations.
         sampling_device: Use "cuda" to sample and pack fixed directed batches
-            on the same CUDA device as the native decoder. Uses a separate
+            on each selected CUDA device alongside its decoder. Uses a separate
             device random stream. The default "cpu" preserves existing draws.
         sampling_workers: CPU threads for directed draws (1 to 32). Positive
             values use independent batch streams, with one running inline.
@@ -740,7 +746,6 @@ def estimate_surgery_stratified(
         raise ValueError("sampling_device must be cpu or cuda")
     if sampling_device == "cuda" and (
         decoder_device != "cuda"
-        or decoder_devices is not None
         or sampling_workers
         or effect_backend != "numpy"
         or not direct_four
@@ -750,7 +755,7 @@ def estimate_surgery_stratified(
         or bound_eight
     ):
         raise ValueError(
-            "CUDA sampling_device requires single CUDA decoding, fixed directed budgets, default effects and no CPU sampling workers or refinements"
+            "CUDA sampling_device requires CUDA decoding, fixed directed budgets, default effects and no CPU sampling workers or refinements"
         )
     if sampling_workers and not direct_four:
         raise ValueError("sampling_workers requires directed sampling")
@@ -930,6 +935,7 @@ def estimate_surgery_stratified(
         and four.support.direct is not None
     )
     device_sampler = None
+    device_samplers: dict[torch.device, _DeviceSampler] = {}
     if sampling_device == "cuda":
         if (
             four is None
@@ -952,9 +958,17 @@ def estimate_surgery_stratified(
             from flagquantum.qec._surgery.triton_sampling import _TritonSampler
 
             sampler_type = _TritonSampler
-        device_sampler = sampler_type(
-            four, five, effects, torch.device("cuda"), partition_key=partition_key
-        )
+        if decoder_devices is None:
+            device_sampler = sampler_type(
+                four, five, effects, torch.device("cuda"), partition_key=partition_key
+            )
+        else:
+            for index in decoder_devices:
+                device = torch.device("cuda", index)
+                with torch.cuda.device(device):
+                    device_samplers[device] = sampler_type(
+                        four, five, effects, device, partition_key=partition_key
+                    )
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
     alpha = (1 - confidence) / max(1, sampled)
@@ -990,6 +1004,7 @@ def estimate_surgery_stratified(
                 sampling_workers,
                 sampling_pool,
                 device_sampler,
+                device_samplers,
             )
         n = sizes[k] if exact[k] else budget
         key = (k, 0) if pilot else (k,)
@@ -1240,7 +1255,7 @@ def estimate_surgery_stratified(
             if saved is not None and saved.extra:
                 pool += saved.extra
                 sequential["extra_shots"] = saved.extra
-    device_info = group.summary() if group is not None else {}
+    device_info = group.summary(device_samplers) if group is not None else {}
     if layout.accelerators is not None:
         device_info = dict(
             decoder_device=decoder_device,
@@ -1262,13 +1277,17 @@ def estimate_surgery_stratified(
                     m.resident_retries for m in layout.accelerators.values()
                 ),
             )
-    if device_sampler is not None:
+    if device_sampler is not None or device_samplers:
         if sampling_kernel == "triton":
             device_info["sampling_kernel"] = sampling_kernel
         device_info.update(
             sampling_device="cuda",
-            sampling_stream="torch-cuda-group-v1",
-            sampling_records=device_sampler.records,
+            sampling_stream="torch-cuda-batch-v1"
+            if device_samplers
+            else "torch-cuda-group-v1",
+            sampling_records=device_sampler.records
+            if device_sampler is not None
+            else sum(s.records for s in device_samplers.values()),
         )
     if layout.route is not None:
         device_info.update(

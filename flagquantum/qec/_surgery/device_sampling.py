@@ -245,15 +245,26 @@ class _DeviceSampler:
                 ]
         return ids
 
+    def _pack(self, n: int, key: tuple[int, ...]) -> torch.Tensor:
+        ids = self.draw(n, key[0], key[-1])
+        packed = self.tables.effects.index_select(0, ids[:, 0])
+        for column in ids.T[1:]:
+            packed.bitwise_xor_(self.tables.effects.index_select(0, column))
+        self.records += len(ids)
+        return packed
+
+    def draw_batch(
+        self, n: int, seed: int, key: tuple[int, ...], index: int
+    ) -> torch.Tensor:
+        """Address a batch independently of device count and rejection history."""
+        stream = np.random.SeedSequence(seed, spawn_key=(0, 3, len(key), *key, index))
+        self.generator.manual_seed(int(stream.generate_state(1, dtype=np.uint64)[0]))
+        return self._pack(n, key)
+
     def batches(
         self, shots: int, batch: int, seed: int, key: tuple[int, ...]
     ) -> Iterator[torch.Tensor]:
         stream = np.random.SeedSequence(seed, spawn_key=(0, 2, len(key), *key))
         self.generator.manual_seed(int(stream.generate_state(1, dtype=np.uint64)[0]))
         for start in range(0, shots, batch):
-            ids = self.draw(min(batch, shots - start), key[0], key[-1])
-            packed = self.tables.effects.index_select(0, ids[:, 0])
-            for column in ids.T[1:]:
-                packed.bitwise_xor_(self.tables.effects.index_select(0, column))
-            self.records += len(ids)
-            yield packed
+            yield self._pack(min(batch, shots - start), key)

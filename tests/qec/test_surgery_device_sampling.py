@@ -45,7 +45,7 @@ def test_tensor_law(monkeypatch):
         dict(sampling_workers=2),
         dict(adaptive=True),
         dict(refine_four=True),
-        dict(decoder_devices=(0,)),
+        dict(decoder_devices=(0,), sampling_workers=1),
     ):
         with pytest.raises(ValueError, match="sampling_device"):
             run(
@@ -84,6 +84,14 @@ def test_tensor_law(monkeypatch):
         any(t is edge for t in sampler.tables.tensors)
         for edge in sampler.tables.next_edge
     )
+    # Rejection history in other batches must not change a batch's draws.
+    state = torch.get_rng_state()
+    packed = sampler.draw_batch(31, 2041, (5, 1), 7)
+    other = sampler.draw_batch(31, 2041, (5, 1), 8)
+    assert not torch.equal(packed, other)
+    assert torch.equal(packed, sampler.draw_batch(31, 2041, (5, 1), 7))
+    assert sampler.records == 93
+    assert torch.equal(state, torch.get_rng_state())
     sampler.generator.manual_seed(21)
     for order, group in [(4, 1), (4, 3), (5, 1)]:
         ids = sampler.draw(2048, order, group).numpy()
@@ -258,3 +266,88 @@ def test_sampling_table_lifetime(monkeypatch):
     store.budget = 1
     assert make("a").tables is not make("a").tables
     assert store.info()["entries"] == 0
+
+
+@pytest.mark.gpu
+def test_cuda_batch_stream_across_devices(monkeypatch):
+    if torch.cuda.device_count() < 2:
+        pytest.skip("requires two CUDA devices")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    plan = _plan(7, 2)
+    run = strata.estimate_surgery_stratified
+    opts = dict(_options(), matching_backend="native", decoder_workers=2)
+    draw = _DeviceSampler.draw
+    saved = {}
+
+    def capture(self, *args):
+        ids = draw(self, *args)
+        assert ids.device == self.device
+        key = self.generator.initial_seed()
+        assert key not in saved
+        saved[key] = ids.cpu().numpy()
+        return ids
+
+    monkeypatch.setattr(_DeviceSampler, "draw", capture)
+    rng = torch.cuda.get_rng_state_all()
+    initial = torch.cuda.current_device()
+    results = []
+    reference = {}
+    for devices, kernel, pipeline in [
+        ((0,), "torch", False),
+        ((1, 0), "triton", True),
+        ((0, 1), "torch", False),
+    ]:
+        result = run(
+            plan,
+            **opts,
+            decoder_device="cuda",
+            sampling_device="cuda",
+            decoder_devices=devices,
+            sampling_kernel=kernel,
+            decoder_pipeline=pipeline,
+        )
+        assert torch.cuda.current_device() == initial
+        shards = result.pop("decoder_distribution")["shards"]
+        assert [s["device"] for s in shards] == [f"cuda:{i}" for i in devices]
+        assert all(s["sampling_records"] == s["records"] > 0 for s in shards)
+        assert sum(s["batches"] for s in shards) == len(saved)
+        assert result["sampling_records"] == result["decoder_records"] == 3074
+        assert result["sampling_stream"] == "torch-cuda-batch-v1"
+        assert result.pop("sampling_kernel", "torch") == kernel
+        assert result.pop("decoder_pipeline") == pipeline
+        results.append(result)
+        if not reference:
+            reference = saved.copy()
+        assert saved.keys() == reference.keys()
+        for k, ids in saved.items():
+            np.testing.assert_array_equal(ids, reference[k])
+        saved.clear()
+    assert results[0] == results[1] == results[2]
+    assert all(
+        torch.equal(a, b)
+        for a, b in zip(rng, torch.cuda.get_rng_state_all(), strict=True)
+    )
+
+    def replay(draw, n, batch, seed, key, *args):
+        for i, start in enumerate(range(0, n, batch)):
+            stream = np.random.SeedSequence(seed, spawn_key=(0, 3, len(key), *key, i))
+            ids = reference.pop(int(stream.generate_state(1, dtype=np.uint64)[0]))
+            assert len(ids) == min(batch, n - start)
+            yield ids
+
+    monkeypatch.setattr(strata, "_draw_batches", replay)
+    cpu = run(plan, **opts)
+    assert not reference
+    for k in (
+        "decoder_device",
+        "decoder_records",
+        "decoder_fallback_records",
+        "sampling_device",
+        "sampling_stream",
+        "sampling_records",
+    ):
+        results[0].pop(k)
+    assert results[0] == cpu

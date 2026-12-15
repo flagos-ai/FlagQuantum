@@ -2584,7 +2584,7 @@ report = qec.estimate_surgery_stratified(
 For fourth order alone use `direct_four=True` and omit the final budget.
 The sampler requires a certified single lane with two observables and a
 directed partition at each requested order from four onwards. It supports
-fixed budgets through order five. Leave `sampling_workers`, `decoder_devices`,
+fixed budgets through order five. Leave `sampling_workers`,
 `effect_backend`, `refine_four` and `bound_eight` at their defaults.
 Adaptive allocation, staged stopping and checkpoint resume require CPU
 sampling. Incompatible options raise an error.
@@ -2615,7 +2615,8 @@ already returned by its summary for fixed-size retry selection.
 The fused path requires Triton and incurs a first-use compilation cost.
 Its report adds `sampling_kernel="triton"`.
 
-The report identifies `sampling_stream="torch-cuda-group-v1"`.
+Without `decoder_devices`, the report identifies
+`sampling_stream="torch-cuda-group-v1"`.
 `sampling_records` excludes the exact baseline included in
 `decoder_records`. Keep the software stack, hardware, seed and batch size
 fixed for repeatability. CPU and CUDA streams differ. To check decoder
@@ -2647,6 +2648,23 @@ assigned devices. The caller sums integer failures before computing group
 rates and confidence bounds. Changing the device tuple leaves the draw
 order and batch boundaries intact. Keep the same seed and batch size
 for parity checks. Ordinary groups and the zero-fault baseline use CPU.
+
+For device-local sampling, add `sampling_device="cuda"` and optionally
+`sampling_kernel="triton"` to the example above. Each device draws
+mechanisms, packs their effects, decodes and counts failures locally.
+The host collects counts and processes unresolved records. Proposal
+counts and mixture boundaries still require host synchronization.
+Each device retains its own sampling and matching tables.
+
+An explicit device tuple, including `(0,)`, selects
+`sampling_stream="torch-cuda-batch-v1"` with CUDA sampling.
+A private generator is seeded by the run seed, order, subgroup and
+batch index. Rejections in one batch cannot shift another batch's draws.
+To compare runs, keep the GPU model, software, seed and batch size fixed.
+Change only the tuple of indices. Omitting the tuple preserves the
+original single-device group stream and can produce different samples.
+The total and per-shard `sampling_records` exclude the exact baseline,
+as does `decoder_records` for explicit device tuples.
 
 The implementation uses one host process, one submission thread per
 device and a shared native retry pool bounded by `decoder_workers`.

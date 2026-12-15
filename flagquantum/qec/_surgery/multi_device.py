@@ -17,6 +17,7 @@ from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.accelerator import _tables, _TritonReplay
 
 if TYPE_CHECKING:
+    from flagquantum.qec._surgery.device_sampling import _DeviceSampler
     from flagquantum.qec._surgery.effect_lookup import _Lookup
     from flagquantum.qec._surgery.vm import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
@@ -100,7 +101,57 @@ class _DeviceGroup:
             )
         return hits + sum(task.result() for task in pending)
 
-    def summary(self) -> _Row:
+    def count_device(
+        self,
+        samplers: dict[torch.device, _DeviceSampler],
+        shots: int,
+        batch: int,
+        seed: int,
+        key: tuple[int, ...],
+        baseline: int,
+    ) -> int:
+        """Submit one strided range per active device, keeping IDs and effects local."""
+
+        def run(lane: _Worker, indices: range) -> int:
+            matcher = lane.matcher
+            sampler = samplers[matcher.device]
+            pending = None
+            hits = 0
+            with torch.cuda.device(matcher.device):
+                for index in indices:
+                    size = min(batch, shots - index * batch)
+                    packed = sampler.draw_batch(size, seed, key, index)
+                    finish = matcher.submit_count(
+                        packed,
+                        baseline,
+                        pool=self.retries,
+                        workers=self.workers,
+                        defer=self.pipeline,
+                    )
+                    if pending is not None:
+                        hits += pending()
+                    if self.pipeline:
+                        pending = finish
+                    else:
+                        hits += finish()
+                if pending is not None:
+                    hits += pending()
+            return hits
+
+        tasks = []
+        width = len(self.lanes)
+        count = (shots + batch - 1) // batch
+        for first in range(min(width, count)):
+            lane = self.lanes[(self.cursor + first) % width]
+            indices = range(first, count, width)
+            lane.batches += len(indices)
+            tasks.append(lane.executor.submit(run, lane, indices))
+        self.cursor += count
+        return sum(task.result() for task in tasks)
+
+    def summary(
+        self, samplers: dict[torch.device, _DeviceSampler] | None = None
+    ) -> _Row:
         shards = [
             dict(
                 device=str(lane.matcher.device),
@@ -110,6 +161,9 @@ class _DeviceGroup:
             )
             for lane in self.lanes
         ]
+        if samplers:
+            for shard, lane in zip(shards, self.lanes, strict=True):
+                shard["sampling_records"] = samplers[lane.matcher.device].records
         return dict(
             decoder_device="cuda",
             decoder_pipeline=self.pipeline,
@@ -121,10 +175,18 @@ class _DeviceGroup:
                 node_count=1,
                 distribution_semantics="data_parallel_replicated",
                 rank_ownership="single process, disjoint directed batches in round-robin order",
-                memory="replicated matching tables on each device",
-                communication="host-staged batches, host reduction of failure counts",
+                memory="replicated sampling and matching tables on each device"
+                if samplers
+                else "replicated matching tables on each device",
+                communication="device-local batches, host summaries and native retries"
+                if samplers
+                else "host-staged batches, host reduction of failure counts",
                 scalability_claim_allowed=False,
-                blockers=["single host", "replicated decoder", "host sampling"],
+                blockers=[
+                    "single host",
+                    "replicated decoder",
+                    "host synchronization" if samplers else "host sampling",
+                ],
                 shards=shards,
             ),
         )
