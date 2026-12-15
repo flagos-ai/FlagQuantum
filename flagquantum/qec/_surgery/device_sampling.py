@@ -145,23 +145,23 @@ class _DeviceSampler:
             keep &= self._terminal(edges) < self.threshold
         return ids[keep]
 
+    def _candidates(self, size: int, order: int) -> torch.Tensor:
+        if order == 4:
+            return self._four_candidates(size)
+        ids = self.visible[
+            torch.searchsorted(self.visible_cdf, self._uniform(size, 5), right=True)
+        ]
+        edges = self.ids[ids]
+        distinct = edges.sort(1).values.diff(dim=1).ne(0).all(1)
+        return ids[distinct & (self._terminal(edges) < 0)]
+
     def _residual(self, n: int, order: int) -> torch.Tensor:
         acceptance = self.acceptance if order == 4 else self.five_acceptance
         chunks = []
         remaining = n
         while remaining:
             size = min(4 * n, max(16, int(remaining * 1.1 / acceptance)))
-            if order == 4:
-                accepted = self._four_candidates(size)
-            else:
-                ids = self.visible[
-                    torch.searchsorted(
-                        self.visible_cdf, self._uniform(size, 5), right=True
-                    )
-                ]
-                edges = self.ids[ids]
-                distinct = edges.sort(1).values.diff(dim=1).ne(0).all(1)
-                accepted = ids[distinct & (self._terminal(edges) < 0)]
+            accepted = self._candidates(size, order)
             chunks.append(accepted[:remaining])
             remaining -= len(chunks[-1])
         return torch.cat(chunks)

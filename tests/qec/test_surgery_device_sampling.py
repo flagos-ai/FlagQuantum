@@ -39,6 +39,8 @@ def test_tensor_law(monkeypatch):
     plan = _plan(7, 2)
     opts = _options()
     run = strata.estimate_surgery_stratified
+    with pytest.raises(ValueError, match="sampling_kernel"):
+        run(plan, **opts, sampling_kernel="triton")
     for invalid in (
         dict(sampling_workers=2),
         dict(adaptive=True),
@@ -126,6 +128,12 @@ def test_cuda_replay(monkeypatch, mixed):
     first = saved.copy()
     saved.clear()
     assert result == run(plan, **opts, **gpu)
+    for a, b in zip(first, saved, strict=True):
+        np.testing.assert_array_equal(a, b)
+    saved.clear()
+    fused = run(plan, **opts, **gpu, sampling_kernel="triton")
+    assert fused.pop("sampling_kernel") == "triton"
+    assert fused == result
     assert torch.equal(state, torch.cuda.get_rng_state())
     assert len(first) == len(saved)
     for a, b in zip(first, saved, strict=True):

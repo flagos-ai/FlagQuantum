@@ -2511,6 +2511,16 @@ mixture sizes still synchronize with the host. Ambiguous syndromes use
 native CPU retries. The length-eight sampler stores four double precision
 CDF tables indexed by state and edge, in addition to the transition table.
 
+Set `sampling_kernel="triton"` alongside `sampling_device="cuda"` to
+fuse conditional binary searches, edge projection, ordering and rejection
+tests for each proposal batch. A second kernel follows all four transitions
+of a length-eight path and resolves the mechanism for each selected edge.
+The default `sampling_kernel="torch"` uses the original tensor operations.
+Both paths use the same Torch uniform draws and preserve the order of
+accepted candidates. Compaction, mixture grouping and packed effect
+lookup still use Torch. The fused path requires Triton and incurs a
+first-use compilation cost. Its report adds `sampling_kernel="triton"`.
+
 The report identifies `sampling_stream="torch-cuda-group-v1"`.
 `sampling_records` excludes the exact baseline included in
 `decoder_records`. Keep the software stack, hardware, seed and batch size

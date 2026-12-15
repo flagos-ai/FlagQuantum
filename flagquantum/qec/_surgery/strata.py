@@ -543,6 +543,7 @@ def estimate_surgery_stratified(
     decoder_workers: int = 1,
     decoder_device: Literal["cpu", "mps", "cuda", "flagos", "auto"] = "cpu",
     decoder_pipeline: bool = False,
+    sampling_kernel: Literal["torch", "triton"] = "torch",
     sampling_device: Literal["cpu", "cuda"] = "cpu",
     sampling_workers: int = 0,
     decoder_devices: tuple[int, ...] | None = None,
@@ -618,6 +619,8 @@ def estimate_surgery_stratified(
             It requires native matching and keeps other workloads on CPU.
         decoder_pipeline: Overlap native retries with the next accelerator batch
             within a sampling group. Requires an accelerator.
+        sampling_kernel: Select fused "triton" proposals for CUDA sampling
+            or use the default "torch" tensor operations.
         sampling_device: Use "cuda" to sample and pack fixed directed batches
             on the same CUDA device as the native decoder. Uses a separate
             device random stream. The default "cpu" preserves existing draws.
@@ -727,6 +730,10 @@ def estimate_surgery_stratified(
         )
     if type(sampling_workers) is not int or not 0 <= sampling_workers <= 32:
         raise ValueError("sampling_workers must be an integer from 0 to 32")
+    if sampling_kernel not in ("torch", "triton") or (
+        sampling_kernel == "triton" and sampling_device != "cuda"
+    ):
+        raise ValueError("sampling_kernel must be torch or triton with CUDA sampling")
     if sampling_device not in ("cpu", "cuda"):
         raise ValueError("sampling_device must be cpu or cuda")
     if sampling_device == "cuda" and (
@@ -899,7 +906,12 @@ def estimate_surgery_stratified(
             raise CapabilityError(
                 "CUDA sampling_device requires an available CUDA device"
             )
-        device_sampler = _DeviceSampler(four, five, effects, torch.device("cuda"))
+        sampler_type = _DeviceSampler
+        if sampling_kernel == "triton":
+            from flagquantum.qec._surgery.triton_sampling import _TritonSampler
+
+            sampler_type = _TritonSampler
+        device_sampler = sampler_type(four, five, effects, torch.device("cuda"))
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
     alpha = (1 - confidence) / max(1, sampled)
@@ -1208,6 +1220,8 @@ def estimate_surgery_stratified(
                 ),
             )
     if device_sampler is not None:
+        if sampling_kernel == "triton":
+            device_info["sampling_kernel"] = sampling_kernel
         device_info.update(
             sampling_device="cuda",
             sampling_stream="torch-cuda-group-v1",
