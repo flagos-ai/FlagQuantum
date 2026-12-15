@@ -2412,6 +2412,63 @@ For a fourth-order budget B, the eight-edge group receives
 This fixed allocation leaves most shots available to bound rare residual
 failures. A zero failure count there still contributes an upper limit.
 
+### Bounding the residual fourth-order contribution
+
+Set `bound_four=True` to request the eight-edge split and a stronger
+cost test. Check `result["bound_four"]` before interpreting the new
+allocation. When active, `result["strata"][4]["cost_margins"]` records
+one positive margin per window. The `corrected` group gains the newly
+certified mass. The `length_eight` group gets `max(1, B // 4)` shots
+from the fourth-order budget B. The rest go to the reduced
+`other_visible` group. This option is off by default. If the test is
+inconclusive, the estimator behaves as with `split_eight=True` alone.
+
+The projected edges must cover the entire checked decoder component.
+In each actual matching window, let L and H be the minimum and maximum
+single-edge syndrome costs used for the triple test. Let I be the
+minimum such cost for internal edges of the checked component. The
+additional test requires a strictly positive margin
+`3 I + 2 L − 4 H` with a numerical guard.
+
+Consider the first commit touching an error or correction in this
+component. Split the symmetric difference of the visible errors and
+the lifted correction into simple cycles and paths between terminals.
+Each piece can be switched separately without changing the visible
+syndrome. For a piece with k error edges, its correction edges cost
+at most k H by optimality. The k single-edge syndrome solutions give
+a feasible replacement even when the window merges boundary edges.
+Each correction edge costs at least its own single-edge syndrome
+minimum. The triple test therefore bounds the correction count by k
+for k up to three. For k equal to four, any five correction edges
+include at least three internal edges since a path has at most two
+terminal edges. The new margin excludes that case.
+
+Any logical piece touching the commit now requires all four errors,
+on a seven- or eight-edge path. An escaping piece needs at least seven
+steps from the commit to an unseen detector. Two unseen ends would
+require at least fourteen steps. With one unseen end there is room
+only for a physical boundary edge at the committed detector and a
+seven-step shortest connection to the cut. Absent both kinds of
+pieces, switch just the pieces touching the commit. This preserves
+logical parity and cannot increase the error count. Discarding any
+committed correction leaves at most three residual errors, covered by
+the triple certificate. If no correction is committed, the earliest
+affected detector must have even error degree. Keep all selections
+with two or more edges starting at that detector.
+
+To implement this sufficient test, sort four distinct projected edges
+by first detector, breaking ties by edge index. Keep repeated earliest
+detectors and any chain whose consecutive pairs can each lie on a
+logical path of at most eight edges or in the family of shortest
+connections from a common committed port to a cut. Different pairs may
+use different paths. This deliberately keeps a superset of possible
+failures. Sum products of odds over increasing chains in the owning
+window, counting unrestricted suffixes for the repeated-detector case.
+Remove the already counted shortest and eight-edge groups. Use the same
+predicate for rejection sampling. Require a positive reduction, positive
+remaining mass and proposal acceptance above 1%. The supported residual
+still needs decoder replay and its own statistical interval.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to

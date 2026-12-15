@@ -208,6 +208,8 @@ def _sample_four(
 ) -> _Row:
     """Use independent streams for each sampled fourth-order subgroup."""
     eight_shots = max(1, budget // 32) if law.eight is not None else 0
+    if law.support is not None:
+        eight_shots = max(1, budget // 4)
     groups = [
         ("shortest", 0, 1 - reference),
         ("other_visible", budget - eight_shots, 0.0),
@@ -270,6 +272,7 @@ def _sample_four(
         exact=False,
         packed_effects=True,
         subgroups=rows,
+        **({"cost_margins": law.margins} if law.support is not None else {}),
         conditional_rate=rate,
         conditional_lower=lo,
         conditional_upper=hi,
@@ -288,6 +291,7 @@ def estimate_surgery_stratified(
     certify_triples: bool = False,
     direct_four: bool = False,
     split_eight: bool = False,
+    bound_four: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -311,6 +315,9 @@ def estimate_surgery_stratified(
         split_eight: Request direct_four and reserve one in 32 fourth-order
             draws (at least one) for eight-edge paths outside the shortest
             class when eligible. Otherwise retain the direct_four estimator.
+        bound_four: Request split_eight and try a per-window correction cost
+            bound. On success reserve one quarter of order four for length
+            eight and sample only the remaining possible failures elsewhere.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -332,6 +339,9 @@ def estimate_surgery_stratified(
         raise ValueError("direct_four must be boolean")
     if type(split_eight) is not bool:
         raise ValueError("split_eight must be boolean")
+    if type(bound_four) is not bool:
+        raise ValueError("bound_four must be boolean")
+    split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
     certify_triples = certify_triples or direct_four
     _check_expected(expected, plan["logical_qubits"])
@@ -419,6 +429,7 @@ def estimate_surgery_stratified(
                 p,
                 certificate["lanes"][0]["windows"],
                 split_eight and budgets[4] >= 2,
+                bound_four,
             )
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
@@ -539,6 +550,11 @@ def estimate_surgery_stratified(
         )
     return dict(
         strata=strata,
+        **(
+            {"bound_four": four is not None and four.support is not None}
+            if bound_four
+            else {}
+        ),
         **({"split_eight": eight_active} if split_eight else {}),
         **({"directed_four": four is not None} if direct_four else {}),
         **({"triple_certificate": certificate} if certify_triples else {}),

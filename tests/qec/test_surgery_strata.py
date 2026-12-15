@@ -560,3 +560,113 @@ def test_split_eight_budget_bounds_and_decoder_ties() -> None:
         qec.estimate_surgery_stratified(
             plan, expected="0", noise=1e-6, shots_by_order=(1,), split_eight=1
         )
+
+
+def test_cost_support_mass_matches_weighted_enumeration() -> None:
+    from flagquantum.qec._surgery.four_bound import _support_mass
+
+    first = np.array([1, 0, 0, 2, 3, 7, 5, 5, 6, 8, 9, 10])
+    weights = np.arange(1, len(first) + 1, dtype=float)
+    windows = [dict(left=0, stop=4, right=8), dict(left=4, stop=11, right=11)]
+    pairs = np.random.default_rng(1).random((len(first), len(first))) < 0.32
+    pairs |= pairs.T
+    total = 0.0
+    for subset in itertools.combinations(range(len(first)), 4):
+        a, b, c, d = sorted(subset, key=lambda k: (first[k], k))
+        if first[a] < 4 and first[d] >= 8:
+            continue
+        if first[a] == first[b] or (pairs[a, b] and pairs[b, c] and pairs[c, d]):
+            total += math.prod(weights[i] for i in subset)
+    assert _support_mass(first, weights, windows, pairs) == total
+
+
+def test_cost_support_covers_escaping_paths_and_cancellations() -> None:
+    from flagquantum.qec._surgery.eight import _Eight, _transitions
+    from flagquantum.qec._surgery.four_bound import _Support
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    # Eight columns, each a shortest logical path. The first row
+    # joins their physical ports and can reach the cut at detector 42.
+    edges = []
+    for i in range(8):
+        edges.append((6 * i, _START))
+        edges.extend((6 * i + j, 6 * i + j + 1) for j in range(5))
+        edges.append((6 * i + 5, _END))
+    edges.extend((6 * i, 6 * i + 6) for i in range(7))
+    transitions = _transitions(edges)
+    assert transitions is not None
+    law = _Eight(transitions, np.arange(len(edges)), np.ones(len(edges)))
+    w = dict(left=0, stop=6, right=42, gap=7)
+    support = _Support(edges, [w], law)
+    temporal = np.array(list(itertools.combinations([0, *range(56, 63)], 4)))
+    assert support.contains(temporal[:, ::-1]).all()
+    assert not _Support(edges, [], law).contains(temporal).all()
+    assert support.contains(np.array([[0, 56, 25, 39]])).all()
+    assert not support.contains(np.array([[0, 14, 28, 42]])).any()
+
+
+def test_bound_four_accounting_reference_and_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.qec._surgery import four
+
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(noise=1e-6, shots_by_order=(1, 2, 3, 4, 1024, 16), batch_shots=127)
+    base = qec.estimate_surgery_stratified(plan, expected="0", split_eight=True, **opts)
+    result = qec.estimate_surgery_stratified(
+        plan, expected="0", bound_four=True, **opts
+    )
+    assert result["bound_four"] and result["split_eight"]
+    assert result["total_shots"] == base["total_shots"]
+    assert result["strata"][5] == base["strata"][5]
+    row = result["strata"][4]
+    assert len(row["cost_margins"]) == 4 and min(row["cost_margins"]) > 1
+    groups = row["subgroups"]
+    assert [g["shots"] for g in groups] == [0, 768, 0, 256]
+    assert groups[1]["share"] == pytest.approx(0.00511956494247, rel=1e-9)
+    assert groups[2]["share"] > 0.99
+    assert math.isclose(sum(g["share"] for g in groups), 1)
+    assert row["upper"] < base["strata"][4]["upper"]
+    opposite = qec.estimate_surgery_stratified(
+        plan, expected="1", bound_four=True, **opts
+    )["strata"][4]
+    assert opposite["conditional_rate"] + row["conditional_rate"] == pytest.approx(1)
+    assert opposite["failures"] + row["failures"] == 1024
+    original = four._cost_bound
+
+    def inconclusive(graph, edges, windows):
+        return original(graph, edges, [dict(w, max_cost=100) for w in windows])
+
+    monkeypatch.setattr(four, "_cost_bound", inconclusive)
+    fallback = qec.estimate_surgery_stratified(
+        plan, expected="0", bound_four=True, **opts
+    )
+    assert not fallback.pop("bound_four") and fallback == base
+    with pytest.raises(ValueError, match="bound_four"):
+        qec.estimate_surgery_stratified(plan, expected="0", bound_four=1, **opts)
+
+
+def test_bound_retains_observed_window_cut_failure() -> None:
+    from flagquantum.qec._surgery.channel import _window
+    from flagquantum.qec._surgery.four import _build_four, _projection
+    from flagquantum.qec._surgery.four_bound import _pairs
+    from flagquantum.qec._surgery.importance import _model
+    from flagquantum.qec._surgery.probe import _Program
+    from flagquantum.qec._surgery.triples import _certify
+
+    program = _Program(_window(1, (("h", (0,)), ("h", (0,))), 7, 1e-6), 1e-6)
+    model = _model(program)
+    rates = np.array([op.args_copy()[0] for op in model if op.type == "error"])
+    windows = _certify([(program, model)], len(rates), 9, 3)["lanes"][0]["windows"]
+    projection = _projection(program.graph, model)
+    assert projection is not None
+    edges, _ = projection
+    law = _build_four(program.graph, model, rates, windows, True, True)
+    assert law is not None and law.eight is not None and law.support is not None
+    # A recorded distance-seven failure at window 9, commit 3. It has
+    # distinct first detectors and needs the temporal part of the cover.
+    selected = [(280, 323), (323, 363), (459, 500), (500, 539)]
+    ids = np.array([[edges.index(edge) for edge in selected]])
+    logical = _pairs(edges, [], law.eight)
+    assert not logical[ids[0, 1], ids[0, 2]]
+    assert law.support.contains(ids).all()

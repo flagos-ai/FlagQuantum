@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.eight import _Eight, _transitions
+from flagquantum.qec._surgery.four_bound import _cost_bound, _Support
 from flagquantum.qec._surgery.paths import _END, _START, _distances
 
 if TYPE_CHECKING:
@@ -164,6 +165,8 @@ class _Four:
         self.shares = np.array([chain, active - chain, total - active]) / total
         self.acceptance = 24 * (active - chain) / proposal if proposal else 0.0
 
+        self.support: _Support | None = None
+        self.margins: list[float] = []
         self.eight: _Eight | None = None
         if split_eight and len(edges) <= 2048:
             transitions = _transitions(edges)
@@ -177,6 +180,29 @@ class _Four:
                         / total
                     )
                     self.acceptance = 24 * residual / proposal
+
+    def restrict(
+        self,
+        graph: DecodingGraph,
+        edges: list[tuple[int, int]],
+        windows: list[_Row],
+        total: float,
+    ) -> None:
+        if self.eight is None:
+            return
+        margins = _cost_bound(graph, edges, windows)
+        if margins is None:
+            return
+        support = _Support(edges, windows, self.eight)
+        remaining = support.weight / total - self.shares[0] - self.shares[3]
+        acceptance = self.acceptance * remaining / self.shares[1]
+        if not (0 < remaining < self.shares[1] and acceptance > 0.01):
+            return
+        self.support = support
+        self.margins = margins
+        self.acceptance = float(acceptance)
+        self.shares[2] += self.shares[1] - remaining
+        self.shares[1] = remaining
 
     def other(self, n: int, rng: np.random.Generator) -> _Ids:
         # Drawing four IID odds-weighted mechanisms in a window gives
@@ -198,6 +224,11 @@ class _Four:
             stops = np.array([b[2] for b in self.blocks])
             keep = self.first[projected].min(axis=1) < stops[block]
             keep &= (np.diff(np.sort(projected, axis=1), axis=1) > 0).all(axis=1)
+            if self.support is not None:
+                keep &= self.support.contains(projected)
+                candidates = candidates[keep]
+                projected = projected[keep]
+                keep = np.ones(len(projected), dtype=bool)
             ordered = np.take_along_axis(
                 projected, np.argsort(self.steps[projected], axis=1), axis=1
             )
@@ -216,6 +247,7 @@ def _build_four(
     p: _Weights,
     windows: list[_Row],
     split_eight: bool = False,
+    bound_four: bool = False,
 ) -> _Four | None:
     projection = _projection(graph, model)
     if projection is None:
@@ -232,4 +264,6 @@ def _build_four(
     law = _Four(edges, ids, odds / odds.sum(), windows, order, split_eight)
     if not np.all(law.shares > 0) or not law.acceptance > 0.01:
         return None
+    if bound_four:
+        law.restrict(graph, edges, windows, _fourth(odds / odds.sum()))
     return law
