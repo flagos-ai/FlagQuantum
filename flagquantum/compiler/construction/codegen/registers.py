@@ -59,6 +59,7 @@ from flagquantum.compiler.construction.codegen.transforms import (
 from flagquantum.compiler.construction.codegen.transforms import (
     _type2_instructions as _type2_instructions,
 )
+from flagquantum.compiler.construction.codegen.wide import wide_candidate
 from flagquantum.compiler.construction.composition import (
     controlled_instruction,
     inverted_instruction,
@@ -835,7 +836,27 @@ def schedule_register_program(
                     )
                     used_boolean = True
                 else:
-                    segment = BoundArithmetic(
+                    wide = (
+                        None
+                        if phase
+                        else wide_candidate(
+                            segment_functions,
+                            name,
+                            inputs,
+                            output,
+                            workspace,
+                            n_qubits=n_qubits,
+                            scheduling=scheduling,
+                            fresh_output=op.name == "qreg.compute",
+                            max_workspace=(
+                                None
+                                if _clean_qubits is None
+                                else clean_qubits - position
+                            ),
+                            max_operations=remaining,
+                        )
+                    )
+                    segment = wide or BoundArithmetic(
                         segment_functions,
                         name,
                         inputs,

@@ -233,11 +233,26 @@ def test_bound_width_operation_and_workspace_budgets_are_not_bypassed() -> None:
     expected = {(x, y, x * x + y): 1 / 64 for x in range(8) for y in range(8)}
     assert dict(joint) == pytest.approx(expected, abs=1e-12)
 
-    # Ten input qubits exceed the bounded Boolean lowering profile.
-    with pytest.raises(synth.SynthesisError, match="max_workspace"):
+    # The bounded wide-word fallback can also restore ten input bits.
+    wide = synth.synthesize(
+        compute, classical_inputs={"bits": 5}, max_workspace=0, max_qubits=40
+    )
+    assert wide.report["workspace_qubits"] == 0
+    assert wide.circuit.n_wires == 20
+    with pytest.raises(synth.SynthesisError, match="max_operations"):
         synth.synthesize(
             compute,
             classical_inputs={"bits": 5},
+            max_workspace=0,
+            max_qubits=40,
+            max_operations=16,
+        )
+
+    # Fourteen input bits exceed the bounded zero-workspace expansion.
+    with pytest.raises(synth.SynthesisError, match="max_workspace"):
+        synth.synthesize(
+            compute,
+            classical_inputs={"bits": 7},
             max_workspace=0,
             max_qubits=40,
         )
@@ -286,3 +301,15 @@ def test_dense_division_all_inputs(expression, oracle) -> None:
     assert dict(joint) == pytest.approx(
         {(x, y, oracle(x, y)): 1 / 64 for x in range(8) for y in range(8)}, abs=1e-12
     )
+
+
+@pytest.mark.parametrize("cap", [1, 2, 4, 8])
+def test_workspace_cache_obeys_both_register_limits(cap: int) -> None:
+    product = definition(
+        "x:Output[QNum],y:Output[QNum],result:Output[QNum]",
+        "allocate(5,x)\nallocate(5,y)\nresult |= x*y",
+    )
+    program = synth.synthesize(product, max_workspace=cap, max_qubits=24)
+    used = program.report["workspace_qubits"]
+    assert 0 < used <= min(cap, 4)
+    assert program.circuit.n_wires == 20 + used
