@@ -27,10 +27,15 @@ class _DeviceTables:
     pairs: torch.Tensor
     plan: torch.Tensor
     block: int
+    count_mask: torch.Tensor | None = None
 
     @property
     def size(self) -> int:
-        return self.pairs.nbytes + self.plan.nbytes
+        return (
+            self.pairs.nbytes
+            + self.plan.nbytes
+            + (0 if self.count_mask is None else self.count_mask.nbytes)
+        )
 
 
 class _PairCache(_ByteCache[_DeviceTables]):

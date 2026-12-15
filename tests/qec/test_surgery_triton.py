@@ -372,3 +372,83 @@ def test_each_ten_slot_pairing_can_win() -> None:
         [_launch(data, table, plan, patterns, 128) for table in uploaded]
     )
     assert results.tolist() == [1] * len(matches)
+
+
+def _two_squares() -> DecodingGraph:
+    return DecodingGraph(
+        8,
+        2,
+        tuple(
+            DecodingGraphEdge(
+                (a + offset, b + offset), 0.1, (label,) if a == 0 and b == 1 else ()
+            )
+            for label, offset in enumerate((0, 4))
+            for a, b in ((0, 1), (1, 2), (2, 3), (0, 3))
+        )
+        + tuple(DecodingGraphEdge((a, 8), 0.001) for a in (3, 7)),
+    )
+
+
+def test_count_mask_tracks_components_across_windows() -> None:
+    from flagquantum.qec._surgery.accelerator import _count_mask
+
+    graph = _two_squares()
+    np.testing.assert_array_equal(
+        _count_mask(graph, *_tables(graph, (8,), 2, 1)), [240]
+    )
+    # A detector that cannot reach the boundary cannot be discarded.
+    closed = DecodingGraph(8, 2, tuple(e for e in graph.edges if e.detectors != (3, 8)))
+    assert _count_mask(closed, *_tables(closed, (8,), 2, 1)) is None
+
+    # Follow the carry chain back from a label in the final window.
+    chain = DecodingGraph(
+        24,
+        2,
+        tuple(
+            DecodingGraphEdge((i, 24), 0.01, (1,) if i == 16 else ()) for i in range(24)
+        )
+        + (DecodingGraphEdge((0, 8), 0.1), DecodingGraphEdge((8, 16), 0.1)),
+    )
+    np.testing.assert_array_equal(
+        _count_mask(chain, *_tables(chain, (8, 8, 8), 2, 1)), [1, 1, 1]
+    )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_count_projection_preserves_native_retries_and_full_decode() -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    graph = _two_squares()
+    replay = _TritonReplay(graph, (8,), 2, 1)
+    other = _TritonReplay(graph, (8,), 2, 1)
+    assert replay.count_mask is other.count_mask
+    assert replay.count_mask is not None and replay.count_mask.tolist() == [240]
+    events = np.arange(256, dtype=np.uint8).reshape(-1, 1)
+    expected = replay._retry(events)
+    full, retries = replay.decode(events)
+    np.testing.assert_array_equal(full, expected)
+
+    seen = []
+
+    class Checked(_TritonReplay):
+        def _retry(self, rows: np.ndarray) -> np.ndarray:
+            seen.extend(rows[:, 0].tolist())
+            return super()._retry(rows)
+
+    counter = Checked(graph, (8,), 2, 1)
+    packed = torch.from_numpy(np.column_stack((events, events))).cuda()
+    for baseline in (0, 1):
+        finish = counter.submit_count(
+            packed, baseline, pool=None, workers=1, defer=False
+        )
+        assert finish() == np.count_nonzero(
+            expected[:, 1] ^ ((events[:, 0] >> 1) & 1) ^ baseline
+        )
+    assert 0 < counter.fallback < 2 * retries
+    assert 5 not in seen and 85 in seen
+    np.testing.assert_array_equal(
+        packed.cpu().numpy(), np.column_stack((events, events))
+    )

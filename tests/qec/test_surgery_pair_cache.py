@@ -143,3 +143,11 @@ def test_cross_replay_reuse_and_release(
     qec.invalidate_surgery_cache(version=info["version"])
     assert qec.surgery_cache_info()["accelerator_tables"]["entries"] == 0
     assert not torch.equal(first.plan, torch.zeros_like(first.plan))
+
+
+def test_count_mask_is_charged_to_matching_table_budget() -> None:
+    tables = replace(_value(), count_mask=torch.ones(2, dtype=torch.uint8))
+    assert tables.size == 18
+    store = _PairCache(budget=17)
+    assert store.get(_key(), lambda: tables) is tables
+    assert store.info()["bytes"] == 0

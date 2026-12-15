@@ -156,6 +156,41 @@ def _tables(
     return np.concatenate(tables), np.asarray(plan, dtype=np.int32)
 
 
+def _count_mask(
+    graph: DecodingGraph, pairs: NDArray[np.int32], plan: NDArray[np.int32]
+) -> NDArray[np.uint8] | None:
+    """Keep detector components needed for a single-lane observable 1 count."""
+    if graph.num_observables != 2:
+        return None
+    n = graph.num_detectors
+    # The boundary can absorb any number of defects. Only physical
+    # detector edges couple decisions, including carries across cuts.
+    neighbors: list[list[int]] = [[] for _ in range(n)]
+    pending: list[int] = []
+    for edge in graph.edges:
+        a, b = edge.detectors
+        if b < n:
+            neighbors[a].append(b)
+            neighbors[b].append(a)
+        if 1 in edge.observables:
+            pending.append(a)
+
+    # Never hide an impossible syndrome. A discarded component must
+    # have a finite path to the boundary from every visible detector.
+    for left, _, right, offset in plan[3:].reshape(-1, 4):
+        width = int(right - left)
+        boundary = pairs[offset + width : offset + width * (width + 1) : width + 1, 0]
+        pending.extend((left + np.flatnonzero(boundary >= _INF)).tolist())
+
+    keep = np.zeros(n, dtype=bool)
+    while pending:
+        node = pending.pop()
+        if not keep[node]:
+            keep[node] = True
+            pending.extend(neighbors[node])
+    return None if keep.all() else np.packbits(keep, bitorder="little")
+
+
 _Events = NDArray[np.uint8] | torch.Tensor
 _HostTables = Callable[[], tuple[NDArray[np.int32], NDArray[np.int32]]]
 
@@ -187,6 +222,7 @@ class _AcceleratorReplay(ABC):
         self.device = self._prepare()
         key = _TableKey(graph, tuple(widths), window, commit, self.device)
         tables = _pair_tables.get(key, lambda: self._upload(host_tables))
+        self.count_mask = tables.count_mask
         self.pairs, self.plan, self.block = tables.pairs, tables.plan, tables.block
 
     def _upload(self, host_tables: _HostTables | None) -> _DeviceTables:
@@ -195,11 +231,15 @@ class _AcceleratorReplay(ABC):
             if host_tables is not None
             else _tables(self.graph, self.widths, self.window, self.commit)
         )
+        mask = (
+            _count_mask(self.graph, pairs, plan) if self.device.type == "cuda" else None
+        )
         # Blocking uploads complete before publishing to other callers.
         return _DeviceTables(
             torch.from_numpy(pairs).to(self.device, non_blocking=False),
             torch.from_numpy(plan).to(self.device, non_blocking=False),
             _block_size(plan),
+            None if mask is None else torch.from_numpy(mask).to(self.device),
         )
 
     @abstractmethod
@@ -341,11 +381,13 @@ class _AcceleratorReplay(ABC):
         # Keep the original row intact for native retries. The Metal
         # kernel mutates its input, including for a singleton tail batch.
         events = packed[:, :width]
-        data = (
-            events.clone(memory_format=torch.contiguous_format)
-            if self.mutates_input
-            else events.contiguous()
-        )
+        if self.count_mask is not None:
+            # Preserve the complete packed row for native retries.
+            data = (events & self.count_mask).contiguous()
+        elif self.mutates_input:
+            data = events.clone(memory_format=torch.contiguous_format)
+        else:
+            data = events.contiguous()
         raw = self._match(data)
         missing = raw < 0
         # Observable 1 toggles X in the final frame. Exclude unresolved

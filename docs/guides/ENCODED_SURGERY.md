@@ -2559,6 +2559,18 @@ unreachable matching, size overflow or unresolved final tie sends the
 original packed row to the native CPU decoder. Metal still retries ties
 directly on the CPU.
 
+For single-lane counts on CUDA, only observable 1 affects the final
+X frame. The matcher can omit detector components that cannot change
+that observable. It follows physical detector edges across the entire
+graph, including edges that carry corrections to later windows. The
+shared boundary can absorb defects independently. A component is kept
+if any edge can toggle observable 1 or any visible detector lacks a
+finite path to the boundary in any window. The packed mask shares the
+matching table cache and its byte budget. Full predictions still use
+all detectors, and native retries always receive the original record.
+Consequently the fallback count for single-lane counting can be lower
+than for full predictions on the same records.
+
 The shared path table stores the XOR between two optimal frames in its
 ambiguity field. Deltas wider than 31 bits use extra rows in the same
 window table. These rows count toward the table limit and cache size.
