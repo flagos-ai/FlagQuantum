@@ -205,6 +205,9 @@ class _SamplingTables:
 
 
 _sampling_tables = _ByteCache[_SamplingTables](limit=8, budget=128 * 1024**2)
+# Proof-backed tables include the surviving words and their double CDF.
+# Keep these large entries from evicting ordinary sampling tables.
+_proof_sampling_tables = _ByteCache[_SamplingTables](limit=2, budget=384 * 1024**2)
 
 
 class _DeviceSampler:
@@ -230,10 +233,20 @@ class _DeviceSampler:
         def build() -> _SamplingTables:
             return _SamplingTables(four, five, effects, device, six_rates, six)
 
+        store = _sampling_tables
+        if four.eight is not None and four.eight.residual is not None:
+            token = four.eight.proof_token
+            # An untracked residual must never alias the ordinary partition.
+            partition_key = (
+                (partition_key, token)
+                if token is not None and partition_key is not None
+                else None
+            )
+            store = _proof_sampling_tables
         if device.type != "cuda" or partition_key is None:
             self.tables = build()
         else:
-            self.tables = _sampling_tables.get(
+            self.tables = store.get(
                 (partition_key, device, six_rates is not None, six is not None), build
             )
             # An eviction may release the last reference while a consumer's

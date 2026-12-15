@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING
 
@@ -41,6 +41,13 @@ class _Certificate:
     fraction: float
     words: NDArray[np.uint16]
     cdf: NDArray[np.float64]
+    # Device keys retain only the identity, never the host certificate.
+    token: object = field(default_factory=object)
+
+    def bind(self, eight: _Eight) -> float:
+        eight.residual, eight.cdf = self.words, self.cdf
+        eight.proof_token = self.token
+        return self.fraction
 
     @property
     def size(self) -> int:
@@ -114,8 +121,7 @@ class _ProofCache:
             if result is not None:
                 self.hits += 1
                 self.entries.move_to_end(key)
-                eight.residual, eight.cdf = result.words, result.cdf
-                return result.fraction
+                return result.bind(eight)
             future = self.pending.get(key)
             owner = future is None
             if future is None:
@@ -127,8 +133,7 @@ class _ProofCache:
             result = future.result()
             if result is None:
                 return 1.0
-            eight.residual, eight.cdf = result.words, result.cdf
-            return result.fraction
+            return result.bind(eight)
 
         try:
             fraction = eight_disk.load_or_build(
@@ -138,6 +143,7 @@ class _ProofCache:
                 eight.residual.setflags(write=False)
                 eight.cdf.setflags(write=False)
                 result = _Certificate(fraction, eight.residual, eight.cdf)
+                result.bind(eight)
                 with self.lock:
                     if (
                         key.epoch == self.epoch

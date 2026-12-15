@@ -102,6 +102,7 @@ class _Eight:
             suffix = suffix[self.table] @ totals
         self.weight = float(suffix[0])
         self.totals = totals
+        self.proof_token: object | None = None
         self.residual: NDArray[np.uint16] | None = None
         self.cdf: _Weights | None = None
 

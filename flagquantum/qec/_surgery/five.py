@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -41,14 +42,30 @@ class _Five:
             suffix = suffix[eight.table] @ eight.totals
         self.path = float(suffix[0])
         distinct = _elementary(eight.totals, 5)
+        self.acceptance = 120 * (distinct - self.path) / self.visible_p.sum() ** 5
+        self._total = total
+        self._lift = _elementary(odds) * self.hidden_p.sum()
+        self._set_weights(distinct - self.path)
+
+    def _set_weights(self, visible: float) -> None:
         # Invisible mechanisms cannot repeat any of the four visible ones.
         # Resolve the exact and sampled pieces using the fourth-order law.
-        lifted = _elementary(odds) * self.hidden_p.sum() * four.shares
-        self.mix = np.array([distinct - self.path, lifted[1], lifted[3]])
+        lifted = self._lift * self.four.shares
+        self.mix = np.array([visible, lifted[1], lifted[3]])
         flip = self.path + lifted[0]
         residual = self.mix.sum()
-        self.shares = np.array([flip, residual, total - flip - residual]) / total
-        self.acceptance = 120 * (distinct - self.path) / self.visible_p.sum() ** 5
+        self.shares = (
+            np.array([flip, residual, self._total - flip - residual]) / self._total
+        )
+
+    def with_eight_proof(self, four: _Four) -> _Five:
+        """Reuse the visible paths and reweight only the lifted distribution."""
+        assert four.eight is not None
+        law = copy(self)
+        law.four = four
+        law.eight = four.eight
+        law._set_weights(self.mix[0])
+        return law
 
     def other(self, n: int, rng: np.random.Generator) -> _Ids:
         # Mixing in proportion to conditional mass gives one IID binomial

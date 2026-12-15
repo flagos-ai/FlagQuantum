@@ -178,3 +178,32 @@ def test_lane_copies_are_private(monkeypatch):
         with pytest.raises(RuntimeError, match="discard this call"):
             _run(plan)
     assert _run(plan) == reference
+
+
+def test_proof_reuses_partition_without_mutating_base_laws(monkeypatch):
+    plan = _plan()
+    opts = dict(
+        refine_four="pair",
+        direct_six=True,
+        shots_by_order=(1, 32, 32, 64, 257, 513, 257),
+    )
+    plain = _run(plan, **opts)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("rebuilt the shared partition")
+
+    with monkeypatch.context() as patch:
+        for name in ("_effects", "_build_four", "_build_five"):
+            patch.setattr(strata, name, forbidden)
+        improved = _run(plan, **opts, bound_eight=True)
+        assert improved["bound_eight"] and improved["directed_six"]
+        for k in (4, 5, 6):
+            assert (
+                improved["strata"][k]["subgroups"][2]["share"]
+                > plain["strata"][k]["subgroups"][2]["share"]
+            )
+        assert plain == _run(plan, **opts)
+        assert improved == _run(plan, **opts, bound_eight=True)
+    _preparations.clear()
+    assert improved == _run(plan, **opts, bound_eight=True)
+    assert plain == _run(plan, **opts)

@@ -1019,24 +1019,29 @@ def estimate_surgery_stratified(
                 split,
                 bound_four,
                 refine_four,
-                bound_eight,
             )
             lifted = _build_five(law, p) if include_five and law is not None else None
             return table, law, lifted
 
-        if bound_eight:
-            # Keep the independent proof cache and its disk policy authoritative.
-            effects, four, five = build_partition()
-        else:
-            partition_key = (
-                "partition",
-                preparation_key,
-                split,
-                bound_four,
-                refine_four,
-                include_five,
-            )
-            effects, four, five = _prepare(partition_key, build_partition)
+        # Cache only the base law. The independent proof cache controls
+        # publication, retries and invalidation of residual selections.
+        partition_key = (
+            "partition",
+            preparation_key,
+            split,
+            bound_four,
+            refine_four,
+            include_five,
+        )
+        effects, four, five = _prepare(partition_key, build_partition)
+        if bound_eight and four is not None:
+            refined = four.with_eight_proof(directed_graph, windows)
+            if refined is not four:
+                four = refined
+                if five is not None:
+                    five = five.with_eight_proof(four)
+                elif include_five:
+                    five = _build_five(four, p)
     six = None
     if direct_six and len(budgets) > 6 and not exact[6]:
         if five is None:

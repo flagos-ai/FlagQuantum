@@ -8,7 +8,10 @@ from typing import Any
 
 from flagquantum.qec._surgery import cache_state, eight_disk, graph_cache
 from flagquantum.qec._surgery.continuous import _Continuous
-from flagquantum.qec._surgery.device_sampling import _sampling_tables
+from flagquantum.qec._surgery.device_sampling import (
+    _proof_sampling_tables,
+    _sampling_tables,
+)
 from flagquantum.qec._surgery.eight_cache import _proofs
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
@@ -54,6 +57,7 @@ def surgery_cache_info() -> _Row:
         separate from lookups. An unused layer has a null hit fraction.
         The accelerator_tables layer counts retained pair and plan tensor bytes.
         The sampling_tables layer counts retained CUDA sampling tensor bytes.
+        The proof_sampling_tables layer counts CUDA tables with eight-edge proofs.
         The preparations layer counts host certificate and directed law storage.
         The eight_proofs layer counts retained projection and CDF bytes.
         The eight_proofs_disk layer reports persistent projection slots.
@@ -76,6 +80,7 @@ def surgery_cache_info() -> _Row:
         accelerator_tables=_pair_tables.info(),
         preparations=_preparations.info(),
         sampling_tables=_sampling_tables.info(),
+        proof_sampling_tables=_proof_sampling_tables.info(),
         eight_proofs=_proofs.info(),
         eight_proofs_disk=_usage(root, eight_disk._LAYER, "fqe"),
         directory=str(root) if root else None,
@@ -113,6 +118,7 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
             + _pair_tables.clear()
             + _preparations.clear()
             + _sampling_tables.clear()
+            + _proof_sampling_tables.clear()
         )
     return dict(version=version, released=released, disk_rotated=root is not None)
 

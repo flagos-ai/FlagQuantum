@@ -605,3 +605,40 @@ def test_anchor_tensor_ownership(monkeypatch, refine):
     restricted = _DeviceSampler(four, five, effects, torch.device("cpu"))
     actual = four.ids[restricted.draw(257, 4, 3).numpy()]
     assert (actual == word).all()
+
+
+@pytest.mark.gpu
+def test_proof_sampling_table_reuse(monkeypatch):
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    monkeypatch.delenv("FQ_SURGERY_CACHE_DIR", raising=False)
+    version = cache.surgery_cache_info()["version"]
+    cache.invalidate_surgery_cache(version=version)
+    plan = _plan(7, 2)
+    opts = dict(
+        _options(),
+        matching_backend="native",
+        decoder_device="cuda",
+        sampling_device="cuda",
+        refine_four="pair",
+        decoder_pipeline=True,
+    )
+    run = strata.estimate_surgery_stratified
+    plain = run(plan, **opts)
+    improved = run(plan, **opts, bound_eight=True)
+    assert improved["bound_eight"]
+    before = cache.surgery_cache_info()["proof_sampling_tables"]
+    assert before["entries"] == 1 and 0 < before["bytes"] <= before["budget"]
+    with torch.cuda.stream(torch.cuda.Stream()):
+        fused = run(plan, **opts, bound_eight=True, sampling_kernel="triton")
+    assert fused.pop("sampling_kernel") == "triton" and fused == improved
+    assert run(plan, **opts) == plain
+    after = cache.surgery_cache_info()["proof_sampling_tables"]
+    assert after["hits"] == before["hits"] + 1 and after["bytes"] == before["bytes"]
+    assert after["misses"] == before["misses"]
+    cache.invalidate_surgery_cache(version=version)
+    assert cache.surgery_cache_info()["proof_sampling_tables"]["bytes"] == 0

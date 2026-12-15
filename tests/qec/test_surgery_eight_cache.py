@@ -60,6 +60,7 @@ def test_proof_reuse_preserves_caller_mechanisms_and_read_only_tables() -> None:
     fraction = cache.apply(_graph(), _EDGES, _WINDOWS, first)
     assert 0 < fraction < 1
     assert cache.apply(_graph(), list(_EDGES), _WINDOWS, second) == fraction
+    assert first.proof_token is not None and first.proof_token is second.proof_token
     assert first.cdf is second.cdf and first.residual is second.residual
     assert first.cdf is not None and not first.cdf.flags.writeable
     assert first.residual is not None and not first.residual.flags.writeable
@@ -68,6 +69,10 @@ def test_proof_reuse_preserves_caller_mechanisms_and_read_only_tables() -> None:
     np.testing.assert_array_equal(a, len(_EDGES) - 1 - b)
     assert cache.info()["hits"] == 1 and cache.info()["misses"] == 1
     assert cache.info()["bytes"] == first.cdf.nbytes + first.residual.nbytes
+    cache.clear()
+    fresh = _law()
+    assert cache.apply(_graph(), _EDGES, _WINDOWS, fresh) == fraction
+    assert fresh.proof_token is not first.proof_token
 
 
 @pytest.fixture(autouse=True)

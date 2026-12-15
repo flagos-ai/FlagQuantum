@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import copy
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -138,6 +139,7 @@ class _Four:
         order: tuple[_Ids, NDArray[np.bool_]],
         split_eight: bool = False,
     ):
+        self.edges = edges
         self.steps, self.after = order
         self.ids = ids
         valid = ids >= 0
@@ -184,6 +186,21 @@ class _Four:
                         / total
                     )
                     self.acceptance = 24 * residual / proposal
+
+    def with_eight_proof(self, graph: DecodingGraph, windows: list[_Row]) -> _Four:
+        """Bind a certificate without changing the cached base distribution."""
+        if self.support is None or self.eight is None:
+            return self
+        eight = copy(self.eight)
+        fraction = _proofs.apply(graph, self.edges, windows, eight)
+        if eight.residual is None:
+            return self
+        law = copy(self)
+        law.eight = eight
+        law.shares = self.shares.copy()
+        law.shares[2] += law.shares[3] * (1 - fraction)
+        law.shares[3] *= fraction
+        return law
 
     def restrict(
         self,
@@ -296,8 +313,4 @@ def _build_four(
         return None
     if bound_four:
         law.restrict(graph, edges, windows, _elementary(odds / odds.sum()), refine_four)
-    if bound_eight and law.support is not None and law.eight is not None:
-        fraction = _proofs.apply(graph, edges, windows, law.eight)
-        law.shares[2] += law.shares[3] * (1 - fraction)
-        law.shares[3] *= fraction
-    return law
+    return law.with_eight_proof(graph, windows) if bound_eight else law

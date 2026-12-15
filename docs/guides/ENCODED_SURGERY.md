@@ -2400,9 +2400,11 @@ For deterministic outputs with a sampled fourth order, the estimator
 also reuses host preparations for directed sampling. A certificate and a partition occupy
 separate entries. The partition includes the packed effects and the
 conditional fourth-order and optional fifth-order distributions.
-With `bound_eight=True` the certificate remains reusable but the
-partition is rebuilt so the length-eight proof cache can apply its
-own storage and invalidation policy.
+Calls with and without `bound_eight=True` can reuse the same base
+partition. Each proof request still consults the independent eight-edge
+proof cache. On success the estimator binds the residual to a private
+view and updates the fourth- and fifth-order weights. The original
+partition stays unchanged. A failed proof can be retried.
 
 The certificate key uses the compiled program identity, matching backend,
 window, commit and a digest of the mechanism probabilities. Recompiling
@@ -2449,7 +2451,7 @@ sampling = info["sampling_tables"]
 print(sampling["hits"], sampling["misses"], sampling["bytes"])
 ```
 
-The process-wide LRU holds at most eight entries and 128 MiB of tensor
+The ordinary sampling LRU holds at most eight entries and 128 MiB of tensor
 storage across all CUDA devices, independently of host preparations and
 matching tables. The four length-eight path distributions share the same
 compact layout for Torch and Triton. Each row stores only the first edge
@@ -2464,6 +2466,20 @@ The budget excludes temporary allocations, allocator reserves and tensors
 still used by active estimates after eviction. To release this cache
 along with the other local layers, call
 `qec.invalidate_surgery_cache(version=info["version"])`.
+
+Successful eight-edge proofs use a separate CUDA sampling cache.
+`info["proof_sampling_tables"]` reports its occupancy and lookup counts.
+It retains up to two complete sets of tensors with a combined limit of
+384 MiB per process across all devices. The key includes the identity
+of the live host proof, the base partition, the concrete device and
+the sixth-order sampling mode. A replacement proof cannot retrieve a
+retired proof's tensors. Eviction from the host proof cache can leave
+the old device entry resident until its own eviction or invalidation.
+
+For a process pool each worker maintains its own caches. Statistics
+and in-memory invalidation apply to the calling process. Close the pool
+to release all worker allocations. CUDA allocator reservations can
+outlive individual tensors.
 
 #### Reusing accelerator matching tables
 
@@ -2663,9 +2679,8 @@ resolves all four original mechanisms conditionally. The same restrictions
 apply to lifted fifth- and sixth-order draws.
 
 Each device stores its own tables. A successful eight-edge proof adds
-16 bytes per surviving word. The proof cache is independent of sampling
-tables, so rebuilding the partition and uploading the residual can still
-cost time on repeated calls. Compare complete estimates at the same
+16 bytes per surviving word. A hit in the proof sampling cache skips
+uploading the residual. First use and cache misses still pay setup costs. Compare complete estimates at the same
 width target. For staged runs the pool also accepts `tilted=True` or
 `tilted="multiscale"` to use the corresponding odds tests.
 
@@ -3455,14 +3470,14 @@ original eight-edge split.
 
 Successful `bound_eight=True` calls automatically reuse the projected
 residual selections, cumulative weights and surviving mass fraction
-within a process. Each estimate still checks eligibility and builds
-its own mapping from projections to physical mechanisms. Random
+within a process. Each estimate still checks eligibility and uses
+the mechanism mapping of its own base partition. Random
 streams, sampled counts, decoder state and intervals belong to the
 current estimate.
 
 ```python
 info = qec.surgery_cache_info()
-print(info["eight_proofs"])
+print(info["eight_proofs"], info["proof_sampling_tables"])
 qec.invalidate_surgery_cache(version=info["version"])
 ```
 
