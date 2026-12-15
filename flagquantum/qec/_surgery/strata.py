@@ -456,6 +456,56 @@ def _directed_groups(
     return groups
 
 
+def _stratum(
+    k: int,
+    mass: float,
+    n: int,
+    hits: int,
+    exact: bool,
+    packed: bool,
+    rate: float,
+    lo: float,
+    hi: float,
+) -> _Row:
+    return dict(
+        order=k,
+        mass=mass,
+        shots=n,
+        failures=hits,
+        exact=exact,
+        packed_effects=packed,
+        conditional_rate=rate,
+        conditional_lower=lo,
+        conditional_upper=hi,
+        contribution=mass * rate,
+        lower=mass * lo,
+        upper=mass * hi,
+    )
+
+
+def _count_packed(
+    layout: _Layout,
+    plan: _Row,
+    events: list[_Row],
+    packed_batches: Iterable[_Batch],
+    mismatch: int,
+    reference: float,
+) -> int:
+    pending = None
+    hits = 0
+    for bits in packed_batches:
+        finish = _directed_count(layout, plan, events, bits, mismatch, reference)
+        if pending is not None:
+            hits += pending()
+        if layout.pipeline:
+            pending = finish
+        else:
+            hits += finish()
+    if pending is not None:
+        hits += pending()
+    return hits
+
+
 def _sample_directed(
     law: _Four | _Five,
     layout: _Layout,
@@ -508,24 +558,14 @@ def _sample_directed(
             elif layout.group is not None:
                 hits = layout.group.count(batches, lookup, int(reference))
             else:
-                pending = None
                 packed_batches = (
                     sampler.batches(n, batch, layout.seed, key)
                     if sampler is not None
                     else (lookup(ids) for ids in batches)
                 )
-                for bits in packed_batches:
-                    finish = _directed_count(
-                        layout, plan, events, bits, mismatch, reference
-                    )
-                    if pending is not None:
-                        hits += pending()
-                    if layout.pipeline:
-                        pending = finish
-                    else:
-                        hits += finish()
-                if pending is not None:
-                    hits += pending()
+                hits = _count_packed(
+                    layout, plan, events, packed_batches, mismatch, reference
+                )
             rate = hits / n
         lo, hi = _interval(hits, n, alpha) if n else (rate, rate)
         share = float(law.shares[i])
@@ -654,8 +694,8 @@ def estimate_surgery_stratified(
         extra_shots: Cumulative additional sampled budget above the original
             cap for an exhausted checkpoint. Omit to keep the saved cap.
         auto_extend: With target_width, extend the cutoff before sampling
-            if the omitted tail exceeds the target. CUDA can extend order four
-            to five and rejects a fifth-order tail at or above the target. Share the original
+            if the omitted tail exceeds the target. CUDA can extend through order six
+            and rejects a sixth-order tail at or above the target. Share the original
             budget across all sampled orders, including the new ones.
         tilted: With target_width, True selects a fixed odds-ratio grid.
             "multiscale" reserves error for finer scales on future draws.
@@ -855,17 +895,17 @@ def estimate_surgery_stratified(
     initial_tail = tail
     if auto_extend and target_width is not None:
         if sampling_device == "cuda":
-            if initial not in (4, 5):
-                raise ValueError("CUDA auto_extend requires order four or five")
-            if initial == 4 and tail >= target_width:
-                masses, tail = masses_at(5)
+            if initial not in (4, 5, 6):
+                raise ValueError("CUDA auto_extend requires order four through six")
+            while len(masses) <= 6 and tail >= target_width:
+                masses, tail = masses_at(len(masses))
             if tail >= target_width:
                 raise _CudaTailError(
-                    f"CUDA order-five tail_mass={tail!r} leaves no room for "
+                    f"CUDA order-six tail_mass={tail!r} leaves no room for "
                     f"sampling uncertainty at target_width={target_width!r}. "
                     "Use CPU sampling with auto_extend or increase target_width."
                 )
-            if len(masses) == 6:
+            if len(masses) >= 6:
                 direct_five = bound_four = split_eight = True
         elif tail > target_width:
             # At most three positive orders can cost zero via the certificate.
@@ -1010,11 +1050,12 @@ def estimate_surgery_stratified(
             four is None
             or effects is None
             or layout.models[0][1].num_observables != 2
-            or len(budgets) > 6
-            or (len(budgets) == 6 and five is None)
+            or len(budgets) > 7
+            or (len(budgets) >= 6 and five is None)
+            or (len(budgets) == 7 and exact[6])
         ):
             raise ValueError(
-                "CUDA sampling_device requires certified directed orders through four or five"
+                "CUDA sampling_device requires certified directed orders through four or five and optionally sampled order six"
             )
         if not torch.cuda.is_available():
             from flagquantum.errors import CapabilityError
@@ -1022,6 +1063,7 @@ def estimate_surgery_stratified(
             raise CapabilityError(
                 "CUDA sampling_device requires an available CUDA device"
             )
+        six_rates = p if len(budgets) == 7 else None
         sampler_type = _DeviceSampler
         if sampling_kernel == "triton":
             from flagquantum.qec._surgery.triton_sampling import _TritonSampler
@@ -1029,14 +1071,24 @@ def estimate_surgery_stratified(
             sampler_type = _TritonSampler
         if decoder_devices is None:
             device_sampler = sampler_type(
-                four, five, effects, torch.device("cuda"), partition_key=partition_key
+                four,
+                five,
+                effects,
+                torch.device("cuda"),
+                partition_key=partition_key,
+                six_rates=six_rates,
             )
         else:
             for index in decoder_devices:
                 device = torch.device("cuda", index)
                 with torch.cuda.device(device):
                     device_samplers[device] = sampler_type(
-                        four, five, effects, device, partition_key=partition_key
+                        four,
+                        five,
+                        effects,
+                        device,
+                        partition_key=partition_key,
+                        six_rates=six_rates,
                     )
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
@@ -1082,6 +1134,26 @@ def estimate_surgery_stratified(
         key = (k, 0) if pilot else (k,)
         if stage:
             key = (k, 2, stage)
+        if k == 6 and sampling_device == "cuda":
+            # Sample the entire conditional stratum, including hidden mechanisms.
+            reference = strata[0]["conditional_rate"]
+            if device_samplers:
+                assert layout.group is not None
+                hits = layout.group.submit_device(
+                    device_samplers, n, batch_shots, seed, key, int(reference)
+                )()
+            else:
+                assert device_sampler is not None
+                hits = _count_packed(
+                    layout,
+                    plan,
+                    events,
+                    device_sampler.batches(n, batch_shots, seed, key),
+                    int((signs[0] < 0) ^ target[0]),
+                    reference,
+                )
+            lo, hi = _interval(hits, n, alpha)
+            return _stratum(k, masses[k], n, hits, False, True, hits / n, lo, hi)
         rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=key))
         sampler = (
             layout.ideal.compile_sampler(seed=int(rng.integers(2**63)))
@@ -1135,21 +1207,7 @@ def estimate_surgery_stratified(
         else:
             rate = hits / n
             lo, hi = _interval(hits, n, alpha)
-        mass = masses[k]
-        return dict(
-            order=k,
-            mass=mass,
-            shots=n,
-            failures=hits,
-            exact=exact[k],
-            packed_effects=packed,
-            conditional_rate=rate,
-            conditional_lower=lo,
-            conditional_upper=hi,
-            contribution=mass * rate,
-            lower=mass * lo,
-            upper=mass * hi,
-        )
+        return _stratum(k, masses[k], n, hits, exact[k], packed, rate, lo, hi)
 
     # Directed rows, including pilot rows, need the actual zero-fault
     # reference because a static Pauli frame may change the readout.

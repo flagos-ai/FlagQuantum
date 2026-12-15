@@ -114,8 +114,8 @@ def test_tensor_law(monkeypatch):
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("mixed", [False, True])
-def test_cuda_replay(monkeypatch, mixed):
+@pytest.mark.parametrize("order", [4, 5, 6])
+def test_cuda_replay(monkeypatch, order):
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
@@ -124,7 +124,9 @@ def test_cuda_replay(monkeypatch, mixed):
 
     plan = _plan(7, 2)
     opts = dict(_options(), matching_backend="native", decoder_workers=2)
-    if not mixed:
+    if order == 6:
+        opts["shots_by_order"] += (4097,)
+    if order == 4:
         opts.update(
             direct_five=False,
             direct_four=True,
@@ -174,7 +176,24 @@ def test_cuda_replay(monkeypatch, mixed):
             yield ids
 
     monkeypatch.setattr(strata, "_draw_batches", replay)
+    if order == 6:
+
+        def force(self, bits, rng):
+            assert self.k == 6
+            ids = saved.pop(0)
+            assert ids.shape == (len(bits), 6) and (np.diff(ids, axis=1) > 0).all()
+            bits.fill(0)
+            np.bitwise_or.at(
+                bits,
+                (np.arange(len(bits))[:, None], ids // 8),
+                (1 << (ids % 8)).astype(np.uint8),
+            )
+
+        monkeypatch.setattr(strata._Count, "force", force)
     ref = run(plan, **opts)
+    if order == 6:
+        assert result["strata"][6].pop("packed_effects")
+        assert not ref["strata"][6].pop("packed_effects")
     assert not saved
     # The single-device decoder also evaluates the exact zero-fault row.
     assert result.pop("sampling_records") == ref["total_shots"] - 1
@@ -428,3 +447,33 @@ def test_grouped_rejection_preserves_rng_and_tail(accepted):
     expected = torch.cat([serial._candidates(4 * n, 4) for _ in range(rounds)])
     assert torch.equal(result, expected)
     assert torch.equal(batched.generator.get_state(), serial.generator.get_state())
+
+
+def test_six_suffix_matches_host_inverse_cdf():
+    from flagquantum.qec._surgery.paths import _Count
+
+    p = np.array(
+        [0, 0.2, 0.001, 0, 0.9, 0.1, 0.3, 0, 0.4, 0.05, 0.8, 0.2, 0.01, 0, 0, 0]
+    )
+    law = _Count(p, 6)
+    suffix = torch.from_numpy(-np.stack(law.suffix[:0:-1]))
+    rng = np.random.default_rng(197)
+    uniforms = rng.random((6, 1024))
+    uniforms[:, 0] = 0
+    uniforms[:, 1] = np.nextafter(1.0, 0.0)
+    ids = device_sampling._six_ids(suffix, torch.from_numpy(uniforms)).numpy()
+
+    class Replay:
+        def __init__(self):
+            self.rows = iter(uniforms)
+
+        def random(self, n):
+            return next(self.rows)
+
+    bits = np.zeros((1024, 2), dtype=np.uint8)
+    law.force(bits, Replay())
+    expected = np.nonzero(np.unpackbits(bits, axis=1, bitorder="little"))[1].reshape(
+        -1, 6
+    )
+    np.testing.assert_array_equal(ids, expected)
+    assert (p[ids] > 0).all() and (np.diff(ids, axis=1) > 0).all()

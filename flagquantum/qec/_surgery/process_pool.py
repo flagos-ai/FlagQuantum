@@ -231,19 +231,23 @@ class SurgeryProcessPool:
         window: int = 9,
         commit: int = 3,
     ) -> _Row:
-        """Estimate a directed budget through order four or five.
+        """Estimate a directed budget through order four, five or six.
 
         Uses native matching, CUDA sampling, pipelined retries and the same
         batch-indexed streams as explicit devices in estimate_surgery_stratified.
         Set adaptive=True for independent pilot allocation or target_width
         for sequential stopping. In both cases ranks claim batches on demand.
         The budget length selects the initial order. With target_width,
-        auto_extend can raise order four to five within the same budget.
-        An unreachable fifth-order tail raises ValueError before sampling
+        auto_extend can raise the cutoff through six within the same budget.
+        An unreachable sixth-order tail raises ValueError before sampling
         and leaves the pool available for a revised request.
         """
-        if not isinstance(shots_by_order, tuple) or len(shots_by_order) not in (5, 6):
-            raise ValueError("shots_by_order must end at fourth or fifth order")
+        if not isinstance(shots_by_order, tuple) or len(shots_by_order) not in (
+            5,
+            6,
+            7,
+        ):
+            raise ValueError("shots_by_order must end at fourth, fifth or sixth order")
         if type(auto_extend) is not bool:
             raise ValueError("auto_extend must be boolean")
         if auto_extend and target_width is None:
@@ -254,7 +258,7 @@ class SurgeryProcessPool:
             noise=noise,
             shots_by_order=shots_by_order,
             direct_four=True,
-            direct_five=len(shots_by_order) == 6,
+            direct_five=len(shots_by_order) >= 6,
             split_eight=split_eight,
             bound_four=bound_four,
             batch_shots=batch_shots,

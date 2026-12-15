@@ -201,6 +201,7 @@ def test_real_pool():
             (19, "torch", (1, 32, 32, 64, 127)),
             (20, "triton", (1, 32, 32, 64, 257, 513)),
             (31, "triton", (1, 32, 32, 64, 127, 129)),
+            (32, "triton", (1, 32, 32, 64, 129, 257, 513)),
         ]:
             plan = _plan(distance=7, gates=2)
             opts = dict(
@@ -215,7 +216,7 @@ def test_real_pool():
                 plan,
                 **opts,
                 direct_four=True,
-                direct_five=len(budgets) == 6,
+                direct_five=len(budgets) >= 6,
                 matching_backend="native",
                 decoder_device="cuda",
                 decoder_devices=devices,
@@ -258,9 +259,26 @@ def test_real_pool():
             else:
                 assert report["stop_reason"] == "budget_exhausted"
                 assert report["total_shots"] == 3075
-        for width in (report["tail_mass"], 1e-19):
-            with pytest.raises(ValueError, match="order-five tail_mass"):
+        sixth = dict(opts, shots_by_order=(1, 32, 32, 64, 1025, 1024, 1025))
+        explicit = pool.estimate(plan, **sixth, target_width=1e-19)
+        assert explicit["strata"][6]["packed_effects"]
+        assert explicit["tail_mass"] < 1e-19 < report["tail_mass"]
+        for width in (explicit["tail_mass"], 1e-22):
+            with pytest.raises(ValueError, match="order-six tail_mass"):
                 pool.estimate(plan, **opts, target_width=width, auto_extend=True)
+        explicit.pop("decoder_distribution")
+        explicit.pop("shots_by_order")
+        for budget in ((1, 32, 32, 64, 3074), opts["shots_by_order"]):
+            promoted = pool.estimate(
+                plan,
+                **dict(opts, shots_by_order=budget),
+                target_width=1e-19,
+                auto_extend=True,
+            )
+            assert promoted.pop("cutoff")["final"] == 6
+            promoted.pop("decoder_distribution")
+            promoted.pop("shots_by_order")
+            assert promoted == explicit
         manual = pool.estimate(plan, **opts, target_width=6e-18)
         fourth = dict(opts, shots_by_order=(1, 32, 32, 64, 3074))
         extended = pool.estimate(plan, **fourth, target_width=6e-18, auto_extend=True)
@@ -319,7 +337,10 @@ def test_dynamic_ranges(monkeypatch):
     assert counts == [4, 3, 0]
 
 
-@pytest.mark.parametrize("budget", [(1, 32, 32, 64, 512), (1, 32, 32, 64, 256, 256)])
+@pytest.mark.parametrize(
+    "budget",
+    [(1, 32, 32, 64, 512), (1, 32, 32, 64, 256, 256), (1, 32, 32, 64, 256, 128, 128)],
+)
 def test_tail_rejected_before_certificate_or_sampling(monkeypatch, budget):
     from flagquantum.qec._surgery import strata
     from tests.qec.test_surgery_checkpoint import _plan
@@ -332,13 +353,13 @@ def test_tail_rejected_before_certificate_or_sampling(monkeypatch, budget):
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
     monkeypatch.setattr(strata, "_certify", forbidden)
     monkeypatch.setattr(strata._Layout, "_replay_flips", forbidden)
-    with pytest.raises(ValueError, match="order-five tail_mass=.*target_width=1e-19"):
+    with pytest.raises(ValueError, match="order-six tail_mass=.*target_width=1e-22"):
         qec.estimate_surgery_stratified(
             _plan(7, 2),
             expected="0",
             noise=1e-6,
             shots_by_order=budget,
-            target_width=1e-19,
+            target_width=1e-22,
             auto_extend=True,
             direct_four=True,
             matching_backend="native",

@@ -12,6 +12,19 @@ from flagquantum.qec._surgery.byte_cache import _ByteCache
 from flagquantum.qec._surgery.five import _Five
 from flagquantum.qec._surgery.four import _Four
 from flagquantum.qec._surgery.four_bound import _Support
+from flagquantum.qec._surgery.paths import _Count
+
+
+def _six_ids(negative_suffix: torch.Tensor, uniforms: torch.Tensor) -> torch.Tensor:
+    """Invert the six conditional suffix CDFs in descending count order."""
+    start = torch.zeros(uniforms.shape[1], device=uniforms.device, dtype=torch.long)
+    columns = []
+    for row, u in zip(negative_suffix, uniforms, strict=True):
+        # Right search skips zero-probability plateaus, including byte padding.
+        index = torch.searchsorted(row, (1 - u) * row[start], right=True) - 1
+        columns.append(index)
+        start = index + 1
+    return torch.stack(columns, dim=1)
 
 
 def _proposal_size(n: int, remaining: int, acceptance: float) -> int:
@@ -80,6 +93,7 @@ class _SamplingTables:
         five: _Five | None,
         effects: NDArray[np.uint8],
         device: torch.device,
+        six_rates: NDArray[np.float64] | None = None,
     ):
         self.device = device
         tensors = []
@@ -93,6 +107,9 @@ class _SamplingTables:
             return tensor
 
         self.effects = upload(effects)
+        self.six = None
+        if six_rates is not None:
+            self.six = upload(-np.stack(_Count(six_rates, 6).suffix[:0:-1]))
         self.ids = upload(four.ids)
         self.first = upload(four.first)
         self.steps = upload(four.steps)
@@ -167,6 +184,7 @@ class _DeviceSampler:
         device: torch.device,
         *,
         partition_key: Hashable | None = None,
+        six_rates: NDArray[np.float64] | None = None,
     ):
         if device.type == "cuda" and device.index is None:
             device = torch.device("cuda", torch.cuda.current_device())
@@ -175,12 +193,14 @@ class _DeviceSampler:
         self.records = 0
 
         def build() -> _SamplingTables:
-            return _SamplingTables(four, five, effects, device)
+            return _SamplingTables(four, five, effects, device, six_rates)
 
         if device.type != "cuda" or partition_key is None:
             self.tables = build()
         else:
-            self.tables = _sampling_tables.get((partition_key, device), build)
+            self.tables = _sampling_tables.get(
+                (partition_key, device, six_rates is not None), build
+            )
             # An eviction may release the last reference while a consumer's
             # kernels on another stream are still using these allocations.
             stream = torch.cuda.current_stream(device)
@@ -284,6 +304,9 @@ class _DeviceSampler:
             yield torch.nonzero(kind == k).flatten()
 
     def draw(self, n: int, order: int, subgroup: int) -> torch.Tensor:
+        if order == 6:
+            assert self.tables.six is not None
+            return _six_ids(self.tables.six, self._uniform(6, n))
         if order == 4:
             return self._eight(n) if subgroup == 3 else self._residual(n, 4)
         kind = torch.searchsorted(self.tables.mix, self._uniform(n), right=True)

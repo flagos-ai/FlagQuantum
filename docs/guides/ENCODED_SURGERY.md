@@ -2602,14 +2602,15 @@ report = qec.estimate_surgery_stratified(
 
 For fourth order alone use `direct_four=True` and omit the final budget.
 The sampler requires a certified single lane with two observables and a
-directed partition at each requested order from four onwards. It supports
-budgets through order five. Leave `sampling_workers`,
+directed partition for orders four and five when requested. To sample
+order six, keep `direct_five=True` and append a seventh budget entry,
+for example `shots_by_order=(1, 32, 32, 64, 65537, 196608, 262144)`.
+Leave `sampling_workers`,
 `effect_backend`, `refine_four` and `bound_eight` at their defaults.
 For adaptive allocation or staged stopping, supply an explicit
-`decoder_devices` tuple, even for a single GPU. CUDA can extend order
-four to five with `auto_extend=True`. Higher cutoffs and checkpoint resume
-still require CPU sampling. Incompatible
-options raise an error.
+`decoder_devices` tuple, even for a single GPU. CUDA can extend the
+cutoff through order six with `auto_extend=True`. Higher cutoffs and
+checkpoint resume still require CPU sampling. Incompatible options raise an error.
 
 The host prepares conditional CDFs and the packed effect table. A private
 Torch generator draws double precision uniforms on the device. Tensor
@@ -2621,6 +2622,16 @@ mixture sizes still synchronize with the host. Ambiguous syndromes use
 native CPU retries. The length-eight sampler stores four compact double-precision
 CDFs with per-state offsets and original edge indices, in addition to
 the transition table.
+
+Order six samples the full distribution conditional on exactly six
+faults. Each distinct mechanism subset has weight proportional to the
+product of its six odds. The host builds six normalized suffix tables
+from the same recurrence used for CPU draws. The device uses independent
+double-precision uniforms to select increasing mechanism indices by
+inverse CDF, including mechanisms with no visible effect. The sampler
+skips zero-probability entries. Both kernels use Torch for these draws.
+The Triton path fuses the six effect lookups and XORs. The sixth-order
+row has one failure count and no directed subgroups.
 
 Set `sampling_kernel="triton"` alongside `sampling_device="cuda"` to
 fuse conditional binary searches, edge projection, ordering and rejection
@@ -2760,7 +2771,8 @@ if __name__ == "__main__":
 
 The pool requires the same certified plans as CUDA device sampling,
 native matching and pipelined CUDA decoding. A five-entry budget selects
-directed order four and a six-entry budget adds directed order five.
+directed order four, a six-entry budget adds directed order five and
+a seven-entry budget adds conditional sampling at order six.
 The sampling kernel defaults to `"torch"`. The total CPU retry thread
 budget defaults to one per device and is divided as evenly as possible
 among processes, with one to ten threads each.
@@ -2818,13 +2830,16 @@ else:
     print(report["cutoff"], report["tail_mass"], report["target_met"])
 ```
 
-When the fourth-order tail is at least the target, CUDA selects the
-fifth-order directed partition before drawing any samples. The two orders
-share the original sampling budget. The report preserves the requested
-`shots_by_order` and records the selected order in `cutoff["final"]`.
-A six-entry budget starts the check at order five.
+When the fourth-order tail is at least the target, CUDA checks order
+five and then order six if necessary before drawing any samples. The
+sampled orders share the original sampling budget. The report preserves
+the requested `shots_by_order` and records the selected order in `cutoff["final"]`.
+A six-entry budget starts the check at order five. For example,
+change the target above to `1e-19` to request a width below the fifth-order
+tail for this plan. This selects order six. A seven-entry budget starts
+at order six.
 
-If the fifth-order tail is at least the target, no width remains for
+If the sixth-order tail is at least the target, no width remains for
 sampling uncertainty. The estimator raises `ValueError` with the tail and
 target. When all workers agree on that rejection, the pool remains usable.
 Increase the target or use CPU sampling with automatic cutoff extension
