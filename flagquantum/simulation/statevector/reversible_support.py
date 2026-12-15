@@ -1,6 +1,8 @@
 """Fuse a uniform zero-state prefix and a reversible Boolean network."""
 
 from collections.abc import Sequence
+from importlib.util import find_spec
+from os import getenv
 
 import torch
 
@@ -50,6 +52,48 @@ def uniform_permutation_indices(
     indices = torch.zeros_like(labels)
     for bit, mask in enumerate(inputs):
         indices.bitwise_or_(((labels >> bit) & 1) * mask)
+    return apply_network(indices, network)
+
+
+def apply_network(
+    indices: torch.Tensor, network: Sequence[tuple[int, int]]
+) -> torch.Tensor:
+    """Apply a verified sequence to owned, distinct basis indices."""
+    if (
+        indices.is_cuda
+        and 16 <= len(network) <= 100000
+        and getenv("FLAGQUANTUM_SPARSE_TRITON", "1") == "1"
+        and find_spec("triton") is not None
+    ):
+        from flagquantum.simulation.kernels.catalog import (
+            KernelRequest,
+            match_kernel_implementations,
+        )
+        from flagquantum.simulation.kernels.dispatch import (
+            _load_cataloged_tensor_kernel,
+            _require_cataloged_kernel,
+        )
+
+        match = match_kernel_implementations(
+            KernelRequest(
+                semantic_id="statevector.permute.sparse_labels.local",
+                device="cuda",
+                dtype="int64",
+                layout="basis_labels",
+                direction="forward",
+                addressing=("local",),
+                providers=("triton",),
+            )
+        )
+        impl = _require_cataloged_kernel(
+            match,
+            implementation_id="FQKI-TRITON-SV-024-A",
+            description="sparse basis permutation",
+        )
+        masks = torch.tensor(network, dtype=torch.int64, device="cpu", pin_memory=True)
+        return _load_cataloged_tensor_kernel(impl)(
+            indices, masks.to(indices.device, non_blocking=True)
+        )
     for controls, target in network:
         if controls:
             enabled = (indices & controls) == controls

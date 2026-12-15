@@ -3155,7 +3155,7 @@ print([round(float(block[index, index]), 3) for index in range(4)])
 print([round(float(matrix[index, index] / encoding.alpha), 3) for index in range(4)])
 # [0.167, -0.167, 0.056, -0.056]  -- the same entries of the signed sum over the factor
 print(f"{(block - matrix.to(torch.complex128) / encoding.alpha).abs().max():.2e}")
-# 1.99e-07  -- the block is the signed sum over alpha, to the statevector's own precision
+# 1.39e-07  -- the block is the signed sum over alpha, to the statevector's own precision
 print(round(float((block - matrix.to(torch.complex128)).abs().max()), 3))
 # 1.167  -- and not the sum itself, which is what a construction returning its argument would print as 0.0
 unsigned = build([(abs(c), axes) for c, axes in terms]).matrix()

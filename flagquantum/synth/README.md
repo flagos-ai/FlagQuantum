@@ -85,7 +85,11 @@ assert joint[63, 127, 4096] == 1 / 8192
 
 Use program.to_device("cuda").sparse_probabilities() for native CUDA.
 The method validates the checked statevector plan, propagates int64 indices
-on that device and aggregates raw unsigned register values on the host.
+on that device and returns raw unsigned register values. On CUDA it packs
+the selected bits and sums marginal weights on device before copying the
+key and weight rows to the host. Dynamic grouping and interference can
+still synchronize the device. Floating-point reductions on CUDA can vary
+slightly in their final bits.
 It never falls back to dense execution. The dense plan's state_bytes
 continues to describe fq.run. Existing synthesis memory limits still apply
 at planning time. The sparse method bounds occupied labels with max_support
@@ -98,7 +102,7 @@ with --device cpu or --device cuda to check widths 40 through 50.
 
 For checked CPU or native CUDA statevector programs, sparse_probabilities
 also handles static phase rotations and intermediate interference. Supported
-opcodes are H, RX, RY, U3, X, CX, CCX, Z, S, SDG, T, TDG, PHASE, RZ,
+opcodes are H, RX, RY, U3, X, CX, CCX, SWAP, Z, S, SDG, T, TDG, PHASE, RZ,
 CZ, CPHASE and RZZ. The circuit must include at least one mixing gate.
 The sparse simulator combines contributions with the same output label
 as complex amplitudes before forming probabilities. It removes exact zeros
@@ -127,6 +131,39 @@ use full Qiskit statevectors. At 40 and 50 wires Qiskit prepares only
 the input superposition and the classical truth table determines output
 and clean workspace positions. Use `--device cuda` for a native CUDA
 probe against the analytic parity-phase reference.
+
+### CUDA sparse benchmarks
+
+When Triton is installed on native CUDA, the experimental sparse-label
+kernel applies runs of 16 to 100,000 reversible mask pairs in one launch.
+SWAP contributes three controlled masks. The kernel also handles the
+occupied labels used to construct an eligible dense output. Set
+`FLAGQUANTUM_SPARSE_TRITON=0` to keep mask propagation in eager PyTorch.
+Short runs and environments without Triton use PyTorch automatically.
+The first launch can incur JIT compilation. An actual launch error propagates.
+
+```bash
+python -m benchmarks.synthesis.sparse_batch
+python -m benchmarks.synthesis.gpu_gate --output hardware-run/synth-sparse.json
+python -m benchmarks.synthesis.algorithm_states --qiskit
+python -m benchmarks.synthesis.algorithm_states --device cuda
+```
+
+The paired CUDA probe alternates eager and Triton execution for the same
+checked programs, keeping device aggregation enabled in both cases. It
+checks the mask kernel against CPU integer operations before timing.
+The single-GPU workflow also checks analytic output probabilities on
+40 and 50 wires. After warmup it collects six timings per mode in alternating
+order. A fused median exceeding 110% of the eager median at either width
+fails this development check. It cannot detect a slowdown shared by both modes.
+
+Algorithm probes compare full sparse amplitudes and both probability interfaces
+for QFT, QPE, Grover, Bernstein–Vazirani, Deutsch–Jozsa, Simon and four-layer
+MaxCut QAOA. The optional Qiskit comparison uses independent circuits.
+For dense execution on Ascend, initialize Torch-FL before importing PyTorch
+and run `benchmarks.synthesis.dense_algorithms` with `--device flagos` and
+`--precision complex64` or `--precision complex128`. This checks result placement
+and precision. CUDA sparse performance does not imply Ascend support.
 
 The [original-case catalog](../../examples/synthesis/CATALOG.md) separates Qmod
 execution coverage from runnable native counterparts and independent Circuit

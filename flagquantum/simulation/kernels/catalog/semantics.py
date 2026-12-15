@@ -333,6 +333,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "Apply the RY adjoint and reduce its angle derivative.",
         "variational_algorithms",
     ),
+    _semantic(
+        "FQK-SV-024",
+        "statevector.permute.sparse_labels.local",
+        "statevector",
+        "Apply ordered reversible bit masks to occupied basis labels.",
+        "circuit_simulation",
+    ),
 )
 
 
