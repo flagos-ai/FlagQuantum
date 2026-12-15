@@ -192,3 +192,17 @@ def test_figure_package_preserves_the_papers_sans_serif_default() -> None:
 \begin{document}\sffamily Preserved document font\end{document}
 """
     assert LatexFigure(source).render().startswith(b"%PDF-")
+
+
+def test_wrapped_static_and_feedback_pdfs() -> None:
+    if not shutil.which("tectonic"):
+        pytest.skip("Real panel compilation requires Tectonic")
+    from flagquantum.dynamic import DynamicCircuit
+
+    static = fq.Circuit(2).h(0).cx(0, 1).ry(1, 0.5)
+    dynamic = DynamicCircuit(2).h(0).measure(0, classical_bit=0)
+    dynamic.conditional("z", 1, classical_bit=0).reset(0)
+    for circuit in (static, dynamic):
+        figure = circuit.draw(format="latex", gates_per_panel=2)
+        assert figure.source.count(r"\begin{tikzpicture}") == 2
+        assert figure.render().startswith(b"%PDF-")

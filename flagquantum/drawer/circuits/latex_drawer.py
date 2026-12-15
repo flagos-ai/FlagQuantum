@@ -12,6 +12,8 @@ import torch
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.parameters import Parameter, ParameterExpression
+from flagquantum.drawer.circuits._circuit_panels import stack_pictures, static_panels
+from flagquantum.drawer.circuits.hybrid_layers import _positive_count
 from flagquantum.drawer.circuits.latex_figure import LatexFigure, _document
 
 if TYPE_CHECKING:
@@ -179,6 +181,7 @@ def draw_latex(
     layout: RegisterLayout | None = None,
     comparison: tuple[object, RegisterLayout] | None = None,
     row_spacing: float = 4.5,
+    gates_per_panel: int | None = None,
     inputs: Mapping[int, str] | None = None,
     outputs: Mapping[int, str] | None = None,
     standalone: bool = True,
@@ -193,6 +196,9 @@ def draw_latex(
         layout: Register geometry and symbols for named operations.
         comparison: Optional second circuit and layout, drawn to the right.
         row_spacing: Distance between register rows in millimetres.
+        gates_per_panel: Target instruction count per stacked panel. Measurement
+            and feedback groups stay together even when longer. Omit for one row.
+            Explicit register layouts determine their own geometry.
         inputs: Trusted LaTeX labels keyed by input qubit.
         outputs: Trusted LaTeX labels keyed by output qubit.
         standalone: Include a complete LaTeX document rather than a fragment.
@@ -214,6 +220,10 @@ def draw_latex(
         True
     """
     ir = _as_ir(program)
+    if gates_per_panel is not None:
+        gates_per_panel = _positive_count(gates_per_panel, "gates_per_panel")
+        if layout is not None:
+            raise ValueError("gates_per_panel cannot override a register layout.")
     if comparison is not None and layout is None:
         raise ValueError("A comparison requires a layout for the first circuit.")
     if (
@@ -234,7 +244,9 @@ def draw_latex(
                 "Paper layout requires readout to be represented as circuit instructions."
             )
         if layout is None:
-            body = paper_circuit_tex(ir, inputs or {}, outputs or {})
+            body = paper_circuit_tex(
+                ir, inputs or {}, outputs or {}, gates_per_panel=gates_per_panel
+            )
         else:
             from flagquantum.drawer.registers.register_tex import register_circuit_tex
 
@@ -246,8 +258,19 @@ def draw_latex(
             else body
         )
     else:
-        body = "\\begin{tikzpicture}\n\\begin{yquant}\n" + _circuit_body(ir)
-        body += "\\end{yquant}\n\\end{tikzpicture}\n"
+        panels = (
+            [ir]
+            if gates_per_panel is None or len(ir.instructions) <= gates_per_panel
+            else [panel for _, panel in static_panels(ir, gates_per_panel)]
+        )
+        body = stack_pictures(
+            [
+                "\\begin{tikzpicture}\n\\begin{yquant}\n"
+                + _circuit_body(panel)
+                + "\\end{yquant}\n\\end{tikzpicture}\n"
+                for panel in panels
+            ]
+        )
         source = _document(body) if standalone else body
     figure = LatexFigure(source, standalone, engine, timeout)
     if display:
