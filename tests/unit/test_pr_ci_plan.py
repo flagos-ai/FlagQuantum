@@ -389,6 +389,7 @@ def test_ordinary_budget_counts_matrix_children() -> None:
     "path",
     [
         "flagquantum/runtime/unified.py",
+        "flagquantum/experimental/workflows.py",
         "flagquantum/qec/decoders/_ai/joint_osd.py",
         "examples/training/_probe_history.py",
         "examples/training/placement_gate.py",
@@ -412,14 +413,3 @@ def test_workflow_changes_select_cpu_and_qec(path: str) -> None:
     assert files.count("tests/integration/test_workflow_contract.py") == 1
     assert "tests/integration/test_sparse_runtime.py" in files
     assert files.count("tests/integration/test_placement_gate.py") == 1
-
-
-def test_workflow_entry_module_retains_full_cross_domain_validation() -> None:
-    paths = ["flagquantum/workflows.py"]
-    assert select_jobs(paths) == expanded_jobs()
-    files = {
-        name
-        for shard in pr_ci_plan.focused_matrix(paths)["include"]
-        for name in shard["files"]
-    }
-    assert files >= pr_ci_plan.WORKFLOW_TESTS

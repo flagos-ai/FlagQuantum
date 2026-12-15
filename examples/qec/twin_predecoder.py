@@ -8,13 +8,13 @@ from pathlib import Path
 
 import torch
 
-from flagquantum.qec import RepetitionCode, RotatedSurfaceCode
-from flagquantum.twin import QPUDigitalTwin, from_quafu_chip_info, load_twin
-from flagquantum.workflows import (
+from flagquantum.experimental.workflows import (
     destroy_torch_distributed,
     init_torch_distributed,
     train_twin_predecoder,
 )
+from flagquantum.qec import RepetitionCode, RotatedSurfaceCode
+from flagquantum.twin import QPUDigitalTwin, from_quafu_chip_info, load_twin
 
 
 def synthetic_twin(width: int) -> QPUDigitalTwin:

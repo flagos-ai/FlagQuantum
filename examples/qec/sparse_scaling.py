@@ -14,7 +14,7 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from flagquantum.workflows import (
+from flagquantum.experimental.workflows import (
     SparsePlan,
     destroy_torch_distributed,
     init_torch_distributed,

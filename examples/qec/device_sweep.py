@@ -8,8 +8,8 @@ from pathlib import Path
 
 import torch
 
+from flagquantum.experimental.workflows import evaluate_device
 from flagquantum.qec.execution.device_memory import device_memory
-from flagquantum.workflows import evaluate_device
 
 SNAPSHOT = Path(__file__).with_name("pittsburgh_chain.json")
 

@@ -4,7 +4,7 @@ import argparse
 import json
 
 from examples.qec.twin_predecoder import synthetic_twin
-from flagquantum.workflows import (
+from flagquantum.experimental.workflows import (
     destroy_torch_distributed,
     init_torch_distributed,
     surface_study,

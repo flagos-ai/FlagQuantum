@@ -10,8 +10,8 @@ from pathlib import Path
 import torch
 
 from examples.qec.twin_predecoder import synthetic_twin
+from flagquantum.experimental.workflows import compare_logical_decoders
 from flagquantum.qec import RepetitionCode, RotatedSurfaceCode
-from flagquantum.workflows import compare_logical_decoders
 
 
 def main() -> None:

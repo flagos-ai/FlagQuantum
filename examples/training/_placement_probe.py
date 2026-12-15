@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from flagquantum.workflows import (
+from flagquantum.experimental.workflows import (
     PROBE_SHOTS,
     SparsePlan,
     Workload,

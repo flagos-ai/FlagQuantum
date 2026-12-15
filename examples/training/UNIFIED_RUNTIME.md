@@ -40,7 +40,7 @@ from examples.training.sharded_twin_routing import training_workflow
 from examples.training.unified_runtime import calibration_views
 from flagquantum.compiler import CouplingMap
 from flagquantum.compute.remote.package import CloudBackendProfile
-from flagquantum.workflows import MemoryPlan, SparsePlan, UnifiedRuntime
+from flagquantum.experimental.workflows import MemoryPlan, SparsePlan, UnifiedRuntime
 
 route, memory = calibration_views(17)
 backend = CloudBackendProfile(
@@ -383,7 +383,7 @@ memory seeds. See the report for the actual placement.
 | Optional sparse study | Explicit Pauli rates and sparse plan | Each rank samples its assigned blocks and shares counts and digests |
 | Reporting | Deployment and experiment receipts | Only rank zero returns a result and writes the example artifacts |
 
-Use the experimental module `flagquantum.workflows` for workflow
+Use the experimental module `flagquantum.experimental.workflows` for workflow
 types, plans, execution and standalone circuit decoding. The stable root
 namespace is unchanged. QEC owns circuit compilation and decoder state.
 The runtime owns device selection, scheduling and report assembly.
@@ -411,7 +411,7 @@ Use the workflow, backend and calibration views built in
 [unified_runtime.py](unified_runtime.py) with the following call.
 
 ```python
-from flagquantum.workflows import MemoryPlan, UnifiedRuntime
+from flagquantum.experimental.workflows import MemoryPlan, UnifiedRuntime
 
 result = UnifiedRuntime(device="auto").run(
     training_workflow(), initial={"theta": 0.4, "phi": 0.2}, steps=4,
@@ -649,11 +649,11 @@ same records with `joint_rescued` and `joint_regressed`.
 ### Sparse decoding and larger memory experiments
 
 For repeated batches on the same detector model, use the experimental
-`CorrelatedDecoder` from `flagquantum.workflows`.
+`CorrelatedDecoder` from `flagquantum.experimental.workflows`.
 Construct a new instance for each model, including any change of rates.
 
 ```python
-from flagquantum.workflows import CorrelatedDecoder
+from flagquantum.experimental.workflows import CorrelatedDecoder
 
 decoder = CorrelatedDecoder(model, device="cpu", batch_size=32, cache_size=4096)
 predictions = decoder.decode(detectors)
@@ -718,7 +718,7 @@ python -m torch.distributed.run --standalone --nproc-per-node=2 \
 ```
 
 In Python, pass `sparse=SparsePlan(distance=11, rounds=5, shots=257)` to
-`UnifiedRuntime.run`. Import `SparsePlan` from `flagquantum.workflows`.
+`UnifiedRuntime.run`. Import `SparsePlan` from `flagquantum.experimental.workflows`.
 The plan defaults to 1024 shots **per basis**, five rounds and a 64 MiB
 BP workspace budget per rank. Supported distances are 3, 5, 7, 9 and 11.
 Use 2 to 7 rounds and 1 to 65,536 shots. The optional plan uses fixed
@@ -1018,7 +1018,7 @@ For a larger workload append `--distance 7 --rounds 3 --shots 1024
 --batch-size 32 --repeats 3` in place of the original shot argument.
 
 In Python, `execute = prepare_sparse(plan)` from
-`flagquantum.workflows` returns a callable. Invoke `execute(ctx)`
+`flagquantum.experimental.workflows` returns a callable. Invoke `execute(ctx)`
 on every participating rank. It holds both compiled models for the lifetime
 of the callable. Rebuild it when any plan field changes. Each invocation
 uses fresh samplers and decoders with the same block seeds. Repetitions
@@ -1084,7 +1084,7 @@ without the extension keeps the Python implementation. Import errors from
 an installed but broken extension propagate.
 
 ```python
-from flagquantum.workflows import CorrelatedDecoder
+from flagquantum.experimental.workflows import CorrelatedDecoder
 
 decoder = CorrelatedDecoder(model, device="cuda", batch_size=32, native=True)
 assert decoder.native_enabled

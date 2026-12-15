@@ -131,7 +131,7 @@ WORKFLOW_PATHS = (
         )
     }
     | {
-        "flagquantum/workflows.py",
+        "flagquantum/experimental/workflows.py",
         "flagquantum/qec/execution/circuit_pauli.py",
         "flagquantum/qec/execution/logical_vqe.py",
         "flagquantum/qec/decoders/surface.py",

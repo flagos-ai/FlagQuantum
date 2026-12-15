@@ -9,7 +9,7 @@ from examples.training._unified_args import arguments
 from examples.training.sharded_twin_routing import training_workflow
 from flagquantum.compiler import CouplingMap
 from flagquantum.compute.remote.package import CloudBackendProfile
-from flagquantum.workflows import (
+from flagquantum.experimental.workflows import (
     CircuitPauli,
     MemoryPlan,
     SparsePlan,

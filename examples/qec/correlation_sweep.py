@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from examples.qec.device_sweep import SNAPSHOT, device_grid
-from flagquantum.workflows import evaluate_correlations
+from flagquantum.experimental.workflows import evaluate_correlations
 
 
 def main() -> None:
