@@ -149,12 +149,32 @@ def _pair_indices(
     return np.column_stack((left, right))
 
 
+def _probabilities(models: Iterable[stim.DetectorErrorModel]) -> _Floats:
+    """Preserve byte-aligned replay offsets, including zero-probability padding."""
+    probabilities = []
+    for model in models:
+        probabilities.extend(op.args_copy()[0] for op in model if op.type == "error")
+        probabilities.extend([0.0] * (-model.num_errors % 8))
+    p = np.asarray(probabilities, dtype=float)
+    if np.any(p >= 1):
+        raise ValueError("stratification requires mechanism probabilities below one")
+    return p
+
+
+def _lane_inputs(program: _Program) -> tuple[stim.DetectorErrorModel, _Floats]:
+    model = _model(program)
+    p = _probabilities((model,))
+    p.setflags(write=False)
+    return model, p
+
+
 class _Layout(_LanePlan):
     """Collect one independent model per execution, including repeated lanes."""
 
     ideal: stim.Circuit
     models: list[tuple[_Program, stim.DetectorErrorModel]]
 
+    lane_programs: list[_Program]
     replay_caches: dict[_Program, _WindowCache]
     decoder_pool: ThreadPoolExecutor | None
     decoder_workers: int
@@ -170,7 +190,21 @@ class _Layout(_LanePlan):
         # syndrome stream or a native matcher from a different experiment.
         if program.backend == "native" and program not in self.replay_caches:
             self.replay_caches[program] = program.cache.fork(None)
-        self.models.append((program, _model(program)))
+        self.lane_programs.append(program)
+
+    def prepare_models(self, reuse_lane: bool) -> _Floats:
+        if reuse_lane:
+            program = self.lane_programs[0]
+            model, p = _prepare(
+                ("lane", program.preparation_token),
+                lambda: _lane_inputs(program),
+                # Stim owns native instructions and target buffers outside Python.
+                native_bytes=lambda pair: 128 * len(pair[0]) + len(str(pair[0])),
+            )
+            self.models = [(program, model.copy())]
+            return p.copy()
+        self.models = [(lane, _model(lane)) for lane in self.lane_programs]
+        return _probabilities(model for _, model in self.models)
 
     def _hadamard(self, q: int) -> None:
         self.ideal.append("H", [q])
@@ -778,25 +812,26 @@ def estimate_surgery_stratified(
     layout = _Layout(plan, 2, seed, noise, window, commit, True, faults=(), trace=False)
     layout.matching_backend = matching_backend
     layout.ideal = stim.Circuit()
-    layout.models = []
+    layout.lane_programs = []
     layout.replay_caches = {}
     for event in events:
         layout.dispatch(event)
     layout._finish_plan()
 
-    # Pad each lane to a byte boundary. Zero-probability padding cannot fire.
-    probabilities = []
-    for _, model in layout.models:
-        probabilities.extend(op.args_copy()[0] for op in model if op.type == "error")
-        probabilities.extend([0.0] * (-model.num_errors % 8))
-    p = np.asarray(probabilities, dtype=float)
+    reuse_lane = direct_four and layout.n == 1 and len(layout.lane_programs) == 1
+    p = layout.prepare_models(reuse_lane)
     ids = np.flatnonzero(p)
-    if np.any(p >= 1):
-        raise ValueError("stratification requires mechanism probabilities below one")
     budgets = shots_by_order[: len(ids) + 1]
     initial = len(budgets) - 1
     cap = sum(budgets)
-    masses, tail = _masses(p[ids], initial)
+    if reuse_lane:
+        token = layout.models[0][0].preparation_token
+        masses, tail = _prepare(
+            ("masses", token, initial), lambda: _masses(p[ids], initial)
+        )
+        masses = masses.copy()
+    else:
+        masses, tail = _masses(p[ids], initial)
     initial_tail = tail
     if auto_extend and target_width is not None and tail > target_width:
         # At most three positive orders can cost zero via the certificate.

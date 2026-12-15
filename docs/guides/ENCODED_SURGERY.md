@@ -2389,9 +2389,15 @@ propagate to the caller.
 
 #### Reusing directed sampling preparations
 
-For deterministic, single-wire, single-lane requests with a sampled
-fourth order, `estimate_surgery_stratified` automatically reuses host
-preparations in the same process. A certificate and a partition occupy
+For directed single-wire, single-lane requests, `estimate_surgery_stratified`
+reuses the flattened detector error model and byte-padded probabilities
+by compiled program identity. Each call gets independent copies. A second
+entry stores fault-count masses and the overflow probability by program
+and initial cutoff. Changing the cutoff reuses the model. Plan validation
+and schedule dispatch still run on every call.
+
+For deterministic outputs with a sampled fourth order, the estimator
+also reuses host preparations for directed sampling. A certificate and a partition occupy
 separate entries. The partition includes the packed effects and the
 conditional fourth-order and optional fifth-order distributions.
 With `bound_eight=True` the certificate remains reusable but the
@@ -2416,7 +2422,10 @@ print(host["entries"], host["bytes"], host["hits"], host["waits"])
 
 The shared LRU retains at most 16 entries and 128 MiB of estimated
 host data. Accounting includes Python payloads and NumPy backing arrays,
-counting shared storage once within each entry. It excludes cache
+counting shared storage once within each entry. The native Stim model
+estimate adds 128 bytes per instruction and the length of its text
+representation. This is an estimate of retained data, not a process
+memory limit. Accounting excludes cache
 bookkeeping, transient builds, live references after eviction and device
 allocations. Oversized entries serve the current request without being
 retained. Concurrent requests for one key share one build. Exceptions

@@ -46,9 +46,15 @@ def _storage(value: object) -> int:
     return visit(value)
 
 
-def _prepare(key: tuple[Any, ...], build: Callable[[], _T]) -> _T:
+def _prepare(
+    key: tuple[Any, ...],
+    build: Callable[[], _T],
+    *,
+    native_bytes: Callable[[_T], int] | None = None,
+) -> _T:
     def create() -> _Prepared:
         value = build()
-        return _Prepared(value, _storage((key, value)))
+        extra = native_bytes(value) if native_bytes is not None else 0
+        return _Prepared(value, _storage((key, value)) + extra)
 
     return _preparations.get(key, create).value

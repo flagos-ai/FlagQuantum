@@ -46,17 +46,25 @@ def test_reports_and_seeds(monkeypatch):
     first["triple_certificate"]["lanes"][0]["windows"].clear()
     first["strata"][4]["cost_margins"].append(-1)
     before = qec.surgery_cache_info()["preparations"]
-    assert before["entries"] == 2 and 0 < before["bytes"] <= before["budget"]
+    assert before["entries"] == 4 and 0 < before["bytes"] <= before["budget"]
 
     def fail(*args):
         pytest.fail("recomputed static data")
 
     with monkeypatch.context() as patch:
-        for name in ("_certify", "_effects", "_build_four", "_build_five"):
+        for name in (
+            "_model",
+            "_probabilities",
+            "_masses",
+            "_certify",
+            "_effects",
+            "_build_four",
+            "_build_five",
+        ):
             patch.setattr(strata, name, fail)
         assert _run(plan, seed=1) == original
         changed = _run(plan, seed=2, sampling_workers=2, batch_shots=41, expected="1")
-    assert _preparations.info()["hits"] == before["hits"] + 4
+    assert _preparations.info()["hits"] == before["hits"] + 8
     _preparations.clear()
     assert (
         _run(plan, seed=2, sampling_workers=2, batch_shots=41, expected="1") == changed
@@ -68,7 +76,7 @@ def test_boundaries_and_public_invalidation():
     ref = _run(plan)
     start = _preparations.info()["misses"]
     _run(plan, direct_five=False, bound_four=True, shots_by_order=(1, 32, 32, 64, 257))
-    assert _preparations.info()["misses"] == start + 1
+    assert _preparations.info()["misses"] == start + 2
     for options in (dict(noise=2e-6), dict(window=6), dict(commit=2)):
         before = _preparations.info()["misses"]
         altered = _run(plan, **options)
@@ -96,7 +104,7 @@ def test_concurrent_estimates():
     with ThreadPoolExecutor(4) as pool:
         assert list(pool.map(estimate, range(4))) == references
     info = _preparations.info()
-    assert info["misses"] == start + 2 and info["pending"] == 0
+    assert info["misses"] == start + 4 and info["pending"] == 0
 
 
 def test_storage_and_oversize(monkeypatch):
@@ -121,3 +129,52 @@ def test_failed_partition_can_retry(monkeypatch):
             _run(plan)
     assert _preparations.info()["pending"] == 0
     assert _run(plan)["directed_five"]
+
+
+def test_changed_program_and_cutoff(monkeypatch):
+    from tests.qec.test_surgery_checkpoint import _plan as make
+
+    plan = _plan()
+    _run(plan)
+    model = strata._model
+    masses = strata._masses
+    calls = []
+
+    def record_model(program):
+        calls.append("model")
+        return model(program)
+
+    def record_masses(p, stop):
+        calls.append(stop)
+        return masses(p, stop)
+
+    monkeypatch.setattr(strata, "_model", record_model)
+    monkeypatch.setattr(strata, "_masses", record_masses)
+    short = dict(
+        direct_five=False, bound_four=True, shots_by_order=(1, 32, 32, 64, 257)
+    )
+    _run(plan, **short)
+    assert calls == [4]
+    other = make(distance=7, gates=4)
+    changed = _run(other, **short)
+    assert calls == [4, "model", 4]
+    _preparations.clear()
+    assert _run(other, **short) == changed
+
+
+def test_lane_copies_are_private(monkeypatch):
+    plan = _plan()
+    reference = _run(plan)
+    prepare = strata._Layout.prepare_models
+
+    def corrupt(layout, reuse_lane):
+        values = prepare(layout, reuse_lane)
+        values.fill(0)
+        layout.models[0][1].clear()
+        raise RuntimeError("discard this call")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(strata._Layout, "prepare_models", corrupt)
+        with pytest.raises(RuntimeError, match="discard this call"):
+            _run(plan)
+    assert _run(plan) == reference
