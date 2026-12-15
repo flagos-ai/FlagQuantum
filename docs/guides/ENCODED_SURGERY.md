@@ -2478,6 +2478,46 @@ The sampler queues at most twice the worker count in batches, separate
 from decoder queues. Budget host memory for those IDs and concurrent
 rejection draws. Thread contention and small groups can limit throughput.
 
+#### Experimental single-device CUDA fault sampling
+
+To sample, pack and decode on the current CUDA device, pass these options
+to `estimate_surgery_stratified` with an eligible distance-seven plan:
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6,
+    shots_by_order=(1, 32, 32, 64, 65537, 196608),
+    direct_five=True, batch_shots=8192,
+    matching_backend="native", decoder_workers=4,
+    decoder_device="cuda", decoder_pipeline=True, sampling_device="cuda",
+)
+```
+
+For fourth order alone use `direct_four=True` and omit the final budget.
+The sampler requires a certified single lane with two observables and a
+directed partition at each requested order from four onwards. It supports
+fixed budgets through order five. Leave `sampling_workers`, `decoder_devices`,
+`effect_backend`, `refine_four` and `bound_eight` at their defaults.
+Adaptive allocation, staged stopping and checkpoint resume require CPU
+sampling. Incompatible options raise an error.
+
+The host prepares conditional CDFs and the packed effect table. A private
+Torch generator draws double precision uniforms on the device. Tensor
+operations select window proposals, reject invalid edge sets, sample
+length-eight paths and resolve parallel mechanisms. Fifth-order draws
+include the mixture with one invisible mechanism. Device indexing and
+XOR pack the effects directly for the decoder. Rejection and variable
+mixture sizes still synchronize with the host. Ambiguous syndromes use
+native CPU retries. The length-eight sampler stores four double precision
+CDF tables indexed by state and edge, in addition to the transition table.
+
+The report identifies `sampling_stream="torch-cuda-group-v1"`.
+`sampling_records` excludes the exact baseline included in
+`decoder_records`. Keep the software stack, hardware, seed and batch size
+fixed for repeatability. CPU and CUDA streams differ. To check decoder
+parity, capture the sampled mechanism IDs and replay those same batches
+on CPU as in [the device sampling tests](../../tests/qec/test_surgery_device_sampling.py).
+
 #### Experimental directed replay across local CUDA devices
 
 Pass a nonempty tuple of distinct visible CUDA indices to

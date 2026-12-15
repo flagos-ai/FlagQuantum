@@ -18,6 +18,7 @@ from numpy.typing import NDArray
 from flagquantum.qec._surgery.allocation import _plan_allocation
 from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.checkpoint import _Checkpoint
+from flagquantum.qec._surgery.device_sampling import _DeviceSampler
 from flagquantum.qec._surgery.directed_sampling import _STREAM, _draw_batches
 from flagquantum.qec._surgery.effect_lookup import _Batch, _effect_lookup, _Lookup
 from flagquantum.qec._surgery.execution import (
@@ -414,6 +415,7 @@ def _sample_directed(
     eight_shots: int | None,
     sampling_workers: int,
     sampling_pool: ThreadPoolExecutor | None,
+    sampler: _DeviceSampler | None,
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
     order = 5 if isinstance(law, _Five) else 4
@@ -450,8 +452,12 @@ def _sample_directed(
                 hits = layout.group.count(batches, lookup, int(reference))
             else:
                 pending = None
-                for ids in batches:
-                    bits = lookup(ids)
+                packed_batches = (
+                    sampler.batches(n, batch, layout.seed, key)
+                    if sampler is not None
+                    else (lookup(ids) for ids in batches)
+                )
+                for bits in packed_batches:
                     finish = _directed_count(
                         layout, plan, events, bits, mismatch, reference
                     )
@@ -537,6 +543,7 @@ def estimate_surgery_stratified(
     decoder_workers: int = 1,
     decoder_device: Literal["cpu", "mps", "cuda", "flagos", "auto"] = "cpu",
     decoder_pipeline: bool = False,
+    sampling_device: Literal["cpu", "cuda"] = "cpu",
     sampling_workers: int = 0,
     decoder_devices: tuple[int, ...] | None = None,
     effect_backend: Literal["numpy", "flaggems"] = "numpy",
@@ -611,6 +618,9 @@ def estimate_surgery_stratified(
             It requires native matching and keeps other workloads on CPU.
         decoder_pipeline: Overlap native retries with the next accelerator batch
             within a sampling group. Requires an accelerator.
+        sampling_device: Use "cuda" to sample and pack fixed directed batches
+            on the same CUDA device as the native decoder. Uses a separate
+            device random stream. The default "cpu" preserves existing draws.
         sampling_workers: CPU threads for directed draws (1 to 32). Positive
             values use independent batch streams, with one running inline.
             Zero preserves the original per-group random stream.
@@ -717,6 +727,22 @@ def estimate_surgery_stratified(
         )
     if type(sampling_workers) is not int or not 0 <= sampling_workers <= 32:
         raise ValueError("sampling_workers must be an integer from 0 to 32")
+    if sampling_device not in ("cpu", "cuda"):
+        raise ValueError("sampling_device must be cpu or cuda")
+    if sampling_device == "cuda" and (
+        decoder_device != "cuda"
+        or decoder_devices is not None
+        or sampling_workers
+        or effect_backend != "numpy"
+        or not direct_four
+        or adaptive
+        or target_width is not None
+        or refine_four
+        or bound_eight
+    ):
+        raise ValueError(
+            "CUDA sampling_device requires single CUDA decoding, fixed directed budgets, default effects and no CPU sampling workers or refinements"
+        )
     if sampling_workers and not direct_four:
         raise ValueError("sampling_workers requires directed sampling")
     if decoder_devices is not None:
@@ -855,6 +881,25 @@ def estimate_surgery_stratified(
     five = None
     if direct_five and four is not None and len(budgets) > 5 and not exact[5]:
         five = _build_five(four, p)
+    device_sampler = None
+    if sampling_device == "cuda":
+        if (
+            four is None
+            or effects is None
+            or layout.models[0][1].num_observables != 2
+            or len(budgets) > 6
+            or (len(budgets) == 6 and five is None)
+        ):
+            raise ValueError(
+                "CUDA sampling_device requires certified directed orders through four or five"
+            )
+        if not torch.cuda.is_available():
+            from flagquantum.errors import CapabilityError
+
+            raise CapabilityError(
+                "CUDA sampling_device requires an available CUDA device"
+            )
+        device_sampler = _DeviceSampler(four, five, effects, torch.device("cuda"))
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
     alpha = (1 - confidence) / max(1, sampled)
@@ -889,6 +934,7 @@ def estimate_surgery_stratified(
                 eight_shots,
                 sampling_workers,
                 sampling_pool,
+                device_sampler,
             )
         n = sizes[k] if exact[k] else budget
         key = (k, 0) if pilot else (k,)
@@ -1161,6 +1207,12 @@ def estimate_surgery_stratified(
                     m.resident_retries for m in layout.accelerators.values()
                 ),
             )
+    if device_sampler is not None:
+        device_info.update(
+            sampling_device="cuda",
+            sampling_stream="torch-cuda-group-v1",
+            sampling_records=device_sampler.records,
+        )
     if layout.route is not None:
         device_info.update(
             decoder_device=decoder_device,
