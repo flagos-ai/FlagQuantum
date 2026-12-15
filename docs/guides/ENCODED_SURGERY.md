@@ -2501,9 +2501,18 @@ print(report["decoder_records"], report["decoder_fallback_records"])
 ```
 
 Triton shares Metal's 32-defect window limit, native weight scale and
-checkpoint rules. Each program handles one packed trajectory. A prefix
-sum gathers defects by component, adding a boundary endpoint for odd
-counts. Up to eight defects use the 105 perfect matchings on eight
+checkpoint rules. The first kernel handles components of up to eight
+defects. If it encounters nine or ten defects, it marks that trajectory
+for GPU replay. A second kernel on the same stream reads the markers
+and restarts only those rows from the original packed input. Replaying
+from the first window reconstructs earlier frame updates and detector
+toggles without copying intermediate state to the CPU. Both kernels
+launch one program per row, even when no rows need replay.
+
+A prefix sum gathers defects by component, adding a boundary endpoint
+for odd counts. For one or two defects the kernel reads the only
+possible pair directly from the path table, including its ambiguity
+flag. Three to eight defects use the 105 perfect matchings on eight
 slots. Unused slots may pair only with each other. For nine or ten
 defects, Triton tries each of nine partners for the last slot and
 evaluates the same 105 patterns on the remaining eight slots. This

@@ -93,6 +93,28 @@ def _check_device(device: torch.device) -> None:
     assert run(
         chain, (16,), [[255, 0], [255, 1], [255, 3], [255, 7], [255, 15], [1, 0]]
     ) == [1, 1, 1, -1, -1, 1]
+    # Mix resolved, oversized and replayable records in one launch.
+    # A late large component must replay from the start, retaining the
+    # observable parity contributed by the earlier window.
+    repeated = DecodingGraph(
+        48,
+        1,
+        tuple(
+            DecodingGraphEdge((i, 48), 0.1, (0,) if i == 0 else ()) for i in range(16)
+        )
+        + tuple(DecodingGraphEdge((i, i + 1), 0.1, ()) for i in range(32, 47)),
+    )
+    assert run(
+        repeated,
+        (16, 16, 16),
+        [
+            [1, 0, 0, 0, 255, 3],
+            [0, 0, 0, 0, 255, 3],
+            [1, 0, 0, 0, 255, 7],
+            [1, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 255, 1],
+        ],
+    ) == [1, 0, -1, 1, -1]
     # A ten-cycle has two equally cheap alternating matchings with
     # different observable parity, even across different final partners.
     cycle = DecodingGraph(

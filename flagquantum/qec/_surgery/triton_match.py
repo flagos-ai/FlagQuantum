@@ -100,8 +100,12 @@ def _match_rows(
     patterns: tl.tensor,
     output: tl.tensor,
     block: tl.constexpr,
+    retry: tl.constexpr,
 ) -> None:
     shot = tl.program_id(0)
+    if retry:
+        if tl.load(output + shot) != -2:
+            return
     stride = tl.load(plan)
     labels = tl.load(plan + 1)
     cuts = tl.load(plan + 2)
@@ -109,8 +113,9 @@ def _match_rows(
     prediction = tl.full((), 0, tl.int32)
     carry = tl.full((), 0, tl.uint64)
     failed = tl.full((), 0, tl.int1)
+    failure_code = tl.full((), -1, tl.int32)
     w = tl.full((), 0, tl.int32)
-    while w < cuts:
+    while (w < cuts) & (~failed):
         cut = plan + 3 + 4 * w
         w += 1
         left = tl.load(cut)
@@ -133,21 +138,37 @@ def _match_rows(
             root = tl.min(tl.where(active, components, width), 0)
             group = active & (components == root)
             n = tl.sum(group.to(tl.int32), 0)
-            failed = failed | (n > 10)
+            if not retry:
+                # A size overflow ends this pass. Only nine or ten
+                # defects are eligible for a second pass on the device.
+                failure_code = tl.where((n > 8) & (n <= 10), -2, -1)
+                failed = failed | (n > 8)
+            else:
+                failed = failed | (n > 10)
             # Odd components get one boundary endpoint. Remaining padding
             # slots must pair only with one another at zero cost.
             selected = group | ((idx == width) & ((n % 2) == 1))
-            # Compact only the active slots instead of sorting the
-            # full window. All candidate lanes gather from this same vector.
-            rank = tl.cumsum(selected.to(tl.int32), 0)
-            if n > 8:
-                u, v, unresolved = _component(
-                    selected, rank, idx, width, table, patterns, 10
-                )
+            if n <= 2:
+                # One defect plus the boundary or two defects have only
+                # one possible pairing. The path itself can still be tied.
+                a = tl.min(tl.where(selected, idx, width), 0)
+                b = tl.max(tl.where(selected, idx, 0), 0)
+                edge = table + (a * (width + 1) + b) * 4
+                u = tl.load(edge + 1)
+                v = tl.load(edge + 2)
+                unresolved = (tl.load(edge) >= 1073741823) | (tl.load(edge + 3) != 0)
             else:
-                u, v, unresolved = _component(
-                    selected, rank, idx, width, table, patterns, 8
-                )
+                # Compact only the active slots instead of sorting the
+                # full window. All candidate lanes gather from this same vector.
+                rank = tl.cumsum(selected.to(tl.int32), 0)
+                if retry and n > 8:
+                    u, v, unresolved = _component(
+                        selected, rank, idx, width, table, patterns, 10
+                    )
+                else:
+                    u, v, unresolved = _component(
+                        selected, rank, idx, width, table, patterns, 8
+                    )
             failed = failed | unresolved
             low = low ^ u
             high = high ^ v
@@ -161,7 +182,7 @@ def _match_rows(
         carry = tl.where(shift < 64, carry >> (shift % 64).to(tl.uint64), 0) ^ (
             delta >> labels.to(tl.uint64)
         )
-    tl.store(output + shot, tl.where(failed, -1, prediction))
+    tl.store(output + shot, tl.where(failed, failure_code, prediction))
 
 
 def _launch(
@@ -172,5 +193,9 @@ def _launch(
     block: int,
 ) -> torch.Tensor:
     out = torch.empty(len(data), dtype=torch.int32, device=data.device)
-    _match_rows[(len(data),)](data, pairs, plan, patterns, out, block)
+    # Both launches share the current stream. No host count or index
+    # compaction is needed to replay the original packed rows.
+    grid = (len(data),)
+    _match_rows[grid](data, pairs, plan, patterns, out, block, False)
+    _match_rows[grid](data, pairs, plan, patterns, out, block, True)
     return out
