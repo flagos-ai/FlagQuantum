@@ -2879,6 +2879,69 @@ Time-uniform intervals can be wider than fixed-sample intervals. The
 confidence guarantee concerns coverage at the stopping time. The
 empirical point estimate may be biased by stopping. Decide on the
 desired precision before running comparisons.
+### Restarting staged estimates and extending the budget
+
+Pass `checkpoint` together with `target_width`. Use one trusted JSON file
+per experiment. The first call creates the file and any missing parent
+directories after the first complete stage. Run the same call again to
+resume. An already complete estimate returns the same results without
+replaying trajectories.
+
+```python
+from pathlib import Path
+
+options = dict(
+    expected="0", noise=1e-6,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 73728),
+    direct_five=True, refine_four=True, bound_eight=True,
+    auto_extend=True, tilted=True, target_width=1e-22,
+    batch_shots=2048, seed=2041,
+    checkpoint=Path("experiments/d7-seed2041.json"),
+)
+result = qec.estimate_surgery_stratified(plan, **options)
+if result["stop_reason"] == "budget_exhausted" and result["allocation"]:
+    result = qec.estimate_surgery_stratified(
+        plan, extra_shots=1_048_576, **options
+    )
+print(result["total_shots"], result["stages"][-1]["width"])
+```
+
+Keep `shots_by_order` unchanged. The optional `extra_shots` is the
+**cumulative** increase over the original sampled budget. Calling with
+the same value twice is safe. Omitting it keeps the last saved cap.
+To add another 1,048,576 draws after exhausting the first extension,
+pass 2,097,152. Each increase must fund at least one new draw per sampled
+group. Finish an interrupted run before increasing its cap. The estimator
+rejects reductions and increases after the precision target has been met.
+If the first stage of an extension was interrupted before publication,
+repeat the call with the requested increase.
+
+The original order cutoff, strata, per-group error allowances and
+tilted test grid remain fixed. Added draws use fresh stage numbers.
+The time-uniform guarantees therefore extend to the additional looks.
+A larger budget cannot remove the omitted tail. Starting a new run
+with larger initial allowances may change the first stage, cutoff,
+test grid and allocation. Its random trajectory need not match an
+extended run. The stage history and `total_shots` include all restored
+work. After an extension the report includes `extra_shots` and, when
+`auto_extend` is enabled, the revised `cutoff["sampled_budget"]`.
+
+The file contains cumulative counts, per-order and subgroup results,
+the stage history, an experiment fingerprint and a checksum. It excludes
+individual trajectories and live simulator state. The estimator rebuilds
+the model and checks the configuration before restoring work. Keep the
+same software versions, plan, decoder settings, noise, seed, batch size,
+confidence, target and sampling options. Incompatible or damaged files
+raise an error. The checksum detects accidental damage and does not
+authenticate the writer.
+
+Use a single writer per path. A completed stage is flushed to a temporary
+file in the same directory and published by atomic replacement. A failed
+write raises an error. If interrupted, only the unfinished stage needs
+to be repeated. No work is saved before the first successful publication.
+Checkpoint files are independent of `FQ_SURGERY_CACHE_DIR` and survive
+cache invalidation. The fixed-budget pilot mode does not use checkpoints.
+
 ### Extending the cutoff before staged sampling
 
 If the omitted tail alone exceeds the requested full width, no amount

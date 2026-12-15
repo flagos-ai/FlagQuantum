@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from concurrent.futures import Future
 from itertools import combinations, islice
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -12,6 +14,7 @@ from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.allocation import _plan_allocation
 from flagquantum.qec._surgery.cache import _LanePlan
+from flagquantum.qec._surgery.checkpoint import _Checkpoint
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
@@ -338,6 +341,8 @@ def estimate_surgery_stratified(
     direct_five: bool = False,
     adaptive: bool = False,
     target_width: float | None = None,
+    checkpoint: str | Path | None = None,
+    extra_shots: int | None = None,
     auto_extend: bool = False,
     tilted: bool = False,
     batch_shots: int = 512,
@@ -384,6 +389,10 @@ def estimate_surgery_stratified(
         target_width: Positive absolute full width at most one. Enables staged
             allocation with time-uniform confidence sequences in place of
             a separate pilot. Stop at the target or the sampled budget cap.
+        checkpoint: With target_width, atomically save each completed stage
+            to this JSON file. Resume automatically when the file exists.
+        extra_shots: Cumulative additional sampled budget above the original
+            cap for an exhausted checkpoint. Omit to keep the saved cap.
         auto_extend: With target_width, extend the cutoff before sampling
             if the omitted tail exceeds the target. Share the original
             budget across all sampled orders, including the new ones.
@@ -407,6 +416,8 @@ def estimate_surgery_stratified(
         cumulative looks and target_met reports success including the tail.
         With auto_extend, cutoff reports the initial and final orders and
         the initial tail. shots_by_order preserves the original request.
+        After an extension, extra_shots reports the cumulative increase.
+        total_shots and the stage history include all restored work.
     """
     import stim
 
@@ -427,6 +438,16 @@ def estimate_surgery_stratified(
         type(target_width) not in (int, float) or not 0 < target_width <= 1
     ):
         raise ValueError("target_width must be in (0, 1]")
+    if checkpoint is not None:
+        if not isinstance(checkpoint, (str, Path)) or not checkpoint:
+            raise ValueError("checkpoint must be a file path")
+        if target_width is None:
+            raise ValueError("checkpoint requires target_width")
+    if extra_shots is not None:
+        if type(extra_shots) is not int or extra_shots < 0:
+            raise ValueError("extra_shots must be a nonnegative integer")
+        if checkpoint is None:
+            raise ValueError("extra_shots requires a checkpoint")
     if type(auto_extend) is not bool:
         raise ValueError("auto_extend must be boolean")
     if auto_extend and target_width is None:
@@ -672,8 +693,47 @@ def estimate_surgery_stratified(
 
     # Directed rows, including pilot rows, need the actual zero-fault
     # reference because a static Pauli frame may change the readout.
-    strata: list[_Row] = []
-    if exact[0]:
+    saved = None
+    if checkpoint is not None:
+        config = dict(
+            plan=plan,
+            expected=expected,
+            noise=noise,
+            budgets=shots_by_order,
+            seed=seed,
+            batch=batch_shots,
+            confidence=confidence,
+            backend=matching_backend,
+            window=window,
+            commit=commit,
+            target=target_width,
+            tilted=tilted,
+            auto_extend=auto_extend,
+            options=(
+                certify_triples,
+                direct_four,
+                split_eight,
+                bound_four,
+                refine_four,
+                bound_eight,
+                direct_five,
+            ),
+            probabilities=hashlib.sha256(p.tobytes()).hexdigest(),
+            exact=exact,
+            proved=proved,
+            masses=masses,
+            tail=tail,
+            sampled=sampled,
+            pool=pool,
+            four=four.shares.tolist() if four is not None else None,
+            five=five.shares.tolist() if five is not None else None,
+        )
+        saved = _Checkpoint(checkpoint, config, extra_shots)
+        _validate_budget(
+            sum(shots_by_order) + saved.extra, batch_shots, seed, confidence
+        )
+    strata: list[_Row] = saved.strata if saved is not None else []
+    if not strata and exact[0]:
         strata.append(run_order(0, budgets[0], None))
     allocation: list[_Row] = []
     if adaptive and target_width is None:
@@ -745,7 +805,11 @@ def estimate_surgery_stratified(
             target_width,
             lambda k, n, extra, stage: run_order(k, n, extra, stage=stage),
             tilted=tilted,
+            checkpoint=saved,
         )
+        if saved is not None and saved.extra:
+            pool += saved.extra
+            sequential["extra_shots"] = saved.extra
     return dict(
         strata=strata,
         **(

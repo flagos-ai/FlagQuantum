@@ -10,6 +10,7 @@ from flagquantum.qec._surgery.allocation import _allocate
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from flagquantum.qec._surgery.checkpoint import _Checkpoint
     from flagquantum.qec._surgery.vm import _Row
 
 
@@ -120,6 +121,7 @@ def _stages(
     replay: Callable[[int, int, int, int], _Row],
     *,
     tilted: bool = False,
+    checkpoint: _Checkpoint | None = None,
 ) -> _Row:
     """Adapt after each look using only previous observations.
 
@@ -133,7 +135,12 @@ def _stages(
         if not group["exact"]
     ]
     grid = _tilt_grid(pool) if tilted and groups else ()
-    history = []
+    # Keep the original tilt grid fixed even when the cap grows. Rebuild
+    # the last look from saved counts without consuming a replay stream.
+    restored = checkpoint.history if checkpoint is not None else []
+    history = restored[:-1]
+    if checkpoint is not None:
+        pool += checkpoint.extra
     while True:
         for row in strata:
             _update(row, alpha, grid)
@@ -157,6 +164,8 @@ def _stages(
                 width=width,
             )
         )
+        if checkpoint is not None and len(history) > len(restored):
+            checkpoint.save(strata, history)
         used = sum(history[-1]["shots"])
         remaining = pool - used
         if width <= target or not remaining:
