@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import argparse
 import json
-from pathlib import Path
 
 import flagquantum as fq
+from examples.training._unified_args import arguments
 from examples.training.sharded_twin_routing import training_workflow
 from flagquantum.compiler import CouplingMap
 from flagquantum.compute.remote.package import CloudBackendProfile
@@ -50,68 +49,12 @@ def calibration_views(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
-    parser.add_argument("--distance", type=int, default=5)
-    parser.add_argument("--rounds", type=int, default=2)
-    parser.add_argument("--bond", type=int, default=32)
-    parser.add_argument("--shots", type=int, default=4096)
-    parser.add_argument("--pilot-shots", type=int, default=1024)
-    parser.add_argument("--max-discarded-mass", type=float, default=0.0)
-    parser.add_argument(
-        "--logical",
-        action="store_true",
-        help="Replay the trained parity circuit on three CSS patches",
-    )
-    parser.add_argument(
-        "--circuit-pauli",
-        action="store_true",
-        help="Compare Pauli memory decoders in both bases",
-    )
-    parser.add_argument(
-        "--sparse-distance",
-        type=int,
-        choices=(3, 5, 7, 9, 11),
-        help="Enable a separate sharded circuit-level memory study",
-    )
-    parser.add_argument("--sparse-rounds", type=int)
-    parser.add_argument("--sparse-shots", type=int)
-    parser.add_argument(
-        "--sparse-autotune",
-        action="store_true",
-        default=None,
-        help="Probe safe BP sizes before decoding",
-    )
-    parser.add_argument(
-        "--sparse-tuning-cache",
-        help="Directory for reusing autotune measurements across runs",
-    )
-    parser.add_argument(
-        "--sparse-adaptive",
-        action="store_true",
-        default=None,
-        help="Monitor live workspace and refresh stale autotune measurements",
-    )
-    parser.add_argument(
-        "--sparse-balance",
-        action="store_true",
-        default=None,
-        help="Reassign remaining sparse blocks using measured rank speeds",
-    )
-    parser.add_argument(
-        "--sparse-balance-interval",
-        type=lambda value: value if value == "auto" else int(value),
-        metavar="N|auto",
-        help="Repeat balancing every 8 to 64 blocks per rank or choose auto (requires --sparse-balance)",
-    )
-    parser.add_argument("--sparse-workspace-mib", type=int)
-    parser.add_argument(
-        "--sparse-batch-size",
-        type=int,
-        help="BP limit 1 to 256, automatic per rank when omitted",
-    )
-    parser.add_argument("--output", type=Path)
+    from contextlib import nullcontext
+
+    parser = arguments()
     args = parser.parse_args()
+    if args.repeat < 1:
+        parser.error("--repeat must be positive")
     options = {
         key.removeprefix("sparse_"): value
         for key, value in vars(args).items()
@@ -133,31 +76,43 @@ def main() -> None:
     backend = CloudBackendProfile(
         provider="quafu", name="fixture", n_qubits=3, coupling_map=CouplingMap.line(3)
     )
-    result = UnifiedRuntime(args.device).run(
-        training_workflow(),
-        initial={"theta": 0.4, "phi": 0.2},
-        steps=4,
-        backend=backend,
-        twin=route,
-        memory_twin=memory,
-        memory=plan,
-        sparse=sparse,
-        logical=args.logical,
-        circuit_pauli=CircuitPauli() if args.circuit_pauli else None,
-    )
-    if result is not None:
-        text = json.dumps(result.report, indent=2, allow_nan=False)
-        if args.output:
-            args.output.mkdir(parents=True, exist_ok=True)
-            (args.output / "report.json").write_text(text + "\n")
-            (args.output / "verified.qasm").write_text(result.deployment.package.qasm)
-            if sparse is not None:
-                for basis, row in result.report["sparse_memory"]["bases"].items():
-                    (args.output / f"sparse_{basis}.stim").write_text(row["circuit"])
-            if args.circuit_pauli:
-                for basis, row in result.report["circuit_pauli"]["bases"].items():
-                    (args.output / f"memory_{basis}.stim").write_text(row["circuit"])
-        print(text)
+    runtime = UnifiedRuntime(args.device)
+    with runtime.session() if args.repeat > 1 else nullcontext(runtime) as runner:
+        for index in range(args.repeat):
+            output = args.output
+            if output and args.repeat > 1:
+                output = output / str(index)
+            result = runner.run(
+                training_workflow(),
+                initial={"theta": 0.4, "phi": 0.2},
+                steps=4,
+                backend=backend,
+                twin=route,
+                memory_twin=memory,
+                memory=plan,
+                sparse=sparse,
+                logical=args.logical,
+                circuit_pauli=CircuitPauli() if args.circuit_pauli else None,
+            )
+            if result is not None:
+                text = json.dumps(result.report, indent=2, allow_nan=False)
+                if output:
+                    output.mkdir(parents=True, exist_ok=True)
+                    (output / "report.json").write_text(text + "\n")
+                    (output / "verified.qasm").write_text(
+                        result.deployment.package.qasm
+                    )
+                    if sparse is not None:
+                        for basis, row in result.report["sparse_memory"][
+                            "bases"
+                        ].items():
+                            (output / f"sparse_{basis}.stim").write_text(row["circuit"])
+                    if args.circuit_pauli:
+                        for basis, row in result.report["circuit_pauli"][
+                            "bases"
+                        ].items():
+                            (output / f"memory_{basis}.stim").write_text(row["circuit"])
+                print(text)
 
 
 if __name__ == "__main__":

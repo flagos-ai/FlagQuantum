@@ -121,6 +121,7 @@ WORKFLOW_PATHS = (
         for name in (
             "unified",
             "workflow",
+            "_placement_policy",
             "_memory_policy",
             "_sparse_memory",
             "_sparse_cache",
@@ -137,6 +138,8 @@ WORKFLOW_PATHS = (
         "flagquantum/qec/decoders/csrc/sparse_osd.cpp",
         "flagquantum/qec/decoders/_ai/adaptive_parity.py",
         "examples/training/unified_runtime.py",
+        "examples/training/scheduled_runtime.py",
+        "examples/training/_unified_args.py",
         "examples/qec/sparse_decode.py",
         "examples/qec/sparse_batch_sweep.py",
         "examples/qec/sparse_scaling.py",

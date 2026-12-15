@@ -153,3 +153,177 @@ def test_session_lifetime() -> None:
         assert first.report["deployment"] == second.report["deployment"]
     with pytest.raises(ValidationError, match="closed"):
         runtime.run(**request())
+
+
+@pytest.mark.parametrize(
+    ("shots", "a", "b", "reason"),
+    [
+        (64, [20, 21], [9, 10], "one_sparse_block"),
+        (1025, [], [], "insufficient_history"),
+        (1025, [20], [9, 10], "insufficient_history"),
+        (1025, [20, 21], [float("nan"), 10], "insufficient_history"),
+        (1025, [20, 21], [19, 20], "insufficient_dual_advantage"),
+        (65536, [20, 21, 200], [14, 15, 200], "measured_dual_advantage"),
+    ],
+)
+def test_placement_history(shots, a, b, reason):
+    from flagquantum.runtime._placement_policy import DeviceLoad, choose_placement
+
+    devices = [DeviceLoad("a", "H", "1", 8000, 10), DeviceLoad("b", "H", "1", 6000, 1)]
+    choice = choose_placement(devices, workspace_mib=256, shots=shots, single=a, dual=b)
+    assert choice.reason == reason
+    assert choice.devices == (
+        ("b", "a") if reason == "measured_dual_advantage" else ("b",)
+    )
+
+
+def test_placement_pressure_and_order():
+    from flagquantum.runtime._placement_policy import DeviceLoad, choose_placement
+
+    free = DeviceLoad("a", "H", "1", 8000, 0)
+    args = dict(workspace_mib=512, shots=8193, single=[10, 10], dual=[5, 6])
+    for other in (
+        replace(free, uuid="b", free_mib=2559),
+        replace(free, uuid="b", utilization=21),
+        replace(free, uuid="b", model="J"),
+    ):
+        assert choose_placement([free, other], **args).devices == ("a",)
+        with pytest.raises(ValidationError, match="requires two"):
+            choose_placement([other, free], cards="2", **args)
+    with pytest.raises(ValidationError, match="no eligible"):
+        choose_placement([replace(free, utilization=100)], **args)
+    with pytest.raises(ValidationError, match="duplicated"):
+        choose_placement([free, free], **args)
+
+
+def test_schedule_filters_receipts(tmp_path):
+    from examples.training.scheduled_runtime import history
+
+    now = 800000
+    good = dict(status="verified", key="a", finished=now, width=1, seconds=12)
+    for i, overrides in enumerate(
+        (
+            {},
+            dict(seconds=-1),
+            dict(width=True),
+            dict(finished=1),
+            dict(finished=now + 1),
+            dict(status="failed"),
+            dict(key="b"),
+            dict(width=2, seconds=11),
+        )
+    ):
+        p = tmp_path / str(i)
+        p.mkdir()
+        (p / "receipt.json").write_text(json.dumps(good | overrides))
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "receipt.json").write_text("{")
+    assert history(tmp_path, "a", now) == ([12], [11])
+
+
+def test_scheduler_preserves_mask(monkeypatch):
+    from examples.training import scheduled_runtime as scheduler
+
+    gpu = "GPU-12345678-1111-2222-3333-123456789abc"
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    with pytest.raises(ValueError, match="UUID"):
+        scheduler.inventory()
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", gpu)
+    monkeypatch.setattr(
+        scheduler.subprocess,
+        "check_output",
+        lambda *a, **k: f"{gpu}, H800, 1, 80000, 1",
+    )
+    assert scheduler.inventory()[0].uuid == gpu
+    monkeypatch.setattr(
+        scheduler.subprocess,
+        "check_output",
+        lambda *a, **k: "unexpected, H800, 1, 80000, 1",
+    )
+    with pytest.raises(ValueError, match="disagrees"):
+        scheduler.inventory()
+
+
+def test_repeat_cli_isolates_reports(monkeypatch, tmp_path, capsys):
+    import sys
+
+    from examples.training.unified_runtime import main
+
+    pytest.importorskip("stim")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "example",
+            "--device",
+            "cpu",
+            "--repeat",
+            "2",
+            "--distance",
+            "3",
+            "--shots",
+            "67",
+            "--pilot-shots",
+            "32",
+            "--output",
+            str(tmp_path),
+        ],
+    )
+    main()
+    capsys.readouterr()
+    for i in ("0", "1"):
+        p = tmp_path / i
+        report = json.loads((p / "report.json").read_text())
+        assert (
+            hashlib.sha256((p / "verified.qasm").read_bytes()).hexdigest()
+            == report["deployment"]["qasm_sha256"]
+        )
+
+
+def test_scheduler_cold_start_and_failure(monkeypatch, tmp_path):
+    import subprocess
+    import sys
+
+    from examples.training import scheduled_runtime as scheduler
+
+    for name in ("RANK", "WORLD_SIZE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(scheduler, "version", lambda name: "test")
+    devices = [
+        scheduler.DeviceLoad("busy", "H", "1", 12000, 95),
+        scheduler.DeviceLoad("free", "H", "1", 12000, 0),
+    ]
+    monkeypatch.setattr(scheduler, "inventory", lambda: devices)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["scheduler", "--runs", str(tmp_path), "--", "--sparse-distance", "5"],
+    )
+
+    def fail(cmd, *, env, check, stdout):
+        assert check and env["CUDA_VISIBLE_DEVICES"] == "free"
+        assert "torch.distributed.run" not in cmd
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(scheduler.subprocess, "run", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        scheduler.main()
+    assert not list(tmp_path.glob("*/receipt.json"))
+
+
+def test_scheduler_rejects_unverified_report(tmp_path):
+    from examples.training.scheduled_runtime import verify
+
+    report = dict(
+        placement=dict(world_size=2, training_and_decoder="cuda:0"),
+        training=dict(sharded=True),
+        verification=dict(fidelity=1.0),
+        deployment=dict(qasm_sha256="invalid"),
+        sparse_memory=dict(
+            world_size=2, bases=dict(x=dict(shots=128), z=dict(shots=128))
+        ),
+    )
+    (tmp_path / "report.json").write_text(json.dumps(report))
+    (tmp_path / "verified.qasm").write_text("test")
+    with pytest.raises(ValueError, match="disagrees"):
+        verify(tmp_path, 1, 2, 128)

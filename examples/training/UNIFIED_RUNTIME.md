@@ -77,6 +77,58 @@ this agreement. The ordinary one-shot call still closes the group before
 verification. For latency measurements time the entire call externally,
 including the final agreement and any application output.
 
+## Schedule a CUDA batch
+
+Use the experimental launcher before torchrun. Set CUDA_VISIBLE_DEVICES
+to one or two full GPU UUIDs from your allocation. Obtain the identifiers
+with `nvidia-smi --query-gpu=index,uuid --format=csv`. Numeric masks and
+unrestricted visibility are rejected. This example requires NVIDIA
+telemetry and does not reserve GPUs.
+
+```bash
+export PYTHONPATH=.:tools/validation/src OMP_NUM_THREADS=1
+# After setting CUDA_VISIBLE_DEVICES to two allocated GPU UUIDs
+for cards in 1 2 2 1 auto; do
+  python -m examples.training.scheduled_runtime --runs run/schedule \
+    --cards "$cards" -- --repeat 2 --distance 3 --shots 129 --pilot-shots 64 \
+    --sparse-distance 5 --sparse-shots 1025
+done
+```
+
+The first four launches collect local baselines. The last chooses one or
+two workers for the whole batch and prints its output directory, worker
+count, reason and elapsed worker seconds. Each successful directory has
+a receipt.json, a stdout.log and two numbered directories with reports,
+QASM and Stim circuits. With the default repeat count of one, outputs
+are directly in the launch directory. The regular unified_runtime CLI
+also accepts `--repeat` without the scheduler, including on CPU.
+
+The launcher measures worker creation through teardown, including output
+and torchrun where applicable. It records only completed batches with
+consistent worker counts, sharding, CUDA placement, fidelity, QASM digest
+and shot counts. Failed launches do not contribute samples. Receipts include
+GPU UUIDs and local paths. Use a trusted private directory for each code
+revision and cache regime. Changing the contents of a tuning cache at the
+same path does not change the key.
+
+By default auto selects one worker. It considers at most the last five
+successful timings per width within seven days for the same arguments,
+device pool, versions, native extension digest, working directory and
+OMP thread setting. A second worker requires two samples per width, a
+median time reduction of at least 8% and more than one 64-shot sparse
+block per basis. Explicit trials are needed to seed missing widths.
+Repeat the trials after changing the workload or environment.
+
+Eligible devices must have utilization at most 20% and at least the
+requested workspace plus 2048 MiB free. The least busy device wins, with
+more free memory breaking ties. A pair must have matching model names.
+A busy peer falls back to one worker in auto mode. If no device qualifies
+or a requested trial cannot run, the launcher fails before starting work.
+These conservative defaults are heuristics. Other jobs can change device
+load after the snapshot. The scheduler never resizes a running group.
+Changing the worker count can change training roundoff and ordinary
+memory seeds. See the report for the actual placement.
+
 ## Data flow and ownership
 
 | Stage | Input | Output and owner |
