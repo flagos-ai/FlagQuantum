@@ -136,6 +136,30 @@ def test_azure_provider_submits_qir_and_converts_probabilities_to_counts() -> No
     )
 
 
+@pytest.mark.parametrize(
+    "outcome", ["[0, 2, 1]", "01x", "0.1", "[0, 1", [0, 1.9], [0, "01"], []]
+)
+def test_azure_rejects_invalid_outcomes(monkeypatch, outcome: object) -> None:
+    provider, target, _ = _provider()
+    payload = (
+        {"counts": {outcome: 5}}
+        if isinstance(outcome, str)
+        else {"results": [outcome] * 5}
+    )
+    monkeypatch.setattr(target.job, "get_results", lambda: payload)
+
+    with pytest.raises(RuntimeError, match="Azure Quantum result contains invalid"):
+        provider.run(_package(provider))
+
+
+def test_azure_preserves_order_across_outcome_formats(monkeypatch) -> None:
+    provider, target, _ = _provider()
+    payload = {"results": ["01", "[0, 1]", [0, 1], ("1", "0"), "(1, 0)"]}
+    monkeypatch.setattr(target.job, "get_results", lambda: payload)
+
+    assert provider.run(_package(provider)).counts == {"01": 3, "10": 2}
+
+
 def test_azure_status_and_cancellation_use_job_lifecycle() -> None:
     provider, target, _compiled = _provider()
     handle = provider.submit(_package(provider))
