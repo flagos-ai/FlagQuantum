@@ -987,3 +987,114 @@ def test_invalid_stage_width(width: object) -> None:
             shots_by_order=(10,),
             target_width=width,
         )
+
+
+def test_auto_cutoff_uses_stable_upper_tail_and_smallest_order() -> None:
+    p = np.array([0.1, 0.03, 0.02, 0.4, 0.6, 0.999, 0.005, 0.2, 0.001])
+    for cutoff in range(1, len(p) + 1):
+        expected, tail = strata._masses(p, cutoff)
+        limit = tail + expected[-1] / 2
+        assert strata._extend_cutoff(p, 0, limit, len(p)) == (expected, tail)
+    tiny = np.array([1e-9] * 10)
+    masses, tail = strata._extend_cutoff(tiny, 1, 1e-51, len(tiny))
+    assert len(masses) == 6
+    assert 0 < tail < 1e-51
+    assert math.isclose(tail, math.comb(10, 6) * 1e-54, rel_tol=1e-8)
+
+
+def test_auto_cutoff_matches_explicit_staged_replay() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(
+        expected="0",
+        noise=1e-6,
+        target_width=1.25e-18,
+        direct_five=True,
+        seed=2027,
+        batch_shots=64,
+    )
+    manual = qec.estimate_surgery_stratified(
+        plan, shots_by_order=(1, 2, 3, 4, 512, 128, 64), **opts
+    )
+    request = (1, 2, 3, 4, 512, 192)
+    auto = qec.estimate_surgery_stratified(
+        plan, shots_by_order=request, auto_extend=True, **opts
+    )
+    info = auto.pop("cutoff")
+    assert (info["initial"], info["final"], info["sampled_budget"]) == (5, 6, 704)
+    assert info["initial_tail"] > opts["target_width"] > auto["tail_mass"]
+    assert auto["total_shots"] == 705 and not auto["target_met"]
+    assert auto.pop("shots_by_order") == list(request)
+    manual.pop("shots_by_order")
+    assert auto == manual
+
+
+def test_auto_cutoff_reuses_certified_budget_and_enables_directed_orders() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    result = qec.estimate_surgery_stratified(
+        plan,
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 8, 8, 256),
+        target_width=1e-22,
+        auto_extend=True,
+        direct_five=True,
+    )
+    assert result["cutoff"]["final"] == 7
+    assert result["cutoff"]["sampled_budget"] == 272
+    assert result["total_shots"] == 273 and result["tail_mass"] < 1e-22
+    assert result["directed_five"] and result["split_eight"]
+    assert result["stratum_confidence"] == pytest.approx(1 - 0.05 / 5)
+    assert result["stop_reason"] == "budget_exhausted"
+
+
+def test_auto_cutoff_charges_added_exact_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    def model(program):
+        return stim.DetectorErrorModel(
+            f"error(0.2) L1\nerror(0.1) L0\ndetector D{program.graph.num_detectors - 1}"
+        )
+
+    monkeypatch.setattr(strata, "_model", model)
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    result = qec.estimate_surgery_stratified(
+        plan,
+        expected="0",
+        noise=0.001,
+        shots_by_order=(3,),
+        target_width=1e-4,
+        auto_extend=True,
+    )
+    assert result["cutoff"]["final"] == 2 and result["tail_mass"] == 0
+    assert [s["shots"] for s in result["strata"]] == [1, 1, 1]
+    assert result["total_shots"] == 3 and result["strata"][2]["exact"]
+
+
+def test_auto_cutoff_noop_and_insufficient_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    opts = dict(expected="0", noise=1e-6, shots_by_order=(1, 80), target_width=0.1)
+    unchanged = qec.estimate_surgery_stratified(plan, auto_extend=True, **opts)
+    assert unchanged.pop("cutoff")["final"] == 1
+    assert unchanged == qec.estimate_surgery_stratified(plan, **opts)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("budget check must precede replay")
+
+    monkeypatch.setattr(strata._Layout, "_replay_flips", forbidden)
+    for certify in (False, True):
+        with pytest.raises(ValueError, match="auto_extend requires more shots"):
+            qec.estimate_surgery_stratified(
+                plan,
+                expected="0",
+                noise=1e-6,
+                shots_by_order=(1,),
+                auto_extend=True,
+                certify_triples=certify,
+                target_width=1e-5,
+            )
+    with pytest.raises(ValueError, match="requires target_width"):
+        qec.estimate_surgery_stratified(
+            plan, expected="0", noise=0, shots_by_order=(1,), auto_extend=True
+        )
+    with pytest.raises(ValueError, match="auto_extend must be boolean"):
+        qec.estimate_surgery_stratified(plan, auto_extend=1, **opts)

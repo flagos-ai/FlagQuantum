@@ -2657,6 +2657,53 @@ Time-uniform intervals can be wider than fixed-sample intervals. The
 confidence guarantee concerns coverage at the stopping time. The
 empirical point estimate may be biased by stopping. Decide on the
 desired precision before running comparisons.
+### Extending the cutoff before staged sampling
+
+If the omitted tail alone exceeds the requested full width, no amount
+of sampling at that cutoff can meet the target. Set `auto_extend=True`
+with `target_width` to select a higher cutoff before allocating shots.
+For example, start with the distance-seven plan and a budget specified
+only through order five.
+
+```python
+result = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, direct_five=True,
+    target_width=1.25e-18, auto_extend=True,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 73728),
+    batch_shots=2048, seed=2041,
+)
+print(result["cutoff"], result["tail_mass"])
+print(result["total_shots"], result["target_met"], result["stop_reason"])
+```
+
+This example moves from order five to six. The tail falls from about
+3.56e-18 to 1.88e-21. A target of 1e-22 requires order seven. The
+reduced tail leaves room for statistical uncertainty, but the available
+shots may still be insufficient to meet the requested precision.
+
+The estimator computes the original overflow probability using the
+independent mechanism rates. If it exceeds the target, grow the range
+of the Poisson-binomial recurrence geometrically and sum back from the
+overflow bin to find the first higher order with a tail strictly below
+the target. Recompute the masses at that cutoff. This avoids subtracting
+a nearly unit cumulative probability from one. The cutoff and the
+simultaneous error allocation are fixed before the first random draw.
+
+The original `shots_by_order` remains in the result. New sampled orders
+share the existing pool. Each new order initially requires one draw,
+unless certified. Charge exact singleton enumeration against the same
+budget. If the original sampled pool cannot fund one draw per order,
+release unused allowances from exact and certified orders within the
+original cap. An optional extra fourth-order subgroup requires a spare
+draw. A `ValueError` before replay indicates insufficient budget if
+even the minimum allocation cannot fit. The cap excludes orders above
+the number of active mechanisms.
+
+When requested, `cutoff` reports the initial and final orders, the
+original `initial_tail` and the resulting `sampled_budget` before early
+stopping. The final tail is `tail_mass`. When the original tail already
+fits, only this diagnostic is added. Omitting `auto_extend` keeps the
+explicit cutoff and the previous output format.
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to

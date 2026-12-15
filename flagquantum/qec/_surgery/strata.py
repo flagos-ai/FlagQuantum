@@ -45,6 +45,30 @@ def _masses(p: _Floats, stop: int) -> tuple[list[float], float]:
     return mass, tail
 
 
+def _extend_cutoff(
+    p: _Floats, cutoff: int, target: float, limit: int
+) -> tuple[list[float], float]:
+    """Find the first sufficient cutoff without subtracting from unity.
+
+    Grow the overflow recurrence geometrically. Sum backwards from the
+    overflow bin so very small omitted masses retain their precision.
+    Re-evaluate at the chosen order to match an explicit cutoff.
+    """
+    stop = cutoff
+    while stop < limit:
+        stop = min(limit, 2 * stop + 1)
+        masses, tail = _masses(p, stop)
+        if tail >= target:
+            continue
+        while stop > cutoff + 1 and tail + masses[stop] < target:
+            tail += masses[stop]
+            stop -= 1
+        masses, tail = _masses(p, stop)
+        if tail < target:
+            return masses, tail
+    raise ValueError("auto_extend requires more shots to cover the omitted tail")
+
+
 def _interval(hits: int, n: int, alpha: float) -> tuple[float, float]:
     """Equal-tailed Clopper-Pearson limits, including the endpoints."""
     from scipy.special import betainccinv, betaincinv
@@ -311,6 +335,7 @@ def estimate_surgery_stratified(
     direct_five: bool = False,
     adaptive: bool = False,
     target_width: float | None = None,
+    auto_extend: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -347,6 +372,9 @@ def estimate_surgery_stratified(
         target_width: Positive absolute full width at most one. Enables staged
             allocation with time-uniform confidence sequences in place of
             a separate pilot. Stop at the target or the sampled budget cap.
+        auto_extend: With target_width, extend the cutoff before sampling
+            if the omitted tail exceeds the target. Share the original
+            budget across all sampled orders, including the new ones.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -362,6 +390,8 @@ def estimate_surgery_stratified(
         per sampled group. total_shots includes pilots, whereas strata
         report inference counts only. With target_width, stages records
         cumulative looks and target_met reports success including the tail.
+        With auto_extend, cutoff reports the initial and final orders and
+        the initial tail. shots_by_order preserves the original request.
     """
     import stim
 
@@ -382,6 +412,10 @@ def estimate_surgery_stratified(
         type(target_width) not in (int, float) or not 0 < target_width <= 1
     ):
         raise ValueError("target_width must be in (0, 1]")
+    if type(auto_extend) is not bool:
+        raise ValueError("auto_extend must be boolean")
+    if auto_extend and target_width is None:
+        raise ValueError("auto_extend requires target_width")
     bound_four = bound_four or direct_five
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
@@ -427,7 +461,18 @@ def estimate_surgery_stratified(
     if np.any(p >= 1):
         raise ValueError("stratification requires mechanism probabilities below one")
     budgets = shots_by_order[: len(ids) + 1]
-    masses, tail = _masses(p[ids], len(budgets) - 1)
+    initial = len(budgets) - 1
+    cap = sum(budgets)
+    masses, tail = _masses(p[ids], initial)
+    initial_tail = tail
+    if auto_extend and target_width is not None and tail > target_width:
+        # At most three positive orders can cost zero via the certificate.
+        limit = min(len(ids), cap - 1 + (3 if certify_triples else 0))
+        masses, tail = _extend_cutoff(p[ids], initial, target_width, limit)
+    added = len(masses) - len(budgets)
+    # A placeholder reserves one draw for each new order. It never
+    # increases the replay cap, even when a singleton is enumerated.
+    budgets += (1,) * added
     checked = [i for i, x in enumerate(expected) if x != "*"]
     target = np.array([int(expected[i]) for i in checked], dtype=np.uint8)
     sim = stim.TableauSimulator(seed=seed)
@@ -452,6 +497,24 @@ def estimate_surgery_stratified(
     proved = bool(certificate and certificate["certified"])
     if proved:
         exact[1:4] = [True] * 3
+    pool = sum(budgets[k] for k in range(initial + 1) if not exact[k])
+    if added:
+        # An added singleton costs one replay, a certified row costs none.
+        pool -= sum(
+            sizes[k]
+            for k in range(initial + 1, len(budgets))
+            if exact[k] and not (proved and 1 <= k <= 3)
+        )
+        # Preserve the original effective budget when possible. If it
+        # cannot fund one draw per order, release unused exact budgets.
+        if pool < exact.count(False):
+            pool = cap - sum(
+                size
+                for k, size in enumerate(sizes)
+                if exact[k] and not (proved and 1 <= k <= 3)
+            )
+        if pool < exact.count(False):
+            raise ValueError("auto_extend requires more shots for the expanded orders")
     four = None
     effects = None
     if (
@@ -470,7 +533,9 @@ def estimate_surgery_stratified(
                 model,
                 p,
                 certificate["lanes"][0]["windows"],
-                split_eight and budgets[4] >= 2,
+                split_eight
+                and (budgets[4] >= 2 or added > 0)
+                and pool > exact.count(False),
                 bound_four,
             )
     five = None
@@ -603,7 +668,6 @@ def estimate_surgery_stratified(
         if row["subgroup"] == "length_eight":
             eight_count = row["shots"]
 
-    pool = sum(budgets[k] for k in range(len(budgets)) if not exact[k])
     first_stage = 0
     if target_width is not None and sampled:
         first_stage = 1
@@ -668,6 +732,18 @@ def estimate_surgery_stratified(
             else {}
         ),
         **sequential,
+        **(
+            {
+                "cutoff": dict(
+                    initial=initial,
+                    final=len(masses) - 1,
+                    initial_tail=initial_tail,
+                    sampled_budget=pool,
+                )
+            }
+            if auto_extend
+            else {}
+        ),
         **({"directed_five": five is not None} if direct_five else {}),
         **(
             {"bound_four": four is not None and four.support is not None}
