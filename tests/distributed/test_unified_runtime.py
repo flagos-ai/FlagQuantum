@@ -279,12 +279,52 @@ def _exercise_balance() -> None:
         destroy_torch_distributed()
 
 
+def test_resident_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("stim")
+    monkeypatch.setenv("FQ_TEST_BATCH_MODE", "resident")
+    assert "resident-ok" in _launch("tests.distributed.test_unified_runtime")
+
+
 if __name__ == "__main__":
     import torch.distributed as dist
 
     from tests.integration.test_unified_runtime import request
 
     mode = os.getenv("FQ_TEST_BATCH_MODE", "explicit")
+    if mode == "resident":
+        from unittest.mock import patch
+
+        from flagquantum.errors import ValidationError
+        from flagquantum.runtime.workflow import Workflow
+
+        with UnifiedRuntime("cpu").session() as runtime:
+            group = dist.group.WORLD
+            rank = dist.get_rank()
+            with (
+                patch.object(Workflow, "run", side_effect=RuntimeError("injected")),
+                pytest.raises(RuntimeError if rank == 0 else ValidationError),
+            ):
+                runtime.run(**request())
+            for shots in (129, 257):
+                from dataclasses import replace
+
+                result = runtime.run(
+                    **request(),
+                    sparse=replace(_plan(11), shots=shots),
+                    logical=True,
+                    circuit_pauli=CircuitPauli(),
+                )
+                assert dist.group.WORLD is group
+                if rank == 0:
+                    assert (
+                        result.report["sparse_memory"]["bases"]["x"]["shots"] == shots
+                    )
+                    assert result.report["verification"]["fidelity"] > 0.999999
+                else:
+                    assert result is None
+        assert not dist.is_initialized()
+        print("resident-ok")
+        raise SystemExit(0)
     if mode == "balance":
         _exercise_balance()
         raise SystemExit(0)

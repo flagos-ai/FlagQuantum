@@ -175,9 +175,9 @@ _LOCAL_REPLAY: ContextVar[bool] = ContextVar("local_replay", default=False)
 
 
 @contextmanager
-def _local_replay_after_training() -> Iterator[None]:
+def _local_replay_after_training(*, resident: bool = False) -> Iterator[None]:
     """Ignore stale launcher rank counts only during post-training CPU replay."""
-    if dist.is_initialized():
+    if dist.is_initialized() and not (resident or _LOCAL_REPLAY.get()):
         raise RuntimeError("Close the training process group before local replay")
     token = _LOCAL_REPLAY.set(True)
     try:
@@ -194,7 +194,11 @@ def resolve_distributed_backend_policy(
     """Resolve development/production distributed backend policy from env."""
 
     if _LOCAL_REPLAY.get() and env is None and profile is None:
-        env = {"WORLD_SIZE": "1", _LOCAL_WORLD_SIZE_ENV: "1"}
+        env = {
+            "WORLD_SIZE": "1",
+            _LOCAL_WORLD_SIZE_ENV: "1",
+            _PROFILE_ENV: "development",
+        }
     requested = _normalize_profile(profile or _env(_PROFILE_ENV, env))
     resolved_profile = _auto_profile(env) if requested == "auto" else requested
     local_world_size = max(

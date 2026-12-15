@@ -141,3 +141,15 @@ def test_requested_cuda_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     with pytest.raises(ValidationError, match="CUDA"):
         UnifiedRuntime("cuda").run(**kwargs)
+
+
+def test_session_lifetime() -> None:
+    pytest.importorskip("stim")
+    with UnifiedRuntime("cpu").session() as runtime:
+        with pytest.raises(ValidationError, match="nest"), runtime.session():
+            pass
+        first = runtime.run(**request())
+        second = runtime.run(**request())
+        assert first.report["deployment"] == second.report["deployment"]
+    with pytest.raises(ValidationError, match="closed"):
+        runtime.run(**request())

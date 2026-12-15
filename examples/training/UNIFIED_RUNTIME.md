@@ -29,6 +29,54 @@ Launch distributed runs explicitly with torchrun. The runtime owns its
 process group and rejects an already initialized group. Sampling and the
 final deployment checks run on CPU. Only rank zero writes files.
 
+## Reuse a process group
+
+For sequential requests, save this example as `repeat.py` in the repository
+root and run `python -m torch.distributed.run --standalone --nproc-per-node=2 repeat.py`.
+Set the device to `cuda` for two local GPUs.
+
+```python
+from examples.training.sharded_twin_routing import training_workflow
+from examples.training.unified_runtime import calibration_views
+from flagquantum.compiler import CouplingMap
+from flagquantum.compute.remote.package import CloudBackendProfile
+from flagquantum.runtime.unified import MemoryPlan, SparsePlan, UnifiedRuntime
+
+route, memory = calibration_views(17)
+backend = CloudBackendProfile(
+    provider="quafu", name="fixture", n_qubits=3, coupling_map=CouplingMap.line(3)
+)
+with UnifiedRuntime("cpu").session() as runner:
+    for shots in (129, 257):
+        result = runner.run(
+            training_workflow(),
+            initial={"theta": 0.4, "phi": 0.2},
+            steps=4,
+            backend=backend,
+            twin=route,
+            memory_twin=memory,
+            memory=MemoryPlan(distance=3, rounds=2, shots=129, pilot_shots=64),
+            sparse=SparsePlan(distance=5, rounds=3, shots=shots),
+        )
+        if result is not None:
+            print(result.report["sparse_memory"]["bases"]["x"]["shots"])
+```
+
+Rank zero prints 129 and 257. All ranks must enter the session and call
+`run` in the same order. The session owns one group until context exit.
+It shares device setup and the group, while each request trains anew and
+builds its own decoders. A tuning cache can be configured separately.
+Nested sessions and calls on a closed session are rejected.
+
+During rank-zero verification the other ranks wait for a success or
+failure signal. A replay exception reaches the originating rank and
+peers receive a validation error. Handle failures on every rank before
+continuing. The group timeout still applies to replay. Process death,
+transport faults and exceptions in caller code outside `run` are outside
+this agreement. The ordinary one-shot call still closes the group before
+verification. For latency measurements time the entire call externally,
+including the final agreement and any application output.
+
 ## Data flow and ownership
 
 | Stage | Input | Output and owner |
