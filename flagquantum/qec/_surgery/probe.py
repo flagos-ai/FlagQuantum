@@ -116,6 +116,13 @@ class _Program:
         self.rounds, self.tail = _ticks(c if noise else c.without_noise())
 
     @cached_property
+    def detector_widths(self) -> tuple[int, ...]:
+        """Match the detector-bearing rounds consumed by both native paths."""
+        return tuple(
+            f.num_detectors for f in [*self.rounds, self.tail] if f.num_detectors
+        )
+
+    @cached_property
     def frame_plan(self) -> Any:
         try:
             from flagquantum.simulation.stabilizer import _embedded_stim
@@ -161,6 +168,8 @@ class _Probe:
             cache=program.cache,
             backend="native" if self._fused else program.backend,
         )
+        if self.decoder.backend == "native":
+            self.decoder.prewarm(program.detector_widths)
         self.offset = 0
         self.counts = counts
         self._widths: list[int] = []

@@ -2664,3 +2664,65 @@ rows cover the complete circuit and drain for 300 batches per run.
 Packed inputs are prepared in advance. Fused service includes simulation.
 Graph and stream construction and hardware communication are excluded.
 These measurements do not establish a feedback deadline.
+
+### Preparing native windows before detector input
+
+Native and fused surgery probes prepare matchers when a probe is created.
+A program caches the sizes of detector-bearing rounds, including the
+tail. The planner uses those sizes and the graph's reach constraint to
+enumerate the same commit boundaries as online decoding. The final
+drain is included. Preparation never simulates shots, advances a frame
+or consumes a detector result. It leaves the input buffer, prediction
+and matching counters untouched.
+
+A private native stream can call `stream.prewarm(widths)` before its
+first round. Supply a tuple describing every round that will be pushed,
+including zero widths if empty rounds will be pushed explicitly. The
+return value is the number of cache hits and new builds during planning.
+Both contribute to the worker's graph cache counters. Streams that skip
+this call continue to build windows on demand. No public option changes.
+
+Preparation stops before exceeding 64 windows or the worker's edge
+budget. A zero budget disables preparation. An unretained suffix,
+a different schedule or intervening eviction can cause online builds.
+The exact window key is checked on every decision. Preparation does
+not reserve memory for shot buffers or remove input capacity checks.
+If the VM creates a probe during execution, that stage pays the setup
+cost. Only calls after probe construction benefit from preparation.
+
+#### Paired native replay against f31051df
+
+These are ARM64 CPU timings in microseconds for one injection shot at
+noise 0.001 with a nine-round window and three-round commits. Each row
+compares the previous and prepared streams on the same packets. Values
+are medians of three empirical P95s using the higher order statistic.
+Fresh graphs use 100 shots per run and retained graphs use 300, after
+ten warmups. Order alternates and seeds repeat across runs.
+
+| Distance | Graph | Phase | Previous | Prepared |
+| ---: | --- | --- | ---: | ---: |
+| 3 | Fresh | Setup | 0.708 | 773.792 |
+| 3 | Fresh | First committing push | 272.500 | 3.417 |
+| 3 | Fresh | Service through drain | 1047.541 | 16.042 |
+| 3 | Fresh | Setup plus service | 1048.166 | 785.958 |
+| 3 | Retained | Setup | 0.209 | 0.750 |
+| 3 | Retained | First committing push | 1.250 | 1.209 |
+| 3 | Retained | Service through drain | 8.084 | 7.958 |
+| 3 | Retained | Setup plus service | 8.250 | 8.583 |
+| 5 | Fresh | Setup | 2.084 | 11323.166 |
+| 5 | Fresh | First committing push | 834.625 | 9.333 |
+| 5 | Fresh | Service through drain | 11353.375 | 83.250 |
+| 5 | Fresh | Setup plus service | 11354.292 | 11375.041 |
+| 5 | Retained | Setup | 0.250 | 1.334 |
+| 5 | Retained | First committing push | 3.584 | 3.542 |
+| 5 | Retained | Service through drain | 40.500 | 40.375 |
+| 5 | Retained | Setup plus service | 40.708 | 41.625 |
+
+The first committing push is part of service. Setup includes stream
+construction and matcher preparation. The total measures setup through
+drain directly. Separate percentiles are not additive. Timing excludes
+graph creation, schedule extraction, input generation, teardown and
+hardware communication. All four windows at distance three and seven
+windows at distance five fit the default budget. Fresh prepared streams
+built no matchers during service. This shifts work to setup and does
+not establish a hardware deadline.

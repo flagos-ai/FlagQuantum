@@ -160,6 +160,7 @@ class _Stream:
                 self._record = ext.push_record
                 self._sparse = ext.push_sparse
                 self._stats = ext.stream_stats
+                self._prewarm = ext.prewarm_stream
                 self._component_stats = ext.component_stats
             except (ImportError, AttributeError) as exc:
                 raise CapabilityError(
@@ -245,6 +246,15 @@ class _Stream:
             self._update(self._sparse(self._stream, events.tobytes(), width))
         except BufferError as exc:
             raise CapabilityError(str(exc)) from exc
+
+    def prewarm(self, widths: tuple[int, ...]) -> tuple[int, int]:
+        """Prepare a native stream from its complete schedule. Return hits and builds."""
+        if self.backend != "native":
+            raise CapabilityError("window prewarming requires native matching")
+        hits, builds = self._prewarm(self._stream, widths)
+        self.cache.local.hits += hits
+        self.cache.local.builds += builds
+        return hits, builds
 
     def matching_stats(self) -> dict[str, int]:
         """Count shot windows requiring any solve, fully reused windows and empty windows."""

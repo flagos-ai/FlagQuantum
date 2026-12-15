@@ -402,6 +402,8 @@ struct Window {
     std::vector<size_t> destinations;
 };
 
+constexpr size_t window_limit = 64;
+
 struct WindowGraph {
     size_t labels, budget, retained = 0;
     std::vector<std::vector<Edge>> rows;
@@ -419,10 +421,12 @@ struct WindowGraph {
         }
     }
 
-    std::shared_ptr<Window> get(size_t left, size_t stop, size_t right, size_t& hits, size_t& builds) {
+    std::shared_ptr<Window> get(size_t left, size_t stop, size_t right, size_t& hits,
+                                size_t& builds, size_t remaining = SIZE_MAX) {
         Key key(left, stop, right);
         for (auto it = windows.begin(); it != windows.end(); ++it) {
             if ((*it)->key == key) {
+                if ((*it)->edges > remaining) return nullptr;
                 ++hits;
                 windows.splice(windows.begin(), windows, it);
                 return windows.front();
@@ -460,6 +464,7 @@ struct WindowGraph {
                         local.observables.push_back(pos->second);
                     }
                 }
+                if (edges.size() == remaining) return nullptr;
                 edges.push_back(std::move(local));
             }
         }
@@ -474,7 +479,7 @@ struct WindowGraph {
         if (budget && w->edges <= budget) {
             w->partition(detectors, edges);
             w->index_pairs(detectors, edges);
-            while (windows.size() >= 64 || retained > budget - w->edges) {
+            while (windows.size() >= window_limit || retained > budget - w->edges) {
                 retained -= windows.back()->edges;
                 windows.pop_back();
             }
@@ -689,6 +694,42 @@ struct Stream {
             total += width;
         }
         return total;
+    }
+
+    // Plan only from public round sizes. No detector data, shot buffers,
+    // corrections or stream positions are touched. Keep a prefix that can
+    // coexist in the LRU, including the final drain when it fits.
+    std::pair<size_t, size_t> prewarm(const std::vector<size_t>& rounds) {
+        if (start || !widths.empty()) throw std::invalid_argument("stream already started");
+        if (packet_width(rounds) != graph->rows.size()) {
+            throw std::invalid_argument("incomplete detector schedule");
+        }
+        if (!shots || !graph->budget) return {0, 0};
+        size_t left = 0, visible = 0, remaining = graph->budget;
+        size_t found = 0, built = 0;
+        std::deque<size_t> pending;
+        auto prepare = [&](size_t offset) {
+            if (!offset) return true;
+            if (found + built == window_limit) return false;
+            auto w = graph->get(left, left + offset, left + visible, found, built, remaining);
+            if (!w) return false;
+            remaining -= w->edges;
+            return true;
+        };
+        for (auto width : rounds) {
+            visible += width;
+            pending.push_back(width);
+            while (pending.size() >= window) {
+                auto offset = ready(pending, left, visible);
+                if (offset == SIZE_MAX) break;
+                if (!prepare(offset)) return {found, built};
+                left += offset;
+                visible -= offset;
+                pending.erase(pending.begin(), pending.begin() + commit);
+            }
+        }
+        prepare(visible);
+        return {found, built};
     }
 
     // Check the complete packet before committing its first round. A fixed
@@ -946,6 +987,42 @@ PyObject* create_stream(PyObject*, PyObject* args) {
     }
 }
 
+bool read_widths(PyObject* widths, std::vector<size_t>& rounds) {
+    for (Py_ssize_t i = 0; i < PyTuple_Size(widths); ++i) {
+        auto n = PyLong_AsSsize_t(PyTuple_GetItem(widths, i));
+        if (PyErr_Occurred()) return false;
+        if (n < 0) {
+            PyErr_SetString(PyExc_ValueError, "negative detector width");
+            return false;
+        }
+        rounds.push_back(n);
+    }
+    return true;
+}
+
+PyObject* prewarm_stream(PyObject*, PyObject* args) {
+    PyObject *capsule, *widths;
+    if (!PyArg_ParseTuple(args, "OO!", &capsule, &PyTuple_Type, &widths)) return nullptr;
+    auto s = static_cast<Stream*>(PyCapsule_GetPointer(capsule, stream_name));
+    if (!s) return nullptr;
+    try {
+        std::vector<size_t> rounds;
+        if (!read_widths(widths, rounds)) return nullptr;
+        std::pair<size_t, size_t> counts;
+        {
+            DetachedThread detached;
+            std::lock_guard<std::mutex> lock(s->graph->mutex);
+            counts = s->prewarm(rounds);
+        }
+        return Py_BuildValue("(nn)", static_cast<Py_ssize_t>(counts.first),
+                             static_cast<Py_ssize_t>(counts.second));
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    } catch (const std::exception& e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
 enum class Input { Dense, Packed, Record, Sparse };
 
 PyObject* advance_impl(PyObject* args, Input mode) {
@@ -979,18 +1056,7 @@ PyObject* advance_impl(PyObject* args, Input mode) {
     }
     try {
         std::vector<size_t> rounds;
-        if (packed) {
-            for (Py_ssize_t i = 0; i < PyTuple_Size(widths); ++i) {
-                auto n = PyLong_AsSsize_t(PyTuple_GetItem(widths, i));
-                if (PyErr_Occurred()) {
-                    return nullptr;
-                }
-                if (n < 0) {
-                    return PyErr_Format(PyExc_ValueError, "negative detector width");
-                }
-                rounds.push_back(n);
-            }
-        }
+        if (packed && !read_widths(widths, rounds)) return nullptr;
         std::vector<std::pair<const uint8_t*, size_t>> buffers;
         size_t fired = 0;
         if (mode == Input::Record) {
@@ -1196,6 +1262,7 @@ PyObject* component_stats(PyObject*, PyObject* stream) {
 }
 
 PyMethodDef methods[] = {
+    {"prewarm_stream", prewarm_stream, METH_VARARGS, "Compile a cacheable window prefix."},
     {"push_sparse", push_sparse, METH_VARARGS, "Push sorted shot and detector pairs."},
     {"component_stats", component_stats, METH_O, "Return solves, reuses, partially reused windows and direct pairs."},
     {"stream_stats", stream_stats, METH_O, "Return solved, reused and empty shot windows."},
