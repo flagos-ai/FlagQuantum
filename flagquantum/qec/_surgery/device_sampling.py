@@ -21,6 +21,39 @@ def _cdf(weights: NDArray[np.float64]) -> NDArray[np.float64]:
     return cumulative / np.where(total > 0, total, 1.0)
 
 
+def _compact_cdf(
+    weights: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.int64], NDArray[np.int32]]:
+    """Keep the first edge at each distinct positive cumulative probability."""
+    # Normalize in the original order before dropping plateaus. This
+    # preserves the exact thresholds used by right-sided binary search.
+    cdf = _cdf(weights)
+    keep = cdf > 0
+    keep[:, 1:] &= cdf[:, 1:] > cdf[:, :-1]
+    offsets = np.empty(len(cdf) + 1, dtype=np.int64)
+    offsets[0] = 0
+    np.cumsum(keep.sum(axis=1), out=offsets[1:])
+    return cdf[keep], offsets, np.nonzero(keep)[1].astype(np.int32)
+
+
+def _select_edge(
+    cdf: torch.Tensor,
+    offsets: torch.Tensor,
+    edges: torch.Tensor,
+    state: torch.Tensor,
+    u: torch.Tensor,
+    depth: int,
+) -> torch.Tensor:
+    """Search only the reachable state's nonempty interval."""
+    low, high = offsets[state], offsets[state + 1] - 1
+    for _ in range(depth):
+        mid = (low + high) // 2
+        advance = cdf[mid] <= u
+        low = torch.where(advance, mid + 1, low)
+        high = torch.where(advance, high, mid)
+    return edges[low].long()
+
+
 def _select(cdf: torch.Tensor, rows: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
     """Binary search one conditional CDF per draw without expanding the table."""
     low = torch.zeros_like(rows)
@@ -88,9 +121,15 @@ class _SamplingTables:
             self.table = upload(eight.table)
             self.rank = upload(eight.rank)
             self.threshold = eight.n
-            self.next_edge = tuple(
-                upload(_cdf(suffix[eight.table] * eight.totals))
+            transitions = [
+                tuple(
+                    upload(part)
+                    for part in _compact_cdf(suffix[eight.table] * eight.totals)
+                )
                 for suffix in reversed(eight.suffixes)
+            ]
+            self.next_edge, self.edge_offsets, self.edge_ids = zip(
+                *transitions, strict=True
             )
             self.valid = upload(eight.valid)
             self.offsets = upload(eight.offsets)
@@ -158,8 +197,20 @@ class _DeviceSampler:
     def _eight(self, n: int) -> torch.Tensor:
         state = torch.zeros(n, device=self.device, dtype=torch.long)
         columns = []
-        for cdf in self.tables.next_edge:
-            edge = _select(cdf, state, self._uniform(n))
+        for cdf, offsets, ids in zip(
+            self.tables.next_edge,
+            self.tables.edge_offsets,
+            self.tables.edge_ids,
+            strict=True,
+        ):
+            edge = _select_edge(
+                cdf,
+                offsets,
+                ids,
+                state,
+                self._uniform(n),
+                (self.tables.table.shape[1] - 1).bit_length(),
+            )
             columns.append(edge)
             state = self.tables.table[state, edge]
         edges = torch.stack(columns, dim=1)
@@ -247,10 +298,14 @@ class _DeviceSampler:
 
     def _pack(self, n: int, key: tuple[int, ...]) -> torch.Tensor:
         ids = self.draw(n, key[0], key[-1])
+        packed = self._pack_effects(ids)
+        self.records += len(ids)
+        return packed
+
+    def _pack_effects(self, ids: torch.Tensor) -> torch.Tensor:
         packed = self.tables.effects.index_select(0, ids[:, 0])
         for column in ids.T[1:]:
             packed.bitwise_xor_(self.tables.effects.index_select(0, column))
-        self.records += len(ids)
         return packed
 
     def draw_batch(

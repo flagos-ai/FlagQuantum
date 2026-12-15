@@ -351,3 +351,43 @@ def test_cuda_batch_stream_across_devices(monkeypatch):
     ):
         results[0].pop(k)
     assert results[0] == cpu
+
+
+def test_compact_path_cdf_preserves_right_boundaries():
+    weights = np.array(
+        [[0, 0, 0, 0, 0], [0, 1, 0, 3, 0], [1, 1, 1, 1, 1]], dtype=np.float64
+    )
+    dense = torch.from_numpy(device_sampling._cdf(weights))
+    cdf, offsets, edges = map(torch.from_numpy, device_sampling._compact_cdf(weights))
+    assert offsets.tolist() == [0, 0, 2, 7]
+    assert edges.tolist() == [1, 3, 0, 1, 2, 3, 4]
+    for i in (1, 2):
+        u = torch.tensor(
+            [0, 0.2, 0.25, 0.4, 0.8, np.nextafter(1.0, 0.0)], dtype=torch.float64
+        )
+        got = device_sampling._select_edge(
+            cdf, offsets, edges, torch.full_like(u, i, dtype=torch.long), u, 3
+        )
+        assert torch.equal(got, torch.searchsorted(dense[i], u, right=True))
+
+
+@pytest.mark.gpu
+def test_fused_effect_packing():
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from types import SimpleNamespace
+
+    from flagquantum.qec._surgery.triton_sampling import _TritonSampler
+
+    for width in (1, 91, 513):
+        effects = (
+            torch.arange(9 * width, device="cuda").to(torch.uint8).reshape(9, width)
+        )
+        sampler = SimpleNamespace(tables=SimpleNamespace(effects=effects))
+        for order in (4, 5):
+            ids = torch.arange(17 * order, device="cuda").view(order, 17).remainder(9).T
+            assert torch.equal(
+                _TritonSampler._pack_effects(sampler, ids),
+                _DeviceSampler._pack_effects(sampler, ids),
+            )

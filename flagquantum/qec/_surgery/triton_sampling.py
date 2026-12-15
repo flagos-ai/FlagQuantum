@@ -155,6 +155,8 @@ def _compact(source, ends, out, order: tl.constexpr, tile: tl.constexpr):
 @triton.jit
 def _paths(
     cdfs,
+    edge_offsets,
+    edge_ids,
     draws,
     table,
     offsets,
@@ -172,12 +174,11 @@ def _paths(
     row = tl.where(offset < n, offset, 0).to(tl.int64)
     state = row * 0
     for k in tl.static_range(4):
-        start = state * width
-        index = _search(
-            cdfs[k], start, start + width - 1, tl.load(draws[k] + row), edge_depth
-        )
-        state = tl.load(table + index)
-        edge = index - start
+        low = tl.load(edge_offsets[k] + state)
+        high = tl.load(edge_offsets[k] + state + 1) - 1
+        index = _search(cdfs[k], low, high, tl.load(draws[k] + row), edge_depth)
+        edge = tl.load(edge_ids[k] + index).to(tl.int64)
+        state = tl.load(table + state * width + edge)
         low = tl.load(offsets + edge)
         high = tl.load(offsets + edge + 1) - 1
         pos = _search(
@@ -186,8 +187,33 @@ def _paths(
         tl.store(out + 4 * row + k, tl.load(valid + pos), offset < n)
 
 
+@triton.jit
+def _xor_effects(
+    ids, effects, output, size, width, order: tl.constexpr, tile: tl.constexpr
+):
+    """Gather and XOR one packed byte per lane without intermediate rows."""
+    pos = tl.program_id(0).to(tl.int64) * tile + tl.arange(0, tile)
+    valid = pos < size
+    row = pos // width
+    column = pos % width
+    value = tl.full((tile,), 0, tl.uint8)
+    for k in tl.static_range(order):
+        mechanism = tl.load(ids + row * order + k, valid, 0)
+        value = value ^ tl.load(effects + mechanism * width + column, valid, 0)
+    tl.store(output + pos, value, valid)
+
+
 class _TritonSampler(_DeviceSampler):
     """Keep the original random stream and compact accepted rows in order."""
+
+    def _pack_effects(self, ids: torch.Tensor) -> torch.Tensor:
+        effects = self.tables.effects
+        width = effects.shape[1]
+        packed = effects.new_empty((len(ids), width))
+        _xor_effects[(triton.cdiv(packed.numel(), 256),)](
+            ids.contiguous(), effects, packed, packed.numel(), width, ids.shape[1], 256
+        )
+        return packed
 
     def _candidates(self, n: int, order: int) -> torch.Tensor:
         four = order == 4
@@ -255,7 +281,9 @@ class _TritonSampler(_DeviceSampler):
         width = self.tables.table.shape[1]
         # Preserve the four original RNG launches and the final matrix draw.
         _paths[(triton.cdiv(n, 128),)](
-            tuple(self.tables.next_edge),
+            self.tables.next_edge,
+            self.tables.edge_offsets,
+            self.tables.edge_ids,
             tuple(self._uniform(n) for _ in range(4)),
             self.tables.table,
             self.tables.offsets,

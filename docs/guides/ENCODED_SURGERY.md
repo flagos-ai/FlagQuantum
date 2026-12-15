@@ -2442,7 +2442,12 @@ print(sampling["hits"], sampling["misses"], sampling["bytes"])
 
 The process-wide LRU holds at most eight entries and 128 MiB of tensor
 storage across all CUDA devices, independently of host preparations and
-matching tables. A large mixed-order partition can evict other entries.
+matching tables. The four length-eight path distributions share the same
+compact layout for Torch and Triton. Each row stores only the first edge
+at each distinct positive cumulative probability. Normalization happens
+before compaction to preserve the original double-precision thresholds
+and right-sided search results. Rows with no completion mass are empty.
+A large mixed-order partition can evict other entries.
 Oversized tables are usable by the current estimate without retention.
 Concurrent misses for one key share one build. Uploads finish before
 publication, and each consumer records its stream on the shared tensors.
@@ -2596,8 +2601,9 @@ length-eight paths and resolve parallel mechanisms. Fifth-order draws
 include the mixture with one invisible mechanism. Device indexing and
 XOR pack the effects directly for the decoder. Rejection and variable
 mixture sizes still synchronize with the host. Ambiguous syndromes use
-native CPU retries. The length-eight sampler stores four double precision
-CDF tables indexed by state and edge, in addition to the transition table.
+native CPU retries. The length-eight sampler stores four compact double-precision
+CDFs with per-state offsets and original edge indices, in addition to
+the transition table.
 
 Set `sampling_kernel="triton"` alongside `sampling_device="cuda"` to
 fuse conditional binary searches, edge projection, ordering and rejection
@@ -2609,8 +2615,10 @@ accepted candidates. The Triton sampler computes a prefix sum within
 each tile of 128 proposals and uses cumulative tile counts to compact
 the accepted rows in order. Each rejection round reads its accepted
 count once to size the next draw. A stable sort groups fifth-order
-mixture rows and transfers both group boundaries together. Torch still
-packs the effects. The single-lane CUDA decoder uses the retry count
+mixture rows and transfers both group boundaries together. A Triton
+kernel gathers and XORs all four or five packed effects in one launch
+per batch without materializing intermediate packed rows. The single-lane
+CUDA decoder uses the retry count
 already returned by its summary for fixed-size retry selection.
 The fused path requires Triton and incurs a first-use compilation cost.
 Its report adds `sampling_kernel="triton"`.
