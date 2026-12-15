@@ -314,4 +314,29 @@ def test_native_certificate_has_separate_memory_and_disk_keys() -> None:
     native = [dict(_WINDOWS[0], backend="native")]
     assert cache.apply(_graph(), _EDGES, native, second) == baseline
     assert first.cdf is not second.cdf
-    assert len({eight_disk._identity(key, b"test") for key in cache.entries}) == 2
+    for tag in (b"test", b"rotated", b"another release"):
+        slots = {
+            key.native: eight_disk._identity(key, tag)[0] % eight_disk._SLOTS
+            for key in cache.entries
+        }
+        assert slots[True] == (slots[False] + 1) % eight_disk._SLOTS
+
+
+def test_alternating_backends_reuse_disk_proofs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
+    native = [dict(_WINDOWS[0], backend="native")]
+    for windows in (_WINDOWS, native):
+        _ProofCache().apply(_graph(), _EDGES, windows, _law())
+
+    def fail(*args: object) -> None:
+        pytest.fail("rebuilt a proof after changing matching backends")
+
+    monkeypatch.setattr(eight_cache, "_certify_eight", fail)
+    for windows in (_WINDOWS, native):
+        assert 0 < _ProofCache().apply(_graph(), _EDGES, windows, _law()) < 1
+    assert len(list(tmp_path.glob("surgery-eight_proofs_disk/*.fqe"))) == 2
+    qec.invalidate_surgery_cache(version=qec.surgery_cache_info()["version"])
+    assert qec.prune_surgery_cache()["removed"] == 2

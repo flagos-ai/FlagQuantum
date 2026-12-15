@@ -65,7 +65,14 @@ def _identity(key: _Key, tag: bytes) -> bytes:
             repr((edge.detectors, edge.observables, edge.probability.hex())).encode()
         )
     digest.update(key.totals)
-    return digest.digest()
+    # Keep the slot encoded in the identity for pruning. Adjacent slots
+    # prevent alternating solvers from repeatedly evicting each other.
+    placement = hashlib.sha256(key.totals)
+    placement.update(repr((key.edges, key.windows)).encode())
+    slot = (placement.digest()[0] + int(key.native)) % _SLOTS
+    # Reserve the low two bits for placement, keeping 254 fingerprint bits.
+    identity = digest.digest()
+    return bytes([(identity[0] & 0xFC) | slot]) + identity[1:]
 
 
 def _record(path: Path, key: bytes | None = None) -> tuple[bytes, bytes, bytes] | None:

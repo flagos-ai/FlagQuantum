@@ -2741,11 +2741,16 @@ print(info["eight_proofs"], info["eight_proofs_disk"])
 A process loading an existing record reports a memory miss and a disk
 hit. A memory hit skips the disk lookup. The disk key includes the
 proof inputs above, the format revision, the FlagQuantum release and
-generation, and the NumPy, SciPy and PyMatching versions. Local memory
+generation, NumPy and SciPy versions, and the PyMatching version or
+native solver revision. Local memory
 epochs and random seeds do not enter the disk key.
 
 The `surgery-eight_proofs_disk` directory holds four direct-mapped
-`.fqe` slots. Each stores the residual mass fraction and four little-endian
+`.fqe` slots. The same grouped odds, edges and window cuts map to
+adjacent slots (wrapping at four) for PyMatching and native matching.
+Alternating the two backends preserves both records. Other workloads
+can still evict them. Older records in a different slot are rebuilt on
+demand. Each slot stores the residual mass fraction and four little-endian
 16-bit edge indices per surviving selection, up to 16 million selections.
 The limit is 128,000,144 bytes per slot including metadata. Allow extra
 space for temporary files during publication. The reader checks the
