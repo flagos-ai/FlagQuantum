@@ -2380,6 +2380,42 @@ for CPU semantic checks. The estimator rejects interpreter mode for
 a device request. Offline compilation and interpreter tests provide no
 device throughput measurements.
 
+#### Experimental FlagOS and FlagGems support
+
+Set `decoder_device="flagos"` with `matching_backend="native"` to select
+the current Torch-FL device through the platform registry. The vendor
+Triton driver must support that device, the kernel operations above and
+the current device index. Installing Torch-FL alone does not establish
+kernel compatibility. A missing platform raises a capability error.
+
+Independently, `effect_backend="flaggems"` requests strict registration
+of ATen `index_select` on the device reported by FlagGems. The default
+is `"numpy"`. For example, use the distance-seven single-lane plan with
+a successful triple certificate and directed fourth-order sampling.
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, shots_by_order=(1, 32, 32, 64, 513),
+    matching_backend="native", decoder_device="cpu", direct_four=True,
+    effect_backend="flaggems", batch_shots=127, seed=2041,
+)
+print(report["effect_vendor"], report["effect_device"], report["effect_records"])
+```
+
+The packed table is transferred once per call. Each batch gathers one
+row per selected fault and XORs the rows on device using PyTorch. Packed
+bytes return to the host before decoding. This applies to packed exact
+orders one and two and directed orders four and five. Ordinary sampling
+stays on CPU. A missing table or unavailable operator raises an error.
+`effect_records` counts rows gathered in this invocation, including pilot
+batches. A completed checkpoint can report zero. Operator registration
+and row counts alone do not establish vendor kernel execution or speedup.
+Use a device profiler to verify dispatch and account for transfers.
+
+Run `python -m pytest -q -rs tests/qec/test_surgery_flagos.py` on the
+target. Check the FlagGems and Torch-FL tests separately for skips.
+The Metal stub exercises PyTorch operations and estimator wiring only.
+
 For an end-to-end comparison, use identical per-order budgets, seed,
 noise, window, commit, batch size and sampling options. Keep separate
 checkpoints for different backends. Inspect `triple_certificate`,

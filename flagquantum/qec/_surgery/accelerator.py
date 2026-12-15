@@ -236,11 +236,20 @@ class _AcceleratorReplay(ABC):
 
 
 class _TritonReplay(_AcceleratorReplay):
-    """Use the current PyTorch CUDA device, including ROCm builds."""
+    """Use the current device of the selected platform runtime."""
+
+    platform = "cuda"
+    requirement = "a CUDA or ROCm device"
 
     def _prepare(self, pairs: NDArray[np.int32], plan: NDArray[np.int32]) -> None:
-        if not torch.cuda.is_available():
-            raise CapabilityError("Triton matching requires a CUDA or ROCm device")
+        from flagquantum.compute.local.registry import resolve_platform_device
+
+        try:
+            target = resolve_platform_device(self.platform)
+        except RuntimeError as exc:
+            raise CapabilityError(
+                f"Triton matching requires {self.requirement}: {exc}"
+            ) from exc
         if os.getenv("TRITON_INTERPRET") == "1":
             raise CapabilityError("disable TRITON_INTERPRET for device matching")
         try:
@@ -251,7 +260,9 @@ class _TritonReplay(_AcceleratorReplay):
             ) from exc
         if not hasattr(triton_match.tl, "gather"):
             raise CapabilityError("Triton matching requires triton.language.gather")
-        self.device = torch.device("cuda", torch.cuda.current_device())
+        self.device = torch.device(
+            target.type, torch.get_device_module(target).current_device()
+        )
         self.pairs = torch.from_numpy(pairs).to(self.device)
         self.plan = torch.from_numpy(plan).to(self.device)
         self.patterns = triton_match._patterns(self.device)
@@ -266,6 +277,13 @@ class _TritonReplay(_AcceleratorReplay):
             .cpu()
             .numpy()
         )
+
+
+class _FlagOSReplay(_TritonReplay):
+    """Require Torch-FL and a compatible vendor Triton driver."""
+
+    platform = "flagos"
+    requirement = "a FlagOS device"
 
 
 def _block_size(plan: NDArray[np.int32]) -> int:

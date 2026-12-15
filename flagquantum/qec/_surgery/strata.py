@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 from flagquantum.qec._surgery.allocation import _plan_allocation
 from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.checkpoint import _Checkpoint
+from flagquantum.qec._surgery.effect_lookup import _effect_lookup, _Lookup
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
@@ -248,7 +249,7 @@ class _Replay(_DecodingVM):
     prepared: list[tuple[_Bits, _Bits, Callable[[], tuple[_Bits, int]]]] | None = None
 
     def _matcher(self, program: _Program) -> _AcceleratorReplay:
-        from flagquantum.qec._surgery.accelerator import _TritonReplay
+        from flagquantum.qec._surgery.accelerator import _FlagOSReplay, _TritonReplay
         from flagquantum.qec._surgery.metal import _MetalReplay
 
         assert self.accelerators is not None
@@ -256,7 +257,11 @@ class _Replay(_DecodingVM):
             graph = program.graph
             if isinstance(graph, _NativeGraph):
                 graph = graph.materialize()
-            matcher = _TritonReplay if self.decoder_device == "cuda" else _MetalReplay
+            matcher = {
+                "mps": _MetalReplay,
+                "cuda": _TritonReplay,
+                "flagos": _FlagOSReplay,
+            }[self.decoder_device]
             self.accelerators[program] = matcher(
                 graph, program.detector_widths, self.window, self.commit
             )
@@ -340,7 +345,7 @@ def _sample_directed(
     layout: _Layout,
     plan: _Row,
     events: list[_Row],
-    effects: _Bits,
+    lookup: _Lookup,
     mismatch: int,
     reference: float,
     mass: float,
@@ -371,10 +376,7 @@ def _sample_directed(
     ) -> Iterator[tuple[_Bits, None]]:
         for start in range(0, n, batch):
             ids = draw(min(n - start, batch), rng)
-            packed = effects[ids[:, 0]] ^ effects[ids[:, 1]]
-            for col in range(2, order):
-                packed ^= effects[ids[:, col]]
-            yield packed, None
+            yield lookup(ids), None
 
     rows = []
     for i, (name, n, rate) in enumerate(groups):
@@ -470,8 +472,9 @@ def estimate_surgery_stratified(
     confidence: float = 0.95,
     matching_backend: str = "pymatching",
     decoder_workers: int = 1,
-    decoder_device: Literal["cpu", "mps", "cuda"] = "cpu",
+    decoder_device: Literal["cpu", "mps", "cuda", "flagos"] = "cpu",
     decoder_pipeline: bool = False,
+    effect_backend: Literal["numpy", "flaggems"] = "numpy",
     window: int = 9,
     commit: int = 3,
 ) -> _Row:
@@ -535,11 +538,13 @@ def estimate_surgery_stratified(
             Sampling and logical frame updates stay on the calling thread.
             May change on resume without changing the random streams.
         decoder_device: Use "cpu" by default, or experimental "mps" (Metal)
-            or "cuda" (Triton on CUDA or ROCm) for
+            "cuda" (Triton on CUDA or ROCm), or "flagos" (Torch-FL and Triton) for
             byte-aligned native windows. decoder_workers limits CPU retries.
             Ambiguous and oversized syndromes replay on native CPU.
         decoder_pipeline: Overlap native retries with the next accelerator batch
-            within a sampling group. Requires "mps" or "cuda".
+            within a sampling group. Requires an accelerator.
+        effect_backend: Select NumPy or strict FlagGems index_select for packed
+            exact and directed fault effects, independently of matching.
         window: Decoder window in rounds.
         commit: Committed rounds per decision.
 
@@ -624,15 +629,17 @@ def estimate_surgery_stratified(
         raise ValueError("decoder_workers must be between 1 and 10")
     if decoder_workers > 1 and matching_backend != "native":
         raise ValueError("multiple decoder_workers require native matching")
-    if decoder_device not in ("cpu", "mps", "cuda"):
-        raise ValueError("decoder_device must be cpu, mps or cuda")
+    if decoder_device not in ("cpu", "mps", "cuda", "flagos"):
+        raise ValueError("decoder_device must be cpu, mps, cuda or flagos")
+    if effect_backend not in ("numpy", "flaggems"):
+        raise ValueError("effect_backend must be numpy or flaggems")
     if decoder_device != "cpu" and matching_backend != "native":
         raise ValueError(f"{decoder_device} requires native matching")
     if type(decoder_pipeline) is not bool or (
         decoder_pipeline and decoder_device == "cpu"
     ):
         raise ValueError(
-            "decoder_pipeline must be boolean and requires mps or cuda when enabled"
+            "decoder_pipeline must be boolean and requires mps or cuda or flagos when enabled"
         )
     events = list(_emit_instructions(plan))
     if any(
@@ -768,13 +775,13 @@ def estimate_surgery_stratified(
         stage: int = 0,
     ) -> _Row:
         directed = four if k == 4 else five if k == 5 else None
-        if directed is not None and effects is not None:
+        if directed is not None and lookup is not None:
             return _sample_directed(
                 directed,
                 layout,
                 plan,
                 events,
-                effects,
+                lookup,
                 int((signs[0] < 0) ^ target[0]),
                 strata[0]["conditional_rate"],
                 masses[k],
@@ -796,7 +803,7 @@ def estimate_surgery_stratified(
             else None
         )
         law = _Count(p, k)
-        packed = effects is not None and exact[k] and k in (1, 2)
+        packed = lookup is not None and exact[k] and k in (1, 2)
         if packed and k == 2:
             starts = _pair_starts(len(ids))
         patterns = combinations(ids, k) if exact[k] and not packed else None
@@ -807,13 +814,12 @@ def estimate_surgery_stratified(
             for start in range(0, n, batch_shots):
                 count = min(batch_shots, n - start)
                 chosen = None
-                if packed and effects is not None:
+                if packed and lookup is not None:
                     if k == 1:
                         chosen = ids[start : start + count, None]
-                        bits = effects[chosen[:, 0]]
                     else:
                         chosen = ids[_pair_indices(starts, start, count)]
-                        bits = effects[chosen[:, 0]] ^ effects[chosen[:, 1]]
+                    bits = lookup(chosen)
                 else:
                     bits = np.zeros((count, len(p) // 8), dtype=np.uint8)
                     if patterns is None:
@@ -907,13 +913,17 @@ def estimate_surgery_stratified(
     layout.decoder_workers = decoder_workers
     layout.decoder_device = decoder_device
     layout.accelerators = {} if decoder_device != "cpu" else None
+    effect_info: _Row = {}
     with (
-        ThreadPoolExecutor(
-            max_workers=decoder_workers, thread_name_prefix="surgery-decode"
-        )
-        if decoder_workers > 1 or decoder_pipeline
-        else nullcontext()
-    ) as decoder_pool:
+        _effect_lookup(effects, effect_backend, effect_info) as lookup,
+        (
+            ThreadPoolExecutor(
+                max_workers=decoder_workers, thread_name_prefix="surgery-decode"
+            )
+            if decoder_workers > 1 or decoder_pipeline
+            else nullcontext()
+        ) as decoder_pool,
+    ):
         layout.decoder_pool = decoder_pool
         if not strata and exact[0]:
             strata.append(run_order(0, budgets[0], None))
@@ -1004,6 +1014,7 @@ def estimate_surgery_stratified(
         )
     return dict(
         **device_info,
+        **effect_info,
         strata=strata,
         **(
             {
