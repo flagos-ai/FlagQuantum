@@ -2942,6 +2942,51 @@ to be repeated. No work is saved before the first successful publication.
 Checkpoint files are independent of `FQ_SURGERY_CACHE_DIR` and survive
 cache invalidation. The fixed-budget pilot mode does not use checkpoints.
 
+### Forecasting remaining replay work
+
+Use a trusted checkpoint path or the complete staged result dictionary.
+Forecasting reads the last completed look without running the simulator
+or changing the checkpoint. Older checkpoints lack the planning settings.
+Pass the estimator result for those runs. The next saved look adds the
+settings automatically.
+
+```python
+forecast = qec.forecast_surgery_budget(
+    options["checkpoint"], target_width=2.35e-19,
+    shots_per_second=1_777_220 / 15.033446,
+)
+print(forecast["status"], forecast["additional_shots"],
+      forecast["additional_seconds"])
+```
+
+The example uses draws per CPU second measured on a previous segment.
+Measure local throughput for comparable work. Wall-clock throughput
+gives wall-clock seconds. Without a rate the time field is null.
+Startup and cache costs can dominate small extensions.
+
+The default target is the original interval width goal. An override
+only explores another goal. Keep the original target when resuming.
+The forecast holds empirical failure rates fixed, rounds projected hits
+and reuses the staged allocator, interval method and original tilt grid.
+Zero observed failures may lead to optimistic estimates. The forecast
+finds a passing partial stage under these assumptions. It cannot guarantee
+a minimum sample count or actual coverage of the planning goal.
+
+- `target_met` means the observed width already meets the requested goal.
+- `projected` gives additional draws from the current look, including any
+  unspent budget. Actual stopping is checked only at complete looks.
+  For an exhausted run eligible for extension, add these draws to the
+  previous cumulative `extra_shots`. Check the new width and forecast again.
+- `tail_floor` means the omitted probability mass prevents further
+  sampling from reaching the goal with this cutoff.
+- `projected_grid_floor` means the fixed odds tests leave too much
+  width at the observed rates even as sample counts grow. Rates may
+  change. Do not substitute a new grid in a running experiment.
+- `budget_limit` means no crossing was found within the replay cap.
+
+The last three statuses leave projected draws, width and time null.
+Only actual observations contribute to the estimator's confidence interval.
+
 ### Extending the cutoff before staged sampling
 
 If the omitted tail alone exceeds the requested full width, no amount

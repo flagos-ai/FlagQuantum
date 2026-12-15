@@ -37,6 +37,14 @@ def _identity(config: _Row) -> str:
     return hashlib.sha256(_encode(["surgery-stages-v1", versions, config])).hexdigest()
 
 
+def _decode(data: bytes) -> _Row:
+    record = json.loads(data)
+    state = record["state"]
+    if hashlib.sha256(_encode(state)).hexdigest() != record["sha256"]:
+        raise ValueError("checksum mismatch")
+    return state
+
+
 class _Checkpoint:
     """Commit completed stages atomically and reject stale writers."""
 
@@ -46,16 +54,21 @@ class _Checkpoint:
         self.history: list[_Row] = []
         self.strata: list[_Row] = []
         self.extra = extra or 0
+        self.forecast = dict(
+            target_width=config["target"],
+            confidence=config["confidence"],
+            tail_mass=config["tail"],
+            interval_method="tilted_odds_cs" if config["tilted"] else "beta_mixture_cs",
+            initial_pool=config["pool"],
+            shots_by_order=config["budgets"],
+        )
         self.previous = self._read()
         if self.previous is None:
             if self.extra:
                 raise ValueError("extra_shots requires an existing checkpoint")
             return
         try:
-            record = json.loads(self.previous)
-            state = record["state"]
-            if hashlib.sha256(_encode(state)).hexdigest() != record["sha256"]:
-                raise ValueError("checksum mismatch")
+            state = _decode(self.previous)
             if state["identity"] != self.key:
                 raise ValueError("incompatible configuration")
             self.history = state["stages"]
@@ -136,7 +149,11 @@ class _Checkpoint:
 
     def save(self, strata: list[_Row], history: list[_Row]) -> None:
         state = dict(
-            identity=self.key, extra_shots=self.extra, strata=strata, stages=history
+            identity=self.key,
+            forecast=self.forecast,
+            extra_shots=self.extra,
+            strata=strata,
+            stages=history,
         )
         data = _encode(
             dict(state=state, sha256=hashlib.sha256(_encode(state)).hexdigest())

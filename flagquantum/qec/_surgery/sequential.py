@@ -112,6 +112,12 @@ def _merge(row: _Row, delta: _Row) -> None:
         _merge(group, other)
 
 
+def _stage_size(used: int, remaining: int, groups: int) -> int:
+    """Grow by half, absorbing any remainder too small for a full look."""
+    size = min(remaining, max(groups, used // 2))
+    return remaining if remaining - size < groups else size
+
+
 def _stages(
     strata: list[_Row],
     pool: int,
@@ -170,9 +176,7 @@ def _stages(
         remaining = pool - used
         if width <= target or not remaining:
             break
-        size = min(remaining, max(len(groups), used // 2))
-        if remaining - size < len(groups):
-            size = remaining
+        size = _stage_size(used, remaining, len(groups))
         # Reserve one new draw per group. Compare marginal gains at
         # cumulative sample counts, not just within the next increment.
         plans = [

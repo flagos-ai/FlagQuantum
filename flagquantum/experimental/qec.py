@@ -18,6 +18,9 @@ from flagquantum.qec._surgery.execution import (
 from flagquantum.qec._surgery.execution import (
     validate_surgery_execution as validate_surgery_execution,
 )
+from flagquantum.qec._surgery.forecast import (
+    forecast_surgery_budget as forecast_surgery_budget,
+)
 from flagquantum.qec._surgery.importance import (
     estimate_surgery_importance as estimate_surgery_importance,
 )
@@ -56,6 +59,7 @@ __all__ = (
     "estimate_surgery_error",
     "estimate_surgery_importance",
     "estimate_surgery_stratified",
+    "forecast_surgery_budget",
     "optimize_surgery",
     "estimate_surgery_resources",
     "optimize_surgery_resources",
