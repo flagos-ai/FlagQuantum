@@ -42,6 +42,7 @@ from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
 from flagquantum.qec._surgery.scheduling import _Route, _select
 from flagquantum.qec._surgery.sequential import _stages
+from flagquantum.qec._surgery.six import _Six
 from flagquantum.qec._surgery.stream import _decode_ranges
 from flagquantum.qec._surgery.triples import _certify
 from flagquantum.qec._surgery.vm import _Row, _validate_decoder
@@ -439,9 +440,9 @@ def _directed_count(
 
 
 def _directed_groups(
-    law: _Four | _Five, reference: float, budget: int, eight_shots: int | None
+    law: _Four | _Five | _Six, reference: float, budget: int, eight_shots: int | None
 ) -> list[tuple[str, int, float]]:
-    order = 5 if isinstance(law, _Five) else 4
+    order = 6 if isinstance(law, _Six) else 5 if isinstance(law, _Five) else 4
     groups = [
         ("shortest" if order == 4 else "path_flip", 0, 1 - reference),
         ("other_visible" if order == 4 else "residual", budget, 0.0),
@@ -507,7 +508,7 @@ def _count_packed(
 
 
 def _sample_directed(
-    law: _Four | _Five,
+    law: _Four | _Five | _Six,
     layout: _Layout,
     plan: _Row,
     events: list[_Row],
@@ -528,7 +529,7 @@ def _sample_directed(
     queued: dict[tuple[int, ...], Callable[[], int]],
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
-    order = 5 if isinstance(law, _Five) else 4
+    order = 6 if isinstance(law, _Six) else 5 if isinstance(law, _Five) else 4
     groups = _directed_groups(law, reference, budget, eight_shots)
     rows = []
     for i, (name, n, rate) in enumerate(groups):
@@ -627,6 +628,7 @@ def estimate_surgery_stratified(
     refine_four: bool | Literal["pair", "direct"] = False,
     bound_eight: bool = False,
     direct_five: bool = False,
+    direct_six: bool = False,
     adaptive: bool = False,
     target_width: float | None = None,
     checkpoint: str | Path | None = None,
@@ -682,6 +684,9 @@ def estimate_surgery_stratified(
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.
+        direct_six: Request direct_five and condition order six on the
+            residual after projecting invisible mechanisms. Requires a
+            certified fifth-order partition when order six is sampled.
         adaptive: Without target_width, pool sampled budgets across orders and subgroups. Spend
             up to 1/32 on an independent pilot and use the rest for inference.
             Exact rows retain their original costs. Combine with direct_five
@@ -762,6 +767,9 @@ def estimate_surgery_stratified(
         raise ValueError("bound_four must be boolean")
     if type(direct_five) is not bool:
         raise ValueError("direct_five must be boolean")
+    if type(direct_six) is not bool:
+        raise ValueError("direct_six must be boolean")
+    direct_five = direct_five or direct_six
     if type(adaptive) is not bool:
         raise ValueError("adaptive must be boolean")
     if target_width is not None and (
@@ -1030,6 +1038,11 @@ def estimate_surgery_stratified(
                 include_five,
             )
             effects, four, five = _prepare(partition_key, build_partition)
+    six = None
+    if direct_six and len(budgets) > 6 and not exact[6]:
+        if five is None:
+            raise ValueError("direct_six requires a certified fifth-order partition")
+        six = _Six(five)
     if decoder_devices is not None and (
         four is None or layout.models[0][1].num_observables != 2
     ):
@@ -1063,7 +1076,7 @@ def estimate_surgery_stratified(
             raise CapabilityError(
                 "CUDA sampling_device requires an available CUDA device"
             )
-        six_rates = p if len(budgets) == 7 else None
+        six_rates = p if len(budgets) == 7 and six is None else None
         sampler_type = _DeviceSampler
         if sampling_kernel == "triton":
             from flagquantum.qec._surgery.triton_sampling import _TritonSampler
@@ -1077,6 +1090,7 @@ def estimate_surgery_stratified(
                 torch.device("cuda"),
                 partition_key=partition_key,
                 six_rates=six_rates,
+                six=six,
             )
         else:
             for index in decoder_devices:
@@ -1089,6 +1103,7 @@ def estimate_surgery_stratified(
                         device,
                         partition_key=partition_key,
                         six_rates=six_rates,
+                        six=six,
                     )
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
@@ -1107,7 +1122,7 @@ def estimate_surgery_stratified(
         pilot: bool = False,
         stage: int = 0,
     ) -> _Row:
-        directed = four if k == 4 else five if k == 5 else None
+        directed = {4: four, 5: five, 6: six}.get(k)
         if directed is not None and lookup is not None:
             return _sample_directed(
                 directed,
@@ -1246,6 +1261,8 @@ def estimate_surgery_stratified(
             four=four.shares.tolist() if four is not None else None,
             five=five.shares.tolist() if five is not None else None,
         )
+        if six is not None:
+            config["six"] = six.shares.tolist()
         if refine_four == "direct":
             config["conditional_four"] = conditional_four
         if sampling_workers:
@@ -1354,7 +1371,7 @@ def estimate_surgery_stratified(
             and group.width > 1
         ):
             reference = strata[0]["conditional_rate"]
-            for order, law in ((4, four), (5, five)):
+            for order, law in ((4, four), (5, five), (6, six)):
                 if law is None:
                     continue
                 groups = _directed_groups(law, reference, budgets[order], None)
@@ -1507,6 +1524,7 @@ def estimate_surgery_stratified(
             if bound_eight
             else {}
         ),
+        **({"directed_six": six is not None} if direct_six else {}),
         **({"directed_five": five is not None} if direct_five else {}),
         **(
             {"bound_four": four is not None and four.support is not None}

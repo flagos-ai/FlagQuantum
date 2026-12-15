@@ -2623,7 +2623,7 @@ native CPU retries. The length-eight sampler stores four compact double-precisio
 CDFs with per-state offsets and original edge indices, in addition to
 the transition table.
 
-Order six samples the full distribution conditional on exactly six
+By default, order six samples the full distribution conditional on exactly six
 faults. Each distinct mechanism subset has weight proportional to the
 product of its six odds. The host builds six normalized suffix tables
 from the same recurrence used for CPU draws. The device uses independent
@@ -2632,6 +2632,45 @@ inverse CDF, including mechanisms with no visible effect. The sampler
 skips zero-probability entries. Both kernels use Torch for these draws.
 The Triton path fuses the six effect lookups and XORs. The sixth-order
 row has one failure count and no directed subgroups.
+
+#### Directing sixth-order samples to unresolved cases
+
+Set `direct_six=True` on `estimate_surgery_stratified` or
+`SurgeryProcessPool.estimate` to request the fifth-order partition and
+sample only the unresolved part of order six. This option requires
+successful certification of the fifth-order partition when sampling
+order six. It works with fixed budgets, pilot allocation and staged
+stopping, including automatic extension to order six. For example:
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, direct_six=True,
+    shots_by_order=(1, 32, 32, 64, 65537, 196608, 262144),
+    batch_shots=8192, matching_backend="native",
+    decoder_device="cuda", decoder_devices=(0, 1), sampling_device="cuda",
+)
+print(report["directed_six"], report["strata"][6]["subgroups"])
+```
+
+A visible mechanism projects onto the detector component carrying the
+checked observable. Given six faults, three or fewer visible mechanisms
+are covered by the triple certificate. Four visible mechanisms can be
+paired with two distinct invisible ones, and five with one. The sampler
+uses the existing fourth- and fifth-order proofs for those projections.
+It keeps every six-visible subset in the sampled group. The relative
+weight of a projection includes the sum of products of odds over its
+possible invisible extensions.
+
+The three subgroups are `path_flip`, `residual` and `corrected`.
+Only `residual` consumes samples. Its mixture probabilities follow the
+conditional mass of each remaining class. Its failure count is a binomial
+observation within that group. Use the weighted `conditional_rate` and
+interval of the whole row to interpret order six. Dividing the raw
+failure count by the row budget ignores the two exact contributions.
+A smaller sixth-order interval may have little effect on the overall
+width when other orders dominate. Mixture selection also adds work.
+
+#### Triton sampling kernels
 
 Set `sampling_kernel="triton"` alongside `sampling_device="cuda"` to
 fuse conditional binary searches, edge projection, ordering and rejection

@@ -39,16 +39,16 @@ class _Five:
         suffix[-1] = 0
         for _ in range(5):
             suffix = suffix[eight.table] @ eight.totals
-        path = float(suffix[0])
+        self.path = float(suffix[0])
         distinct = _elementary(eight.totals, 5)
         # Invisible mechanisms cannot repeat any of the four visible ones.
         # Resolve the exact and sampled pieces using the fourth-order law.
         lifted = _elementary(odds) * self.hidden_p.sum() * four.shares
-        self.mix = np.array([distinct - path, lifted[1], lifted[3]])
-        flip = path + lifted[0]
+        self.mix = np.array([distinct - self.path, lifted[1], lifted[3]])
+        flip = self.path + lifted[0]
         residual = self.mix.sum()
         self.shares = np.array([flip, residual, total - flip - residual]) / total
-        self.acceptance = 120 * (distinct - path) / self.visible_p.sum() ** 5
+        self.acceptance = 120 * (distinct - self.path) / self.visible_p.sum() ** 5
 
     def other(self, n: int, rng: np.random.Generator) -> _Ids:
         # Mixing in proportion to conditional mass gives one IID binomial
@@ -62,7 +62,11 @@ class _Five:
                 result[rows, 4] = rng.choice(
                     self.hidden, len(rows), p=self.hidden_p / self.hidden_p.sum()
                 )
-        rows = np.flatnonzero(kind == 0)
+        self.fill_visible(result, np.flatnonzero(kind == 0), rng)
+        return result
+
+    def fill_visible(self, result: _Ids, rows: _Ids, rng: np.random.Generator) -> None:
+        n = len(result)
         probs = self.visible_p / self.visible_p.sum()
         while len(rows):
             size = min(4 * n, max(16, int(1.1 * len(rows) / self.acceptance)))
@@ -74,7 +78,6 @@ class _Five:
             accepted = ids[keep][: len(rows)]
             result[rows[: len(accepted)]] = accepted
             rows = rows[len(accepted) :]
-        return result
 
 
 def _build_five(four: _Four, p: _Weights) -> _Five | None:

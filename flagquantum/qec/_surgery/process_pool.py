@@ -222,6 +222,7 @@ class SurgeryProcessPool:
         batch_shots: int = 512,
         seed: int = 2026,
         confidence: float = 0.95,
+        direct_six: bool = False,
         adaptive: bool = False,
         target_width: float | None = None,
         auto_extend: bool = False,
@@ -235,6 +236,7 @@ class SurgeryProcessPool:
 
         Uses native matching, CUDA sampling, pipelined retries and the same
         batch-indexed streams as explicit devices in estimate_surgery_stratified.
+        Set direct_six=True to sample only the unresolved sixth-order mass.
         Set adaptive=True for independent pilot allocation or target_width
         for sequential stopping. In both cases ranks claim batches on demand.
         The budget length selects the initial order. With target_width,
@@ -258,6 +260,7 @@ class SurgeryProcessPool:
             noise=noise,
             shots_by_order=shots_by_order,
             direct_four=True,
+            direct_six=direct_six,
             direct_five=len(shots_by_order) >= 6,
             split_eight=split_eight,
             bound_four=bound_four,

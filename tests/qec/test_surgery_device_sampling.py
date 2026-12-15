@@ -112,10 +112,32 @@ def test_tensor_law(monkeypatch):
             )
             assert not four.after[path[:, :-1], path[:, 1:]].all(axis=1).any()
 
+    six = strata._Six(five)
+    assert six.shares.sum() == pytest.approx(1)
+    assert (six.shares > 0).all()
+    directed = _DeviceSampler(four, five, effects, torch.device("cpu"), six=six)
+    directed.generator.manual_seed(483)
+    for ids in (
+        six.other(8192, np.random.default_rng(483)),
+        directed.draw(8192, 6, 1).numpy(),
+    ):
+        assert (np.diff(np.sort(ids, axis=1), axis=1) > 0).all()
+        edges = four.ids[ids]
+        visible = (edges >= 0).sum(1)
+        assert visible.min() >= 4
+        expected = np.array([six.mix[2:].sum(), six.mix[1], six.mix[0]]) / six.mix.sum()
+        np.testing.assert_allclose(
+            np.bincount(visible, minlength=7)[4:] / len(ids), expected, atol=0.025
+        )
+        assert (five.eight.terminal(edges[visible == 5, :5]) < 0).all()
+        assert four.support.contains(edges[visible == 4, :4]).all()
+
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("order", [4, 5, 6])
-def test_cuda_replay(monkeypatch, order):
+@pytest.mark.parametrize(
+    "order,directed", [(4, False), (5, False), (6, False), (6, True)]
+)
+def test_cuda_replay(monkeypatch, order, directed):
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
@@ -124,6 +146,8 @@ def test_cuda_replay(monkeypatch, order):
 
     plan = _plan(7, 2)
     opts = dict(_options(), matching_backend="native", decoder_workers=2)
+    if directed:
+        opts["direct_six"] = True
     if order == 6:
         opts["shots_by_order"] += (4097,)
     if order == 4:
@@ -176,7 +200,7 @@ def test_cuda_replay(monkeypatch, order):
             yield ids
 
     monkeypatch.setattr(strata, "_draw_batches", replay)
-    if order == 6:
+    if order == 6 and not directed:
 
         def force(self, bits, rng):
             assert self.k == 6
@@ -191,7 +215,7 @@ def test_cuda_replay(monkeypatch, order):
 
         monkeypatch.setattr(strata._Count, "force", force)
     ref = run(plan, **opts)
-    if order == 6:
+    if order == 6 and not directed:
         assert result["strata"][6].pop("packed_effects")
         assert not ref["strata"][6].pop("packed_effects")
     assert not saved
@@ -477,3 +501,54 @@ def test_six_suffix_matches_host_inverse_cdf():
     )
     np.testing.assert_array_equal(ids, expected)
     assert (p[ids] > 0).all() and (np.diff(ids, axis=1) > 0).all()
+
+
+def test_six_partition_matches_enumeration():
+    """Exhaust all subsets with synthetic known four- and five-edge classes."""
+    from itertools import combinations
+    from types import SimpleNamespace
+
+    weights = np.arange(1, 12, dtype=float)
+    weights /= weights.sum()
+    visible = range(7)
+    path4 = (0, 1, 2, 3)
+    tie4 = (1, 2, 3, 4)
+    path5 = (0, 1, 2, 3, 4)
+
+    def weight(ids):
+        return np.prod(weights[list(ids)])
+
+    four = np.zeros(4)
+    for subset in combinations(range(len(weights)), 4):
+        k = (
+            2
+            if subset[-1] >= 7
+            else 0
+            if subset == path4
+            else 3
+            if subset == tie4
+            else 1
+        )
+        four[k] += weight(subset)
+    five = SimpleNamespace(
+        visible_p=weights[:7],
+        hidden_p=weights[7:],
+        four=SimpleNamespace(shares=four / four.sum()),
+        path=weight(path5),
+        mix=[sum(weight(ids) for ids in combinations(visible, 5) if ids != path5)],
+    )
+    law = strata._Six(five)
+    masses = np.zeros(3)
+    mix = np.zeros(4)
+    for subset in combinations(range(len(weights)), 6):
+        projected = tuple(i for i in subset if i < 7)
+        mass = weight(subset)
+        if len(projected) < 4:
+            masses[2] += mass
+        elif projected in (path4, path5):
+            masses[0] += mass
+        else:
+            masses[1] += mass
+            mix[3 if projected == tie4 else 6 - len(projected)] += mass
+    np.testing.assert_allclose(law.shares, masses / masses.sum(), rtol=1e-13)
+    np.testing.assert_allclose(law.mix, mix, rtol=1e-13)

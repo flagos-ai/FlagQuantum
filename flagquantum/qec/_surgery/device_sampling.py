@@ -13,10 +13,11 @@ from flagquantum.qec._surgery.five import _Five
 from flagquantum.qec._surgery.four import _Four
 from flagquantum.qec._surgery.four_bound import _Support
 from flagquantum.qec._surgery.paths import _Count
+from flagquantum.qec._surgery.six import _Six
 
 
 def _six_ids(negative_suffix: torch.Tensor, uniforms: torch.Tensor) -> torch.Tensor:
-    """Invert the six conditional suffix CDFs in descending count order."""
+    """Invert the conditional suffix CDFs in descending count order."""
     start = torch.zeros(uniforms.shape[1], device=uniforms.device, dtype=torch.long)
     columns = []
     for row, u in zip(negative_suffix, uniforms, strict=True):
@@ -94,6 +95,7 @@ class _SamplingTables:
         effects: NDArray[np.uint8],
         device: torch.device,
         six_rates: NDArray[np.float64] | None = None,
+        six: _Six | None = None,
     ):
         self.device = device
         tensors = []
@@ -108,7 +110,14 @@ class _SamplingTables:
 
         self.effects = upload(effects)
         self.six = None
-        if six_rates is not None:
+        self.six_mix = None
+        self.hidden_pair = None
+        if six is not None:
+            self.six_mix = upload(_cdf(six.mix))
+            self.six = upload(six.visible)
+            if six.hidden is not None:
+                self.hidden_pair = upload(six.hidden)
+        elif six_rates is not None:
             self.six = upload(-np.stack(_Count(six_rates, 6).suffix[:0:-1]))
         self.ids = upload(four.ids)
         self.first = upload(four.first)
@@ -185,6 +194,7 @@ class _DeviceSampler:
         *,
         partition_key: Hashable | None = None,
         six_rates: NDArray[np.float64] | None = None,
+        six: _Six | None = None,
     ):
         if device.type == "cuda" and device.index is None:
             device = torch.device("cuda", torch.cuda.current_device())
@@ -193,13 +203,13 @@ class _DeviceSampler:
         self.records = 0
 
         def build() -> _SamplingTables:
-            return _SamplingTables(four, five, effects, device, six_rates)
+            return _SamplingTables(four, five, effects, device, six_rates, six)
 
         if device.type != "cuda" or partition_key is None:
             self.tables = build()
         else:
             self.tables = _sampling_tables.get(
-                (partition_key, device, six_rates is not None), build
+                (partition_key, device, six_rates is not None, six is not None), build
             )
             # An eviction may release the last reference while a consumer's
             # kernels on another stream are still using these allocations.
@@ -303,8 +313,37 @@ class _DeviceSampler:
         for k in range(3):
             yield torch.nonzero(kind == k).flatten()
 
+    def _directed_six(self, n: int) -> torch.Tensor:
+        t = self.tables
+        assert t.six_mix is not None and t.six is not None
+        kind = torch.searchsorted(t.six_mix, self._uniform(n), right=True)
+        ids = torch.empty((n, 6), device=self.device, dtype=torch.long)
+        for k in range(4):
+            rows = torch.nonzero(kind == k).flatten()
+            count = len(rows)
+            if not count:
+                continue
+            if k == 0:
+                ids[rows] = t.visible[_six_ids(t.six, self._uniform(6, count))]
+            elif k == 1:
+                ids[rows, :5] = self._residual(count, 5)
+                ids[rows, 5] = t.hidden[
+                    torch.searchsorted(t.hidden_cdf, self._uniform(count), right=True)
+                ]
+            else:
+                assert t.hidden_pair is not None
+                ids[rows, :4] = (
+                    self._residual(count, 4) if k == 2 else self._eight(count)
+                )
+                ids[rows, 4:] = t.hidden[
+                    _six_ids(t.hidden_pair, self._uniform(2, count))
+                ]
+        return ids
+
     def draw(self, n: int, order: int, subgroup: int) -> torch.Tensor:
         if order == 6:
+            if self.tables.six_mix is not None:
+                return self._directed_six(n)
             assert self.tables.six is not None
             return _six_ids(self.tables.six, self._uniform(6, n))
         if order == 4:
