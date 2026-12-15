@@ -222,6 +222,9 @@ class SurgeryProcessPool:
         batch_shots: int = 512,
         seed: int = 2026,
         confidence: float = 0.95,
+        refine_four: bool | Literal["pair"] = False,
+        bound_eight: bool = False,
+        tilted: bool | Literal["multiscale"] = False,
         direct_six: bool = False,
         adaptive: bool = False,
         target_width: float | None = None,
@@ -236,6 +239,8 @@ class SurgeryProcessPool:
 
         Uses native matching, CUDA sampling, pipelined retries and the same
         batch-indexed streams as explicit devices in estimate_surgery_stratified.
+        Set refine_four="pair" for paired anchor proposals, bound_eight=True
+        for eight-edge correction proofs or tilted=True for staged odds tests.
         Set direct_six=True to sample only the unresolved sixth-order mass.
         Set adaptive=True for independent pilot allocation or target_width
         for sequential stopping. In both cases ranks claim batches on demand.
@@ -260,6 +265,9 @@ class SurgeryProcessPool:
             noise=noise,
             shots_by_order=shots_by_order,
             direct_four=True,
+            refine_four=refine_four,
+            bound_eight=bound_eight,
+            tilted=tilted,
             direct_six=direct_six,
             direct_five=len(shots_by_order) >= 6,
             split_eight=split_eight,

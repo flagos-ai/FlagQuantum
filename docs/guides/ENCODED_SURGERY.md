@@ -2605,8 +2605,7 @@ The sampler requires a certified single lane with two observables and a
 directed partition for orders four and five when requested. To sample
 order six, keep `direct_five=True` and append a seventh budget entry,
 for example `shots_by_order=(1, 32, 32, 64, 65537, 196608, 262144)`.
-Leave `sampling_workers`,
-`effect_backend`, `refine_four` and `bound_eight` at their defaults.
+Leave `sampling_workers` and `effect_backend` at their defaults.
 For adaptive allocation or staged stopping, supply an explicit
 `decoder_devices` tuple, even for a single GPU. CUDA can extend the
 cutoff through order six with `auto_extend=True`. Higher cutoffs and
@@ -2632,6 +2631,43 @@ inverse CDF, including mechanisms with no visible effect. The sampler
 skips zero-probability entries. Both kernels use Torch for these draws.
 The Triton path fuses the six effect lookups and XORs. The sixth-order
 row has one failure count and no directed subgroups.
+
+#### Refining fourth-order CUDA draws
+
+Both the estimator and the single-host process pool accept
+`refine_four=True` for the first-edge compatibility test and
+`refine_four="pair"` for the additional second-edge test. The
+conditional index selected by `"direct"` remains CPU-only. Use
+`bound_eight=True` independently to exclude certified corrections
+from the length-eight group. For example, inside a CUDA pool:
+
+```python
+report = pool.estimate(
+    plan, expected="0", noise=1e-6, seed=2041,
+    shots_by_order=(1, 32, 32, 64, 209715201),
+    batch_shots=100000, sampling_kernel="triton",
+    direct_six=True, refine_four="pair", bound_eight=True,
+    target_width=1e-19, auto_extend=True,
+)
+print(report["paired_four"], report["bound_eight"], report["target_met"])
+```
+
+The host computes the same proof and subgroup masses as in CPU
+sampling. Inspect the returned flags to check which tests succeeded.
+The device draws either three successors of the first edge or two
+successors of a pair starting at the same detector. It excludes overlap
+before resolving parallel mechanisms. The Triton kernel filters and
+compacts projected proposals in draw order. For a successful eight-edge
+proof the device selects a surviving word by its cumulative weight and
+resolves all four original mechanisms conditionally. The same restrictions
+apply to lifted fifth- and sixth-order draws.
+
+Each device stores its own tables. A successful eight-edge proof adds
+16 bytes per surviving word. The proof cache is independent of sampling
+tables, so rebuilding the partition and uploading the residual can still
+cost time on repeated calls. Compare complete estimates at the same
+width target. For staged runs the pool also accepts `tilted=True` or
+`tilted="multiscale"` to use the corresponding odds tests.
 
 #### Directing sixth-order samples to unresolved cases
 

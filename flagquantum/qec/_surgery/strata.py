@@ -674,7 +674,7 @@ def estimate_surgery_stratified(
             "pair" also checks compatibility with the second edge and
             reports whether the stronger cover was used in paired_four.
             "direct" requests conditional draws on that cover and reports
-            actual use in conditional_four.
+            actual use in conditional_four. CUDA supports True and "pair".
         bound_eight: Request bound_four and try to certify corrections
             on eight-edge paths by triangle contraction and strict costs.
             Enumerates up to 16 million projected selections before sampling.
@@ -850,11 +850,10 @@ def estimate_surgery_stratified(
         or not direct_four
         or ((adaptive or target_width is not None) and decoder_devices is None)
         or checkpoint is not None
-        or refine_four
-        or bound_eight
+        or refine_four == "direct"
     ):
         raise ValueError(
-            "CUDA sampling_device requires CUDA decoding, directed budgets, default effects and no CPU sampling workers, refinements or checkpoints. Adaptive sampling requires decoder_devices"
+            "CUDA sampling_device requires CUDA decoding, directed budgets, default effects and no CPU sampling workers, direct anchor indices or checkpoints. Adaptive sampling requires decoder_devices"
         )
     if sampling_workers and not direct_four:
         raise ValueError("sampling_workers requires directed sampling")

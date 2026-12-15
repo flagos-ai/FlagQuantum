@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from flagquantum.qec._surgery.byte_cache import _ByteCache
 from flagquantum.qec._surgery.five import _Five
 from flagquantum.qec._surgery.four import _Four
+from flagquantum.qec._surgery.four_anchor import _Anchor
 from flagquantum.qec._surgery.four_bound import _Support
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.six import _Six
@@ -126,9 +127,29 @@ class _SamplingTables:
         self.acceptance = four.acceptance
         self.support_keys = None
         self.pairs = None
-        if four.support is not None:
-            if not isinstance(four.support, _Support):
-                raise ValueError("device sampling does not support anchor proposals")
+        self.anchor = None
+        if isinstance(four.support, _Anchor):
+            support = four.support
+            if support.direct is not None:
+                raise ValueError(
+                    "device sampling does not support direct anchor indices"
+                )
+            # First N rows select a star. Remaining rows name a repeated
+            # pair, whose last two edges use the full suffix after b.
+            size = len(support.first)
+            self.anchor = upload(support.proposal / support.proposal[-1])
+            self.lead = upload(np.r_[np.arange(size), support.a])
+            self.second = upload(np.r_[np.arange(size), support.b])
+            values = np.vstack((support.cdf, support.full))
+            values /= np.where(values[:, -1:] > 0, values[:, -1:], 1.0)
+            self.successors = upload(values)
+            self.links = upload(support.links)
+            self.ordered = upload(support.order)
+            self.starts = upload(support.first)
+            self.other = upload(support.other)
+            self.stop = upload(support.stop)
+            self.paired = support.paired
+        elif isinstance(four.support, _Support):
             self.pairs = upload(four.support.pairs)
             width = len(four.first)
             self.support_keys = upload(
@@ -146,9 +167,13 @@ class _SamplingTables:
         self.probs = upload(probs)
         eight = four.eight
         self.split = eight is not None
+        self.residual = None
         if eight is not None:
             if eight.residual is not None:
-                raise ValueError("device sampling does not support bound_eight")
+                assert eight.cdf is not None
+                # At most 2048 projected edges. Copy the read-only certificate.
+                self.residual = upload(eight.residual.astype(np.int16))
+                self.residual_cdf = upload(eight.cdf / eight.cdf[-1])
             self.table = upload(eight.table)
             self.rank = upload(eight.rank)
             self.threshold = eight.n
@@ -230,6 +255,11 @@ class _DeviceSampler:
         return state
 
     def _eight(self, n: int) -> torch.Tensor:
+        if self.tables.residual is not None:
+            rows = torch.searchsorted(
+                self.tables.residual_cdf, self._uniform(n), right=True
+            )
+            return self._resolve(self.tables.residual[rows].long())
         state = torch.zeros(n, device=self.device, dtype=torch.long)
         columns = []
         for cdf, offsets, ids in zip(
@@ -248,7 +278,10 @@ class _DeviceSampler:
             )
             columns.append(edge)
             state = self.tables.table[state, edge]
-        edges = torch.stack(columns, dim=1)
+        return self._resolve(torch.stack(columns, dim=1))
+
+    def _resolve(self, edges: torch.Tensor) -> torch.Tensor:
+        n = len(edges)
         low, high = self.tables.offsets[edges], self.tables.offsets[edges + 1] - 1
         u = self._uniform(n, 4)
         for _ in range(self.tables.depth):
@@ -257,6 +290,36 @@ class _DeviceSampler:
             low = torch.where(advance, mid + 1, low)
             high = torch.where(advance, high, mid)
         return self.tables.valid[low]
+
+    def _anchor_edges(self, n: int) -> torch.Tensor:
+        """Draw in detector order, counting overlapping proposals only once."""
+        t = self.tables
+        assert t.anchor is not None
+        size = len(t.starts)
+        k = torch.searchsorted(t.anchor, self._uniform(n), right=True)
+        repeat = k >= size
+        a, row = t.lead[k], t.second[k]
+        suffix = row + repeat.long() * size
+        draws = _select(t.successors, suffix[:, None], self._uniform(n, 3))
+        draws[:, 0] = torch.where(repeat, row, draws[:, 0])
+        b, c, d = draws.sort(1).values.T
+        keep = (a < b) & (b < c) & (c < d)
+        star = t.links[a, b] & t.links[a, c] & t.links[a, d]
+        stop = t.stop[a]
+        earliest = torch.minimum(torch.minimum(t.other[a], t.other[b]), stop)
+        silent = (t.starts[c] == t.starts[d]) | (
+            earliest == torch.minimum(t.starts[c], stop)
+        )
+        keep &= ~repeat | (~star & silent)
+        if t.paired:
+            keep &= ((t.starts[a] == t.starts[b]) & silent) | (
+                t.links[b, c] & t.links[b, d]
+            )
+        edges = t.ordered[torch.stack((a, b, c, d), dim=1)]
+        path = edges.gather(1, t.steps[edges].argsort(dim=1))
+        keep &= ~t.after[path[:, :-1], path[:, 1:]].all(1)
+        keep &= self._terminal(edges) < t.threshold
+        return edges[keep]
 
     def _four_candidates(self, n: int) -> torch.Tensor:
         block = torch.searchsorted(self.tables.blocks, self._uniform(n), right=True)
@@ -300,13 +363,18 @@ class _DeviceSampler:
         acceptance = (
             self.tables.acceptance if order == 4 else self.tables.five_acceptance
         )
+        anchored = order == 4 and self.tables.anchor is not None
         chunks = []
         remaining = n
         while remaining:
-            accepted = self._rejection_step(n, remaining, order, acceptance)
+            if anchored:
+                accepted = self._anchor_edges(_proposal_size(n, remaining, acceptance))
+            else:
+                accepted = self._rejection_step(n, remaining, order, acceptance)
             chunks.append(accepted[:remaining])
             remaining -= len(chunks[-1])
-        return torch.cat(chunks)
+        ids = torch.cat(chunks)
+        return self._resolve(ids) if anchored else ids
 
     @staticmethod
     def _groups(kind: torch.Tensor) -> Iterator[torch.Tensor]:

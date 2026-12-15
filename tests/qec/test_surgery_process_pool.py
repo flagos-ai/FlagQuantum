@@ -260,7 +260,17 @@ def test_real_pool():
                 assert report["stop_reason"] == "budget_exhausted"
                 assert report["total_shots"] == 3075
         sixth = dict(opts, shots_by_order=(1, 32, 32, 64, 1025, 1024, 1025))
-        for policy in ({}, {"adaptive": True}, {"target_width": 1e-19}):
+        for policy in (
+            {},
+            {"adaptive": True},
+            {"target_width": 1e-19},
+            {
+                "target_width": 1e-19,
+                "refine_four": "pair",
+                "bound_eight": True,
+                "tilted": True,
+            },
+        ):
             report6 = pool.estimate(plan, **sixth, direct_six=True, **policy)
             ref6 = qec.estimate_surgery_stratified(
                 plan,
@@ -281,6 +291,9 @@ def test_real_pool():
                     and row["strata"][6]["subgroups"][1]["shots"] > 0
                 )
             assert report6 == ref6
+            if policy.get("bound_eight"):
+                assert report6["paired_four"] and report6["bound_eight"]
+                assert report6["interval_method"] == "tilted_odds_cs"
         explicit = pool.estimate(plan, **sixth, target_width=1e-19)
         assert explicit["strata"][6]["packed_effects"]
         assert explicit["tail_mass"] < 1e-19 < report["tail_mass"]

@@ -153,6 +153,82 @@ def _compact(source, ends, out, order: tl.constexpr, tile: tl.constexpr):
 
 
 @triton.jit
+def _anchors(
+    choices,
+    uniforms,
+    lead,
+    second,
+    successors,
+    starts,
+    other,
+    stop,
+    links,
+    ordered,
+    steps,
+    after,
+    rank,
+    table,
+    out,
+    counts,
+    n,
+    width,
+    threshold,
+    paired: tl.constexpr,
+    depth: tl.constexpr,
+    tile: tl.constexpr,
+):
+    """Filter projected proposals before resolving parallel mechanisms."""
+    offset = tl.program_id(0) * tile + tl.arange(0, tile)
+    row = tl.where(offset < n, offset, 0).to(tl.int64)
+    k = tl.load(choices + row)
+    repeat = k >= width
+    a = tl.load(lead + k)
+    base = tl.load(second + k)
+    low = (base + tl.where(repeat, width, 0)) * width
+    draws = ()
+    for j in tl.static_range(3):
+        u = tl.load(uniforms + 3 * row + j)
+        draws += (_search(successors, low, low + width - 1, u, depth) - low,)
+    b = tl.where(repeat, base, draws[0])
+    c, d = draws[1], draws[2]
+    b, c = tl.minimum(b, c), tl.maximum(b, c)
+    c, d = tl.minimum(c, d), tl.maximum(c, d)
+    b, c = tl.minimum(b, c), tl.maximum(b, c)
+    keep = (a < b) & (b < c) & (c < d)
+    star = (
+        tl.load(links + a * width + b)
+        & tl.load(links + a * width + c)
+        & tl.load(links + a * width + d)
+    )
+    cut = tl.load(stop + a)
+    endpoint = tl.minimum(tl.load(other + a), tl.load(other + b))
+    first_c = tl.load(starts + c)
+    silent = (first_c == tl.load(starts + d)) | (
+        tl.minimum(endpoint, cut) == tl.minimum(first_c, cut)
+    )
+    keep &= (~repeat) | ((~star) & silent)
+    if paired:
+        keep &= ((tl.load(starts + a) == tl.load(starts + b)) & silent) | (
+            tl.load(links + b * width + c) & tl.load(links + b * width + d)
+        )
+    x, y = tl.load(ordered + a), tl.load(ordered + b)
+    z, w = tl.load(ordered + c), tl.load(ordered + d)
+    p, q, r, s = _sort_four(steps, x, y, z, w)
+    keep &= ~_chain(after, width, p, q, r, s)
+    path = _sort_four(rank, x, y, z, w)
+    state = row * 0
+    for j in tl.static_range(4):
+        state = tl.load(table + state * width + path[j], state >= 0, other=-1)
+    valid = (offset < n) & keep & (state < threshold)
+    local = tl.cumsum(valid.to(tl.int32), axis=0) - 1
+    dest = (tl.program_id(0).to(tl.int64) * tile + local) * 4
+    edges = (x, y, z, w)
+    for j in tl.static_range(4):
+        tl.store(out + dest + j, edges[j], valid)
+    tl.store(counts + tl.program_id(0), tl.sum(valid.to(tl.int32), axis=0))
+
+
+@triton.jit
 def _paths(
     cdfs,
     edge_offsets,
@@ -318,7 +394,49 @@ class _TritonSampler(_DeviceSampler):
         yield rows[a:b]
         yield rows[b:]
 
+    def _anchor_edges(self, n: int) -> torch.Tensor:
+        t = self.tables
+        assert t.anchor is not None
+        width = len(t.starts)
+        choices = torch.searchsorted(t.anchor, self._uniform(n), right=True)
+        tiles = triton.cdiv(n, 128)
+        edges = choices.new_empty((tiles * 128, 4))
+        counts = choices.new_empty(tiles, dtype=torch.int32)
+        _anchors[(tiles,)](
+            choices,
+            self._uniform(n, 3),
+            t.lead,
+            t.second,
+            t.successors,
+            t.starts,
+            t.other,
+            t.stop,
+            t.links,
+            t.ordered,
+            t.steps,
+            t.after,
+            t.rank,
+            t.table,
+            edges,
+            counts,
+            n,
+            width,
+            t.threshold,
+            t.paired,
+            (width - 1).bit_length(),
+            128,
+        )
+        ends = counts.cumsum(0, dtype=torch.int64)
+        size = int(ends[-1].item())
+        if tiles == 1 or size == 0:
+            return edges[:size]
+        result = edges.new_empty((size, 4))
+        _compact[(tiles,)](edges, ends, result, 4, 128)
+        return result
+
     def _eight(self, n: int) -> torch.Tensor:
+        if self.tables.residual is not None:
+            return super()._eight(n)
         ids = torch.empty((n, 4), device=self.device, dtype=torch.long)
         width = self.tables.table.shape[1]
         # Preserve the four original RNG launches and the final matrix draw.

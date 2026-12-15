@@ -44,7 +44,7 @@ def test_tensor_law(monkeypatch):
     for invalid in (
         dict(sampling_workers=2),
         dict(adaptive=True),
-        dict(refine_four=True),
+        dict(refine_four="direct"),
         dict(decoder_devices=(0,), sampling_workers=1),
     ):
         with pytest.raises(ValueError, match="sampling_device"):
@@ -135,9 +135,17 @@ def test_tensor_law(monkeypatch):
 
 @pytest.mark.gpu
 @pytest.mark.parametrize(
-    "order,directed", [(4, False), (5, False), (6, False), (6, True)]
+    "order,directed,refine",
+    [
+        (4, False, False),
+        (5, False, False),
+        (6, False, False),
+        (6, True, False),
+        (4, False, True),
+        (6, True, "pair"),
+    ],
 )
-def test_cuda_replay(monkeypatch, order, directed):
+def test_cuda_replay(monkeypatch, order, directed, refine):
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
@@ -146,6 +154,7 @@ def test_cuda_replay(monkeypatch, order, directed):
 
     plan = _plan(7, 2)
     opts = dict(_options(), matching_backend="native", decoder_workers=2)
+    opts["refine_four"] = refine
     if directed:
         opts["direct_six"] = True
     if order == 6:
@@ -174,6 +183,10 @@ def test_cuda_replay(monkeypatch, order, directed):
     state = torch.cuda.get_rng_state()
     result = run(plan, **opts, **gpu)
     after = store.info()
+    if refine:
+        assert result["refine_four"]
+    if refine == "pair":
+        assert result["paired_four"]
     assert after["misses"] == before["misses"] + 1
     assert after["entries"] == 1 and 0 < after["bytes"] <= after["budget"]
     first = saved.copy()
@@ -552,3 +565,43 @@ def test_six_partition_matches_enumeration():
             mix[3 if projected == tie4 else 6 - len(projected)] += mass
     np.testing.assert_allclose(law.shares, masses / masses.sum(), rtol=1e-13)
     np.testing.assert_allclose(law.mix, mix, rtol=1e-13)
+
+
+@pytest.mark.parametrize("refine", [True, "pair"])
+def test_anchor_tensor_ownership(monkeypatch, refine):
+    from flagquantum.qec._surgery import preparation
+    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    laws = []
+    build = strata._build_five
+
+    def capture(*args):
+        law = build(*args)
+        laws.append(law)
+        return law
+
+    monkeypatch.setattr(preparation, "_preparations", _ByteCache())
+    monkeypatch.setattr(strata, "_build_five", capture)
+    strata.estimate_surgery_stratified(_plan(7, 2), **_options(), refine_four=refine)
+    five = laws[0]
+    four = five.four
+    assert four.support.paired == (refine == "pair")
+    effects = np.zeros((len(four.ids), 1), dtype=np.uint8)
+    sampler = _DeviceSampler(four, five, effects, torch.device("cpu"))
+    sampler.generator.manual_seed(42)
+    edges = sampler._anchor_edges(32768).numpy()
+    assert len(edges) / 32768 == pytest.approx(four.acceptance, abs=0.012)
+    assert four.support.contains(edges).all()
+    assert not five.eight.contains(edges).any()
+    assert (np.diff(four.support.rank[edges], axis=1) > 0).all()
+    path = np.take_along_axis(edges, np.argsort(four.steps[edges], axis=1), axis=1)
+    assert not four.after[path[:, :-1], path[:, 1:]].all(axis=1).any()
+    # A retained eight-edge word must resolve to its original projection.
+    eight = five.eight
+    word = four.ids[eight.draw(1, np.random.default_rng(2026))]
+    eight.residual = word.astype(np.uint16)
+    eight.cdf = np.array([0.125])
+    restricted = _DeviceSampler(four, five, effects, torch.device("cpu"))
+    actual = four.ids[restricted.draw(257, 4, 3).numpy()]
+    assert (actual == word).all()
