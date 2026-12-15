@@ -18,7 +18,15 @@ from uuid import uuid4
 
 import flagquantum
 from examples.training._unified_args import arguments
-from flagquantum.runtime._placement_policy import DeviceLoad, Workload, choose_placement
+from flagquantum.runtime._placement_policy import (
+    PROBE_SHOTS,
+    DeviceLoad,
+    Placement,
+    Workload,
+    calibrated_times,
+    choose_placement,
+    probe_reason,
+)
 from flagquantum.version import __version__
 
 
@@ -87,7 +95,7 @@ def _family(profile: dict, fixed: bool) -> str:
 
 
 def history(
-    folder: Path, profile: dict, now: float
+    folder: Path, profile: dict, now: float, *, probes: list[dict] | None = None
 ) -> dict[Workload | None, dict[int, tuple[list[float], list[float]]]]:
     """Group verified timings by workload, shot count and launch width."""
     times: list[tuple[float, int, int, float, Workload | None]] = []
@@ -117,6 +125,15 @@ def history(
                 and type(seconds) in (int, float)
                 and 0 < seconds <= 86400
             ):
+                pilot = r.get("probe")
+                if (
+                    probes is not None
+                    and isinstance(pilot, dict)
+                    and r["key"] == fingerprint(profile)
+                    and pilot.get("status") == "measured"
+                    and now - stamp < 86400
+                ):
+                    probes.append(dict(pilot, finished=stamp))
                 times.append(
                     (stamp, 1024 if size is None else size, width, seconds, shape)
                 )
@@ -154,10 +171,96 @@ def verify(folder: Path, repeat: int, width: int, shots: int) -> None:
             raise ValueError("worker report disagrees with the launch request")
 
 
+def _measure(device: str, target: Workload, reference: Workload) -> list:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "examples.training._placement_probe",
+            json.dumps([asdict(target), asdict(reference)]),
+        ],
+        check=True,
+        env={**os.environ, "CUDA_VISIBLE_DEVICES": device},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return json.loads(result.stdout)
+
+
+def _calibrate(
+    plan: Placement,
+    target: Workload,
+    shots: int,
+    cached: list[dict],
+    *,
+    allow_new: bool = True,
+) -> tuple[dict, tuple[float, float] | None]:
+    reference = plan.neighbors[0].workload
+    tag = fingerprint(dict(version=1, reference=asdict(reference), shots=PROBE_SHOTS))
+    evidence = dict(
+        tag=tag,
+        reference=asdict(reference),
+        shots_per_basis=PROBE_SHOTS,
+        original_devices=plan.devices,
+        original_single=plan.single_seconds,
+        original_dual=plan.dual_seconds,
+    )
+    for row in sorted(cached, key=lambda r: r["finished"], reverse=True):
+        if row.get("tag") != tag:
+            continue
+        try:
+            estimate = calibrated_times(plan, shots, row["pairs"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        return (
+            dict(
+                evidence,
+                status="cached",
+                seconds=0.0,
+                pairs=row["pairs"],
+                measured_at=row["finished"],
+            ),
+            estimate,
+        )
+    if not allow_new:
+        return dict(status="skipped", seconds=0.0), None
+    start = time.perf_counter()
+    try:
+        pairs = _measure(plan.devices[0], target, reference)
+        estimate = calibrated_times(plan, shots, pairs)
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        TypeError,
+        OverflowError,
+    ) as exc:
+        return (
+            dict(
+                evidence,
+                status="rejected",
+                seconds=time.perf_counter() - start,
+                error=type(exc).__name__,
+            ),
+            None,
+        )
+    return (
+        dict(
+            evidence,
+            status="measured",
+            seconds=time.perf_counter() - start,
+            pairs=pairs,
+        ),
+        estimate,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=Path, required=True)
     parser.add_argument("--cards", choices=("auto", "1", "2"), default="auto")
+    parser.add_argument("--probe", choices=("auto", "off"), default="auto")
     parser.add_argument("workflow", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
     if "RANK" in os.environ or "WORLD_SIZE" in os.environ:
@@ -198,12 +301,12 @@ def main() -> None:
         cwd=str(Path.cwd()),
     )
     key = fingerprint(profile)
-    profiles = history(opts.runs, profile, time.time())
+    cached = []
+    profiles = history(opts.runs, profile, time.time(), probes=cached)
     shape = workload(profile["workflow"])
     samples = profiles.get(shape, {})
     single, dual = samples.get(shots, ([], []))
-    plan = choose_placement(
-        devices,
+    settings = dict(
         workspace_mib=budget,
         shots=shots,
         single=single,
@@ -213,6 +316,27 @@ def main() -> None:
         workload=shape,
         profiles={k: v for k, v in profiles.items() if k is not None},
     )
+    plan = choose_placement(devices, **settings)
+    risk = probe_reason(plan, shape, shots)
+    probe = dict(status="skipped", seconds=0.0)
+    if (
+        opts.probe == "auto"
+        and args.repeat == 1
+        and shape is not None
+        and plan.neighbors
+        and opts.cards == "auto"
+        and risk != "no_eligible_pair"
+        and (cached or risk == "uncertain_transfer")
+    ):
+        probe, estimate = _calibrate(
+            plan, shape, shots, cached, allow_new=risk == "uncertain_transfer"
+        )
+        if probe["status"] in ("measured", "rejected"):
+            fresh = inventory()
+            if sorted((d.uuid, d.model, d.driver) for d in fresh) != profile["pool"]:
+                raise ValueError("GPU pool changed during sparse probe")
+            devices = fresh
+        plan = choose_placement(devices, **settings, calibration=estimate)
     width = len(plan.devices)
     folder = opts.runs / uuid4().hex
     folder.mkdir(parents=True)
@@ -248,6 +372,8 @@ def main() -> None:
     verify(folder, args.repeat, width, shots)
     predicted = plan.single_seconds if width == 1 else plan.dual_seconds
     receipt = dict(
+        assessment=risk,
+        probe=probe,
         prediction_error_seconds=None if predicted is None else seconds - predicted,
         status="verified",
         key=key,

@@ -184,6 +184,7 @@ def choose_placement(
     history: Mapping[int, Samples] | None = None,
     workload: Workload | None = None,
     profiles: Mapping[Workload, Mapping[int, Samples]] | None = None,
+    calibration: tuple[float, float] | None = None,
 ) -> Placement:
     """Use timings for this exact workload in chronological order.
 
@@ -236,7 +237,9 @@ def choose_placement(
             raise ValidationError("workspace differs from requested workload")
         neighbors = _neighbors(workload, shots, profiles)
         if neighbors:
-            x, y = _transfer(shots, neighbors)
+            x, y = (
+                calibration if calibration is not None else _transfer(shots, neighbors)
+            )
             a = _update(single, x)
             b = _update(dual, y)
     pair = len(ready) == 2 and ready[0].model == ready[1].model
@@ -268,3 +271,67 @@ def choose_placement(
     return Placement(
         tuple(d.uuid for d in ready[:width]), reason, a, b, anchors, neighbors
     )
+
+
+PROBE_SHOTS = 1024
+
+
+def probe_reason(plan: Placement, target: Workload | None, shots: int) -> str:
+    """Classify decision risk without assigning a statistical probability."""
+    if plan.reason in (
+        "explicit_trial",
+        "no_eligible_pair",
+        "one_sparse_block",
+        "insufficient_history",
+    ):
+        return plan.reason
+    if not plan.neighbors or target is None:
+        return "local_evidence"
+    if shots < 32 * PROBE_SHOTS:
+        return "small_request"
+    a, b = plan.single_seconds, plan.dual_seconds
+    if not a or not b or abs(b / a - 0.92) > 0.08:
+        return "clear_margin"
+    votes = set()
+    for neighbor in plan.neighbors:
+        one, two = _transfer(
+            shots, (Neighbor(neighbor.workload, 1.0, neighbor.sources),)
+        )
+        votes.add(two <= 0.92 * one)
+    if len(votes) < 2:
+        return "consistent_neighbors"
+    ref = plan.neighbors[0].workload
+    if ref.workspace_mib > target.workspace_mib:
+        return "reference_over_budget"
+    if (
+        max(
+            target.volume / ref.volume,
+            ref.volume / target.volume,
+            target.batch_size / ref.batch_size,
+            ref.batch_size / target.batch_size,
+        )
+        < 1.2
+    ):
+        return "close_reference"
+    return "uncertain_transfer"
+
+
+def calibrated_times(
+    plan: Placement, shots: int, pairs: Sequence[Sequence[float]]
+) -> tuple[float, float]:
+    """Adjust measured reference times by the per-shot sampling and decode gap."""
+    if (
+        not plan.neighbors
+        or len(pairs) != 4
+        or any(len(row) != 2 or not all(_valid(t) for t in row) for row in pairs)
+    ):
+        raise ValidationError("invalid paired probe")
+    ref = plan.neighbors[0]
+    a, b = _transfer(shots, (Neighbor(ref.workload, 1.0, ref.sources),))
+    differences = [(target - source) * shots / PROBE_SHOTS for target, source in pairs]
+    delta = median(differences)
+    mad = median(abs(x - delta) for x in differences)
+    if mad > 0.05 * a or abs(delta) > 0.5 * a:
+        raise ValidationError("unstable sparse probe")
+    # Only the data-parallel part scales with the number of workers.
+    return a + delta, b + delta / 2

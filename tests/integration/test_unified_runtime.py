@@ -564,3 +564,204 @@ def test_history_pool_isolates_automatic_batches(tmp_path):
         (p / "receipt.json").write_text(json.dumps(row))
     assert set(history(tmp_path, target, 20)) == {workload(fixed), workload(other)}
     assert history(tmp_path, dict(workflow=automatic), 20) == {None: {300: ([3], [])}}
+
+
+def _uncertain_plan():
+    from flagquantum.runtime._placement_policy import Workload
+
+    shape = Workload(9, 4, 128, 256)
+    samples = {
+        Workload(7, 5, 128, 256): {64000: ([20, 20], [19, 19])},
+        Workload(11, 3, 256, 512): {64000: ([25, 25], [20, 20])},
+    }
+    return shape, _transfer_case(
+        workload=shape, workspace_mib=256, profiles=samples, shots=64000
+    )
+
+
+def test_probe_assessment():
+    from flagquantum.runtime._placement_policy import probe_reason
+
+    shape, plan = _uncertain_plan()
+    assert probe_reason(plan, shape, 64000) == "uncertain_transfer"
+    assert probe_reason(plan, shape, 1024) == "small_request"
+    for reason in (
+        "explicit_trial",
+        "no_eligible_pair",
+        "insufficient_history",
+        "one_sparse_block",
+    ):
+        assert probe_reason(replace(plan, reason=reason), shape, 64000) == reason
+    assert probe_reason(replace(plan, dual_seconds=12), shape, 64000) == "clear_margin"
+    assert (
+        probe_reason(replace(plan, neighbors=plan.neighbors[:1]), shape, 64000)
+        == "consistent_neighbors"
+    )
+    assert (
+        probe_reason(plan, replace(shape, workspace_mib=128), 64000)
+        == "reference_over_budget"
+    )
+    assert probe_reason(plan, plan.neighbors[0].workload, 64000) == "close_reference"
+    assert probe_reason(_model_choice(), shape, 64000) == "local_evidence"
+
+
+def test_probe_corrects_parallel_cost_and_respects_pressure():
+    from flagquantum.runtime._placement_policy import DeviceLoad, calibrated_times
+
+    shape, plan = _uncertain_plan()
+    pairs = [[0.164, 0.1]] * 3 + [[1.0, 0.1]]
+    measured = calibrated_times(plan, 64000, pairs)
+    assert measured == pytest.approx((24, 21))
+    samples = {
+        n.workload: {
+            64000: ([n.sources[0].single_seconds] * 2, [n.sources[0].dual_seconds] * 2)
+        }
+        for n in plan.neighbors
+    }
+    args = dict(
+        workload=shape,
+        workspace_mib=256,
+        shots=64000,
+        profiles=samples,
+        calibration=measured,
+    )
+    result = _transfer_case(**args)
+    assert len(plan.devices) == 1 and len(result.devices) == 2
+    assert _transfer_case(single=[30, 30], **args).single_seconds == 30
+    free = DeviceLoad("a", "H", "1", 8000, 0)
+    assert _transfer_case(
+        devices=[free, replace(free, uuid="b", utilization=99)], **args
+    ).devices == ("a",)
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [],
+        [[0.1, 0.1]] * 3,
+        [[float("nan"), 0.1]] * 4,
+        [[0.1, 0.5]] * 4,
+        [[0.1, 0.2], [0.2, 0.1]] * 2,
+    ],
+)
+def test_probe_rejects_invalid_or_noisy_timings(pairs):
+    from flagquantum.runtime._placement_policy import calibrated_times
+
+    _, plan = _uncertain_plan()
+    with pytest.raises(ValidationError):
+        calibrated_times(plan, 64000, pairs)
+
+
+def test_probe_reuse_expiry_and_timeout(monkeypatch, tmp_path):
+    import subprocess
+
+    from examples.training import scheduled_runtime as sched
+
+    shape, plan = _uncertain_plan()
+    monkeypatch.setattr(sched, "_measure", lambda *_: [[0.164, 0.1]] * 4)
+    pilot, times = sched._calibrate(plan, shape, 64000, [])
+    assert pilot["status"] == "measured"
+
+    def timeout(*_):
+        raise subprocess.TimeoutExpired("probe", 60)
+
+    monkeypatch.setattr(sched, "_measure", timeout)
+    profile = dict(workflow=dict(sparse_shots=64000))
+    p = tmp_path / "run"
+    p.mkdir()
+    row = dict(
+        status="verified",
+        key=sched.fingerprint(profile),
+        profile=profile,
+        finished=1,
+        width=1,
+        seconds=20,
+        probe=pilot,
+    )
+    (p / "receipt.json").write_text(json.dumps(row))
+    cache = []
+    history = sched.history(tmp_path, profile, 100, probes=cache)
+    assert history[None][64000] == ([20], [])
+    hit, estimate = sched._calibrate(plan, shape, 64000, cache)
+    assert hit["status"] == "cached" and hit["seconds"] == 0 and estimate == times
+    stale = []
+    sched.history(tmp_path, profile, 86401, probes=stale)
+    assert stale == []
+    different = []
+    sched.history(
+        tmp_path, dict(workflow=dict(sparse_shots=64001)), 100, probes=different
+    )
+    assert different == []
+    rejected, estimate = sched._calibrate(plan, shape, 64000, stale)
+    assert rejected["status"] == "rejected" and estimate is None
+
+
+@pytest.mark.parametrize("flag,expected", [("auto", "cached"), ("off", "skipped")])
+def test_scheduler_checks_cache_when_margin_changes(
+    monkeypatch, tmp_path, flag, expected
+):
+    import sys
+
+    from examples.training import scheduled_runtime as scheduler
+
+    shape, plan = _uncertain_plan()
+    monkeypatch.setattr(scheduler, "_measure", lambda *_: [[0.164, 0.1]] * 4)
+    pilot, _ = scheduler._calibrate(plan, shape, 64000, [])
+
+    def history(folder, profile, now, *, probes):
+        probes.append(dict(pilot, finished=now - 1))
+        profiles = {
+            n.workload: {
+                64000: (
+                    [n.sources[0].single_seconds] * 2,
+                    [n.sources[0].dual_seconds] * 2,
+                )
+            }
+            for n in plan.neighbors
+        }
+        profiles[shape] = {64000: ([], [25])}
+        return profiles
+
+    for name in ("RANK", "WORLD_SIZE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(scheduler, "history", history)
+    monkeypatch.setattr(
+        scheduler, "_measure", lambda *_: pytest.fail("unexpected new probe")
+    )
+    monkeypatch.setattr(
+        scheduler,
+        "inventory",
+        lambda: [scheduler.DeviceLoad(k, "H", "1", 8000, 0) for k in ("a", "b")],
+    )
+    monkeypatch.setattr(scheduler, "version", lambda name: "test")
+    monkeypatch.setattr(scheduler, "verify", lambda *_: None)
+    monkeypatch.setattr(scheduler.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "scheduler",
+            "--runs",
+            str(tmp_path),
+            "--probe",
+            flag,
+            "--",
+            "--sparse-distance",
+            "9",
+            "--sparse-rounds",
+            "4",
+            "--sparse-workspace-mib",
+            "256",
+            "--sparse-batch-size",
+            "128",
+            "--sparse-shots",
+            "64000",
+        ],
+    )
+    scheduler.main()
+    r = json.loads(next(tmp_path.glob("*/receipt.json")).read_text())
+    assert r["assessment"] == "clear_margin"
+    assert r["probe"]["status"] == expected
+    assert r["probe"]["seconds"] == 0
+    if flag == "auto":
+        assert r["decision"]["single_seconds"] == pytest.approx(24)

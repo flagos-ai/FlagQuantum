@@ -138,6 +138,7 @@ WORKFLOW_PATHS = (
         "flagquantum/qec/decoders/csrc/sparse_osd.cpp",
         "flagquantum/qec/decoders/_ai/adaptive_parity.py",
         "examples/training/unified_runtime.py",
+        "examples/training/_placement_probe.py",
         "examples/training/scheduled_runtime.py",
         "examples/training/_unified_args.py",
         "examples/qec/sparse_decode.py",

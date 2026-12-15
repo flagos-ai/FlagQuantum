@@ -129,7 +129,7 @@ nondecreasing between those endpoints. It linearly interpolates the
 worker time for each width against shots per basis. One observation
 at the target updates the estimate with one-third weight. Further
 successful observations supply the local median and eventually a
-new endpoint. It never extrapolates or starts extra trials implicitly.
+new endpoint. This step does not extrapolate beyond measured shot counts.
 
 To seed the model, run the preceding example with cards 1, 2, 2, 1
 at both 1025 and 8193 sparse shots, keeping all other options fixed.
@@ -174,6 +174,49 @@ with auto. Inspect `decision.neighbors` in receipt.json for normalized
 weights and the measured endpoints. An empty list means this estimate
 did not use other configurations. Latency can change sharply at batch
 boundaries. Check new regions with direct trials.
+
+### Bounded calibration for uncertain decisions
+
+The launcher defaults to `--probe auto`. Use `--probe off` before
+the workflow separator `--` to disable both new probes and reuse,
+especially for a single latency-sensitive invocation. Automatic
+calibration can cost more than the time saved on the first request.
+The normal unified runtime CLI does not start probes.
+
+Only single-request automatic launches with an eligible pair and a
+fixed-batch transfer estimate can start a probe. The assessment is
+a heuristic, not a probability. A new measurement requires all of
+the following conditions.
+
+* Each basis has at least 32,768 shots. The predicted two-worker
+  time divided by the one-worker time is within 0.08 of 0.92.
+* The reference workloads disagree on the 8% worker-count rule.
+* The nearest reference fits the requested workspace budget.
+  Its batch size or spacetime check count differs by a factor
+  of at least 1.2 from the target.
+
+A separate process on one eligible device prepares the target and
+nearest reference. It executes one warmup pair and four alternating
+pairs of 1,024 shots per basis per workload. Only sampling and decoding
+time enter the paired difference. Scale its median to the requested
+shot count. Add the resulting change to the nearest reference's
+single-worker estimate and half the change to its two-worker estimate.
+This assumes balanced parallel work. Local observations still take
+priority. The probe launches no full training or comparison job.
+
+A timeout after 60 seconds, invalid values, a median absolute deviation
+above 5% of the reference single-worker time or an absolute correction
+above 50% of that time discards the correction. After a new probe the
+launcher queries device eligibility again. A changed pool aborts the
+launch. The normal load limits still apply.
+
+Inspect `assessment` for the initial decision and `probe.status` for
+`skipped`, `measured`, `cached` or `rejected`. The launcher reuses a
+measurement from a verified receipt for less than 24 hours under the
+same profile and nearest reference, even if local feedback moved the
+initial estimate away from the threshold. Cache hits do not extend
+expiry. The receipt separates `probe.seconds` from worker `seconds`.
+Measure the parent process externally for total wall time.
 
 ### Device eligibility
 
