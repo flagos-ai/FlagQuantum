@@ -84,7 +84,7 @@ def train_twin_predecoder(
 
     Supply a live multi-rank Gloo context for synchronous CPU data parallelism.
     Batch size is per rank. The evaluation shot budget is global. No device job
-    is submitted. Calibration wire numbers are local indices in the snapshot.
+    is submitted. Calibration qubit numbers are local indices in the snapshot.
     """
     rank, world = 0, 1
     if context is not None:

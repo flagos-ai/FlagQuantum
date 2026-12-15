@@ -25,7 +25,7 @@ def _number(x: float, limit: float = math.inf) -> float:
     return float(x)
 
 
-def _idle(q: dict[str, Any], ns: float, wire: int) -> list[str]:
+def _idle(q: dict[str, Any], ns: float, qubit: int) -> list[str]:
     """Independent Pauli factors of the twirled thermal channel."""
     t1 = _number(q["t1_us"]) * 1000
     t2 = _number(q["t2_us"]) * 1000
@@ -34,7 +34,7 @@ def _idle(q: dict[str, Any], ns: float, wire: int) -> list[str]:
     xy = -math.expm1(-ns / (2 * t1)) / 2
     z = -math.expm1(-ns * (1 / t2 - 1 / (2 * t1))) / 2
     return [
-        f"{axis}_ERROR({rate}) {wire}"
+        f"{axis}_ERROR({rate}) {qubit}"
         for axis, rate in (("X", xy), ("Y", xy), ("Z", z))
         if rate
     ]

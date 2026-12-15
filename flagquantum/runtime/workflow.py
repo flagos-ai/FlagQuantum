@@ -238,7 +238,7 @@ class Workflow:
         skip local optimization and verify the final distributed energy.
         training_device places local VQE only. Verification stays on CPU.
         A supplied twin predicts the compiled circuit offline after ideal
-        verification. Its calibration must describe the same physical wires.
+        verification. Its calibration must describe the same physical qubits.
         With twin_routing=True, compare three restored-layout CZ programs
         by predicted Z-basis total variation, then gate count and route order.
         All candidates must pass. No hardware job is submitted.

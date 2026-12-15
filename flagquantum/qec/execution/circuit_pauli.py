@@ -30,7 +30,7 @@ __all__ = (
 
 @dataclass(frozen=True)
 class CircuitPauli:
-    """Total fault probabilities per operation, shared across wires."""
+    """Total fault probabilities per operation, shared across qubits."""
 
     single: float = 0.001
     cx: float = 0.003
@@ -49,7 +49,7 @@ def _schedule(
     code: RotatedSurfaceCode, rounds: int, basis: str, noise: CircuitPauli
 ) -> tuple[str, tuple[int, ...]]:
     # All-X is a logical representative on an odd rotated patch. It also
-    # requests preparation and terminal rotation on every data wire.
+    # requests preparation and terminal rotation on every data qubit.
     product = Pauli(x_qubits=code.data_qubits) if basis == "x" else None
     memory = build_memory_circuit(code, rounds=rounds, product=product)
     ancillas = {
@@ -65,9 +65,9 @@ def _schedule(
     source = memory_to_stim_text(memory, noise=PhenomenologicalNoise())
     lines = []
 
-    def fault(name: str, p: float, wires: str) -> None:
+    def fault(name: str, p: float, qubits: str) -> None:
         if p:
-            lines.append(f"{name}({p}) {wires}")
+            lines.append(f"{name}({p}) {qubits}")
 
     # The native schedule starts in |0> with implicit initial resets.
     fault(
@@ -77,7 +77,7 @@ def _schedule(
     )
     for line in source.splitlines():
         op, *targets = line.split()
-        wires = " ".join(targets)
+        qubits = " ".join(targets)
         if op == "CX":
             # A grouped instruction can reuse the ancilla. Interleave faults.
             for a, b in zip(targets[::2], targets[1::2], strict=True):
@@ -85,12 +85,12 @@ def _schedule(
                 fault("DEPOLARIZE2", noise.cx, f"{a} {b}")
         elif op == "H":
             lines.append(line)
-            fault("DEPOLARIZE1", noise.single, wires)
+            fault("DEPOLARIZE1", noise.single, qubits)
         elif op == "R":
             lines.append(line)
-            fault("X_ERROR", noise.reset, wires)
+            fault("X_ERROR", noise.reset, qubits)
         elif op == "M":
-            fault("X_ERROR", noise.readout, wires)
+            fault("X_ERROR", noise.readout, qubits)
             lines.append(line)
         elif op == "DETECTOR" or op.startswith("OBSERVABLE_INCLUDE("):
             lines.append(line)
