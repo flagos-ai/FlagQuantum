@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 from flagquantum.version import __version__
@@ -80,8 +80,16 @@ class _NativeGraph:
     topology: Any
 
 
+class _Shape(Protocol):
+    @property
+    def num_detectors(self) -> int: ...
+
+    @property
+    def num_observables(self) -> int: ...
+
+
 def _decode(
-    payload: bytes, circuit: stim.Circuit, direct: bool
+    payload: bytes, circuit: _Shape, direct: bool
 ) -> DecodingGraph | _NativeGraph:
     magic, count = _HEADER.unpack_from(payload)
     if magic != b"FQG2" or count > _MAX_EDGES:
@@ -119,9 +127,7 @@ def _decode(
     return graph
 
 
-def _read(
-    path: Path, key: bytes, circuit: stim.Circuit, direct: bool = False
-) -> DecodingGraph | _NativeGraph | None:
+def _read_record(path: Path, key: bytes) -> bytes | None:
     try:
         if not path.is_file():
             return None
@@ -132,27 +138,44 @@ def _read(
         payload = data[64:]
         if hashlib.sha256(key + payload).digest() != data[32:64]:
             return None
-        return _decode(payload, circuit, direct)
-    except (OSError, ValueError, struct.error):
+        return payload
+    except OSError:
         return None
 
 
-def _write(path: Path, key: bytes, graph: DecodingGraph) -> None:
+def _read(
+    path: Path, key: bytes, circuit: _Shape, direct: bool = False
+) -> DecodingGraph | _NativeGraph | None:
+    payload = _read_record(path, key)
+    if payload is None:
+        return None
+    try:
+        return _decode(payload, circuit, direct)
+    except (ValueError, struct.error):
+        return None
+
+
+def _write(path: Path, key: bytes, graph: DecodingGraph) -> bool:
     if (
         graph.num_edges > _MAX_EDGES
         or max(graph.num_detectors, graph.num_observables) > 0xFFFFFFFF
     ):
-        return
+        return False
     payload = bytearray(_HEADER.pack(b"FQG2", graph.num_edges))
     for edge in graph.edges:
         size = len(edge.observables)
         if len(payload) + _EDGE.size + size * _LABEL.size + 64 > _MAX_BYTES:
-            return
+            return False
         payload.extend(_EDGE.pack(*edge.detectors, edge.probability, size))
         for label in edge.observables:
             payload.extend(_LABEL.pack(label))
     if len(payload) + 64 > _MAX_BYTES:
-        return
+        return False
+    _publish(path, key, payload)
+    return True
+
+
+def _publish(path: Path, key: bytes, payload: bytes | bytearray) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     stream = NamedTemporaryFile(dir=path.parent, delete=False)
     temp = Path(stream.name)
@@ -164,6 +187,10 @@ def _write(path: Path, key: bytes, graph: DecodingGraph) -> None:
         temp.unlink(missing_ok=True)
 
 
+def _graph_path(root: Path, key: bytes) -> Path:
+    return root / "surgery-graphs" / f"{key[0] % _SLOTS:02x}.fqg"
+
+
 def _cached_graph(
     circuit: stim.Circuit,
     native: bool,
@@ -171,24 +198,25 @@ def _cached_graph(
     build: Callable[[], DecodingGraph],
     *,
     direct: bool = False,
-) -> DecodingGraph | _NativeGraph:
+) -> tuple[DecodingGraph | _NativeGraph, bytes | None]:
     """Use a direct-mapped slot. Collisions and concurrent replacement are misses."""
     root = os.environ.get("FQ_SURGERY_CACHE_DIR")
     if not root:
-        return build()
+        return build(), None
     key = _key(circuit, native, noise)
-    path = Path(root) / "surgery-graphs" / f"{key[0] % _SLOTS:02x}.fqg"
+    path = _graph_path(Path(root), key)
     graph = _read(path, key, circuit, direct)
     if graph is not None:
-        return graph
+        return graph, key
     graph = build()
     if (graph.num_detectors, graph.num_observables) == (
         circuit.num_detectors,
         circuit.num_observables,
     ):
         try:
-            _write(path, key, graph)
+            if _write(path, key, graph):
+                return graph, key
         except OSError:
             # A read-only or full cache should not prevent execution.
             pass
-    return graph
+    return graph, None

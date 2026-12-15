@@ -174,6 +174,7 @@ class _Machine:
                 self.programs[kind] = _programs.get(
                     ("gate", kind, self.d, self.noise),
                     lambda: _Program.gate(kind, self.d, self.noise),
+                    backend="pymatching",
                 )
             self.counts["probes"] += 1
             ctx["probe"] = _Probe(

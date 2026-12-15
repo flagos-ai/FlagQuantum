@@ -15,8 +15,9 @@ from numpy.typing import NDArray
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
 from flagquantum.qec._surgery.channel import _channel
-from flagquantum.qec._surgery.graph_cache import _cached_graph
+from flagquantum.qec._surgery.graph_cache import _cached_graph, _NativeGraph
 from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.template_cache import _Prepared, _Template
 from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
@@ -130,13 +131,38 @@ class _Program:
             ).merge_duplicate_mechanisms()
             return DecodingGraph.from_detector_error_model(model)
 
-        self.graph = _cached_graph(
+        graph, self.graph_key = _cached_graph(
             c, use_native, noise, build, direct=backend in ("native", "fused")
         )
-        self.cache = _WindowCache(self.graph)
+        self.rounds, self.tail = _ticks(c if noise else c.without_noise())
+        self._setup(graph, backend)
+
+    def _setup(self, graph: DecodingGraph | _NativeGraph, backend: str) -> None:
+        self.graph = graph
+        self.cache = _WindowCache(graph)
         self.idle: deque[Any] | None = None
         self.backend = backend
-        self.rounds, self.tail = _ticks(c if noise else c.without_noise())
+
+    @classmethod
+    def restore(cls, prepared: _Prepared, backend: str) -> _Program:
+        program = cls.__new__(cls)
+        program.graph_key = prepared.graph_key
+        program.rounds = prepared.fragments[:-1]
+        program.tail = prepared.fragments[-1]
+        program.round_texts = prepared.texts
+        program._setup(prepared.graph, backend)
+        return program
+
+    @cached_property
+    def round_texts(self) -> tuple[str, ...]:
+        # _ticks reuses fragment objects across repetitions of a Stim loop.
+        seen: dict[int, str] = {}
+        texts = []
+        for fragment in [*self.rounds, self.tail]:
+            if id(fragment) not in seen:
+                seen[id(fragment)] = _round_text(fragment)
+            texts.append(seen[id(fragment)])
+        return tuple(texts)
 
     @cached_property
     def detector_widths(self) -> tuple[int, ...]:
@@ -155,7 +181,7 @@ class _Program:
             raise CapabilityError(
                 "fused matching requires a build with FQ_BUILD_EMBEDDED_STIM=1"
             ) from exc
-        return prepare(tuple(_round_text(f) for f in [*self.rounds, self.tail]))
+        return prepare(self.round_texts)
 
 
 class _ProgramCache:
@@ -169,7 +195,13 @@ class _ProgramCache:
         self.pending: dict[tuple[Any, ...], Future[_Program]] = {}
         self.lock = Lock()
 
-    def get(self, key: tuple[Any, ...], build: Callable[[], _Program]) -> _Program:
+    def get(
+        self,
+        key: tuple[Any, ...],
+        build: Callable[[], _Program],
+        *,
+        backend: str | None = None,
+    ) -> _Program:
         with self.lock:
             if key in self.entries:
                 self.entries.move_to_end(key)
@@ -183,7 +215,20 @@ class _ProgramCache:
         # Independent keys compile concurrently. Never hold the cache lock
         # across Stim imports, graph generation or waiting on another worker.
         try:
-            program = build()
+            template = _Template.for_job(key, backend) if backend is not None else None
+            prepared = (
+                template.read(backend in ("native", "fused")) if template else None
+            )
+            if prepared is not None and backend is not None:
+                program = _Program.restore(prepared, backend)
+            else:
+                program = build()
+                if template is not None and program.graph_key is not None:
+                    try:
+                        template.write(program.graph_key, program.round_texts)
+                    except (OSError, CapabilityError, ValueError):
+                        # Optional publication cannot prevent a valid live run.
+                        pass
             cost = (
                 program.graph.num_edges
                 + program.graph.num_detectors

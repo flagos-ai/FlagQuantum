@@ -2794,8 +2794,9 @@ The next process can skip the detector error model and graph conversion.
 In-memory program reuse takes precedence. Changing the environment does
 not flush existing in-memory entries. The disk cache contains edge
 endpoints, probabilities and observable labels. It does not persist
-shots, corrections, simulator state or live matchers. Each process still
-constructs its circuit, validates the graph and prepares native windows.
+shots, corrections, simulator state or live matchers. Each process validates the graph
+and prepares native windows. VM jobs can also restore round templates
+as described below.
 
 A SHA-256 key covers the format revision, FlagQuantum and Stim versions,
 PyMatching version for native graph conversion, conversion path, noise,
@@ -2855,8 +2856,8 @@ canonical order, label bounds and complete consumption of the payload.
 Native loading computes matching weights from the original probabilities.
 Only immutable edges are shared. Each active matcher owns its workspace.
 This avoids building Python edge objects and a second Python adjacency
-index on native and fused VM hits. The graph key, frame plan and native
-windows still need preparation.
+index on native and fused VM hits. The graph-only path still prepares the graph key,
+frame plan and native windows.
 
 The following ARM64 comparison uses two isolated wheel installations,
 3dc13a28 for JSON and the updated wheel for binary. Each configuration
@@ -2880,3 +2881,55 @@ time includes these reads, key generation, matcher setup and execution.
 It excludes interpreter startup, imports and execution plan creation.
 The small sample and single host limit generalization. The earlier
 two-worker JSON results use a different timing setup.
+
+### Reusing generated Stim rounds after restart
+
+The same optional `FQ_SURGERY_CACHE_DIR` setting enables VM round
+templates. Keep this directory private. Templates reveal generated
+circuit instructions and parameters. Disable both caches by unsetting
+the variable before starting the process. To remove stored data, stop
+writers and remove both the `surgery-templates` and `surgery-graphs`
+subdirectories.
+
+A template contains losslessly serialized Stim fragments, their ordered
+indices including the unticked tail, and the full key for the separate
+binary graph. Repeated fragments share a table entry. The schedule key
+includes the gate or lane inputs, distance, noise, backend, generator
+revision, graph schema and FlagQuantum, Stim and PyMatching versions.
+Bump the generator revision whenever the same schedule can produce
+different rounds. Seeds, sampled results and injected faults remain
+local to each execution. The graph and template each use a separate
+128-slot table with a 4 MiB limit per file. A template has at most
+131,072 fragment references.
+
+On a hit the VM parses the distinct fragments, restores their order,
+derives graph dimensions and validates the referenced graph. This skips
+channel generation, tick splitting and circuit hashing. It also supplies
+the original round text to fused frame preparation. Each process still
+creates its own native matchers, frame plan and live shot state. Missing
+or incompatible records fall back to compilation. A valid graph can
+still be reused when its round table is missing. Standalone graph
+construction continues to use the graph-only path.
+
+#### First VM call after restart
+
+The ARM64 comparison uses the graph-only wheel at b484ef7f and the
+template wheel. Each of four configurations has one initial writer per
+version and five fresh reader processes per version. The paired calls
+use the same seeds and alternate execution order. The workload is H on
+wire zero followed by CX from zero to one, with 32 hybrid shots, one
+worker, noise 0.001, a nine-round window and three-round commits. All
+24 paired results matched. Every new reader restored all three templates.
+
+| Distance | Backend | Graph VM ms | Template VM ms | Graph process ms | Template process ms | Graph KiB | Template plus graph KiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | native | 175.461 | 14.690 | 899.373 | 694.738 | 59.453 | 118.772 |
+| 3 | fused | 167.362 | 15.510 | 833.671 | 690.752 | 59.453 | 118.772 |
+| 5 | native | 441.293 | 48.368 | 1225.956 | 747.151 | 331.918 | 516.567 |
+| 5 | fused | 433.312 | 51.336 | 1100.354 | 709.915 | 331.918 | 516.567 |
+
+The table reports reload medians. VM time excludes interpreter startup,
+imports and plan construction. Process time also includes those steps,
+result hashing, communication and shutdown. First writers pay for
+serialization. The measurements cover five reloads per configuration
+on one CPU host and do not imply a hardware feedback deadline.

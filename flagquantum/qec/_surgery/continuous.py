@@ -114,7 +114,7 @@ class _Continuous(_Machine):
                 c, self.noise, native=self.d >= 9, backend=self.matching_backend
             )
 
-        return _programs.get(key, build)
+        return _programs.get(key, build, backend=self.matching_backend)
 
     def _decode(
         self,
