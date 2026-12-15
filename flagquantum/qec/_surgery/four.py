@@ -191,7 +191,7 @@ class _Four:
         edges: list[tuple[int, int]],
         windows: list[_Row],
         total: float,
-        refine: bool | Literal["pair"] = False,
+        refine: bool | Literal["pair", "direct"] = False,
     ) -> None:
         if self.eight is None:
             return
@@ -204,14 +204,18 @@ class _Four:
         if not (0 < remaining < self.shares[1] and acceptance > 0.01):
             return
         if refine:
-            for paired in (False, True) if refine == "pair" else (False,):
-                candidate = _Anchor(edges, windows, self.eight, paired=paired)
+            for paired in (False, True) if refine in ("pair", "direct") else (False,):
+                candidate = _Anchor(
+                    edges, windows, self.eight, paired=paired, direct=refine == "direct"
+                )
                 residual = candidate.weight / total - self.shares[0] - self.shares[3]
                 rate = residual * total / candidate.proposal[-1]
                 if not (0 < residual < remaining and rate > 0.01):
                     break
                 support = candidate
                 remaining, acceptance = residual, rate
+                if candidate.direct is not None:
+                    acceptance = residual * total / candidate.weight
                 # A later edge must see at least the owner's right cut.
                 if np.any(np.diff(candidate.end) < 0):
                     break
@@ -272,7 +276,7 @@ def _build_four(
     windows: list[_Row],
     split_eight: bool = False,
     bound_four: bool = False,
-    refine_four: bool | Literal["pair"] = False,
+    refine_four: bool | Literal["pair", "direct"] = False,
     bound_eight: bool = False,
 ) -> _Four | None:
     projection = _projection(graph, model)

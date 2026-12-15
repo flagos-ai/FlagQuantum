@@ -1187,8 +1187,10 @@ def test_tilted_near_cancellation_rounds_outward() -> None:
         assert 0 < Decimal(lo) <= exact
 
 
-@pytest.mark.parametrize("paired", [False, True])
-def test_anchor_weight_silent_syndromes_and_conditional_sampling(paired: bool) -> None:
+@pytest.mark.parametrize("paired,direct", [(False, False), (True, False), (True, True)])
+def test_anchor_weight_silent_syndromes_and_conditional_sampling(
+    paired: bool, direct: bool
+) -> None:
     from flagquantum.qec._surgery.eight import _Eight, _transitions
     from flagquantum.qec._surgery.four_anchor import _Anchor
     from flagquantum.qec._surgery.paths import _END, _START
@@ -1207,7 +1209,9 @@ def test_anchor_weight_silent_syndromes_and_conditional_sampling(paired: bool) -
         dict(left=0, stop=2, right=12, gap=None),
         dict(left=2, stop=12, right=12, gap=None),
     ]
-    support = _Anchor(edges, windows, eight, paired=paired)
+    support = _Anchor(edges, windows, eight, paired=paired, direct=direct)
+    assert (support.direct is not None) == direct
+    joint = np.zeros((len(ids),) * 4)
     mass = 0.0
     inclusion = np.zeros(len(ids))
     silent_only = 0
@@ -1246,8 +1250,16 @@ def test_anchor_weight_silent_syndromes_and_conditional_sampling(paired: bool) -
             weight = math.prod(odds[i] for i in selected)
             mass += weight
             inclusion[list(selected)] += weight
+            joint[selected] = weight
     assert silent_only > 0 and support.weight == pytest.approx(mass, rel=1e-13)
     samples = support.propose(100000, np.random.default_rng(319))
+    if direct:
+        assert len(samples) == 100000
+        counts = np.zeros_like(joint)
+        np.add.at(counts, tuple(np.sort(samples, axis=1).T), 1)
+        expected = joint * len(samples) / mass
+        assert not counts[expected == 0].any()
+        assert np.all(np.abs(counts - expected) <= 7 * np.sqrt(expected) + 6)
     assert len(samples) > 10000
     assert support.contains(ids[samples]).all()
     assert (np.diff(np.sort(ids[samples], axis=1), axis=1) > 0).all()
@@ -1368,6 +1380,50 @@ def test_paired_four_partition_and_checkpoint(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="refine_four must"):
         qec.estimate_surgery_stratified(plan, refine_four="invalid", **opts)
+
+
+def test_conditional_four_checkpoint_and_bounded_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.qec._surgery import four_anchor, four_direct
+
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 2, 3, 4, 512, 64),
+        direct_five=True,
+        target_width=1e-22,
+        tilted="multiscale",
+    )
+    estimate = qec.estimate_surgery_stratified
+    path = tmp_path / "direct.json"
+    result = estimate(plan, refine_four="direct", checkpoint=path, **opts)
+    assert result["conditional_four"] and result["paired_four"]
+    baseline = estimate(plan, refine_four="pair", **opts)
+    for order in (4, 5):
+        actual = result["strata"][order]["subgroups"]
+        old = baseline["strata"][order]["subgroups"]
+        assert [g["share"] for g in actual] == [g["share"] for g in old]
+    assert result["total_shots"] == baseline["total_shots"]
+    with pytest.raises(ValueError, match="incompatible configuration"):
+        estimate(plan, refine_four="pair", checkpoint=path, **opts)
+    more = estimate(
+        plan, refine_four="direct", checkpoint=path, extra_shots=256, **opts
+    )
+    assert more["stages"][:-1] == result["stages"]
+    assert more["total_shots"] == result["total_shots"] + 256
+    assert estimate(plan, refine_four="direct", checkpoint=path, **opts) == more
+    # Force each index cap separately. Reverting to rejection sampling
+    # preserves the paired distribution but changes the random stream.
+    for module in (four_direct, four_anchor):
+        with monkeypatch.context() as patch:
+            patch.setattr(module, "_LIMIT", 1)
+            fallback = estimate(plan, refine_four="direct", **opts)
+            assert not fallback.pop("conditional_four")
+            assert fallback == baseline
+            with pytest.raises(ValueError, match="incompatible configuration"):
+                estimate(plan, refine_four="direct", checkpoint=path, **opts)
 
 
 def test_eight_cost_proof_retains_ties_escapes_and_silent_starts() -> None:

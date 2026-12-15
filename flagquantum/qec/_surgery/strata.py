@@ -336,7 +336,7 @@ def estimate_surgery_stratified(
     direct_four: bool = False,
     split_eight: bool = False,
     bound_four: bool = False,
-    refine_four: bool | Literal["pair"] = False,
+    refine_four: bool | Literal["pair", "direct"] = False,
     bound_eight: bool = False,
     direct_five: bool = False,
     adaptive: bool = False,
@@ -375,6 +375,8 @@ def estimate_surgery_stratified(
             committed-syndrome test with direct conditional proposals.
             "pair" also checks compatibility with the second edge and
             reports whether the stronger cover was used in paired_four.
+            "direct" requests conditional draws on that cover and reports
+            actual use in conditional_four.
         bound_eight: Request bound_four and try to certify corrections
             on eight-edge paths by triangle contraction and strict costs.
             Enumerates up to 16 million projected selections before sampling.
@@ -462,9 +464,9 @@ def estimate_surgery_stratified(
     if tilted and target_width is None:
         raise ValueError("tilted requires target_width")
     if type(refine_four) is not bool and not (
-        type(refine_four) is str and refine_four == "pair"
+        type(refine_four) is str and refine_four in ("pair", "direct")
     ):
-        raise ValueError("refine_four must be boolean or 'pair'")
+        raise ValueError("refine_four must be boolean, 'pair' or 'direct'")
     if type(bound_eight) is not bool:
         raise ValueError("bound_eight must be boolean")
     bound_four = bound_four or direct_five or bool(refine_four) or bound_eight
@@ -591,6 +593,11 @@ def estimate_surgery_stratified(
                 refine_four,
                 bound_eight,
             )
+    conditional_four = (
+        four is not None
+        and isinstance(four.support, _Anchor)
+        and four.support.direct is not None
+    )
     five = None
     if direct_five and four is not None and len(budgets) > 5 and not exact[5]:
         five = _build_five(four, p)
@@ -735,6 +742,8 @@ def estimate_surgery_stratified(
             four=four.shares.tolist() if four is not None else None,
             five=five.shares.tolist() if five is not None else None,
         )
+        if refine_four == "direct":
+            config["conditional_four"] = conditional_four
         saved = _Checkpoint(checkpoint, config, extra_shots)
         _validate_budget(
             sum(shots_by_order) + saved.extra, batch_shots, seed, confidence
@@ -841,13 +850,14 @@ def estimate_surgery_stratified(
             if auto_extend
             else {}
         ),
+        **({"conditional_four": conditional_four} if refine_four == "direct" else {}),
         **(
             {
                 "paired_four": four is not None
                 and isinstance(four.support, _Anchor)
                 and four.support.paired
             }
-            if refine_four == "pair"
+            if refine_four in ("pair", "direct")
             else {}
         ),
         **(

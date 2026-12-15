@@ -8,6 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.four_bound import _pairs
+from flagquantum.qec._surgery.four_direct import _LIMIT, _Direct
 
 if TYPE_CHECKING:
     from flagquantum.qec._surgery.eight import _Eight
@@ -46,6 +47,7 @@ class _Anchor:
         eight: _Eight,
         *,
         paired: bool = False,
+        direct: bool = False,
     ):
         self.paired = paired
         first, second = np.asarray(edges, dtype=np.int64).T
@@ -71,6 +73,12 @@ class _Anchor:
         later = (col[:, None] < col) & (col < end[:, None])
         self.end = end
         self.links &= later
+        a, b = np.nonzero(later & (self.first[:, None] == self.first))
+        index = (
+            _Direct(size, len(a))
+            if paired and direct and size * len(a) <= _LIMIT
+            else None
+        )
         values = self.links * weight
         if paired:
             # For each a, restrict b,c,d to its neighbors. For every b,
@@ -82,6 +90,8 @@ class _Anchor:
                     continue
                 common = self.links[np.ix_(ids, ids)] * weight[ids]
                 pairs = (common * _after(common)).sum(axis=1)
+                if index is not None and not index.add(i, ids, common, pairs):
+                    index = None
                 self.weight += float(weight[i] * np.sum(weight[ids] * pairs))
         else:
             # Each anchored triple is counted once in increasing order.
@@ -91,7 +101,6 @@ class _Anchor:
         self.cdf = np.cumsum(values, axis=1, out=values)
         stars = weight * self.cdf[:, -1] ** 3 / 6
 
-        a, b = np.nonzero(later & (self.first[:, None] == self.first))
         self.a, self.b = a, b
         # Count silent candidates outside the anchored class. For fixed
         # a,b,c, either every later d is eligible or only ties with c.
@@ -111,6 +120,20 @@ class _Anchor:
             # stop the suffix sum at the end of the current detector.
             last -= np.where(complete, 0.0, last[:, ends])
             matched -= np.where(complete, 0.0, matched[:, ends])
+            if index is not None:
+                sl = slice(start, start + len(x))
+                # Use the actual fourth-edge CDF endpoints for each c.
+                # Subtracting two independently rounded suffix masses
+                # could otherwise give an empty choice positive weight.
+                outside = np.cumsum(valid * ~compatible, axis=1)
+                index.excluded[sl] = outside
+                full = self.full[y]
+                upper = np.where(complete, self.end[x, None] - 1, ends)
+                free = np.take_along_axis(full, upper, axis=1) - full
+                restricted = np.take_along_axis(outside, upper, axis=1) - outside
+                index.silent[sl] = np.cumsum(
+                    valid * np.where(compatible, restricted, free), axis=1
+                )
             self.weight += float(
                 (weight[x] * weight[y])
                 @ np.sum(valid * (last - compatible * matched), axis=1)
@@ -119,6 +142,11 @@ class _Anchor:
         # and count the intersection only through the anchored proposal.
         self.proposal = np.cumsum(np.r_[stars, repeated])
         self.eight = eight
+        self.direct = None
+        if index is not None and self.weight > 0:
+            index.finish(self, weight)
+            if np.isclose(index.cdf[-1], self.weight, rtol=1e-10, atol=0):
+                self.direct = index
 
     def _unrestricted(self, a: _Ids, b: _Ids, c: _Ids) -> NDArray[np.bool_]:
         stop = self.stop[a]
@@ -138,6 +166,8 @@ class _Anchor:
 
     def propose(self, n: int, rng: np.random.Generator) -> _Ids:
         """Draw from the cover, allowing rejections before mechanism lookup."""
+        if self.direct is not None:
+            return self.direct.draw(self, n, rng)
         # Clamp rounded products below the last nonempty CDF bin.
         total = self.proposal[-1]
         target = np.minimum(rng.random(n) * total, np.nextafter(total, 0.0))

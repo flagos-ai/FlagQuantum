@@ -2557,6 +2557,39 @@ Shrinking M therefore reduces this variance for positive F. Rejection
 and setup costs can increase, and the total staged width also depends
 on the other groups and the observed failure counts.
 
+### Drawing directly from the paired cover
+
+For many fourth-order draws, request `refine_four="direct"` in a new
+experiment. Check `result["conditional_four"]` for actual use and
+`result["paired_four"]` for the underlying cover. The direct sampler
+has the same subgroup probabilities as `"pair"`. It changes the random
+stream, so the observations and later allocations may differ. Keep the
+same option when resuming. The checkpoint also records whether the
+conditional index was available.
+
+Choose the first two edges a,b in proportion to their odds product
+times the total eligible suffix weight. On the path branch, store
+only their common successors in increasing order. Choose c with weight
+equal to its odds times the sum of odds strictly after it. Draw d from
+that suffix in proportion to its odds. On the silent branch, the upper
+limit is the window cut or the end of the tie at c. If a,b,c already
+meet the path checks, omit common successors from this last draw and
+from the corresponding weight of c. Thus each eligible selection has
+one owner and its probability is proportional to the product of its
+four odds. Resolve parallel mechanisms as before.
+
+Every proposal now belongs to the paired cover. The sampler still
+rejects shortest and eight-edge path selections accounted for in
+other subgroups. The lifted fifth-order sampler reuses the new draws.
+
+Building the index takes time and memory. Each of the sparse successor
+and dense repeated-pair tables is limited to eight million entries.
+A distance-seven two-Hadamard run allocated about 237 MiB of additional
+index arrays. Peak process memory can be higher. If a table exceeds
+its cap or the indexed mass disagrees with the cover, the ordinary
+paired proposal remains available. For small runs use `"pair"` to
+avoid the index construction cost.
+
 ### Certifying corrections on eight-edge logical paths
 
 Set `bound_eight=True` to request the fourth-order cost bound and
