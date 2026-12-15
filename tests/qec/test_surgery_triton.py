@@ -47,6 +47,39 @@ def test_triton_block_includes_boundary() -> None:
     )
 
 
+def _fork(branches: tuple[int, ...], *, conflict: bool = False) -> DecodingGraph:
+    """Equal paths cross the first commit and meet again at detector 11."""
+    return DecodingGraph(
+        80,
+        1,
+        tuple(
+            edge
+            for i, via in enumerate(branches)
+            for edge in (
+                DecodingGraphEdge((0, via), 0.1, (0,) if i == 0 else ()),
+                DecodingGraphEdge(
+                    tuple(sorted((via, 11))),
+                    0.1,
+                    (0,) if i == 0 and not conflict else (),
+                ),
+            )
+        )
+        + (DecodingGraphEdge((79, 80), 0.1, ()),),
+    )
+
+
+def test_path_delta_encoding() -> None:
+    # Two alternatives, three alternatives, and a difference using bit 63.
+    for branches, expected in (((8, 9), 7), ((8, 9, 10), -1), ((8, 70), (1 << 63) | 3)):
+        pairs, plan = _tables(_fork(branches), (8, 64, 8), 2, 1)
+        tag = int(pairs[11, 3])
+        if tag < -1:
+            assert 73**2 <= -tag < plan[10]
+            words = pairs[-tag].view(np.uint32)
+            tag = int(words[0]) | (int(words[1]) << 32)
+        assert tag == expected
+
+
 def _check_device(device: torch.device) -> None:
     pytest.importorskip("triton")
     from flagquantum.qec._surgery.triton_match import _launch, _patterns
@@ -68,6 +101,14 @@ def _check_device(device: torch.device) -> None:
             .cpu()
             .tolist()
         )
+
+    # Earlier label changes cancel only after replaying both carries.
+    # Include an ordinary row to check that replay leaves it alone.
+    rows = [[1, 8] + [0] * 8, [0] * 10]
+    for branches in ((8, 9), (8, 70)):
+        assert run(_fork(branches), (8, 64, 8), rows) == [0, 0]
+        assert run(_fork(branches, conflict=True), (8, 64, 8), rows) == [-1, 0]
+    assert run(_fork((8, 9, 10)), (8, 64, 8), rows) == [-1, 0]
 
     # Direct match, conflicting shortest paths, conflicting pairings,
     # disconnected odd syndrome and the empty input.

@@ -33,7 +33,9 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
     Positive weights finalize all predecessors before a vertex is settled.
     The common boundary permits any pair to terminate separately. For an
     odd syndrome, include that vertex once more as a matching endpoint.
-    A tied shortest path with different labels must be retried on CPU.
+    A nonzero tag marks ambiguity. Store the XOR between two distinct
+    frames directly when it fits in 31 bits. Larger deltas use a negative
+    row offset into the same window table. Reserve -1 for overflow.
     """
     size = right - left + 1
     edges = cache._candidates(left, right)
@@ -60,10 +62,11 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
         adj[a - left].append((b - left, weight, mask))
         adj[b - left].append((a - left, weight, mask))
     table = np.zeros((size, size, 4), dtype=np.uint32)
+    wide: dict[int, int] = {}
     for source in range(size):
         costs = [_INF] * size
         parity = [0] * size
-        ambiguous = [False] * size
+        delta = [0] * size
         costs[source] = 0
         queue = [(0, source)]
         while queue:
@@ -75,17 +78,26 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
                 if alt < costs[v]:
                     costs[v] = alt
                     parity[v] = parity[u] ^ mask
-                    ambiguous[v] = ambiguous[u]
+                    delta[v] = delta[u]
                     heapq.heappush(queue, (alt, v))
-                elif alt == costs[v] and (
-                    ambiguous[u] or parity[v] != parity[u] ^ mask
-                ):
-                    ambiguous[v] = True
+                elif alt == costs[v]:
+                    # All predecessors have strictly smaller cost. Union
+                    # their frames relative to v's representative.
+                    diff = parity[v] ^ parity[u] ^ mask
+                    other = diff ^ delta[u]
+                    candidate = delta[v] or diff or other
+                    if diff not in (0, candidate) or other not in (0, candidate):
+                        candidate = -1
+                    delta[v] = candidate
+        for i, value in enumerate(delta):
+            if value >= 1 << 31:
+                index = wide.setdefault(value, size * size + len(wide))
+                delta[i] = -index
         table[source, :, 0] = costs
         table[source, :, 1:3] = (
             np.asarray(parity, dtype="<u8").view("<u4").reshape(-1, 2)
         )
-        table[source, :, 3] = ambiguous
+        table[source, :, 3].view(np.int32)[:] = delta
     # Remove the common boundary before finding independent components.
     # Distinct defects never query a diagonal path, so store IDs there.
     seen: set[int] = set()
@@ -100,7 +112,12 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
             seen.add(u)
             table[u, u, 3] = root
             stack.extend(v for v, _, _ in adj[u] if v != size - 1 and v not in seen)
-    return table.reshape(-1, 4).view(np.int32)
+    rows = table.reshape(-1, 4)
+    if wide:
+        extra = np.zeros((len(wide), 4), dtype=np.uint32)
+        extra[:, :2] = np.asarray(list(wide), dtype="<u8").view("<u4").reshape(-1, 2)
+        rows = np.concatenate((rows, extra))
+    return rows.view(np.int32)
 
 
 def _tables(
@@ -133,6 +150,8 @@ def _tables(
         plan.extend((*cut, offset))
         table = _pairs(cache, *cut)
         offset += len(table)
+        if offset > 4_000_000:
+            raise ValueError("pair tables exceed the experimental memory limit")
         tables.append(table)
     return np.concatenate(tables), np.asarray(plan, dtype=np.int32)
 

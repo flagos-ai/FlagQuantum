@@ -2506,7 +2506,7 @@ defects. If it encounters nine or ten defects, it marks that trajectory
 for GPU replay. A second kernel on the same stream reads the markers
 and restarts only those rows from the original packed input. Replaying
 from the first window reconstructs earlier frame updates and detector
-toggles without copying intermediate state to the CPU. Both kernels
+toggles without copying intermediate state to the CPU. All three kernels
 launch one program per row, even when no rows need replay.
 
 A prefix sum gathers defects by component, adding a boundary endpoint
@@ -2519,10 +2519,20 @@ evaluates the same 105 patterns on the remaining eight slots. This
 covers all 945 matchings. Larger components retry on the CPU. Metal
 retains its eight-defect component limit.
 
-The minimum cost determines the correction unless optimal
-paths or pairings disagree on the frame. Those trajectories replay on
-the CPU. The kernel keeps future detector toggles in a 64-bit carry and
-leaves the original packed input unchanged.
+A third Triton kernel revisits unresolved rows with multiple windows.
+It keeps up to two distinct minimum-cost frame updates, including
+observable labels and future detector toggles. Two paths can disagree
+at one window and still produce the same final prediction. Each incoming
+state advances independently. Equal states merge after each window.
+The kernel accepts only a unique final frame. A third distinct candidate,
+unreachable matching, size overflow or unresolved final tie sends the
+original packed row to the native CPU decoder. Metal still retries ties
+directly on the CPU.
+
+The shared path table stores the XOR between two optimal frames in its
+ambiguity field. Deltas wider than 31 bits use extra rows in the same
+window table. These rows count toward the table limit and cache size.
+An overflow marker records more than two distinct path frames.
 
 For a device check, run
 `python -m pytest -q tests/qec/test_surgery_triton.py -m gpu`
