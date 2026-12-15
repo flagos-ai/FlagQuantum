@@ -2698,7 +2698,13 @@ topology for CPU retries. Each CPU thread keeps its own native matcher
 across batches from different devices. Each retry creates a fresh
 syndrome stream. Device counters and batch ownership remain separate.
 At most one batch per requested device is outstanding on average, or
-two with pipelining. A short group can leave some devices idle. All
+two with pipelining. With multiple explicit devices, CUDA sampling and
+`decoder_pipeline=True`, each device can start its next assigned subgroup
+without waiting for the other devices to finish the preceding one.
+This includes the transition from fourth to fifth order. Only range
+descriptors are queued ahead of time. Each device still processes batches
+in its original order and the host reduces results in subgroup order.
+A short group can leave some devices idle. All
 devices retain full matching tables. Device indices are local to the
 visible set and can be reordered. The API rejects invalid indices and
 does not select a replacement device after failure.

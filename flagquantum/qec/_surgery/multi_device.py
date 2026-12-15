@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from functools import lru_cache
@@ -102,7 +102,7 @@ class _DeviceGroup:
             )
         return hits + sum(task.result() for task in pending)
 
-    def count_device(
+    def submit_device(
         self,
         samplers: dict[torch.device, _DeviceSampler],
         shots: int,
@@ -110,8 +110,8 @@ class _DeviceGroup:
         seed: int,
         key: tuple[int, ...],
         baseline: int,
-    ) -> int:
-        """Submit one strided range per active device, keeping IDs and effects local."""
+    ) -> Callable[[], int]:
+        """Queue each strided range on its device and defer the group barrier."""
 
         def run(lane: _Worker, indices: range) -> int:
             matcher = lane.matcher
@@ -148,7 +148,7 @@ class _DeviceGroup:
             lane.batches += len(indices)
             tasks.append(lane.executor.submit(run, lane, indices))
         self.cursor += count
-        return sum(task.result() for task in tasks)
+        return lambda: sum(task.result() for task in tasks)
 
     def summary(
         self, samplers: dict[torch.device, _DeviceSampler] | None = None

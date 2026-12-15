@@ -162,3 +162,44 @@ def test_cpu_retries_share_topology_per_group(monkeypatch: pytest.MonkeyPatch) -
                 tasks = [pool.submit(retry, group.lanes) for _ in range(2)]
                 assert tasks[0].result() is not tasks[1].result()
     assert program.cache.local.native is None
+
+
+def test_subgroup_queues_advance_independently(monkeypatch: pytest.MonkeyPatch) -> None:
+    from threading import Event
+
+    monkeypatch.setattr(torch.cuda, "device", lambda index: nullcontext())
+    advanced = Event()
+    seen = [[], []]
+
+    def sampler(device):
+        def draw(size, seed, key, index):
+            seen[device].append((key, index, size))
+            if key == (4, 1) and index == 0:
+                assert advanced.wait(5)
+            if key == (5, 1):
+                advanced.set()
+            return size
+
+        return SimpleNamespace(draw_batch=draw)
+
+    def submit(size, baseline, **kwargs):
+        return lambda: size
+
+    with (
+        ThreadPoolExecutor(1) as a,
+        ThreadPoolExecutor(1) as b,
+        ThreadPoolExecutor(1) as retries,
+    ):
+        lanes = [
+            _Worker(SimpleNamespace(device=i, submit_count=submit), executor)
+            for i, executor in enumerate((a, b))
+        ]
+        group = _DeviceGroup(lanes, retries, 1, True)
+        samplers = {i: sampler(i) for i in range(2)}
+        first = group.submit_device(samplers, 5, 2, 7, (4, 1), 0)
+        second = group.submit_device(samplers, 3, 2, 7, (5, 1), 0)
+        assert (first(), second()) == (5, 3)
+    assert seen == [
+        [((4, 1), 0, 2), ((4, 1), 2, 1), ((5, 1), 1, 1)],
+        [((4, 1), 1, 2), ((5, 1), 0, 2)],
+    ]

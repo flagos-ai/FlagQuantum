@@ -434,6 +434,24 @@ def _directed_count(
     return lambda: int(np.count_nonzero(finish()[:, 0] ^ mismatch))
 
 
+def _directed_groups(
+    law: _Four | _Five, reference: float, budget: int, eight_shots: int | None
+) -> list[tuple[str, int, float]]:
+    order = 5 if isinstance(law, _Five) else 4
+    groups = [
+        ("shortest" if order == 4 else "path_flip", 0, 1 - reference),
+        ("other_visible" if order == 4 else "residual", budget, 0.0),
+        ("corrected", 0, reference),
+    ]
+    if isinstance(law, _Four) and law.eight is not None:
+        if eight_shots is None:
+            eight_shots = max(1, budget // (4 if law.support is not None else 32))
+        groups[1] = ("other_visible", budget - eight_shots, 0.0)
+        groups.append(("length_eight", eight_shots, 0.0))
+
+    return groups
+
+
 def _sample_directed(
     law: _Four | _Five,
     layout: _Layout,
@@ -453,20 +471,11 @@ def _sample_directed(
     sampling_pool: ThreadPoolExecutor | None,
     sampler: _DeviceSampler | None,
     samplers: dict[torch.device, _DeviceSampler],
+    queued: dict[tuple[int, ...], Callable[[], int]],
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
     order = 5 if isinstance(law, _Five) else 4
-    groups = [
-        ("shortest" if order == 4 else "path_flip", 0, 1 - reference),
-        ("other_visible" if order == 4 else "residual", budget, 0.0),
-        ("corrected", 0, reference),
-    ]
-    if isinstance(law, _Four) and law.eight is not None:
-        if eight_shots is None:
-            eight_shots = max(1, budget // (4 if law.support is not None else 32))
-        groups[1] = ("other_visible", budget - eight_shots, 0.0)
-        groups.append(("length_eight", eight_shots, 0.0))
-
+    groups = _directed_groups(law, reference, budget, eight_shots)
     rows = []
     for i, (name, n, rate) in enumerate(groups):
         hits = 0
@@ -485,11 +494,13 @@ def _sample_directed(
             batches = _draw_batches(
                 draw, n, batch, layout.seed, key, sampling_workers, sampling_pool
             )
-            if samplers:
+            if key in queued:
+                hits = queued.pop(key)()
+            elif samplers:
                 assert layout.group is not None
-                hits = layout.group.count_device(
+                hits = layout.group.submit_device(
                     samplers, n, batch, layout.seed, key, int(reference)
-                )
+                )()
             elif layout.group is not None:
                 hits = layout.group.count(batches, lookup, int(reference))
             else:
@@ -1011,6 +1022,8 @@ def estimate_surgery_stratified(
     if not proved and any(exact[1:3]):
         effects = _effects(layout.models, len(p))
 
+    queued: dict[tuple[int, ...], Callable[[], int]] = {}
+
     def run_order(
         k: int,
         budget: int,
@@ -1040,6 +1053,7 @@ def estimate_surgery_stratified(
                 sampling_pool,
                 device_sampler,
                 device_samplers,
+                queued,
             )
         n = sizes[k] if exact[k] else budget
         key = (k, 0) if pilot else (k,)
@@ -1247,6 +1261,26 @@ def estimate_surgery_stratified(
             # Spend a final partial group here when no further full look fits.
             if pool - count * sampled < sampled:
                 assigned[min(assigned)] += pool - count * sampled
+        # CUDA sampling has fixed budgets and independently seeded batches.
+        # Each lane executes its own queue in order, so it can cross a subgroup
+        # boundary while another lane is still processing the previous group.
+        if group is not None and group.pipeline and len(device_samplers) > 1:
+            reference = strata[0]["conditional_rate"]
+            for order, law in ((4, four), (5, five)):
+                if law is None:
+                    continue
+                groups = _directed_groups(law, reference, budgets[order], None)
+                for i, (_, shots, _) in enumerate(groups):
+                    if shots:
+                        key = (order, i)
+                        queued[key] = group.submit_device(
+                            device_samplers,
+                            shots,
+                            batch_shots,
+                            seed,
+                            key,
+                            int(reference),
+                        )
         for k in range(len(strata), len(budgets)):
             budget = budgets[k]
             if proved and 1 <= k <= 3:
