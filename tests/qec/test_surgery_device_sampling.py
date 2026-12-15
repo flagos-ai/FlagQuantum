@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from flagquantum.qec._surgery import strata
+from flagquantum.qec._surgery import cache, device_sampling, strata
 from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _select
 
 pytestmark = pytest.mark.unit
@@ -76,7 +76,14 @@ def test_tensor_law(monkeypatch):
     effects = np.random.default_rng(123).integers(
         0, 256, (len(four.ids), 5), dtype=np.uint8
     )
+    before = device_sampling._sampling_tables.info()
     sampler = _DeviceSampler(four, five, effects, torch.device("cpu"))
+    assert device_sampling._sampling_tables.info() == before
+    assert sampler.tables.size == sum(t.nbytes for t in sampler.tables.tensors)
+    assert all(
+        any(t is edge for t in sampler.tables.tensors)
+        for edge in sampler.tables.next_edge
+    )
     sampler.generator.manual_seed(21)
     for order, group in [(4, 1), (4, 3), (5, 1)]:
         ids = sampler.draw(2048, order, group).numpy()
@@ -127,15 +134,24 @@ def test_cuda_replay(monkeypatch, mixed):
 
     monkeypatch.setattr(_DeviceSampler, "draw", record)
     gpu = dict(decoder_device="cuda", sampling_device="cuda", decoder_pipeline=True)
+    store = device_sampling._sampling_tables
+    store.clear()
+    before = store.info()
     state = torch.cuda.get_rng_state()
     result = run(plan, **opts, **gpu)
+    after = store.info()
+    assert after["misses"] == before["misses"] + 1
+    assert after["entries"] == 1 and 0 < after["bytes"] <= after["budget"]
     first = saved.copy()
     saved.clear()
     assert result == run(plan, **opts, **gpu)
     for a, b in zip(first, saved, strict=True):
         np.testing.assert_array_equal(a, b)
     saved.clear()
-    fused = run(plan, **opts, **gpu, sampling_kernel="triton")
+    with torch.cuda.stream(torch.cuda.Stream()):
+        fused = run(plan, **opts, **gpu, sampling_kernel="triton")
+    assert store.info()["hits"] == before["hits"] + 2
+    assert store.info()["bytes"] == after["bytes"]
     assert fused.pop("sampling_kernel") == "triton"
     assert fused == result
     assert torch.equal(state, torch.cuda.get_rng_state())
@@ -189,3 +205,56 @@ def test_stable_device_groups_and_compaction():
             )
             assert torch.equal(result[: len(expected)], expected)
             assert (result[len(expected) :] == -1).all()
+
+
+@pytest.mark.gpu
+def test_sampling_table_lifetime(monkeypatch):
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    from types import SimpleNamespace
+
+    from flagquantum.qec._surgery.byte_cache import _ByteCache
+
+    store = _ByteCache(limit=1)
+    monkeypatch.setattr(device_sampling, "_sampling_tables", store)
+    monkeypatch.setattr(cache, "_sampling_tables", store)
+    monkeypatch.delenv("FQ_SURGERY_CACHE_DIR", raising=False)
+    edge = np.arange(4)
+    four = SimpleNamespace(
+        first=edge,
+        ids=edge,
+        steps=edge,
+        after=np.zeros((4, 4), dtype=bool),
+        acceptance=1.0,
+        support=None,
+        eight=None,
+        blocks=[(edge, np.full(4, 0.25), 4, 1.0)],
+    )
+    effects = np.arange(8, dtype=np.uint8).reshape(4, 2)
+
+    def make(key, device="cuda"):
+        return _DeviceSampler(
+            four, None, effects, torch.device(device), partition_key=key
+        )
+
+    first = make("a")
+    first.records = 77
+    explicit = make("a", str(first.device))
+    assert first.tables is explicit.tables
+    assert first.generator is not explicit.generator and explicit.records == 0
+    assert store.info()["bytes"] == sum(t.nbytes for t in first.tables.tensors)
+    if torch.cuda.device_count() > 1:
+        other = make(
+            "a", f"cuda:{1 - first.device.index if first.device.index in (0, 1) else 0}"
+        )
+        assert other.tables is not first.tables
+        assert other.tables.effects.device == other.device
+    assert make("b").tables is not first.tables
+    assert store.info()["evictions"] >= 1
+    version = cache.surgery_cache_info()["version"]
+    cache.invalidate_surgery_cache(version=version)
+    assert cache.surgery_cache_info()["sampling_tables"]["bytes"] == 0
+    np.testing.assert_array_equal(first.tables.effects.cpu().numpy(), effects)
+    store.budget = 1
+    assert make("a").tables is not make("a").tables
+    assert store.info()["entries"] == 0

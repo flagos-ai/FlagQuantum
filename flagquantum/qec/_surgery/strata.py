@@ -868,6 +868,7 @@ def estimate_surgery_stratified(
             )
         if pool < exact.count(False):
             raise ValueError("auto_extend requires more shots for the expanded orders")
+    partition_key = None
     four = five = None
     directed_graph = None
     effects = None
@@ -906,7 +907,7 @@ def estimate_surgery_stratified(
             # Keep the independent proof cache and its disk policy authoritative.
             effects, four, five = build_partition()
         else:
-            key = (
+            partition_key = (
                 "partition",
                 preparation_key,
                 split,
@@ -914,7 +915,7 @@ def estimate_surgery_stratified(
                 refine_four,
                 include_five,
             )
-            effects, four, five = _prepare(key, build_partition)
+            effects, four, five = _prepare(partition_key, build_partition)
     if decoder_devices is not None and (
         four is None or layout.models[0][1].num_observables != 2
     ):
@@ -951,7 +952,9 @@ def estimate_surgery_stratified(
             from flagquantum.qec._surgery.triton_sampling import _TritonSampler
 
             sampler_type = _TritonSampler
-        device_sampler = sampler_type(four, five, effects, torch.device("cuda"))
+        device_sampler = sampler_type(
+            four, five, effects, torch.device("cuda"), partition_key=partition_key
+        )
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
     alpha = (1 - confidence) / max(1, sampled)

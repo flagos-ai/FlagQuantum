@@ -189,23 +189,16 @@ def _paths(
 class _TritonSampler(_DeviceSampler):
     """Keep the original random stream and compact accepted rows in order."""
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.support_keys = None
-        if self.pairs is not None:
-            width = len(self.first)
-            self.support_keys = self.first * width + torch.arange(
-                width, device=self.device
-            )
-
     def _candidates(self, n: int, order: int) -> torch.Tensor:
         four = order == 4
         if four:
-            blocks = torch.searchsorted(self.blocks, self._uniform(n), right=True)
-            probs, indices = self.probs, self.indices
+            blocks = torch.searchsorted(
+                self.tables.blocks, self._uniform(n), right=True
+            )
+            probs, indices = self.tables.probs, self.tables.indices
         else:
             blocks = None
-            probs, indices = self.visible_cdf, self.visible
+            probs, indices = self.tables.visible_cdf, self.tables.visible
         width = probs.shape[-1]
         ids = torch.empty((n, order), device=self.device, dtype=torch.long)
         tiles = triton.cdiv(n, 128)
@@ -215,25 +208,25 @@ class _TritonSampler(_DeviceSampler):
             self._uniform(n, order),
             probs,
             indices,
-            self.ids,
-            self.first,
-            self.stops,
-            self.steps,
-            self.after,
-            self.support_keys,
-            self.pairs,
-            getattr(self, "rank", None),
-            getattr(self, "table", None),
+            self.tables.ids,
+            self.tables.first,
+            self.tables.stops,
+            self.tables.steps,
+            self.tables.after,
+            self.tables.support_keys,
+            self.tables.pairs,
+            getattr(self.tables, "rank", None),
+            getattr(self.tables, "table", None),
             ids,
             counts,
             n,
             width,
-            len(self.first),
-            self.threshold if four and self.split else 0,
+            len(self.tables.first),
+            self.tables.threshold if four and self.tables.split else 0,
             order,
             (width - 1).bit_length(),
-            four and self.pairs is not None,
-            self.split,
+            four and self.tables.pairs is not None,
+            self.tables.split,
             128,
         )
         ends = counts.cumsum(0, dtype=torch.int64)
@@ -259,21 +252,21 @@ class _TritonSampler(_DeviceSampler):
 
     def _eight(self, n: int) -> torch.Tensor:
         ids = torch.empty((n, 4), device=self.device, dtype=torch.long)
-        width = self.table.shape[1]
+        width = self.tables.table.shape[1]
         # Preserve the four original RNG launches and the final matrix draw.
         _paths[(triton.cdiv(n, 128),)](
-            tuple(self.next_edge),
+            tuple(self.tables.next_edge),
             tuple(self._uniform(n) for _ in range(4)),
-            self.table,
-            self.offsets,
-            self.mechanisms,
-            self.valid,
+            self.tables.table,
+            self.tables.offsets,
+            self.tables.mechanisms,
+            self.tables.valid,
             self._uniform(n, 4),
             ids,
             n,
             width,
             (width - 1).bit_length(),
-            self.depth,
+            self.tables.depth,
             128,
         )
         return ids

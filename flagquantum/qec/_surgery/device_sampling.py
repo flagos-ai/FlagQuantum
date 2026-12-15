@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Hashable, Iterator
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery.byte_cache import _ByteCache
 from flagquantum.qec._surgery.five import _Five
 from flagquantum.qec._surgery.four import _Four
 from flagquantum.qec._surgery.four_bound import _Support
@@ -32,8 +33,8 @@ def _select(cdf: torch.Tensor, rows: torch.Tensor, u: torch.Tensor) -> torch.Ten
     return low
 
 
-class _DeviceSampler:
-    """Keep proposals, rejection masks and packed effects on the same device."""
+class _SamplingTables:
+    """Read-only partition data shared by Torch and Triton consumers."""
 
     def __init__(
         self,
@@ -43,11 +44,15 @@ class _DeviceSampler:
         device: torch.device,
     ):
         self.device = device
-        self.generator = torch.Generator(device=device)
-        self.records = 0
+        tensors = []
 
         def upload(array):
-            return torch.as_tensor(array, device=device)
+            # Complete each host copy before publishing to another stream.
+            tensor = torch.from_numpy(np.ascontiguousarray(array)).to(
+                device, non_blocking=False
+            )
+            tensors.append(tensor)
+            return tensor
 
         self.effects = upload(effects)
         self.ids = upload(four.ids)
@@ -55,11 +60,16 @@ class _DeviceSampler:
         self.steps = upload(four.steps)
         self.after = upload(four.after)
         self.acceptance = four.acceptance
+        self.support_keys = None
         self.pairs = None
         if four.support is not None:
             if not isinstance(four.support, _Support):
                 raise ValueError("device sampling does not support anchor proposals")
             self.pairs = upload(four.support.pairs)
+            width = len(four.first)
+            self.support_keys = upload(
+                four.first * width + np.arange(width, dtype=np.int64)
+            )
         self.blocks = upload(_cdf(np.array([b[3] for b in four.blocks])))
         self.stops = upload(np.array([b[2] for b in four.blocks]))
         width = max(len(b[0]) for b in four.blocks)
@@ -78,10 +88,10 @@ class _DeviceSampler:
             self.table = upload(eight.table)
             self.rank = upload(eight.rank)
             self.threshold = eight.n
-            self.next_edge = [
+            self.next_edge = tuple(
                 upload(_cdf(suffix[eight.table] * eight.totals))
                 for suffix in reversed(eight.suffixes)
-            ]
+            )
             self.valid = upload(eight.valid)
             self.offsets = upload(eight.offsets)
             self.mechanisms = upload(eight.mechanism_cdf)
@@ -95,68 +105,110 @@ class _DeviceSampler:
                 self.hidden_cdf = upload(_cdf(five.hidden_p))
             self.five_acceptance = five.acceptance
 
+        self.tensors = tuple(tensors)
+        self.size = sum(t.untyped_storage().nbytes() for t in self.tensors)
+
+
+_sampling_tables = _ByteCache[_SamplingTables](limit=8, budget=128 * 1024**2)
+
+
+class _DeviceSampler:
+    """Own a private random stream and counters for one estimate."""
+
+    def __init__(
+        self,
+        four: _Four,
+        five: _Five | None,
+        effects: NDArray[np.uint8],
+        device: torch.device,
+        *,
+        partition_key: Hashable | None = None,
+    ):
+        if device.type == "cuda" and device.index is None:
+            device = torch.device("cuda", torch.cuda.current_device())
+        self.device = device
+        self.generator = torch.Generator(device=device)
+        self.records = 0
+
+        def build() -> _SamplingTables:
+            return _SamplingTables(four, five, effects, device)
+
+        if device.type != "cuda" or partition_key is None:
+            self.tables = build()
+        else:
+            self.tables = _sampling_tables.get((partition_key, device), build)
+            # An eviction may release the last reference while a consumer's
+            # kernels on another stream are still using these allocations.
+            stream = torch.cuda.current_stream(device)
+            for tensor in self.tables.tensors:
+                tensor.record_stream(stream)
+
     def _uniform(self, *size: int) -> torch.Tensor:
         return torch.rand(
             size, generator=self.generator, dtype=torch.float64, device=self.device
         )
 
     def _terminal(self, edges: torch.Tensor) -> torch.Tensor:
-        ordered = edges.gather(1, self.rank[edges].argsort(dim=1))
+        ordered = edges.gather(1, self.tables.rank[edges].argsort(dim=1))
         state = torch.zeros_like(edges[:, 0])
         for edge in ordered.T:
-            state = self.table[state, edge]
+            state = self.tables.table[state, edge]
         return state
 
     def _eight(self, n: int) -> torch.Tensor:
         state = torch.zeros(n, device=self.device, dtype=torch.long)
         columns = []
-        for cdf in self.next_edge:
+        for cdf in self.tables.next_edge:
             edge = _select(cdf, state, self._uniform(n))
             columns.append(edge)
-            state = self.table[state, edge]
+            state = self.tables.table[state, edge]
         edges = torch.stack(columns, dim=1)
-        low, high = self.offsets[edges], self.offsets[edges + 1] - 1
+        low, high = self.tables.offsets[edges], self.tables.offsets[edges + 1] - 1
         u = self._uniform(n, 4)
-        for _ in range(self.depth):
+        for _ in range(self.tables.depth):
             mid = (low + high) // 2
-            advance = self.mechanisms[mid] <= u
+            advance = self.tables.mechanisms[mid] <= u
             low = torch.where(advance, mid + 1, low)
             high = torch.where(advance, high, mid)
-        return self.valid[low]
+        return self.tables.valid[low]
 
     def _four_candidates(self, n: int) -> torch.Tensor:
-        block = torch.searchsorted(self.blocks, self._uniform(n), right=True)
+        block = torch.searchsorted(self.tables.blocks, self._uniform(n), right=True)
         rows = block[:, None]
-        ids = self.indices[
-            rows, _select(self.probs, rows.expand(-1, 4), self._uniform(n, 4))
+        ids = self.tables.indices[
+            rows, _select(self.tables.probs, rows.expand(-1, 4), self._uniform(n, 4))
         ]
-        edges = self.ids[ids]
-        first = self.first[edges]
-        keep = first.amin(1) < self.stops[block]
+        edges = self.tables.ids[ids]
+        first = self.tables.first[edges]
+        keep = first.amin(1) < self.tables.stops[block]
         keep &= edges.sort(1).values.diff(dim=1).ne(0).all(1)
-        if self.pairs is not None:
-            order = (first * len(self.first) + edges).argsort(dim=1)
+        if self.tables.pairs is not None:
+            order = self.tables.support_keys[edges].argsort(dim=1)
             path = edges.gather(1, order)
-            repeated = self.first[path[:, 0]] == self.first[path[:, 1]]
-            keep &= repeated | self.pairs[path[:, :-1], path[:, 1:]].all(1)
-        path = edges.gather(1, self.steps[edges].argsort(dim=1))
-        keep &= ~self.after[path[:, :-1], path[:, 1:]].all(1)
-        if self.split:
-            keep &= self._terminal(edges) < self.threshold
+            repeated = self.tables.first[path[:, 0]] == self.tables.first[path[:, 1]]
+            keep &= repeated | self.tables.pairs[path[:, :-1], path[:, 1:]].all(1)
+        path = edges.gather(1, self.tables.steps[edges].argsort(dim=1))
+        keep &= ~self.tables.after[path[:, :-1], path[:, 1:]].all(1)
+        if self.tables.split:
+            keep &= self._terminal(edges) < self.tables.threshold
         return ids[keep]
 
     def _candidates(self, size: int, order: int) -> torch.Tensor:
         if order == 4:
             return self._four_candidates(size)
-        ids = self.visible[
-            torch.searchsorted(self.visible_cdf, self._uniform(size, 5), right=True)
+        ids = self.tables.visible[
+            torch.searchsorted(
+                self.tables.visible_cdf, self._uniform(size, 5), right=True
+            )
         ]
-        edges = self.ids[ids]
+        edges = self.tables.ids[ids]
         distinct = edges.sort(1).values.diff(dim=1).ne(0).all(1)
         return ids[distinct & (self._terminal(edges) < 0)]
 
     def _residual(self, n: int, order: int) -> torch.Tensor:
-        acceptance = self.acceptance if order == 4 else self.five_acceptance
+        acceptance = (
+            self.tables.acceptance if order == 4 else self.tables.five_acceptance
+        )
         chunks = []
         remaining = n
         while remaining:
@@ -174,7 +226,7 @@ class _DeviceSampler:
     def draw(self, n: int, order: int, subgroup: int) -> torch.Tensor:
         if order == 4:
             return self._eight(n) if subgroup == 3 else self._residual(n, 4)
-        kind = torch.searchsorted(self.mix, self._uniform(n), right=True)
+        kind = torch.searchsorted(self.tables.mix, self._uniform(n), right=True)
         ids = torch.empty((n, 5), device=self.device, dtype=torch.long)
         for k, rows in enumerate(self._groups(kind)):
             count = len(rows)
@@ -186,9 +238,9 @@ class _DeviceSampler:
                 ids[rows, :4] = (
                     self._residual(count, 4) if k == 1 else self._eight(count)
                 )
-                ids[rows, 4] = self.hidden[
+                ids[rows, 4] = self.tables.hidden[
                     torch.searchsorted(
-                        self.hidden_cdf, self._uniform(count), right=True
+                        self.tables.hidden_cdf, self._uniform(count), right=True
                     )
                 ]
         return ids
@@ -200,8 +252,8 @@ class _DeviceSampler:
         self.generator.manual_seed(int(stream.generate_state(1, dtype=np.uint64)[0]))
         for start in range(0, shots, batch):
             ids = self.draw(min(batch, shots - start), key[0], key[-1])
-            packed = self.effects.index_select(0, ids[:, 0])
+            packed = self.tables.effects.index_select(0, ids[:, 0])
             for column in ids.T[1:]:
-                packed.bitwise_xor_(self.effects.index_select(0, column))
+                packed.bitwise_xor_(self.tables.effects.index_select(0, column))
             self.records += len(ids)
             yield packed

@@ -2405,8 +2405,8 @@ graph. The partition also distinguishes effective length-eight splitting,
 support bounds, refinement mode and fifth-order sampling. Changes to
 shot budgets can change these choices. Seeds and batch sizes do not
 identify a preparation. Calls retain independent generators, decoder
-state, mutable report fields and counters. Device sampling still builds
-and transfers its own conditional tables.
+state, mutable report fields and counters. CUDA sampling uses a separate
+device cache for conditional tables.
 
 ```python
 info = qec.surgery_cache_info()
@@ -2423,6 +2423,33 @@ retained. Concurrent requests for one key share one build. Exceptions
 are propagated to waiters and the next request can retry. Calling
 `qec.invalidate_surgery_cache(version=info["version"])` also releases
 this layer. The preparations themselves are never written to disk.
+
+#### Reusing CUDA sampling tables
+
+With `sampling_device="cuda"`, repeated estimates automatically share
+read-only sampling tensors for the same host partition key and concrete
+CUDA device index. Torch and Triton can use the same tensors across
+changes of seed, batch size and pipeline settings. Each call still creates
+its own generator and record counter. A hit skips conditional CDF
+construction and the upload of sampling data, including the packed
+effects and length-eight tables. Other decoder transfers can still occur.
+
+```python
+info = qec.surgery_cache_info()
+sampling = info["sampling_tables"]
+print(sampling["hits"], sampling["misses"], sampling["bytes"])
+```
+
+The process-wide LRU holds at most eight entries and 128 MiB of tensor
+storage across all CUDA devices, independently of host preparations and
+matching tables. A large mixed-order partition can evict other entries.
+Oversized tables are usable by the current estimate without retention.
+Concurrent misses for one key share one build. Uploads finish before
+publication, and each consumer records its stream on the shared tensors.
+The budget excludes temporary allocations, allocator reserves and tensors
+still used by active estimates after eviction. To release this cache
+along with the other local layers, call
+`qec.invalidate_surgery_cache(version=info["version"])`.
 
 #### Reusing accelerator matching tables
 
