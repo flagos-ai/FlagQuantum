@@ -2342,6 +2342,37 @@ CPU fallback and sampling. Large batches can amortize dispatch costs.
 Compare against native CPU decoding with the same sampling configuration
 and inspect the fallback fraction before selecting a device.
 
+#### Reusing accelerator matching tables
+
+Metal and Triton reuse immutable pair distances, correction masks and
+window plans across calls to `estimate_surgery_stratified` in one process.
+Each call still checks the requested runtime and creates its own decoder
+state, native retries and counters. The cache key includes the full
+decoding graph (including probabilities and labels), ordered detector
+widths, window, commit and concrete device type and index. Equivalent
+graphs can share tables across seeds, batch sizes and pipeline settings.
+
+```python
+info = qec.surgery_cache_info()
+tables = info["accelerator_tables"]
+print(tables["hits"], tables["misses"], tables["waits"], tables["bytes"])
+```
+
+The process holds at most four entries and 128 MiB of pair and plan
+tensors in total across devices. The least recently used entries are
+evicted first. This budget excludes graph keys, temporary allocations,
+allocator reserves and tensors held by active estimates after eviction.
+Concurrent lookups of the same key share one build. Waiters are counted
+separately. Failed builds are not retained.
+
+`qec.invalidate_surgery_cache(version=info["version"])` releases the
+current version's cached tables along with other surgery cache layers.
+It also prevents unfinished builds from repopulating that generation.
+Existing callers can finish with their original tensors. Statistics
+remain cumulative. Device tables are never written to disk. If a cache
+directory is configured, changing the directory or rotating its version
+generation prevents reuse of earlier entries.
+
 #### Experimental Triton matching
 
 Set `decoder_device="cuda"` for the Triton kernel on the current PyTorch

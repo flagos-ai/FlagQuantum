@@ -170,11 +170,9 @@ def test_resident_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
     from flagquantum.qec._surgery.triton_match import _patterns
 
     class Interpreted(_TritonReplay):
-        def _prepare(self, pairs: np.ndarray, plan: np.ndarray) -> None:
-            self.pairs = torch.from_numpy(pairs)
-            self.plan = torch.from_numpy(plan)
+        def _prepare(self) -> torch.device:
             self.patterns = _patterns(torch.device("cpu"))
-            self.block = _block_size(plan)
+            return torch.device("cpu")
 
         def _retry(self, events: np.ndarray) -> np.ndarray:
             np.testing.assert_array_equal(events, [[5], [15]])
@@ -207,14 +205,12 @@ def test_count_transfers_only_summary_and_retries(
         pytest.skip("requires Triton interpreter")
 
     class CountReplay(_TritonReplay):
-        def _prepare(self, pairs: np.ndarray, plan: np.ndarray) -> None:
-            self.pairs = torch.from_numpy(pairs)
+        def _prepare(self) -> torch.device:
             if interpreter:
                 from flagquantum.qec._surgery.triton_match import _patterns
 
-                self.plan = torch.from_numpy(plan)
                 self.patterns = _patterns(torch.device("cpu"))
-                self.block = _block_size(plan)
+            return torch.device("cpu")
 
         def _match(self, data: torch.Tensor) -> torch.Tensor:
             if interpreter:

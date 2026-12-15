@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import numpy as np
 import torch
-from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.accelerator import _AcceleratorReplay
@@ -95,14 +93,13 @@ class _MetalReplay(_AcceleratorReplay):
 
     mutates_input = True
 
-    def _prepare(self, pairs: NDArray[np.int32], plan: NDArray[np.int32]) -> None:
+    def _prepare(self) -> torch.device:
         if not torch.backends.mps.is_available() or not hasattr(
             torch.mps, "compile_shader"
         ):
             raise CapabilityError("requires Metal and torch.mps.compile_shader")
         self.shader = torch.mps.compile_shader(_SHADER)
-        self.pairs = torch.from_numpy(pairs).to("mps")
-        self.plan = torch.from_numpy(plan).to("mps")
+        return torch.device("mps", 0)
 
     def _match(self, data: torch.Tensor) -> torch.Tensor:
         out = torch.empty(len(data), dtype=torch.int32, device="mps")

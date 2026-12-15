@@ -14,6 +14,7 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery.pair_cache import _DeviceTables, _pair_tables, _TableKey
 from flagquantum.qec._surgery.stream import (
     _decode_ranges,
     _Stream,
@@ -156,11 +157,22 @@ class _AcceleratorReplay(ABC):
         self.window = window
         self.commit = commit
         self.cache = _WindowCache(graph)
-        pairs, plan = _tables(graph, widths, window, commit)
-        self._prepare(pairs, plan)
+        self.device = self._prepare()
+        key = _TableKey(graph, tuple(widths), window, commit, self.device)
+        tables = _pair_tables.get(key, self._upload)
+        self.pairs, self.plan, self.block = tables.pairs, tables.plan, tables.block
+
+    def _upload(self) -> _DeviceTables:
+        pairs, plan = _tables(self.graph, self.widths, self.window, self.commit)
+        # Blocking uploads complete before publishing to other callers.
+        return _DeviceTables(
+            torch.from_numpy(pairs).to(self.device, non_blocking=False),
+            torch.from_numpy(plan).to(self.device, non_blocking=False),
+            _block_size(plan),
+        )
 
     @abstractmethod
-    def _prepare(self, pairs: NDArray[np.int32], plan: NDArray[np.int32]) -> None:
+    def _prepare(self) -> torch.device:
         raise NotImplementedError
 
     @abstractmethod
@@ -339,7 +351,7 @@ class _TritonReplay(_AcceleratorReplay):
     platform = "cuda"
     requirement = "a CUDA or ROCm device"
 
-    def _prepare(self, pairs: NDArray[np.int32], plan: NDArray[np.int32]) -> None:
+    def _prepare(self) -> torch.device:
         from flagquantum.compute.local.registry import resolve_platform_device
 
         try:
@@ -358,13 +370,11 @@ class _TritonReplay(_AcceleratorReplay):
             ) from exc
         if not hasattr(triton_match.tl, "gather"):
             raise CapabilityError("Triton matching requires triton.language.gather")
-        self.device = torch.device(
+        device = torch.device(
             target.type, torch.get_device_module(target).current_device()
         )
-        self.pairs = torch.from_numpy(pairs).to(self.device)
-        self.plan = torch.from_numpy(plan).to(self.device)
-        self.patterns = triton_match._patterns(self.device)
-        self.block = _block_size(plan)
+        self.patterns = triton_match._patterns(device)
+        return device
 
     def _match(self, data: torch.Tensor) -> torch.Tensor:
         from .triton_match import _launch

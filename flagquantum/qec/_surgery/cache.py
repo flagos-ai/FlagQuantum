@@ -13,6 +13,7 @@ from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
 )
+from flagquantum.qec._surgery.pair_cache import _pair_tables
 from flagquantum.qec._surgery.parallel import _Parallel
 from flagquantum.qec._surgery.probe import _Program, _programs
 from flagquantum.qec._surgery.stream import _Stream
@@ -49,6 +50,7 @@ def surgery_cache_info() -> _Row:
     Returns:
         JSON-ready counts, capacity limits and hit fractions. Waiters are
         separate from lookups. An unused layer has a null hit fraction.
+        The accelerator_tables layer counts retained pair and plan tensor bytes.
         The eight_proofs layer counts retained projection and CDF bytes.
         The eight_proofs_disk layer reports persistent projection slots.
     """
@@ -67,6 +69,7 @@ def surgery_cache_info() -> _Row:
     return dict(
         version=__version__,
         memory=memory,
+        accelerator_tables=_pair_tables.info(),
         eight_proofs=_proofs.info(),
         eight_proofs_disk=_usage(root, eight_disk._LAYER, "fqe"),
         directory=str(root) if root else None,
@@ -84,7 +87,7 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
         version: Exact FlagQuantum package version to invalidate.
 
     Returns:
-        Version, total released local programs and eight-edge certificates,
+        Version, total released local programs, accelerator tables and certificates,
         and disk rotation status.
 
     Raises:
@@ -98,7 +101,7 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
         cache_state.rotate(root, version)
     released = 0
     if version == __version__:
-        released = _programs.clear() + _proofs.clear()
+        released = _programs.clear() + _proofs.clear() + _pair_tables.clear()
     return dict(version=version, released=released, disk_rotated=root is not None)
 
 
