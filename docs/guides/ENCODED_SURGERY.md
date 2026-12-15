@@ -2370,6 +2370,48 @@ accepted set has 24 permutations with equal weight. The reported
 uses one simultaneous interval allocation, with exact contributions
 added to both limits. The omitted tail still enters the upper limit.
 
+### Separating eight-edge paths
+
+Pass `split_eight=True` in the example above to request `direct_four`
+and split its sampled group. Inspect `result["split_eight"]` to see
+whether the split ran. Existing calls keep their original allocation.
+When active, `length_eight` contains four projected edges that lie on
+at least one eight-edge logical path and on no seven-edge path.
+`other_visible` excludes both path groups. Each eight-edge path has
+seven detector vertices, at most six hops apart, so the certified gap
+places its selected edges in the same visible block at first commit.
+
+The split requires at least two fourth-order shots, at most 2048
+projected edges, and every projected vertex on a shortest path.
+It also requires positive eight-edge mass and residual proposal
+acceptance above 1%. Otherwise the estimator keeps the allocation
+it would use with `direct_four=True` alone.
+
+Assign each vertex its distance from the first terminal. An eight-edge
+path advances seven levels and takes exactly one step within a level.
+Order selected edges by level, placing a sideways step before an
+advancing step at the same level. Between selections, prefer a connector
+that only advances. If a sideways step is necessary, remember that it
+has been used. If a selected sideways edge works in both orientations,
+retain the union of possible destinations. Every vertex has an advancing
+suffix to the other terminal. Thus a selection that still permits a
+purely advancing completion belongs to the shortest group.
+
+This gives each accepted set a unique sequence of transitions regardless
+of how many paths realize it. A backward recurrence sums the products of
+edge odds over all valid suffixes. Sample each edge by its odds times its
+suffix mass and then select a mechanism on that edge by its relative
+odds. The residual sampler rejects sets accepted by the same transitions.
+
+The four complementary edges have the same syndrome and opposite logical
+parity. Equal edge counts do not determine the minimum-weight decoder's
+choice. Both sampled groups replay the actual decoder with separate
+random streams and separate simultaneous interval allocations.
+For a fourth-order budget B, the eight-edge group receives
+`max(1, B // 32)` shots. The remaining shots go to `other_visible`.
+This fixed allocation leaves most shots available to bound rare residual
+failures. A zero failure count there still contributes an upper limit.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to

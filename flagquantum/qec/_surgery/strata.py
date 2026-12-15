@@ -206,26 +206,37 @@ def _sample_four(
     batch: int,
     alpha: float,
 ) -> _Row:
-    """Replay only the unproved part of order four, with its own stream."""
-    rng = np.random.default_rng(np.random.SeedSequence(layout.seed, spawn_key=(4, 1)))
-    hits = 0
-    for start in range(0, budget, batch):
-        ids = law.other(min(budget - start, batch), rng)
-        packed = effects[ids[:, 0]] ^ effects[ids[:, 1]]
-        packed ^= effects[ids[:, 2]]
-        packed ^= effects[ids[:, 3]]
-        flips = layout._replay_flips(plan, events, packed, [0], packed_effects=True)
-        # The replay includes the plan's own Pauli frame.
-        hits += int(np.count_nonzero(flips[:, 0] ^ mismatch))
+    """Use independent streams for each sampled fourth-order subgroup."""
+    eight_shots = max(1, budget // 32) if law.eight is not None else 0
+    groups = [
+        ("shortest", 0, 1 - reference),
+        ("other_visible", budget - eight_shots, 0.0),
+        ("corrected", 0, reference),
+    ]
+    if eight_shots:
+        groups.append(("length_eight", eight_shots, 0.0))
     rows = []
-    for i, (name, rate) in enumerate(
-        (
-            ("shortest", 1 - reference),
-            ("other_visible", hits / budget),
-            ("corrected", reference),
-        )
-    ):
-        n = budget if i == 1 else 0
+    for i, (name, n, rate) in enumerate(groups):
+        hits = 0
+        if n:
+            rng = np.random.default_rng(
+                np.random.SeedSequence(layout.seed, spawn_key=(4, i))
+            )
+            draw = (
+                law.eight.draw
+                if name == "length_eight" and law.eight is not None
+                else law.other
+            )
+            for start in range(0, n, batch):
+                ids = draw(min(n - start, batch), rng)
+                packed = effects[ids[:, 0]] ^ effects[ids[:, 1]]
+                packed ^= effects[ids[:, 2]]
+                packed ^= effects[ids[:, 3]]
+                flips = layout._replay_flips(
+                    plan, events, packed, [0], packed_effects=True
+                )
+                hits += int(np.count_nonzero(flips[:, 0] ^ mismatch))
+            rate = hits / n
         lo, hi = _interval(hits, n, alpha) if n else (rate, rate)
         share = float(law.shares[i])
         rows.append(
@@ -234,7 +245,7 @@ def _sample_four(
                 share=share,
                 mass=mass * share,
                 shots=n,
-                failures=hits if n else 0,
+                failures=hits,
                 exact=n == 0,
                 conditional_rate=rate,
                 conditional_lower=lo,
@@ -255,7 +266,7 @@ def _sample_four(
         order=4,
         mass=mass,
         shots=budget,
-        failures=hits,
+        failures=sum(row["failures"] for row in rows),
         exact=False,
         packed_effects=True,
         subgroups=rows,
@@ -276,6 +287,7 @@ def estimate_surgery_stratified(
     shots_by_order: tuple[int, ...],
     certify_triples: bool = False,
     direct_four: bool = False,
+    split_eight: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -296,6 +308,9 @@ def estimate_surgery_stratified(
         direct_four: Try exact shortest-path weighting and residual sampling at order
             four for a single-wire, single-lane plan. Also requests the triple
             certificate. Ineligible plans retain ordinary fourth-order draws.
+        split_eight: Request direct_four and reserve one in 32 fourth-order
+            draws (at least one) for eight-edge paths outside the shortest
+            class when eligible. Otherwise retain the direct_four estimator.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -315,6 +330,9 @@ def estimate_surgery_stratified(
         raise ValueError("certify_triples must be boolean")
     if type(direct_four) is not bool:
         raise ValueError("direct_four must be boolean")
+    if type(split_eight) is not bool:
+        raise ValueError("split_eight must be boolean")
+    direct_four = direct_four or split_eight
     certify_triples = certify_triples or direct_four
     _check_expected(expected, plan["logical_qubits"])
     if (
@@ -396,9 +414,14 @@ def estimate_surgery_stratified(
         effects = _effects(layout.models, len(p))
         if effects is not None:
             four = _build_four(
-                program.graph, model, p, certificate["lanes"][0]["windows"]
+                program.graph,
+                model,
+                p,
+                certificate["lanes"][0]["windows"],
+                split_eight and budgets[4] >= 2,
             )
-    sampled = exact.count(False)
+    eight_active = four is not None and four.eight is not None
+    sampled = exact.count(False) + int(eight_active)
     alpha = (1 - confidence) / max(1, sampled)
     log_empty = float(np.log1p(-p).sum())
     if not proved and any(exact[1:3]):
@@ -516,6 +539,7 @@ def estimate_surgery_stratified(
         )
     return dict(
         strata=strata,
+        **({"split_eight": eight_active} if split_eight else {}),
         **({"directed_four": four is not None} if direct_four else {}),
         **({"triple_certificate": certificate} if certify_triples else {}),
         mechanisms=len(ids),

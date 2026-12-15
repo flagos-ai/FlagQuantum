@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery.eight import _Eight, _transitions
 from flagquantum.qec._surgery.paths import _END, _START, _distances
 
 if TYPE_CHECKING:
@@ -132,6 +133,7 @@ class _Four:
         odds: _Weights,
         windows: list[_Row],
         order: tuple[_Ids, NDArray[np.bool_]],
+        split_eight: bool = False,
     ):
         self.steps, self.after = order
         self.ids = ids
@@ -162,6 +164,20 @@ class _Four:
         self.shares = np.array([chain, active - chain, total - active]) / total
         self.acceptance = 24 * (active - chain) / proposal if proposal else 0.0
 
+        self.eight: _Eight | None = None
+        if split_eight and len(edges) <= 2048:
+            transitions = _transitions(edges)
+            if transitions is not None:
+                eight = _Eight(transitions, ids, odds)
+                residual = active - chain - eight.weight
+                if eight.weight > 0 and 24 * residual > 0.01 * proposal:
+                    self.eight = eight
+                    self.shares = (
+                        np.array([chain, residual, total - active, eight.weight])
+                        / total
+                    )
+                    self.acceptance = 24 * residual / proposal
+
     def other(self, n: int, rng: np.random.Generator) -> _Ids:
         # Drawing four IID odds-weighted mechanisms in a window gives
         # 4! identical permutations for each accepted unordered set.
@@ -186,6 +202,8 @@ class _Four:
                 projected, np.argsort(self.steps[projected], axis=1), axis=1
             )
             keep &= ~self.after[ordered[:, :-1], ordered[:, 1:]].all(axis=1)
+            if self.eight is not None:
+                keep &= ~self.eight.contains(projected)
             accepted = candidates[keep][: n - done]
             result[done : done + len(accepted)] = accepted
             done += len(accepted)
@@ -197,6 +215,7 @@ def _build_four(
     model: stim.DetectorErrorModel,
     p: _Weights,
     windows: list[_Row],
+    split_eight: bool = False,
 ) -> _Four | None:
     projection = _projection(graph, model)
     if projection is None:
@@ -210,7 +229,7 @@ def _build_four(
         return None
     rates = p[: len(ids)]
     odds = rates / (1 - rates)
-    law = _Four(edges, ids, odds / odds.sum(), windows, order)
+    law = _Four(edges, ids, odds / odds.sum(), windows, order, split_eight)
     if not np.all(law.shares > 0) or not law.acceptance > 0.01:
         return None
     return law

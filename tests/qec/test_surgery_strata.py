@@ -443,3 +443,120 @@ def test_direct_four_fallback() -> None:
     assert result == qec.estimate_surgery_stratified(plan, certify_triples=True, **opts)
     with pytest.raises(ValueError, match="direct_four"):
         qec.estimate_surgery_stratified(plan, direct_four=1, **opts)
+
+
+def test_eight_partition_matches_all_paths_and_parallel_mechanisms() -> None:
+    from flagquantum.qec._surgery.eight import _transitions
+    from flagquantum.qec._surgery.four import _Four, _successors
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    # The middle rung works in either orientation. The upper and lower
+    # rungs can also be skipped by a subset while still linking its edges.
+    edges = [
+        (0, _START),
+        (0, 1),
+        (0, 2),
+        (1, 2),
+        (1, 3),
+        (2, 4),
+        (3, 4),
+        (3, 5),
+        (4, 6),
+        (5, 6),
+        (5, 7),
+        (6, 7),
+        (7, 8),
+        (8, _END),
+    ]
+    assert _transitions(edges + [(0, 9)]) is None
+    assert _transitions([e for k, e in enumerate(edges) if k not in (3, 6, 9)]) is None
+    paths: dict[int, list[set[int]]] = {7: [], 8: []}
+
+    def visit(node: int, seen: set[int], used: set[int]) -> None:
+        if node == _END:
+            paths[len(used)].append(used)
+        elif len(used) < 8:
+            for k, (u, v) in enumerate(edges):
+                if node in (u, v):
+                    nxt = v if node == u else u
+                    if nxt not in seen:
+                        visit(nxt, seen | {nxt}, used | {k})
+
+    visit(_START, {_START}, set())
+    assert len(paths[7]) == 2 and len(paths[8]) == 6
+    ids = np.array([*range(len(edges)), 0, 6, 6, -1])
+    odds = np.arange(1, len(ids) + 1, dtype=float)
+    order = _successors(edges)
+    assert order is not None
+    law = _Four(edges, ids, odds, [dict(left=0, stop=9, right=9)], order, True)
+    assert law.eight is not None
+    mass = np.zeros(4)
+    labels = {}
+    inclusion = np.zeros(len(ids))
+    for selected in itertools.combinations(range(len(ids)), 4):
+        projected = set(ids[list(selected)])
+        weight = math.prod(odds[i] for i in selected)
+        if -1 in projected or len(projected) < 4:
+            group = 2
+        elif any(projected <= path for path in paths[7]):
+            group = 0
+        elif any(projected <= path for path in paths[8]):
+            group = 3
+            inclusion[list(selected)] += weight
+        else:
+            group = 1
+        labels[selected] = group
+        mass[group] += weight
+    np.testing.assert_allclose(law.shares, mass / mass.sum())
+    subsets = np.array([s for s, g in labels.items() if g != 2])
+    np.testing.assert_array_equal(
+        law.eight.contains(ids[subsets[:, ::-1]]),
+        [labels[tuple(s)] == 3 for s in subsets],
+    )
+    rng = np.random.default_rng(13)
+    for draw, group in ((law.other, 1), (law.eight.draw, 3)):
+        samples = draw(30000, rng)
+        assert all(labels[tuple(row)] == group for row in np.sort(samples, axis=1))
+    np.testing.assert_allclose(
+        np.bincount(samples.ravel(), minlength=len(ids)) / len(samples),
+        inclusion / mass[3],
+        atol=0.015,
+    )
+
+
+def test_split_eight_budget_bounds_and_decoder_ties() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+
+    def run(target: str, n: int, split: bool = True):
+        return qec.estimate_surgery_stratified(
+            plan,
+            expected=target,
+            noise=1e-6,
+            shots_by_order=(1, 2, 3, 4, n, 16),
+            batch_shots=127,
+            direct_four=True,
+            split_eight=split,
+        )
+
+    result = run("0", 4096)
+    assert result["split_eight"] and result["directed_four"]
+    assert result["stratum_confidence"] == pytest.approx(1 - 0.05 / 3)
+    fourth = result["strata"][4]
+    groups = fourth["subgroups"]
+    assert [g["shots"] for g in groups] == [0, 3968, 0, 128]
+    assert groups[-1]["name"] == "length_eight"
+    assert groups[-1]["share"] == pytest.approx(8.7065627121e-6, rel=1e-8)
+    assert 0 < groups[-1]["failures"] < 128
+    assert fourth["failures"] == sum(g["failures"] for g in groups)
+    for key in ("mass", "lower", "upper", "contribution"):
+        assert math.isclose(sum(g[key] for g in groups), fourth[key], rel_tol=1e-12)
+    opposite = run("1", 4096)["strata"][4]
+    assert opposite["failures"] + fourth["failures"] == 4096
+    assert opposite["conditional_rate"] + fourth["conditional_rate"] == pytest.approx(1)
+    tiny = run("0", 1)
+    assert not tiny.pop("split_eight") and tiny == run("0", 1, False)
+    assert [g["shots"] for g in run("0", 2)["strata"][4]["subgroups"]] == [0, 1, 0, 1]
+    with pytest.raises(ValueError, match="split_eight"):
+        qec.estimate_surgery_stratified(
+            plan, expected="0", noise=1e-6, shots_by_order=(1,), split_eight=1
+        )
