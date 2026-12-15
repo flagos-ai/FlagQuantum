@@ -341,3 +341,105 @@ def test_invalid_certificate_request() -> None:
             shots_by_order=(1,),
             certify_triples=1,
         )
+
+
+def test_four_partition_matches_exhaustive_weighted_subsets() -> None:
+    from flagquantum.qec._surgery.four import _Four, _successors
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    # Two shortest walks share a prefix and suffix. A selected subset
+    # compatible with both must receive its mass just once.
+    edges = [
+        (0, _START),
+        (0, 1),
+        (0, 2),
+        (1, 3),
+        (2, 3),
+        (3, 4),
+        (4, 5),
+        (5, 6),
+        (6, _END),
+        (4, 7),
+        (12, 13),
+    ]
+    ids = np.array([*range(len(edges)), 0, 0, 7, -1])
+    odds = np.arange(1, len(ids) + 1, dtype=float)
+    windows = [dict(left=0, stop=4, right=10), dict(left=4, stop=14, right=14)]
+    order = _successors(edges)
+    assert order is not None
+    law = _Four(edges, ids, odds, windows, order)
+    paths = [{0, 1, 3, 5, 6, 7, 8}, {0, 2, 4, 5, 6, 7, 8}]
+    mass = np.zeros(3)
+    residual = {}
+    for selected in itertools.combinations(range(len(ids)), 4):
+        projected = set(ids[list(selected)])
+        weight = math.prod(odds[i] for i in selected)
+        if -1 in projected or len(projected) != 4:
+            group = 2
+        elif any(projected <= path for path in paths):
+            group = 0
+        elif 10 in projected and min(edges[j][0] for j in projected) < 4:
+            group = 2
+        else:
+            group = 1
+            residual[selected] = weight
+        mass[group] += weight
+    np.testing.assert_allclose(law.shares, mass / mass.sum())
+    draws = law.other(30000, np.random.default_rng(7))
+    assert all(tuple(row) in residual for row in np.sort(draws, axis=1))
+    inclusion = (
+        np.array(
+            [
+                sum(w for subset, w in residual.items() if i in subset)
+                for i in range(len(ids))
+            ]
+        )
+        / mass[1]
+    )
+    np.testing.assert_allclose(
+        np.bincount(draws.ravel(), minlength=len(ids)) / len(draws),
+        inclusion,
+        atol=0.015,
+    )
+
+
+def test_direct_four_accounting_and_reference() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    options = dict(shots_by_order=(1, 16, 16, 16, 513, 64), batch_shots=128, noise=1e-6)
+
+    def run(expected: str):
+        return qec.estimate_surgery_stratified(
+            plan, expected=expected, direct_four=True, **options
+        )
+
+    result = run("0")
+    assert result == json.loads(json.dumps(run("0"), allow_nan=False))
+    assert result["directed_four"] and result["triple_certificate"]["certified"]
+    assert result["total_shots"] == 578
+    assert result["stratum_confidence"] == pytest.approx(0.975)
+    fourth = result["strata"][4]
+    groups = fourth["subgroups"]
+    assert [x["shots"] for x in groups] == [0, 513, 0]
+    assert groups[0]["conditional_rate"] == 1 and groups[2]["conditional_rate"] == 0
+    assert groups[0]["contribution"] == pytest.approx(
+        3.0312535868342168e-18, rel=1e-9, abs=1e-28
+    )
+    for key in ("mass", "lower", "upper", "contribution"):
+        assert math.isclose(sum(x[key] for x in groups), fourth[key], rel_tol=1e-12)
+    opposite = run("1")["strata"][4]
+    assert opposite["conditional_rate"] + fourth["conditional_rate"] == pytest.approx(1)
+    assert opposite["failures"] + fourth["failures"] == 513
+    base = qec.estimate_surgery_stratified(
+        plan, expected="0", certify_triples=True, **options
+    )
+    assert result["strata"][5] == base["strata"][5]
+
+
+def test_direct_four_fallback() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    opts = dict(expected="0", shots_by_order=(1, 16, 16, 16, 33), noise=1e-6)
+    result = qec.estimate_surgery_stratified(plan, direct_four=True, **opts)
+    assert not result.pop("directed_four")
+    assert result == qec.estimate_surgery_stratified(plan, certify_triples=True, **opts)
+    with pytest.raises(ValueError, match="direct_four"):
+        qec.estimate_surgery_stratified(plan, direct_four=1, **opts)

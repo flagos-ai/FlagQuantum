@@ -15,6 +15,7 @@ from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
 )
+from flagquantum.qec._surgery.four import _build_four, _Four
 from flagquantum.qec._surgery.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
@@ -192,6 +193,81 @@ class _Replay(_DecodingVM):
         self.frame[q] ^= residual[:, 0] + 2 * residual[:, 1]
 
 
+def _sample_four(
+    law: _Four,
+    layout: _Layout,
+    plan: _Row,
+    events: list[_Row],
+    effects: _Bits,
+    mismatch: int,
+    reference: float,
+    mass: float,
+    budget: int,
+    batch: int,
+    alpha: float,
+) -> _Row:
+    """Replay only the unproved part of order four, with its own stream."""
+    rng = np.random.default_rng(np.random.SeedSequence(layout.seed, spawn_key=(4, 1)))
+    hits = 0
+    for start in range(0, budget, batch):
+        ids = law.other(min(budget - start, batch), rng)
+        packed = effects[ids[:, 0]] ^ effects[ids[:, 1]]
+        packed ^= effects[ids[:, 2]]
+        packed ^= effects[ids[:, 3]]
+        flips = layout._replay_flips(plan, events, packed, [0], packed_effects=True)
+        # The replay includes the plan's own Pauli frame.
+        hits += int(np.count_nonzero(flips[:, 0] ^ mismatch))
+    rows = []
+    for i, (name, rate) in enumerate(
+        (
+            ("shortest", 1 - reference),
+            ("other_visible", hits / budget),
+            ("corrected", reference),
+        )
+    ):
+        n = budget if i == 1 else 0
+        lo, hi = _interval(hits, n, alpha) if n else (rate, rate)
+        share = float(law.shares[i])
+        rows.append(
+            dict(
+                name=name,
+                share=share,
+                mass=mass * share,
+                shots=n,
+                failures=hits if n else 0,
+                exact=n == 0,
+                conditional_rate=rate,
+                conditional_lower=lo,
+                conditional_upper=hi,
+                contribution=mass * share * rate,
+                lower=mass * share * lo,
+                upper=mass * share * hi,
+            )
+        )
+
+    def combine(key: str) -> float:
+        return math.fsum(row["share"] * row[key] for row in rows)
+
+    rate = combine("conditional_rate")
+    lo = combine("conditional_lower")
+    hi = combine("conditional_upper")
+    return dict(
+        order=4,
+        mass=mass,
+        shots=budget,
+        failures=hits,
+        exact=False,
+        packed_effects=True,
+        subgroups=rows,
+        conditional_rate=rate,
+        conditional_lower=lo,
+        conditional_upper=hi,
+        contribution=mass * rate,
+        lower=mass * lo,
+        upper=mass * hi,
+    )
+
+
 def estimate_surgery_stratified(
     plan: _Row,
     *,
@@ -199,6 +275,7 @@ def estimate_surgery_stratified(
     noise: float,
     shots_by_order: tuple[int, ...],
     certify_triples: bool = False,
+    direct_four: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -216,6 +293,9 @@ def estimate_surgery_stratified(
             Enumerate affordable strata when checked ideal outputs are certain.
         certify_triples: Attempt a sufficient graph and window proof for orders
             one through three. Fall back to the supplied budgets if inconclusive.
+        direct_four: Try exact shortest-path weighting and residual sampling at order
+            four for a single-wire, single-lane plan. Also requests the triple
+            certificate. Ineligible plans retain ordinary fourth-order draws.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -233,6 +313,9 @@ def estimate_surgery_stratified(
     validate_surgery_execution(plan)
     if type(certify_triples) is not bool:
         raise ValueError("certify_triples must be boolean")
+    if type(direct_four) is not bool:
+        raise ValueError("direct_four must be boolean")
+    certify_triples = certify_triples or direct_four
     _check_expected(expected, plan["logical_qubits"])
     if (
         not isinstance(shots_by_order, tuple)
@@ -299,12 +382,27 @@ def estimate_surgery_stratified(
     proved = bool(certificate and certificate["certified"])
     if proved:
         exact[1:4] = [True] * 3
+    four = None
+    effects = None
+    if (
+        direct_four
+        and proved
+        and len(budgets) > 4
+        and not exact[4]
+        and layout.n == 1
+        and len(layout.models) == 1
+    ):
+        program, model = layout.models[0]
+        effects = _effects(layout.models, len(p))
+        if effects is not None:
+            four = _build_four(
+                program.graph, model, p, certificate["lanes"][0]["windows"]
+            )
     sampled = exact.count(False)
     alpha = (1 - confidence) / max(1, sampled)
     log_empty = float(np.log1p(-p).sum())
-    effects = (
-        _effects(layout.models, len(p)) if not proved and any(exact[1:3]) else None
-    )
+    if not proved and any(exact[1:3]):
+        effects = _effects(layout.models, len(p))
     strata: list[_Row] = []
     for k, budget in enumerate(budgets):
         if proved and 1 <= k <= 3:
@@ -327,6 +425,23 @@ def estimate_surgery_stratified(
                     contribution=mass * rate,
                     lower=mass * rate,
                     upper=mass * rate,
+                )
+            )
+            continue
+        if k == 4 and four is not None and effects is not None:
+            strata.append(
+                _sample_four(
+                    four,
+                    layout,
+                    plan,
+                    events,
+                    effects,
+                    int((signs[0] < 0) ^ target[0]),
+                    strata[0]["conditional_rate"],
+                    masses[k],
+                    budget,
+                    batch_shots,
+                    alpha,
                 )
             )
             continue
@@ -401,6 +516,7 @@ def estimate_surgery_stratified(
         )
     return dict(
         strata=strata,
+        **({"directed_four": four is not None} if direct_four else {}),
         **({"triple_certificate": certificate} if certify_triples else {}),
         mechanisms=len(ids),
         lanes=len(layout.models),

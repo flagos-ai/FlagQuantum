@@ -2309,6 +2309,67 @@ assumptions. It gives no hardware threshold or guarantee for higher
 fault orders. Changes to noise, graph weights, decoder or overlap
 require fresh checks.
 
+### Directing the fourth-order budget
+
+For a deterministic single-wire plan such as two successive H gates at
+distance seven, try the following allocation.
+
+```python
+result = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, direct_four=True,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 65536, 8192),
+    batch_shots=2048, seed=2041,
+)
+if result["directed_four"]:
+    for group in result["strata"][4]["subgroups"]:
+        print(group["name"], group["share"], group["contribution"])
+```
+
+The option also requests the triple certificate. It requires a successful
+certificate, one decoder lane, a single component carrying observable 1,
+and a shortest projected logical path of length seven. Full enumeration
+takes priority when affordable. The implementation limits the packed
+effect table to 32 MiB and the projection to 4096 distinct edges. All
+three groups must have positive mass and the proposal must have acceptance
+above 1%. If a check fails, the fourth order uses its usual estimator and
+`directed_four` is false. A successful lower-order proof still applies.
+
+Project each mechanism onto the checked component. Let the reference be
+the zero-fault mismatch indicator. The proof above gives three cases.
+
+* `corrected` has the reference outcome. Invisible or repeated projected
+  edges leave at most three odd edges. For four distinct edges, assign
+  the set to the first window committing an endpoint. If an entire edge
+  is still unseen there, at most three edges are visible at the first
+  commit touching an error or correction, even if a correction comes
+  first. The local replacement argument above applies. At least one
+  edge leaves the residual, so the triple proof covers the rest.
+* `shortest` has the opposite outcome. Four edges on one seven-edge
+  logical path have a three-edge complement with identical syndrome
+  and opposite logical parity. The six detector vertices span at most
+  five hops, inside the certified gap at the first endpoint commit.
+  The decoder corrects the complement by the triple proof.
+* `other_visible` contains all remaining sets. Only these use the
+  fourth-order shots. Replay retains the joint effects of each original
+  mechanism across components.
+
+Conditional on four faults, a set has weight proportional to the product
+of its four odds, each equal to p / (1 − p). Sum odds on parallel
+projections. In each window, subtract the fourth elementary symmetric
+sum on edges starting in the overlap from that on all visible edges.
+This counts each visible set in its first commit window. Within that
+mass, count chains of four compatible edges in shortest-path order.
+Multiple completions of one chain contribute only once.
+
+Draw a window proportionally to the fourth power of its total visible
+odds, then draw four mechanisms independently by odds. Reject repeated
+projections, sets owned by a later window and shortest chains. Each
+accepted set has 24 permutations with equal weight. The reported
+`failures` counts sampled mismatches only. Use the weighted
+`conditional_rate` and `contribution` for the whole order. The residual
+uses one simultaneous interval allocation, with exact contributions
+added to both limits. The omitted tail still enters the upper limit.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to
