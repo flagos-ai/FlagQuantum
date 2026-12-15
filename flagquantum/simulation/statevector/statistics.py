@@ -14,6 +14,7 @@ class _StatevectorExecutionStatistics(TypedDict, total=False):
     triton_single_qubit_matrix_regions: int
     diagonal_elementwise_gates: int
     diagonal_fused_regions: int
+    uniform_permutation_gates: int
     permutation_gates: int
     triton_cx_sequence_regions: int
     fixed_single_qubit_specialized_gates: int
