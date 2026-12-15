@@ -15,12 +15,12 @@ from flagquantum.qec.resources.error_model import SurfaceCodeScheme
 from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 
 
-def _lower_bound(mean: float, shots: int, trials: int) -> float:
+def _lower_bound(mean: float, shots: int, trials: int, *, alpha: float = 0.05) -> float:
     """Invert the one-sided bounded-mean KL bound with a union correction."""
     if not math.isfinite(mean) or not -1e-10 <= mean <= 1 + 1e-10:
         raise ValueError("invalid simulated fidelity")
     p = min(1.0, max(0.0, mean))
-    threshold = math.log(trials / 0.05) / shots
+    threshold = math.log(trials / alpha) / shots
     if p == 1:
         return math.exp(-threshold)
     if p == 0:

@@ -1696,7 +1696,8 @@ report = select_surgery_distance(
 print(report["status"], report["selected_distance"])
 ```
 
-For each distance the resource optimizer chooses its shortest affordable
+Without `batch_shots` this is a fixed sweep. For each distance the
+resource optimizer chooses its shortest affordable
 schedule at the requested parallelism, which defaults to the wire count.
 Scheduling sets the analytical noise and raw state error to zero so the
 proxy score cannot filter out the distances to be tested. The hybrid VM
@@ -1821,6 +1822,94 @@ An independent d=11 check using a separate seed produced 3 failures in
 1.0145%, just above the 1% target. The screening decision therefore
 passes while the independent check alone is inconclusive. The second
 batch was excluded from the selection and the five-distance intervals.
+
+### Adaptive sampling of logical output errors
+
+For a compiled plan, `estimate_surgery_error` runs the hybrid VM in
+bounded batches. Check deterministic output positions only. An error
+means at least one checked bit was wrong, a factory delivery failed or
+the controller missed its deadline. The estimate applies to the whole
+compiled workload under the specified simulation model. It cannot be
+interpreted directly as a per-cycle error rate or hardware guarantee.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental import qec
+
+circuit = fq.Circuit(2).h(0).cx(0, 1).cx(0, 1).h(0)
+design = qec.optimize_surgery_resources(
+    circuit, distances=(5,), parallelism=(2,), physical_qubit_budget=1000000,
+    physical_error=0, raw_state_error=0, error_budget=0,
+)
+plan = qec.compile_surgery_execution(circuit, design)
+estimate = qec.estimate_surgery_error(
+    plan, expected="00", noise=0.001, seed=2027,
+    absolute_precision=0.01, confidence=0.95,
+    batch_shots=128, max_shots=4096,
+)
+print(estimate["shots"], estimate["failure_rate"], estimate["stop_reason"])
+print(estimate["lower"], estimate["upper"])
+```
+
+The denominator includes all attempted shots. The disjoint counts
+`output_errors`, `aborted_shots` and `timeout_shots` sum to `failures`.
+The marginal `mean_bit_error` is conditional on completion and is null
+when no shot completes. The result also records the input settings,
+number of batches, planned check count and cumulative check history.
+Batch seeds come from successive `default_rng(seed).integers(0, 2**62)`
+draws. Keep the same batch size, seed, plan, VM settings and software
+versions to replay the experiment. A single fixed VM call has a different
+random stream.
+
+Checks occur after one batch, two batches, four batches and so on.
+The final check always includes the remaining budget, even if the
+last batch is short. For example, 128 shots per batch and a 513-shot
+cap give checks at 128, 256, 512 and 513. The cap can exceed the VM
+limit of 100,000 shots per call. The implementation retains cumulative
+summaries and the current batch. Counts up to 2**53 - 1 are accepted.
+
+For K planned checks and G candidate designs, each tail uses probability
+`(1 - confidence) / (2 * K * G)`. Inverting the Bernoulli KL bound and
+applying the union bound covers all planned checks simultaneously for
+independent, identically distributed shots per design. This includes
+checks skipped by early stopping. The single-plan estimator uses G = 1.
+Fixed-grid selection uses K = 1. Separate experiments or targets chosen
+after inspecting results need their own uncertainty accounting.
+
+| Stop reason | Decision at the current check |
+| --- | --- |
+| `below_target` | The upper limit is at most `target_error`. |
+| `above_target` | The lower limit exceeds `target_error`. |
+| `precision` | All requested precision limits hold. |
+| `max_shots` | The budget ended without meeting a stopping rule. |
+
+A resolved threshold takes precedence over precision. The radius is
+the larger distance from the observed rate to either bound. Absolute
+precision limits this radius directly. Relative precision limits it to
+the requested fraction of the lower bound and requires a positive lower
+bound. Zero failures still give a positive upper bound and cannot satisfy
+relative precision alone. With no criteria, absolute precision defaults
+to 0.01. Small target rates can still require many shots.
+
+To spend fewer shots on candidates clearly above or below a threshold,
+supply `batch_shots` to the distance selector. It keeps the 95% grid
+confidence level and treats `shots` as a cap per affordable candidate.
+
+```python
+decision = qec.select_surgery_distance(
+    circuit, expected="00", distances=(3, 5, 7), target_error=0.02,
+    physical_qubit_budget=1000000, noise=0.001, seed=2027,
+    shots=4096, batch_shots=128,
+)
+print(decision["selected_distance"], decision["total_shots"])
+```
+
+Adaptive candidate rows include aggregate failure counts and histories.
+For elastic scheduling they merge completion-time histograms over all
+batches. The selector still ranks eligible plans by physical space,
+cycles and distance. Candidates unresolved at the cap are inconclusive.
+To replay a grid decision, repeat the full grid with the same settings.
+A single-plan estimate has a different multiplicity correction.
 
 ### Single-stage A-state supply during hybrid execution
 

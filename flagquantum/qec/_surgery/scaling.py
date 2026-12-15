@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from itertools import product
 from typing import Any
 
@@ -11,41 +12,23 @@ from flagquantum.core.ir import ensure_circuit_ir
 from flagquantum.qec._surgery.controller import _Timing
 from flagquantum.qec._surgery.design import _positive, optimize_surgery_resources
 from flagquantum.qec._surgery.execution import compile_surgery_execution
-from flagquantum.qec._surgery.optimizer import _lower_bound
+from flagquantum.qec._surgery.sampling import (
+    _check_expected,
+    _interval,
+    _outcomes,
+    _sample,
+    _validate_budget,
+)
 from flagquantum.qec._surgery.vm import run_surgery_vm
 
 _Row = dict[str, Any]
 
 
-def _interval(failures: int, shots: int, choices: int) -> tuple[float, float]:
-    """Simultaneous 95% two-sided KL intervals over a fixed distance grid."""
-    # Allocate one tail to each of failure and success for every candidate.
-    return (
-        _lower_bound(failures / shots, shots, 2 * choices),
-        1 - _lower_bound((shots - failures) / shots, shots, 2 * choices),
-    )
-
-
 def _measure(result: _Row, expected: str, choices: int) -> _Row:
-    checks = [(i, bit) for i, bit in enumerate(expected) if bit != "*"]
-    samples = result["sample_counts"]
     shots = result["shots"]
-    lost = result.get("factory", {}).get("aborted_shots", 0)
-    lost += result.get("controller", {}).get("timeout_shots", 0)
-    if sum(samples.values()) + lost != shots:
-        raise RuntimeError("incomplete logical samples")
-    failures = lost + sum(
-        count
-        for bits, count in samples.items()
-        if any(bits[i] != bit for i, bit in checks)
-    )
-    marginals = result["one_probabilities"]
-    mean = (
-        None
-        if lost == shots
-        else sum(marginals[i] if bit == "0" else 1 - marginals[i] for i, bit in checks)
-        / len(checks)
-    )
+    errors, aborted, timeouts, mean = _outcomes(result, expected)
+    lost = aborted + timeouts
+    failures = errors + lost
     lo, hi = _interval(failures, shots, choices)
     return dict(
         shots=shots,
@@ -86,6 +69,7 @@ def select_surgery_distance(
     final_lanes: tuple[int, ...] | None = None,
     retry_plans: tuple[tuple[int, ...], ...] | None = None,
     shots: int = 1024,
+    batch_shots: int | None = None,
     seed: int = 2026,
     parallelism: int | None = None,
     feedback_cycles: int = 2,
@@ -104,18 +88,16 @@ def select_surgery_distance(
     for joint selection across their Cartesian product with the distance grid.
     Rank eligible designs by physical qubits, then cycles, then distance.
     Elastic execution uses mean completion cycles for this tie break.
+    Set batch_shots to use shots as a per-candidate cap. Adaptive selection
+    checks the threshold at doubling shot counts and the cap, correcting
+    for all planned checks across the grid. Each sampled row records the
+    cumulative history and failure breakdown instead of per-call VM traces.
     The returned plan is available only when a candidate passes both budgets.
     """
     ir = ensure_circuit_ir(source)
-    if (
-        not isinstance(expected, str)
-        or len(expected) != ir.n_wires
-        or set(expected) - set("01*")
-        or not expected.strip("*")
-    ):
-        raise ValueError(
-            "expected must check at least one wire with 0 or 1 and use * for ignored wires"
-        )
+    _check_expected(expected, ir.n_wires)
+    if batch_shots is not None:
+        _validate_budget(shots, batch_shots, seed, 0.95)
     if type(target_error) not in (int, float) or not 0 <= target_error < 1:
         raise ValueError("invalid target_error")
     if not distances or any(
@@ -132,7 +114,7 @@ def select_surgery_distance(
         type(x) is not int for x in (seed, shots, window, commit, workers, max_bond)
     ) or not (
         0 <= seed < 2**63
-        and 1 <= shots <= 100000
+        and (batch_shots is not None or 1 <= shots <= 100000)
         and 1 <= commit < window
         and 1 <= workers <= 10
         and max_bond > 0
@@ -205,12 +187,11 @@ def select_surgery_distance(
         if design["selected"] is None:
             continue
         plan = compile_surgery_execution(ir, design)
-        result = run_surgery_vm(
+        run = partial(
+            run_surgery_vm,
             plan,
             mode="hybrid",
             matching_backend=matching_backend,
-            shots=shots,
-            seed=row["seed"],
             noise=noise,
             factory_noise=factory_noise,
             pooled=pooled,
@@ -228,13 +209,29 @@ def select_surgery_distance(
             physical_qubits=plan["physical_qubits"],
             cycles=plan["cycles"],
             layout=plan["layout"],
-            **_measure(result, expected, len(grid) * len(choices)),
         )
-        if elastic:
+        comparisons_count = len(grid) * len(choices)
+        if batch_shots is None:
+            result = run(shots=shots, seed=row["seed"])
+            row.update(_measure(result, expected, comparisons_count))
+            if elastic:
+                row.update(
+                    mean_cycles=result["mean_cycles"],
+                    cycle_histogram=result["cycle_histogram"],
+                    max_cycles=result["cycles"],
+                )
+        else:
             row.update(
-                mean_cycles=result["mean_cycles"],
-                cycle_histogram=result["cycle_histogram"],
-                max_cycles=result["cycles"],
+                _sample(
+                    run,
+                    expected=expected,
+                    seed=row["seed"],
+                    batch_shots=batch_shots,
+                    max_shots=shots,
+                    confidence=0.95,
+                    choices=comparisons_count,
+                    target_error=target_error,
+                )
             )
         if previous is not None and not joint:
             comparisons.append(
@@ -290,6 +287,14 @@ def select_surgery_distance(
         ),
         comparisons=comparisons,
         confidence=0.95,
+        **(
+            dict(
+                batch_shots=batch_shots,
+                total_shots=sum(r.get("shots", 0) for r in rows),
+            )
+            if batch_shots is not None
+            else {}
+        ),
         expected=expected,
         target_error=target_error,
         physical_qubit_budget=physical_qubit_budget,
