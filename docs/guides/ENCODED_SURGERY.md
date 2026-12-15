@@ -2548,6 +2548,11 @@ ambiguity field. Deltas wider than 31 bits use extra rows in the same
 window table. These rows count toward the table limit and cache size.
 An overflow marker records more than two distinct path frames.
 
+For 512-slot matching blocks on NVIDIA compute capability 9.0, the
+three matching passes use two warps per program. Other block sizes
+and targets keep four warps. The block still covers the same detector
+slots and matching candidates.
+
 For a device check, run
 `python -m pytest -q tests/qec/test_surgery_triton.py -m gpu`
 with interpreter mode disabled. Check for skipped tests and compare the

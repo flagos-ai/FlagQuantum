@@ -325,7 +325,17 @@ def _launch(
     # All launches share the current stream. No host count or index
     # compaction is needed to replay the original packed rows.
     grid = (len(data),)
-    _match_rows[grid](data, pairs, plan, patterns, out, block, False)
-    _match_rows[grid](data, pairs, plan, patterns, out, block, True)
-    _replay_ties[grid](data, pairs, plan, patterns, out, block)
+    # The 512-slot Hopper path spends much of its time in cross-warp
+    # reductions. Keep the default launch geometry on other targets.
+    warps = 4
+    if (
+        block == 512
+        and data.is_cuda
+        and torch.version.cuda is not None
+        and torch.cuda.get_device_capability(data.device) == (9, 0)
+    ):
+        warps = 2
+    _match_rows[grid](data, pairs, plan, patterns, out, block, False, num_warps=warps)
+    _match_rows[grid](data, pairs, plan, patterns, out, block, True, num_warps=warps)
+    _replay_ties[grid](data, pairs, plan, patterns, out, block, num_warps=warps)
     return out

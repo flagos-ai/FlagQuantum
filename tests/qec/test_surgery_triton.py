@@ -102,6 +102,19 @@ def _check_device(device: torch.device) -> None:
             .tolist()
         )
 
+    # Cross the 256-slot boundary. Exercise a unique path, a boundary
+    # endpoint, an empty record and an overflow on the wide launch.
+    wide = DecodingGraph(
+        264,
+        1,
+        (
+            DecodingGraphEdge((0, 1), 0.1, (0,)),
+            DecodingGraphEdge((263, 264), 0.1, (0,)),
+        ),
+    )
+    records = [[3] + [0] * 32, [0] * 32 + [128], [0] * 33, [255] * 33]
+    assert run(wide, (264,), records) == [1, 1, 0, -1]
+
     # Earlier label changes cancel only after replaying both carries.
     # Include an ordinary row to check that replay leaves it alone.
     rows = [[1, 8] + [0] * 8, [0] * 10]
