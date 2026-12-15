@@ -387,7 +387,11 @@ def test_ordinary_budget_counts_matrix_children() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["flagquantum/runtime/unified.py", "flagquantum/qec/decoders/_ai/joint_osd.py"],
+    [
+        "flagquantum/runtime/unified.py",
+        "flagquantum/qec/decoders/_ai/joint_osd.py",
+        "examples/training/_probe_history.py",
+    ],
 )
 def test_workflow_changes_select_cpu_and_qec(path: str) -> None:
     jobs = select_jobs([path])
