@@ -102,6 +102,8 @@ class _Eight:
             suffix = suffix[self.table] @ totals
         self.weight = float(suffix[0])
         self.totals = totals
+        self.residual: NDArray[np.uint16] | None = None
+        self.cdf: _Weights | None = None
 
     def terminal(self, projected: _Ids) -> _Ids:
         """Return the cheapest completion state, or -1 if over eight steps."""
@@ -117,6 +119,11 @@ class _Eight:
         return self.terminal(projected) >= self.n
 
     def draw(self, n: int, rng: np.random.Generator) -> _Ids:
+        if self.residual is not None and self.cdf is not None:
+            total = self.cdf[-1]
+            targets = np.minimum(rng.random(n) * total, np.nextafter(total, 0.0))
+            rows = np.searchsorted(self.cdf, targets, side="right")
+            return self.resolve(self.residual[rows].astype(np.int64), rng)
         state = np.zeros(n, dtype=np.int64)
         result = np.empty((n, 4), dtype=np.int64)
         for col, suffix in enumerate(reversed(self.suffixes)):

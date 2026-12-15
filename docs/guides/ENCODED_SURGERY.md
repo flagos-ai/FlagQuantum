@@ -2521,6 +2521,69 @@ odds and reject shortest and eight-edge classes already accounted for.
 The residual still requires replay. The proof applies only to the
 certified model and decoder configuration.
 
+### Certifying corrections on eight-edge logical paths
+
+Set `bound_eight=True` to request the fourth-order cost bound and
+test individual four-edge selections in `length_eight`. This option
+is independent of `refine_four`. Both may be used in the same call.
+The flag defaults to false. Check `result["bound_eight"]` to see if
+the residual sampler was installed.
+
+```python
+result = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 73728),
+    refine_four=True, bound_eight=True, direct_five=True,
+    auto_extend=True, tilted=True, target_width=1.25e-18, seed=2041,
+)
+```
+
+Expand the same deterministic transitions used for the eight-edge
+split, skipping prefixes that cannot finish in this class. Each
+selection occurs once regardless of the number of completions. Two
+sufficient conditions move probability mass to `corrected`.
+
+1. Two adjacent selected edges can be replaced by the third side of a
+   triangle. Internal cycles have trivial logical parity by the triple
+   certificate. A triangle through a terminal uses ports with the same
+   logical label. The replacement preserves the syndrome and logical
+   parity, leaving at most three errors in the checked component.
+2. Otherwise require a unique earliest detector and rule out escaping
+   trails with the window path test. The unique start forces a nonzero
+   committed syndrome unless a correction was already committed. By
+   the fourth-order proof, a logical piece touching that first commit
+   would have to use all four errors. Seven-edge completions have
+   already been removed. For an eight-edge completion the four
+   correction edges must connect the five gaps before, between and
+   after the four selected edges.
+
+For each projected edge probe its single-edge syndrome in every
+visible decoding window, including truncation at the cut. The smallest
+such cost lower-bounds the cost of that edge in a correction. The
+largest bounds the cost of an alternative reproducing its visible
+syndrome. Sum shortest distances for the five gaps using the lower
+costs. Allowing arbitrary connecting walks can only lower this bound.
+Advancing edges have fixed orientation. Try both orientations for the
+possible sideways edge. In both cases require the lower bound to
+strictly exceed the sum of the four selected upper costs, with a
+relative guard of 1e-12. Such a logical piece contradicts local
+optimality. Ties and inconclusive comparisons remain sampled unless
+the triangle test independently applies.
+
+Weight each remaining selection by the product of its projected odds,
+then draw the original mechanisms conditionally to preserve correlations
+across components. The membership test for the full eight-edge class
+remains unchanged, so the other fourth-order sampler still excludes
+all of it. With `direct_five=True`, a fifth invisible mechanism uses
+the same revised weights and residual sampler.
+
+The preprocessing limit is 16 million projected selections. The stored
+residual needs 16 bytes per selection plus temporary enumeration,
+distance and transition tables. Preprocessing does not spend decoder
+replay shots and may dominate short runs. If the limit is exceeded,
+the weight check fails, or either partition is empty, keep the
+original eight-edge split.
+
 ### Directing the fifth-order budget
 
 Enable `direct_five` to request the fourth-order cost bound and direct

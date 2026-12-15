@@ -65,12 +65,19 @@ def _cost_bound(
 
 
 def _pairs(
-    edges: _Edges, windows: list[_Row], eight: _Eight, *, trace_paths: bool = False
+    edges: _Edges,
+    windows: list[_Row],
+    eight: _Eight,
+    *,
+    trace_paths: bool = False,
+    temporal_only: bool = False,
 ) -> _Mask:
     """Cover both logical trails and trails escaping to unseen detectors."""
     # Two selections in either order with a completion in at most eight steps.
     possible = eight.table[eight.table[0]] >= 0
     possible |= possible.T
+    if temporal_only:
+        possible.fill(False)
     for w in windows:
         if w["gap"] != 7:
             continue

@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.eight import _Eight, _transitions
+from flagquantum.qec._surgery.eight_bound import _certify_eight
 from flagquantum.qec._surgery.four_anchor import _Anchor
 from flagquantum.qec._surgery.four_bound import _cost_bound, _Support
 from flagquantum.qec._surgery.paths import _END, _START, _distances
@@ -267,6 +268,7 @@ def _build_four(
     split_eight: bool = False,
     bound_four: bool = False,
     refine_four: bool = False,
+    bound_eight: bool = False,
 ) -> _Four | None:
     projection = _projection(graph, model)
     if projection is None:
@@ -285,4 +287,8 @@ def _build_four(
         return None
     if bound_four:
         law.restrict(graph, edges, windows, _elementary(odds / odds.sum()), refine_four)
+    if bound_eight and law.support is not None and law.eight is not None:
+        fraction = _certify_eight(graph, edges, windows, law.eight)
+        law.shares[2] += law.shares[3] * (1 - fraction)
+        law.shares[3] *= fraction
     return law

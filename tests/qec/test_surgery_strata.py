@@ -1295,3 +1295,122 @@ def test_refine_four_mass_budget_and_fallback() -> None:
     assert fallback == qec.estimate_surgery_stratified(plan, window=6, **opts)
     with pytest.raises(ValueError, match="refine_four must be boolean"):
         qec.estimate_surgery_stratified(plan, refine_four=1, **opts)
+
+
+def test_eight_cost_proof_retains_ties_escapes_and_silent_starts() -> None:
+    from flagquantum.qec._surgery.eight_bound import _Proof
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    # Parallel seven-step chains with a sideways connector at level three.
+    edges = []
+    for base in (0, 6):
+        edges.append((base, _START))
+        edges.extend((base + i, base + i + 1) for i in range(5))
+        edges.append((base + 5, _END))
+    edges.append((2, 8))
+    selected = np.array([[0, 2, 14, 12]])
+    escape = np.zeros((15, 15), dtype=bool)
+    w = np.ones(15)
+    assert not _Proof(edges, w, w, escape).corrected(selected)[0]
+    w[selected] = 0.9
+    assert _Proof(edges, w, w, escape).corrected(selected)[0]
+    assert not _Proof(edges, w, np.ones(15), escape).corrected(selected)[0]
+    assert not _Proof(edges, w, w, ~escape).corrected(selected)[0]
+    silent = np.array([[0, 1, 14, 12]])
+    w = np.ones(15)
+    w[silent] = 0.9
+    assert not _Proof(edges, w, w, escape).corrected(silent)[0]
+
+
+def test_eight_weighted_residual_and_enumeration_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.qec._surgery import eight_bound
+    from flagquantum.qec._surgery.eight import _Eight, _transitions
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    edges = [
+        (0, _START),
+        (0, 1),
+        (0, 2),
+        (1, 2),
+        (1, 3),
+        (2, 3),
+        (3, 4),
+        (4, 5),
+        (5, 6),
+        (6, _END),
+    ]
+    transitions = _transitions(edges)
+    assert transitions is not None
+    ids = np.array([*range(len(edges)), 0, 3, 3, -1])
+    odds = np.arange(1, len(ids) + 1, dtype=float)
+    eight = _Eight(transitions, ids, odds)
+    words = np.concatenate(list(eight_bound._words(eight)))
+    expected = np.array(list(itertools.combinations(range(len(edges)), 4)))
+    expected = expected[eight.contains(expected)]
+    assert len(words) == len(expected)
+    assert set(map(tuple, np.sort(words, axis=1))) == set(map(tuple, expected))
+
+    cost = np.ones(len(edges))
+    monkeypatch.setattr(eight_bound, "_costs", lambda *_: (cost, cost))
+    fraction = eight_bound._certify_eight(None, edges, [], eight)
+    assert 0 < fraction < 1
+    inclusion = np.zeros(len(ids))
+    mass = 0.0
+    # Both orientations of the sideways edge form a triangle with
+    # either adjacent layer. The remaining four-on-four ties need replay.
+    allowed = set()
+    for subset in itertools.combinations(range(len(ids) - 1), 4):
+        projected = ids[list(subset)]
+        if len(set(projected)) < 4 or not eight.contains(projected[None, :])[0]:
+            continue
+        if 3 in projected and set(projected).intersection((1, 2, 4, 5)):
+            continue
+        weight = math.prod(odds[i] for i in subset)
+        allowed.add(subset)
+        mass += weight
+        inclusion[list(subset)] += weight
+    assert fraction * eight.weight == pytest.approx(mass, rel=1e-12)
+    samples = eight.draw(30000, np.random.default_rng(193))
+    assert all(tuple(row) in allowed for row in np.sort(samples, axis=1))
+    np.testing.assert_allclose(
+        np.bincount(samples.ravel(), minlength=len(ids)) / len(samples),
+        inclusion / mass,
+        atol=0.012,
+    )
+    monkeypatch.setattr(eight_bound, "_LIMIT", len(words) - 1)
+    assert not list(eight_bound._words(eight))
+
+
+def test_bound_eight_transfers_only_proven_mass_and_preserves_replays() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 2, 3, 4, 1024, 64),
+        direct_five=True,
+        refine_four=True,
+    )
+    base = qec.estimate_surgery_stratified(plan, **opts)
+    improved = qec.estimate_surgery_stratified(plan, bound_eight=True, **opts)
+    assert improved["bound_eight"] and improved["directed_five"]
+    assert improved["total_shots"] == base["total_shots"]
+    for k in (4, 5):
+        old = base["strata"][k]["subgroups"]
+        new = improved["strata"][k]["subgroups"]
+        assert new[0] == old[0]
+        assert new[2]["share"] > old[2]["share"]
+        assert math.isclose(sum(r["share"] for r in new), 1)
+        if k == 4:
+            assert old[1] == new[1]
+            assert new[3]["share"] / old[3]["share"] == pytest.approx(
+                0.264063758, rel=1e-6
+            )
+        else:
+            assert new[1]["share"] < old[1]["share"]
+    fallback = qec.estimate_surgery_stratified(plan, bound_eight=True, window=6, **opts)
+    assert not fallback.pop("bound_eight")
+    assert fallback == qec.estimate_surgery_stratified(plan, window=6, **opts)
+    with pytest.raises(ValueError, match="bound_eight must be boolean"):
+        qec.estimate_surgery_stratified(plan, bound_eight=1, **opts)

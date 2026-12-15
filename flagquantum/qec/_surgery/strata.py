@@ -334,6 +334,7 @@ def estimate_surgery_stratified(
     split_eight: bool = False,
     bound_four: bool = False,
     refine_four: bool = False,
+    bound_eight: bool = False,
     direct_five: bool = False,
     adaptive: bool = False,
     target_width: float | None = None,
@@ -367,6 +368,9 @@ def estimate_surgery_stratified(
             eight and sample only the remaining possible failures elsewhere.
         refine_four: Request bound_four and try a window-local path and
             committed-syndrome test with direct conditional proposals.
+        bound_eight: Request bound_four and try to certify corrections
+            on eight-edge paths by triangle contraction and strict costs.
+            Enumerates up to 16 million projected selections before sampling.
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.
@@ -430,7 +434,9 @@ def estimate_surgery_stratified(
         raise ValueError("tilted requires target_width")
     if type(refine_four) is not bool:
         raise ValueError("refine_four must be boolean")
-    bound_four = bound_four or direct_five or refine_four
+    if type(bound_eight) is not bool:
+        raise ValueError("bound_eight must be boolean")
+    bound_four = bound_four or direct_five or refine_four or bound_eight
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
     certify_triples = certify_triples or direct_four
@@ -552,6 +558,7 @@ def estimate_surgery_stratified(
                 and pool > exact.count(False),
                 bound_four,
                 refine_four,
+                bound_eight,
             )
     five = None
     if direct_five and four is not None and len(budgets) > 5 and not exact[5]:
@@ -763,6 +770,15 @@ def estimate_surgery_stratified(
         **(
             {"refine_four": four is not None and isinstance(four.support, _Anchor)}
             if refine_four
+            else {}
+        ),
+        **(
+            {
+                "bound_eight": four is not None
+                and four.eight is not None
+                and four.eight.residual is not None
+            }
+            if bound_eight
             else {}
         ),
         **({"directed_five": five is not None} if direct_five else {}),
