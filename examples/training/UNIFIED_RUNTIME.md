@@ -111,13 +111,35 @@ GPU UUIDs and local paths. Use a trusted private directory for each code
 revision and cache regime. Changing the contents of a tuning cache at the
 same path does not change the key.
 
-By default auto selects one worker. It considers at most the last five
-successful timings per width within seven days for the same arguments,
-device pool, versions, native extension digest, working directory and
-OMP thread setting. A second worker requires two samples per width, a
-median time reduction of at least 8% and more than one 64-shot sparse
-block per basis. Explicit trials are needed to seed missing widths.
-Repeat the trials after changing the workload or environment.
+### Predicting a new sparse shot count
+
+Auto defaults to one worker. A second worker requires a predicted or
+measured time reduction of at least 8% and more than one 64-shot block
+per basis. Each estimate uses at most the last five successful timings
+per width and size within seven days. The hardware pool, versions,
+native extension digest, working directory, OMP thread setting and
+workflow arguments must match. Only the sparse shot count can vary.
+
+At each width, two or more timings at the requested size take priority
+and supply the median. To predict a missing estimate, the launcher
+finds the nearest smaller and larger sizes with at least two samples
+per width, excluding single-block sizes. Both median curves must be
+nondecreasing between those endpoints. It linearly interpolates the
+worker time for each width against shots per basis. One observation
+at the target updates the estimate with one-third weight. Further
+successful observations supply the local median and eventually a
+new endpoint. It never extrapolates or starts extra trials implicitly.
+
+To seed the model, run the preceding example with cards 1, 2, 2, 1
+at both 1025 and 8193 sparse shots, keeping all other options fixed.
+Then run it once with cards auto at 4097 sparse shots. Inspect
+`decision.anchors`, `decision.single_seconds`, `decision.dual_seconds`
+and `prediction_error_seconds` in the receipt. The signed error is
+observed minus estimated time for the selected width. The error is
+null without an estimate. The next launch reads completed receipts.
+Choose nearby endpoints and collect new trials where cache changes or
+batch boundaries introduce discontinuities. Predictions are estimates,
+and the margin is a scheduling preference, not a confidence interval.
 
 Eligible devices must have utilization at most 20% and at least the
 requested workspace plus 2048 MiB free. The least busy device wins, with

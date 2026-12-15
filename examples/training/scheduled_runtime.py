@@ -51,13 +51,33 @@ def inventory() -> list[DeviceLoad]:
     return devices
 
 
-def history(folder: Path, key: str, now: float) -> tuple[list[float], list[float]]:
-    times: list[tuple[float, int, float]] = []
+def fingerprint(profile: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(profile, sort_keys=True, allow_nan=False).encode()
+    ).hexdigest()
+
+
+def history(
+    folder: Path, profile: dict, now: float
+) -> dict[int, tuple[list[float], list[float]]]:
+    """Validate each receipt against the current profile with only sparse shots varied."""
+    times: list[tuple[float, int, int, float]] = []
+    keys: dict[int | None, str] = {}
     for path in folder.glob("*/receipt.json"):
         try:
             with path.open("rb") as f:
                 r = json.loads(f.read(16384))
-            if r["key"] != key or r["status"] != "verified":
+            if r["status"] != "verified":
+                continue
+            source = r["profile"]
+            size = source["workflow"]["sparse_shots"]
+            if size is not None and (type(size) is not int or not 1 <= size <= 65536):
+                continue
+            if size not in keys:
+                keys[size] = fingerprint(
+                    dict(profile, workflow=dict(profile["workflow"], sparse_shots=size))
+                )
+            if r["key"] != keys[size] or fingerprint(source) != keys[size]:
                 continue
             stamp, width, seconds = r["finished"], r["width"], r["seconds"]
             if (
@@ -68,14 +88,22 @@ def history(folder: Path, key: str, now: float) -> tuple[list[float], list[float
                 and type(seconds) in (int, float)
                 and 0 < seconds <= 86400
             ):
-                times.append((stamp, width, seconds))
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+                times.append((stamp, 1024 if size is None else size, width, seconds))
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            OverflowError,
+            RecursionError,
+        ):
             continue
-    times.sort()
-    return (
-        [t for _, w, t in times if w == 1][-5:],
-        [t for _, w, t in times if w == 2][-5:],
-    )
+    buckets: dict[int, tuple[list[float], list[float]]] = {}
+    for _, shots, width, seconds in sorted(times):
+        samples = buckets.setdefault(shots, ([], []))[width - 1]
+        samples.append(seconds)
+        del samples[:-5]
+    return buckets
 
 
 def verify(folder: Path, repeat: int, width: int, shots: int) -> None:
@@ -138,8 +166,9 @@ def main() -> None:
         threads=os.environ.get("OMP_NUM_THREADS"),
         cwd=str(Path.cwd()),
     )
-    key = hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
-    single, dual = history(opts.runs, key, time.time())
+    key = fingerprint(profile)
+    samples = history(opts.runs, profile, time.time())
+    single, dual = samples.get(shots, ([], []))
     plan = choose_placement(
         devices,
         workspace_mib=budget,
@@ -147,6 +176,7 @@ def main() -> None:
         single=single,
         dual=dual,
         cards=opts.cards,
+        history=samples,
     )
     width = len(plan.devices)
     folder = opts.runs / uuid4().hex
@@ -181,7 +211,9 @@ def main() -> None:
         )
         seconds = time.perf_counter() - start
     verify(folder, args.repeat, width, shots)
+    predicted = plan.single_seconds if width == 1 else plan.dual_seconds
     receipt = dict(
+        prediction_error_seconds=None if predicted is None else seconds - predicted,
         status="verified",
         key=key,
         finished=time.time(),

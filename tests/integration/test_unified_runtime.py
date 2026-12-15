@@ -197,10 +197,18 @@ def test_placement_pressure_and_order():
 
 
 def test_schedule_filters_receipts(tmp_path):
-    from examples.training.scheduled_runtime import history
+    from examples.training.scheduled_runtime import fingerprint, history
 
     now = 800000
-    good = dict(status="verified", key="a", finished=now, width=1, seconds=12)
+    profile = dict(workflow=dict(sparse_shots=1234))
+    good = dict(
+        status="verified",
+        profile=profile,
+        key=fingerprint(profile),
+        finished=now,
+        width=1,
+        seconds=12,
+    )
     for i, overrides in enumerate(
         (
             {},
@@ -218,7 +226,7 @@ def test_schedule_filters_receipts(tmp_path):
         (p / "receipt.json").write_text(json.dumps(good | overrides))
     (tmp_path / "bad").mkdir()
     (tmp_path / "bad" / "receipt.json").write_text("{")
-    assert history(tmp_path, "a", now) == ([12], [11])
+    assert history(tmp_path, profile, now) == {1234: ([12], [11])}
 
 
 def test_scheduler_preserves_mask(monkeypatch):
@@ -327,3 +335,99 @@ def test_scheduler_rejects_unverified_report(tmp_path):
     (tmp_path / "verified.qasm").write_text("test")
     with pytest.raises(ValueError, match="disagrees"):
         verify(tmp_path, 1, 2, 128)
+
+
+def _model_choice(shots=300, **overrides):
+    from flagquantum.runtime._placement_policy import DeviceLoad, choose_placement
+
+    args = dict(
+        devices=[DeviceLoad(k, "H", "1", 8000, 0) for k in ("a", "b")],
+        workspace_mib=256,
+        shots=shots,
+        history={
+            100: ([4, 6], [7, 9]),
+            200: ([8, 12], [8, 10]),
+            400: ([18, 22], [12, 14]),
+        },
+    )
+    return choose_placement(**(args | overrides))
+
+
+def test_prediction_feedback_and_exact_precedence():
+    choice = _model_choice()
+    assert [a.shots for a in choice.anchors] == [200, 400]
+    assert (choice.single_seconds, choice.dual_seconds) == (15, 11)
+    assert choice.reason == "predicted_dual_advantage"
+    revised = _model_choice(dual=[23])
+    assert revised.dual_seconds == 15
+    assert revised.reason == "predicted_single_preferred"
+    partial = _model_choice(dual=[16, 20])
+    assert (partial.single_seconds, partial.dual_seconds) == (15, 18)
+    exact = _model_choice(single=[18, 22], dual=[14, 16])
+    assert not exact.anchors and exact.reason == "measured_dual_advantage"
+    assert (exact.single_seconds, exact.dual_seconds) == (20, 15)
+    forced = _model_choice(cards="1")
+    assert forced.devices == ("a",) and forced.reason == "explicit_trial"
+    assert forced.anchors == choice.anchors
+
+
+@pytest.mark.parametrize("shots", [1, 64, 99, 100, 400, 401, 65536])
+def test_prediction_does_not_extrapolate(shots):
+    choice = _model_choice(shots)
+    assert not choice.anchors and choice.devices == ("a",)
+    assert choice.single_seconds is choice.dual_seconds is None
+
+
+@pytest.mark.parametrize(
+    "upper",
+    [
+        ([11, 12], [5, 6]),
+        ([4, 5], [11, 12]),
+        ([13], [14, 15]),
+        ([11, 12], [10, float("inf")]),
+    ],
+)
+def test_prediction_rejects_unreliable_bracket(upper):
+    choice = _model_choice(history={200: ([10, 10], [10, 10]), 400: upper})
+    assert not choice.anchors and choice.reason == "insufficient_history"
+
+
+def test_predicted_dual_cannot_override_pressure():
+    from flagquantum.runtime._placement_policy import DeviceLoad
+
+    free = DeviceLoad("a", "H", "1", 8000, 0)
+    choice = _model_choice(devices=[free, replace(free, uuid="b", utilization=90)])
+    assert choice.anchors and choice.devices == ("a",)
+    assert choice.reason == "no_eligible_pair"
+
+
+def test_model_history_isolates_profiles_and_uses_recent_samples(tmp_path):
+    from examples.training.scheduled_runtime import fingerprint, history
+
+    profile = dict(pool=[["a", "H", "1"]], workflow=dict(sparse_shots=300, repeat=1))
+
+    def write(stamp, other, key=None):
+        p = tmp_path / str(stamp)
+        p.mkdir()
+        row = dict(
+            key=key or fingerprint(other),
+            profile=other,
+            status="verified",
+            finished=stamp,
+            width=1,
+            seconds=stamp,
+        )
+        (p / "receipt.json").write_text(json.dumps(row))
+
+    low = dict(profile, workflow=dict(sparse_shots=100, repeat=1))
+    for i in range(7, 0, -1):
+        write(i, low)
+    write(8, dict(low, pool=[]))
+    write(9, dict(profile, workflow=dict(sparse_shots=100, repeat=2)))
+    write(10, dict(low, pool=[]), fingerprint(low))
+    write(11, dict(profile, workflow=dict(sparse_shots=None, repeat=1)))
+    write(12, dict(profile, workflow=dict(sparse_shots=True, repeat=1)))
+    assert history(tmp_path, profile, 13) == {
+        100: ([3, 4, 5, 6, 7], []),
+        1024: ([11], []),
+    }
