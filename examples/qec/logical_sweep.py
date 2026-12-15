@@ -11,7 +11,7 @@ import torch
 
 from examples.qec.twin_predecoder import synthetic_twin
 from flagquantum.qec import RepetitionCode, RotatedSurfaceCode
-from flagquantum.runtime.logical_benchmark import compare_logical_decoders
+from flagquantum.workflows import compare_logical_decoders
 
 
 def main() -> None:

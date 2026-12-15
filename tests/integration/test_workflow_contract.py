@@ -89,3 +89,14 @@ def test_prepared_study_keeps_seeded_outputs_and_separates_setup() -> None:
     assert all(row["seconds"]["compile"] == 0 for row in warm["slowest_rank_stages"])
     with pytest.raises(ValueError, match="preparation modes"):
         compare(cold, dict(warm, world_size=2))
+
+
+def test_workflow_entry_points() -> None:
+    from flagquantum import workflows
+
+    for name in workflows.__all__:
+        assert getattr(workflows, name) is not None
+    for name in unified.__all__:
+        assert getattr(workflows, name) is getattr(unified, name)
+    with pytest.raises(AttributeError):
+        getattr(workflows, "_check_target")

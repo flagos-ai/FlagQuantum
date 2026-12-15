@@ -9,11 +9,11 @@ import sys
 import flagquantum as fq
 from flagquantum.compiler import CouplingMap
 from flagquantum.compute.remote.package import CloudBackendProfile
-from flagquantum.runtime.distributed import (
+from flagquantum.workflows import (
+    Workflow,
     destroy_torch_distributed,
     init_torch_distributed,
 )
-from flagquantum.runtime.unified import Workflow
 
 
 def training_workflow() -> Workflow:

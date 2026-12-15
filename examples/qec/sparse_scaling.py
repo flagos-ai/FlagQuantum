@@ -14,11 +14,13 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
-from flagquantum.runtime.distributed import (
+from flagquantum.workflows import (
+    SparsePlan,
     destroy_torch_distributed,
     init_torch_distributed,
+    prepare_sparse,
+    run_sparse,
 )
-from flagquantum.runtime.unified import SparsePlan, prepare_sparse, run_sparse
 
 
 def fingerprint(report: dict[str, Any]) -> dict[str, Any]:

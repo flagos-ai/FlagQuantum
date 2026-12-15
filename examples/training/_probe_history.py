@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from statistics import median
 from typing import Any
 
-from flagquantum.runtime._placement_policy import PROBE_SHOTS, Placement, Workload
+from flagquantum.workflows import PROBE_SHOTS, Placement, Workload
 
 Receipt = dict[str, Any]
 

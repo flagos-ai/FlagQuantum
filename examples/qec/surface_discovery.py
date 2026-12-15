@@ -4,11 +4,11 @@ import argparse
 import json
 
 from examples.qec.twin_predecoder import synthetic_twin
-from flagquantum.runtime.distributed import (
+from flagquantum.workflows import (
     destroy_torch_distributed,
     init_torch_distributed,
+    surface_study,
 )
-from flagquantum.runtime.surface_benchmark import surface_study
 
 
 def main() -> None:

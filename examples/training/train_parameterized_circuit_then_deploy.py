@@ -21,7 +21,7 @@ from flagquantum_validation import InMemoryRemoteTarget
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
 from flagquantum.compiler import CouplingMap
 from flagquantum.runtime import hamiltonian_expectation_from_counts
-from flagquantum.runtime.unified import Workflow
+from flagquantum.workflows import Workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 

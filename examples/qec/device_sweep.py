@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from flagquantum.qec.execution.device_memory import device_memory
-from flagquantum.runtime.device_benchmark import evaluate_device
+from flagquantum.workflows import evaluate_device
 
 SNAPSHOT = Path(__file__).with_name("pittsburgh_chain.json")
 

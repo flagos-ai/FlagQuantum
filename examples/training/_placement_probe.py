@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 import sys
 
-from flagquantum.runtime._placement_policy import PROBE_SHOTS, Workload
-from flagquantum.runtime.distributed import init_torch_distributed
-from flagquantum.runtime.unified import SparsePlan, prepare_sparse
+from flagquantum.workflows import (
+    PROBE_SHOTS,
+    SparsePlan,
+    Workload,
+    init_torch_distributed,
+    prepare_sparse,
+)
 
 
 def main() -> None:

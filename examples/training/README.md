@@ -54,7 +54,7 @@ Use the source checkout containing this module. No provider account is required.
 
 ```python
 import flagquantum as fq
-from flagquantum.runtime.workflow import Workflow
+from flagquantum.workflows import Workflow
 
 circuit = fq.Circuit(2).ry(0, fq.Parameter("theta")).cx(0, 1)
 result = Workflow(circuit, fq.Z(0)).run(initial={"theta": 0.25}, steps=100)
@@ -132,7 +132,7 @@ CPU. A Gloo test does not qualify accelerator execution or demonstrate scaling.
 from examples.training.sharded_twin_routing import training_workflow, synthetic_twin
 from flagquantum.compiler import CouplingMap
 from flagquantum.compute.remote.package import CloudBackendProfile
-from flagquantum.runtime.distributed import init_torch_distributed, destroy_torch_distributed
+from flagquantum.workflows import init_torch_distributed, destroy_torch_distributed
 
 job = training_workflow()
 ctx = init_torch_distributed(device="cpu", timeout_seconds=60)

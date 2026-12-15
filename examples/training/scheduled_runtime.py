@@ -24,7 +24,8 @@ from examples.training._probe_history import (
     transfer_gain,
 )
 from examples.training._unified_args import arguments
-from flagquantum.runtime._placement_policy import (
+from flagquantum.version import __version__
+from flagquantum.workflows import (
     PROBE_SHOTS,
     DeviceLoad,
     Placement,
@@ -34,7 +35,6 @@ from flagquantum.runtime._placement_policy import (
     probe_budget,
     probe_reason,
 )
-from flagquantum.version import __version__
 
 
 def inventory() -> list[DeviceLoad]:
