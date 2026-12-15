@@ -89,7 +89,7 @@ from .numeric import (
     needs_numeric,
     reject_numeric_reads,
 )
-from .phase import capture_polynomial_phase, is_unsigned_quadratic_phase
+from .phase import capture_polynomial_phase, is_unsigned_polynomial_phase
 from .ports import _annotation_node, _Port, _resolve, program_ports, quantum_port
 from .preparation import capture_preparation
 from .python import _error, _QuantumFunction, _Source, capture
@@ -979,7 +979,7 @@ class _Body:
                     and type(child.value) is float
                     for child in ast.walk(expr)
                 )
-                or is_unsigned_quadratic_phase(self, expr, angle)
+                or is_unsigned_polynomial_phase(self, expr, angle)
             ):
                 capture_polynomial_phase(self, expr, angle, node)
             else:
