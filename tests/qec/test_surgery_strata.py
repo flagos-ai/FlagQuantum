@@ -1395,6 +1395,10 @@ def test_bound_eight_transfers_only_proven_mass_and_preserves_replays() -> None:
     base = qec.estimate_surgery_stratified(plan, **opts)
     improved = qec.estimate_surgery_stratified(plan, bound_eight=True, **opts)
     assert improved["bound_eight"] and improved["directed_five"]
+    before = qec.surgery_cache_info()["eight_proofs"]
+    repeated = qec.estimate_surgery_stratified(plan, bound_eight=True, **opts)
+    assert repeated == improved
+    assert qec.surgery_cache_info()["eight_proofs"]["hits"] == before["hits"] + 1
     assert improved["total_shots"] == base["total_shots"]
     for k in (4, 5):
         old = base["strata"][k]["subgroups"]

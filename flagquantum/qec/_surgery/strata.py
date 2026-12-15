@@ -371,6 +371,8 @@ def estimate_surgery_stratified(
         bound_eight: Request bound_four and try to certify corrections
             on eight-edge paths by triangle contraction and strict costs.
             Enumerates up to 16 million projected selections before sampling.
+            Reuses successful certificates in a bounded process cache.
+            See surgery_cache_info()["eight_proofs"] for usage.
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.

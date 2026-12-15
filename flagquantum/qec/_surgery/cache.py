@@ -8,6 +8,7 @@ from typing import Any
 
 from flagquantum.qec._surgery import cache_state, graph_cache
 from flagquantum.qec._surgery.continuous import _Continuous
+from flagquantum.qec._surgery.eight_cache import _proofs
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
@@ -47,6 +48,7 @@ def surgery_cache_info() -> _Row:
     Returns:
         JSON-ready counts, capacity limits and hit fractions. Waiters are
         separate from lookups. An unused layer has a null hit fraction.
+        The eight_proofs layer counts retained projection and CDF bytes.
     """
     root = cache_state.directory()
     with _programs.lock:
@@ -63,6 +65,7 @@ def surgery_cache_info() -> _Row:
     return dict(
         version=__version__,
         memory=memory,
+        eight_proofs=_proofs.info(),
         directory=str(root) if root else None,
         process_locking=root is not None and os.name == "posix",
         wait_seconds=cache_state.wait_seconds(),
@@ -78,7 +81,8 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
         version: Exact FlagQuantum package version to invalidate.
 
     Returns:
-        Version, number of released local entries and disk rotation status.
+        Version, total released local programs and eight-edge certificates,
+        and disk rotation status.
 
     Raises:
         ValueError: The version is empty or malformed.
@@ -91,7 +95,7 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
         cache_state.rotate(root, version)
     released = 0
     if version == __version__:
-        released = _programs.clear()
+        released = _programs.clear() + _proofs.clear()
     return dict(version=version, released=released, disk_rotated=root is not None)
 
 

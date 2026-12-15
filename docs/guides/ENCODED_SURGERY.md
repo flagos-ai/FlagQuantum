@@ -2584,6 +2584,43 @@ replay shots and may dominate short runs. If the limit is exceeded,
 the weight check fails, or either partition is empty, keep the
 original eight-edge split.
 
+### Reusing eight-edge certificates
+
+Successful `bound_eight=True` calls automatically reuse the projected
+residual selections, cumulative weights and surviving mass fraction
+within a process. Each estimate still checks eligibility and builds
+its own mapping from projections to physical mechanisms. Random
+streams, sampled counts, decoder state and intervals belong to the
+current estimate.
+
+```python
+info = qec.surgery_cache_info()
+print(info["eight_proofs"])
+qec.invalidate_surgery_cache(version=info["version"])
+```
+
+A lookup compares the immutable decoding graph including probabilities
+and observable labels, the ordered projected edges, the window cuts
+and gaps, the exact grouped odds and total eight-edge weight. Equivalent
+circuits can share a certificate when those inputs agree. Changing
+the seed, shot allowance, expected bit or precision alone does not
+invalidate it. A different physical mechanism ordering can share the
+same projected distribution because mechanism resolution is local.
+
+The two-entry least-recently-used cache retains up to 256 MiB of
+read-only array data. The `bytes` and `budget` fields refer to those
+arrays, excluding keys, temporary workspaces and arrays still used by
+active estimates. Concurrent callers for the same key share one build.
+An unsuccessful proof or exception leaves no retained entry. The
+`eight_proofs` counters are cumulative. A waiting caller increments
+`waits` separately from hits and misses.
+
+Proof arrays stay in memory even when disk caching is enabled. The
+cache observes the configured directory and release generation.
+Invalidating the running version drops local entries and prevents
+older in-flight builds from repopulating the cache. Active estimates
+can finish using their existing references.
+
 ### Directing the fifth-order budget
 
 Enable `direct_five` to request the fourth-order cost bound and direct
@@ -4019,7 +4056,7 @@ the configured directory, including obsolete records. These counts can
 change while other workers publish files.
 
 Invalidation matches an exact FlagQuantum version. For the running
-version it releases local retained programs. In a configured directory
+version it releases local retained programs and eight-edge certificates. In a configured directory
 it atomically changes that version's generation marker. Processes using
 this protocol observe the change on subsequent lookups. Active work
 can finish. Without a directory only the calling process is affected.
