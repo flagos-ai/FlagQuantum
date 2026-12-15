@@ -257,16 +257,17 @@ class _Directed:
     def __init__(self, circuit: stim.Circuit, model: stim.DetectorErrorModel):
         self.paths = _paths(circuit, model)
         self.count_law = None
-        self.broad_share = 0.8
         if self.paths:
             p = np.array([op.args_copy()[0] for op in model if op.type == "error"])
             if np.all(p < 1):
                 self.count_law = _Count(p, min(path.k for path in self.paths))
 
-    def force(self, errors: _Bits, rng: np.random.Generator) -> None:
+    def force(
+        self, errors: _Bits, rng: np.random.Generator, count_share: float = 0.8
+    ) -> None:
         families = rng.integers(len(self.paths), size=len(errors))
         if self.count_law is not None:
-            broad = rng.random(len(errors)) < self.broad_share
+            broad = rng.random(len(errors)) < count_share
             group = errors[broad]
             self.count_law.force(group, rng)
             errors[broad] = group
@@ -278,13 +279,11 @@ class _Directed:
                 path.force(group, rng)
                 errors[rows] = group
 
-    def log_ratio(self, errors: _Bits, active: _Floats) -> _Floats:
+    def component_logs(self, errors: _Bits, active: _Floats) -> tuple[_Floats, _Floats]:
         walk = np.logaddexp.reduce(
             [path.log_ratio(errors) for path in self.paths], axis=0
         ) - math.log(len(self.paths))
         if self.count_law is None:
-            return walk
+            return walk, walk
         broad = np.where(active == self.count_law.k, -self.count_law.log_mass, -np.inf)
-        return np.logaddexp(
-            math.log1p(-self.broad_share) + walk, math.log(self.broad_share) + broad
-        )
+        return walk, broad

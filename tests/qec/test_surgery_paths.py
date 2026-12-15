@@ -197,3 +197,116 @@ def test_guarded_partition_marginalizes_over_every_lane():
     _, weights = vm.sample(plan, Law, np.random.default_rng(55), 0.1, path_fraction=0.6)
     np.testing.assert_array_equal(selected, vm.path_draw)
     np.testing.assert_allclose(weights, 1 / (0.1 + 0.9 * (0.4 + 0.6 * 2)))
+
+
+def test_strategy_fit_keeps_support_and_scales_second_moments() -> None:
+    prior = np.array([0.1, 0.18, 0.72])
+    np.testing.assert_array_equal(imp._fit_strategies(prior, np.zeros(3), 0), prior)
+    mass = np.array([0.0, 4.0, 1.0])
+    fitted = imp._fit_strategies(prior, mass, 8)
+    # Equal products of prior and second moment give equal incremental shares.
+    np.testing.assert_allclose(fitted, 0.7 * prior + 0.3 * np.array([0, 0.5, 0.5]))
+    np.testing.assert_allclose(fitted, imp._fit_strategies(prior, mass * 1e-100, 8))
+    assert np.all(imp._fit_strategies(prior, mass, 1e6) >= 0.4 * prior)
+
+
+def test_auto_pilot_and_frozen_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    calls = []
+
+    def sample(self, plan, law, rng, nominal, shares, path_fraction, count_share):
+        calls.append((self.seed, path_fraction, count_share))
+        n = self.shots
+        self.tilted = np.ones(n, dtype=int)
+        self.log_ratio = np.zeros(n)
+        self.path_log = np.tile([-np.inf, 0.0], (n, 1))
+        self.path_draw = np.zeros(n, dtype=bool)
+        self.directed_shots = 0
+        self.path_lengths = {3}
+        return np.full((n, 1), int(len(calls) == 1), dtype=np.uint8), np.ones(n)
+
+    monkeypatch.setattr(imp._WeightedVM, "sample", sample)
+    result = qec.estimate_surgery_importance(
+        plan,
+        expected="0",
+        noise=1e-6,
+        odds_multiplier=1,
+        path_fraction="auto",
+        shots=16,
+        pilot_shots=8,
+        batch_shots=8,
+    )
+    assert len(calls) == len({c[0] for c in calls}) == 3
+    assert calls[0][1:] == pytest.approx((0.9, 0.8))
+    assert calls[1][1:] == calls[2][1:] and calls[1][2] > 0.8
+    assert result["pilot"]["off_walk_failures"] == 8
+    assert result["pilot"]["off_walk_failure_share"] == 1
+    assert result["failure_rate"] == result["off_walk_failures"] == 0
+    assert result["off_walk_failure_share"] is None
+
+
+@pytest.mark.parametrize("d", [3, 7])
+def test_auto_strategy_replay(d: int) -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), d)
+
+    def run():
+        return qec.estimate_surgery_importance(
+            plan,
+            expected="0",
+            noise=1e-6,
+            path_fraction="auto",
+            shots=256,
+            pilot_shots=128,
+            batch_shots=64,
+        )
+
+    r = run()
+    assert r == json.loads(json.dumps(run(), allow_nan=False))
+    assert r["pilot"]["strategy_shares"] == pytest.approx(
+        dict(global_odds=0.1, walk=0.18, count=0.72)
+    )
+    assert r["path_lengths"] == [d]
+    assert sum(r["mixture_shares"]) == pytest.approx(1)
+    shares = r["strategy_shares"]
+    assert min(shares.values()) > 0 and sum(shares.values()) == pytest.approx(1)
+    assert r["path_fraction"] == pytest.approx(shares["walk"] + shares["count"])
+    assert r["total_shots"] == 384
+    assert 0 <= r["off_walk_failures"] <= r["proposal_failures"]
+
+
+@pytest.mark.parametrize("backend", ["native", "pymatching"])
+def test_auto_prior_matches_fixed_guarded_likelihood(backend: str) -> None:
+    plan = _plan(fq.Circuit(2).h(0).t(0).tdg(0).h(0).h(1).h(1))
+    opts = dict(
+        expected="00",
+        noise=1e-4,
+        odds_multiplier=(3.0, 10.0),
+        shots=96,
+        pilot_shots=0,
+        matching_backend=backend,
+    )
+    fixed = qec.estimate_surgery_importance(plan, path_fraction=0.9, **opts)
+    auto = qec.estimate_surgery_importance(plan, path_fraction="auto", **opts)
+    for key in (
+        "component_shots",
+        "proposal_failures",
+        "failure_rate",
+        "mean_weight",
+        "standard_error",
+    ):
+        assert auto[key] == pytest.approx(fixed[key])
+    assert auto["pilot"] is None
+
+
+@pytest.mark.parametrize("noise,nominal", [(0, 0.1), (0.001, 1.0)])
+def test_auto_inactive(noise: float, nominal: float) -> None:
+    r = qec.estimate_surgery_importance(
+        _plan(fq.Circuit(1).h(0).h(0)),
+        expected="0",
+        noise=noise,
+        nominal_fraction=nominal,
+        path_fraction="auto",
+        shots=16,
+    )
+    assert r["pilot"] is None and r["path_shots"] == 0
+    assert r["mean_weight"] == pytest.approx(1)

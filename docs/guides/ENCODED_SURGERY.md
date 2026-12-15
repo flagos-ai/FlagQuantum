@@ -2104,6 +2104,63 @@ time and memory. Check multiple seeds, failure effective sample size
 and maximum failure share. A high raw failure count alone can hide
 large uncertainty from failures outside the selected fault count.
 
+### Learning the allocation across global odds, walks and fixed counts
+
+Use `path_fraction="auto"` to adapt all three strategies together on
+independent pilot shots. For example, for a static single-wire plan
+with two H gates and Z readout, use
+
+```python
+result = qec.estimate_surgery_importance(
+    plan, expected="0", noise=1e-6, path_fraction="auto",
+    shots=28672, pilot_shots=4096, batch_shots=512, seed=2033,
+)
+print(result["pilot"]["strategy_shares"], result["strategy_shares"])
+print(result["off_walk_failures"], result["off_walk_failure_share"])
+```
+
+The nominal fraction stays fixed. Within the remaining budget the pilot
+starts with 10% on global odds (split equally across factors), 18% on
+shortest walks and 72% on fixed counts. A single explicit multiplier
+also works. The default pilot size is min(shots, 1024). Setting
+`pilot_shots=0` freezes the initial allocation. Zero noise or a fully
+nominal allocation skips adaptation.
+
+For each failed pilot trajectory, evaluate every component on the same
+realized history. Multiply the squared importance weight by the posterior
+share of each component within the non-nominal mixture. Sum these values
+to obtain M for each component. Given initial shares a, normalize
+sqrt(a × M) to form the proposed shares. This minimizes the estimated
+second moment for disjoint supports and provides a heuristic for
+overlapping proposals. Blend the proposed shares into the initial
+allocation with strength 0.6 E / (E + 8), where E is the pilot failure
+effective sample size. Each component keeps at least 40% of its initial
+share. Without positive failure mass the allocation stays unchanged.
+
+The evaluation uses a separate random stream and frozen shares. The
+returned `strategy_shares` gives the allocation within non-nominal draws.
+The numeric `path_fraction` is the sum of walk and count shares.
+`mixture_shares` is conditional on global odds and `component_shots`
+still combines local draws in its last entry. Replay with the original
+"auto" argument, seed and pilot budget. A numeric path fraction uses
+the fixed local split described above.
+
+In automatic mode, `off_walk_failures` counts observed failed trajectories
+with zero density under the walk proposal. `off_walk_failure_share` is
+their fraction of weighted failure mass, or null without positive mass.
+A small value can also mean the run missed rare failures away from the
+walks. Compare seeds and budgets before interpreting the estimate.
+Pilot fitting cannot guarantee a variance reduction.
+
+For example, in a distance-seven two-H experiment at noise 1e-6, three
+runs of 131,072 shots each (including 8,192 pilot shots) gave a median
+failure ESS above 5,000. Almost all observed weighted failures were
+covered by walks. A separate sample of 1,048,576 patterns conditioned
+on exactly four active mechanisms found three failures, two outside
+the walks. This is a warning about sparse coverage. For a reliability
+decision, check low fault counts independently and account for the
+remaining probability mass.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to
