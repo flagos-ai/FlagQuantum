@@ -2874,6 +2874,19 @@ a zero count when the parent combines subgroup failures. The report gives
 the process count in `decoder_distribution["world_size"]` and the per-process
 thread budgets in `workers_per_rank`.
 
+To tune CPU retries, compare pools with different total thread budgets
+under the same CPU quota. For example, on two GPUs, compare
+`decoder_workers=4` and `decoder_workers=8` if the host has spare cores.
+Warm each pool with the same plan and proof options before timing.
+Alternate which pool runs first for each seed, keeping the batch size,
+sampling kernel and stopping rule fixed. Compare complete call times
+and check the interval endpoints, shot counts and total
+`decoder_fallback_records`. A small fraction of retries can still delay
+a batch while the GPU waits for the CPU. If profiling, separate the
+wait for queued device work from the time to copy retry rows to the
+host. CPU retries can overlap subsequent batches, so adding thread
+times to GPU times overstates elapsed time.
+
 For a fixed total cost, pass `adaptive=True` to `pool.estimate` to use
 an independent pilot when the sampled budget can fund it. Pilot draws
 count toward `total_shots` and are excluded from inference. Alternatively,
