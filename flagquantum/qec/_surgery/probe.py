@@ -100,12 +100,24 @@ class _Program:
     """Compile one gate channel. Keep fault injection out of the matching graph."""
 
     @classmethod
-    def gate(cls, gate: str, distance: int, noise: float) -> _Program:
+    def gate(
+        cls, gate: str, distance: int, noise: float, *, backend: str = "pymatching"
+    ) -> _Program:
         return cls(
-            _channel(gate, distance, noise or 0.001), noise, native=distance >= 9
+            _channel(gate, distance, noise or 0.001),
+            noise,
+            native=distance >= 9,
+            backend=backend,
         )
 
-    def __init__(self, c: stim.Circuit, noise: float, *, native: bool = False) -> None:
+    def __init__(
+        self,
+        c: stim.Circuit,
+        noise: float,
+        *,
+        native: bool = False,
+        backend: str = "pymatching",
+    ) -> None:
         source = None if native else str(c)
         use_native = source is None or len(source.encode("utf-8")) > 1_048_576
 
@@ -118,10 +130,12 @@ class _Program:
             ).merge_duplicate_mechanisms()
             return DecodingGraph.from_detector_error_model(model)
 
-        self.graph = _cached_graph(c, use_native, noise, build)
+        self.graph = _cached_graph(
+            c, use_native, noise, build, direct=backend in ("native", "fused")
+        )
         self.cache = _WindowCache(self.graph)
         self.idle: deque[Any] | None = None
-        self.backend = "pymatching"
+        self.backend = backend
         self.rounds, self.tail = _ticks(c if noise else c.without_noise())
 
     @cached_property
@@ -171,7 +185,7 @@ class _ProgramCache:
         try:
             program = build()
             cost = (
-                len(program.graph.edges)
+                program.graph.num_edges
                 + program.graph.num_detectors
                 + len(program.rounds)
             )

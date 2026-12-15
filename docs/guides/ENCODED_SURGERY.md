@@ -2806,7 +2806,7 @@ within one release. Old files remain eligible for replacement.
 
 Each of 128 slots holds at most one 4 MiB record with at most 131,072
 edges. Larger graphs bypass storage. The complete key and a checksum
-cover the JSON payload. A reader reconstructs validated graph objects
+cover the binary payload. A reader reconstructs validated graph objects
 using the current circuit dimensions. A missing, corrupt or incompatible
 entry triggers compilation. A temporary file in the same directory is
 atomically renamed on publication. Concurrent misses can duplicate work.
@@ -2815,7 +2815,7 @@ leave normal execution available. The checksum detects damage and does
 not authenticate writers. Use a trusted directory. Stop writers before
 removing the cache subdirectory to reclaim space.
 
-#### First VM call in a fresh process
+#### First VM call in a fresh process with the original JSON format
 
 The ARM64 test launches a new isolated Python interpreter for every
 measurement. It runs H on wire zero followed by CX from zero to one.
@@ -2837,3 +2837,46 @@ Entries are medians. VM time excludes imports and plan construction.
 Whole-process time includes startup, imports, plan creation, the VM
 call, result hashing, IPC and shutdown. The three modes use the same
 wheel. These measurements describe this circuit and host only.
+
+#### Binary graph reload for native and fused jobs
+
+Revision two replaces the JSON payload. The directory setting, checksums,
+limits and atomic publication policy are unchanged. Revision one keys
+miss on the first run, which regenerates the graph. Rebuild the bundled
+Sparse Blossom extension for direct native loading. The Python reader
+also accepts the new format.
+
+After the 32-byte key and 32-byte checksum, the payload starts with
+`FQG2` and an unsigned 32-bit edge count. Each edge stores two unsigned
+32-bit detector endpoints, a binary64 probability, an unsigned 32-bit
+label count and that many unsigned 32-bit labels. Fields are little
+endian without padding. The readers check counts, endpoints, probabilities,
+canonical order, label bounds and complete consumption of the payload.
+Native loading computes matching weights from the original probabilities.
+Only immutable edges are shared. Each active matcher owns its workspace.
+This avoids building Python edge objects and a second Python adjacency
+index on native and fused VM hits. The graph key, frame plan and native
+windows still need preparation.
+
+The following ARM64 comparison uses two isolated wheel installations,
+3dc13a28 for JSON and the updated wheel for binary. Each configuration
+used separate cache directories, one writer per version and five reload
+pairs. All 48 calls ran in fresh processes. Both versions returned the
+same full result for each pair. The two-qubit circuit applies H then CX
+in hybrid mode with 32 shots, noise 0.001, a nine-round window and
+three-round commits. A single worker keeps the three read intervals
+disjoint. The versions alternate order with matching seeds in each pair.
+
+| Distance | Backend | JSON read ms | Binary read ms | JSON VM ms | Binary VM ms | JSON KiB | Binary KiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | native | 5.587 | 0.321 | 166.791 | 160.888 | 98.558 | 59.453 |
+| 3 | fused | 5.781 | 0.356 | 172.767 | 163.122 | 98.558 | 59.453 |
+| 5 | native | 27.741 | 0.715 | 449.321 | 420.921 | 584.062 | 331.918 |
+| 5 | fused | 27.002 | 0.628 | 457.675 | 413.248 | 584.062 | 331.918 |
+
+Values are medians of five cache hits per configuration. Read time sums
+three file reads, checksums and payload conversions in each job. VM
+time includes these reads, key generation, matcher setup and execution.
+It excludes interpreter startup, imports and execution plan creation.
+The small sample and single host limit generalization. The earlier
+two-worker JSON results use a different timing setup.

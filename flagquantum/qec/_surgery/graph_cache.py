@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
+import struct
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 from flagquantum.version import __version__
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
     import stim
 
 # Bump when changing the graph compiler semantics or record layout.
-_SCHEMA = 1
+_SCHEMA = 2
 _SLOTS = 128
 _MAX_BYTES = 4 * 1024 * 1024
 _MAX_EDGES = 131072
@@ -64,7 +65,63 @@ def _key(circuit: stim.Circuit, native: bool, noise: float) -> bytes:
     return hashlib.sha256(repr(identity).encode() + _circuit_digest(circuit)).digest()
 
 
-def _read(path: Path, key: bytes, circuit: stim.Circuit) -> DecodingGraph | None:
+_HEADER = struct.Struct("<4sI")
+_EDGE = struct.Struct("<IIdI")
+_LABEL = struct.Struct("<I")
+
+
+@dataclass(frozen=True)
+class _NativeGraph:
+    """Immutable C++ edges. Each active matcher still owns its workspace."""
+
+    num_detectors: int
+    num_observables: int
+    num_edges: int
+    topology: Any
+
+
+def _decode(
+    payload: bytes, circuit: stim.Circuit, direct: bool
+) -> DecodingGraph | _NativeGraph:
+    magic, count = _HEADER.unpack_from(payload)
+    if magic != b"FQG2" or count > _MAX_EDGES:
+        raise ValueError("invalid binary graph header")
+    n, m = circuit.num_detectors, circuit.num_observables
+    if direct:
+        try:
+            from flagquantum.qec.decoders import _sparse_blossom
+
+            load = _sparse_blossom.load_topology
+        except (ImportError, AttributeError):
+            pass
+        else:
+            return _NativeGraph(n, m, count, load(n, m, payload))
+
+    edges = []
+    offset = _HEADER.size
+    for _ in range(count):
+        i, j, probability, size = _EDGE.unpack_from(payload, offset)
+        offset += _EDGE.size
+        end = offset + _LABEL.size * size
+        if size > m or end > len(payload):
+            raise ValueError("invalid binary label count")
+        labels = tuple(x for (x,) in _LABEL.iter_unpack(payload[offset:end]))
+        edge = DecodingGraphEdge((i, j), probability, labels)
+        if edge.observables != labels:
+            raise ValueError("invalid binary labels")
+        edges.append(edge)
+        offset = end
+    if offset != len(payload):
+        raise ValueError("trailing graph bytes")
+    graph = DecodingGraph(n, m, tuple(edges))
+    if graph.edges != tuple(edges):
+        raise ValueError("unsorted graph edges")
+    return graph
+
+
+def _read(
+    path: Path, key: bytes, circuit: stim.Circuit, direct: bool = False
+) -> DecodingGraph | _NativeGraph | None:
     try:
         if not path.is_file():
             return None
@@ -75,27 +132,25 @@ def _read(path: Path, key: bytes, circuit: stim.Circuit) -> DecodingGraph | None
         payload = data[64:]
         if hashlib.sha256(key + payload).digest() != data[32:64]:
             return None
-        rows = json.loads(payload)
-        if not isinstance(rows, list) or len(rows) > _MAX_EDGES:
-            return None
-        edges = tuple(
-            DecodingGraphEdge((i, j), probability, tuple(labels))
-            for i, j, probability, labels in rows
-        )
-        # Derive allocation dimensions from the live circuit, never the file.
-        return DecodingGraph(circuit.num_detectors, circuit.num_observables, edges)
-    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+        return _decode(payload, circuit, direct)
+    except (OSError, ValueError, struct.error):
         return None
 
 
 def _write(path: Path, key: bytes, graph: DecodingGraph) -> None:
-    if graph.num_edges > _MAX_EDGES:
+    if (
+        graph.num_edges > _MAX_EDGES
+        or max(graph.num_detectors, graph.num_observables) > 0xFFFFFFFF
+    ):
         return
-    payload = json.dumps(
-        [(*edge.detectors, edge.probability, edge.observables) for edge in graph.edges],
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode()
+    payload = bytearray(_HEADER.pack(b"FQG2", graph.num_edges))
+    for edge in graph.edges:
+        size = len(edge.observables)
+        if len(payload) + _EDGE.size + size * _LABEL.size + 64 > _MAX_BYTES:
+            return
+        payload.extend(_EDGE.pack(*edge.detectors, edge.probability, size))
+        for label in edge.observables:
+            payload.extend(_LABEL.pack(label))
     if len(payload) + 64 > _MAX_BYTES:
         return
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -114,14 +169,16 @@ def _cached_graph(
     native: bool,
     noise: float,
     build: Callable[[], DecodingGraph],
-) -> DecodingGraph:
+    *,
+    direct: bool = False,
+) -> DecodingGraph | _NativeGraph:
     """Use a direct-mapped slot. Collisions and concurrent replacement are misses."""
     root = os.environ.get("FQ_SURGERY_CACHE_DIR")
     if not root:
         return build()
     key = _key(circuit, native, noise)
     path = Path(root) / "surgery-graphs" / f"{key[0] % _SLOTS:02x}.fqg"
-    graph = _read(path, key, circuit)
+    graph = _read(path, key, circuit, direct)
     if graph is not None:
         return graph
     graph = build()

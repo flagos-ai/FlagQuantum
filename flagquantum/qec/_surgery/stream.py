@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
+from flagquantum.qec._surgery.graph_cache import _NativeGraph
 from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
@@ -48,13 +49,17 @@ class _Local(local):
 class _WindowCache:
     """Share immutable topology. Each worker owns bounded, mutable matchers."""
 
-    def __init__(self, graph: DecodingGraph, edge_budget: int = 32768) -> None:
+    def __init__(
+        self, graph: DecodingGraph | _NativeGraph, edge_budget: int = 32768
+    ) -> None:
         self.graph = graph
         self.local = _Local()
         self.edge_budget = edge_budget
-        self.edges: list[list[DecodingGraphEdge]] = [
-            [] for _ in range(graph.num_detectors)
-        ]
+        self.edges: list[list[DecodingGraphEdge]] = []
+        if isinstance(graph, _NativeGraph):
+            self.reach = np.empty(0, dtype=np.intp)
+            return
+        self.edges = [[] for _ in range(graph.num_detectors)]
         reach = np.full(graph.num_detectors, -1, dtype=np.intp)
         for edge in graph.edges:
             i, j = edge.detectors
@@ -135,7 +140,7 @@ class _Stream:
 
     def __init__(
         self,
-        graph: DecodingGraph,
+        graph: DecodingGraph | _NativeGraph,
         shots: int,
         window: int,
         commit: int,
@@ -151,6 +156,8 @@ class _Stream:
         self.start = 0
         if backend not in ("pymatching", "native"):
             raise ValueError("unknown matching backend")
+        if isinstance(graph, _NativeGraph) and backend != "native":
+            raise ValueError("binary topology requires native matching")
         self.backend = backend
         self.cache = cache if cache is not None else _WindowCache(graph)
         if self.cache.graph is not graph:
@@ -179,7 +186,9 @@ class _Stream:
                 state.native = ext.create_graph(
                     graph.num_detectors,
                     graph.num_observables,
-                    tuple(
+                    graph.topology
+                    if isinstance(graph, _NativeGraph)
+                    else tuple(
                         (*e.detectors, e.weight, tuple(e.observables))
                         for e in graph.edges
                     ),

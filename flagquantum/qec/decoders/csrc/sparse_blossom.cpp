@@ -8,6 +8,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <list>
@@ -945,10 +946,101 @@ PyObject* wrap(std::unique_ptr<T> value) {
     return capsule;
 }
 
+// FQG2 encodes little-endian u32 indices and binary64 probabilities.
+// Never reinterpret mapped bytes as host structs (alignment and padding).
+constexpr char topology_name[] = "flagquantum.qec.binary_topology";
+
+struct Topology {
+    size_t detectors, labels;
+    std::vector<Edge> edges;
+};
+
+struct GraphReader {
+    const unsigned char* ptr;
+    size_t left;
+
+    uint32_t word() {
+        if (left < 4) throw std::invalid_argument("truncated graph record");
+        uint32_t value = uint32_t(ptr[0]) | (uint32_t(ptr[1]) << 8) |
+                         (uint32_t(ptr[2]) << 16) | (uint32_t(ptr[3]) << 24);
+        ptr += 4;
+        left -= 4;
+        return value;
+    }
+
+    void read(Topology& graph) {
+        if (left > 4 * 1024 * 1024 - 64 || word() != 0x32475146) {
+            throw std::invalid_argument("invalid graph header");
+        }
+        auto count = word();
+        if (count > 131072 || count > left / 20) {
+            throw std::invalid_argument("invalid edge count");
+        }
+        graph.edges.reserve(count);
+        double previous_probability = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            auto a = word(), b = word();
+            uint64_t bits = word();
+            bits |= uint64_t(word()) << 32;
+            double p = std::bit_cast<double>(bits);
+            auto n = word();
+            if (a >= b || b > graph.detectors || !(p > 0 && p <= 0.5) ||
+                n > graph.labels || n > left / 4) {
+                throw std::invalid_argument("invalid binary graph edge");
+            }
+            Edge edge{a, b, std::log((1.0 - p) / p), {}};
+            if (!std::isfinite(edge.weight) || edge.weight > max_half_weight) {
+                throw std::invalid_argument("invalid edge weight");
+            }
+            edge.observables.reserve(n);
+            for (uint32_t j = 0; j < n; ++j) {
+                auto label = word();
+                if (label >= graph.labels || (j && label <= edge.observables.back())) {
+                    throw std::invalid_argument("invalid edge label");
+                }
+                edge.observables.push_back(label);
+            }
+            if (i) {
+                const auto& prev = graph.edges.back();
+                if (std::tie(edge.first, edge.second, edge.observables, p) <
+                    std::tie(prev.first, prev.second, prev.observables, previous_probability)) {
+                    throw std::invalid_argument("unsorted graph edges");
+                }
+            }
+            previous_probability = p;
+            graph.edges.push_back(std::move(edge));
+        }
+        if (left) throw std::invalid_argument("trailing graph bytes");
+    }
+};
+
+PyObject* load_topology(PyObject*, PyObject* args) {
+    Py_ssize_t n, m, size;
+    PyObject* data;
+    char* bytes;
+    if (!PyArg_ParseTuple(args, "nnO!", &n, &m, &PyBytes_Type, &data) ||
+        PyBytes_AsStringAndSize(data, &bytes, &size) < 0) return nullptr;
+    if (n < 1 || m < 0) return PyErr_Format(PyExc_ValueError, "invalid graph dimensions");
+    try {
+        auto graph = std::make_unique<Topology>();
+        graph->detectors = n;
+        graph->labels = m;
+        {
+            DetachedThread detached;
+            GraphReader{reinterpret_cast<const unsigned char*>(bytes), static_cast<size_t>(size)}.read(*graph);
+        }
+        return wrap<Topology, topology_name>(std::move(graph));
+    } catch (const std::invalid_argument& error) {
+        return PyErr_Format(PyExc_ValueError, "%s", error.what());
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    }
+}
+
 PyObject* create_graph(PyObject*, PyObject* args) {
     Py_ssize_t n, m, budget;
     PyObject* records;
-    if (!PyArg_ParseTuple(args, "nnO!n", &n, &m, &PyTuple_Type, &records, &budget)) {
+    if (!PyArg_ParseTuple(args, "nnOn", &n, &m, &records, &budget)) {
         return nullptr;
     }
     if (n < 0 || m < 0 || budget < 0) {
@@ -956,7 +1048,16 @@ PyObject* create_graph(PyObject*, PyObject* args) {
     }
     try {
         std::vector<Edge> edges;
-        if (!read_edges(records, n, m, edges)) {
+        if (PyCapsule_IsValid(records, topology_name)) {
+            auto* topology = static_cast<Topology*>(PyCapsule_GetPointer(records, topology_name));
+            if (topology->detectors != static_cast<size_t>(n) ||
+                topology->labels != static_cast<size_t>(m)) {
+                return PyErr_Format(PyExc_ValueError, "graph dimensions do not match topology");
+            }
+            edges = topology->edges;
+        } else if (!PyTuple_Check(records)) {
+            return PyErr_Format(PyExc_TypeError, "expected edge tuple or topology");
+        } else if (!read_edges(records, n, m, edges)) {
             return nullptr;
         }
         return wrap<GraphPtr, graph_name>(std::make_unique<GraphPtr>(
@@ -1286,6 +1387,7 @@ PyMethodDef methods[] = {
     {"advance_frame", advance_frame, METH_VARARGS, "Simulate and decode an observed range of rounds."},
     {"push_record", push_record, METH_VARARGS, "Read newly observed bits from packed Stim arrays."},
     {"push_packet", push_packet, METH_VARARGS, "Push little-endian packed rounds in sequence."},
+    {"load_topology", load_topology, METH_VARARGS, "Validate a binary graph and retain immutable edges."},
     {"create_graph", create_graph, METH_VARARGS, "Compile a streaming detector graph."},
     {"create_stream", create_stream, METH_VARARGS, "Allocate a syndrome stream."},
     {"advance_stream", advance_stream, METH_VARARGS, "Push one round or flush the stream."},

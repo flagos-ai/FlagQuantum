@@ -110,9 +110,9 @@ class _Continuous(_Machine):
             c = _window(
                 width, (), self.d, self.noise or 0.001, inject=wire, schedule=schedule
             )
-            program = _Program(c, self.noise, native=self.d >= 9)
-            program.backend = self.matching_backend
-            return program
+            return _Program(
+                c, self.noise, native=self.d >= 9, backend=self.matching_backend
+            )
 
         return _programs.get(key, build)
 
