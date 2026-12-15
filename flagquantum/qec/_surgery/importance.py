@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
@@ -55,28 +56,71 @@ def _tilt(
     return proposal, math.fsum(terms)
 
 
+def _model(program: _Program) -> stim.DetectorErrorModel:
+    import stim
+
+    circuit = stim.Circuit()
+    for fragment in program.rounds:
+        circuit += fragment
+    circuit += program.tail
+    return circuit.detector_error_model().flattened()
+
+
+def _candidates(
+    plan: _Row, noise: float, backend: str, window: int, commit: int
+) -> tuple[float, ...]:
+    """Scale the pilot grid by the expected number of active mechanisms."""
+
+    @lru_cache(maxsize=12)
+    def exposure(program: _Program) -> float:
+        return math.fsum(
+            op.args_copy()[0] for op in _model(program) if op.type == "error"
+        )
+
+    class Scan(_LanePlan):
+        load = 0.0
+
+        def _warm(self, program: _Program) -> None:
+            self.load += exposure(program)
+
+    scan = Scan(plan, 2, 0, noise, window, commit, True, faults=(), trace=False)
+    scan.matching_backend = backend
+    for event in _emit_instructions(plan):
+        scan.dispatch(event)
+    scan._finish_plan()
+    if not scan.load:
+        return (1.0,)
+    # Both outcomes of a guard contribute to this planning heuristic only.
+    shift = max((plan["distance"] + 1) / 2, math.sqrt(scan.load)) / scan.load
+    return tuple(
+        sorted({min(1e15, 1 + factor * shift) for factor in (0.5, 1.0, 2.0, 4.0)})
+    )
+
+
 class _Law:
-    """Two distributions on the same detector and observable coordinates."""
+    """Proposals share the same detector and observable coordinates."""
 
-    def __init__(self, program: _Program, multiplier: float) -> None:
-        import stim
-
-        circuit = stim.Circuit()
-        for fragment in program.rounds:
-            circuit += fragment
-        circuit += program.tail
-        self.target = circuit.detector_error_model().flattened()
-        self.proposal, self.normalizer = _tilt(self.target, multiplier)
-        self.log_odds = math.log(multiplier)
+    def __init__(
+        self, program: _Program, multiplier: float | tuple[float, ...]
+    ) -> None:
+        factors = multiplier if isinstance(multiplier, tuple) else (multiplier,)
+        self.target = _model(program)
+        proposals = [_tilt(self.target, r) for r in factors]
+        self.models = [model for model, _ in proposals]
+        self.normalizers = np.array([z for _, z in proposals])
+        self.log_odds = np.array([math.log(r) for r in factors])
 
     def draw(
-        self, tilted: NDArray[np.bool_], rng: np.random.Generator
+        self, tilted: NDArray[np.int64], rng: np.random.Generator
     ) -> tuple[_Bits, _Bits, _Floats]:
         n = len(tilted)
         events = np.empty((n, self.target.num_detectors), dtype=np.uint8)
         actual = np.empty((n, self.target.num_observables), dtype=np.uint8)
-        log_ratio = np.empty(n)
-        for mask, model in ((tilted, self.proposal), (~tilted, self.target)):
+        active = np.empty(n)
+        # Sample the nominal group last to preserve seeded single-factor runs.
+        for index in (*range(1, len(self.models) + 1), 0):
+            model = self.models[index - 1] if index else self.target
+            mask = tilted == index
             count = int(mask.sum())
             if not count:
                 continue
@@ -90,11 +134,26 @@ class _Law:
             actual[mask] = np.unpackbits(
                 obs, axis=1, count=actual.shape[1], bitorder="little"
             )
-            # log(Q/P) = K log(multiplier) - sum log(1 + (multiplier-1)p_i).
-            log_ratio[mask] = (
-                _POPCOUNT[errors].sum(axis=1) * self.log_odds - self.normalizer
-            )
-        return events, actual, log_ratio
+            active[mask] = _POPCOUNT[errors].sum(axis=1)
+        # Evaluate every proposal on the same sampled mechanism pattern.
+        ratios = active[:, None] * self.log_odds - self.normalizers
+        return events, actual, ratios[:, 0] if len(self.models) == 1 else ratios
+
+
+def _mixture(log_ratios: _Floats, shares: _Floats) -> _Floats:
+    """Log of the tilted mixture density relative to the target."""
+    if log_ratios.ndim == 1:
+        return log_ratios
+    return np.logaddexp.reduce(log_ratios + np.log(shares), axis=1)
+
+
+def _adapt(mass: _Floats, failure_ess: float) -> _Floats:
+    """Shrink a weighted failure-responsibility update toward equal shares."""
+    uniform = np.full(len(mass), 1 / len(mass))
+    if not mass.sum():
+        return uniform
+    strength = 0.8 * failure_ess / (failure_ess + 8)
+    return (1 - strength) * uniform + strength * mass / mass.sum()
 
 
 def _weights(log_ratio: _Floats, nominal: float) -> _Floats:
@@ -119,15 +178,21 @@ class _WeightedVM(_Parallel):
         law: Callable[[_Program], _Law],
         rng: np.random.Generator,
         nominal: float,
+        shares: _Floats | None = None,
     ) -> tuple[_Bits, _Floats]:
         self.law = law
         self.sampler_rng = rng
-        self.tilted = rng.random(self.shots) >= nominal
-        self.log_ratio = np.zeros(self.shots)
+        if shares is None:
+            shares = np.ones(1)
+        boundaries = np.r_[nominal, nominal + (1 - nominal) * np.cumsum(shares)[:-1]]
+        self.tilted = np.searchsorted(boundaries, rng.random(self.shots), side="right")
+        self.log_ratio = np.zeros(
+            self.shots if len(shares) == 1 else (self.shots, len(shares))
+        )
         for event in _emit_instructions(plan):
             self.dispatch(event)
         result = self.result()
-        return result["samples"], _weights(self.log_ratio, nominal)
+        return result["samples"], _weights(_mixture(self.log_ratio, shares), nominal)
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
@@ -174,7 +239,8 @@ def estimate_surgery_importance(
     *,
     expected: str,
     noise: float,
-    odds_multiplier: float,
+    odds_multiplier: float | tuple[float, ...] | None = None,
+    pilot_shots: int | None = None,
     shots: int = 8192,
     batch_shots: int = 512,
     nominal_fraction: float = 0.1,
@@ -185,14 +251,18 @@ def estimate_surgery_importance(
     commit: int = 3,
     max_bond: int = 64,
 ) -> _Row:
-    """Estimate static hybrid VM output mismatch by fixed-budget importance sampling.
+    """Estimate static hybrid VM output mismatch with a frozen evaluation mixture.
 
     Args:
         plan: Compiled execution plan with ideal resource inputs.
         expected: Expected bits in wire order, with '*' for ignored wires.
         noise: Physical noise defining the target model and decoder.
-        odds_multiplier: Factor of at least one applied to each DEM error's odds.
-        shots: Total number of trajectories.
+        odds_multiplier: Single factor, tuple of distinct factors or None for
+            automatic selection from the plan's detector error models.
+        pilot_shots: Extra trajectories for tuning the mixture. Defaults to
+            min(shots, 1024) for automatic selection and zero for explicit
+            factors. Zero freezes equal shares.
+        shots: Number of evaluation trajectories, excluding pilot samples.
         batch_shots: Maximum number of trajectories in each VM call.
         nominal_fraction: Probability of drawing a whole trajectory from the target.
         seed: Root seed for batch and detector sampling.
@@ -217,77 +287,142 @@ def estimate_surgery_importance(
         raise ValueError("importance sampling requires pymatching or native matching")
     if type(max_bond) is not int or max_bond < 1:
         raise ValueError("invalid max_bond")
-    if type(odds_multiplier) not in (float, int) or not 1 <= odds_multiplier <= 1e15:
-        raise ValueError("invalid odds_multiplier")
+    automatic = odds_multiplier is None
+    if pilot_shots is None:
+        pilot_shots = min(shots, 1024) if automatic else 0
+    if type(pilot_shots) is not int or not 0 <= pilot_shots < 2**53:
+        raise ValueError("invalid pilot_shots")
     if (
         type(nominal_fraction) not in (float, int)
         or not np.finfo(float).eps <= nominal_fraction <= 1
     ):
         raise ValueError("invalid nominal_fraction")
 
+    if odds_multiplier is None:
+        factors = (
+            _candidates(plan, noise, matching_backend, window, commit)
+            if noise and nominal_fraction < 1
+            else (1.0,)
+        )
+    elif isinstance(odds_multiplier, tuple):
+        factors = odds_multiplier
+    else:
+        factors = (odds_multiplier,)
+    if (
+        not factors
+        or any(type(x) not in (float, int) or not 1 <= x <= 1e15 for x in factors)
+        or len(set(factors)) != len(factors)
+    ):
+        raise ValueError("invalid odds_multiplier")
+    if len(factors) == 1 or nominal_fraction == 1 or noise == 0:
+        if not automatic and pilot_shots:
+            raise ValueError("pilot_shots requires multiple active proposals")
+        pilot_shots = 0
+
     @lru_cache(maxsize=12)
     def law(program: _Program) -> _Law:
-        return _Law(program, odds_multiplier)
+        return _Law(program, factors)
 
-    rng = np.random.default_rng(seed)
     checks = [(i, int(v)) for i, v in enumerate(expected) if v != "*"]
-    total = squares = weighted = second = 0.0
-    failures = underflows = 0
-    for start in range(0, shots, batch_shots):
-        n = min(batch_shots, shots - start)
-        batch_seed = int(rng.integers(2**62))
-        hybrid = _Readout(plan, n, batch_seed, max_bond)
-        vm = _WeightedVM(
-            plan,
-            n,
-            batch_seed,
-            noise,
-            window,
-            commit,
-            False,
-            faults=(),
-            trace=False,
-            hybrid=hybrid,
-        )
-        vm.matching_backend = matching_backend
-        samples, weights = vm.sample(plan, law, rng, nominal_fraction)
-        wrong = np.zeros(n, dtype=bool)
-        for i, value in checks:
-            wrong |= samples[:, i] != value
-        failures += int(wrong.sum())
-        underflows += int(np.count_nonzero(weights == 0))
-        total += float(weights.sum())
-        squares += float(weights @ weights)
-        errors = weights[wrong]
-        weighted += float(errors.sum())
-        second += float(errors @ errors)
 
-    estimate = weighted / shots
+    def run(
+        count: int, rng: np.random.Generator, shares: _Floats, tuning: bool
+    ) -> tuple[_Row, _Floats]:
+        mass = np.zeros(len(factors))
+        allocations = np.zeros(len(factors) + 1, dtype=np.int64)
+        total = squares = weighted = second = largest = 0.0
+        failures = underflows = 0
+        for start in range(0, count, batch_shots):
+            n = min(batch_shots, count - start)
+            batch_seed = int(rng.integers(2**62))
+            hybrid = _Readout(plan, n, batch_seed, max_bond)
+            vm = _WeightedVM(
+                plan,
+                n,
+                batch_seed,
+                noise,
+                window,
+                commit,
+                False,
+                faults=(),
+                trace=False,
+                hybrid=hybrid,
+            )
+            vm.matching_backend = matching_backend
+            samples, weights = vm.sample(plan, law, rng, nominal_fraction, shares)
+            wrong = np.zeros(n, dtype=bool)
+            for i, value in checks:
+                wrong |= samples[:, i] != value
+            failures += int(wrong.sum())
+            underflows += int(np.count_nonzero(weights == 0))
+            total += float(weights.sum())
+            squares += float(weights @ weights)
+            errors = weights[wrong]
+            weighted += float(errors.sum())
+            second += float(errors @ errors)
+            largest = max(largest, float(errors.max(initial=0)))
+
+            allocations += np.bincount(vm.tilted, minlength=len(factors) + 1)
+            if tuning and len(errors):
+                # Posterior shares among tilted components, evaluated on complete
+                # trajectories. Weight failures back to the target before fitting.
+                ratios = vm.log_ratio[wrong]
+                responsibilities = np.exp(
+                    ratios + np.log(shares) - _mixture(ratios, shares)[:, None]
+                )
+                mass += errors @ responsibilities
+        return dict(
+            shots=count,
+            proposal_failures=failures,
+            underflowed_weights=underflows,
+            component_shots=allocations.tolist(),
+            mean_weight=total / count,
+            effective_sample_size=total * total / squares if squares else 0.0,
+            failure_effective_sample_size=weighted * weighted / second
+            if second
+            else 0.0,
+            failure_rate=weighted / count,
+            max_failure_share=largest / weighted if weighted else None,
+            standard_error=math.sqrt(
+                max(0.0, second - weighted * weighted / count) / (count * (count - 1))
+            )
+            if count > 1 and second > 0
+            else None,
+        ), mass
+
+    shares = np.full(len(factors), 1 / len(factors))
+    pilot = None
+    if pilot_shots:
+        pilot_rng, eval_rng = map(
+            np.random.default_rng, np.random.SeedSequence(seed).spawn(2)
+        )
+        pilot, mass = run(pilot_shots, pilot_rng, shares, True)
+        shares = _adapt(mass, pilot["failure_effective_sample_size"])
+    else:
+        eval_rng = np.random.default_rng(seed)
+    summary, _ = run(shots, eval_rng, shares, False)
+    estimate = summary["failure_rate"]
     # The defensive component bounds each weighted indicator by 1 / nominal.
-    scale = 1.0 if odds_multiplier == 1 or noise == 0 else nominal_fraction
+    scale = 1.0 if factors == (1,) or noise == 0 else nominal_fraction
     mean = min(1.0, estimate * scale)
     lower = _lower_bound(mean, shots, 2, alpha=1 - confidence) / scale
     upper = (1 - _lower_bound(1 - mean, shots, 2, alpha=1 - confidence)) / scale
     return dict(
-        shots=shots,
-        proposal_failures=failures,
+        summary,
         scope="Static hybrid VM output mismatch with ideal resource inputs and nominal decoding.",
-        failure_rate=estimate,
         lower=min(1.0, lower),
         upper=min(1.0, upper),
         confidence=confidence,
-        standard_error=math.sqrt(
-            max(0.0, second - weighted * estimate) / (shots * (shots - 1))
-        )
-        if shots > 1 and second > 0
-        else None,
-        mean_weight=total / shots,
-        underflowed_weights=underflows,
-        effective_sample_size=total * total / squares if squares else 0.0,
-        failure_effective_sample_size=weighted * weighted / second if second else 0.0,
+        pilot=pilot,
+        pilot_shots=pilot_shots,
+        total_shots=shots + pilot_shots,
+        multipliers=list(factors),
+        mixture_shares=shares.tolist(),
         expected=expected,
         noise=noise,
-        odds_multiplier=odds_multiplier,
+        odds_multiplier=list(factors)
+        if isinstance(odds_multiplier, tuple)
+        else odds_multiplier,
         nominal_fraction=nominal_fraction,
         seed=seed,
         batch_shots=batch_shots,

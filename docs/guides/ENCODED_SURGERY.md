@@ -1911,7 +1911,7 @@ cycles and distance. Candidates unresolved at the cap are inconclusive.
 To replay a grid decision, repeat the full grid with the same settings.
 A single-plan estimate has a different multiplicity correction.
 
-### Fixed-budget importance sampling of rare logical failures
+### Importance sampling of rare logical failures
 
 Use `estimate_surgery_importance` for static hybrid VM plans with known
 output bits. It biases the independent mechanisms of the Stim detector
@@ -1958,7 +1958,7 @@ once for the whole trajectory. For each executed lane with K active
 mechanisms, add `K*log(r) - sum(log1p((r-1)*p))` to the shot's log
 likelihood ratio L. Guarded operations update only their participating
 shots. Ideal logical measurements and feedback rules are unchanged.
-For nominal fraction a, the weight is `1/(a+(1-a)*exp(L))`. The estimator
+For a single multiplier and nominal fraction a, the weight is `1/(a+(1-a)*exp(L))`. The estimator
 averages the weighted failure indicators across all requested trajectories.
 It does not divide by the realized sum of weights. The finite-sample
 estimate can exceed one.
@@ -1983,6 +1983,74 @@ sample size, weight underflow and agreement across independently seeded
 runs. Zero failures do not establish zero risk. The interval assumes
 independent trajectories and covers only the specified sampling model.
 For ordinary adaptive sampling use `estimate_surgery_error` instead.
+
+#### Select and fit a mixture of odds multipliers
+
+Omit `odds_multiplier` to scan the plan and fit a mixture before the
+evaluation. For example, reuse the compiled plan above.
+
+```python
+result = qec.estimate_surgery_importance(
+    plan, expected="0", noise=1e-6, seed=2027,
+    shots=15360, pilot_shots=1024, batch_shots=512,
+)
+print(result["multipliers"], result["mixture_shares"])
+print(result["total_shots"], result["component_shots"])
+print(result["failure_effective_sample_size"], result["max_failure_share"])
+```
+
+The call spends 1,024 extra pilot trajectories and evaluates the frozen
+mixture on 15,360 independent trajectories. Only evaluation shots enter
+the estimate, standard error and KL interval. When tuning is enabled,
+two child streams of `SeedSequence(seed)` separate the pilot from the
+evaluation. For a fixed total budget subtract the pilot allocation from
+the evaluation count. The call returns the actual total in `total_shots`.
+
+| Odds argument | Default pilot | Behavior |
+| --- | --- | --- |
+| Omitted or `None` | `min(shots, 1024)` | Compute a grid from the plan and fit its proportions |
+| Tuple such as `(100, 500, 1000)` | 0 | Use equal shares unless a positive pilot count is supplied |
+| Scalar such as `8000` | 0 | Use the original single-factor estimator |
+
+A zero pilot count fixes equal shares. Explicit factors must be distinct.
+Tuning needs at least two factors, nonzero noise and a nominal fraction
+below one. Automatic mode skips the pilot if any of these conditions fail.
+A positive pilot request on an explicit inactive grid raises an error.
+
+The planner sums nominal mechanism probabilities over the scanned lanes
+to obtain a load L. Both outcomes of guarded operations contribute to
+this heuristic. At distance d, the grid starts at one plus each of
+0.5, 1, 2 and 4 times `max((d+1)/2, sqrt(L)) / L`, capped at 10^15.
+Zero load uses ordinary sampling. This rule reduces tilt for high-load
+circuits. It makes no assumption that every failure requires a specified
+minimum number of faults.
+
+Each shot chooses one component for its entire trajectory. For every
+component j, accumulate the log likelihood ratio L_j over the lanes
+actually executed by that shot, including conditional feedback. With
+tilted shares s_j and nominal fraction a, the weight is
+`1 / (a + (1-a) * sum_j s_j exp(L_j))`. Mixing happens after the
+lane contributions have been added. Computing the mixture separately
+per lane would describe a different sampling distribution.
+
+The pilot starts with equal shares. Each failed trajectory assigns its
+target-weighted mass to components in proportion to `s_j exp(L_j)`.
+The normalized allocation receives weight `0.8 * E / (E + 8)` in the
+final shares, where E is the pilot failure effective sample size. The
+remaining allocation stays uniform. If no weighted failures occur, all
+shares stay equal. This single update favors components that explain
+failures under the target law while retaining every proposal.
+
+`mixture_shares` sums to one within the tilted group. The first entry
+of `component_shots` counts nominal draws. The rest follow the order of
+`multipliers`. The separate `pilot` report contains the pilot counts,
+or null when skipped. `max_failure_share` reports the largest fraction
+of estimated failure mass contributed by one shot, or null without
+positive failure weight. A value near one or a small failure effective
+sample size indicates concentration. Check independent replicates before
+interpreting a tiny rate. Automatic selection can underperform a tuned
+single multiplier and cannot guarantee that the important error patterns
+were observed. Compiling additional proposals also costs time and memory.
 
 ### Single-stage A-state supply during hybrid execution
 
