@@ -328,6 +328,7 @@ def simulated_launch(tmp_path, monkeypatch):
         mode="auto",
         repeat=1,
         objective="latency",
+        hysteresis=False,
     ):
         nonlocal duration
         duration = seconds
@@ -345,6 +346,7 @@ def simulated_launch(tmp_path, monkeypatch):
             mode,
             "--probe-cost-seconds",
             "10.95",
+            *(["--hysteresis"] if hysteresis else []),
             "--",
             "--sparse-shots",
             "35001",
@@ -585,3 +587,114 @@ def test_invalid_sparse_shots_fail_before_trace_creation(
 def test_sparse_shot_limits_are_inclusive(shots: int) -> None:
     args = benchmark.arguments().parse_args(["--sparse-shots", str(shots)])
     assert args.sparse_shots == shots
+
+
+@pytest.mark.parametrize("objective", ["latency", "cost"])
+def test_hysteresis_requires_balanced(simulated_launch, objective, capsys):
+    run, _, launched = simulated_launch
+    with pytest.raises(SystemExit) as exc:
+        run((9, 6, 48, 512), 100, objective=objective, hysteresis=True)
+    assert exc.value.code == 2
+    assert "--hysteresis requires --objective balanced" in capsys.readouterr().err
+    assert not launched
+
+
+@pytest.mark.parametrize(
+    "previous,dual,expected",
+    [
+        (1, 78, 1),
+        (1, 77.99, 2),
+        (2, 82, 2),
+        (2, 82.01, 1),
+        (None, 80, 1),
+        (None, 79.99, 2),
+        (1, 79, 1),
+        (2, 81, 2),
+    ],
+)
+def test_balanced_hysteresis_thresholds(previous, dual, expected):
+    from examples.training import scheduled_runtime as sched
+
+    plan = sched.Placement(("a", "b"), "measured_dual_advantage", 100, dual, (), ())
+    assert len(sched._apply_objective(plan, "balanced", previous).devices) == expected
+
+
+@pytest.mark.parametrize("reason", ["explicit_trial", "predicted_dual_advantage"])
+def test_hysteresis_does_not_override_explicit_or_predicted_width(reason):
+    from examples.training import scheduled_runtime as sched
+
+    plan = sched.Placement(("a", "b"), reason, 100, 79, (), ())
+    assert sched._apply_objective(plan, "balanced", 1) == plan
+
+
+def test_hysteresis_feedback_isolated_from_overrides_and_pressure(
+    simulated_launch, tmp_path
+):
+    from dataclasses import replace
+
+    run, devices, launched = simulated_launch
+    shape = (9, 6, 48, 512)
+    for w in (1, 2, 2, 1):
+        run(shape, 100 if w == 1 else 79, cards=str(w))
+    opts = dict(objective="balanced", hysteresis=True)
+    run(shape, 81, **opts)
+    run(shape, 81, cards="2", **opts)
+    run(shape, 81, cards="2", **opts)
+    run(shape, 100, objective="balanced")
+    run(shape, 100, cards="1", **opts)
+    original = devices[1]
+    devices[1] = replace(original, utilization=99)
+    run(shape, 100, **opts)
+    devices[1] = original
+    run(shape, 86, **opts)
+    assert launched[4:] == ["a,b", "a,b", "a,b", "a", "a", "a", "a,b"]
+    rows = sorted(
+        (json.loads(p.read_text()) for p in tmp_path.glob("*/receipt.json")),
+        key=lambda r: r["finished"],
+    )
+    assert rows[4]["previous_width"] is None
+    assert rows[-1]["previous_width"] == 2
+    assert rows[-1]["decision"]["reason"] == "hysteresis_dual"
+    for _ in range(3):
+        run(shape, 86, **opts)
+    assert launched[-3:] == ["a,b", "a,b", "a"]
+
+
+def test_hysteresis_single_does_not_transfer_across_workloads(
+    simulated_launch, tmp_path
+):
+    run, _, launched = simulated_launch
+    opts = dict(objective="balanced", hysteresis=True)
+    for batch, dual in ((48, 81), (49, 79)):
+        shape = (9, 6, batch, 512)
+        for w in (1, 2, 2, 1):
+            run(shape, 100 if w == 1 else dual, cards=str(w))
+        run(shape, 105, **opts)
+        if batch == 48:
+            run(shape, 105, **opts)
+            run(shape, 105, **opts)
+            assert launched[-3:] == ["a", "a", "a"]
+            assert any(
+                json.loads(p.read_text())["decision"]["reason"] == "hysteresis_single"
+                for p in tmp_path.glob("*/receipt.json")
+            )
+    assert launched[-1] == "a,b"
+
+
+@pytest.mark.parametrize(
+    "initial,slower,expected",
+    [(75, 90, ["a,b"] * 3 + ["a"]), (85, 115, ["a"] * 3 + ["a,b"])],
+)
+def test_balanced_hysteresis_responds_to_sustained_slowdown(
+    simulated_launch, initial, slower, expected
+):
+    run, _, launched = simulated_launch
+    shape = (9, 6, 48, 512)
+    for w in (1, 2, 2, 1):
+        run(shape, 100 if w == 1 else initial, cards=str(w))
+    opts = dict(objective="balanced", hysteresis=True)
+    run(shape, initial if initial < 80 else 100, **opts)
+    launched.clear()
+    for _ in range(4):
+        run(shape, slower, **opts)
+    assert launched == expected

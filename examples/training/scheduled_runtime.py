@@ -49,7 +49,46 @@ def prefer_dual(objective: str, one: float, two: float) -> bool:
     return two <= 0.92 * one and objective_score(objective, two, 2 * two) < one
 
 
-def _apply_objective(plan: Placement, objective: str) -> Placement:
+def _previous_width(outcomes: list[dict], key: str) -> int | None:
+    """Use only verified automatic hysteresis decisions for this exact profile."""
+    rows = (
+        row
+        for row in outcomes
+        if row["key"] == key
+        and row.get("objective") == "balanced"
+        and row.get("hysteresis") is True
+        and isinstance(row.get("decision"), dict)
+        and row["decision"].get("reason")
+        in (
+            "balanced_single",
+            "measured_dual_advantage",
+            "insufficient_dual_advantage",
+            "hysteresis_single",
+            "hysteresis_dual",
+        )
+    )
+    latest = max(rows, key=lambda row: row["finished"], default=None)
+    return latest["width"] if latest else None
+
+
+def _apply_objective(
+    plan: Placement, objective: str, previous: int | None = None
+) -> Placement:
+    one, two = plan.single_seconds, plan.dual_seconds
+    if (
+        objective == "balanced"
+        and previous in (1, 2)
+        and plan.reason == "measured_dual_advantage"
+        and len(plan.devices) == 2
+        and one is not None
+        and two is not None
+        and 0.78 * one <= two <= 0.82 * one
+    ):
+        return replace(
+            plan,
+            devices=plan.devices[:previous],
+            reason="hysteresis_single" if previous == 1 else "hysteresis_dual",
+        )
     if (
         objective != "latency"
         and len(plan.devices) == 2
@@ -165,7 +204,7 @@ def history(
                 and type(seconds) in (int, float)
                 and 0 < seconds <= 86400
             ):
-                if outcomes is not None and fixed and shape == target:
+                if outcomes is not None and shape == target:
                     outcomes.append(r)
                 if donors is not None and shape is not None and shape != target:
                     donors.setdefault(shape, []).append(r)
@@ -419,6 +458,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=Path, required=True)
     parser.add_argument("--objective", choices=tuple(OBJECTIVES), default="latency")
+    parser.add_argument(
+        "--hysteresis",
+        action="store_true",
+        help="Keep the previous balanced width for 18-22%% measured savings",
+    )
     parser.add_argument("--cards", choices=("auto", "1", "2"), default="auto")
     parser.add_argument("--probe", choices=("auto", "off"), default="auto")
     parser.add_argument(
@@ -434,6 +478,8 @@ def main() -> None:
     )
     parser.add_argument("workflow", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
+    if opts.hysteresis and opts.objective != "balanced":
+        parser.error("--hysteresis requires --objective balanced")
     if not 1 <= opts.expected_runs <= 1_000_000:
         parser.error("--expected-runs must be in 1..1000000")
     if opts.probe_cost_seconds is not None and not 0 < opts.probe_cost_seconds <= 86400:
@@ -592,7 +638,8 @@ def main() -> None:
             sampling = _single_trial(plan, prior, single, dual, opts.expected_runs)
             if sampling and sampling["allowed"]:
                 plan = replace(plan, devices=plan.devices[:1], reason="sample_single")
-    plan = _apply_objective(plan, opts.objective)
+    previous = _previous_width(outcomes, key) if opts.hysteresis else None
+    plan = _apply_objective(plan, opts.objective, previous)
     width = len(plan.devices)
     folder = opts.runs / uuid4().hex
     folder.mkdir(parents=True)
@@ -629,6 +676,8 @@ def main() -> None:
     predicted = plan.single_seconds if width == 1 else plan.dual_seconds
     receipt = dict(
         objective=opts.objective,
+        hysteresis=opts.hysteresis,
+        previous_width=previous,
         worker_card_seconds=seconds * width,
         sparse_seconds=sparse_seconds,
         sampling=sampling,

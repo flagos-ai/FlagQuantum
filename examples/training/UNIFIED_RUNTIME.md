@@ -140,6 +140,39 @@ single and dual times of 26 and 23 seconds, latency selects two cards,
 while balanced and cost select one. At 18 seconds on two cards, balanced
 also selects two while cost continues to select one.
 
+### Stabilizing balanced placement
+
+With a private history containing at least two verified runs at each width
+for the same configuration, try the optional scheduler flag before `--`.
+
+```bash
+python -m examples.training.scheduled_runtime --runs run/history \
+  --objective balanced --hysteresis -- --distance 3 --rounds 2 \
+  --shots 129 --pilot-shots 64 --logical --circuit-pauli \
+  --sparse-distance 9 --sparse-rounds 6 --sparse-shots 50001 \
+  --sparse-batch-size 48 --sparse-workspace-mib 512 \
+  --sparse-balance --sparse-balance-interval auto
+```
+
+The first measured decision uses the usual 20% threshold. Later decisions
+retain the previous width when the estimated reduction in worker time is
+between 18% and 22%, inclusive. For example, a 21% reduction keeps one
+worker after a single-worker decision. Above 22% the scheduler selects
+two eligible workers. Below 18% it selects one.
+
+Only verified automatic decisions made with this flag and the exact
+profile within seven days supply the previous width. Timings remain
+shared. Explicit card counts, device availability and predictions for a
+new workload take precedence. A forced run can refresh a timing without
+changing the remembered width. The receipt records `hysteresis`,
+`previous_width` and, when retaining the width inside the band,
+`hysteresis_single` or `hysteresis_dual` as the decision reason.
+
+The option defaults to off and requires `--objective balanced`. Each
+launch updates only the selected width. A performance change on the
+unused width can go unnoticed until fresh measurements are collected.
+Use explicit trials at both widths after a change in operating conditions.
+
 ### Predicting a new sparse shot count
 
 Auto starts with one worker. Outside the bounded two-worker trial
