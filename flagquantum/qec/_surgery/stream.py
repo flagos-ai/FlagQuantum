@@ -17,10 +17,36 @@ from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from concurrent.futures import ThreadPoolExecutor
+
     import stim
 
 _Bits = NDArray[np.uint8]
 _Result = TypeVar("_Result", bytes, int)
+
+
+def _decode_ranges(
+    events: _Bits,
+    decode: Callable[[_Bits], _Bits],
+    pool: ThreadPoolExecutor | None,
+    workers: int,
+    *,
+    minimum: int = 2,
+) -> _Bits:
+    """Use thread-local native matchers and join predictions in record order."""
+    # Single-shot streams take a different component shortcut. Never split
+    # a multi-shot batch into singleton ranges, even for an uneven tail.
+    parts = min(workers, len(events) // max(2, minimum))
+    if pool is None or parts < 2:
+        return decode(events)
+    jobs = [
+        pool.submit(
+            decode, events[i * len(events) // parts : (i + 1) * len(events) // parts]
+        )
+        for i in range(parts)
+    ]
+    return np.concatenate([job.result() for job in jobs])
 
 
 def _read_individual_rows(end: int, total: int, shots: int) -> bool:

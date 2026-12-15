@@ -29,6 +29,7 @@ from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
 from flagquantum.qec._surgery.sequential import _stages
+from flagquantum.qec._surgery.stream import _decode_ranges
 from flagquantum.qec._surgery.triples import _certify
 from flagquantum.qec._surgery.vm import _Row, _validate_decoder
 
@@ -222,26 +223,16 @@ class _Replay(_DecodingVM):
                 self.metal[program] = _MetalReplay(
                     graph, program.detector_widths, self.window, self.commit
                 )
-            return self.metal[program].decode(events)[0]
-        # Native single-shot streams use a different component shortcut.
-        # Keep multi-shot slices at least two rows wide, including the tail.
-        parts = min(self.decoder_workers, len(events) // 2)
+            return self.metal[program].decode(
+                events, pool=self.decoder_pool, workers=self.decoder_workers
+            )[0]
         predict = super()._predict
-        if self.decoder_pool is None or parts < 2:
-            return predict(program, events, packed, replay_cache)
-        # Each thread gets its own native handle via the cache's thread-local
-        # state. Restore row order before applying the logical frame.
-        jobs = [
-            self.decoder_pool.submit(
-                predict,
-                program,
-                events[i * len(events) // parts : (i + 1) * len(events) // parts],
-                packed,
-                replay_cache,
-            )
-            for i in range(parts)
-        ]
-        return np.concatenate([job.result() for job in jobs])
+        return _decode_ranges(
+            events,
+            lambda rows: predict(program, rows, packed, replay_cache),
+            self.decoder_pool,
+            self.decoder_workers,
+        )
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
@@ -472,7 +463,7 @@ def estimate_surgery_stratified(
             Sampling and logical frame updates stay on the calling thread.
             May change on resume without changing the random streams.
         decoder_device: Use "cpu" by default or experimental "mps" for
-            byte-aligned native windows with one CPU fallback worker.
+            byte-aligned native windows. decoder_workers limits CPU retries.
             Ambiguous and oversized syndromes replay on native CPU.
         window: Decoder window in rounds.
         commit: Committed rounds per decision.
@@ -560,10 +551,8 @@ def estimate_surgery_stratified(
         raise ValueError("multiple decoder_workers require native matching")
     if decoder_device not in ("cpu", "mps"):
         raise ValueError("decoder_device must be cpu or mps")
-    if decoder_device == "mps" and (
-        matching_backend != "native" or decoder_workers != 1
-    ):
-        raise ValueError("mps requires native matching and decoder_workers=1")
+    if decoder_device == "mps" and matching_backend != "native":
+        raise ValueError("mps requires native matching")
     events = list(_emit_instructions(plan))
     if any(
         e["guard"]

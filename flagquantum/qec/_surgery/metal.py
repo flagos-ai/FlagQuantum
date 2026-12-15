@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import heapq
 import math
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.stream import _decode_ranges, _Stream, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph
 
 _INF = (1 << 30) - 1
@@ -227,7 +228,24 @@ class _MetalReplay:
         self.pairs = torch.from_numpy(pairs).to("mps")
         self.plan = torch.from_numpy(plan).to("mps")
 
-    def decode(self, events: NDArray[np.uint8]) -> tuple[NDArray[np.uint8], int]:
+    def _retry(self, events: NDArray[np.uint8]) -> NDArray[np.uint8]:
+        stream = _Stream(
+            self.graph,
+            len(events),
+            self.window,
+            self.commit,
+            cache=self.cache,
+            backend="native",
+        )
+        return stream.decode_packed_record(events, self.widths)
+
+    def decode(
+        self,
+        events: NDArray[np.uint8],
+        *,
+        pool: ThreadPoolExecutor | None = None,
+        workers: int = 1,
+    ) -> tuple[NDArray[np.uint8], int]:
         """Return ordered predictions and the number of CPU fallback rows."""
         if (
             events.dtype != np.uint8
@@ -257,15 +275,11 @@ class _MetalReplay:
             retry = events[missing]
             if rows == 1 and len(events) > 1:
                 retry = np.repeat(retry, 2, axis=0)
-            stream = _Stream(
-                self.graph,
-                len(retry),
-                self.window,
-                self.commit,
-                cache=self.cache,
-                backend="native",
-            )
-            values[missing] = stream.decode_packed_record(retry, self.widths)[:rows]
+            # Only unresolved CPU rows enter the pool. Avoid scheduling
+            # many tiny jobs when the GPU resolves most of the batch.
+            values[missing] = _decode_ranges(
+                retry, self._retry, pool, workers, minimum=48
+            )[:rows]
         self.records += len(events)
         self.fallback += rows
         return values, rows

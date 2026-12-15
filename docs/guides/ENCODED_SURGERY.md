@@ -2265,13 +2265,14 @@ because it affects only decoding after random draws.
 
 For short, byte-aligned windows, use the Metal device with the native
 backend. This requires a PyTorch build with `torch.mps.compile_shader`,
-an available Apple GPU and the native Sparse Blossom extension. Keep
-`decoder_workers=1`. The CPU remains the default.
+an available Apple GPU and the native Sparse Blossom extension. The CPU
+remains the default.
 
 ```python
 report = qec.estimate_surgery_stratified(
     plan, expected="0", noise=1e-6, shots_by_order=(1, 256, 256, 2048, 65536),
-    matching_backend="native", decoder_device="mps", batch_shots=2048,
+    matching_backend="native", decoder_device="mps", decoder_workers=4,
+    batch_shots=2048,
     certify_triples=True, seed=2041,
 )
 print(report["decoder_records"], report["decoder_fallback_records"])
@@ -2281,6 +2282,15 @@ Use a compatible plan such as a distance-seven two-H execution with
 window 9 and commit 3. The counts refer to lane records processed in
 this invocation, including any pilots. A resumed estimate excludes
 previously completed stages from these two counters.
+
+On Metal, `decoder_workers` limits the CPU threads for unresolved
+records. The default is one. The GPU completes each batch before the
+CPU retries begin. The caller keeps small retries local. For at least
+96 unresolved records and multiple workers, the estimator splits the
+retries into contiguous groups of at least 48 records. The pool reuses
+a private matcher per thread and scatters predictions back to the
+original positions. Changing this limit on resume preserves sampling
+and does not count a retried record twice.
 
 The CPU precomputes shortest paths for each clipped window using the
 native integer cost scale. Each path carries the XOR of committed

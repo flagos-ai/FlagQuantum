@@ -1,5 +1,8 @@
 """Native objective, path ambiguity and Metal trajectory replay."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, get_ident
+
 import numpy as np
 import pytest
 import torch
@@ -94,7 +97,8 @@ def test_metal_carries_and_overflow() -> None:
 
 @pytest.mark.gpu
 @metal
-def test_metal_estimator_matches_cpu() -> None:
+@pytest.mark.parametrize("workers", [1, 4])
+def test_metal_estimator_matches_cpu(workers: int) -> None:
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     pytest.importorskip("stim", minversion="1.16")
     from flagquantum.experimental import qec
@@ -110,7 +114,8 @@ def test_metal_estimator_matches_cpu() -> None:
         batch_shots=127,
     )
     run = qec.estimate_surgery_stratified
-    result = run(plan, decoder_device="mps", **opts)
+    result = run(plan, decoder_device="mps", decoder_workers=workers, **opts)
+    assert result.pop("decoder_workers", 1) == workers
     assert result.pop("decoder_device") == "mps"
     assert result.pop("decoder_records") == result["total_shots"]
     assert result.pop("decoder_fallback_records") < result["total_shots"]
@@ -155,14 +160,14 @@ def test_conflicting_pairings_and_high_carry_bit() -> None:
 
 @pytest.mark.parametrize(
     ("device", "backend", "workers"),
-    [("cuda", "native", 1), ("mps", "pymatching", 1), ("mps", "native", 2)],
+    [("cuda", "native", 1), ("mps", "pymatching", 1), ("mps", "native", 11)],
 )
 def test_invalid_device_options(device: str, backend: str, workers: int) -> None:
     pytest.importorskip("stim", minversion="1.16")
     from flagquantum.experimental import qec
     from tests.qec.test_surgery_checkpoint import _plan
 
-    with pytest.raises(ValueError, match="decoder_device|mps requires"):
+    with pytest.raises(ValueError, match="decoder_device|mps requires|decoder_workers"):
         qec.estimate_surgery_stratified(
             _plan(),
             expected="0",
@@ -172,3 +177,49 @@ def test_invalid_device_options(device: str, backend: str, workers: int) -> None
             matching_backend=backend,
             decoder_workers=workers,
         )
+
+
+@pytest.mark.gpu
+@metal
+def test_parallel_retries_preserve_order_and_private_handles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    graph = _diamond()
+    decoder = _MetalReplay(graph, (8,), 2, 1)
+    # Separate tied syndromes by GPU-resolved rows. Each retry group has
+    # an uneven length and the input view is non-contiguous.
+    data = np.zeros((302, 2), dtype=np.uint8)
+    events = data[:, 0:1]
+    events[::2] = 9
+    events[1::2] = 3
+    expected = _Stream(graph, len(data), 2, 1, backend="native").decode_packed_record(
+        events, (8,)
+    )
+    barrier = Barrier(3, timeout=10)
+    handles = {}
+    original = _Stream.decode_packed_record
+    caller = get_ident()
+
+    def track(self, bits, widths):
+        if len(bits) == 2:
+            assert get_ident() == caller
+        else:
+            assert get_ident() != caller
+            assert len(bits) in (50, 51) and np.all(bits == 9)
+            handle = self.cache.local.native
+            assert handles.setdefault(get_ident(), handle) is handle
+            barrier.wait()
+        return original(self, bits, widths)
+
+    monkeypatch.setattr(_Stream, "decode_packed_record", track)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for batch, ref in ((events, expected), (events[::-1], expected[::-1])):
+            actual, retries = decoder.decode(batch, pool=pool, workers=3)
+            assert retries == 151
+            np.testing.assert_array_equal(actual, ref)
+        actual, retries = decoder.decode(events[:2], pool=pool, workers=3)
+        assert retries == 1
+        np.testing.assert_array_equal(actual, expected[:2])
+    assert len({id(h) for h in handles.values()}) == 3
+    assert decoder.records == 606 and decoder.fallback == 303
