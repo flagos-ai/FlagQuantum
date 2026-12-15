@@ -15,6 +15,7 @@ from flagquantum.qec._surgery.execution import (
 )
 from flagquantum.qec._surgery.pair_cache import _pair_tables
 from flagquantum.qec._surgery.parallel import _Parallel
+from flagquantum.qec._surgery.preparation import _preparations
 from flagquantum.qec._surgery.probe import _Program, _programs
 from flagquantum.qec._surgery.stream import _Stream
 from flagquantum.qec._surgery.vm import _Machine, _Row, _validate_decoder
@@ -51,6 +52,7 @@ def surgery_cache_info() -> _Row:
         JSON-ready counts, capacity limits and hit fractions. Waiters are
         separate from lookups. An unused layer has a null hit fraction.
         The accelerator_tables layer counts retained pair and plan tensor bytes.
+        The preparations layer counts host certificate and directed law storage.
         The eight_proofs layer counts retained projection and CDF bytes.
         The eight_proofs_disk layer reports persistent projection slots.
     """
@@ -70,6 +72,7 @@ def surgery_cache_info() -> _Row:
         version=__version__,
         memory=memory,
         accelerator_tables=_pair_tables.info(),
+        preparations=_preparations.info(),
         eight_proofs=_proofs.info(),
         eight_proofs_disk=_usage(root, eight_disk._LAYER, "fqe"),
         directory=str(root) if root else None,
@@ -87,7 +90,7 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
         version: Exact FlagQuantum package version to invalidate.
 
     Returns:
-        Version, total released local programs, accelerator tables and certificates,
+        Version, total released local programs, accelerator tables, preparations and certificates,
         and disk rotation status.
 
     Raises:
@@ -101,7 +104,12 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
         cache_state.rotate(root, version)
     released = 0
     if version == __version__:
-        released = _programs.clear() + _proofs.clear() + _pair_tables.clear()
+        released = (
+            _programs.clear()
+            + _proofs.clear()
+            + _pair_tables.clear()
+            + _preparations.clear()
+        )
     return dict(version=version, released=released, disk_rotated=root is not None)
 
 

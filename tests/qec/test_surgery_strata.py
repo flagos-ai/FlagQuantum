@@ -10,7 +10,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import strata
+from flagquantum.qec._surgery import preparation, strata
+from flagquantum.qec._surgery.byte_cache import _ByteCache
 
 pytestmark = pytest.mark.unit
 stim = pytest.importorskip("stim", minversion="1.16")
@@ -655,6 +656,9 @@ def test_bound_four_accounting_reference_and_fallback(
     def inconclusive(graph, edges, windows):
         return original(graph, edges, [dict(w, max_cost=100) for w in windows])
 
+    # The patched proof must build a new partition and never publish it
+    # to the cache used by the unmodified implementation.
+    monkeypatch.setattr(preparation, "_preparations", _ByteCache())
     monkeypatch.setattr(four, "_cost_bound", inconclusive)
     fallback = qec.estimate_surgery_stratified(
         plan, expected="0", bound_four=True, **opts
@@ -1435,6 +1439,7 @@ def test_conditional_four_checkpoint_and_bounded_fallback(
     # preserves the paired distribution but changes the random stream.
     for module in (four_direct, four_anchor):
         with monkeypatch.context() as patch:
+            patch.setattr(preparation, "_preparations", _ByteCache())
             patch.setattr(module, "_LIMIT", 1)
             fallback = estimate(plan, refine_four="direct", **opts)
             assert not fallback.pop("conditional_four")

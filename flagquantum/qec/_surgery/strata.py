@@ -7,6 +7,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
+from copy import deepcopy
 from itertools import combinations, islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -36,6 +37,7 @@ from flagquantum.qec._surgery.multi_device import (
     _validate_devices,
 )
 from flagquantum.qec._surgery.paths import _Count
+from flagquantum.qec._surgery.preparation import _prepare
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
 from flagquantum.qec._surgery.scheduling import _Route, _select
@@ -504,7 +506,7 @@ def _sample_directed(
         packed_effects=True,
         subgroups=rows,
         **(
-            {"cost_margins": law.margins}
+            {"cost_margins": list(law.margins)}
             if isinstance(law, _Four) and law.support is not None
             else {}
         ),
@@ -811,12 +813,37 @@ def estimate_surgery_stratified(
     exact = [
         certain and size <= budget for size, budget in zip(sizes, budgets, strict=True)
     ]
+    # A compiled program fixes its circuit and graph. Only cache directed
+    # single-lane inputs, never per-run samples, mutable reports or matchers.
+    preparation_key = None
+    if (
+        direct_four
+        and certain
+        and len(budgets) > 4
+        and not exact[4]
+        and layout.n == 1
+        and len(layout.models) == 1
+    ):
+        preparation_key = (
+            layout.models[0][0].preparation_token,
+            matching_backend,
+            window,
+            commit,
+            hashlib.sha256(p.tobytes()).digest(),
+        )
     certificate = None
     if certify_triples:
         if not certain or len(budgets) < 4:
             certificate = dict(
                 certified=False,
                 reason="requires deterministic checked output and a nonempty third order",
+            )
+        elif preparation_key is not None:
+            certificate = deepcopy(
+                _prepare(
+                    ("certificate", preparation_key),
+                    lambda: _certify(layout.models, len(ids), window, commit),
+                )
             )
         else:
             certificate = _certify(layout.models, len(ids), window, commit)
@@ -841,37 +868,53 @@ def estimate_surgery_stratified(
             )
         if pool < exact.count(False):
             raise ValueError("auto_extend requires more shots for the expanded orders")
-    four = None
+    four = five = None
     directed_graph = None
     effects = None
-    if (
-        direct_four
-        and proved
-        and len(budgets) > 4
-        and not exact[4]
-        and layout.n == 1
-        and len(layout.models) == 1
-    ):
+    if preparation_key is not None and proved:
         program, model = layout.models[0]
-        effects = _effects(layout.models, len(p))
-        if effects is not None:
-            directed_graph = (
-                program.graph.materialize()
-                if isinstance(program.graph, _NativeGraph)
-                else program.graph
-            )
-            four = _build_four(
+        directed_graph = (
+            program.graph.materialize()
+            if isinstance(program.graph, _NativeGraph)
+            else program.graph
+        )
+        split = (
+            split_eight and (budgets[4] >= 2 or added > 0) and pool > exact.count(False)
+        )
+        include_five = direct_five and len(budgets) > 5 and not exact[5]
+        assert certificate is not None
+        windows = certificate["lanes"][0]["windows"]
+
+        def build_partition() -> tuple[_Bits | None, _Four | None, _Five | None]:
+            table = _effects(layout.models, len(p))
+            if table is None:
+                return None, None, None
+            law = _build_four(
                 directed_graph,
                 model,
                 p,
-                certificate["lanes"][0]["windows"],
-                split_eight
-                and (budgets[4] >= 2 or added > 0)
-                and pool > exact.count(False),
+                windows,
+                split,
                 bound_four,
                 refine_four,
                 bound_eight,
             )
+            lifted = _build_five(law, p) if include_five and law is not None else None
+            return table, law, lifted
+
+        if bound_eight:
+            # Keep the independent proof cache and its disk policy authoritative.
+            effects, four, five = build_partition()
+        else:
+            key = (
+                "partition",
+                preparation_key,
+                split,
+                bound_four,
+                refine_four,
+                include_five,
+            )
+            effects, four, five = _prepare(key, build_partition)
     if decoder_devices is not None and (
         four is None or layout.models[0][1].num_observables != 2
     ):
@@ -885,9 +928,6 @@ def estimate_surgery_stratified(
         and isinstance(four.support, _Anchor)
         and four.support.direct is not None
     )
-    five = None
-    if direct_five and four is not None and len(budgets) > 5 and not exact[5]:
-        five = _build_five(four, p)
     device_sampler = None
     if sampling_device == "cuda":
         if (

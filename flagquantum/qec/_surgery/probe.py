@@ -141,6 +141,9 @@ class _Program:
         self._setup(graph, backend)
 
     def _setup(self, graph: DecodingGraph | _NativeGraph, backend: str) -> None:
+        # A compilation owns one circuit, graph and matching backend. Keep
+        # its identity in preparation keys without retaining the live VM.
+        self.preparation_token = object()
         self.graph = graph
         self.cache = _WindowCache(graph)
         self.idle: deque[Any] | None = None

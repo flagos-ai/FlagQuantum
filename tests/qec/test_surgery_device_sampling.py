@@ -65,6 +65,10 @@ def test_tensor_law(monkeypatch):
         laws.append(law)
         return law
 
+    from flagquantum.qec._surgery import preparation
+    from flagquantum.qec._surgery.byte_cache import _ByteCache
+
+    monkeypatch.setattr(preparation, "_preparations", _ByteCache())
     monkeypatch.setattr(strata, "_build_five", capture)
     run(plan, **opts)
     five = laws[0]

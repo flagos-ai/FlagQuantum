@@ -1,0 +1,123 @@
+"""Directed preparation reuse, configuration boundaries and live state isolation."""
+
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from threading import Barrier
+
+import numpy as np
+import pytest
+
+from flagquantum.experimental import qec
+from flagquantum.qec._surgery import preparation, strata
+from flagquantum.qec._surgery.preparation import _preparations, _storage
+
+pytestmark = pytest.mark.unit
+
+
+def _plan():
+    from tests.qec.test_surgery_checkpoint import _plan as make
+
+    return make(distance=7, gates=2)
+
+
+def _run(plan, **kw):
+    opts = dict(
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 32, 32, 64, 257, 513),
+        direct_five=True,
+        batch_shots=63,
+    )
+    return qec.estimate_surgery_stratified(plan, **(opts | kw))
+
+
+@pytest.fixture(autouse=True)
+def isolate(monkeypatch):
+    monkeypatch.delenv("FQ_SURGERY_CACHE_DIR", raising=False)
+    _preparations.clear()
+    yield
+    _preparations.clear()
+
+
+def test_reports_and_seeds(monkeypatch):
+    plan = _plan()
+    first = _run(plan, seed=1)
+    original = deepcopy(first)
+    first["triple_certificate"]["lanes"][0]["windows"].clear()
+    first["strata"][4]["cost_margins"].append(-1)
+    before = qec.surgery_cache_info()["preparations"]
+    assert before["entries"] == 2 and 0 < before["bytes"] <= before["budget"]
+
+    def fail(*args):
+        pytest.fail("recomputed static data")
+
+    with monkeypatch.context() as patch:
+        for name in ("_certify", "_effects", "_build_four", "_build_five"):
+            patch.setattr(strata, name, fail)
+        assert _run(plan, seed=1) == original
+        changed = _run(plan, seed=2, sampling_workers=2, batch_shots=41, expected="1")
+    assert _preparations.info()["hits"] == before["hits"] + 4
+    _preparations.clear()
+    assert (
+        _run(plan, seed=2, sampling_workers=2, batch_shots=41, expected="1") == changed
+    )
+
+
+def test_boundaries_and_public_invalidation():
+    plan = _plan()
+    ref = _run(plan)
+    start = _preparations.info()["misses"]
+    _run(plan, direct_five=False, bound_four=True, shots_by_order=(1, 32, 32, 64, 257))
+    assert _preparations.info()["misses"] == start + 1
+    for options in (dict(noise=2e-6), dict(window=6), dict(commit=2)):
+        before = _preparations.info()["misses"]
+        altered = _run(plan, **options)
+        assert _preparations.info()["misses"] > before
+        assert altered != ref
+    version = qec.surgery_cache_info()["version"]
+    qec.invalidate_surgery_cache(version="another")
+    assert _preparations.info()["entries"] > 0
+    qec.invalidate_surgery_cache(version=version)
+    assert _preparations.info()["bytes"] == 0
+    assert _run(plan) == ref
+
+
+def test_concurrent_estimates():
+    plan = _plan()
+    references = [_run(plan, seed=i) for i in range(4)]
+    _preparations.clear()
+    start = _preparations.info()["misses"]
+    gate = Barrier(4, timeout=10)
+
+    def estimate(i):
+        gate.wait()
+        return _run(plan, seed=i)
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(estimate, range(4))) == references
+    info = _preparations.info()
+    assert info["misses"] == start + 2 and info["pending"] == 0
+
+
+def test_storage_and_oversize(monkeypatch):
+    array = np.zeros(32768, dtype=np.uint8)
+    view = array[::3]
+    assert array.nbytes <= _storage((array, view, view)) < 2 * array.nbytes
+    monkeypatch.setattr(_preparations, "budget", 128)
+    for _ in range(2):
+        assert preparation._prepare(("large",), lambda: view) is view
+    assert _preparations.info()["entries"] == 0
+
+
+def test_failed_partition_can_retry(monkeypatch):
+    plan = _plan()
+
+    def fail(*args):
+        raise RuntimeError("bad preparation")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(strata, "_build_four", fail)
+        with pytest.raises(RuntimeError, match="bad preparation"):
+            _run(plan)
+    assert _preparations.info()["pending"] == 0
+    assert _run(plan)["directed_five"]

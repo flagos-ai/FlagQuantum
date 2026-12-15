@@ -2387,6 +2387,43 @@ that starts on CPU reports zero bypassed rows. The retry guard is a
 heuristic and does not persist across estimates. Kernel execution errors
 propagate to the caller.
 
+#### Reusing directed sampling preparations
+
+For deterministic, single-wire, single-lane requests with a sampled
+fourth order, `estimate_surgery_stratified` automatically reuses host
+preparations in the same process. A certificate and a partition occupy
+separate entries. The partition includes the packed effects and the
+conditional fourth-order and optional fifth-order distributions.
+With `bound_eight=True` the certificate remains reusable but the
+partition is rebuilt so the length-eight proof cache can apply its
+own storage and invalidation policy.
+
+The certificate key uses the compiled program identity, matching backend,
+window, commit and a digest of the mechanism probabilities. Recompiling
+or restoring a program creates a new identity tied to its circuit and
+graph. The partition also distinguishes effective length-eight splitting,
+support bounds, refinement mode and fifth-order sampling. Changes to
+shot budgets can change these choices. Seeds and batch sizes do not
+identify a preparation. Calls retain independent generators, decoder
+state, mutable report fields and counters. Device sampling still builds
+and transfers its own conditional tables.
+
+```python
+info = qec.surgery_cache_info()
+host = info["preparations"]
+print(host["entries"], host["bytes"], host["hits"], host["waits"])
+```
+
+The shared LRU retains at most 16 entries and 128 MiB of estimated
+host data. Accounting includes Python payloads and NumPy backing arrays,
+counting shared storage once within each entry. It excludes cache
+bookkeeping, transient builds, live references after eviction and device
+allocations. Oversized entries serve the current request without being
+retained. Concurrent requests for one key share one build. Exceptions
+are propagated to waiters and the next request can retry. Calling
+`qec.invalidate_surgery_cache(version=info["version"])` also releases
+this layer. The preparations themselves are never written to disk.
+
 #### Reusing accelerator matching tables
 
 Metal and Triton reuse immutable pair distances, correction masks and
