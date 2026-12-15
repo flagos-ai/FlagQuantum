@@ -392,6 +392,7 @@ def probe_budget(
     cost_hint: float | None = None,
     matched_costs: Sequence[float] = (),
     ratios: Sequence[float] = (),
+    transfer_factor: float = 1.0,
 ) -> ProbeBudget:
     """Estimate the benefit of correcting the current choice across nearby workloads.
 
@@ -437,7 +438,13 @@ def probe_budget(
     # Two neutral observations damp the influence of sparse validation data.
     valid = [r for r in ratios if type(r) in (int, float) and 0 <= r <= 2][-5:]
     count = len(valid)
-    factor = (2 + count * median(valid)) / (2 + count) if valid else 1.0
+    if type(transfer_factor) not in (float, int) or not 0.75 <= transfer_factor <= 1.25:
+        raise ValidationError("transfer factor must be in [0.75, 1.25]")
+    factor = (
+        (2 + count * median(valid)) / (2 + count)
+        if valid
+        else (1.0 if single or dual else transfer_factor)
+    )
 
     def savings(runs: int) -> float:
         return factor * sum(

@@ -213,8 +213,8 @@ checks below. Reference times are scenarios, not calibrated probabilities.
 Actual probes may be noisy and subsequent choices may change again.
 
 For cold decisions, verified history can correct opportunity estimates.
-Use only the same target workload and environment from the last seven
-days. A different shot count within a factor of 1.25 qualifies if a cold
+First look for the same target workload and environment from the last
+seven days. A different shot count within a factor of 1.25 qualifies if a cold
 forecast used the same initial width, ordered reference workloads, exact
 versus interpolated support and feedback limits. Each count needs at least
 two verified timings for each width starting with the forecast launch.
@@ -230,6 +230,30 @@ before the payback search. It leaves placement, risk checks and cached
 probe reuse unchanged. These observational comparisons cannot identify
 the causal savings from a probe. The receipt exposes `paired_shot_counts`,
 `gain_multiplier` and `raw_opportunity_per_run`.
+
+When the target has no verified history at any shot count, the scheduler
+can borrow a bounded correction from similar workloads. The same environment,
+age, paired timing, shot proximity, reference support and feedback checks
+apply. A source must have the same workspace and be within a factor of
+4/3 in distance, rounds, batch size and spacetime volume. Workloads already
+used as timing references are excluded from this correction.
+
+Each source contributes its median ratio. Group those ratios by distance
+and rounds, then take the median of the group medians. At least two
+distinct geometries must qualify. All source ratios must lie strictly on
+the same side of one, with a total spread of at most 0.5. Otherwise use
+the unadjusted forecast. With g geometries, the weight given to the
+group estimate is the smaller of 0.25 and g / (g + 8). This heuristic
+weight limits the adjustment to 25 percent in either direction. It does
+not estimate a probability. The cost estimate, risk checks, worker timing
+predictions and cache remain separate.
+
+For a probe or cost skip, inspect `economics.transfer` for the reason,
+number of contributing workloads and geometries, weight and multiplier.
+Any target history blocks borrowing, including one-sided data. Local
+correction still requires paired evidence. For example, with two eligible
+geometries each reporting a ratio of two, the multiplier is 1.2. If one
+ratio falls below one, it returns to 1.0.
 
 Inspect `economics.action` in receipt.json. The values are `skip_cost`,
 `probe` or `reuse`. A null economics field means there was no economic

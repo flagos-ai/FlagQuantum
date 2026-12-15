@@ -17,7 +17,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import flagquantum
-from examples.training._probe_history import gain_ratios, pair_costs
+from examples.training._probe_history import (
+    Transfer,
+    gain_ratios,
+    pair_costs,
+    transfer_gain,
+)
 from examples.training._unified_args import arguments
 from flagquantum.runtime._placement_policy import (
     PROBE_SHOTS,
@@ -104,6 +109,7 @@ def history(
     probes: list[dict] | None = None,
     costs: list[tuple[float, float]] | None = None,
     outcomes: list[dict] | None = None,
+    donors: dict[Workload, list[dict]] | None = None,
 ) -> dict[Workload | None, dict[int, tuple[list[float], list[float]]]]:
     """Group verified timings by workload, shot count and launch width."""
     times: list[tuple[float, int, int, float, Workload | None]] = []
@@ -136,6 +142,8 @@ def history(
             ):
                 if outcomes is not None and fixed and shape == target:
                     outcomes.append(r)
+                if donors is not None and shape is not None and shape != target:
+                    donors.setdefault(shape, []).append(r)
                 pilot = r.get("probe")
                 if (
                     costs is not None
@@ -341,8 +349,15 @@ def main() -> None:
     cached = []
     costs = []
     outcomes = []
+    donors = {}
     profiles = history(
-        opts.runs, profile, time.time(), probes=cached, costs=costs, outcomes=outcomes
+        opts.runs,
+        profile,
+        time.time(),
+        probes=cached,
+        costs=costs,
+        outcomes=outcomes,
+        donors=donors,
     )
     shape = workload(profile["workflow"])
     samples = profiles.get(shape, {})
@@ -379,10 +394,19 @@ def main() -> None:
             matched_costs=pair_costs(outcomes, plan),
         )
         proposal = probe_budget(plan, shots, **budget_args)
+        transfer = Transfer("local_history" if outcomes else "no_opportunity")
         if not single and not dual and proposal.raw_opportunity_per_run > 0:
             ratios = gain_ratios(outcomes, plan, shots, proposal.feedback_limits)
             if ratios:
                 proposal = probe_budget(plan, shots, ratios=ratios, **budget_args)
+            elif not outcomes:
+                transfer = transfer_gain(
+                    shape, donors, plan, shots, proposal.feedback_limits
+                )
+                if transfer.reason == "applied":
+                    proposal = probe_budget(
+                        plan, shots, transfer_factor=transfer.multiplier, **budget_args
+                    )
         probe, estimate = _calibrate(
             plan,
             shape,
@@ -399,6 +423,7 @@ def main() -> None:
         elif risk == "uncertain_transfer":
             economics = dict(
                 action="probe" if proposal.allow_new else "skip_cost",
+                transfer=asdict(transfer),
                 **asdict(proposal),
             )
         if probe["status"] in ("measured", "rejected"):

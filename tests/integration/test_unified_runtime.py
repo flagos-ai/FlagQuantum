@@ -718,7 +718,7 @@ def test_scheduler_probe_policy(
     monkeypatch.setattr(scheduler, "_measure", lambda *_: [[0.164, 0.1]] * 4)
     pilot, _ = scheduler._calibrate(plan, shape, 64000, [])
 
-    def history(folder, profile, now, *, probes, costs, outcomes):
+    def history(folder, profile, now, *, probes, costs, outcomes, donors):
         if hit:
             probes.append(dict(pilot, finished=now - 1))
         costs.append((now - 1, cost))
@@ -1034,3 +1034,77 @@ def test_verified_paired_feedback_and_support(tmp_path):
         if row["width"] == 2:
             row["seconds"] = 30
     assert gain_ratios(rows, plan, 64000, (0, 1)) == [0]
+
+
+def test_cross_workload_transfer_support_and_rejection():
+    from dataclasses import asdict
+
+    from examples.training._probe_history import transfer_gain
+
+    shape, plan = _uncertain_plan()
+    a = replace(shape, rounds=3)
+    b = replace(shape, rounds=5)
+    c = replace(shape, batch_size=140)
+
+    def records(gain):
+        rows = [
+            dict(
+                profile=dict(workflow=dict(sparse_shots=60000)),
+                width=w,
+                seconds=t,
+                finished=i,
+            )
+            for i, (w, t) in enumerate(
+                [(1, 25), (2, 25 - gain), (1, 25), (2, 25 - gain)]
+            )
+        ]
+        rows[0].update(
+            single=[],
+            dual=[],
+            assessment="uncertain_transfer",
+            decision=asdict(plan),
+            economics=dict(
+                action="skip_cost", opportunity_per_run=4, feedback_limits=[0, 1]
+            ),
+        )
+        return rows
+
+    def score(donors):
+        return transfer_gain(shape, donors, plan, 64000, (0, 1))
+
+    high = records(8)
+    low = records(0)
+    assert score({a: high, b: high}).multiplier == pytest.approx(1.2)
+    assert score({a: low, b: low}).multiplier == pytest.approx(0.8)
+    full = score({a: high, b: high, c: high})
+    assert full.multiplier == 1.25 and full.geometries == 3
+    assert score({a: high, b: low}).reason == "disagreement"
+    assert score({a: high, b: records(5)}).reason == "disagreement"
+    assert score({a: high, b: records(4)}).multiplier == 1
+    for source in (
+        shape,
+        replace(a, batch_size=140),
+        replace(b, rounds=6),
+        replace(b, workspace_mib=512),
+        replace(b, batch_size=256),
+    ):
+        result = score({a: high, source: high})
+        assert result.multiplier == 1 and result.reason == "insufficient_support"
+    assert score({a: high, b: high[:-1]}).weight == 0
+    assert score({a: high, b: high, c: low}).multiplier == 1
+
+
+def test_transfer_budget_defers_to_local_evidence():
+    from flagquantum.runtime._placement_policy import probe_budget
+
+    _, plan = _uncertain_plan()
+    args = dict(expected_runs=50, transfer_factor=1.2)
+    assert probe_budget(plan, 64000, **args).gain_multiplier == 1.2
+    for local in (dict(single=[19]), dict(dual=[22])):
+        assert probe_budget(plan, 64000, **args, **local).gain_multiplier == 1
+    assert probe_budget(
+        plan, 64000, **args, ratios=[0]
+    ).gain_multiplier == pytest.approx(2 / 3)
+    for factor in (0.74, 1.26, True, float("nan")):
+        with pytest.raises(ValidationError):
+            probe_budget(plan, 64000, expected_runs=2, transfer_factor=factor)

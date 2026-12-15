@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import asdict
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
 from statistics import median
 from typing import Any
 
-from flagquantum.runtime._placement_policy import PROBE_SHOTS, Placement
+from flagquantum.runtime._placement_policy import PROBE_SHOTS, Placement, Workload
 
 Receipt = dict[str, Any]
 
@@ -97,3 +97,53 @@ def gain_ratios(
         )
         ratios.append((group[-1]["finished"], min(2.0, observed / forecast)))
     return [ratio for _, ratio in sorted(ratios)[-5:]]
+
+
+@dataclass(frozen=True)
+class Transfer:
+    """Support for a bounded adjustment, not a probability estimate."""
+
+    reason: str
+    workloads: int = 0
+    geometries: int = 0
+    weight: float = 0.0
+    multiplier: float = 1.0
+
+
+def transfer_gain(
+    target: Workload,
+    donors: Mapping[Workload, Sequence[Receipt]],
+    plan: Placement,
+    shots: int,
+    limits: tuple[int | None, ...],
+) -> Transfer:
+    """Require agreement across independent code geometries for cold jobs."""
+    groups: dict[tuple[int, int], list[float]] = {}
+    votes = []
+    for source, rows in donors.items():
+        if source == target or source.workspace_mib != target.workspace_mib:
+            continue
+        if any(source == ref.workload for ref in plan.neighbors):
+            continue
+        if any(
+            3 * max(a, b) > 4 * min(a, b)
+            for a, b in zip(
+                (*source.coordinates(), source.volume),
+                (*target.coordinates(), target.volume),
+                strict=True,
+            )
+        ):
+            continue
+        ratios = gain_ratios(rows, plan, shots, limits)
+        if ratios:
+            vote = median(ratios)
+            votes.append(vote)
+            groups.setdefault((source.distance, source.rounds), []).append(vote)
+    n = len(groups)
+    if n < 2:
+        return Transfer("insufficient_support", len(votes), n)
+    if min(votes) <= 1 <= max(votes) or max(votes) - min(votes) > 0.5:
+        return Transfer("disagreement", len(votes), n)
+    center = median(median(group) for group in groups.values())
+    weight = min(0.25, n / (n + 8))
+    return Transfer("applied", len(votes), n, weight, 1 + weight * (center - 1))
