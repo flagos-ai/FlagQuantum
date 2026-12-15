@@ -32,6 +32,9 @@ from flagquantum.qec._surgery.scale import (
 from flagquantum.qec._surgery.scaling import (
     select_surgery_distance as select_surgery_distance,
 )
+from flagquantum.qec._surgery.strata import (
+    estimate_surgery_stratified as estimate_surgery_stratified,
+)
 from flagquantum.qec._surgery.vm import run_surgery_vm as run_surgery_vm
 from flagquantum.qec.decoders.sparse_blossom import (
     SparseBlossomDecoder as SparseBlossomDecoder,
@@ -52,6 +55,7 @@ __all__ = (
     "select_surgery_distance",
     "estimate_surgery_error",
     "estimate_surgery_importance",
+    "estimate_surgery_stratified",
     "optimize_surgery",
     "estimate_surgery_resources",
     "optimize_surgery_resources",

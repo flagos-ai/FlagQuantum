@@ -1,0 +1,301 @@
+"""Fixed-budget fault-count strata for branch-free surgery executions."""
+
+from __future__ import annotations
+
+import math
+from concurrent.futures import Future
+from itertools import combinations, islice
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from flagquantum.qec._surgery.cache import _LanePlan
+from flagquantum.qec._surgery.execution import (
+    _emit_instructions,
+    validate_surgery_execution,
+)
+from flagquantum.qec._surgery.importance import _DecodingVM, _model
+from flagquantum.qec._surgery.paths import _Count
+from flagquantum.qec._surgery.probe import _Program
+from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
+from flagquantum.qec._surgery.vm import _Row, _validate_decoder
+
+if TYPE_CHECKING:
+    import stim
+
+_Bits = NDArray[np.uint8]
+_Floats = NDArray[np.float64]
+
+
+def _masses(p: _Floats, stop: int) -> tuple[list[float], float]:
+    """Poisson-binomial recurrence with an absorbing overflow bin."""
+    mass = [1.0] + [0.0] * stop
+    tail = 0.0
+    for i, prob in enumerate(p.tolist()):
+        tail += prob * mass[-1]
+        for k in range(min(i + 1, stop), 0, -1):
+            mass[k] = mass[k] * (1 - prob) + mass[k - 1] * prob
+        mass[0] *= 1 - prob
+    return mass, tail
+
+
+def _interval(hits: int, n: int, alpha: float) -> tuple[float, float]:
+    """Equal-tailed Clopper-Pearson limits, including the endpoints."""
+    from scipy.special import betainccinv, betaincinv
+
+    lo = float(betaincinv(hits, n - hits + 1, alpha / 2)) if hits else 0.0
+    hi = float(betainccinv(hits + 1, n - hits, alpha / 2)) if hits < n else 1.0
+    return lo, hi
+
+
+class _Layout(_LanePlan):
+    """Collect one independent model per execution, including repeated lanes."""
+
+    ideal: stim.Circuit
+    models: list[tuple[_Program, stim.DetectorErrorModel]]
+
+    def _warm(self, program: _Program) -> None:
+        self.models.append((program, _model(program)))
+
+    def _hadamard(self, q: int) -> None:
+        self.ideal.append("H", [q])
+
+    def _cx(self, q: int, t: int) -> None:
+        self.ideal.append("CX", [q, t])
+
+    def _replay_flips(
+        self, plan: _Row, events: list[_Row], bits: _Bits, checked: list[int]
+    ) -> _Bits:
+        # Control mode propagates the Pauli frame without a dense logical state.
+        vm = _Replay(
+            plan,
+            len(bits),
+            self.seed,
+            self.noise,
+            self.window,
+            self.commit,
+            True,
+            faults=(),
+            trace=False,
+        )
+        vm.matching_backend = self.matching_backend
+        vm.errors = bits
+        vm.models = self.models
+        for event in events:
+            vm.dispatch(event)
+        vm.result()
+        if vm.cursor != len(self.models) or vm.offset != bits.shape[1]:
+            raise RuntimeError("incomplete decoder lane replay")
+        return vm.frame[checked].T >> 1
+
+
+class _Replay(_DecodingVM):
+    """Propagate actual and decoded Paulis together through Clifford gates."""
+
+    errors: _Bits
+    models: list[tuple[_Program, stim.DetectorErrorModel]]
+    cursor = 0
+    offset = 0
+
+    def _enqueue(
+        self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
+    ) -> Future:
+        if inject or len(rows) != self.shots:
+            raise RuntimeError("unexpected conditional decoder lane")
+        program, model = self.models[self.cursor]
+        self.cursor += 1
+        end = self.offset + (model.num_errors + 7) // 8
+        bits = np.ascontiguousarray(self.errors[:, self.offset : end])
+        self.offset = end
+        events, actual, _ = model.compile_sampler(seed=0).sample(
+            self.shots, bit_packed=True, recorded_errors_to_replay=bits
+        )
+        return self._decode_events(
+            program,
+            local,
+            wires,
+            rows,
+            False,
+            np.unpackbits(events, axis=1, count=model.num_detectors, bitorder="little"),
+            np.unpackbits(
+                actual, axis=1, count=model.num_observables, bitorder="little"
+            ),
+        )
+
+    def _correct(self, ctx: _Row, q: int, offset: int = 0) -> None:
+        actual, predicted = ctx["decoded"]
+        residual = actual[:, offset : offset + 2] ^ predicted[:, offset : offset + 2]
+        self.frame[q] ^= residual[:, 0] + 2 * residual[:, 1]
+
+
+def estimate_surgery_stratified(
+    plan: _Row,
+    *,
+    expected: str,
+    noise: float,
+    shots_by_order: tuple[int, ...],
+    batch_shots: int = 512,
+    seed: int = 2026,
+    confidence: float = 0.95,
+    matching_backend: str = "pymatching",
+    window: int = 9,
+    commit: int = 3,
+) -> _Row:
+    """Estimate output mismatch by total active detector error mechanisms.
+
+    Args:
+        plan: Static H, CX and Pauli execution without resource injection.
+        expected: Z output in wire order with optional '*' wildcards.
+        noise: Physical rate used for the target DEM and decoder.
+        shots_by_order: Positive budgets from zero faults through the cutoff.
+            Enumerate affordable strata when checked ideal outputs are certain.
+        batch_shots: Maximum trajectories per decoder batch.
+        seed: Root for independent per-order random streams.
+        confidence: Joint coverage across all reported contributions.
+        matching_backend: Either pymatching or native.
+        window: Decoder window in rounds.
+        commit: Committed rounds per decision.
+
+    Returns:
+        Per-order conditional rates and weighted contributions, their partial
+        sum and simultaneous bounds including all unexamined tail mass.
+    """
+    import stim
+
+    validate_surgery_execution(plan)
+    _check_expected(expected, plan["logical_qubits"])
+    if (
+        not isinstance(shots_by_order, tuple)
+        or not shots_by_order
+        or any(type(x) is not int or x < 1 for x in shots_by_order)
+    ):
+        raise ValueError("shots_by_order must be a nonempty tuple of positive budgets")
+    _validate_budget(sum(shots_by_order), batch_shots, seed, confidence)
+    _validate_decoder(
+        plan, "hybrid", matching_backend, batch_shots, seed, window, commit, noise
+    )
+    if matching_backend == "fused":
+        raise ValueError("stratification requires pymatching or native matching")
+    events = list(_emit_instructions(plan))
+    if any(
+        e["guard"]
+        or e["op"] in ("prepare_y", "take_magic", "feedback")
+        or (e["op"] == "read_z" and e["patch"] == "resource")
+        for e in events
+    ):
+        raise ValueError(
+            "stratification requires a fixed schedule without injection or feedback"
+        )
+    layout = _Layout(plan, 2, seed, noise, window, commit, True, faults=(), trace=False)
+    layout.matching_backend = matching_backend
+    layout.ideal = stim.Circuit()
+    layout.models = []
+    for event in events:
+        layout.dispatch(event)
+    layout._finish_plan()
+
+    # Pad each lane to a byte boundary. Zero-probability padding cannot fire.
+    probabilities = []
+    for _, model in layout.models:
+        probabilities.extend(op.args_copy()[0] for op in model if op.type == "error")
+        probabilities.extend([0.0] * (-model.num_errors % 8))
+    p = np.asarray(probabilities, dtype=float)
+    ids = np.flatnonzero(p)
+    if np.any(p >= 1):
+        raise ValueError("stratification requires mechanism probabilities below one")
+    budgets = shots_by_order[: len(ids) + 1]
+    masses, tail = _masses(p[ids], len(budgets) - 1)
+    checked = [i for i, x in enumerate(expected) if x != "*"]
+    target = np.array([int(expected[i]) for i in checked], dtype=np.uint8)
+    sim = stim.TableauSimulator(seed=seed)
+    sim.set_num_qubits(layout.n)
+    sim.do(layout.ideal)
+    signs = np.array([sim.peek_z(i) for i in checked])
+    certain = bool(signs.all())
+    layout.ideal.append("M", checked)
+    sizes = [math.comb(len(ids), k) for k in range(len(masses))]
+    exact = [
+        certain and size <= budget for size, budget in zip(sizes, budgets, strict=True)
+    ]
+    sampled = exact.count(False)
+    alpha = (1 - confidence) / max(1, sampled)
+    log_empty = float(np.log1p(-p).sum())
+    strata = []
+    for k, budget in enumerate(budgets):
+        n = sizes[k] if exact[k] else budget
+        rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(k,)))
+        sampler = (
+            layout.ideal.compile_sampler(seed=int(rng.integers(2**63)))
+            if not certain
+            else None
+        )
+        law = _Count(p, k)
+        patterns = combinations(ids, k) if exact[k] else None
+        hits = 0
+        totals = []
+        for start in range(0, n, batch_shots):
+            count = min(batch_shots, n - start)
+            bits = np.zeros((count, len(p) // 8), dtype=np.uint8)
+            chosen = None
+            if patterns is None:
+                law.force(bits, rng)
+            else:
+                chosen = np.array(list(islice(patterns, count)), dtype=np.int64)
+                np.bitwise_or.at(
+                    bits,
+                    (np.arange(count)[:, None], chosen // 8),
+                    (1 << (chosen % 8)).astype(np.uint8),
+                )
+            flips = layout._replay_flips(plan, events, bits, checked)
+            ideal = (signs < 0) if sampler is None else sampler.sample(count)
+            wrong = np.any((ideal ^ flips) != target, axis=1)
+            hits += int(wrong.sum())
+            if chosen is not None and wrong.any():
+                # Conditional subset weights are proportional to products of odds.
+                probs = p[chosen[wrong]]
+                logs = (np.log(probs) - np.log1p(-probs)).sum(axis=1)
+                totals.append(float(np.exp(logs + (log_empty - law.log_mass)).sum()))
+        if exact[k]:
+            rate = 1.0 if hits == n else min(1.0, math.fsum(totals))
+            lo = hi = rate
+        else:
+            rate = hits / n
+            lo, hi = _interval(hits, n, alpha)
+        mass = masses[k]
+        strata.append(
+            dict(
+                order=k,
+                mass=mass,
+                shots=n,
+                failures=hits,
+                exact=exact[k],
+                conditional_rate=rate,
+                conditional_lower=lo,
+                conditional_upper=hi,
+                contribution=mass * rate,
+                lower=mass * lo,
+                upper=mass * hi,
+            )
+        )
+    return dict(
+        strata=strata,
+        mechanisms=len(ids),
+        lanes=len(layout.models),
+        tail_mass=tail,
+        covered_failure_rate=math.fsum(x["contribution"] for x in strata),
+        lower=min(1.0, math.fsum(x["lower"] for x in strata)),
+        upper=min(1.0, math.fsum([tail, *(x["upper"] for x in strata)])),
+        total_shots=sum(x["shots"] for x in strata),
+        shots_by_order=list(shots_by_order),
+        confidence=confidence,
+        stratum_confidence=1 - alpha if sampled else None,
+        seed=seed,
+        noise=noise,
+        distance=plan["distance"],
+        expected=expected,
+        matching_backend=matching_backend,
+        window=window,
+        commit=commit,
+        batch_shots=batch_shots,
+    )

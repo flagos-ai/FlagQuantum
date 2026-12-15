@@ -2157,9 +2157,63 @@ runs of 131,072 shots each (including 8,192 pilot shots) gave a median
 failure ESS above 5,000. Almost all observed weighted failures were
 covered by walks. A separate sample of 1,048,576 patterns conditioned
 on exactly four active mechanisms found three failures, two outside
-the walks. This is a warning about sparse coverage. For a reliability
-decision, check low fault counts independently and account for the
-remaining probability mass.
+the walks. That separate check used a repeated circuit with 13,377
+mechanisms. The execution model merges identical effects at repeat
+boundaries and has 12,567 mechanisms. These representations can agree
+on observable flips while assigning different probabilities to a given
+fault count. Use the execution model for comparisons by order.
+
+### Stratifying by the total number of active mechanisms
+
+For a fixed H, CX and Pauli schedule, use
+`estimate_surgery_stratified` to budget each fault count independently.
+The example below assumes a one-wire, distance-three plan with two H
+gates, ideal Z output zero and the usual PyMatching dependencies including
+SciPy.
+
+```python
+from flagquantum.experimental import qec
+
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6,
+    shots_by_order=(1, 700, 250000, 65536, 8192),
+    batch_shots=2048, seed=2041, confidence=0.95,
+)
+for row in report["strata"]:
+    print(row["order"], row["exact"], row["mass"], row["contribution"])
+print(report["covered_failure_rate"], report["tail_mass"])
+print(report["lower"], report["upper"])
+```
+
+Entry k of the budget tuple covers exactly k active independent DEM
+mechanisms across all decoder lanes. Repeated uses of a lane have
+separate fault coordinates. A joint detector and observable flip from
+one mechanism counts once. The model uses the same round assembly and
+nominal decoder as the importance sampler. Injection and feedback are
+unsupported because the set of active lanes must be fixed. Both
+`pymatching` and `native` are supported.
+
+The estimator computes the Poisson-binomial count probabilities with
+a separate overflow bin. For deterministic checked outputs, if all
+subsets of size k fit the budget, it enumerates them and weights them
+by their actual probabilities. The raw failure fraction in such a row
+can differ from `conditional_rate`. Otherwise it independently draws
+subsets with probability proportional to the product of their odds.
+Each order has a separate random stream. Changing one budget leaves
+the other orders' samples unchanged. Intrinsically random ideal outputs
+are sampled jointly to preserve correlations. Impossible counts above
+the mechanism count are omitted and `total_shots` reports actual work.
+
+The reported `conditional_lower` and `conditional_upper` are two-sided
+Clopper-Pearson limits with Bonferroni correction over sampled orders.
+Exact orders have zero interval width. Multiplication by `mass` yields
+the per-order contribution bounds. The top-level bounds sum these
+limits and include all unexamined probability in the upper bound.
+`covered_failure_rate` estimates only the sum through the cutoff.
+Zero observed failures can still leave a large upper bound in a
+high-probability stratum. Set budgets before sampling. Repeatedly
+increasing budgets in response to observations requires a separate
+coverage analysis.
 
 ### Single-stage A-state supply during hybrid execution
 

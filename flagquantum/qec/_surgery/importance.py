@@ -228,7 +228,52 @@ class _Readout(_Hybrid):
         return dict(samples=samples)
 
 
-class _WeightedVM(_Parallel):
+class _DecodingVM(_Parallel):
+    """Decode supplied events and return them to the normal frame dispatcher."""
+
+    def _decode_events(
+        self,
+        program: _Program,
+        local: list[_Row],
+        wires: tuple[int, ...],
+        rows: Any,
+        inject: bool,
+        events: _Bits,
+        actual: _Bits,
+    ) -> Future:
+        # Use the nominal decoder even on tilted trajectories.
+        decoder = _Stream(
+            program.graph,
+            len(rows),
+            self.window,
+            self.commit,
+            cache=program.cache
+            if program.backend == "pymatching"
+            else program.cache.fork(None),
+            backend=program.backend,
+        )
+        start = 0
+        for width in program.detector_widths:
+            decoder.push(events[:, start : start + width])
+            start += width
+        predicted = decoder.finish()
+        # Hand a completed job back to the normal frame and feedback dispatcher.
+        self.counts["probes"] += 1
+        cycles = local[-1]["end"] - local[0]["start"]
+        job: Future = Future()
+        job.set_result(
+            (
+                (actual, predicted),
+                Counter(extraction_shot_cycles=cycles * len(rows)),
+                [],
+            )
+        )
+        if not inject:
+            self.jobs[self.counts["probes"]] = (wires, rows, job)
+        return job
+
+
+class _WeightedVM(_DecodingVM):
     """Follow the VM's guarded lane schedule while retaining original shot indices."""
 
     def sample(
@@ -324,36 +369,7 @@ class _WeightedVM(_Parallel):
             if self.log_ratio.ndim == 1:
                 ratio = ratio[:, 0]
         self.log_ratio[rows] += ratio
-        # Use the nominal decoder even on tilted trajectories.
-        decoder = _Stream(
-            program.graph,
-            len(rows),
-            self.window,
-            self.commit,
-            cache=program.cache
-            if program.backend == "pymatching"
-            else program.cache.fork(None),
-            backend=program.backend,
-        )
-        start = 0
-        for width in program.detector_widths:
-            decoder.push(events[:, start : start + width])
-            start += width
-        predicted = decoder.finish()
-        # Hand a completed job back to the normal frame and feedback dispatcher.
-        self.counts["probes"] += 1
-        cycles = local[-1]["end"] - local[0]["start"]
-        job: Future = Future()
-        job.set_result(
-            (
-                (actual, predicted),
-                Counter(extraction_shot_cycles=cycles * len(rows)),
-                [],
-            )
-        )
-        if not inject:
-            self.jobs[self.counts["probes"]] = (wires, rows, job)
-        return job
+        return self._decode_events(program, local, wires, rows, inject, events, actual)
 
 
 def estimate_surgery_importance(
