@@ -1911,6 +1911,79 @@ cycles and distance. Candidates unresolved at the cap are inconclusive.
 To replay a grid decision, repeat the full grid with the same settings.
 A single-plan estimate has a different multiplicity correction.
 
+### Fixed-budget importance sampling of rare logical failures
+
+Use `estimate_surgery_importance` for static hybrid VM plans with known
+output bits. It biases the independent mechanisms of the Stim detector
+error model (DEM). A joint error affecting multiple detectors and logical
+observables stays one mechanism. The decoder uses the graph compiled at
+the original physical noise setting throughout the run. Ideal resource
+inputs and reference boundaries are assumed. The estimator supports
+PyMatching and native sliding decoding. Fused extraction, factory
+supply errors, controller deadlines and elastic retiming are outside
+this estimator.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental import qec
+
+c = fq.Circuit(1).h(0).h(0)
+design = qec.optimize_surgery_resources(
+    c, distances=(3,), parallelism=(1,), physical_qubit_budget=100000,
+    physical_error=0, raw_state_error=0, error_budget=0,
+)
+plan = qec.compile_surgery_execution(c, design)
+result = qec.estimate_surgery_importance(
+    plan, expected="0", noise=1e-6, odds_multiplier=8000,
+    nominal_fraction=0.1, shots=32768, batch_shots=512, seed=2027,
+)
+print(result["failure_rate"], result["standard_error"])
+print(result["lower"], result["upper"])
+print(result["mean_weight"], result["failure_effective_sample_size"])
+```
+
+Choose the odds multiplier for the specific circuit and noise. The large
+factor above is for a short distance-three check. For larger programs,
+start with a small factor and test separately on pilot shots. A factor of
+one leaves the DEM unchanged. A large factor can make the biased samples
+almost irrelevant even when many fail. Fix the final multiplier, shot
+budget and evaluation seed before the reported run. The default nominal
+fraction is 0.1. The accepted range is double-precision machine epsilon
+through one, and the multiplier ranges from one through 10^15, subject
+to preserving numerical support.
+
+For target mechanism probability p and odds multiplier r, the tilted
+probability is `r*p/(1+(r-1)*p)`. A shot draws its mixture component
+once for the whole trajectory. For each executed lane with K active
+mechanisms, add `K*log(r) - sum(log1p((r-1)*p))` to the shot's log
+likelihood ratio L. Guarded operations update only their participating
+shots. Ideal logical measurements and feedback rules are unchanged.
+For nominal fraction a, the weight is `1/(a+(1-a)*exp(L))`. The estimator
+averages the weighted failure indicators across all requested trajectories.
+It does not divide by the realized sum of weights. The finite-sample
+estimate can exceed one.
+
+| Field | Interpretation |
+| --- | --- |
+| `proposal_failures` | Raw number of failures under the mixture, before weighting |
+| `failure_rate` | Estimated output mismatch probability at the target noise |
+| `mean_weight` | Expected to be one under correct sampling |
+| `effective_sample_size` | Squared weight sum divided by sum of squared weights |
+| `failure_effective_sample_size` | Same diagnostic restricted to failed shots |
+| `underflowed_weights` | Weights numerically rounded to zero |
+| `standard_error` | Empirical standard error of the weighted average, null without a measurable failure contribution or with one shot |
+| `lower`, `upper` | Conservative fixed-budget KL limits clipped to the probability range |
+
+The defensive mixture bounds the weighted indicator by 1/a. The interval
+rescales it to [0, 1] and allocates half the error probability to each
+tail. With unchanged sampling or zero physical noise the bound is one.
+The limits can be much wider than the empirical standard error suggests.
+A small estimate alone cannot certify a target. Inspect failure effective
+sample size, weight underflow and agreement across independently seeded
+runs. Zero failures do not establish zero risk. The interval assumes
+independent trajectories and covers only the specified sampling model.
+For ordinary adaptive sampling use `estimate_surgery_error` instead.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to

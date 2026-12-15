@@ -141,7 +141,7 @@ class _Hybrid:
                 if bits[k] & 2:
                     sim.x(j)
 
-    def result(self, frame: _Bits) -> dict[str, Any]:
+    def _readout(self, frame: _Bits) -> tuple[_Bits, NDArray[np.float64]]:
         samples = np.empty(frame.T.shape, dtype=np.uint8)
         z = np.empty(frame.T.shape, dtype=np.float64)
         for i, sim in enumerate(self.tableaux):
@@ -168,6 +168,10 @@ class _Hybrid:
         flips = frame.T >> 1
         samples ^= flips
         z *= np.where(flips, -1, 1)
+        return samples, z
+
+    def result(self, frame: _Bits) -> dict[str, Any]:
+        samples, z = self._readout(frame)
         histogram = Counter("".join(map(str, row)) for row in samples)
         return dict(
             sample_counts=dict(histogram),

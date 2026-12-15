@@ -18,6 +18,9 @@ from flagquantum.qec._surgery.execution import (
 from flagquantum.qec._surgery.execution import (
     validate_surgery_execution as validate_surgery_execution,
 )
+from flagquantum.qec._surgery.importance import (
+    estimate_surgery_importance as estimate_surgery_importance,
+)
 from flagquantum.qec._surgery.optimizer import optimize_surgery as optimize_surgery
 from flagquantum.qec._surgery.runtime import run_surgery as run_surgery
 from flagquantum.qec._surgery.sampling import (
@@ -48,6 +51,7 @@ __all__ = (
     "precompile_surgery",
     "select_surgery_distance",
     "estimate_surgery_error",
+    "estimate_surgery_importance",
     "optimize_surgery",
     "estimate_surgery_resources",
     "optimize_surgery_resources",
