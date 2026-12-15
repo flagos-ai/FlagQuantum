@@ -1,17 +1,27 @@
 """Reversible column windows for unsigned quadratic XOR oracles."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from flagquantum.compiler.construction.codegen.borrowed_products import (
     _cx_cost,
     _toggle,
     factor_products,
 )
+from flagquantum.compiler.construction.codegen.quadratic import Factor, factor_form
 from flagquantum.compiler.construction.mcx import _dirty_mcx
-from flagquantum.core.ir.circuit import Instruction
+from flagquantum.compiler.optimization.canonicalization import merge_self_inverse
+from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import _ripple_sweeps
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 _Word = tuple[int, ...]
-_Columns = list[list[tuple[_Word, bool]]]
+
+
+@dataclass(frozen=True)
+class _Columns:
+    rows: list[list[tuple[_Word, bool]]]
+    factor: Factor | None = None
+    borrow_rows: bool = False
 
 
 def _subset_transform(words: list[int], *, xor: bool) -> None:
@@ -35,13 +45,22 @@ def _seed(
     columns: _Columns, stop: int, target: _Word, dirty: _Word, limit: int
 ) -> list[Instruction]:
     """XOR just the incoming carry when every free slot holds a carry bit."""
-    active = sorted(
-        {q for row in columns[:stop] for controls, _ in row for q in controls}
-    )
+    rows = columns.rows[:stop]
+    if columns.factor is not None:
+        # Only the original basis permits a shared subset expansion.
+        # Its quadratic terms are positive, so inverted bits are singletons.
+        if columns.factor.prepare:
+            raise _NoWindowError
+        rows = [row.copy() for row in rows]
+        for word, shift in columns.factor.tails:
+            for i, q in enumerate(word, shift):
+                if i < stop:
+                    rows[i].append(((q,), False))
+    active = sorted({q for row in rows for controls, _ in row for q in controls})
     if len(active) > 12:
         raise _NoWindowError
     values = [0] * (1 << len(active))
-    for bit, row in enumerate(columns[:stop]):
+    for bit, row in enumerate(rows):
         for controls, inverted in row:
             mask = sum(1 << active.index(q) for q in controls)
             if inverted:
@@ -71,7 +90,13 @@ def _seed(
 
 def _bound(columns: _Columns, stop: int) -> int:
     """Upper bound on incoming carry, counting every term once."""
-    return sum(len(col) << i for i, col in enumerate(columns[:stop])) >> stop
+    maximum = sum(len(col) << i for i, col in enumerate(columns.rows[:stop]))
+    factor = columns.factor
+    if factor is not None:
+        for word, shift in factor.tails:
+            bits = max(0, min(stop - shift, len(word)))
+            maximum += ((1 << bits) - 1) << shift
+    return maximum >> stop
 
 
 def _increment(
@@ -96,6 +121,129 @@ def _increment(
     ]
 
 
+def _carry_layers(
+    a: _Word, b: _Word
+) -> tuple[tuple[Instruction, ...], tuple[Instruction, ...]]:
+    """Encode propagate and carry bits in equal little-endian words."""
+    k = len(a)
+    prepare = [Instruction("cx", (x, y)) for x, y in zip(a, b, strict=True)]
+    prepare.extend(Instruction("cx", (a[i - 1], a[i])) for i in reversed(range(1, k)))
+    propagate = tuple(Instruction("ccx", (a[i], b[i], a[i + 1])) for i in range(k - 1))
+    return tuple(prepare), propagate
+
+
+def _controlled_modular(flag: int, source: _Word, target: _Word) -> list[Instruction]:
+    """Add equal little-endian words without a clean incoming carry."""
+    prepare, propagate = _carry_layers(source, target)
+    gates = [*prepare, *propagate]
+    for j in reversed(range(len(target))):
+        # Consume source[j] XOR carry_in before restoring the carry chain.
+        gates.append(Instruction("ccx", (flag, source[j], target[j])))
+        if j:
+            gates.append(propagate[j - 1])
+    gates.extend(reversed(prepare))
+    return gates
+
+
+def _borrowed_row(
+    flag: int, source: _Word, target: _Word, dirty: _Word
+) -> list[Instruction]:
+    """Borrow arbitrary high digits, then subtract just their contribution."""
+    k = len(source)
+    pad = dirty[: len(target) - k]
+    if len(pad) + k != len(target):
+        raise _NoWindowError
+    # Adding source + 2**k * pad propagates the low carry into the
+    # suffix. Subtracting pad there preserves that carry modulo the width.
+    gates = _controlled_modular(flag, source + pad, target)
+    if pad:
+        gates.extend(reversed(_controlled_modular(flag, pad, target[k:])))
+    return gates
+
+
+def _controlled(
+    source: _Word, flag: int, target: _Word, carry: int, clean: _Word, dirty: _Word
+) -> list[Instruction]:
+    """Ripple a source into the target modulo its width if flag is set."""
+    gates: list[Instruction] = []
+    back: list[Instruction] = []
+    prev = carry
+    # Majority temporarily stores the outgoing carry in a. After
+    # undoing it, prev holds a XOR carry_in. Only the sum write and
+    # the upper increment need the external control.
+    for a, b in zip(source, target[: len(source)], strict=True):
+        ab = Instruction("cx", (a, b))
+        ac = Instruction("cx", (a, prev))
+        m = Instruction("ccx", (b, prev, a))
+        gates.extend((ab, ac, m))
+        back.extend((ab, ac, Instruction("ccx", (flag, prev, b)), m))
+        prev = a
+    gates.extend(_increment((flag, prev), target[len(source) :], clean, dirty))
+    gates.extend(reversed(back))
+    return gates
+
+
+def _row_add(
+    columns: _Columns,
+    start: int,
+    stop: int,
+    acc: _Word,
+    dirty: _Word,
+    limit: int,
+    dirty_top: bool,
+) -> list[Instruction]:
+    """Pack consecutive products sharing a control into reversible additions."""
+    factor = columns.factor
+    gates: list[Instruction] = []
+    rows: list[tuple[int, int, _Word, _Word, bool]] = []
+    groups: dict[tuple[int, bool], list[dict[int, int]]] = {}
+    for i, row in enumerate(columns.rows[start:stop][: len(acc)]):
+        for controls, inverted in row:
+            if len(controls) != 2:
+                rows.append((i + 1, i, controls, (), inverted))
+                continue
+            flag, src = controls[::-1] if columns.borrow_rows else controls
+            chains = groups.setdefault((flag, inverted), [])
+            # Each ripple source must be disjoint and free of repeated bits.
+            for chain in chains:
+                if i - 1 in chain and i not in chain and src not in chain.values():
+                    chain[i] = src
+                    break
+            else:
+                chains.append({i: src})
+    for (flag, inverted), chains in groups.items():
+        for chain in chains:
+            rows.append(
+                (max(chain) + 1, min(chain), (flag,), tuple(chain.values()), inverted)
+            )
+    bound = _bound(columns, start)
+    # Shorter rows first keep the running upper bound small.
+    for end, i, controls, source, inverted in sorted(rows):
+        bound += (1 << end) - (1 << i)
+        high = bound.bit_length()
+        word = acc[i:high]
+        clean = acc[high:-1] if dirty_top else acc[high:]
+        if inverted:
+            gates.append(Instruction("x", (controls[0],)))
+        available = clean + (factor.carry,) if factor else clean
+        if len(source) >= 2:
+            if available:
+                gates.extend(
+                    _controlled(
+                        source, controls[0], word, available[-1], available[:-1], dirty
+                    )
+                )
+            else:
+                gates.extend(_borrowed_row(controls[0], source, word, dirty))
+        else:
+            gates.extend(_increment(controls + source, word, available, dirty))
+        if inverted:
+            gates.append(Instruction("x", (controls[0],)))
+        if len(gates) > limit:
+            raise _NoWindowError
+    return gates
+
+
 def _add(
     columns: _Columns,
     start: int,
@@ -107,24 +255,47 @@ def _add(
     dirty_top: bool = False,
 ) -> list[Instruction]:
     """Add selected columns modulo the accumulator width, high bits first."""
-    gates: list[Instruction] = []
+    factor = columns.factor
+    gates = list(factor.prepare) if factor else []
     bound = _bound(columns, start)
-    for offset, row in enumerate(columns[start:stop]):
-        for controls, inverted in row:
-            bound += 1 << offset
-            end = bound.bit_length()
-            word = acc[offset:end]
-            # The running bound proves higher accumulator bits are zero.
-            # A borrowed XOR destination can have either initial value.
-            clean = acc[end:-1] if dirty_top else acc[end:]
-            block = _increment(controls, word, clean, dirty)
-            if inverted:
-                gates.extend(_increment((), word, clean, dirty))
-                gates.extend(reversed(block))
-            else:
-                gates.extend(block)
-            if len(gates) > limit:
-                raise _NoWindowError
+    if factor is not None or columns.borrow_rows:
+        gates.extend(_row_add(columns, start, stop, acc, dirty, limit, dirty_top))
+        bound += sum(len(col) << j for j, col in enumerate(columns.rows[start:stop]))
+    else:
+        for offset, row in enumerate(columns.rows[start:stop]):
+            for controls, inverted in row:
+                bound += 1 << offset
+                end = bound.bit_length()
+                word = acc[offset:end]
+                # The running bound proves higher accumulator bits are zero.
+                # A borrowed XOR destination can have either initial value.
+                clean = acc[end:-1] if dirty_top else acc[end:]
+                block = _increment(controls, word, clean, dirty)
+                if inverted:
+                    gates.extend(_increment((), word, clean, dirty))
+                    gates.extend(reversed(block))
+                else:
+                    gates.extend(block)
+                if len(gates) > limit:
+                    raise _NoWindowError
+    if factor is not None:
+        gates.extend(reversed(factor.prepare))
+        # Each linear term uses the original inputs after the inverse.
+        for original, shift in factor.tails:
+            left = max(start, shift)
+            right = min(stop, shift + len(original), start + len(acc))
+            if left >= right:
+                continue
+            source = original[left - shift : right - shift]
+            target = acc[left - start : right - start]
+            forward, backward = _ripple_sweeps(source[::-1], target[::-1], factor.carry)
+            gates.extend(forward)
+            bound += ((1 << len(source)) - 1) << (left - start)
+            upper = acc[right - start : bound.bit_length()]
+            gates.extend(_increment((factor.carry,), upper, (), dirty))
+            gates.extend(backward)
+        if len(gates) > limit:
+            raise _NoWindowError
     return gates
 
 
@@ -180,7 +351,7 @@ def _columns(
     2**s*p + 2**k*(1-p) - 2**k. Fold all corrections into one
     constant modulo the output width before computing carry bounds.
     """
-    columns: _Columns = [[] for _ in range(width)]
+    columns: list[list[tuple[_Word, bool]]] = [[] for _ in range(width)]
     constant = coefficients.get((), 0)
     for controls, value in coefficients.items():
         if not controls:
@@ -200,7 +371,94 @@ def _columns(
     for i, row in enumerate(columns):
         if constant >> i & 1:
             row.append(((), False))
-    return columns
+    return _Columns(columns)
+
+
+def _factored_rows(
+    terms: dict[_Word, int], width: int
+) -> list[list[tuple[_Word, bool]]]:
+    """Represent signed products by complementing only the row control."""
+    rows: list[list[tuple[_Word, bool]]] = [[] for _ in range(width)]
+
+    def put(c: _Word, v: int, negative: bool) -> None:
+        for i in range(width):
+            if v >> i & 1:
+                rows[i].append((c, negative))
+
+    # -a*b = (1-a)*b - b. Collect corrections before encoding single bits.
+    linear = {c: v for c, v in terms.items() if len(c) == 1}
+    for c, v in terms.items():
+        if len(c) != 2:
+            continue
+        put(c, abs(v), v < 0)
+        if v < 0:
+            linear[(c[1],)] = linear.get((c[1],), 0) + v
+    constant = terms.get((), 0)
+    # Signed binary digits avoid long runs of ones. Each negative
+    # digit contributes a complemented bit and a constant correction.
+    for c, v in linear.items():
+        while v:
+            bit = v & -v
+            value = -bit if (v // bit) % 4 == 3 else bit
+            if value < 0:
+                constant -= bit
+            put(c, bit, value < 0)
+            v -= value
+    put((), constant, False)
+    return rows
+
+
+def factored_xor(
+    coefficients: Mapping[_Word, int],
+    inputs: tuple[_Word, ...],
+    output: _Word,
+    work: _Word,
+    limit: int,
+) -> tuple[Instruction, ...] | None:
+    """Schedule an exact quadratic form and its restored linear terms."""
+    for transform in (True, False):
+        result = factor_form(coefficients, inputs, work, transform=transform)
+        if result is None:
+            continue
+        terms, factor, spare = result
+        candidate = _factored_schedule(terms, factor, spare, output, limit)
+        # A change of basis may consume too many carry slots. Retry the
+        # original variables only when the first plan changed them.
+        if candidate is not None or not factor.prepare:
+            return candidate
+    return None
+
+
+def _factored_schedule(
+    terms: dict[_Word, int], factor: Factor, spare: _Word, output: _Word, limit: int
+) -> tuple[Instruction, ...] | None:
+    rows = _factored_rows(terms, len(output))
+    # A carry cleanup may end by undoing exactly the transform needed
+    # by the next window. Keep copy gates in the tape so no cancellation
+    # can cross a readout. Bound temporary expansion before compaction.
+    raw = _schedule(_Columns(rows, factor), output, spare, 2 * limit)
+    if raw is None:
+        return None
+    compact: list[Instruction] = []
+    for gate in raw:
+        if compact and compact[-1] == gate:
+            compact.pop()
+        else:
+            compact.append(gate)
+    return tuple(compact) if len(compact) <= limit else None
+
+
+def borrowed_rows_xor(
+    coefficients: Mapping[_Word, int], output: _Word, work: _Word, limit: int
+) -> tuple[Instruction, ...] | None:
+    """Keep every clean slot for the carry windows on budget exhaustion."""
+    rows = _columns(coefficients, len(output), ()).rows
+    raw = _schedule(_Columns(rows, borrow_rows=True), output, work, 2 * limit)
+    if raw is None:
+        return None
+    width = 1 + max(q for gate in raw for q in gate.wires) if raw else 1
+    gates = tuple(merge_self_inverse(CircuitIR(width, raw)).instructions)
+    return gates if len(gates) <= limit else None
 
 
 def windowed_xor(

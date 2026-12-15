@@ -19,7 +19,10 @@ from flagquantum.compiler.construction.codegen.borrowed_products import (
     _toggle,
 )
 from flagquantum.compiler.construction.codegen.windowed import (
+    _carry_layers,
     _subset_transform,
+    borrowed_rows_xor,
+    factored_xor,
     windowed_xor,
 )
 from flagquantum.compiler.construction.mcx import _dirty_mcx
@@ -278,6 +281,18 @@ def _polynomial(
         schedule = (
             windowed_xor(coefficients, out, scratch, borrow_limit) if scratch else None
         )
+        if quadratic and width > 16:
+            factored = factored_xor(
+                coefficients, tuple(roots.values()), out, scratch, borrow_limit
+            )
+            if factored is not None and (
+                schedule is None or _cx_cost(factored) < _cx_cost(schedule)
+            ):
+                return _Plan("factored_polynomial", scratch, (), factored)
+            if schedule is None and len(wires) > 12 and scratch:
+                rows = borrowed_rows_xor(coefficients, out, scratch, borrow_limit)
+                if rows is not None:
+                    return _Plan("borrowed_rows_xor", scratch, (), rows)
         if len(wires) <= 12:
             values = [0] * (1 << len(wires))
             for controls, coefficient in coefficients.items():
@@ -387,15 +402,6 @@ def _polynomial(
     if direct:
         return _Plan("fresh_polynomial", work[:size], (), tuple(gates))
     return _Plan("blocked_polynomial", work[:size], tuple(gates), writes)
-
-
-def _carry_layers(a: _Word, b: _Word) -> tuple[_Gates, _Gates]:
-    """Encode propagate and carry bits in equal little-endian words."""
-    k = len(a)
-    prepare = [Instruction("cx", (x, y)) for x, y in zip(a, b, strict=True)]
-    prepare.extend(Instruction("cx", (a[i - 1], a[i])) for i in reversed(range(1, k)))
-    propagate = tuple(Instruction("ccx", (a[i], b[i], a[i + 1])) for i in range(k - 1))
-    return tuple(prepare), propagate
 
 
 def _wide_sum(

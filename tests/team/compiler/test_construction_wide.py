@@ -1,10 +1,13 @@
 """Wide arithmetic must preserve root words, arbitrary XOR data and clean scratch."""
 
+import random
+
 import pytest
 
 from flagquantum.compiler.construction.codegen.arithmetic_trace import (
     replay_allocation_trace,
 )
+from flagquantum.compiler.construction.codegen.quadratic import factor_form
 from flagquantum.compiler.construction.codegen.wide import wide_candidate
 from flagquantum.compiler.frontends.python.python import capture
 from tests.team.compiler.test_construction_multiplication import _image
@@ -337,7 +340,9 @@ def test_sum_restores_borrowed_inputs_without_a_carry_wire():
         ("x*y", 16, 12, "windowed_polynomial"),
         ("x*x+3*x*y+2*y+1", 16, 14, "windowed_polynomial"),
         ("x*y", 32, 24, "windowed_polynomial"),
-        ("x*x+3*x*y+2*y+1", 32, 56, "windowed_polynomial"),
+        ("x*x+3*x*y+2*y+1", 32, 56, "factored_polynomial"),
+        ("x*x+3*x*y+2*y+1", 32, 32, "factored_polynomial"),
+        ("y*y+3*x*y+x+7", 32, 32, "factored_polynomial"),
         ("x//(y+1)", 32, 8, "partitioned_division"),
         ("x%(y+1)", 32, 8, "partitioned_division"),
     ],
@@ -355,3 +360,136 @@ def test_wide_xor_preserves_arbitrary_targets(expr, bits, cap, rule):
         assert (
             _image(candidate.circuit, initial << shift) == (initial ^ fn(x, y)) << shift
         )
+
+
+def test_factored_xor_cost_and_guards():
+    expr = "x*x+3*x*y+2*y+1"
+    candidate, _, _ = _build(expr, 32, 32, cap=32, capacity=162)
+    assert candidate is not None and candidate.peak_workspace == 32
+    gates = candidate.circuit.instructions
+    assert len(gates) <= 70_000
+    assert sum({"x": 0, "cx": 1, "ccx": 6}[g.name] for g in gates) <= 310_000
+    smaller, _, _ = _build(expr, 32, 32, len(gates) - 1, cap=32, capacity=162)
+    assert smaller is None
+    # One corrupted high column must not be inferred from the low ones.
+    x, y = tuple(range(4)), tuple(range(4, 8))
+    coefficients = {
+        (a, b): 3 << (i + j)
+        for i, a in enumerate(x[::-1])
+        for j, b in enumerate(y[::-1])
+    }
+    for i, a in enumerate(x[::-1]):
+        coefficients[(a,)] = 1 << (2 * i)
+        for j, b in enumerate(x[::-1][:i]):
+            coefficients[(a, b)] = 2 << (i + j)
+    work = tuple(range(8, 24))
+    assert factor_form(coefficients, (x, y), work) is not None
+    coefficients[(0, 4)] += 1
+    assert factor_form(coefficients, (x, y), work) is None
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "x*x+3*x*y+2*y+x+1",
+        "x*x+3*x*y+3*y+1",
+        "x*x+5*x*y+2*y+1",
+        "x*x+5*x*y+6*y*y+5*x+7*y+40",
+        "3*x*x+4*x*y+4*y*y+4*x+3*y+44",
+    ],
+)
+def test_generalized_quadratic_xor(expr):
+    candidate, width, fn = _build(expr, 32, 32, cap=32, capacity=256)
+    assert candidate is not None and candidate.peak_workspace <= 32
+    assert candidate.implementation_rules[0][1] == "factored_polynomial"
+    shift = 256 - 64 - width
+    for x, y in [(0, 0), (2**32 - 1, 2**32 - 1), (2**31 + 3, 13)]:
+        initial = (((x << 32) | y) << width) | ((1 << width) - 1)
+        assert (
+            _image(candidate.circuit, initial << shift) == (initial ^ fn(x, y)) << shift
+        )
+
+
+@pytest.mark.parametrize("coefficient", range(1, 9))
+def test_seeded_quadratic_xor_expressions(coefficient):
+    rng = random.Random(62017 + coefficient)
+    a, d, e, f = (rng.randint(1, 7) for _ in range(4))
+    parts = [f"{a}*x*x", f"{coefficient}*x*y", f"{d}*x", f"{e}*y", str(f)]
+    rng.shuffle(parts)
+    candidate, width, _ = _build("+".join(parts), 16, 16, cap=28, capacity=128)
+    assert candidate is not None and candidate.peak_workspace <= 28
+    shift = 128 - 32 - width
+    for _ in range(4):
+        x, y, z = rng.getrandbits(16), rng.getrandbits(16), rng.getrandbits(width)
+        expected = a * x * x + coefficient * x * y + d * x + e * y + f
+        initial = (((x << 16) | y) << width) | z
+        assert (
+            _image(candidate.circuit, initial << shift) == (initial ^ expected) << shift
+        )
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "2*x*x+6*x*y+3*y*y+4*x+7*y+63",
+        "2*x*x+5*x*y+y*y+7*x+7*y+14",
+        "3*x*x+x*y+4*y*y+7*x+y+17",
+        "3*x*x+6*x*y+2*y*y+x+5*y+40",
+        "x*x+5*x*y+2*y*y+4*x+y+8",
+        "4*x*x+x*y+4*y*y+x+6*y+5",
+    ],
+)
+def test_dense_quadratic_xor_at_word_budget(expr):
+    candidate, width, fn = _build(expr, 32, 32, cap=32, capacity=164)
+    assert candidate is not None
+    assert replay_allocation_trace(candidate).peak_workspace <= 32
+    assert len(candidate.circuit.instructions) <= 100_000
+    shift = 164 - 64 - width
+    mask = (1 << 32) - 1
+    target = (1 << width) - 1
+    for x, y, z in (
+        (0, 0, target),
+        (mask, mask, 0),
+        (mask, 0, target // 3),
+        (0, mask, target // 5),
+        (mask - 1, mask - 3, 123),
+    ):
+        initial = (((x << 32) | y) << width) | z
+        assert (
+            _image(candidate.circuit, initial << shift) == (initial ^ fn(x, y)) << shift
+        )
+
+
+@pytest.mark.parametrize(
+    "bits,width,expr",
+    [
+        (16, 36, "3*y+6+7*x*y+6*x+3*x*x"),
+        (32, 68, "3*x*x+3*x*y+4*y*y+3*x+2*y+9"),
+    ],
+)
+def test_borrowed_rows_at_word_budget(bits, width, expr):
+    capacity = 3 * bits + width
+    candidate, actual, fn = _build(expr, bits, bits, cap=bits, capacity=capacity)
+    assert actual == width
+    assert candidate is not None
+    assert replay_allocation_trace(candidate).peak_workspace <= bits
+    assert len(candidate.circuit.instructions) <= 100_000
+    m = (1 << bits) - 1
+    for x, y, z in [(0, 0, 1), (m, m - 1, (1 << width) - 1), (m - 2, m, 123)]:
+        initial = (((x << bits) | y) << width) | z
+        assert (
+            _image(candidate.circuit, initial << bits) == (initial ^ fn(x, y)) << bits
+        )
+
+
+def test_borrowed_padding_restored_for_every_input():
+    from flagquantum.compiler.construction.codegen.windowed import _borrowed_row
+    from flagquantum.core.ir.circuit import CircuitIR
+
+    circuit = CircuitIR(9, tuple(_borrowed_row(0, (2, 1), (6, 5, 4, 3), (8, 7))))
+    for initial in range(512):
+        flag = initial >> 8
+        source = (initial >> 6) & 3
+        target = (initial >> 2) & 15
+        expected = (target + flag * source) & 15
+        assert _image(circuit, initial) == initial ^ ((target ^ expected) << 2)

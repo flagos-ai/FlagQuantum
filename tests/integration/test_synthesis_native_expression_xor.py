@@ -460,3 +460,20 @@ def test_fresh_32_bit_outputs_under_eight_work_qubits(expr: str) -> None:
     assert classical_apply(program.circuit, encode((x, y, 0), registers)) == encode(
         (x, y, value), registers
     )
+
+
+def test_factored_wide_xor_under_32_work_qubits() -> None:
+    args = "a:Output[QNum],b:Output[QNum],c:Output[QNum]"
+    entry = definition(
+        args,
+        "allocate(32,a)\nallocate(32,b)\nallocate(66,c)\nc ^= 123\nc ^= a*a+3*a*b+2*b+1",
+    )
+    program = synth.synthesize(entry, max_qubits=162, max_workspace=32)
+    assert program.report["workspace_qubits"] <= 32
+    registers = tuple(program.registers[k] for k in ("a", "b", "c"))
+    x, y = (1 << 32) - 3, (1 << 32) - 5
+    z = (1 << 65) + 5
+    value = x * x + 3 * x * y + 2 * y + 1
+    assert classical_apply(program.circuit, encode((x, y, z), registers)) == encode(
+        (x, y, z ^ 123 ^ value), registers
+    )
