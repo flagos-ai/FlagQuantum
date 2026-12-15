@@ -34,7 +34,7 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
     The common boundary permits any pair to terminate separately. For an
     odd syndrome, include that vertex once more as a matching endpoint.
     A nonzero tag marks ambiguity. Store the XOR between two distinct
-    frames directly when it fits in 31 bits. Larger deltas use a negative
+    frames directly when it fits in 31 bits. Larger or paired deltas use a negative
     row offset into the same window table. Reserve -1 for overflow.
     """
     size = right - left + 1
@@ -62,11 +62,12 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
         adj[a - left].append((b - left, weight, mask))
         adj[b - left].append((a - left, weight, mask))
     table = np.zeros((size, size, 4), dtype=np.uint32)
-    wide: dict[int, int] = {}
+    wide: dict[tuple[int, int], int] = {}
     for source in range(size):
         costs = [_INF] * size
         parity = [0] * size
         delta = [0] * size
+        second = [0] * size
         costs[source] = 0
         queue = [(0, source)]
         while queue:
@@ -79,19 +80,27 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
                     costs[v] = alt
                     parity[v] = parity[u] ^ mask
                     delta[v] = delta[u]
+                    second[v] = second[u]
                     heapq.heappush(queue, (alt, v))
                 elif alt == costs[v]:
                     # All predecessors have strictly smaller cost. Union
                     # their frames relative to v's representative.
                     diff = parity[v] ^ parity[u] ^ mask
-                    other = diff ^ delta[u]
-                    candidate = delta[v] or diff or other
-                    if diff not in (0, candidate) or other not in (0, candidate):
-                        candidate = -1
-                    delta[v] = candidate
+                    if delta[v] == -1 or delta[u] == -1:
+                        delta[v] = -1
+                        continue
+                    for value in (diff, diff ^ delta[u], diff ^ second[u]):
+                        if value and value != delta[v] and value != second[v]:
+                            if not delta[v]:
+                                delta[v] = value
+                            elif not second[v]:
+                                second[v] = value
+                            else:
+                                delta[v] = -1
+                                break
         for i, value in enumerate(delta):
-            if value >= 1 << 31:
-                index = wide.setdefault(value, size * size + len(wide))
+            if value >= 1 << 31 or (value != -1 and second[i]):
+                index = wide.setdefault((value, second[i]), size * size + len(wide))
                 delta[i] = -index
         table[source, :, 0] = costs
         table[source, :, 1:3] = (
@@ -115,7 +124,7 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
     rows = table.reshape(-1, 4)
     if wide:
         extra = np.zeros((len(wide), 4), dtype=np.uint32)
-        extra[:, :2] = np.asarray(list(wide), dtype="<u8").view("<u4").reshape(-1, 2)
+        extra[:] = np.asarray(list(wide), dtype="<u8").view("<u4")
         rows = np.concatenate((rows, extra))
     return rows.view(np.int32)
 

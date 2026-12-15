@@ -69,8 +69,12 @@ def _fork(branches: tuple[int, ...], *, conflict: bool = False) -> DecodingGraph
 
 
 def test_path_delta_encoding() -> None:
-    # Two alternatives, three alternatives, and a difference using bit 63.
-    for branches, expected in (((8, 9), 7), ((8, 9, 10), -1), ((8, 70), (1 << 63) | 3)):
+    # Two alternatives, overflow, and a difference using bit 63.
+    for branches, expected in (
+        ((8, 9), 7),
+        ((8, 9, 10, 12), -1),
+        ((8, 70), (1 << 63) | 3),
+    ):
         pairs, plan = _tables(_fork(branches), (8, 64, 8), 2, 1)
         tag = int(pairs[11, 3])
         if tag < -1:
@@ -78,6 +82,13 @@ def test_path_delta_encoding() -> None:
             words = pairs[-tag].view(np.uint32)
             tag = int(words[0]) | (int(words[1]) << 32)
         assert tag == expected
+
+    # The extension row holds both alternatives, even when one is wide.
+    for last in (10, 70):
+        pairs, plan = _tables(_fork((8, 9, last)), (8, 64, 8), 2, 1)
+        index = -int(pairs[11, 3])
+        assert 73**2 <= index < plan[10]
+        assert set(pairs[index].view("<u8").tolist()) == {7, 3 | (1 << (last - 7))}
 
 
 def _check_device(device: torch.device) -> None:
@@ -121,7 +132,28 @@ def _check_device(device: torch.device) -> None:
     for branches in ((8, 9), (8, 70)):
         assert run(_fork(branches), (8, 64, 8), rows) == [0, 0]
         assert run(_fork(branches, conflict=True), (8, 64, 8), rows) == [-1, 0]
-    assert run(_fork((8, 9, 10)), (8, 64, 8), rows) == [-1, 0]
+    # The third path may agree, or be the only one to disagree.
+    for last in (10, 70):
+        assert run(_fork((8, 9, last)), (8, 64, 8), rows) == [0, 0]
+        conflict = _fork((last, 8, 9), conflict=True)
+        assert run(conflict, (8, 64, 8), rows) == [-1, 0]
+    assert run(_fork((8, 9, 10, 12)), (8, 64, 8), rows) == [-1, 0]
+
+    # Three equal-cost pairings, each with unique shortest paths. The
+    # first commit consumes one partner and leaves a different pair for
+    # each incoming branch. Only the last pairing can change the answer.
+    for conflict in (False, True):
+        labels = {(0, 10), (8, 9)} if not conflict else {(0, 10)}
+        graph = DecodingGraph(
+            24,
+            1,
+            tuple(
+                DecodingGraphEdge(pair, 0.1, (0,) if pair in labels else ())
+                for pair in ((0, 8), (0, 9), (0, 10), (8, 9), (8, 10), (9, 10))
+            )
+            + (DecodingGraphEdge((23, 24), 0.1),),
+        )
+        assert run(graph, (8, 8, 8), [[1, 7, 0]]) == [-1 if conflict else 0]
 
     # Direct match, conflicting shortest paths, conflicting pairings,
     # disconnected odd syndrome and the empty input.

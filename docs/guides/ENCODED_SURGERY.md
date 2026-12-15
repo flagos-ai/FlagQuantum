@@ -2550,11 +2550,11 @@ covers all 945 matchings. Larger components retry on the CPU. Metal
 retains its eight-defect component limit.
 
 A third Triton kernel revisits unresolved rows with multiple windows.
-It keeps up to two distinct minimum-cost frame updates, including
+It keeps up to three distinct minimum-cost frame updates, including
 observable labels and future detector toggles. Two paths can disagree
 at one window and still produce the same final prediction. Each incoming
 state advances independently. Equal states merge after each window.
-The kernel accepts only a unique final frame. A third distinct candidate,
+The kernel accepts only a unique final frame. A fourth distinct candidate,
 unreachable matching, size overflow or unresolved final tie sends the
 original packed row to the native CPU decoder. Metal still retries ties
 directly on the CPU.
@@ -2571,10 +2571,17 @@ all detectors, and native retries always receive the original record.
 Consequently the fallback count for single-lane counting can be lower
 than for full predictions on the same records.
 
-The shared path table stores the XOR between two optimal frames in its
-ambiguity field. Deltas wider than 31 bits use extra rows in the same
-window table. These rows count toward the table limit and cache size.
-An overflow marker records more than two distinct path frames.
+The shared path table stores one representative frame for each pair
+and up to two XOR differences from that frame. A single difference
+that fits in 31 bits stays in the ambiguity field. A wider difference
+or a pair of differences uses one extra row in the same window table.
+These rows count toward the table limit and cache size. An overflow
+marker records more than three distinct optimal path frames.
+
+Equal-cost matching alternatives contribute a union of possible frames.
+Independent paths in one matching instead combine by XOR. For example,
+two independent paths with the same three choices can produce four
+distinct results. In that case replay falls back to native decoding.
 
 For 512-slot matching blocks on NVIDIA compute capability 9.0, the
 three matching passes use two warps per program. Other block sizes

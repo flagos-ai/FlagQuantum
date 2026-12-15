@@ -32,22 +32,34 @@ def _frame(x, y):
 
 
 @triton.jit
-def _difference(table, tag):
+def _differences(table, tag):
     # Wide XORs live after the square pair table, relative to this cut.
     ptr = table - tag * 4
     lo = tl.load(ptr, tag < -1, 0)
     hi = tl.load(ptr + 1, tag < -1, 0)
-    return tl.where(tag < -1, _frame(lo, hi), tag.to(tl.uint64))
+    first = tl.where(tag < -1, _frame(lo, hi), tag.to(tl.uint64))
+    second = _frame(tl.load(ptr + 2, tag < -1, 0), tl.load(ptr + 3, tag < -1, 0))
+    return first, second
 
 
 @triton.jit
-def _union(base, delta, other, other_delta):
-    # Both sets are represented by a frame and the XOR to its alternate.
-    a = base ^ other
-    b = a ^ other_delta
-    d = tl.where(delta != 0, delta, tl.where(a != 0, a, b))
-    overflow = ((a != 0) & (a != d)) | ((b != 0) & (b != d))
-    return d, overflow
+def _union(base, first, second, other, x, y):
+    # Insert the other three frames relative to base. Zero denotes the
+    # representative itself. Never drop a fourth frame silently.
+    offset = base ^ other
+    overflow = tl.full((), 0, tl.int1)
+    for k in tl.static_range(3):
+        if k == 0:
+            value = offset
+        elif k == 1:
+            value = offset ^ x
+        else:
+            value = offset ^ y
+        add = (value != 0) & (value != first) & (value != second)
+        overflow = overflow | (add & (second != 0))
+        second = tl.where(add & (first != 0), value, second)
+        first = tl.where(add & (first == 0), value, first)
+    return first, second, overflow
 
 
 @triton.jit
@@ -76,11 +88,13 @@ def _component(
     high = tl.full((), 0, tl.int32)
     ambiguous = tl.full((), 0, tl.int1)
     difference = tl.full((), 0, tl.uint64)
+    second = tl.full((), 0, tl.uint64)
     for partner in range(9 if slots == 10 else 1):
         costs = tl.full((lanes,), 0, tl.int32)
         x = tl.full((lanes,), 0, tl.int32)
         y = tl.full((lanes,), 0, tl.int32)
         ties = tl.full((lanes,), 0, tl.int32)
+        repeated = tl.full((lanes,), 0, tl.int1)
         for k in tl.static_range(slots // 2):
             if slots == 10 and k == 4:
                 a = tl.gather(nodes, pattern * 0 + partner, axis=0)
@@ -104,6 +118,7 @@ def _component(
             if dual:
                 # Independent edge choices with unequal nonzero deltas
                 # generate at least four distinct XOR combinations.
+                repeated = repeated | ((ties != 0) & (tag != 0))
                 extra = (ties != 0) & (tag != 0) & (ties != tag)
                 ties = tl.where(extra, -1, tl.where(tag != 0, tag, ties))
             else:
@@ -114,17 +129,36 @@ def _component(
         u = tl.sum(tl.where(pattern == first, x, 0), 0)
         v = tl.sum(tl.where(pattern == first, y, 0), 0)
         if dual:
-            # A winning lane can supply two frames. Relative to the first
-            # winner every nonzero difference must have the same value.
+            # Find the two largest distinct nonzero differences across
+            # all winning lanes. Reject any remaining nonzero difference.
             anchor = _frame(u, v)
+            x1, x2 = _differences(table, ties)
             a = _frame(x, y) ^ anchor
-            b = a ^ _difference(table, ties)
-            d = tl.max(tl.where(winner, tl.maximum(a, b), 0), 0)
-            extra = (ties == -1) | ((a != 0) & (a != d)) | ((b != 0) & (b != d))
+            b = a ^ x1
+            c = a ^ x2
+            d = tl.max(tl.where(winner, tl.maximum(a, tl.maximum(b, c)), 0), 0)
+            a = tl.where(a == d, 0, a)
+            b = tl.where(b == d, 0, b)
+            c = tl.where(c == d, 0, c)
+            e = tl.max(tl.where(winner, tl.maximum(a, tl.maximum(b, c)), 0), 0)
+            # Two independently chosen three-frame edges have at least
+            # four XOR outcomes, even when their tags are identical.
+            extra = (ties == -1) | (repeated & (x2 != 0))
+            extra = (
+                extra
+                | ((a != 0) & (a != e))
+                | ((b != 0) & (b != e))
+                | ((c != 0) & (c != e))
+            )
             tied = tl.max((winner & extra).to(tl.int32), 0) != 0
-            merged, disagrees = _union(_frame(low, high), difference, anchor, d)
+            merged, more, disagrees = _union(
+                _frame(low, high), difference, second, anchor, d, e
+            )
             difference = tl.where(
                 best < optimum, d, tl.where(best == optimum, merged, difference)
+            )
+            second = tl.where(
+                best < optimum, e, tl.where(best == optimum, more, second)
             )
         else:
             conflict = winner & ((x != u) | (y != v) | (ties != 0))
@@ -136,7 +170,7 @@ def _component(
         low = tl.where(best < optimum, u, low)
         high = tl.where(best < optimum, v, high)
         optimum = tl.minimum(optimum, best)
-    return low, high, difference, (optimum >= inf) | ambiguous
+    return low, high, difference, second, (optimum >= inf) | ambiguous
 
 
 @triton.jit
@@ -209,11 +243,11 @@ def _match_rows(
                 # full window. All candidate lanes gather from this same vector.
                 rank = tl.cumsum(selected.to(tl.int32), 0)
                 if retry and n > 8:
-                    u, v, _, unresolved = _component(
+                    u, v, _, _, unresolved = _component(
                         selected, rank, idx, width, table, patterns, 10
                     )
                 else:
-                    u, v, _, unresolved = _component(
+                    u, v, _, _, unresolved = _component(
                         selected, rank, idx, width, table, patterns, 8
                     )
             failed = failed | unresolved
@@ -244,6 +278,7 @@ def _advance(state, fired, components, idx, width, shift, labels, table, pattern
         remaining << labels.to(tl.uint64)
     )
     difference = tl.full((), 0, tl.uint64)
+    second = tl.full((), 0, tl.uint64)
     while (count > 0) & (~failed):
         root = tl.min(tl.where(active, components, width), 0)
         group = active & (components == root)
@@ -251,20 +286,26 @@ def _advance(state, fired, components, idx, width, shift, labels, table, pattern
         selected = group | ((idx == width) & ((n % 2) == 1))
         rank = tl.cumsum(selected.to(tl.int32), 0)
         if n > 8:
-            lo, hi, delta, overflow = _component(
+            lo, hi, delta, alternate, overflow = _component(
                 selected, rank, idx, width, table, patterns, 10, True
             )
         else:
-            lo, hi, delta, overflow = _component(
+            lo, hi, delta, alternate, overflow = _component(
                 selected, rank, idx, width, table, patterns, 8, True
             )
-        extra = (delta != 0) & (difference != 0) & (delta != difference)
+        # Independent components combine by XOR, not by set union.
+        extra = (
+            (delta != 0)
+            & (difference != 0)
+            & ((delta != difference) | (second != 0) | (alternate != 0))
+        )
+        second = second | alternate
         failed = failed | overflow | extra | (n > 10)
         difference = difference | delta
         base = base ^ _frame(lo, hi)
         active = active & (~group)
         count = count - n
-    return base, difference, failed
+    return base, difference, second, failed
 
 
 @triton.jit
@@ -280,6 +321,7 @@ def _replay_ties(data, pairs, plan, patterns, output, block: tl.constexpr):
     idx = tl.arange(0, block)
     state = tl.full((), 0, tl.uint64)
     delta = tl.full((), 0, tl.uint64)
+    alternate = tl.full((), 0, tl.uint64)
     failed = tl.full((), 0, tl.int1)
     w = tl.full((), 0, tl.int32)
     while (w < cuts) & (~failed):
@@ -293,22 +335,26 @@ def _replay_ties(data, pairs, plan, patterns, output, block: tl.constexpr):
         )
         fired = ((byte >> (idx % 8)) & 1) != 0
         components = tl.load(table + idx * (width + 2) * 4 + 3, idx < width, 0)
-        # Reuse the same compiled window body for the two incoming states.
+        # Reuse the same compiled window body for all incoming states.
         base = tl.full((), 0, tl.uint64)
         diff = tl.full((), 0, tl.uint64)
+        more = tl.full((), 0, tl.uint64)
         branch = tl.full((), 0, tl.int32)
-        while branch <= (delta != 0).to(tl.int32):
+        while branch <= (delta != 0).to(tl.int32) + (alternate != 0).to(tl.int32):
             current = tl.where(branch == 0, state, state ^ delta)
-            value, change, bad = _advance(
+            current = tl.where(branch == 2, state ^ alternate, current)
+            value, change, extra, bad = _advance(
                 current, fired, components, idx, width, shift, labels, table, patterns
             )
-            merged, overflow = _union(base, diff, value, change)
+            merged, third, overflow = _union(base, diff, more, value, change, extra)
+            more = tl.where(branch == 0, extra, third)
             failed = failed | bad | ((branch != 0) & overflow)
             base = tl.where(branch == 0, value, base)
             diff = tl.where(branch == 0, change, merged)
             branch += 1
         state = base
         delta = diff
+        alternate = more
         w += 1
     if (~failed) & (delta == 0):
         tl.store(output + shot, state.to(tl.int32))
