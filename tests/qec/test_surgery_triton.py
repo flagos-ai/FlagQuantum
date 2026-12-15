@@ -89,7 +89,21 @@ def _check_device(device: torch.device) -> None:
             for i in range(16)
         ),
     )
-    assert run(chain, (16,), [[255, 0], [255, 1], [1, 0]]) == [1, -1, 1]
+    # Nine defects include a boundary endpoint. Eleven still overflow.
+    assert run(
+        chain, (16,), [[255, 0], [255, 1], [255, 3], [255, 7], [255, 15], [1, 0]]
+    ) == [1, 1, 1, -1, -1, 1]
+    # A ten-cycle has two equally cheap alternating matchings with
+    # different observable parity, even across different final partners.
+    cycle = DecodingGraph(
+        16,
+        1,
+        tuple(
+            DecodingGraphEdge((i, i + 1), 0.1, (0,) if i == 0 else ()) for i in range(9)
+        )
+        + (DecodingGraphEdge((0, 9), 0.1, ()),),
+    )
+    assert run(cycle, (16,), [[255, 3], [255, 1]]) == [-1, -1]
     separated = DecodingGraph(
         40,
         1,
@@ -250,3 +264,35 @@ def test_count_transfers_only_summary_and_retries(
         )
     assert replay.device_counted == 8
     assert replay.resident_retries == 2
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_each_ten_slot_pairing_can_win() -> None:
+    """Force each matching to be the unique optimum on ten active nodes."""
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    from flagquantum.qec._surgery.triton_match import _launch, _pairings, _patterns
+
+    matches = list(_pairings(tuple(range(10))))
+    assert len(matches) == 945
+    # All other edges carry a conflict flag so omitting a winner forces
+    # an observable retry. Diagonal slots store the common component ID.
+    tables = np.zeros((len(matches), 17, 17, 4), dtype=np.int32)
+    tables[:, :, :, 0] = 2
+    tables[:, :, :, 3] = 1
+    diagonal = np.arange(17)
+    tables[:, diagonal, diagonal, 3] = 0
+    for table, match in zip(tables, matches, strict=True):
+        for i, j in zip(match[::2], match[1::2], strict=True):
+            table[i, j] = table[j, i] = (1, int(i == 0), 0, 0)
+    device = torch.device("cuda")
+    data = torch.tensor([[255, 3]], device=device, dtype=torch.uint8)
+    plan = torch.tensor([2, 1, 1, 0, 16, 16, 0], device=device, dtype=torch.int32)
+    patterns = _patterns(device)
+    uploaded = torch.from_numpy(tables).to(device)
+    results = torch.cat(
+        [_launch(data, table, plan, patterns, 128) for table in uploaded]
+    )
+    assert results.tolist() == [1] * len(matches)

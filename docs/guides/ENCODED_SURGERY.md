@@ -2500,12 +2500,17 @@ report = qec.estimate_surgery_stratified(
 print(report["decoder_records"], report["decoder_fallback_records"])
 ```
 
-The window limits, native weight scale, CPU retry policy and checkpoint
-rules are shared with Metal. Triton assigns one program to each packed
-trajectory. A prefix sum gathers up to eight defects per component,
-including a boundary endpoint for odd counts. The kernel evaluates the
-105 perfect matchings on eight slots. Unused slots may pair only with
-each other. The minimum cost determines the correction unless optimal
+Triton shares Metal's 32-defect window limit, native weight scale and
+checkpoint rules. Each program handles one packed trajectory. A prefix
+sum gathers defects by component, adding a boundary endpoint for odd
+counts. Up to eight defects use the 105 perfect matchings on eight
+slots. Unused slots may pair only with each other. For nine or ten
+defects, Triton tries each of nine partners for the last slot and
+evaluates the same 105 patterns on the remaining eight slots. This
+covers all 945 matchings. Larger components retry on the CPU. Metal
+retains its eight-defect component limit.
+
+The minimum cost determines the correction unless optimal
 paths or pairings disagree on the frame. Those trajectories replay on
 the CPU. The kernel keeps future detector toggles in a 64-bit carry and
 leaves the original packed input unchanged.

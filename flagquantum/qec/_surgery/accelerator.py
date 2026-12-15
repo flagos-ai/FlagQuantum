@@ -142,7 +142,7 @@ _HostTables = Callable[[], tuple[NDArray[np.int32], NDArray[np.int32]]]
 
 
 class _AcceleratorReplay(ABC):
-    """Match up to eight defects per component and retry unresolved rows on CPU."""
+    """Match bounded components on device and retry unresolved rows on CPU."""
 
     pairs: torch.Tensor
     mutates_input = False
