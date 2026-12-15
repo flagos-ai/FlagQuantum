@@ -197,3 +197,60 @@ def test_resident_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (replay.resident, replay.resident_retries, retries) == (4, 2, 2)
     np.testing.assert_array_equal(predicted, [[1], [1], [0], [0]])
     assert torch.equal(packed, effects)
+
+
+@pytest.mark.parametrize("interpreter", [False, True])
+def test_count_transfers_only_summary_and_retries(
+    monkeypatch: pytest.MonkeyPatch, interpreter: bool
+) -> None:
+    if interpreter and os.getenv("TRITON_INTERPRET") != "1":
+        pytest.skip("requires Triton interpreter")
+
+    class CountReplay(_TritonReplay):
+        def _prepare(self, pairs: np.ndarray, plan: np.ndarray) -> None:
+            self.pairs = torch.from_numpy(pairs)
+            if interpreter:
+                from flagquantum.qec._surgery.triton_match import _patterns
+
+                self.plan = torch.from_numpy(plan)
+                self.patterns = _patterns(torch.device("cpu"))
+                self.block = _block_size(plan)
+
+        def _match(self, data: torch.Tensor) -> torch.Tensor:
+            if interpreter:
+                return super()._match(data)
+            return torch.tensor([0, 2, -1, 0], dtype=torch.int32)[: len(data)]
+
+        def _retry(self, events: np.ndarray) -> np.ndarray:
+            np.testing.assert_array_equal(events, [[5], [5]])
+            return np.array([[0, 1], [0, 1]], dtype=np.uint8)
+
+    graph = DecodingGraph(
+        8,
+        2,
+        tuple(
+            DecodingGraphEdge(edge.detectors, 0.1, (1,) if edge.observables else ())
+            for edge in _square().edges
+        ),
+    )
+    replay = CountReplay(graph, (8,), 2, 1)
+    packed = torch.tensor([[0, 1], [3, 3], [5, 0], [0, 0]], dtype=torch.uint8)
+    original = torch.Tensor.cpu
+    downloads = []
+
+    def track(tensor: torch.Tensor) -> torch.Tensor:
+        downloads.append((tensor.dtype, tuple(tensor.shape)))
+        return original(tensor)
+
+    monkeypatch.setattr(torch.Tensor, "cpu", track)
+    for size, baseline, expected in ((2, 0, 0), (4, 0, 1), (4, 1, 3)):
+        downloads.clear()
+        finish = replay.submit_count(
+            packed[:size], baseline, pool=None, workers=1, defer=False
+        )
+        assert finish() == expected
+        assert downloads == [(torch.int32, (2,))] + (
+            [(torch.uint8, (1, 2))] if size == 4 else []
+        )
+    assert replay.device_counted == 8
+    assert replay.resident_retries == 2

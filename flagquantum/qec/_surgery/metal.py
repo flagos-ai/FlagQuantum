@@ -104,7 +104,7 @@ class _MetalReplay(_AcceleratorReplay):
         self.pairs = torch.from_numpy(pairs).to("mps")
         self.plan = torch.from_numpy(plan).to("mps")
 
-    def _match(self, data: torch.Tensor) -> NDArray[np.int32]:
+    def _match(self, data: torch.Tensor) -> torch.Tensor:
         out = torch.empty(len(data), dtype=torch.int32, device="mps")
         self.shader.match_rows(out, data, self.pairs, self.plan)
-        return out.cpu().numpy()
+        return out

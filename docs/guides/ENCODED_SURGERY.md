@@ -2417,8 +2417,8 @@ detector rows stay on that device. Set `decoder_device="flagos"` or
 `"cuda"` in the example above to use a compatible Triton device.
 Triton reads a contiguous detector view or a device-local copy. Metal
 takes a private device copy because it writes carry bits into the input.
-The host receives packed observables, predictions, and only those
-detector rows requiring native retries. CPU matching or a different
+Ordinary replay returns observables and predictions to the host.
+Only unresolved detector rows return for native retries. CPU matching or a different
 device retains host staging. This optimization also applies with
 `decoder_pipeline=True`.
 
@@ -2428,6 +2428,21 @@ over lanes. `resident_retry_records` counts the subset copied back for
 CPU retry. Both exclude restored checkpoint work. Ordinary sampling
 can increase `decoder_records` without increasing either counter.
 These counts measure routing, not physical bus traffic or elapsed time.
+
+For directed fourth- and fifth-order sampling on one deterministic
+wire with one final lane, the matching device also compares observable
+1 against the prediction and the no-fault result. It returns two
+32-bit integers per batch, the failure count for resolved rows and the
+number of unresolved rows. The latter rows return with their packed
+observable byte for native decoding and counting on CPU. A batch still
+synchronizes to read the summary. Compacting retries may also synchronize.
+
+`device_counted_records` counts rows included in these device reductions
+during the current call. It excludes CPU retries and exact enumeration,
+which needs individual failure flags for probability weighting. For a
+purely directed set of resident batches, adding `resident_retry_records`
+to this count gives `resident_detector_records`. These counters do not
+measure wall-clock speedup.
 
 Run `python -m pytest -q -rs tests/qec/test_surgery_flagos.py` on the
 target. Check the FlagGems and Torch-FL tests separately for skips.

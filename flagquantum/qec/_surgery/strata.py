@@ -249,31 +249,12 @@ class _Replay(_DecodingVM):
 
     prepared: list[tuple[_Bits, Callable[[], tuple[_Bits, int]]]] | None = None
 
-    def _matcher(self, program: _Program) -> _AcceleratorReplay:
-        from flagquantum.qec._surgery.accelerator import _FlagOSReplay, _TritonReplay
-        from flagquantum.qec._surgery.metal import _MetalReplay
-
-        assert self.accelerators is not None
-        if program not in self.accelerators:
-            graph = program.graph
-            if isinstance(graph, _NativeGraph):
-                graph = graph.materialize()
-            matcher = {
-                "mps": _MetalReplay,
-                "cuda": _TritonReplay,
-                "flagos": _FlagOSReplay,
-            }[self.decoder_device]
-            self.accelerators[program] = matcher(
-                graph, program.detector_widths, self.window, self.commit
-            )
-        return self.accelerators[program]
-
     def prepare(self) -> None:
         # Branch-free schedules supply all lane syndromes before frame dispatch.
         self.prepared = []
         for program, model in self.models:
             events, actual = self._records(model)
-            finish = self._matcher(program).submit(
+            finish = _matcher(self, program).submit(
                 events, pool=self.decoder_pool, workers=self.decoder_workers
             )
             self.prepared.append((actual, finish))
@@ -334,7 +315,7 @@ class _Replay(_DecodingVM):
                     packed=True,
                     replay_cache=self.replay_caches.get(program),
                 )
-            predicted = self._matcher(program).decode(
+            predicted = _matcher(self, program).decode(
                 events, pool=self.decoder_pool, workers=self.decoder_workers
             )[0]
         return self._complete_decode(
@@ -350,6 +331,55 @@ class _Replay(_DecodingVM):
         actual, predicted = ctx["decoded"]
         residual = actual[:, offset : offset + 2] ^ predicted[:, offset : offset + 2]
         self.frame[q] ^= residual[:, 0] + 2 * residual[:, 1]
+
+
+def _matcher(owner: _Layout | _Replay, program: _Program) -> _AcceleratorReplay:
+    from flagquantum.qec._surgery.accelerator import _FlagOSReplay, _TritonReplay
+    from flagquantum.qec._surgery.metal import _MetalReplay
+
+    assert owner.accelerators is not None
+    if program not in owner.accelerators:
+        graph = program.graph
+        if isinstance(graph, _NativeGraph):
+            graph = graph.materialize()
+        matcher = {
+            "mps": _MetalReplay,
+            "cuda": _TritonReplay,
+            "flagos": _FlagOSReplay,
+        }[owner.decoder_device]
+        owner.accelerators[program] = matcher(
+            graph, program.detector_widths, owner.window, owner.commit
+        )
+    return owner.accelerators[program]
+
+
+def _directed_count(
+    layout: _Layout,
+    plan: _Row,
+    events: list[_Row],
+    bits: _Batch,
+    mismatch: int,
+    reference: float,
+) -> Callable[[], int]:
+    # Directed strata have one deterministic wire and one final lane.
+    # The exact no-fault rate includes any scheduled Pauli frame changes.
+    if isinstance(bits, torch.Tensor) and layout.accelerators is not None:
+        program, model = layout.models[0]
+        matcher = _matcher(layout, program)
+        if (
+            bits.device == matcher.pairs.device
+            and model.num_observables == 2
+            and reference in (0, 1)
+        ):
+            return matcher.submit_count(
+                bits,
+                int(reference),
+                pool=layout.decoder_pool,
+                workers=layout.decoder_workers,
+                defer=layout.pipeline,
+            )
+    finish = layout._replay_flips(plan, events, bits, [0], packed_effects=True)
+    return lambda: int(np.count_nonzero(finish()[:, 0] ^ mismatch))
 
 
 def _sample_directed(
@@ -385,10 +415,10 @@ def _sample_directed(
         n: int,
         draw: Callable[[int, np.random.Generator], NDArray[np.int64]],
         rng: np.random.Generator,
-    ) -> Iterator[tuple[_Batch, None]]:
+    ) -> Iterator[_Batch]:
         for start in range(0, n, batch):
             ids = draw(min(n - start, batch), rng)
-            yield lookup(ids), None
+            yield lookup(ids)
 
     rows = []
     for i, (name, n, rate) in enumerate(groups):
@@ -408,10 +438,19 @@ def _sample_directed(
                 else law.other
             )
 
-            for flips, _ in layout._batches(
-                plan, events, draws(n, draw, rng), [0], True
-            ):
-                hits += int(np.count_nonzero(flips[:, 0] ^ mismatch))
+            pending = None
+            for bits in draws(n, draw, rng):
+                finish = _directed_count(
+                    layout, plan, events, bits, mismatch, reference
+                )
+                if pending is not None:
+                    hits += pending()
+                if layout.pipeline:
+                    pending = finish
+                else:
+                    hits += finish()
+            if pending is not None:
+                hits += pending()
             rate = hits / n
         lo, hi = _interval(hits, n, alpha) if n else (rate, rate)
         share = float(law.shares[i])
@@ -1026,6 +1065,9 @@ def estimate_surgery_stratified(
         )
         if effect_info:
             effect_info.update(
+                device_counted_records=sum(
+                    m.device_counted for m in layout.accelerators.values()
+                ),
                 resident_detector_records=sum(
                     m.resident for m in layout.accelerators.values()
                 ),

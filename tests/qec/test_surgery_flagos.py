@@ -145,11 +145,9 @@ def test_effect_estimator(monkeypatch: pytest.MonkeyPatch, provider: str) -> Non
             **opts,
         )
         assert resident.pop("resident_detector_records") == 513
-        assert (
-            0
-            <= resident.pop("resident_retry_records")
-            <= resident.pop("decoder_fallback_records")
-        )
+        retries = resident.pop("resident_retry_records")
+        assert 0 <= retries <= resident.pop("decoder_fallback_records")
+        assert resident.pop("device_counted_records") == 513 - retries
         assert resident.pop("decoder_device") == device.type
         assert resident.pop("decoder_pipeline", False) is pipeline
         assert resident.pop("decoder_records") == resident["total_shots"]

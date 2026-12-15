@@ -150,6 +150,7 @@ class _AcceleratorReplay(ABC):
     ):
         self.records = self.fallback = 0
         self.resident = self.resident_retries = 0
+        self.device_counted = 0
         self.graph = graph
         self.widths = widths
         self.window = window
@@ -163,7 +164,7 @@ class _AcceleratorReplay(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def _match(self, data: torch.Tensor) -> NDArray[np.int32]:
+    def _match(self, data: torch.Tensor) -> torch.Tensor:
         raise NotImplementedError
 
     def _retry(self, events: NDArray[np.uint8]) -> NDArray[np.uint8]:
@@ -223,7 +224,7 @@ class _AcceleratorReplay(ABC):
             )
         else:
             data = torch.from_numpy(np.ascontiguousarray(events)).to(self.pairs.device)
-        raw = self._match(data)
+        raw = self._match(data).cpu().numpy()
         missing = raw < 0
         rows = int(missing.sum())
         values = np.unpackbits(
@@ -239,27 +240,95 @@ class _AcceleratorReplay(ABC):
         self.fallback += rows
         if not rows:
             return lambda: (values, 0)
-        # Preserve the native multi-shot path for a single unresolved row.
         if isinstance(events, torch.Tensor):
             indices = torch.from_numpy(np.flatnonzero(missing)).to(events.device)
             source = events.contiguous() if self.mutates_input else data
             retry = torch.index_select(source, 0, indices).cpu().numpy()
         else:
             retry = events[missing]
-        if rows == 1 and len(events) > 1:
-            retry = np.repeat(retry, 2, axis=0)
-        if not defer or pool is None:
-            values[missing] = _decode_ranges(
-                retry, self._retry, pool, workers, minimum=48
-            )[:rows]
-            return lambda: (values, rows)
-        join = _submit_ranges(
-            retry, self._retry, pool, max(1, min(workers, rows // 48))
-        )
+        join = self._schedule_retry(retry, len(events), pool, workers, defer)
 
         def finish() -> tuple[NDArray[np.uint8], int]:
             values[missing] = join()[:rows]
             return values, rows
+
+        return finish
+
+    def _schedule_retry(
+        self,
+        retry: NDArray[np.uint8],
+        batch_size: int,
+        pool: ThreadPoolExecutor | None,
+        workers: int,
+        defer: bool,
+    ) -> Callable[[], NDArray[np.uint8]]:
+        # Preserve native multi-shot semantics for one unresolved row.
+        rows = len(retry)
+        if rows == 1 and batch_size > 1:
+            retry = np.repeat(retry, 2, axis=0)
+        if defer and pool is not None:
+            return _submit_ranges(
+                retry, self._retry, pool, max(1, min(workers, rows // 48))
+            )
+        values = _decode_ranges(retry, self._retry, pool, workers, minimum=48)
+        return lambda: values
+
+    def submit_count(
+        self,
+        packed: torch.Tensor,
+        baseline: int,
+        *,
+        pool: ThreadPoolExecutor | None,
+        workers: int,
+        defer: bool,
+    ) -> Callable[[], int]:
+        """Count final X frame errors for a single directed lane."""
+        width = self.graph.num_detectors // 8
+        if (
+            packed.device != self.pairs.device
+            or packed.dtype != torch.uint8
+            or packed.ndim != 2
+            or packed.shape[1] != width + 1
+            or self.graph.num_observables != 2
+            or baseline not in (0, 1)
+            or not len(packed)
+            or packed.numel() > 2**31 - 1
+        ):
+            raise ValueError("invalid packed single-lane batch")
+        # Keep the original row intact for native retries. The Metal
+        # kernel mutates its input, including for a singleton tail batch.
+        events = packed[:, :width]
+        data = (
+            events.clone(memory_format=torch.contiguous_format)
+            if self.mutates_input
+            else events.contiguous()
+        )
+        raw = self._match(data)
+        missing = raw < 0
+        # Observable 1 toggles X in the final frame. Exclude unresolved
+        # rows before reducing, regardless of the negative sentinel value.
+        wrong = ((raw ^ packed[:, width].to(torch.int32)) & 2) != (baseline << 1)
+        summary = torch.stack(
+            ((wrong & ~missing).sum(dtype=torch.int32), missing.sum(dtype=torch.int32))
+        )
+        hits, rows = summary.cpu().tolist()
+        self.records += len(packed)
+        self.resident += len(packed)
+        self.fallback += rows
+        self.resident_retries += rows
+        self.device_counted += len(packed) - rows
+        if not rows:
+            return lambda: hits
+        indices = torch.nonzero(missing).flatten()
+        retry = torch.index_select(packed, 0, indices).cpu().numpy()
+        actual = (retry[:, width] >> 1) & 1
+        join = self._schedule_retry(
+            np.ascontiguousarray(retry[:, :width]), len(packed), pool, workers, defer
+        )
+
+        def finish() -> int:
+            predicted = join()[:rows, 1]
+            return hits + int(np.count_nonzero(actual ^ predicted ^ baseline))
 
         return finish
 
@@ -297,14 +366,10 @@ class _TritonReplay(_AcceleratorReplay):
         self.patterns = triton_match._patterns(self.device)
         self.block = _block_size(plan)
 
-    def _match(self, data: torch.Tensor) -> NDArray[np.int32]:
+    def _match(self, data: torch.Tensor) -> torch.Tensor:
         from .triton_match import _launch
 
-        return (
-            _launch(data, self.pairs, self.plan, self.patterns, self.block)
-            .cpu()
-            .numpy()
-        )
+        return _launch(data, self.pairs, self.plan, self.patterns, self.block)
 
 
 class _FlagOSReplay(_TritonReplay):
