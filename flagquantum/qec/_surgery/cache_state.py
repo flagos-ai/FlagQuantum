@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import os
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_bytes
 from tempfile import NamedTemporaryFile
@@ -41,7 +43,7 @@ def _marker(root: Path, version: str) -> Path:
     return root / (".fq-generation-" + hashlib.sha256(version.encode()).hexdigest())
 
 
-def generation(root: Path | None, version: str) -> bytes:
+def generation(root: Path | None, version: str, *, strict: bool = False) -> bytes:
     if root is None:
         return b""
     try:
@@ -52,7 +54,10 @@ def generation(root: Path | None, version: str) -> bytes:
     except FileNotFoundError:
         return b""
     except OSError:
-        pass
+        if strict:
+            raise
+    if strict:
+        raise OSError("invalid surgery cache generation marker")
     # Unreadable or damaged markers must never revive the initial generation.
     return token_bytes(32)
 
@@ -67,3 +72,24 @@ def rotate(root: Path, version: str) -> None:
         path.replace(_marker(root, version))
     finally:
         path.unlink(missing_ok=True)
+
+
+def tag(version: str, token: bytes) -> bytes:
+    return hashlib.sha256(version.encode()).digest() + hashlib.sha256(token).digest()
+
+
+@contextmanager
+def publication_lock(folder: Path) -> Iterator[None]:
+    """Serialize publication and pruning on the same directory inode."""
+    if os.name != "posix":
+        # These systems support atomic replacement but not directory flock.
+        yield
+        return
+    import fcntl
+
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)

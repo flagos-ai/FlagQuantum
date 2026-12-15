@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,8 @@ def surgery_cache_info() -> _Row:
     with _programs.lock:
         memory = dict(
             cache_state.stats("memory"),
+            policy="greedy_dual_size_frequency",
+            evictions=_programs.evictions,
             entries=len(_programs.entries),
             limit=_programs.limit,
             units=_programs.retained,
@@ -86,12 +89,66 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
         cache_state.rotate(root, version)
     released = 0
     if version == __version__:
-        with _programs.lock:
-            released = len(_programs.entries)
-            _programs.entries.clear()
-            _programs.retained = 0
-            _programs.epoch += 1
+        released = _programs.clear()
     return dict(version=version, released=released, disk_rotated=root is not None)
+
+
+def prune_surgery_cache(*, version: str = __version__, dry_run: bool = False) -> _Row:
+    """Reclaim verified disk slots retired by version invalidation.
+
+    Args:
+        version: Exact FlagQuantum release to inspect.
+        dry_run: Count eligible records without removing them.
+
+    Returns:
+        Eligible files and bytes by layer and totals actually removed.
+        A disabled disk cache returns zero counts.
+
+    Raises:
+        ValueError: Invalid version or preview flag.
+        OSError: Directory locking, generation verification or removal failed.
+        NotImplementedError: Disk pruning requires POSIX directory locks.
+    """
+    if not isinstance(version, str) or not version or version.strip() != version:
+        raise ValueError("expected a package version")
+    if type(dry_run) is not bool:
+        raise ValueError("dry_run must be boolean")
+    root = cache_state.directory()
+    result: _Row = dict(version=version, dry_run=dry_run, removed=0, reclaimed_bytes=0)
+    for layer, suffix in (("graphs", "fqg"), ("templates", "fqt")):
+        counts = result[layer] = dict(files=0, bytes=0)
+        if root is None:
+            continue
+        folder = root / ("surgery-" + layer)
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        if os.name != "posix":
+            raise NotImplementedError("pruning requires POSIX directory locks")
+        with cache_state.publication_lock(folder):
+            token = cache_state.generation(root, version, strict=True)
+            if not token:
+                continue
+            current = cache_state.tag(version, token)
+            for slot in range(graph_cache._SLOTS):
+                path = folder / f"{slot:02x}.{suffix}"
+                record = graph_cache._record(path)
+                if record is None:
+                    continue
+                key, payload, tag = record
+                if (
+                    key[0] % graph_cache._SLOTS != slot
+                    or tag[:32] != current[:32]
+                    or tag == current
+                ):
+                    continue
+                size = 64 + len(payload) + len(tag)
+                counts["files"] += 1
+                counts["bytes"] += size
+                if not dry_run:
+                    path.unlink()
+                    result["removed"] += 1
+                    result["reclaimed_bytes"] += size
+    return result
 
 
 class _Planner(_Machine):

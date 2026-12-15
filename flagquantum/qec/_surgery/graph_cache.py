@@ -45,7 +45,9 @@ def _circuit_digest(circuit: stim.Circuit) -> bytes:
     return digest.digest()
 
 
-def _key(circuit: stim.Circuit, native: bool, noise: float) -> bytes:
+def _key(
+    circuit: stim.Circuit, native: bool, noise: float, *, token: bytes | None = None
+) -> bytes:
     import stim
 
     matching_version = None
@@ -66,7 +68,11 @@ def _key(circuit: stim.Circuit, native: bool, noise: float) -> bytes:
     return hashlib.sha256(
         repr(identity).encode()
         + _circuit_digest(circuit)
-        + metrics.generation(metrics.directory(), __version__)
+        + (
+            metrics.generation(metrics.directory(), __version__)
+            if token is None
+            else token
+        )
     ).digest()
 
 
@@ -132,20 +138,36 @@ def _decode(
     return graph
 
 
-def _read_record(path: Path, key: bytes) -> bytes | None:
+# Domain separation keeps untagged legacy hits readable without mistaking
+# the end of an old payload for release metadata.
+_DOMAIN = b"FQ-surgery-tag-v1"
+_TAG_SIZE = 64
+
+
+def _record(path: Path, key: bytes | None = None) -> tuple[bytes, bytes, bytes] | None:
     try:
-        if not path.is_file():
+        if not path.is_file() or path.is_symlink():
             return None
         with path.open("rb") as stream:
             data = stream.read(_MAX_BYTES + 1)
-        if len(data) > _MAX_BYTES or data[:32] != key:
-            return None
-        payload = data[64:]
-        if hashlib.sha256(key + payload).digest() != data[32:64]:
-            return None
-        return payload
     except OSError:
         return None
+    if not 64 <= len(data) <= _MAX_BYTES or (key is not None and data[:32] != key):
+        return None
+    stored, checksum, payload = data[:32], data[32:64], data[64:]
+    if (
+        len(payload) >= _TAG_SIZE
+        and hashlib.sha256(_DOMAIN + stored + payload).digest() == checksum
+    ):
+        return stored, payload[:-_TAG_SIZE], payload[-_TAG_SIZE:]
+    if hashlib.sha256(stored + payload).digest() == checksum:
+        return stored, payload, b""
+    return None
+
+
+def _read_record(path: Path, key: bytes) -> bytes | None:
+    record = _record(path, key)
+    return record[1] if record else None
 
 
 def _read(
@@ -162,7 +184,7 @@ def _read(
     return graph
 
 
-def _write(path: Path, key: bytes, graph: DecodingGraph) -> bool:
+def _write(path: Path, key: bytes, graph: DecodingGraph, tag: bytes) -> bool:
     if (
         graph.num_edges > _MAX_EDGES
         or max(graph.num_detectors, graph.num_observables) > 0xFFFFFFFF
@@ -171,25 +193,30 @@ def _write(path: Path, key: bytes, graph: DecodingGraph) -> bool:
     payload = bytearray(_HEADER.pack(b"FQG2", graph.num_edges))
     for edge in graph.edges:
         size = len(edge.observables)
-        if len(payload) + _EDGE.size + size * _LABEL.size + 64 > _MAX_BYTES:
+        if len(payload) + _EDGE.size + size * _LABEL.size + 64 + _TAG_SIZE > _MAX_BYTES:
             return False
         payload.extend(_EDGE.pack(*edge.detectors, edge.probability, size))
         for label in edge.observables:
             payload.extend(_LABEL.pack(label))
-    if len(payload) + 64 > _MAX_BYTES:
+    if len(payload) + 64 + _TAG_SIZE > _MAX_BYTES:
         return False
-    _publish(path, key, payload)
+    _publish(path, key, payload, tag)
     return True
 
 
-def _publish(path: Path, key: bytes, payload: bytes | bytearray) -> None:
+def _publish(
+    path: Path, key: bytes, payload: bytes | bytearray, tag: bytes = b""
+) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     stream = NamedTemporaryFile(dir=path.parent, delete=False)
     temp = Path(stream.name)
     try:
         with stream:
-            stream.write(key + hashlib.sha256(key + payload).digest() + payload)
-        temp.replace(path)
+            body = payload + tag
+            domain = _DOMAIN if tag else b""
+            stream.write(key + hashlib.sha256(domain + key + body).digest() + body)
+        with metrics.publication_lock(path.parent):
+            temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -210,7 +237,8 @@ def _cached_graph(
     root = os.environ.get("FQ_SURGERY_CACHE_DIR")
     if not root:
         return build(), None
-    key = _key(circuit, native, noise)
+    token = metrics.generation(Path(root), __version__)
+    key = _key(circuit, native, noise, token=token)
     path = _graph_path(Path(root), key)
     graph = _read(path, key, circuit, direct)
     if graph is not None:
@@ -221,7 +249,7 @@ def _cached_graph(
         circuit.num_observables,
     ):
         try:
-            if _write(path, key, graph):
+            if _write(path, key, graph, metrics.tag(__version__, token)):
                 return graph, key
         except OSError:
             # A read-only or full cache should not prevent execution.

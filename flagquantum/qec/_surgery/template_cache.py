@@ -48,6 +48,7 @@ def _matching_version() -> str | None:
 class _Template:
     root: Path
     key: bytes
+    tag: bytes
 
     @classmethod
     def for_job(cls, schedule: tuple[Any, ...], backend: str) -> _Template | None:
@@ -65,12 +66,11 @@ class _Template:
             backend,
             schedule,
         )
+        token = metrics.generation(Path(root), disk.__version__)
         return cls(
             Path(root),
-            hashlib.sha256(
-                repr(identity).encode()
-                + metrics.generation(Path(root), disk.__version__)
-            ).digest(),
+            hashlib.sha256(repr(identity).encode() + token).digest(),
+            metrics.tag(disk.__version__, token),
         )
 
     @property
@@ -87,8 +87,8 @@ class _Template:
         lookup = {text: i for i, text in enumerate(unique)}
         table = (list(unique), [lookup[text] for text in texts])
         payload = graph_key + json.dumps(table, separators=(",", ":")).encode()
-        if len(payload) + 64 <= disk._MAX_BYTES:
-            disk._publish(self.path, self.key, payload)
+        if len(payload) + 64 + len(self.tag) <= disk._MAX_BYTES:
+            disk._publish(self.path, self.key, payload, self.tag)
 
     def read(self, direct: bool) -> _Prepared | None:
         import stim

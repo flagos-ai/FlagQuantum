@@ -2738,12 +2738,26 @@ distance and noise. Absolute time, sampled flips, seeds, shot counts
 and injected faults belong to the current execution. Window boundaries
 are still checked separately by each matcher.
 
-The process keeps at most 12 recently used templates. Their combined
+The process keeps at most 12 templates. Their combined
 number of edges, detectors and extraction rounds is limited to 131,072.
 Oversized entries bypass retention. This limit is a count, not a byte
 limit. Active tasks can hold evicted templates until they finish.
 Concurrent requests for the same missing key share a compilation.
 A failed compilation is not retained.
+
+The in-memory cache uses GreedyDual-Size-Frequency eviction. Each load
+measures the time to restore or compile the program, including optional
+disk publication. A program's weight is this duration (at least 1 ms)
+divided by its unit count (at least one). Priority starts at the last
+evicted priority plus this weight. Each direct hit refreshes priority
+using that same eviction floor plus weight times the number of accesses,
+capped at 32 accesses. The lowest priority leaves first, with the least
+recently used entry breaking ties. As entries leave, the rising floor
+lets new programs displace formerly popular ones. Concurrent waiters do
+not increase frequency. The timing measurements can change eviction
+order between runs. The memory section of `surgery_cache_info()` reports
+the policy and cumulative eviction count. Explicit invalidation resets
+priorities and leaves the counters intact.
 
 Each retained native or fused template keeps up to two idle native graphs.
 A probe takes exclusive ownership of one graph or creates its own if
@@ -2982,3 +2996,41 @@ Old slots are overwritten during normal replacement. To reclaim space
 immediately, stop writers and remove the two cache subdirectories. Keep
 generation markers while records remain. Older builds that predate
 generation markers cannot honor this operation.
+
+### Reclaim retired disk records
+
+After invalidation, preview the recoverable space for a version and
+remove its retired slots when convenient. These operations use the
+configured private directory. A disabled disk cache yields zero counts.
+
+```python
+from flagquantum.experimental import qec
+
+version = qec.surgery_cache_info()["version"]
+preview = qec.prune_surgery_cache(version=version, dry_run=True)
+print(preview["templates"], preview["graphs"])
+cleanup = qec.prune_surgery_cache(version=version)
+print(cleanup["removed"], cleanup["reclaimed_bytes"])
+```
+
+Pruning defaults to the running package version. Each layer reports
+eligible file counts and bytes. The top-level totals count actual
+removals and logical file lengths. A preview performs no removals.
+Concurrent work can change the eligible set between calls.
+
+New graph and template records append two SHA-256 digests covering the
+release name and generation token respectively. The 64-byte trailer
+counts toward the 4 MiB slot limit. A domain-separated checksum covers
+the key, payload and trailer. Readers strip the trailer before decoding.
+Legacy records remain readable. Pruning skips untagged records,
+unverified checksums, symlinks, other releases and the current generation.
+Without a generation marker there is no proven retirement to reclaim.
+A damaged marker raises an error. Use a trusted cache directory.
+
+Pruning requires POSIX directory locks. It holds one layer's lock during
+the scan, serializing publication while readers continue. A job that
+started before invalidation may publish a retired record after the scan.
+A later pass can reclaim it. Stop older writers before pruning because
+they do not take the lock and may replace tagged records. Older readers
+treat tagged records as misses. For full removal including legacy data,
+stop writers and remove the two data subdirectories.

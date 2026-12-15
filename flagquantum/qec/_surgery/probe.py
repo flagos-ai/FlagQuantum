@@ -7,6 +7,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from functools import cached_property
 from threading import Lock
+from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -191,12 +192,41 @@ class _ProgramCache:
 
     def __init__(self, limit: int = 12, budget: int = 131072) -> None:
         self.epoch = 0
+        self.evictions = 0
+        self.floor = 0.0
+        self.weights: dict[tuple[Any, ...], tuple[float, int, float]] = {}
         self.limit = limit
         self.budget = budget
         self.retained = 0
         self.entries: OrderedDict[tuple[Any, ...], tuple[_Program, int]] = OrderedDict()
         self.pending: dict[tuple[Any, ...], Future[_Program]] = {}
         self.lock = Lock()
+
+    def clear(self) -> int:
+        with self.lock:
+            released = len(self.entries)
+            self.entries.clear()
+            self.weights.clear()
+            self.floor = 0.0
+            self.retained = 0
+            self.epoch += 1
+            return released
+
+    def _retain(
+        self, key: tuple[Any, ...], program: _Program, cost: int, elapsed: int
+    ) -> None:
+        # GreedyDual-Size-Frequency. Inflation ages idle programs as other
+        # entries turn over. OrderedDict order breaks equal scores by recency.
+        while len(self.entries) >= self.limit or self.retained + cost > self.budget:
+            victim = min(self.entries, key=lambda k: self.weights[k][2])
+            self.floor = self.weights.pop(victim)[2]
+            self.retained -= self.entries.pop(victim)[1]
+            self.evictions += 1
+        # A millisecond floor damps timer jitter for very cheap reloads.
+        weight = max(1_000_000, elapsed) / max(1, cost)
+        self.weights[key] = (weight, 1, self.floor + weight)
+        self.entries[key] = (program, cost)
+        self.retained += cost
 
     def get(
         self,
@@ -214,6 +244,9 @@ class _ProgramCache:
                 key = (epoch, root, token, schedule)
             if key in self.entries:
                 metrics.record("memory", "hits")
+                weight, frequency, _ = self.weights[key]
+                frequency = min(32, frequency + 1)
+                self.weights[key] = (weight, frequency, self.floor + weight * frequency)
                 self.entries.move_to_end(key)
                 return self.entries[key][0]
             future = self.pending.get(key)
@@ -226,6 +259,7 @@ class _ProgramCache:
         # Independent keys compile concurrently. Never hold the cache lock
         # across Stim imports, graph generation or waiting on another worker.
         try:
+            started = perf_counter_ns()
             template = (
                 _Template.for_job(schedule, backend) if backend is not None else None
             )
@@ -251,19 +285,13 @@ class _ProgramCache:
                 + program.graph.num_detectors
                 + len(program.rounds)
             )
+            elapsed = perf_counter_ns() - started
             if self.limit and cost <= self.budget:
                 if program.backend in ("native", "fused"):
                     program.idle = deque(maxlen=2)
                 with self.lock:
                     if epoch == self.epoch:
-                        while (
-                            len(self.entries) >= self.limit
-                            or self.retained + cost > self.budget
-                        ):
-                            _, (_, removed) = self.entries.popitem(last=False)
-                            self.retained -= removed
-                        self.entries[key] = (program, cost)
-                        self.retained += cost
+                        self._retain(key, program, cost, elapsed)
             future.set_result(program)
             return program
         except BaseException as exc:
