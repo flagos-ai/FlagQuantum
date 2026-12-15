@@ -2218,6 +2218,18 @@ Stim replay with the same enumeration budget. The limit covers the
 lookup table alone. Batch buffers and the decoder require additional
 memory. Sampling and exact higher orders continue to use Stim replay.
 
+During stratified replay, PyMatching can consume complete records
+directly in little-endian packed form when every round has a multiple
+of eight detectors. This applies to both Stim output and precomputed
+effects. The decoder inspects only the current window and uses the
+same commit boundaries as the round stream. It skips rows with zero
+syndrome in that window and applies corrections to future endpoints
+in a private packed copy. Multiple toggles in one byte accumulate by
+XOR. Active isolated detectors still raise an error. Unaligned rounds
+and native matching follow the ordinary round stream. This internal
+optimization is independent of the `packed_effects` flag and requires
+no change to sampling options or checkpoints.
+
 For example, the distance-seven two-H execution model at noise 1e-6
 has 12,567 mechanisms. A budget of 78,958,461 for entry two covers all
 pairs. The required budget depends on the compiled schedule, so check

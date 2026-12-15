@@ -240,6 +240,8 @@ class _DecodingVM(_Parallel):
         inject: bool,
         events: _Bits,
         actual: _Bits,
+        *,
+        packed: bool = False,
     ) -> Future:
         # Use the nominal decoder even on tilted trajectories.
         decoder = _Stream(
@@ -252,11 +254,14 @@ class _DecodingVM(_Parallel):
             else program.cache.fork(None),
             backend=program.backend,
         )
-        start = 0
-        for width in program.detector_widths:
-            decoder.push(events[:, start : start + width])
-            start += width
-        predicted = decoder.finish()
+        if packed:
+            predicted = decoder.decode_packed_record(events, program.detector_widths)
+        else:
+            start = 0
+            for width in program.detector_widths:
+                decoder.push(events[:, start : start + width])
+                start += width
+            predicted = decoder.finish()
         # Hand a completed job back to the normal frame and feedback dispatcher.
         self.counts["probes"] += 1
         cycles = local[-1]["end"] - local[0]["start"]

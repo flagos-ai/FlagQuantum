@@ -212,10 +212,11 @@ class _Replay(_DecodingVM):
             wires,
             rows,
             False,
-            np.unpackbits(events, axis=1, count=model.num_detectors, bitorder="little"),
+            events,
             np.unpackbits(
                 actual, axis=1, count=model.num_observables, bitorder="little"
             ),
+            packed=True,
         )
 
     def _correct(self, ctx: _Row, q: int, offset: int = 0) -> None:

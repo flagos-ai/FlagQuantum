@@ -308,6 +308,68 @@ class _Stream:
         except BufferError as exc:
             raise CapabilityError(str(exc)) from exc
 
+    def _commit_visible(self, stop: int, right: int) -> bool:
+        """Never use a virtual boundary for an edge touching the commit."""
+        return bool(self.cache.reach[self.start : stop].max(initial=-1) < right)
+
+    def decode_packed_record(self, events: _Bits, widths: tuple[int, ...]) -> _Bits:
+        """Decode one complete replay record using the same causal cuts as push."""
+        total = self.graph.num_detectors
+        if (
+            sum(widths) != total
+            or events.dtype != np.uint8
+            or events.shape != (self.shots, (total + 7) // 8)
+        ):
+            raise ValueError("incomplete detector stream")
+        if self.backend != "pymatching" or any(w % 8 for w in widths):
+            dense = np.unpackbits(events, axis=1, count=total, bitorder="little")
+            start = 0
+            for width in widths:
+                self.push(dense[:, start : start + width])
+                start += width
+            return self.finish()
+
+        # The record may alias a caller's packed mechanism table. Correct
+        # future endpoint bits in a private copy, without shifting overlap.
+        data = events.copy()
+        first = right = 0
+        for rounds, width in enumerate(widths, 1):
+            right += width
+            while rounds - first >= self.window:
+                stop = self.start + sum(widths[first : first + self.commit])
+                if not self._commit_visible(stop, right):
+                    break
+                self._packed_decision(data, stop, right)
+                first += self.commit
+        if self.start < right:
+            self._packed_decision(data, right, right)
+        return self.frame.copy()
+
+    def _packed_decision(self, data: _Bits, stop: int, right: int) -> None:
+        left = self.start
+        self.start = stop
+        self.decisions += 1
+        compiled = self.cache.get(left, stop, right)
+        n = compiled.detectors
+        bits = data[:, left // 8 : right // 8]
+        size = (n + 7) // 8
+        if bits[:, size:].any() or (n % 8 and (bits[:, size - 1] >> (n % 8)).any()):
+            raise ValueError("active isolated detector")
+        # The graph has nonnegative weights. A window with no detection
+        # events needs no correction, even if later rounds are active.
+        active = np.flatnonzero(bits[:, :size].any(axis=1))
+        if not len(active):
+            return
+        result = compiled.decode(bits[active, :size], bit_packed_shots=True)
+        labels = self.graph.num_observables
+        self.frame[active] ^= result[:, :labels]
+        if len(compiled.destinations):
+            rows, cols = np.nonzero(result[:, labels:])
+            dest = left + compiled.destinations[cols]
+            # Multiple committed endpoints may toggle the same byte.
+            mask = (1 << (dest % 8)).astype(np.uint8)
+            np.bitwise_xor.at(data, (active[rows], dest // 8), mask)
+
     def push(self, events: _Bits) -> None:
         if self.backend == "native":
             if (
@@ -347,7 +409,7 @@ class _Stream:
         right = self.start + sum(r.shape[1] for r in self.queue)
         while len(self.queue) >= self.window:
             stop = self.start + sum(self.queue[i].shape[1] for i in range(self.commit))
-            if self.cache.reach[self.start : stop].max(initial=-1) >= right:
+            if not self._commit_visible(stop, right):
                 break
             self._decide(self.commit)
 
