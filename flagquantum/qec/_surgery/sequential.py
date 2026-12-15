@@ -46,20 +46,57 @@ def _sequence(hits: int, n: int, alpha: float) -> tuple[float, float]:
     return bound(0.0) if hits else 0.0, bound(1.0) if misses else 1.0
 
 
-def _update(row: _Row, alpha: float) -> None:
+def _tilt_grid(pool: int) -> tuple[float, ...]:
+    """Fix the odds multipliers in log space before observing any draws."""
+    grid = [8.0]
+    while grid[-1] > 4 / math.sqrt(pool):
+        grid.append(grid[-1] / 1.6)
+    return tuple(grid)
+
+
+def _tilted_sequence(
+    hits: int, n: int, alpha: float, grid: tuple[float, ...]
+) -> tuple[float, float]:
+    """Invert fixed odds-ratio tests, including all-hit and all-miss bets.
+
+    For candidate p and signed tilt t, the log likelihood ratio is
+    t * hits - n * log1p(p * expm1(t)). Each fixed alternative gets
+    its own error allowance, so intersecting the intervals is valid at
+    all sample counts. Infinite tilts spend 20% per side.
+    """
+    rate = hits / n
+    cost = math.log(2 * len(grid) / (0.6 * alpha)) / n
+    boundary = math.log(5 / alpha) / n
+    lo = math.exp(-boundary) if hits == n else 0.0
+    hi = -math.expm1(-boundary) if not hits else 1.0
+    for t in grid:
+        lo = max(lo, math.expm1(t * rate - cost) / math.expm1(t))
+        hi = min(hi, math.expm1(-t * rate - cost) / math.expm1(-t))
+    # Allow for rounding the empirical rate, exponentials and division.
+    # The lower numerator can nearly cancel, so scale its allowance
+    # by the empirical rate rather than by the resulting tiny endpoint.
+    slack = 64 * math.ulp(1.0)
+    return max(0.0, lo - rate * slack), min(1.0, hi * (1 + slack))
+
+
+def _update(row: _Row, alpha: float, grid: tuple[float, ...]) -> None:
     """Replace a temporary stage interval with cumulative anytime bounds."""
     if row["exact"]:
         return
     if "subgroups" in row:
         groups = row["subgroups"]
         for group in groups:
-            _update(group, alpha)
+            _update(group, alpha, grid)
         for key in ("conditional_rate", "conditional_lower", "conditional_upper"):
             row[key] = math.fsum(g["share"] * g[key] for g in groups)
     else:
         hits, n = row["failures"], row["shots"]
         row["conditional_rate"] = hits / n
-        row["conditional_lower"], row["conditional_upper"] = _sequence(hits, n, alpha)
+        row["conditional_lower"], row["conditional_upper"] = (
+            _tilted_sequence(hits, n, alpha, grid)
+            if grid
+            else _sequence(hits, n, alpha)
+        )
     row["contribution"] = row["mass"] * row["conditional_rate"]
     row["lower"] = row["mass"] * row["conditional_lower"]
     row["upper"] = row["mass"] * row["conditional_upper"]
@@ -81,6 +118,8 @@ def _stages(
     alpha: float,
     target: float,
     replay: Callable[[int, int, int, int], _Row],
+    *,
+    tilted: bool = False,
 ) -> _Row:
     """Adapt after each look using only previous observations.
 
@@ -93,10 +132,11 @@ def _stages(
         for group in row.get("subgroups", [row])
         if not group["exact"]
     ]
+    grid = _tilt_grid(pool) if tilted and groups else ()
     history = []
     while True:
         for row in strata:
-            _update(row, alpha)
+            _update(row, alpha, grid)
         # Avoid subtracting two nearly equal totals near probability one.
         width = math.fsum(
             [
@@ -130,7 +170,7 @@ def _stages(
             dict(mass=g["mass"], pilot_shots=g["shots"], pilot_failures=g["failures"])
             for _, g in groups
         ]
-        _allocate(plans, size, alpha, extend=True)
+        _allocate(plans, size, alpha, extend=True, tilts=len(grid))
         counts: dict[int, int] = {}
         extra = 0
         for (k, g), plan in zip(groups, plans, strict=True):
@@ -144,7 +184,7 @@ def _stages(
         target_width=target,
         target_met=width <= target,
         stop_reason="target_width" if width <= target else "budget_exhausted",
-        interval_method="beta_mixture_cs",
+        interval_method="tilted_odds_cs" if tilted else "beta_mixture_cs",
         stages=history,
         adaptive=bool(groups),
         pilot_shots=0,

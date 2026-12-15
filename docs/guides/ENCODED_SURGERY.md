@@ -2653,6 +2653,38 @@ totals also include exact replay costs. `interval_method` is
 uses this staged mode with zero pilot cost. Omitting `target_width`
 preserves the previous inference modes.
 
+For large replay budgets, pass `tilted=True` with `target_width` to try
+`interval_method="tilted_odds_cs"`. Choose the method before looking at
+the data. Selecting the narrower method after a run would require a
+separate adjustment for multiple testing. The default remains the beta
+mixture. The tilted method can be wider on small samples or at particular
+failure rates. It changes the confidence sequence and allocation rule,
+while retaining the same conditional fault samplers and budget cap.
+
+For each candidate failure probability p, multiply its odds by exp(t).
+After s failures in n draws the log likelihood ratio is
+
+```text
+t*s - n*log1p(p*expm1(t))
+```
+
+Before sampling, fix positive magnitudes starting at 8 and divide by
+1.6 until the last magnitude is at most 4/sqrt(B), where B is the
+sampled budget. Test both signs. Split 60% of the group's alpha equally
+among these tests, with 20% each for the all-failure and no-failure
+alternatives. The latter gives an upper bound of
+`1 - (alpha/5)**(1/n)` when no failures occur. Each likelihood ratio
+under p is a nonnegative martingale (a supermartingale at the endpoints).
+Invert each test at the reciprocal of its assigned error allowance and
+intersect the intervals. Ville's inequality and a union bound over tests
+and groups cover all looks, including adaptive stopping.
+
+For allocation only, use log(5/alpha) for the zero-failure coefficient.
+For interior rates replace the normal quantile by
+`sqrt(2*log(2*J/(0.6*alpha)))`, where J counts positive magnitudes.
+This quadratic approximation guides the marginal allocation heuristic.
+Reported limits use the likelihood ratios directly.
+
 Time-uniform intervals can be wider than fixed-sample intervals. The
 confidence guarantee concerns coverage at the stopping time. The
 empirical point estimate may be biased by stopping. Decide on the

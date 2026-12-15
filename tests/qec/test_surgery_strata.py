@@ -864,8 +864,15 @@ def test_allocation_reacts_to_variance_without_starving_zero_hits() -> None:
     assert a == pytest.approx(c, rel=0.01)
 
 
-def test_bernoulli_sequence_simultaneous_crossing_probability() -> None:
-    from flagquantum.qec._surgery.sequential import _sequence
+@pytest.mark.parametrize("tilted", [False, True])
+def test_bernoulli_sequence_simultaneous_crossing_probability(tilted: bool) -> None:
+    from flagquantum.qec._surgery.sequential import (
+        _sequence,
+        _tilt_grid,
+        _tilted_sequence,
+    )
+
+    grid = _tilt_grid(64)
 
     # Absorb every path at the FIRST missed interval. Summing marginal
     # noncoverage at the last look alone would miss optional stopping.
@@ -877,7 +884,11 @@ def test_bernoulli_sequence_simultaneous_crossing_probability() -> None:
         following[:, 1:] += alive * rates[:, None]
         following[:, :-1] += alive * (1 - rates[:, None])
         for k in range(n + 1):
-            lo, hi = _sequence(k, n, alpha)
+            lo, hi = (
+                _tilted_sequence(k, n, alpha, grid)
+                if tilted
+                else _sequence(k, n, alpha)
+            )
             assert 0 <= lo <= k / n <= hi <= 1
             following[(rates < lo) | (rates > hi), k] = 0
         alive = following
@@ -905,9 +916,17 @@ def test_sequence_likelihood_threshold_and_symmetry() -> None:
                 assert log_ratio == pytest.approx(math.log(100), abs=1e-6)
 
 
-def test_staged_optional_stopping_uses_same_prefix_and_all_shots() -> None:
+@pytest.mark.parametrize("tilted", [False, True])
+def test_staged_optional_stopping_uses_same_prefix_and_all_shots(tilted: bool) -> None:
     plan = _plan(fq.Circuit(1).h(0))
-    opts = dict(expected="0", noise=0, shots_by_order=(8192,), batch_shots=71, seed=19)
+    opts = dict(
+        tilted=tilted,
+        expected="0",
+        noise=0,
+        shots_by_order=(8192,),
+        batch_shots=71,
+        seed=19,
+    )
     full = qec.estimate_surgery_stratified(plan, target_width=1e-12, **opts)
     assert full["total_shots"] == 8192 and not full["target_met"]
     assert full["stop_reason"] == "budget_exhausted"
@@ -915,7 +934,9 @@ def test_staged_optional_stopping_uses_same_prefix_and_all_shots() -> None:
         plan, target_width=0.10, adaptive=True, **opts
     )
     assert early["target_met"] and early["stop_reason"] == "target_width"
-    assert early["interval_method"] == "beta_mixture_cs"
+    assert early["interval_method"] == (
+        "tilted_odds_cs" if tilted else "beta_mixture_cs"
+    )
     assert early["pilot_shots"] == 0
     assert 1 < len(early["stages"]) < len(full["stages"])
     assert early["stages"] == full["stages"][: len(early["stages"])]
@@ -927,12 +948,14 @@ def test_staged_optional_stopping_uses_same_prefix_and_all_shots() -> None:
     assert early["strata"][0]["failures"] == last["failures"][0]
 
 
-def test_stages_directed_accounting_and_exact_rows() -> None:
+@pytest.mark.parametrize("tilted", [False, True])
+def test_stages_directed_accounting_and_exact_rows(tilted: bool) -> None:
     plan = _plan(fq.Circuit(1).h(0).h(0).x(0), 7)
     opts = dict(
         noise=1e-6,
         shots_by_order=(1, 8, 8, 8, 512, 256, 128),
         direct_five=True,
+        tilted=tilted,
         target_width=1e-25,
         batch_shots=64,
     )
@@ -1098,3 +1121,59 @@ def test_auto_cutoff_noop_and_insufficient_budget(
         )
     with pytest.raises(ValueError, match="auto_extend must be boolean"):
         qec.estimate_surgery_stratified(plan, auto_extend=1, **opts)
+
+
+def test_tilted_limits_and_likelihood_ratios() -> None:
+    from flagquantum.qec._surgery.sequential import _tilt_grid, _tilted_sequence
+
+    grid = _tilt_grid(2_170_880)
+    alpha = 0.01
+    for hits, n in ((0, 1), (0, 1_307_539), (6, 220273), (92050, 628712), (100, 100)):
+        lo, hi = _tilted_sequence(hits, n, alpha, grid)
+        opposite = _tilted_sequence(n - hits, n, alpha, grid)
+        assert (lo, hi) == pytest.approx((1 - opposite[1], 1 - opposite[0]), abs=2e-14)
+        assert lo <= hits / n <= hi
+        if not hits:
+            assert (1 - hi) ** n == pytest.approx(alpha / 5)
+        for endpoint, sign in ((lo, 1), (hi, -1)):
+            if (sign == 1 and not hits) or (sign == -1 and hits == n):
+                continue
+            best = max(
+                sign * t * hits - n * math.log1p(endpoint * math.expm1(sign * t))
+                for t in grid
+            )
+            limit = math.log(2 * len(grid) / (0.6 * alpha))
+            assert best <= limit + 1e-7
+            if 0 < hits < n:
+                assert best == pytest.approx(limit, abs=1e-7)
+
+
+def test_tilted_requires_stages_and_accepts_exact_only() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    opts = dict(expected="0", noise=0, shots_by_order=(1,))
+    with pytest.raises(ValueError, match="tilted requires target_width"):
+        qec.estimate_surgery_stratified(plan, tilted=True, **opts)
+    with pytest.raises(ValueError, match="tilted must be boolean"):
+        qec.estimate_surgery_stratified(plan, tilted=1, **opts)
+    result = qec.estimate_surgery_stratified(
+        plan, tilted=True, target_width=1e-10, **opts
+    )
+    assert result["target_met"] and result["total_shots"] == 1
+    assert result["stages"][0]["width"] == 0
+
+
+def test_tilted_near_cancellation_rounds_outward() -> None:
+    from decimal import Decimal, localcontext
+
+    from flagquantum.qec._surgery.sequential import _tilt_grid, _tilted_sequence
+
+    n = 2**53 - 1
+    grid = _tilt_grid(n)
+    lo, _ = _tilted_sequence(1, n, 0.05, grid)
+    with localcontext() as context:
+        context.prec = 80
+        cost = (Decimal(2 * len(grid)) / (Decimal("0.6") * Decimal(0.05))).ln()
+        exact = max(
+            (((t - cost) / n).exp() - 1) / (t.exp() - 1) for t in map(Decimal, grid)
+        )
+        assert 0 < Decimal(lo) <= exact

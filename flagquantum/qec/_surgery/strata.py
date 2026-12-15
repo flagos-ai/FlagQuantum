@@ -336,6 +336,7 @@ def estimate_surgery_stratified(
     adaptive: bool = False,
     target_width: float | None = None,
     auto_extend: bool = False,
+    tilted: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -375,6 +376,9 @@ def estimate_surgery_stratified(
         auto_extend: With target_width, extend the cutoff before sampling
             if the omitted tail exceeds the target. Share the original
             budget across all sampled orders, including the new ones.
+        tilted: With target_width, use fixed odds-ratio confidence sequences
+            and match the allocation heuristic to their error allowances.
+            This changes inference and allocation only, not the fault law.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -416,6 +420,10 @@ def estimate_surgery_stratified(
         raise ValueError("auto_extend must be boolean")
     if auto_extend and target_width is None:
         raise ValueError("auto_extend requires target_width")
+    if type(tilted) is not bool:
+        raise ValueError("tilted must be boolean")
+    if tilted and target_width is None:
+        raise ValueError("tilted requires target_width")
     bound_four = bound_four or direct_five
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
@@ -719,6 +727,7 @@ def estimate_surgery_stratified(
             alpha,
             target_width,
             lambda k, n, extra, stage: run_order(k, n, extra, stage=stage),
+            tilted=tilted,
         )
     return dict(
         strata=strata,

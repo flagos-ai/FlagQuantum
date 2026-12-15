@@ -13,7 +13,12 @@ if TYPE_CHECKING:
 
 
 def _allocate(
-    rows: list[_Row], remaining: int, alpha: float, *, extend: bool = False
+    rows: list[_Row],
+    remaining: int,
+    alpha: float,
+    *,
+    extend: bool = False,
+    tilts: int = 0,
 ) -> None:
     """Approximately minimize the sum of mass-weighted interval widths.
 
@@ -27,6 +32,11 @@ def _allocate(
 
     boundary = -math.log(alpha / 2)
     z = float(-ndtri(alpha / 2))
+    if tilts:
+        # Match the zero-hit limit and the quadratic log likelihood
+        # approximation for interior rates under the tilted tests.
+        boundary = math.log(5 / alpha)
+        z = math.sqrt(2 * math.log(2 * tilts / (0.6 * alpha)))
     scales = []
     for row in rows:
         hits = row["pilot_failures"]
