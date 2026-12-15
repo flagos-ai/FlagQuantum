@@ -31,6 +31,7 @@ from flagquantum.qec._surgery.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
+from flagquantum.qec._surgery.scheduling import _Route, _select
 from flagquantum.qec._surgery.sequential import _stages
 from flagquantum.qec._surgery.stream import _decode_ranges
 from flagquantum.qec._surgery.triples import _certify
@@ -151,6 +152,7 @@ class _Layout(_LanePlan):
     accelerators: dict[_Program, _AcceleratorReplay] | None = None
     decoder_device: str = "cpu"
 
+    route: _Route | None = None
     pipeline: bool = False
 
     def _warm(self, program: _Program) -> None:
@@ -197,6 +199,7 @@ class _Layout(_LanePlan):
         checked: list[int],
         *,
         packed_effects: bool = False,
+        host: bool = False,
     ) -> Callable[[], _Bits]:
         # Control mode propagates the Pauli frame without a dense logical state.
         vm = _Replay(
@@ -217,9 +220,9 @@ class _Layout(_LanePlan):
         vm.replay_caches = self.replay_caches
         vm.decoder_pool = self.decoder_pool
         vm.decoder_workers = self.decoder_workers
-        vm.accelerators = self.accelerators
+        vm.accelerators = None if host else self.accelerators
         vm.decoder_device = self.decoder_device
-        if self.pipeline:
+        if self.pipeline and not host:
             vm.prepare()
 
         def finish() -> _Bits:
@@ -363,6 +366,9 @@ def _directed_count(
 ) -> Callable[[], int]:
     # Directed strata have one deterministic wire and one final lane.
     # The exact no-fault rate includes any scheduled Pauli frame changes.
+    host = layout.route is not None and layout.route.bypass(len(bits))
+    if host and isinstance(bits, torch.Tensor):
+        bits = bits.cpu().numpy()
     if isinstance(bits, torch.Tensor) and layout.accelerators is not None:
         program, model = layout.models[0]
         matcher = _matcher(layout, program)
@@ -378,7 +384,9 @@ def _directed_count(
                 workers=layout.decoder_workers,
                 defer=layout.pipeline,
             )
-    finish = layout._replay_flips(plan, events, bits, [0], packed_effects=True)
+    finish = layout._replay_flips(
+        plan, events, bits, [0], packed_effects=True, host=host
+    )
     return lambda: int(np.count_nonzero(finish()[:, 0] ^ mismatch))
 
 
@@ -523,7 +531,7 @@ def estimate_surgery_stratified(
     confidence: float = 0.95,
     matching_backend: str = "pymatching",
     decoder_workers: int = 1,
-    decoder_device: Literal["cpu", "mps", "cuda", "flagos"] = "cpu",
+    decoder_device: Literal["cpu", "mps", "cuda", "flagos", "auto"] = "cpu",
     decoder_pipeline: bool = False,
     effect_backend: Literal["numpy", "flaggems"] = "numpy",
     window: int = 9,
@@ -592,6 +600,9 @@ def estimate_surgery_stratified(
             "cuda" (Triton on CUDA or ROCm), or "flagos" (Torch-FL and Triton) for
             byte-aligned native windows. decoder_workers limits CPU retries.
             Ambiguous and oversized syndromes replay on native CPU.
+            "auto" selects CPU, CUDA or Metal for fixed directed budgets
+            based on batch size, table reuse and observed native retries.
+            It requires native matching and keeps other workloads on CPU.
         decoder_pipeline: Overlap native retries with the next accelerator batch
             within a sampling group. Requires an accelerator.
         effect_backend: Select NumPy or strict FlagGems index_select for packed
@@ -680,8 +691,8 @@ def estimate_surgery_stratified(
         raise ValueError("decoder_workers must be between 1 and 10")
     if decoder_workers > 1 and matching_backend != "native":
         raise ValueError("multiple decoder_workers require native matching")
-    if decoder_device not in ("cpu", "mps", "cuda", "flagos"):
-        raise ValueError("decoder_device must be cpu, mps, cuda or flagos")
+    if decoder_device not in ("cpu", "mps", "cuda", "flagos", "auto"):
+        raise ValueError("decoder_device must be cpu, mps, cuda, flagos or auto")
     if effect_backend not in ("numpy", "flaggems"):
         raise ValueError("effect_backend must be numpy or flaggems")
     if decoder_device != "cpu" and matching_backend != "native":
@@ -690,7 +701,7 @@ def estimate_surgery_stratified(
         decoder_pipeline and decoder_device == "cpu"
     ):
         raise ValueError(
-            "decoder_pipeline must be boolean and requires mps or cuda or flagos when enabled"
+            "decoder_pipeline must be boolean and requires mps, cuda, flagos or auto when enabled"
         )
     events = list(_emit_instructions(plan))
     if any(
@@ -776,6 +787,7 @@ def estimate_surgery_stratified(
         if pool < exact.count(False):
             raise ValueError("auto_extend requires more shots for the expanded orders")
     four = None
+    directed_graph = None
     effects = None
     if (
         direct_four
@@ -788,10 +800,13 @@ def estimate_surgery_stratified(
         program, model = layout.models[0]
         effects = _effects(layout.models, len(p))
         if effects is not None:
-            four = _build_four(
+            directed_graph = (
                 program.graph.materialize()
                 if isinstance(program.graph, _NativeGraph)
-                else program.graph,
+                else program.graph
+            )
+            four = _build_four(
+                directed_graph,
                 model,
                 p,
                 certificate["lanes"][0]["windows"],
@@ -960,10 +975,29 @@ def estimate_surgery_stratified(
             sum(shots_by_order) + saved.extra, batch_shots, seed, confidence
         )
     strata: list[_Row] = saved.strata if saved is not None else []
+    if decoder_device == "auto":
+        # Sequential stopping and adaptive reallocation can spend much less
+        # on directed groups than their advertised maximum.
+        eligible = four is not None and not adaptive and target_width is None
+        rows = budgets[4] + (budgets[5] if five is not None else 0) if eligible else 0
+        route = layout.route = _select(
+            directed_graph if eligible else None,
+            layout.models[0][0].detector_widths if eligible else (),
+            window,
+            commit,
+            rows,
+            batch_shots,
+        )
+        decoder_device = (
+            route.matcher.device.type if route.matcher is not None else "cpu"
+        )
+        decoder_pipeline = decoder_pipeline and route.matcher is not None
     layout.pipeline = decoder_pipeline
     layout.decoder_workers = decoder_workers
     layout.decoder_device = decoder_device
     layout.accelerators = {} if decoder_device != "cpu" else None
+    if layout.route is not None and layout.route.matcher is not None:
+        layout.accelerators = {layout.models[0][0]: layout.route.matcher}
     effect_info: _Row = {}
     with (
         _effect_lookup(effects, effect_backend, effect_info, decoder_device) as lookup,
@@ -1075,6 +1109,12 @@ def estimate_surgery_stratified(
                     m.resident_retries for m in layout.accelerators.values()
                 ),
             )
+    if layout.route is not None:
+        device_info.update(
+            decoder_device=decoder_device,
+            decoder_auto_reason=layout.route.reason,
+            decoder_auto_cpu_records=layout.route.cpu_rows,
+        )
     return dict(
         **device_info,
         **effect_info,

@@ -2342,6 +2342,51 @@ CPU fallback and sampling. Large batches can amortize dispatch costs.
 Compare against native CPU decoding with the same sampling configuration
 and inspect the fallback fraction before selecting a device.
 
+#### Automatic decoder selection
+
+Set `decoder_device="auto"` with native matching to select CPU, CUDA
+or Metal. The default remains CPU. Explicit devices retain their original
+requirements and never switch to another device under this policy.
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, shots_by_order=(1, 32, 32, 64, 1048577),
+    direct_four=True, batch_shots=8192, seed=2041, matching_backend="native",
+    decoder_workers=4, decoder_device="auto", decoder_pipeline=True,
+)
+print(report["decoder_device"], report["decoder_auto_reason"],
+      report["decoder_auto_cpu_records"])
+```
+
+The initial policy targets a single deterministic lane with a successful
+directed fourth-order partition. It counts the fixed fourth-order budget
+and the fifth-order budget if the fifth-order partition succeeded.
+Adaptive reallocation, sequential stopping, other layouts and unavailable
+accelerators stay on CPU. A requested pipeline runs only when an accelerator
+is selected. Operator selection remains independent and explicit.
+
+| Device | Minimum batch size | Minimum directed rows with cached tables | Minimum directed rows without cached tables |
+| --- | ---: | ---: | ---: |
+| CUDA with Triton | 2,048 | 65,536 | 1,048,576 |
+| Metal | 8,192 | 65,536 | 1,048,576 |
+
+These are conservative heuristics informed by H800 and Apple M5 runs,
+not guaranteed crossover points. The cache check does not build tables
+or change hit counters. A CPU choice leaves an empty accelerator cache
+empty. Use an explicit GPU call to warm a smaller recurring workload.
+Automatic selection does not enable optional FlagOS or FlagGems providers.
+
+`decoder_device` reports the initial choice. `decoder_auto_reason` reports
+the initial decision, such as `small_workload`, `cold_tables`,
+`cached_tables` or `large_workload`. Before each directed batch, if at
+least 2,048 records have been submitted and at least 25% have required
+native retry, the remaining directed batches go straight to CPU.
+`decoder_auto_cpu_records` counts these bypassed rows only. They are
+excluded from `decoder_records` and `decoder_fallback_records`. A run
+that starts on CPU reports zero bypassed rows. The retry guard is a
+heuristic and does not persist across estimates. Kernel execution errors
+propagate to the caller.
+
 #### Reusing accelerator matching tables
 
 Metal and Triton reuse immutable pair distances, correction masks and

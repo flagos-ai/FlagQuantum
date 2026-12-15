@@ -86,6 +86,13 @@ class _PairCache:
             self.epoch += 1
             return released
 
+    def contains(self, key: _TableKey) -> bool:
+        """Inspect eligibility without changing LRU order or hit counters."""
+        root = cache_state.directory()
+        token = cache_state.generation(root, __version__)
+        with self.lock:
+            return _Generation(self.epoch, root, token, key) in self.entries
+
     def get(self, key: _TableKey, build: Callable[[], _DeviceTables]) -> _DeviceTables:
         root = cache_state.directory()
         token = cache_state.generation(root, __version__)
