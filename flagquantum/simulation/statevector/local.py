@@ -403,6 +403,16 @@ def _batched_kronecker_product(
     return product
 
 
+def _wide_hadamard(state: torch.Tensor) -> bool:
+    # Bound temporary storage on small CPU batches. Rounding 1/sqrt(2)
+    # before every product causes systematic norm loss in deep H networks.
+    return (
+        state.dtype == torch.complex64
+        and state.device.type == "cpu"
+        and state.numel() <= 4096
+    )
+
+
 def _apply_disjoint_dense_step(
     circuit: Circuit | _StatevectorWorkspace,
     step: _StatevectorDisjointDenseStep,
@@ -411,7 +421,13 @@ def _apply_disjoint_dense_step(
     rx_ry_rz_matrices: dict[int, torch.Tensor],
     rotation_matrices: dict[int, torch.Tensor],
     workspace: CPUStateWorkspace | None = None,
+    *,
+    initial_layer: bool = False,
 ) -> torch.Tensor:
+    # Preserve the initial product state rounding used by seeded optimizers.
+    # Widen subsequent H layers to limit accumulated norm loss.
+    # The large gradient path below applies matrices separately.
+    wide = not initial_layer and state.shape[0] < 64 and _wide_hadamard(state)
     matrices = tuple(
         _dense_region_matrix(
             circuit,
@@ -420,6 +436,7 @@ def _apply_disjoint_dense_step(
             parameter_bindings,
             rx_ry_rz_matrices,
             rotation_matrices,
+            wide_h=wide,
         )
         for region in step.regions
     )
@@ -447,6 +464,8 @@ def _apply_disjoint_dense_step(
             state = _apply_matrix(state, matrix, (wire,), circuit.n_qubits)
         return state
     matrix = _batched_kronecker_product(matrices, batch_size=state.shape[0])
+    if wide:
+        matrix = matrix.to(state.dtype)
     if workspace is None:
         return _apply_matrix(state, matrix, wires, circuit.n_qubits)
     return _apply_matrix(state, matrix, wires, circuit.n_qubits, workspace=workspace)
@@ -459,13 +478,20 @@ def _dense_region_matrix(
     parameter_bindings: tuple[torch.Tensor, ...] | None,
     rx_ry_rz_matrices: dict[int, torch.Tensor],
     rotation_matrices: dict[int, torch.Tensor],
+    *,
+    wide_h: bool = False,
 ) -> torch.Tensor:
     if isinstance(region, _StatevectorGateStep):
+        widen = (
+            wide_h
+            and region.instruction.matrix is None
+            and canonical_opcode(region.instruction.name) == "h"
+        )
         return _gate_matrix(
             region.instruction,
             bsz=state.shape[0],
             device=state.device,
-            dtype=state.dtype,
+            dtype=torch.complex128 if widen else state.dtype,
             parameter_bindings=parameter_bindings,
         )
     return _fused_step_matrix(
@@ -624,7 +650,7 @@ def _execute_statevector_program(
     cpu_workspace = CPUStateWorkspace.for_program(output, circuit.n_qubits)
     clifford_scratch: torch.Tensor | None = None
     cx_rzz_swap_scratch: torch.Tensor | None = None
-    for step in program:
+    for step_index, step in enumerate(program):
         workspace = cpu_workspace if owns_output else None
         if isinstance(step, _StatevectorCliffordMatchingStep):
             native_output, clifford_scratch = apply_native_clifford_matching(
@@ -742,6 +768,7 @@ def _execute_statevector_program(
                     batched_rx_ry_rz_matrices,
                     batched_rotation_matrices,
                     workspace=workspace,
+                    initial_layer=step_index == 0,
                 )
             owns_output = True
             continue
@@ -854,11 +881,12 @@ def _execute_statevector_program(
                     if dispatched is not None:
                         output = dispatched
                         continue
+            wide_h = not carries_matrix and name == "h" and _wide_hadamard(output)
             matrix = _gate_matrix(
                 instruction,
                 bsz=output.shape[0],
                 device=output.device,
-                dtype=output.dtype,
+                dtype=torch.complex128 if wide_h else output.dtype,
                 parameter_bindings=parameter_bindings,
             )
             if name == "ry" and not carries_matrix:
@@ -876,14 +904,16 @@ def _execute_statevector_program(
                     output = rotated
                     continue
             output = _apply_gate_matrix(
-                output,
+                output.to(torch.complex128) if wide_h else output,
                 matrix,
                 instruction.wires,
                 circuit.n_qubits,
                 uses_diagonal_kernel=_diagonal_region((instruction,)),
-                workspace=workspace,
+                workspace=None if wide_h else workspace,
                 layout=step.layout,
             )
+            if wide_h:
+                output = output.to(torch.complex64)
     return output
 
 
