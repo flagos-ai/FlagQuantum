@@ -14,12 +14,14 @@ from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
+from flagquantum.qec._surgery import cache_state as metrics
 from flagquantum.qec._surgery.channel import _channel
 from flagquantum.qec._surgery.graph_cache import _cached_graph, _NativeGraph
 from flagquantum.qec._surgery.stream import _Stream, _WindowCache
 from flagquantum.qec._surgery.template_cache import _Prepared, _Template
 from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
+from flagquantum.version import __version__
 
 if TYPE_CHECKING:
     import stim
@@ -188,6 +190,7 @@ class _ProgramCache:
     """Bounded process-local VM templates, with one compiler per pending key."""
 
     def __init__(self, limit: int = 12, budget: int = 131072) -> None:
+        self.epoch = 0
         self.limit = limit
         self.budget = budget
         self.retained = 0
@@ -202,12 +205,20 @@ class _ProgramCache:
         *,
         backend: str | None = None,
     ) -> _Program:
+        schedule = key
+        root = metrics.directory() if backend else None
+        token = metrics.generation(root, __version__)
         with self.lock:
+            epoch = self.epoch
+            if backend:
+                key = (epoch, root, token, schedule)
             if key in self.entries:
+                metrics.record("memory", "hits")
                 self.entries.move_to_end(key)
                 return self.entries[key][0]
             future = self.pending.get(key)
             owner = future is None
+            metrics.record("memory", "misses" if owner else "waits")
             if future is None:
                 future = self.pending[key] = Future()
         if not owner:
@@ -215,10 +226,16 @@ class _ProgramCache:
         # Independent keys compile concurrently. Never hold the cache lock
         # across Stim imports, graph generation or waiting on another worker.
         try:
-            template = _Template.for_job(key, backend) if backend is not None else None
+            template = (
+                _Template.for_job(schedule, backend) if backend is not None else None
+            )
             prepared = (
                 template.read(backend in ("native", "fused")) if template else None
             )
+            if template is not None:
+                metrics.record(
+                    "templates", "hits" if prepared is not None else "misses"
+                )
             if prepared is not None and backend is not None:
                 program = _Program.restore(prepared, backend)
             else:
@@ -238,14 +255,15 @@ class _ProgramCache:
                 if program.backend in ("native", "fused"):
                     program.idle = deque(maxlen=2)
                 with self.lock:
-                    while (
-                        len(self.entries) >= self.limit
-                        or self.retained + cost > self.budget
-                    ):
-                        _, (_, removed) = self.entries.popitem(last=False)
-                        self.retained -= removed
-                    self.entries[key] = (program, cost)
-                    self.retained += cost
+                    if epoch == self.epoch:
+                        while (
+                            len(self.entries) >= self.limit
+                            or self.retained + cost > self.budget
+                        ):
+                            _, (_, removed) = self.entries.popitem(last=False)
+                            self.retained -= removed
+                        self.entries[key] = (program, cost)
+                        self.retained += cost
             future.set_result(program)
             return program
         except BaseException as exc:

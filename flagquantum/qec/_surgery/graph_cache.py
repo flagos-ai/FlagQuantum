@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Protocol
 
+from flagquantum.qec._surgery import cache_state as metrics
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 from flagquantum.version import __version__
 
@@ -62,7 +63,11 @@ def _key(circuit: stim.Circuit, native: bool, noise: float) -> bytes:
         circuit.num_detectors,
         circuit.num_observables,
     )
-    return hashlib.sha256(repr(identity).encode() + _circuit_digest(circuit)).digest()
+    return hashlib.sha256(
+        repr(identity).encode()
+        + _circuit_digest(circuit)
+        + metrics.generation(metrics.directory(), __version__)
+    ).digest()
 
 
 _HEADER = struct.Struct("<4sI")
@@ -146,13 +151,15 @@ def _read_record(path: Path, key: bytes) -> bytes | None:
 def _read(
     path: Path, key: bytes, circuit: _Shape, direct: bool = False
 ) -> DecodingGraph | _NativeGraph | None:
+    graph = None
     payload = _read_record(path, key)
-    if payload is None:
-        return None
-    try:
-        return _decode(payload, circuit, direct)
-    except (ValueError, struct.error):
-        return None
+    if payload is not None:
+        try:
+            graph = _decode(payload, circuit, direct)
+        except (ValueError, struct.error):
+            pass
+    metrics.record("graphs", "hits" if graph is not None else "misses")
+    return graph
 
 
 def _write(path: Path, key: bytes, graph: DecodingGraph) -> bool:

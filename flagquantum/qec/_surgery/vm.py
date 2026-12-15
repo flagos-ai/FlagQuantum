@@ -159,26 +159,30 @@ class _Machine:
         _fault(block, self._mask(q), errors)
         self.state[rows] = block
 
+    def _gate_program(self, e: _Row) -> _Program:
+        kind = (
+            "h"
+            if e["stage"] == "rotate"
+            else ("cx" if len(e["wires"]) == 2 else "inject")
+        )
+        if kind not in self.programs:
+            self.programs[kind] = _programs.get(
+                ("gate", kind, self.d, self.noise),
+                lambda: _Program.gate(kind, self.d, self.noise),
+                backend="pymatching",
+            )
+        return self.programs[kind]
+
     def _syndrome(self, e: _Row, ctx: _Row) -> None:
         rows = ctx["rows"]
         self.counts["syndrome_rounds"] += len(rows) * e["rounds"]
         if self.control:
             return
         if e["stage"] in ("rotate", "prepare"):
-            kind = (
-                "h"
-                if e["stage"] == "rotate"
-                else ("cx" if len(e["wires"]) == 2 else "inject")
-            )
-            if kind not in self.programs:
-                self.programs[kind] = _programs.get(
-                    ("gate", kind, self.d, self.noise),
-                    lambda: _Program.gate(kind, self.d, self.noise),
-                    backend="pymatching",
-                )
+            program = self._gate_program(e)
             self.counts["probes"] += 1
             ctx["probe"] = _Probe(
-                self.programs[kind],
+                program,
                 len(rows),
                 self.seed + self.counts["probes"],
                 self.window,
@@ -344,6 +348,40 @@ class _Machine:
         return out
 
 
+def _validate_decoder(
+    plan: _Row,
+    mode: str,
+    matching_backend: str,
+    shots: int,
+    seed: int,
+    window: int,
+    commit: int,
+    noise: float,
+) -> None:
+    if matching_backend not in ("pymatching", "native", "fused") or (
+        matching_backend in ("native", "fused") and mode != "hybrid"
+    ):
+        raise ValueError("native or fused matching_backend requires hybrid mode")
+    if mode not in ("statevector", "control", "continuous", "parallel", "hybrid"):
+        raise ValueError("unknown VM mode")
+    if any(type(v) is not int for v in (shots, seed, window, commit)) or not (
+        1 <= shots <= 100000 and 0 <= seed < 2**63 and 1 <= commit < window
+    ):
+        raise ValueError("invalid shot count, seed or decoder window")
+    if (
+        type(noise) not in (int, float)
+        or not 0 <= noise < 0.01
+        or (mode == "control" and noise)
+    ):
+        raise ValueError("invalid noise for VM mode")
+    if mode not in ("control", "hybrid") and (
+        plan["logical_qubits"] > 10 or shots * (1 << plan["logical_qubits"]) > 2**21
+    ):
+        raise CapabilityError(
+            "statevector VM supports up to ten wires and 2**21 amplitudes across shots"
+        )
+
+
 def run_surgery_vm(
     plan: _Row,
     events: Iterable[_Row] | None = None,
@@ -395,28 +433,7 @@ def run_surgery_vm(
     Output samples are conditional on completing every delivery.
     Fault addresses use lowered gate indices and gate-local register names.
     """
-    if matching_backend not in ("pymatching", "native", "fused") or (
-        matching_backend in ("native", "fused") and mode != "hybrid"
-    ):
-        raise ValueError("native or fused matching_backend requires hybrid mode")
-    if mode not in ("statevector", "control", "continuous", "parallel", "hybrid"):
-        raise ValueError("unknown VM mode")
-    if any(type(v) is not int for v in (shots, seed, window, commit)) or not (
-        1 <= shots <= 100000 and 0 <= seed < 2**63 and 1 <= commit < window
-    ):
-        raise ValueError("invalid shot count, seed or decoder window")
-    if (
-        type(noise) not in (int, float)
-        or not 0 <= noise < 0.01
-        or (mode == "control" and noise)
-    ):
-        raise ValueError("invalid noise for VM mode")
-    if mode not in ("control", "hybrid") and (
-        plan["logical_qubits"] > 10 or shots * (1 << plan["logical_qubits"]) > 2**21
-    ):
-        raise CapabilityError(
-            "statevector VM supports up to ten wires and 2**21 amplitudes across shots"
-        )
+    _validate_decoder(plan, mode, matching_backend, shots, seed, window, commit, noise)
     if type(workers) is not int or not 1 <= workers <= 10:
         raise ValueError("workers must be between 1 and 10")
     if type(pooled) is not bool or (pooled and factory_noise is None):

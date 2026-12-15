@@ -11,6 +11,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from flagquantum.qec._surgery import cache_state as metrics
 from flagquantum.qec._surgery import graph_cache as disk
 from flagquantum.qec.dem.graph import DecodingGraph
 
@@ -64,7 +65,13 @@ class _Template:
             backend,
             schedule,
         )
-        return cls(Path(root), hashlib.sha256(repr(identity).encode()).digest())
+        return cls(
+            Path(root),
+            hashlib.sha256(
+                repr(identity).encode()
+                + metrics.generation(Path(root), disk.__version__)
+            ).digest(),
+        )
 
     @property
     def path(self) -> Path:

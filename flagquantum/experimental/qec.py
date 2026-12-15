@@ -1,5 +1,10 @@
 """Experimental QEC entry points; implementations belong to QEC."""
 
+from flagquantum.qec._surgery.cache import (
+    invalidate_surgery_cache as invalidate_surgery_cache,
+)
+from flagquantum.qec._surgery.cache import precompile_surgery as precompile_surgery
+from flagquantum.qec._surgery.cache import surgery_cache_info as surgery_cache_info
 from flagquantum.qec._surgery.design import (
     optimize_surgery_resources as optimize_surgery_resources,
 )
@@ -33,6 +38,9 @@ __all__ = (
     "run_stim_matching_experiment",
     "run_surgery",
     "run_surgery_vm",
+    "surgery_cache_info",
+    "invalidate_surgery_cache",
+    "precompile_surgery",
     "select_surgery_distance",
     "optimize_surgery",
     "estimate_surgery_resources",

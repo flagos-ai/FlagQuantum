@@ -2933,3 +2933,52 @@ imports and plan construction. Process time also includes those steps,
 result hashing, communication and shutdown. First writers pay for
 serialization. The measurements cover five reloads per configuration
 on one CPU host and do not imply a hardware feedback deadline.
+
+### Precompile and inspect a static VM plan
+
+Use the experimental entry points with the same mode, backend, noise
+and window settings as the execution. Both calls default to statevector
+mode with PyMatching. The example assumes a compiled execution plan.
+
+```python
+from flagquantum.experimental import qec
+
+options = dict(mode="hybrid", matching_backend="native", noise=0.001,
+               window=9, commit=3)
+warm = qec.precompile_surgery(plan, **options)
+before = qec.surgery_cache_info()
+result = qec.run_surgery_vm(plan, shots=32, seed=51, **options)
+after = qec.surgery_cache_info()
+print(warm, after["memory"]["hits"] - before["memory"]["hits"])
+print(after["templates"], after["graphs"])
+
+# Retire this release when its compiled data should be rebuilt.
+qec.invalidate_surgery_cache(version=after["version"])
+```
+
+Planning visits both outcomes of guarded Y operations without sampling
+shots. Control mode has no decoder programs. The request count includes
+repeated lane lookups. Statevector mode requests each gate kind once.
+Retained native and fused programs also prepare decoder windows. Fused
+programs prepare the embedded frame plan. PyMatching creates its matchers
+during execution. Large plans can evict earlier programs, and controller
+or factory retiming can introduce histories absent from the static plan.
+
+Lookup counters accumulate in the current process across directories and
+invalidations. Each layer reports hits divided by hits plus misses, or
+null before the first lookup. Concurrent callers waiting for a pending
+compile count as waits. A memory hit bypasses both disk layers. A
+template hit requires a valid referenced graph. Memory units sum edges,
+detectors and rounds. File and byte counts include all occupied slots in
+the configured directory, including obsolete records. These counts can
+change while other workers publish files.
+
+Invalidation matches an exact FlagQuantum version. For the running
+version it releases local retained programs. In a configured directory
+it atomically changes that version's generation marker. Processes using
+this protocol observe the change on subsequent lookups. Active work
+can finish. Without a directory only the calling process is affected.
+Old slots are overwritten during normal replacement. To reclaim space
+immediately, stop writers and remove the two cache subdirectories. Keep
+generation markers while records remain. Older builds that predate
+generation markers cannot honor this operation.

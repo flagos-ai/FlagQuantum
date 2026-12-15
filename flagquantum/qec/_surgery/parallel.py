@@ -19,11 +19,12 @@ class _Parallel(_Continuous):
         super().__init__(plan, *args, **kwargs)
         # Stim initializes its NumPy binding lazily on the first array read.
         # Do this on the dispatcher to avoid concurrent native import locks.
-        import stim
+        if not self.control:
+            import stim
 
-        init = stim.FlipSimulator(batch_size=1, seed=0)
-        init.do(stim.Circuit("DETECTOR"))
-        init.get_detector_flips(detector_index=0)
+            init = stim.FlipSimulator(batch_size=1, seed=0)
+            init.do(stim.Circuit("DETECTOR"))
+            init.get_detector_flips(detector_index=0)
         self.end = plan["cycles"]
         self.peak = plan["peak_parallel"]
         self.covered = [0] * self.n
@@ -53,6 +54,11 @@ class _Parallel(_Continuous):
         local = [
             dict(e, wires=[wires.index(q) for q in e.get("wires", ())]) for e in events
         ]
+        return self._enqueue(local, wires, rows, inject)
+
+    def _enqueue(
+        self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
+    ) -> Future | None:
         self.counts["probes"] += 1
         job = self.pool.submit(
             self._decode,
@@ -152,10 +158,13 @@ class _Parallel(_Continuous):
             result = super().execute(events, workers)
         return dict(result, workers=workers, peak_parallel=self.peak)
 
-    def result(self) -> _Row:
+    def _flush_lanes(self) -> None:
         for q in range(self.n):
             self._pad(q, self.end)
             self._submit((q,), self.lanes[q], self.rows)
+
+    def result(self) -> _Row:
+        self._flush_lanes()
         self._drain(tuple(range(self.n)))
         if any(total != self.end * self.shots for total in self.covered) or (
             self.counts["wire_shot_cycles"] != self.n * self.end * self.shots
