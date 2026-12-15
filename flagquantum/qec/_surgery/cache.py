@@ -17,7 +17,7 @@ from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
 )
-from flagquantum.qec._surgery.pair_cache import _pair_tables
+from flagquantum.qec._surgery.pair_cache import _decision_tables, _pair_tables
 from flagquantum.qec._surgery.parallel import _Parallel
 from flagquantum.qec._surgery.preparation import _preparations
 from flagquantum.qec._surgery.probe import _Program, _programs
@@ -56,6 +56,7 @@ def surgery_cache_info() -> _Row:
         JSON-ready counts, capacity limits and hit fractions. Waiters are
         separate from lookups. An unused layer has a null hit fraction.
         The accelerator_tables layer counts retained pair and plan tensor bytes.
+        The decision_tables layer counts stream-local native decision tables.
         The sampling_tables layer counts retained CUDA sampling tensor bytes.
         The proof_sampling_tables layer counts CUDA tables with eight-edge proofs.
         The preparations layer counts host certificate and directed law storage.
@@ -78,6 +79,7 @@ def surgery_cache_info() -> _Row:
         version=__version__,
         memory=memory,
         accelerator_tables=_pair_tables.info(),
+        decision_tables=_decision_tables.info(),
         preparations=_preparations.info(),
         sampling_tables=_sampling_tables.info(),
         proof_sampling_tables=_proof_sampling_tables.info(),
@@ -116,6 +118,7 @@ def invalidate_surgery_cache(*, version: str) -> _Row:
             _programs.clear()
             + _proofs.clear()
             + _pair_tables.clear()
+            + _decision_tables.clear()
             + _preparations.clear()
             + _sampling_tables.clear()
             + _proof_sampling_tables.clear()

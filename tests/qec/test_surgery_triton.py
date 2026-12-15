@@ -559,7 +559,14 @@ def test_decision_table_compares_full_rows_and_isolates_streams() -> None:
 
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_count_reuses_native_bit_without_reusing_actual_or_baseline() -> None:
+def test_count_reuses_native_bit_without_reusing_actual_or_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.experimental import qec
+    from flagquantum.qec._surgery.pair_cache import _decision_tables
+
+    monkeypatch.delenv("FQ_SURGERY_CACHE_DIR", raising=False)
+    _decision_tables.clear()
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
@@ -581,10 +588,30 @@ def test_count_reuses_native_bit_without_reusing_actual_or_baseline() -> None:
     assert count(0) == 4096 * (1 - expected)
     assert count(1) == 4096 * expected
     assert replay.fallback == 4096 and replay.device_counted == 8192
-    # Independent matchers share immutable path tables only.
+    # A fresh matcher attaches the shared table lazily.
     fresh = _TritonReplay(_two_squares(), (8,), 2, 1)
     assert fresh._decisions is None
     assert fresh.pairs is replay.pairs
+    assert fresh.submit_count(
+        packed, 0, pool=None, workers=1, defer=False
+    )() == 4096 * (1 - expected)
+    assert fresh.fallback == 0 and fresh._decisions is replay._decisions
+    info = qec.surgery_cache_info()
+    assert info["decision_tables"]["bytes"] == 32768 * 6
+    data = packed[:, :1].contiguous()
+    changed = _TritonReplay(_square(), (8,), 2, 1)
+    assert changed._decision_table(data, create=False) is None
+    with torch.cuda.stream(torch.cuda.Stream()):
+        other = _TritonReplay(_two_squares(), (8,), 2, 1)
+        assert other._decision_table(data, create=False) is None
+    qec.invalidate_surgery_cache(version=info["version"])
+    assert qec.surgery_cache_info()["decision_tables"]["entries"] == 0
+    cold = _TritonReplay(_two_squares(), (8,), 2, 1)
+    assert cold.submit_count(packed, 0, pool=None, workers=1, defer=False)() == 4096 * (
+        1 - expected
+    )
+    assert cold.fallback == 4096
+    assert cold._decisions is not replay._decisions
     single = replay.submit_count(packed[:1], 0, pool=None, workers=1, defer=False)
     single()
     assert replay.fallback == 4097

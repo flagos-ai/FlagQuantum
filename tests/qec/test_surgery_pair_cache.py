@@ -152,3 +152,26 @@ def test_count_mask_is_charged_to_matching_table_budget() -> None:
     store = _PairCache(budget=17)
     assert store.get(_key(), lambda: tables) is tables
     assert store.info()["bytes"] == 0
+
+
+def test_decision_table_retention_and_generation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from flagquantum.qec._surgery.byte_cache import _ByteCache
+
+    store = _ByteCache(limit=3, budget=2 * _value().size)
+    monkeypatch.setattr(cache, "_decision_tables", store)
+    monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
+    first = store.get("first", _value)
+    store.get("second", _value)
+    assert store.get("first", _value) is first
+    store.get("third", _value)
+    assert not store.contains("second")
+    info = qec.surgery_cache_info()
+    assert info["decision_tables"]["evictions"] == 1
+    qec.invalidate_surgery_cache(version="other")
+    assert store.contains("first")
+    cache_state.rotate(tmp_path, info["version"])
+    assert not store.contains("first")
+    qec.invalidate_surgery_cache(version=info["version"])
+    assert store.info()["bytes"] == 0

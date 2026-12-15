@@ -2579,22 +2579,31 @@ keep all detectors. The host mask only reduces retry work and does
 not affect which rows are sent back by the device.
 
 For projected CUDA counts with at least 4096 records per batch and
-up to 256 detector bytes per record, a matcher can reuse native
-decisions within one estimate. After a CPU retry completes, it stores
-the projected detector bytes and the predicted observable 1 bit on
-the GPU. A subsequent unresolved row must match every projected byte
-before the GPU can use that bit. Hash collisions can evict entries.
-The current record supplies its own actual frame and baseline. Full
-predictions, small batches and other CUDA streams bypass this table.
+up to 256 detector bytes per record, matchers can reuse native decisions
+across estimates, including runs with different seeds. On the first
+eligible CPU retry, a cold matcher allocates a table on the GPU. It
+stores the projected detector bytes and the predicted observable 1 bit.
+A subsequent unresolved row must match every projected byte before the
+GPU can use that bit. Hash collisions can evict entries. The current
+record supplies its own actual frame and baseline. Full predictions
+and small batches bypass this table.
 
-The table is local to the matcher and its creating stream. It holds
-32,768 slots and an array of writer indices, allocated on the first
-eligible retry. At 90 detector bytes this uses 2.97 MiB per matcher.
-Its contents are independent of the immutable shared path tables and
-are released with the matcher. A hit counts as a device decision.
-The number of CPU retries can therefore vary with device assignment
-and when prior batches finish. First occurrences and misses still use
-the native decoder, including its handling of equal-cost choices.
+Sharing requires the same process, device, CUDA stream, decoding graph,
+round widths, window, commit length, edge budget and projection mask.
+A matcher skips its attached table on other streams. A row hit counts
+as a device decision. CPU retry counts can vary with device assignment,
+previous estimates and when prior batches finish. Misses still use the
+native decoder, including its handling of equal-cost choices.
+
+Each table has 32,768 slots and an array of writer indices. At 90
+detector bytes these tensors use 2.97 MiB. The process retains up to
+four tables within a separate 16 MiB LRU budget. The
+`decision_tables` entry in `qec.surgery_cache_info()` reports table
+lookups and retained tensor bytes. Its hit count measures table reuse,
+not individual row matches. Calling `qec.invalidate_surgery_cache`
+with the current version clears local cache references. Active matchers
+can finish with tables they still hold, even after eviction. Persistent
+workers have their own caches, released when the pool closes.
 
 The shared path table stores one representative frame for each pair
 and up to two XOR differences from that frame. A single difference

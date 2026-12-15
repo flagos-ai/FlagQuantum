@@ -16,7 +16,12 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.pair_cache import _DeviceTables, _pair_tables, _TableKey
+from flagquantum.qec._surgery.pair_cache import (
+    _decision_tables,
+    _DeviceTables,
+    _pair_tables,
+    _TableKey,
+)
 from flagquantum.qec._surgery.stream import (
     _decode_ranges,
     _Stream,
@@ -235,6 +240,7 @@ class _AcceleratorReplay(ABC):
         self.cache = retry_cache if retry_cache is not None else _WindowCache(graph)
         self.device = self._prepare()
         key = _TableKey(graph, tuple(widths), window, commit, self.device)
+        self._table_key = key
         tables = _pair_tables.get(key, lambda: self._upload(host_tables))
         self._decisions: _Decisions | None = None
         self.count_mask = tables.count_mask
@@ -385,6 +391,21 @@ class _AcceleratorReplay(ABC):
         values = _decode_ranges(retry, decode, pool, workers, minimum=48)
         return lambda: values
 
+    def _decision_table(self, data: torch.Tensor, *, create: bool) -> _Decisions | None:
+        """Attach a warm table immediately, or wait for the first native retry."""
+        if self._decisions is None:
+            from .triton_decisions import _Decisions
+
+            key = (
+                self._table_key,
+                self.cache.edge_budget,
+                self.retry_mask.tobytes(),
+                torch.cuda.current_stream(data.device),
+            )
+            if create or _decision_tables.contains(key):
+                self._decisions = _decision_tables.get(key, lambda: _Decisions(data))
+        return self._decisions
+
     def submit_count(
         self,
         packed: torch.Tensor,
@@ -428,7 +449,7 @@ class _AcceleratorReplay(ABC):
             and len(data) >= 4096
         )
         if eligible:
-            decisions = self._decisions
+            decisions = self._decision_table(data, create=False)
             if decisions is not None:
                 decisions.lookup(data, raw)
         missing = raw < 0
@@ -455,9 +476,7 @@ class _AcceleratorReplay(ABC):
         ).flatten()
         retry = torch.index_select(packed, 0, indices).cpu().numpy()
         if eligible and decisions is None:
-            from .triton_decisions import _Decisions
-
-            decisions = self._decisions = _Decisions(data)
+            decisions = self._decision_table(data, create=True)
         actual = (retry[:, width] >> 1) & 1
         join = self._schedule_retry(
             np.ascontiguousarray(retry[:, :width]),

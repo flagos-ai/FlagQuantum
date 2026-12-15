@@ -1,4 +1,4 @@
-"""Bounded process-local storage for immutable accelerator matching tables."""
+"""Bounded process-local storage for accelerator matching tables."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from flagquantum.qec._surgery.byte_cache import _ByteCache
 if TYPE_CHECKING:
     import torch
 
+    from flagquantum.qec._surgery.triton_decisions import _Decisions
     from flagquantum.qec.dem.graph import DecodingGraph
 
 
@@ -45,3 +46,7 @@ class _PairCache(_ByteCache[_DeviceTables]):
 
 
 _pair_tables = _PairCache()
+
+# Mutable native decisions are scoped to one stream and have their own
+# budget. Keep Triton optional for CPU and Metal callers.
+_decision_tables: _ByteCache[_Decisions] = _ByteCache(limit=4, budget=16 * 1024**2)

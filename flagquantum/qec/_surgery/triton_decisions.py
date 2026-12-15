@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from threading import Lock
+
 import numpy as np
 import torch
 import triton
@@ -61,9 +63,10 @@ def _publish(
 
 
 class _Decisions:
-    """One bounded table per matcher, restricted to its creating stream."""
+    """Bounded native results shared only on their creating CUDA stream."""
 
     def __init__(self, data: torch.Tensor, slots: int = 32768):
+        self._lock = Lock()
         self.stream = torch.cuda.current_stream(data.device)
         self.width = data.shape[1]
         self.slots = slots
@@ -73,8 +76,14 @@ class _Decisions:
         )
         self.owners = torch.empty(slots, device=data.device, dtype=torch.int32)
 
+    @property
+    def size(self) -> int:
+        return self.table.nbytes + self.owners.nbytes
+
     def lookup(self, data: torch.Tensor, raw: torch.Tensor) -> None:
-        if torch.cuda.current_stream(data.device) == self.stream:
+        if torch.cuda.current_stream(data.device) != self.stream:
+            return
+        with self._lock:
             _lookup[(len(data),)](
                 data, raw, self.table, self.width, self.block, self.slots, num_warps=1
             )
@@ -93,15 +102,19 @@ class _Decisions:
         np.bitwise_and(retry[:, :-1], mask, out=entries[:, :-1])
         entries[:, -1] = predicted + 1
         source = torch.from_numpy(entries).to(self.table.device, non_blocking=True)
-        self.owners.fill_(-1)
-        for write in (False, True):
-            _publish[(len(source),)](
-                source,
-                self.table,
-                self.owners,
-                self.width,
-                self.block,
-                self.slots,
-                write,
-                num_warps=1,
-            )
+        # Different host threads can enqueue work on the same stream.
+        # Submit the reset, writer election and publication together.
+        # Stream ordering then protects readers without a device barrier.
+        with self._lock:
+            self.owners.fill_(-1)
+            for write in (False, True):
+                _publish[(len(source),)](
+                    source,
+                    self.table,
+                    self.owners,
+                    self.width,
+                    self.block,
+                    self.slots,
+                    write,
+                    num_warps=1,
+                )
