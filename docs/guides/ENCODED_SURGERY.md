@@ -2261,6 +2261,51 @@ memory use, and small batches may run faster serially. Keep the same
 `batch_shots` when resuming a checkpoint. The worker limit may change
 because it affects only decoding after random draws.
 
+#### Experimental Apple GPU matching
+
+For short, byte-aligned windows, use the Metal device with the native
+backend. This requires a PyTorch build with `torch.mps.compile_shader`,
+an available Apple GPU and the native Sparse Blossom extension. Keep
+`decoder_workers=1`. The CPU remains the default.
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, shots_by_order=(1, 256, 256, 2048, 65536),
+    matching_backend="native", decoder_device="mps", batch_shots=2048,
+    certify_triples=True, seed=2041,
+)
+print(report["decoder_records"], report["decoder_fallback_records"])
+```
+
+Use a compatible plan such as a distance-seven two-H execution with
+window 9 and commit 3. The counts refer to lane records processed in
+this invocation, including any pilots. A resumed estimate excludes
+previously completed stages from these two counters.
+
+The CPU precomputes shortest paths for each clipped window using the
+native integer cost scale. Each path carries the XOR of committed
+observable labels and future detector toggles. A Metal thread processes
+one trajectory in causal window order. Within each connected component
+of the graph without the shared boundary, it minimizes over pairings by
+subset dynamic programming. Pair paths can pass through the boundary,
+and an odd defect count adds a boundary endpoint. A tie with conflicting
+frame updates, an unresolved cost, more than eight defects in a component
+or more than 32 defects in a window sends the original trajectory back
+to native CPU decoding. The fallback starts with an unmodified record.
+
+Unsupported graph shapes raise an error. Each detector round must
+contain a multiple of eight bits. The implementation supports 1 to 30
+observables and positive quantized edge weights. In each window the
+observable bits followed by the span of carried detector positions from
+the commit cut must fit in 64 bits. The sum of squared window sizes
+(including one boundary per window) is capped at four million pair
+entries per program. Each entry occupies 16 bytes on device.
+
+Measure end-to-end time including table preparation, GPU transfers,
+CPU fallback and sampling. Large batches can amortize dispatch costs.
+Compare against native CPU decoding with the same sampling configuration
+and inspect the fallback fraction before selecting a device.
+
 For an end-to-end comparison, use identical per-order budgets, seed,
 noise, window, commit, batch size and sampling options. Keep separate
 checkpoints for different backends. Inspect `triple_certificate`,

@@ -35,6 +35,7 @@ from flagquantum.qec._surgery.vm import _Row, _validate_decoder
 if TYPE_CHECKING:
     import stim
 
+    from flagquantum.qec._surgery.metal import _MetalReplay
     from flagquantum.qec._surgery.stream import _WindowCache
 
 _Bits = NDArray[np.uint8]
@@ -143,6 +144,7 @@ class _Layout(_LanePlan):
     replay_caches: dict[_Program, _WindowCache]
     decoder_pool: ThreadPoolExecutor | None
     decoder_workers: int
+    metal: dict[_Program, _MetalReplay] | None = None
 
     def _warm(self, program: _Program) -> None:
         # Sequential replay batches share compiled windows, never a live
@@ -185,6 +187,7 @@ class _Layout(_LanePlan):
         vm.replay_caches = self.replay_caches
         vm.decoder_pool = self.decoder_pool
         vm.decoder_workers = self.decoder_workers
+        vm.metal = self.metal
         for event in events:
             vm.dispatch(event)
         vm.result()
@@ -201,6 +204,7 @@ class _Replay(_DecodingVM):
     replay_caches: dict[_Program, _WindowCache]
     decoder_pool: ThreadPoolExecutor | None
     decoder_workers: int
+    metal: dict[_Program, _MetalReplay] | None = None
     packed_effects = False
     cursor = 0
     offset = 0
@@ -208,6 +212,17 @@ class _Replay(_DecodingVM):
     def _predict(
         self, program: _Program, events: _Bits, packed: bool, replay_cache: _WindowCache
     ) -> _Bits:
+        if self.metal is not None:
+            from flagquantum.qec._surgery.metal import _MetalReplay
+
+            if program not in self.metal:
+                graph = program.graph
+                if isinstance(graph, _NativeGraph):
+                    graph = graph.materialize()
+                self.metal[program] = _MetalReplay(
+                    graph, program.detector_widths, self.window, self.commit
+                )
+            return self.metal[program].decode(events)[0]
         # Native single-shot streams use a different component shortcut.
         # Keep multi-shot slices at least two rows wide, including the tail.
         parts = min(self.decoder_workers, len(events) // 2)
@@ -393,6 +408,7 @@ def estimate_surgery_stratified(
     confidence: float = 0.95,
     matching_backend: str = "pymatching",
     decoder_workers: int = 1,
+    decoder_device: Literal["cpu", "mps"] = "cpu",
     window: int = 9,
     commit: int = 3,
 ) -> _Row:
@@ -455,6 +471,9 @@ def estimate_surgery_stratified(
         decoder_workers: Maximum native decoding threads (1 through 10).
             Sampling and logical frame updates stay on the calling thread.
             May change on resume without changing the random streams.
+        decoder_device: Use "cpu" by default or experimental "mps" for
+            byte-aligned native windows with one CPU fallback worker.
+            Ambiguous and oversized syndromes replay on native CPU.
         window: Decoder window in rounds.
         commit: Committed rounds per decision.
 
@@ -470,6 +489,8 @@ def estimate_surgery_stratified(
         the initial tail. shots_by_order preserves the original request.
         After an extension, extra_shots reports the cumulative increase.
         total_shots and the stage history include all restored work.
+        With mps, decoder_records and decoder_fallback_records count lane
+        records processed in this invocation, excluding restored work.
     """
     import stim
 
@@ -537,6 +558,12 @@ def estimate_surgery_stratified(
         raise ValueError("decoder_workers must be between 1 and 10")
     if decoder_workers > 1 and matching_backend != "native":
         raise ValueError("multiple decoder_workers require native matching")
+    if decoder_device not in ("cpu", "mps"):
+        raise ValueError("decoder_device must be cpu or mps")
+    if decoder_device == "mps" and (
+        matching_backend != "native" or decoder_workers != 1
+    ):
+        raise ValueError("mps requires native matching and decoder_workers=1")
     events = list(_emit_instructions(plan))
     if any(
         e["guard"]
@@ -804,6 +831,7 @@ def estimate_surgery_stratified(
         )
     strata: list[_Row] = saved.strata if saved is not None else []
     layout.decoder_workers = decoder_workers
+    layout.metal = {} if decoder_device == "mps" else None
     with (
         ThreadPoolExecutor(
             max_workers=decoder_workers, thread_name_prefix="surgery-decode"
@@ -889,7 +917,15 @@ def estimate_surgery_stratified(
             if saved is not None and saved.extra:
                 pool += saved.extra
                 sequential["extra_shots"] = saved.extra
+    device_info = {}
+    if layout.metal is not None:
+        device_info = dict(
+            decoder_device="mps",
+            decoder_records=sum(m.records for m in layout.metal.values()),
+            decoder_fallback_records=sum(m.fallback for m in layout.metal.values()),
+        )
     return dict(
+        **device_info,
         strata=strata,
         **(
             {
