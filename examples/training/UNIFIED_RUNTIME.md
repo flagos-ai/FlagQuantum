@@ -175,6 +175,43 @@ weights and the measured endpoints. An empty list means this estimate
 did not use other configurations. Latency can change sharply at batch
 boundaries. Check new regions with direct trials.
 
+### Budgeting calibration across launches
+
+Pass `--expected-runs N` before the workflow separator. Count the
+current launch and subsequent independent launches of the same job
+in the next 24 hours, within the lifetime of a new probe result. The
+default is one. For four planned commands pass 4, 3, 2 and 1 in turn.
+This hint does not launch extra work. The separate `--repeat` option
+reuses a worker group within one command. Such batches remain outside
+active calibration.
+
+A valid cached probe is free to reuse. For a new probe the scheduler
+uses the median of up to five recent successful measurements from
+verified jobs with the same fixed workload and environment. Probe costs
+can come from different sparse shot counts because the probe itself
+uses a fixed sample count. Cost history lasts seven days. A cache hit
+never counts as a new measurement. With no measurements the scheduler
+budgets the 60-second timeout. To supply your own estimate, use
+`--probe-cost-seconds` with a positive finite number up to 86400. It
+overrides the estimate without changing the actual timeout.
+
+For each reference the scheduler estimates the seconds saved if
+switching from the initial worker count to the other count would
+improve latency under the 8% rule. It averages those opportunities
+using the existing similarity weights and multiplies by the number
+of remaining launches. A fresh measurement requires projected savings
+strictly greater than the estimated cost and all the risk checks below.
+This assumes future launches can benefit from correcting a decision.
+Actual measurements and changing load may change later decisions.
+
+Inspect `economics.action` in receipt.json. The values are `skip_cost`,
+`probe` or `reuse`. A null economics field means there was no economic
+decision. For a fresh probe or a cost skip, `minimum_runs` gives the
+first profitable integer horizon, or null for zero opportunity.
+`projected_net_seconds` is the modeled gain after subtracting one probe.
+To measure actual savings compare complete commands under independent
+histories. Do not add the projections of overlapping horizons.
+
 ### Bounded calibration for uncertain decisions
 
 The launcher defaults to `--probe auto`. Use `--probe off` before

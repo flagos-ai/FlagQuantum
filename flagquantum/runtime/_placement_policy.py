@@ -335,3 +335,66 @@ def calibrated_times(
         raise ValidationError("unstable sparse probe")
     # Only the data-parallel part scales with the number of workers.
     return a + delta, b + delta / 2
+
+
+@dataclass(frozen=True)
+class ProbeBudget:
+    """Wall-time estimate for buying new evidence, excluding free cache hits."""
+
+    expected_runs: int
+    cost_seconds: float
+    cost_source: str
+    opportunity_per_run: float
+    projected_savings_seconds: float
+    projected_net_seconds: float
+    minimum_runs: int | None
+    allow_new: bool
+
+
+def probe_budget(
+    plan: Placement,
+    shots: int,
+    *,
+    expected_runs: int,
+    costs: Sequence[float] = (),
+    cost_hint: float | None = None,
+) -> ProbeBudget:
+    """Estimate the benefit of correcting the current choice across nearby workloads.
+
+    For each reference, count only the time recoverable by moving to
+    the other eligible width under the existing 8% rule. Similarity weights
+    are a planning heuristic. They are not calibrated probabilities.
+    """
+    if type(expected_runs) is not int or not 1 <= expected_runs <= 1_000_000:
+        raise ValidationError("expected runs must be an integer in 1..1000000")
+    if cost_hint is not None and not _valid(cost_hint):
+        raise ValidationError("probe cost must be finite and in (0, 86400]")
+    recent = [t for t in costs if _valid(t)][-5:]
+    if cost_hint is not None:
+        cost, source = float(cost_hint), "explicit"
+    elif recent:
+        cost, source = float(median(recent)), "recent_median"
+    else:
+        cost, source = 60.0, "timeout_fallback"
+
+    gain = 0.0
+    for neighbor in plan.neighbors:
+        a, b = _transfer(shots, (Neighbor(neighbor.workload, 1.0, neighbor.sources),))
+        if len(plan.devices) == 1 and b <= 0.92 * a:
+            gain += neighbor.weight * (a - b)
+        elif len(plan.devices) == 2 and a < b:
+            gain += neighbor.weight * (b - a)
+    projected = gain * expected_runs
+    minimum = (
+        math.floor(cost / gain) + 1 if gain > 0 and math.isfinite(cost / gain) else None
+    )
+    return ProbeBudget(
+        expected_runs,
+        cost,
+        source,
+        gain,
+        projected,
+        projected - cost,
+        minimum,
+        projected > cost,
+    )

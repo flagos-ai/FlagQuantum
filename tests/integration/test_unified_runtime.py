@@ -696,9 +696,18 @@ def test_probe_reuse_expiry_and_timeout(monkeypatch, tmp_path):
     assert rejected["status"] == "rejected" and estimate is None
 
 
-@pytest.mark.parametrize("flag,expected", [("auto", "cached"), ("off", "skipped")])
-def test_scheduler_checks_cache_when_margin_changes(
-    monkeypatch, tmp_path, flag, expected
+@pytest.mark.parametrize(
+    "flag,hit,horizon,expected,action",
+    [
+        ("auto", True, 1, "cached", "reuse"),
+        ("off", True, 1, "skipped", None),
+        ("auto", False, 1, "skipped", "skip_cost"),
+        ("auto", False, 100, "measured", "probe"),
+        ("off", False, 100, "skipped", None),
+    ],
+)
+def test_scheduler_probe_policy(
+    monkeypatch, tmp_path, flag, hit, horizon, expected, action
 ):
     import sys
 
@@ -708,8 +717,10 @@ def test_scheduler_checks_cache_when_margin_changes(
     monkeypatch.setattr(scheduler, "_measure", lambda *_: [[0.164, 0.1]] * 4)
     pilot, _ = scheduler._calibrate(plan, shape, 64000, [])
 
-    def history(folder, profile, now, *, probes):
-        probes.append(dict(pilot, finished=now - 1))
+    def history(folder, profile, now, *, probes, costs):
+        if hit:
+            probes.append(dict(pilot, finished=now - 1))
+        costs.append((now - 1, 8.0))
         profiles = {
             n.workload: {
                 64000: (
@@ -719,15 +730,17 @@ def test_scheduler_checks_cache_when_margin_changes(
             }
             for n in plan.neighbors
         }
-        profiles[shape] = {64000: ([], [25])}
+        if hit:
+            profiles[shape] = {64000: ([], [25])}
         return profiles
 
     for name in ("RANK", "WORLD_SIZE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(scheduler, "history", history)
-    monkeypatch.setattr(
-        scheduler, "_measure", lambda *_: pytest.fail("unexpected new probe")
-    )
+    if expected != "measured":
+        monkeypatch.setattr(
+            scheduler, "_measure", lambda *_: pytest.fail("unexpected new probe")
+        )
     monkeypatch.setattr(
         scheduler,
         "inventory",
@@ -745,6 +758,8 @@ def test_scheduler_checks_cache_when_margin_changes(
             str(tmp_path),
             "--probe",
             flag,
+            "--expected-runs",
+            str(horizon),
             "--",
             "--sparse-distance",
             "9",
@@ -760,8 +775,110 @@ def test_scheduler_checks_cache_when_margin_changes(
     )
     scheduler.main()
     r = json.loads(next(tmp_path.glob("*/receipt.json")).read_text())
-    assert r["assessment"] == "clear_margin"
+    assert r["assessment"] == ("clear_margin" if hit else "uncertain_transfer")
     assert r["probe"]["status"] == expected
-    assert r["probe"]["seconds"] == 0
-    if flag == "auto":
+    if expected != "measured":
+        assert r["probe"]["seconds"] == 0
+    if action is None:
+        assert r["economics"] is None
+    else:
+        assert r["economics"]["action"] == action
+        assert r["economics"]["expected_runs"] == horizon
+        if not hit:
+            assert r["economics"]["cost_source"] == "recent_median"
+    if expected in ("measured", "cached"):
         assert r["decision"]["single_seconds"] == pytest.approx(24)
+
+
+def test_probe_cost_and_strict_payback():
+    from flagquantum.runtime._placement_policy import probe_budget
+
+    _, plan = _uncertain_plan()
+    a, b = plan.neighbors
+    plan = replace(plan, neighbors=(replace(a, weight=0.8), replace(b, weight=0.2)))
+    cold = probe_budget(plan, 64000, expected_runs=1)
+    assert cold.cost_source == "timeout_fallback" and cold.cost_seconds == 60
+    assert cold.opportunity_per_run == 1 and cold.minimum_runs == 61
+    even = probe_budget(plan, 64000, expected_runs=8, costs=[90, 6, 7, 8, 9, 10])
+    assert even.cost_source == "recent_median" and even.cost_seconds == 8
+    assert even.minimum_runs == 9 and even.projected_net_seconds == 0
+    assert not even.allow_new
+    long = probe_budget(plan, 64000, expected_runs=9, costs=[60], cost_hint=8)
+    assert (
+        long.allow_new
+        and long.cost_source == "explicit"
+        and long.projected_net_seconds == 1
+    )
+    no_gain = probe_budget(replace(plan, devices=("a", "b")), 64000, expected_runs=100)
+    assert not no_gain.allow_new and no_gain.minimum_runs is None
+
+
+def test_probe_budget_can_correct_dual_selection():
+    from flagquantum.runtime._placement_policy import Anchor, probe_budget
+
+    _, plan = _uncertain_plan()
+    ref = replace(plan.neighbors[0], weight=1.0, sources=(Anchor(64000, 12, 15),))
+    plan = replace(plan, devices=("a", "b"), neighbors=(ref,))
+    result = probe_budget(plan, 64000, expected_runs=4, cost_hint=10)
+    assert result.minimum_runs == 4 and result.projected_savings_seconds == 12
+    assert result.projected_net_seconds == 2 and result.allow_new
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        dict(expected_runs=0),
+        dict(expected_runs=True),
+        dict(expected_runs=1_000_001),
+        dict(expected_runs=3, cost_hint=0),
+        dict(expected_runs=3, cost_hint=float("nan")),
+        dict(expected_runs=2, cost_hint=float("inf")),
+    ],
+)
+def test_probe_budget_invalid_values(args):
+    from flagquantum.runtime._placement_policy import probe_budget
+
+    with pytest.raises(ValidationError):
+        probe_budget(_uncertain_plan()[1], 64000, **args)
+
+
+def test_probe_cost_history_is_scoped_and_does_not_extend_reuse(tmp_path):
+    from examples.training.scheduled_runtime import fingerprint, history
+
+    args = dict(
+        sparse_distance=9,
+        sparse_rounds=4,
+        sparse_workspace_mib=256,
+        sparse_batch_size=128,
+        sparse_shots=64000,
+    )
+    profile = dict(workflow=args)
+    now = 800000
+    for i, (age, kind, cost, changes) in enumerate(
+        [
+            (87000, "measured", 8, {}),
+            (300, "measured", 7, dict(sparse_shots=50000)),
+            (200, "cached", 9, {}),
+            (100, "rejected", 3, {}),
+            (50, "measured", 4, dict(sparse_rounds=5)),
+            (10, "measured", -1, dict(sparse_shots=50000)),
+            (700000, "measured", 5, {}),
+        ]
+    ):
+        p = tmp_path / str(i)
+        p.mkdir()
+        source = dict(workflow=args | changes)
+        receipt = dict(
+            status="verified",
+            key=fingerprint(source),
+            profile=source,
+            width=1,
+            finished=now - age,
+            seconds=18,
+            probe=dict(status=kind, seconds=cost, shots_per_basis=1024),
+        )
+        (p / "receipt.json").write_text(json.dumps(receipt))
+    probes, costs = [], []
+    history(tmp_path, profile, now, probes=probes, costs=costs)
+    assert probes == []
+    assert sorted(costs) == [(now - 87000, 8), (now - 300, 7)]

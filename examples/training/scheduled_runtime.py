@@ -25,6 +25,7 @@ from flagquantum.runtime._placement_policy import (
     Workload,
     calibrated_times,
     choose_placement,
+    probe_budget,
     probe_reason,
 )
 from flagquantum.version import __version__
@@ -95,11 +96,17 @@ def _family(profile: dict, fixed: bool) -> str:
 
 
 def history(
-    folder: Path, profile: dict, now: float, *, probes: list[dict] | None = None
+    folder: Path,
+    profile: dict,
+    now: float,
+    *,
+    probes: list[dict] | None = None,
+    costs: list[tuple[float, float]] | None = None,
 ) -> dict[Workload | None, dict[int, tuple[list[float], list[float]]]]:
     """Group verified timings by workload, shot count and launch width."""
     times: list[tuple[float, int, int, float, Workload | None]] = []
-    fixed = workload(profile["workflow"]) is not None
+    target = workload(profile["workflow"])
+    fixed = target is not None
     family = _family(profile, fixed)
     for path in folder.glob("*/receipt.json"):
         try:
@@ -126,6 +133,17 @@ def history(
                 and 0 < seconds <= 86400
             ):
                 pilot = r.get("probe")
+                if (
+                    costs is not None
+                    and fixed
+                    and shape == target
+                    and isinstance(pilot, dict)
+                    and pilot.get("status") == "measured"
+                    and pilot.get("shots_per_basis") == PROBE_SHOTS
+                    and type(pilot.get("seconds")) in (float, int)
+                    and 0 < pilot["seconds"] <= 86400
+                ):
+                    costs.append((stamp, pilot["seconds"]))
                 if (
                     probes is not None
                     and isinstance(pilot, dict)
@@ -261,8 +279,23 @@ def main() -> None:
     parser.add_argument("--runs", type=Path, required=True)
     parser.add_argument("--cards", choices=("auto", "1", "2"), default="auto")
     parser.add_argument("--probe", choices=("auto", "off"), default="auto")
+    parser.add_argument(
+        "--expected-runs",
+        type=int,
+        default=1,
+        help="Matching independent launches within 24 hours, including this one",
+    )
+    parser.add_argument(
+        "--probe-cost-seconds",
+        type=float,
+        help="Override the estimated cost of a fresh probe",
+    )
     parser.add_argument("workflow", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
+    if not 1 <= opts.expected_runs <= 1_000_000:
+        parser.error("--expected-runs must be in 1..1000000")
+    if opts.probe_cost_seconds is not None and not 0 < opts.probe_cost_seconds <= 86400:
+        parser.error("--probe-cost-seconds must be finite and in (0,86400]")
     if "RANK" in os.environ or "WORLD_SIZE" in os.environ:
         parser.error("run the scheduler outside torchrun")
     if opts.workflow[:1] != ["--"]:
@@ -302,7 +335,8 @@ def main() -> None:
     )
     key = fingerprint(profile)
     cached = []
-    profiles = history(opts.runs, profile, time.time(), probes=cached)
+    costs = []
+    profiles = history(opts.runs, profile, time.time(), probes=cached, costs=costs)
     shape = workload(profile["workflow"])
     samples = profiles.get(shape, {})
     single, dual = samples.get(shots, ([], []))
@@ -318,6 +352,7 @@ def main() -> None:
     )
     plan = choose_placement(devices, **settings)
     risk = probe_reason(plan, shape, shots)
+    economics = None
     probe = dict(status="skipped", seconds=0.0)
     if (
         opts.probe == "auto"
@@ -328,9 +363,31 @@ def main() -> None:
         and risk != "no_eligible_pair"
         and (cached or risk == "uncertain_transfer")
     ):
-        probe, estimate = _calibrate(
-            plan, shape, shots, cached, allow_new=risk == "uncertain_transfer"
+        proposal = probe_budget(
+            plan,
+            shots,
+            expected_runs=opts.expected_runs,
+            costs=[t for _, t in sorted(costs)],
+            cost_hint=opts.probe_cost_seconds,
         )
+        probe, estimate = _calibrate(
+            plan,
+            shape,
+            shots,
+            cached,
+            allow_new=risk == "uncertain_transfer" and proposal.allow_new,
+        )
+        if probe["status"] == "cached":
+            economics = dict(
+                action="reuse",
+                expected_runs=opts.expected_runs,
+                incremental_cost_seconds=0.0,
+            )
+        elif risk == "uncertain_transfer":
+            economics = dict(
+                action="probe" if proposal.allow_new else "skip_cost",
+                **asdict(proposal),
+            )
         if probe["status"] in ("measured", "rejected"):
             fresh = inventory()
             if sorted((d.uuid, d.model, d.driver) for d in fresh) != profile["pool"]:
@@ -372,6 +429,7 @@ def main() -> None:
     verify(folder, args.repeat, width, shots)
     predicted = plan.single_seconds if width == 1 else plan.dual_seconds
     receipt = dict(
+        economics=economics,
         assessment=risk,
         probe=probe,
         prediction_error_seconds=None if predicted is None else seconds - predicted,
