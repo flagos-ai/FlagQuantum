@@ -605,6 +605,14 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         addressing=("local",),
         maturity="experimental",
     ),
+    _triton(
+        "FQKI-TRITON-SV-024-A",
+        "statevector.permute.sparse_labels.local",
+        "statevector.sparse_labels",
+        "apply_masks",
+        dtypes=("int64",),
+        layouts=("basis_labels",),
+    ),
 )
 
 

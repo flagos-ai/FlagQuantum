@@ -254,7 +254,7 @@ class Program:
     selection: Selection = field(repr=False)
     _checked: CheckedExecution = field(repr=False)
 
-    def _validate(self) -> None:
+    def _validate(self) -> CircuitIR:
         row = self.selection.selected
         if row is None or row.target is None:
             raise ValueError("synthesis has no selected target")
@@ -328,6 +328,8 @@ class Program:
                 "selected candidate no longer satisfies synthesis constraints"
             )
 
+        return actual
+
     @property
     def execution(self) -> ExecutionPlan:
         """Existing checked plan for fq.run; accessing it performs no planning."""
@@ -371,6 +373,70 @@ class Program:
                 "explicit" if origin == "explicit" else "profile_default"
             ),
             numeric_formats=self._checked.numeric_formats,
+        )
+
+    def sparse_probabilities(
+        self,
+        *,
+        registers: Sequence[str] = ("result",),
+        max_support: int = 65536,
+        max_keys: int = 65536,
+    ) -> Distribution:
+        """Execute a checked sparse circuit, including phase and interference.
+
+        No dense state is produced. Unsupported circuits fail before execution.
+        Register values are raw unsigned bit patterns in declared order.
+        """
+        from flagquantum.runtime.results.readout import _sparse_probabilities
+
+        program = self._validate()
+        return _sparse_probabilities(
+            self._checked,
+            program,
+            registers=registers,
+            max_support=max_support,
+            max_keys=max_keys,
+        )
+
+    def auto_probabilities(
+        self,
+        *,
+        registers: Sequence[str] = ("result",),
+        max_dense_bytes: int = 16 << 20,
+        max_support: int = 65536,
+        max_keys: int = 65536,
+    ) -> Distribution:
+        """Execute once using a bounded sparse or dense statevector route."""
+        from flagquantum._api import run
+        from flagquantum.runtime.results.readout import (
+            _prefer_sparse,
+            _sparse_probabilities,
+        )
+
+        program = self._validate()
+        if _prefer_sparse(
+            self._checked,
+            program,
+            registers,
+            max_dense_bytes=max_dense_bytes,
+            max_support=max_support,
+            max_keys=max_keys,
+        ):
+            return _sparse_probabilities(
+                self._checked,
+                program,
+                registers=registers,
+                max_support=max_support,
+                max_keys=max_keys,
+            )
+        width = self.circuit.n_wires
+        return self.probabilities(
+            run(self),
+            registers=registers,
+            max_keys=max_keys,
+            max_bits=width,
+            max_amplitudes=1 << width,
+            threshold=0.0,
         )
 
     def probabilities(

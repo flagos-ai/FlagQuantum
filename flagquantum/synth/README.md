@@ -47,6 +47,124 @@ synchronized fq.run after one warmup, excluding binding and readout. The
 optional 22-qubit case also materializes a CPU reference and copies the
 state back outside the timed section. This is a development probe only.
 
+### Uniform reversible execution and sparse readout
+
+For a single zero input, the simulator recognizes a prefix of up to 16
+distinct Hadamards followed by a nonempty network of X, CX and CCX gates.
+At least one wire must remain outside the prefix. The gates permute equal
+positive amplitudes, so propagating the occupied basis labels is exact.
+
+**Dense output.** CPU and native CUDA automatically use this optimization
+for eligible 22 through 32 qubit circuits, including calls outside Synth.
+The result of fq.run remains dense. Set FLAGQUANTUM_UNIFORM_PERMUTATION
+to 0 to opt out or 1 to include smaller eligible circuits. Set the variable
+before launching the process. The following probes run in separate processes.
+
+```bash
+python -m benchmarks.synthesis.scale_state 28
+FLAGQUANTUM_UNIFORM_PERMUTATION=0 python -m benchmarks.synthesis.scale_state 28
+```
+
+**Direct sparse output.** For up to 50 wires, use the following example
+from a source file. Call sparse_probabilities directly. Running fq.run first
+would request the full state, which is impractical at these widths.
+
+```python
+from flagquantum import synth
+
+def polynomial(x: int, y: int) -> int:
+    return x * x + y
+
+program = synth.synthesize(
+    polynomial, inputs={"x": synth.UInt(6), "y": synth.UInt(7)},
+    input_state=synth.InputState.uniform(), max_qubits=50,
+)
+joint = program.sparse_probabilities(registers=("x", "y", "result"))
+assert joint[63, 127, 4096] == 1 / 8192
+```
+
+Use program.to_device("cuda").sparse_probabilities() for native CUDA.
+The method validates the checked statevector plan, propagates int64 indices
+on that device and returns raw unsigned register values. On CUDA it packs
+the selected bits and sums marginal weights on device before copying the
+key and weight rows to the host. Dynamic grouping and interference can
+still synchronize the device. Floating-point reductions on CUDA can vary
+slightly in their final bits.
+It never falls back to dense execution. The dense plan's state_bytes
+continues to describe fq.run. Existing synthesis memory limits still apply
+at planning time. The sparse method bounds occupied labels with max_support
+and distinct returned keys with max_keys (both default to 65536). Each
+call executes the circuit anew. MPS, density matrix and Torch-FL plans
+are outside this profile. Run python -m benchmarks.synthesis.sparse_scale
+with --device cpu or --device cuda to check widths 40 through 50.
+
+### Sparse interference and automatic marginal execution
+
+For checked CPU or native CUDA statevector programs, sparse_probabilities
+also handles static phase rotations and intermediate interference. Supported
+opcodes are H, RX, RY, U3, X, CX, CCX, SWAP, Z, S, SDG, T, TDG, PHASE, RZ,
+CZ, CPHASE and RZZ. The circuit must include at least one mixing gate.
+The sparse simulator combines contributions with the same output label
+as complex amplitudes before forming probabilities. It removes exact zeros
+only. Floating-point residues can therefore occupy additional labels.
+At most 65,536 labels may be live after any gate, even when the final
+distribution is much smaller. Pairing can transiently use twice that many
+slots. The cap is independent of the dense state budget.
+
+```python
+joint = program.auto_probabilities(registers=("x", "y", "result"))
+print(joint.diagnostics["execution_path"])
+```
+
+auto_probabilities chooses once, before execution. When a dense result
+fits both the state buffer budget (max_dense_bytes, default 16 MiB) and
+max_keys, sparse execution is preferred if the branching bound fits
+max_support and is at most a quarter of the full dimension. Otherwise a
+small eligible dense plan runs. If dense execution is over budget, a
+supported sparse circuit may still run subject to its live support limit.
+An unsupported or oversized request fails without a dense retry. This
+budget covers state storage only. fq.run still requests the complete state.
+
+Run `python -m benchmarks.synthesis.interference --qiskit` with Qiskit
+installed to verify complex amplitudes. The 6- and 16-wire references
+use full Qiskit statevectors. At 40 and 50 wires Qiskit prepares only
+the input superposition and the classical truth table determines output
+and clean workspace positions. Use `--device cuda` for a native CUDA
+probe against the analytic parity-phase reference.
+
+### CUDA sparse benchmarks
+
+When Triton is installed on native CUDA, the experimental sparse-label
+kernel applies runs of 16 to 100,000 reversible mask pairs in one launch.
+SWAP contributes three controlled masks. The kernel also handles the
+occupied labels used to construct an eligible dense output. Set
+`FLAGQUANTUM_SPARSE_TRITON=0` to keep mask propagation in eager PyTorch.
+Short runs and environments without Triton use PyTorch automatically.
+The first launch can incur JIT compilation. An actual launch error propagates.
+
+```bash
+python -m benchmarks.synthesis.sparse_batch
+python -m benchmarks.synthesis.gpu_gate --output hardware-run/synth-sparse.json
+python -m benchmarks.synthesis.algorithm_states --qiskit
+python -m benchmarks.synthesis.algorithm_states --device cuda
+```
+
+The paired CUDA probe alternates eager and Triton execution for the same
+checked programs, keeping device aggregation enabled in both cases. It
+checks the mask kernel against CPU integer operations before timing.
+The single-GPU workflow also checks analytic output probabilities on
+40 and 50 wires. After warmup it collects six timings per mode in alternating
+order. A fused median exceeding 110% of the eager median at either width
+fails this development check. It cannot detect a slowdown shared by both modes.
+
+Algorithm probes compare full sparse amplitudes and both probability interfaces
+for QFT, QPE, Grover, Bernstein–Vazirani, Deutsch–Jozsa, Simon and four-layer
+MaxCut QAOA. The optional Qiskit comparison uses independent circuits.
+For dense execution on Ascend, initialize Torch-FL before importing PyTorch
+and run `benchmarks.synthesis.dense_algorithms` with `--device flagos` and
+`--precision complex64` or `--precision complex128`. This checks result placement
+and precision. CUDA sparse performance does not imply Ascend support.
+
 The [original-case catalog](../../examples/synthesis/CATALOG.md) separates Qmod
 execution coverage from runnable native counterparts and independent Circuit
 references. The [native catalog admission](../../docs/api-changes/FQ-SYNTH-NATIVE-CATALOG-20261107.md)
