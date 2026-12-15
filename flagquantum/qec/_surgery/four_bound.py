@@ -64,7 +64,9 @@ def _cost_bound(
     return margins
 
 
-def _pairs(edges: _Edges, windows: list[_Row], eight: _Eight) -> _Mask:
+def _pairs(
+    edges: _Edges, windows: list[_Row], eight: _Eight, *, trace_paths: bool = False
+) -> _Mask:
     """Cover both logical trails and trails escaping to unseen detectors."""
     # Two selections in either order with a completion in at most eight steps.
     possible = eight.table[eight.table[0]] >= 0
@@ -96,7 +98,27 @@ def _pairs(edges: _Edges, windows: list[_Row], eight: _Eight) -> _Mask:
                     or distance.get(y, 9) + depth.get(x, 9) == 6
                 ):
                     candidates.append(i)
-            possible[np.ix_(candidates, candidates)] = True
+            if not trace_paths:
+                possible[np.ix_(candidates, candidates)] = True
+                continue
+            # A shortest escape decreases depth at every step. Two
+            # branches at the same depth cannot both be selected.
+            reachable: dict[int, set[int]] = defaultdict(set)
+            for i in sorted(
+                candidates[1:],
+                key=lambda j: max(depth[edges[j][0]], depth[min(edges[j][1], right)]),
+            ):
+                x, y = edges[i]
+                y = min(y, right)
+                if depth[x] < depth[y]:
+                    x, y = y, x
+                suffix = list(reachable[y])
+                possible[i, suffix] = True
+                possible[suffix, i] = True
+                reachable[x].add(i)
+                reachable[x].update(suffix)
+            possible[port, candidates] = True
+            possible[candidates, port] = True
     return possible
 
 

@@ -18,6 +18,7 @@ from flagquantum.qec._surgery.execution import (
 )
 from flagquantum.qec._surgery.five import _build_five, _Five
 from flagquantum.qec._surgery.four import _build_four, _Four
+from flagquantum.qec._surgery.four_anchor import _Anchor
 from flagquantum.qec._surgery.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
@@ -332,6 +333,7 @@ def estimate_surgery_stratified(
     direct_four: bool = False,
     split_eight: bool = False,
     bound_four: bool = False,
+    refine_four: bool = False,
     direct_five: bool = False,
     adaptive: bool = False,
     target_width: float | None = None,
@@ -363,6 +365,8 @@ def estimate_surgery_stratified(
         bound_four: Request split_eight and try a per-window correction cost
             bound. On success reserve one quarter of order four for length
             eight and sample only the remaining possible failures elsewhere.
+        refine_four: Request bound_four and try a window-local path and
+            committed-syndrome test with direct conditional proposals.
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.
@@ -424,7 +428,9 @@ def estimate_surgery_stratified(
         raise ValueError("tilted must be boolean")
     if tilted and target_width is None:
         raise ValueError("tilted requires target_width")
-    bound_four = bound_four or direct_five
+    if type(refine_four) is not bool:
+        raise ValueError("refine_four must be boolean")
+    bound_four = bound_four or direct_five or refine_four
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
     certify_triples = certify_triples or direct_four
@@ -545,6 +551,7 @@ def estimate_surgery_stratified(
                 and (budgets[4] >= 2 or added > 0)
                 and pool > exact.count(False),
                 bound_four,
+                refine_four,
             )
     five = None
     if direct_five and four is not None and len(budgets) > 5 and not exact[5]:
@@ -751,6 +758,11 @@ def estimate_surgery_stratified(
                 )
             }
             if auto_extend
+            else {}
+        ),
+        **(
+            {"refine_four": four is not None and isinstance(four.support, _Anchor)}
+            if refine_four
             else {}
         ),
         **({"directed_five": five is not None} if direct_five else {}),

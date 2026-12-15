@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.eight import _Eight, _transitions
+from flagquantum.qec._surgery.four_anchor import _Anchor
 from flagquantum.qec._surgery.four_bound import _cost_bound, _Support
 from flagquantum.qec._surgery.paths import _END, _START, _distances
 
@@ -167,7 +168,7 @@ class _Four:
         self.shares = np.array([chain, active - chain, total - active]) / total
         self.acceptance = 24 * (active - chain) / proposal if proposal else 0.0
 
-        self.support: _Support | None = None
+        self.support: _Support | _Anchor | None = None
         self.margins: list[float] = []
         self.eight: _Eight | None = None
         if split_eight and len(edges) <= 2048:
@@ -189,17 +190,25 @@ class _Four:
         edges: list[tuple[int, int]],
         windows: list[_Row],
         total: float,
+        refine: bool = False,
     ) -> None:
         if self.eight is None:
             return
         margins = _cost_bound(graph, edges, windows)
         if margins is None:
             return
-        support = _Support(edges, windows, self.eight)
+        support: _Support | _Anchor = _Support(edges, windows, self.eight)
         remaining = support.weight / total - self.shares[0] - self.shares[3]
         acceptance = self.acceptance * remaining / self.shares[1]
         if not (0 < remaining < self.shares[1] and acceptance > 0.01):
             return
+        if refine:
+            anchor = _Anchor(edges, windows, self.eight)
+            residual = anchor.weight / total - self.shares[0] - self.shares[3]
+            rate = residual * total / anchor.proposal[-1]
+            if 0 < residual < remaining and rate > 0.01:
+                support = anchor
+                remaining, acceptance = residual, rate
         self.support = support
         self.margins = margins
         self.acceptance = float(acceptance)
@@ -214,23 +223,30 @@ class _Four:
         done = 0
         while done < n:
             size = min(4 * n, max(16, int((n - done) * 1.1 / self.acceptance)))
-            block = rng.choice(
-                len(self.blocks), size, p=block_weights / block_weights.sum()
-            )
-            candidates = np.empty((size, 4), dtype=np.int64)
-            for i, (indices, weights, _, _) in enumerate(self.blocks):
-                rows = np.flatnonzero(block == i)
-                if len(rows):
-                    candidates[rows] = rng.choice(indices, (len(rows), 4), p=weights)
-            projected = self.ids[candidates]
-            stops = np.array([b[2] for b in self.blocks])
-            keep = self.first[projected].min(axis=1) < stops[block]
-            keep &= (np.diff(np.sort(projected, axis=1), axis=1) > 0).all(axis=1)
-            if self.support is not None:
-                keep &= self.support.contains(projected)
-                candidates = candidates[keep]
-                projected = projected[keep]
+            if isinstance(self.support, _Anchor):
+                candidates = self.support.propose(size, rng)
+                projected = self.ids[candidates]
                 keep = np.ones(len(projected), dtype=bool)
+            else:
+                block = rng.choice(
+                    len(self.blocks), size, p=block_weights / block_weights.sum()
+                )
+                candidates = np.empty((size, 4), dtype=np.int64)
+                for i, (indices, weights, _, _) in enumerate(self.blocks):
+                    rows = np.flatnonzero(block == i)
+                    if len(rows):
+                        candidates[rows] = rng.choice(
+                            indices, (len(rows), 4), p=weights
+                        )
+                projected = self.ids[candidates]
+                stops = np.array([b[2] for b in self.blocks])
+                keep = self.first[projected].min(axis=1) < stops[block]
+                keep &= (np.diff(np.sort(projected, axis=1), axis=1) > 0).all(axis=1)
+                if self.support is not None:
+                    keep &= self.support.contains(projected)
+                    candidates = candidates[keep]
+                    projected = projected[keep]
+                    keep = np.ones(len(projected), dtype=bool)
             ordered = np.take_along_axis(
                 projected, np.argsort(self.steps[projected], axis=1), axis=1
             )
@@ -250,6 +266,7 @@ def _build_four(
     windows: list[_Row],
     split_eight: bool = False,
     bound_four: bool = False,
+    refine_four: bool = False,
 ) -> _Four | None:
     projection = _projection(graph, model)
     if projection is None:
@@ -267,5 +284,5 @@ def _build_four(
     if not np.all(law.shares > 0) or not law.acceptance > 0.01:
         return None
     if bound_four:
-        law.restrict(graph, edges, windows, _elementary(odds / odds.sum()))
+        law.restrict(graph, edges, windows, _elementary(odds / odds.sum()), refine_four)
     return law

@@ -129,6 +129,10 @@ class _Eight:
                 edge = np.searchsorted(cdf, rng.random(len(rows)), side="right")
                 result[rows, col] = edge
             state = self.table[state, result[:, col]]
+        return self.resolve(result, rng)
+
+    def resolve(self, result: _Ids, rng: np.random.Generator) -> _Ids:
+        """Draw parallel mechanisms conditional on the projected edges."""
         low = self.offsets[result]
         high = self.offsets[result + 1] - 1
         uniforms = rng.random(result.shape)

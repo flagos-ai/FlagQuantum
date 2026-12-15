@@ -2469,6 +2469,58 @@ predicate for rejection sampling. Require a positive reduction, positive
 remaining mass and proposal acceptance above 1%. The supported residual
 still needs decoder replay and its own statistical interval.
 
+### Refining fourth-order paths and cancellations
+
+Pass `refine_four=True` to request the cost bound above and a second
+cover. Check `result["refine_four"]` for activation. Use it together
+with `direct_five=True` to propagate the revised four-edge weights into
+the fifth-order mixture. It also works with staged allocation.
+
+```python
+result = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 73728),
+    direct_five=True, refine_four=True, tilted=True,
+    target_width=1.25e-18, auto_extend=True, seed=2041,
+)
+```
+
+Sort four distinct projected edges a, b, c, d by first detector with edge
+index breaking ties. The window committing the first detector owns the
+selection. Among visible selections keep the union of two classes.
+
+1. Each of b, c, d can share a short logical or escaping path with a.
+   Include escape paths from earlier windows too, since a correction
+   can be committed before the first error. A shortest escape decreases
+   distance to the cut by one at each step. Propagate reachable edges
+   from the cut back toward each port to exclude incompatible branches.
+   Different pairs can still use different paths.
+2. The first two edges start together and a silent commit is possible
+   under a necessary parity test. If c and d also start together, retain
+   the selection conservatively. Otherwise the earliest remaining
+   committed endpoint of a or b must equal the start of c, treating all
+   endpoints outside the commit and physical ports as one sentinel.
+   Indeed, the shared starts cancel, the two remaining physical detector
+   endpoints cannot coincide on distinct projected edges, and d starts
+   too late to cancel an earlier odd detector.
+
+The cost proof above puts every possible failure in this union. The two
+covers need not be nested. Use the new one only if its residual mass is
+positive and smaller and its proposal acceptance exceeds 1%. Otherwise
+retain the previous estimator. The new cover uses quadratic storage in
+the number of projected edges, subject to the existing 2048-edge limit.
+
+Sum products of edge odds over increasing compatible triples after a.
+Then add the second class outside the first by summing eligible d
+weights for each a, b, c. Sample three compatible successors of a or
+two visible successors of the repeated pair a, b independently with
+replacement. Divide the respective proposal weights by six and two
+to account for permutations. Reject duplicates and assign overlaps to
+the first proposal only. Resolve parallel mechanisms by their relative
+odds and reject shortest and eight-edge classes already accounted for.
+The residual still requires replay. The proof applies only to the
+certified model and decoder configuration.
+
 ### Directing the fifth-order budget
 
 Enable `direct_five` to request the fourth-order cost bound and direct

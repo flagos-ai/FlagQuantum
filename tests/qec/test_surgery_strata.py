@@ -670,6 +670,9 @@ def test_bound_retains_observed_window_cut_failure() -> None:
     logical = _pairs(edges, [], law.eight)
     assert not logical[ids[0, 1], ids[0, 2]]
     assert law.support.contains(ids).all()
+    refined = _build_four(program.graph, model, rates, windows, True, True, True)
+    assert refined is not None and refined.support is not None
+    assert refined.support.contains(ids).all()
 
 
 def test_five_exhaustive_partition_and_conditional_draws() -> None:
@@ -1177,3 +1180,118 @@ def test_tilted_near_cancellation_rounds_outward() -> None:
             (((t - cost) / n).exp() - 1) / (t.exp() - 1) for t in map(Decimal, grid)
         )
         assert 0 < Decimal(lo) <= exact
+
+
+def test_anchor_weight_silent_syndromes_and_conditional_sampling() -> None:
+    from flagquantum.qec._surgery.eight import _Eight, _transitions
+    from flagquantum.qec._surgery.four_anchor import _Anchor
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    # Two logical paths, one sideways edge, parallel mechanisms and a
+    # silent pair of starts that need not lie on a common logical path.
+    edges = [(0, _START), (1, _START), (0, 1)]
+    edges.extend((j, j + 2) for j in range(10))
+    edges.extend([(10, _END), (11, _END)])
+    ids = np.array([*range(len(edges)), 0, 1, 4, -1])
+    odds = np.arange(1, len(ids) + 1, dtype=float)
+    transitions = _transitions(edges)
+    assert transitions is not None
+    eight = _Eight(transitions, ids, odds)
+    windows = [
+        dict(left=0, stop=2, right=12, gap=None),
+        dict(left=2, stop=12, right=12, gap=None),
+    ]
+    support = _Anchor(edges, windows, eight)
+    mass = 0.0
+    inclusion = np.zeros(len(ids))
+    silent_only = 0
+    for selected in itertools.combinations(range(len(ids) - 1), 4):
+        projected = ids[list(selected)]
+        if len(set(projected)) != 4:
+            continue
+        a, b, c, d = sorted(projected, key=lambda i: (edges[i][0], i))
+        stop = 2 if edges[a][0] < 2 else 12
+        committed = [v for i in projected for v in edges[i] if 0 <= v < stop]
+        silent = all(committed.count(v) % 2 == 0 for v in committed)
+        path = eight.terminal(projected[None, :])[0] >= 0
+        keep = support.contains(projected[None, ::-1])[0]
+        if silent or path:
+            assert keep
+        if silent and not path:
+            silent_only += 1
+        if keep:
+            weight = math.prod(odds[i] for i in selected)
+            mass += weight
+            inclusion[list(selected)] += weight
+    assert silent_only > 0 and support.weight == pytest.approx(mass, rel=1e-13)
+    samples = support.propose(100000, np.random.default_rng(319))
+    assert len(samples) > 10000
+    assert support.contains(ids[samples]).all()
+    assert (np.diff(np.sort(ids[samples], axis=1), axis=1) > 0).all()
+    np.testing.assert_allclose(
+        np.bincount(samples.ravel(), minlength=len(ids)) / len(samples),
+        inclusion / mass,
+        atol=0.012,
+    )
+
+
+def test_anchor_retains_paths_from_earlier_correction_windows() -> None:
+    from flagquantum.qec._surgery.eight import _Eight, _transitions
+    from flagquantum.qec._surgery.four_anchor import _Anchor
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    edges = []
+    for i in range(8):
+        edges.append((6 * i, _START))
+        edges.extend((6 * i + j, 6 * i + j + 1) for j in range(5))
+        edges.append((6 * i + 5, _END))
+    edges.extend((6 * i, 6 * i + 6) for i in range(7))
+    transitions = _transitions(edges)
+    assert transitions is not None
+    eight = _Eight(transitions, np.arange(len(edges)), np.ones(len(edges)))
+    windows = [
+        dict(left=0, stop=6, right=42, gap=7),
+        dict(left=6, stop=48, right=48, gap=None),
+    ]
+    support = _Anchor(edges, windows, eight)
+    temporal = np.array(list(itertools.combinations([0, *range(56, 63)], 4)))
+    assert support.contains(temporal).all()
+    assert (
+        not _Anchor(edges, windows[1:], eight)
+        .contains(np.array([[57, 58, 59, 60]]))
+        .any()
+    )
+    # Edge 56 ends outside the commit. Edge 1 leaves an odd detector
+    # inside the commit, which neither of the late edges can cancel.
+    assert support.contains(np.array([[0, 56, 25, 39]])).all()
+    assert not support.contains(np.array([[0, 1, 25, 39]])).any()
+
+
+def test_refine_four_mass_budget_and_fallback() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(
+        expected="0",
+        noise=1e-6,
+        shots_by_order=(1, 2, 3, 4, 1024, 64),
+        direct_five=True,
+    )
+    old = qec.estimate_surgery_stratified(plan, **opts)
+    refined = qec.estimate_surgery_stratified(plan, refine_four=True, **opts)
+    assert refined["refine_four"] and refined["directed_five"]
+    assert refined["total_shots"] == old["total_shots"]
+    for order in (4, 5):
+        groups = refined["strata"][order]["subgroups"]
+        base = old["strata"][order]["subgroups"]
+        assert math.isclose(sum(g["share"] for g in groups), 1)
+        assert groups[0] == base[0]
+        assert groups[1]["share"] < base[1]["share"]
+        assert groups[2]["share"] > base[2]["share"]
+    assert refined["strata"][4]["subgroups"][3] == old["strata"][4]["subgroups"][3]
+    assert refined["strata"][4]["subgroups"][1]["share"] == pytest.approx(
+        0.000775697903, rel=1e-8
+    )
+    fallback = qec.estimate_surgery_stratified(plan, refine_four=True, window=6, **opts)
+    assert not fallback.pop("refine_four")
+    assert fallback == qec.estimate_surgery_stratified(plan, window=6, **opts)
+    with pytest.raises(ValueError, match="refine_four must be boolean"):
+        qec.estimate_surgery_stratified(plan, refine_four=1, **opts)
