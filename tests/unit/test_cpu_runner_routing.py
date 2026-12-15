@@ -583,12 +583,15 @@ def test_runtime_partitions_share_qualified_capacity_and_retain_validated_recipi
     }
     assert {index: rows[index]["runner"] for index in expected} == expected
     bw17_overflow = {38, 46, 54, 62, 70, 78, 86, 94, 102, 110, 118, 126}
-    pooled = set(range(30)) | {47, 52, 68, 69, 85, 96, 124} | bw17_overflow
+    unavailable = {34, 36, 40, 49, 51, 63, 91, 98, 116, 120, 122, 123}
+    pooled = (
+        unavailable | set(range(30)) | {47, 52, 68, 69, 85, 96, 124} | bw17_overflow
+    )
     assert {
         row["shard"] for row in rows if row["runner"] == "flagquantum-core-qualified"
     } == pooled
     recipients = [row["runner"] for row in rows if row["shard"] not in pooled]
-    assert len(set(recipients)) == len(recipients) == 79
+    assert len(set(recipients)) == len(recipients) == 67
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
