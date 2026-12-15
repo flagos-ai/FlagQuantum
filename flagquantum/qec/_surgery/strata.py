@@ -19,6 +19,7 @@ from flagquantum.qec._surgery.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
+from flagquantum.qec._surgery.triples import _certify
 from flagquantum.qec._surgery.vm import _Row, _validate_decoder
 
 if TYPE_CHECKING:
@@ -197,6 +198,7 @@ def estimate_surgery_stratified(
     expected: str,
     noise: float,
     shots_by_order: tuple[int, ...],
+    certify_triples: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -212,6 +214,8 @@ def estimate_surgery_stratified(
         noise: Physical rate used for the target DEM and decoder.
         shots_by_order: Positive budgets from zero faults through the cutoff.
             Enumerate affordable strata when checked ideal outputs are certain.
+        certify_triples: Attempt a sufficient graph and window proof for orders
+            one through three. Fall back to the supplied budgets if inconclusive.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -227,6 +231,8 @@ def estimate_surgery_stratified(
     import stim
 
     validate_surgery_execution(plan)
+    if type(certify_triples) is not bool:
+        raise ValueError("certify_triples must be boolean")
     _check_expected(expected, plan["logical_qubits"])
     if (
         not isinstance(shots_by_order, tuple)
@@ -281,12 +287,49 @@ def estimate_surgery_stratified(
     exact = [
         certain and size <= budget for size, budget in zip(sizes, budgets, strict=True)
     ]
+    certificate = None
+    if certify_triples:
+        if not certain or len(budgets) < 4:
+            certificate = dict(
+                certified=False,
+                reason="requires deterministic checked output and a nonempty third order",
+            )
+        else:
+            certificate = _certify(layout.models, len(ids), window, commit)
+    proved = bool(certificate and certificate["certified"])
+    if proved:
+        exact[1:4] = [True] * 3
     sampled = exact.count(False)
     alpha = (1 - confidence) / max(1, sampled)
     log_empty = float(np.log1p(-p).sum())
-    effects = _effects(layout.models, len(p)) if any(exact[1:3]) else None
-    strata = []
+    effects = (
+        _effects(layout.models, len(p)) if not proved and any(exact[1:3]) else None
+    )
+    strata: list[_Row] = []
     for k, budget in enumerate(budgets):
+        if proved and 1 <= k <= 3:
+            # A corrected trajectory has the same output as the zero-fault
+            # reference, which may itself disagree with the user's expectation.
+            rate = strata[0]["conditional_rate"]
+            mass = masses[k]
+            strata.append(
+                dict(
+                    order=k,
+                    mass=mass,
+                    shots=0,
+                    failures=0,
+                    exact=True,
+                    certified_patterns=sizes[k],
+                    packed_effects=False,
+                    conditional_rate=rate,
+                    conditional_lower=rate,
+                    conditional_upper=rate,
+                    contribution=mass * rate,
+                    lower=mass * rate,
+                    upper=mass * rate,
+                )
+            )
+            continue
         n = sizes[k] if exact[k] else budget
         rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(k,)))
         sampler = (
@@ -358,6 +401,7 @@ def estimate_surgery_stratified(
         )
     return dict(
         strata=strata,
+        **({"triple_certificate": certificate} if certify_triples else {}),
         mechanisms=len(ids),
         lanes=len(layout.models),
         tail_mass=tail,

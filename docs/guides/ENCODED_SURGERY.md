@@ -2236,6 +2236,79 @@ high-probability stratum. Set budgets before sampling. Repeatedly
 increasing budgets in response to observations requires a separate
 coverage analysis.
 
+### Certifying orders one through three by graph components
+
+Use `certify_triples=True` to try a sufficient correction test for a
+deterministic checked output on a fixed PyMatching plan. The budgets
+remain active if the test is inconclusive. For example, with a
+distance-seven two-H plan and Z readout, run
+
+```python
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, certify_triples=True,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 65536, 8192),
+    window=9, commit=3, batch_shots=2048, seed=2041,
+)
+print(report["triple_certificate"])
+print(report["strata"][3], report["lower"], report["upper"])
+```
+
+On success the estimator replays the zero-fault reference and uses
+its mismatch indicator for orders one through three. Those rows have
+`exact=True`, `certified_patterns` equal to the combination count and
+zero sampled shots and observed failures. A wrong expected bit can
+therefore yield conditional rate one even in a certified row. Only
+sampled orders consume the statistical error budget. A failed check
+reports a reason and runs the original estimator with the original
+random streams. It does not imply that a particular triple fails.
+
+The certificate assumes the compiled detector error model and minimum
+weight decoding in each PyMatching window. It checks the following
+conditions on the actual graph and decision schedule.
+
+1. Remove the common boundary vertex and treat boundary ends as
+   independent terminals. Each positive-probability mechanism must
+   project to at most one edge in each connected component. XOR of
+   the projected observable labels must reproduce the complete
+   mechanism. Grouping by edge identity preserves cancellations.
+   `triples_by_odd_edges` counts triples leaving zero through three
+   odd edges in a component. Each component partitions the same
+   triples. Never add counts across components.
+2. Internal edge labels must be consistent with vertex parities.
+   This rules out a logical cycle inside a component. After shifting
+   the labels to the terminals, a path between different terminal
+   labels must use at least seven edges, including the terminal edges.
+3. In each actual decision the distance from any committed detector
+   to an unseen detector must exceed six edges. A null gap means no
+   unseen detector is reachable. Probe the compiled matcher with every
+   single-edge syndrome. Let L and H be the minimum and maximum
+   returned costs. Require positive costs and 3 H < 4 L.
+
+To see why these checks suffice, consider one component with at most
+three residual edges. Its visible syndrome is feasible using the
+projected edges, truncating edges leaving the window at the boundary.
+Each has a correction costing at most H. Every edge used by a minimum
+correction costs at least L, since its own syndrome has minimum cost
+at least L. The correction can therefore use no more edges than the
+residual errors, even with ties.
+
+Lift temporary boundary edges back to their physical endpoints. The
+symmetric difference of the correction and residual errors has at most
+six edges. Any part touching the commit cannot reach an unseen detector.
+It has even degree at every detector and trivial logical parity by the
+terminal and cycle tests. Replacing just that part of the error by the
+correction cannot increase its edge count. Otherwise the original
+edges would give a cheaper correction there by the same cost inequality.
+Discarding the committed correction preserves the bound for the next
+window. Induction gives zero residual logical parity after the last
+decision. This argument applies separately to all components and lanes,
+even when one physical mechanism affects several of them.
+
+The test is sufficient only for the stated model and matching
+assumptions. It gives no hardware threshold or guarantee for higher
+fault orders. Changes to noise, graph weights, decoder or overlap
+require fresh checks.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to

@@ -234,3 +234,110 @@ def test_full_distance_three_pairs() -> None:
     assert pairs["shots"] == math.comb(result["mechanisms"], 2)
     assert pairs["failures"] == 18418
     assert pairs["contribution"] == pytest.approx(8.709107670671934e-10, abs=1e-20)
+
+
+def test_odd_projection_partition() -> None:
+    from flagquantum.qec._surgery.triples import _groups
+
+    sizes = [1, 2, 3, 5]
+    labels = [0] * 4 + [1 << i for i, m in enumerate(sizes) for _ in range(m)]
+    counts = [0] * 4
+    for a, b, c in itertools.combinations(labels, 3):
+        counts[(a ^ b ^ c).bit_count()] += 1
+    assert _groups(sizes, 4) == counts
+
+
+def test_certified_chain_matches_every_triple() -> None:
+    from flagquantum.qec._surgery.stream import _Stream
+    from flagquantum.qec._surgery.triples import _project
+    from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
+
+    graph = DecodingGraph(
+        6,
+        1,
+        tuple(
+            [DecodingGraphEdge((0, 6), 0.01, (0,)), DecodingGraphEdge((5, 6), 0.01)]
+            + [DecodingGraphEdge((i, i + 1), 0.01) for i in range(5)]
+        ),
+    )
+    model = stim.DetectorErrorModel(
+        "\n".join(
+            ["error(0.01) D0 L0", "error(0.01) D5"]
+            + [f"error(0.01) D{i} D{i + 1}" for i in range(5)]
+        )
+    )
+    _, components = _project(graph, model, 7)
+    assert components[0]["boundary_distance"] == 7
+    assert components[0]["triples_by_odd_edges"] == [0, 0, 0, 35]
+    patterns = np.zeros((35, 7), dtype=bool)
+    patterns[np.arange(35)[:, None], list(itertools.combinations(range(7), 3))] = True
+    events, actual, _ = model.compile_sampler(seed=3).sample(
+        35, recorded_errors_to_replay=patterns
+    )
+    decoder = _Stream(graph, 35, 9, 3)
+    decoder.push(events)
+    np.testing.assert_array_equal(decoder.finish(), actual)
+
+
+def test_triple_certificate_and_stream_independence() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(
+        expected="0", noise=1e-6, shots_by_order=(1, 8, 8, 64, 128), batch_shots=32
+    )
+    proof = qec.estimate_surgery_stratified(plan, certify_triples=True, **opts)
+    regular = qec.estimate_surgery_stratified(plan, **opts)
+    evidence = proof["triple_certificate"]
+    assert evidence["certified"] and evidence["triples"] == math.comb(
+        proof["mechanisms"], 3
+    )
+    assert proof["total_shots"] == 129 and proof["stratum_confidence"] == 0.95
+    for row in proof["strata"][1:4]:
+        assert row["exact"] and row["shots"] == 0 and row["upper"] == 0
+        assert row["certified_patterns"] == math.comb(proof["mechanisms"], row["order"])
+    for comp in evidence["lanes"][0]["components"]:
+        assert sum(comp["triples_by_odd_edges"]) == evidence["triples"]
+        assert comp["boundary_distance"] == 7
+    windows = evidence["lanes"][0]["windows"]
+    assert [w["gap"] for w in windows] == [7, 7, None, None]
+    assert all(3 * w["max_cost"] < 4 * w["min_cost"] for w in windows)
+    assert proof["strata"][4]["failures"] == regular["strata"][4]["failures"]
+    assert "triple_certificate" not in regular
+
+
+def test_certified_output_uses_zero_fault_reference() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    r = qec.estimate_surgery_stratified(
+        plan,
+        expected="1",
+        noise=1e-6,
+        shots_by_order=(1, 2, 3, 4),
+        certify_triples=True,
+    )
+    assert r["triple_certificate"]["certified"]
+    assert all(s["conditional_rate"] == 1 for s in r["strata"])
+
+
+@pytest.mark.parametrize(
+    ("d", "window", "noise", "reason"),
+    [(3, 9, 1e-6, "boundary"), (7, 8, 1e-6, "unseen"), (7, 9, 0.005, "costs")],
+)
+def test_inconclusive_certificate_preserves_sampling(
+    d: int, window: int, noise: float, reason: str
+) -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), d)
+    opts = dict(expected="0", noise=noise, window=window, shots_by_order=(1, 4, 8, 16))
+    r = qec.estimate_surgery_stratified(plan, certify_triples=True, **opts)
+    evidence = r.pop("triple_certificate")
+    assert not evidence["certified"] and reason in evidence["reason"]
+    assert r == qec.estimate_surgery_stratified(plan, **opts)
+
+
+def test_invalid_certificate_request() -> None:
+    with pytest.raises(ValueError, match="certify_triples"):
+        qec.estimate_surgery_stratified(
+            _plan(fq.Circuit(1).h(0)),
+            expected="0",
+            noise=0.001,
+            shots_by_order=(1,),
+            certify_triples=1,
+        )
