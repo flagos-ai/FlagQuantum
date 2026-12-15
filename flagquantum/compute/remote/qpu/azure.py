@@ -28,7 +28,7 @@ from .result_parsing import (
     _probability_counts,
 )
 
-_BIT = re.compile(r"[01]")
+_BIT_LIST = re.compile(r"\s*[01](?:\s*,\s*[01])*\s*")
 
 
 @dataclass(frozen=True)
@@ -113,16 +113,22 @@ def _job_id(job: Any) -> str:
 
 
 def _bitstring(value: Any) -> str:
+    """Validate each bit before flattening an Azure measurement outcome."""
+
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        bits = "".join(str(int(bit)) for bit in value)
+        if value and all(bit in (0, 1, "0", "1") for bit in value):
+            return "".join(str(int(bit)) for bit in value)
     else:
         text = str(value).strip()
-        bits = "".join(_BIT.findall(text))
-        if not bits:
-            bits = text
-    if not bits or any(bit not in "01" for bit in bits):
-        raise RuntimeError(f"Azure Quantum result contains invalid outcome {value!r}")
-    return bits
+        if text and all(bit in "01" for bit in text):
+            return text
+        if (text.startswith("[") and text.endswith("]")) or (
+            text.startswith("(") and text.endswith(")")
+        ):
+            body = text[1:-1]
+            if _BIT_LIST.fullmatch(body):
+                return "".join(part.strip() for part in body.split(","))
+    raise RuntimeError(f"Azure Quantum result contains invalid outcome {value!r}")
 
 
 def _probabilities_to_counts(
