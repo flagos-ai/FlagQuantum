@@ -2723,6 +2723,58 @@ size. Host draws, memory transfers, retry work and setup can limit
 throughput. Measure a single-device tuple first using the same total
 workload and compare complete estimates before interpreting timings.
 
+#### Reusing CUDA processes for directed estimates
+
+For repeated fixed-budget runs, the experimental `SurgeryProcessPool`
+starts one Python process per visible CUDA index you supply. The regular
+estimator keeps its single-process default. Run this example in a Python
+file with an importable main module. The guard prevents spawned workers
+from starting their own pools.
+
+```python
+import flagquantum as fq
+from flagquantum.experimental import qec
+
+
+if __name__ == "__main__":
+    circuit = fq.Circuit(1).h(0).h(0)
+    resources = qec.optimize_surgery_resources(
+        circuit, distances=(7,), parallelism=(1,),
+        physical_qubit_budget=100000, error_budget=0,
+        physical_error=0, raw_state_error=0,
+    )
+    plan = qec.compile_surgery_execution(circuit, resources)
+    with qec.SurgeryProcessPool((0, 1), decoder_workers=4) as pool:
+        for seed in (2041, 2042):
+            report = pool.estimate(
+                plan, expected="0", noise=1e-6, seed=seed,
+                shots_by_order=(1, 32, 32, 64, 262145, 786432),
+                split_eight=True, bound_four=True,
+                batch_shots=100000, sampling_kernel="triton",
+            )
+            print(report["upper"], report["decoder_distribution"]["shards"])
+```
+
+The pool requires the same certified plans as CUDA device sampling,
+native matching and pipelined CUDA decoding. A five-entry budget selects
+directed order four and a six-entry budget adds directed order five.
+The sampling kernel defaults to `"torch"`. The total CPU retry thread
+budget defaults to one per device and is divided as evenly as possible
+among processes, with one to ten threads each.
+
+Calls on a pool run serially. Each process receives the plan and maintains
+its own tables. Global batch indices determine ownership and random streams
+as in the explicit device tuple above. Even an idle process contributes
+a zero count when the parent combines subgroup failures. The report gives
+the process count in `decoder_distribution["world_size"]` and the per-process
+thread budgets in `workers_per_rank`.
+
+The default 300-second timeout applies separately to startup responses
+and each group of replies. A worker failure, timeout or disagreement
+closes the pool and raises an exception. Start a new pool to retry.
+Include startup and replicated memory costs when deciding whether to
+use this single-host option.
+
 #### Experimental FlagOS and FlagGems support
 
 Set `decoder_device="flagos"` with `matching_backend="native"` to select

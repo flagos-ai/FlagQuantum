@@ -1264,7 +1264,7 @@ def estimate_surgery_stratified(
         # CUDA sampling has fixed budgets and independently seeded batches.
         # Each lane executes its own queue in order, so it can cross a subgroup
         # boundary while another lane is still processing the previous group.
-        if group is not None and group.pipeline and len(device_samplers) > 1:
+        if device_samplers and group is not None and group.pipeline and group.width > 1:
             reference = strata[0]["conditional_rate"]
             for order, law in ((4, four), (5, five)):
                 if law is None:

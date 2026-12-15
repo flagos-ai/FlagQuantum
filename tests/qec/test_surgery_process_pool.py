@@ -1,0 +1,227 @@
+"""Persistent CUDA rank lifecycle, batch ownership and report parity."""
+
+import multiprocessing as mp
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from flagquantum.experimental import qec
+from flagquantum.qec._surgery import process_pool
+from flagquantum.qec._surgery.multi_device import (
+    _DeviceGroup,
+    _process_rank,
+    _Rank,
+    _Worker,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _request(pool, seed=1):
+    return pool.estimate(
+        {}, expected="0", noise=1e-6, shots_by_order=(1, 1, 1, 1, 5), seed=seed
+    )
+
+
+def _fake_worker(pipe, device, index, width):
+    pipe.send(("ready", os.getpid()))
+    while (job := pipe.recv()) is not None:
+        seed = job["seed"]
+        if seed == 2 and index == 1:
+            pipe.send(("error", "synthetic failure"))
+            return
+        if seed == 3:
+            os._exit(7)
+        if seed == 4:
+            time.sleep(20)
+            return
+        key = (4, index if seed == 5 else 1)
+        pipe.send(("reduce", (key, 5, index)))
+        hits = pipe.recv()
+        rows = 3 - index
+        shard = dict(
+            device=f"cuda:{device}",
+            records=rows,
+            sampling_records=rows,
+            batches=1,
+            fallback_records=index,
+        )
+        report = dict(
+            total_shots=6,
+            hits=hits,
+            decoder_distribution=dict(shards=[shard]),
+            sampling_records=rows,
+            decoder_records=rows,
+            decoder_fallback_records=index,
+        )
+        if job["decoder_workers"] > 1:
+            report["decoder_workers"] = job["decoder_workers"]
+        if seed == 6:
+            report["hits"] = index
+        pipe.send(("done", report))
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(process_pool, "_worker", _fake_worker)
+
+
+@pytest.mark.distributed_cpu
+def test_pool_lifecycle(fake):
+    before = {p.pid for p in mp.active_children()}
+    pool = qec.SurgeryProcessPool((1, 0), decoder_workers=3)
+    with pytest.raises(RuntimeError, match="open"):
+        _request(pool)
+    with pool:
+        pids = [p.pid for p in pool._children]
+        assert len(set(pids)) == 2
+        with pytest.raises(ValueError, match="shots_by_order"):
+            pool.estimate({}, expected="0", noise=0, shots_by_order=(1,))
+        with ThreadPoolExecutor(2) as callers:
+            a, b = callers.map(_request, [pool, pool])
+        assert a == b and a["hits"] == 1 and a["sampling_records"] == 5
+        assert a["decoder_fallback_records"] == 1 and a["decoder_workers"] == 3
+        d = a["decoder_distribution"]
+        assert d["world_size"] == d["local_world_size"] == 2 and d["node_count"] == 1
+        assert d["workers_per_rank"] == [2, 1]
+        assert d["distribution_semantics"] == "data_parallel_replicated"
+        assert not d["scalability_claim_allowed"] and d["blockers"]
+        assert [s["device"] for s in d["shards"]] == ["cuda:1", "cuda:0"]
+        assert [p.pid for p in pool._children] == pids
+    pool.close()
+    assert not set(pids) & {p.pid for p in mp.active_children()} - before
+    with pytest.raises(RuntimeError, match="reopened"):
+        pool.__enter__()
+
+
+@pytest.mark.distributed_cpu
+@pytest.mark.parametrize(
+    "seed,match",
+    [
+        (2, "synthetic failure"),
+        (3, "exited"),
+        (4, "timed out"),
+        (5, "subgroup mismatch"),
+        (6, "reports disagree"),
+    ],
+)
+def test_abort(fake, seed, match):
+    with qec.SurgeryProcessPool((0, 1)) as pool:
+        pids = [p.pid for p in pool._children]
+        if seed == 4:
+            pool._timeout = 0.2
+        with pytest.raises((RuntimeError, TimeoutError), match=match):
+            _request(pool, seed)
+        assert not set(pids) & {p.pid for p in mp.active_children()}
+        with pytest.raises(RuntimeError, match="open"):
+            _request(pool)
+
+
+def test_options(fake):
+    for value in (0, -1, False, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="timeout"):
+            qec.SurgeryProcessPool((0,), timeout=value)
+    for workers in (1, True, 21):
+        with pytest.raises(ValueError, match="decoder_workers"):
+            qec.SurgeryProcessPool((0, 1), decoder_workers=workers)
+    with pytest.raises(ValueError, match="decoder_devices"):
+        qec.SurgeryProcessPool((0, 0))
+
+
+@pytest.mark.distributed_cpu
+def test_rank_ranges(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "device", lambda d: nullcontext())
+    seen = []
+    reductions = []
+    for rank in range(4):
+
+        def record(size, seed, key, index, owner=rank):
+            seen.append((owner, key, index, size))
+            return size
+
+        def reduce(key, shots, hits, owner=rank):
+            reductions.append((owner, key, hits))
+            return shots
+
+        token = _process_rank.set(_Rank(rank, 4, reduce))
+        try:
+            with ThreadPoolExecutor(1) as lane, ThreadPoolExecutor(1) as retries:
+                matcher = SimpleNamespace(
+                    device=rank, submit_count=lambda data, *a, **kw: lambda: data
+                )
+                group = _DeviceGroup([_Worker(matcher, lane)], retries, 1, True)
+                samplers = {rank: SimpleNamespace(draw_batch=record)}
+                tasks = [
+                    group.submit_device(samplers, n, 3, 11, key, 0)
+                    for key, n in [((4, 1), 5), ((4, 3), 1), ((5, 1), 13)]
+                ]
+                assert [task() for task in tasks] == [5, 1, 13]
+        finally:
+            _process_rank.reset(token)
+    assert len(reductions) == 12 and sum(hit == 0 for _, _, hit in reductions) == 5
+    assert sorted(seen) == sorted(
+        [
+            (0, (4, 1), 0, 3),
+            (1, (4, 1), 1, 2),
+            (2, (4, 3), 0, 1),
+            (3, (5, 1), 0, 3),
+            (0, (5, 1), 1, 3),
+            (1, (5, 1), 2, 3),
+            (2, (5, 1), 3, 3),
+            (3, (5, 1), 4, 1),
+        ]
+    )
+
+
+@pytest.mark.gpu
+@pytest.mark.distributed_accel
+def test_real_pool():
+    if torch.cuda.device_count() < 2:
+        pytest.skip("requires two CUDA devices")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    devices = (1, 0)
+    with qec.SurgeryProcessPool(devices, decoder_workers=3) as pool:
+        pids = [p.pid for p in pool._children]
+        for seed, kernel, budgets in [
+            (19, "torch", (1, 32, 32, 64, 127)),
+            (20, "triton", (1, 32, 32, 64, 257, 513)),
+            (31, "triton", (1, 32, 32, 64, 127, 129)),
+        ]:
+            plan = _plan(distance=7, gates=2)
+            opts = dict(
+                expected="1",
+                noise=1e-6,
+                seed=seed,
+                batch_shots=128,
+                sampling_kernel=kernel,
+                shots_by_order=budgets,
+            )
+            ref = qec.estimate_surgery_stratified(
+                plan,
+                **opts,
+                direct_four=True,
+                direct_five=len(budgets) == 6,
+                matching_backend="native",
+                decoder_device="cuda",
+                decoder_devices=devices,
+                decoder_workers=3,
+                decoder_pipeline=True,
+                sampling_device="cuda",
+            )
+            report = pool.estimate(plan, **opts)
+            actual = report.pop("decoder_distribution")
+            assert actual["shards"] == ref.pop("decoder_distribution")["shards"]
+            assert report == ref
+            assert [p.pid for p in pool._children] == pids
+        with pytest.raises(RuntimeError, match="requires certified directed orders"):
+            pool.estimate(_plan(distance=7, gates=4), **opts)
+        assert not pool._children

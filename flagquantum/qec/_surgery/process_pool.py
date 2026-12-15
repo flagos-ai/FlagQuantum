@@ -1,0 +1,288 @@
+"""Single-host CUDA processes for fixed-budget directed surgery estimates."""
+
+from __future__ import annotations
+
+import math
+import multiprocessing as mp
+import os
+import traceback
+from multiprocessing.connection import Connection, wait
+from threading import Lock
+from time import monotonic
+from typing import TYPE_CHECKING, Literal
+
+import torch
+
+from flagquantum.qec._surgery.multi_device import (
+    _process_rank,
+    _Rank,
+    _validate_devices,
+)
+from flagquantum.qec._surgery.strata import estimate_surgery_stratified
+
+if TYPE_CHECKING:
+    from multiprocessing.process import BaseProcess
+    from types import TracebackType
+
+    from flagquantum.qec._surgery.vm import _Row
+
+
+def _worker(pipe: Connection, device: int, index: int, width: int) -> None:
+    def reduce(key: tuple[int, ...], shots: int, hits: int) -> int:
+        pipe.send(("reduce", (key, shots, hits)))
+        return pipe.recv()
+
+    try:
+        torch.cuda.set_device(device)
+        pipe.send(("ready", os.getpid()))
+        rank = _Rank(index, width, reduce)
+        while (request := pipe.recv()) is not None:
+            token = _process_rank.set(rank)
+            try:
+                report = estimate_surgery_stratified(
+                    **request, decoder_devices=(device,)
+                )
+                torch.cuda.synchronize(device)
+            finally:
+                _process_rank.reset(token)
+            pipe.send(("done", report))
+    except EOFError:
+        return
+    except Exception:
+        pipe.send(("error", traceback.format_exc()))
+    finally:
+        pipe.close()
+
+
+def _merge(
+    reports: list[_Row], devices: tuple[int, ...], workers: tuple[int, ...]
+) -> _Row:
+    shards = []
+    for rank, report in enumerate(reports):
+        (shard,) = report.pop("decoder_distribution")["shards"]
+        if (
+            shard["device"] != f"cuda:{devices[rank]}"
+            or report.pop("sampling_records") != shard["sampling_records"]
+            or report.pop("decoder_records") != shard["records"]
+            or report.pop("decoder_fallback_records") != shard["fallback_records"]
+            or report.pop("decoder_workers", 1) != workers[rank]
+            or shard["records"] != shard["sampling_records"]
+        ):
+            raise RuntimeError(f"inconsistent counters on rank {rank}")
+        shards.append(shard)
+    result = reports[0]
+    if any(r != result for r in reports[1:]):
+        raise RuntimeError("surgery process reports disagree")
+    records = sum(s["records"] for s in shards)
+    if records != result["total_shots"] - 1:
+        raise RuntimeError("incomplete directed sample coverage")
+    if sum(workers) > 1:
+        result["decoder_workers"] = sum(workers)
+    result.update(
+        decoder_records=records,
+        sampling_records=records,
+        decoder_fallback_records=sum(s["fallback_records"] for s in shards),
+        decoder_distribution=dict(
+            world_size=len(devices),
+            local_world_size=len(devices),
+            node_count=1,
+            distribution_semantics="data_parallel_replicated",
+            rank_ownership="one process per device, directed batches in round-robin order",
+            memory="replicated host plan, sampling and matching tables per rank",
+            communication="host pipes for requests, subgroup failure counts and reports",
+            scalability_claim_allowed=False,
+            blockers=["single host", "replicated decoder", "host synchronization"],
+            workers_per_rank=list(workers),
+            shards=shards,
+        ),
+    )
+    return result
+
+
+class SurgeryProcessPool:
+    """Run repeated directed estimates with one spawned process per CUDA device.
+
+    Use as a context manager from an importable, main-guarded Python script.
+    Calls are serialized. Worker errors and timeouts permanently close the pool.
+
+    Args:
+        devices: Ordered, distinct local CUDA indices.
+        decoder_workers: Total CPU retry threads, defaulting to one per device.
+            Each process receives between one and ten threads.
+        timeout: Maximum seconds to wait for startup or a collective response.
+    """
+
+    def __init__(
+        self,
+        devices: tuple[int, ...],
+        *,
+        decoder_workers: int | None = None,
+        timeout: float = 300.0,
+    ) -> None:
+        _validate_devices(devices)
+        n = len(devices)
+        total = n if decoder_workers is None else decoder_workers
+        if type(total) is not int or not n <= total <= 10 * n:
+            raise ValueError("decoder_workers must provide 1 to 10 threads per device")
+        if (
+            type(timeout) not in (int, float)
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("timeout must be finite and positive")
+        self._devices = devices
+        self._workers = tuple(total // n + int(i < total % n) for i in range(n))
+        self._timeout = timeout
+        self._lock = Lock()
+        self._pipes: list[Connection] = []
+        self._children: list[BaseProcess] = []
+        self._closed = False
+
+    def __enter__(self) -> SurgeryProcessPool:
+        with self._lock:
+            if self._closed or self._children:
+                raise RuntimeError("surgery process pool cannot be reopened")
+            ctx = mp.get_context("spawn")
+            try:
+                for i, device in enumerate(self._devices):
+                    parent, child = ctx.Pipe()
+                    self._pipes.append(parent)
+                    proc = ctx.Process(
+                        target=_worker,
+                        args=(child, device, i, len(self._devices)),
+                        daemon=True,
+                    )
+                    try:
+                        proc.start()
+                        self._children.append(proc)
+                    finally:
+                        child.close()
+                self._receive("ready")
+            except BaseException:
+                self._shutdown(True)
+                raise
+        return self
+
+    def _receive(self, expected: str | None = None) -> tuple[str, list]:
+        pending = {pipe: i for i, pipe in enumerate(self._pipes)}
+        values = [None] * len(pending)
+        deadline = monotonic() + self._timeout
+        while pending:
+            ready = wait(list(pending), timeout=max(0.0, deadline - monotonic()))
+            if not ready:
+                raise TimeoutError(f"surgery ranks timed out: {list(pending.values())}")
+            for pipe in ready:
+                i = pending.pop(pipe)
+                try:
+                    kind, value = pipe.recv()
+                except (EOFError, OSError) as exc:
+                    raise RuntimeError(f"surgery rank {i} exited unexpectedly") from exc
+                if kind == "error":
+                    raise RuntimeError(
+                        f"surgery rank {i} failed on cuda:{self._devices[i]}\n{value}"
+                    )
+                if expected is None:
+                    expected = kind
+                if kind != expected:
+                    raise RuntimeError("surgery ranks reached different phases")
+                values[i] = value
+        assert expected is not None
+        return expected, values
+
+    def estimate(
+        self,
+        plan: _Row,
+        *,
+        expected: str,
+        noise: float,
+        shots_by_order: tuple[int, ...],
+        batch_shots: int = 512,
+        seed: int = 2026,
+        confidence: float = 0.95,
+        sampling_kernel: Literal["torch", "triton"] = "torch",
+        split_eight: bool = False,
+        bound_four: bool = False,
+        window: int = 9,
+        commit: int = 3,
+    ) -> _Row:
+        """Estimate a fixed directed budget through order four or five.
+
+        Uses native matching, CUDA sampling, pipelined retries and the same
+        batch-indexed streams as explicit devices in estimate_surgery_stratified.
+        The budget length selects fourth- or fifth-order directed sampling.
+        """
+        if not isinstance(shots_by_order, tuple) or len(shots_by_order) not in (5, 6):
+            raise ValueError("shots_by_order must end at fourth or fifth order")
+        request = dict(
+            plan=plan,
+            expected=expected,
+            noise=noise,
+            shots_by_order=shots_by_order,
+            direct_four=True,
+            direct_five=len(shots_by_order) == 6,
+            split_eight=split_eight,
+            bound_four=bound_four,
+            batch_shots=batch_shots,
+            seed=seed,
+            confidence=confidence,
+            matching_backend="native",
+            decoder_device="cuda",
+            decoder_pipeline=True,
+            sampling_device="cuda",
+            sampling_kernel=sampling_kernel,
+            window=window,
+            commit=commit,
+        )
+        with self._lock:
+            if self._closed or not self._children:
+                raise RuntimeError("use an open surgery process pool")
+            try:
+                for pipe, workers in zip(self._pipes, self._workers, strict=True):
+                    pipe.send(dict(request, decoder_workers=workers))
+                while True:
+                    kind, values = self._receive()
+                    if kind == "done":
+                        return _merge(values, self._devices, self._workers)
+                    if kind != "reduce" or any(v[:2] != values[0][:2] for v in values):
+                        raise RuntimeError("surgery subgroup mismatch")
+                    hits = sum(v[2] for v in values)
+                    if not 0 <= hits <= values[0][1]:
+                        raise RuntimeError("invalid subgroup failure count")
+                    for pipe in self._pipes:
+                        pipe.send(hits)
+            except BaseException:
+                self._shutdown(True)
+                raise
+
+    def _shutdown(self, failed: bool) -> None:
+        self._closed = True
+        for pipe in self._pipes:
+            if not failed:
+                try:
+                    pipe.send(None)
+                except OSError:
+                    pass
+            pipe.close()
+        for proc in self._children:
+            if failed and proc.is_alive():
+                proc.terminate()
+            proc.join(5)
+            if proc.is_alive():
+                proc.kill()
+                proc.join()
+            proc.close()
+        self._children.clear()
+        self._pipes.clear()
+
+    def close(self) -> None:
+        """Wait for an active estimate and release worker processes and pipes."""
+        with self._lock:
+            self._shutdown(False)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()

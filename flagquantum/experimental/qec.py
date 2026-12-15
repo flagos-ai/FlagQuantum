@@ -25,6 +25,9 @@ from flagquantum.qec._surgery.importance import (
     estimate_surgery_importance as estimate_surgery_importance,
 )
 from flagquantum.qec._surgery.optimizer import optimize_surgery as optimize_surgery
+from flagquantum.qec._surgery.process_pool import (
+    SurgeryProcessPool as SurgeryProcessPool,
+)
 from flagquantum.qec._surgery.runtime import run_surgery as run_surgery
 from flagquantum.qec._surgery.sampling import (
     estimate_surgery_error as estimate_surgery_error,
@@ -66,4 +69,5 @@ __all__ = (
     "compile_surgery_execution",
     "validate_surgery_execution",
     "iter_surgery_instructions",
+    "SurgeryProcessPool",
 )

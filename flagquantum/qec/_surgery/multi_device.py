@@ -1,4 +1,4 @@
-"""Single-process batch parallelism for directed CUDA surgery replay."""
+"""Batch parallelism for directed CUDA surgery replay."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -22,6 +24,18 @@ if TYPE_CHECKING:
     from flagquantum.qec._surgery.probe import _Program
     from flagquantum.qec._surgery.vm import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
+
+
+@dataclass(frozen=True)
+class _Rank:
+    index: int
+    width: int
+    reduce: Callable[[tuple[int, ...], int, int], int]
+
+
+# Set only around an estimate inside a spawned worker. Submission threads
+# receive their local ranges directly and never touch the control pipe.
+_process_rank: ContextVar[_Rank | None] = ContextVar("surgery_rank", default=None)
 
 
 def _validate_devices(devices: tuple[int, ...]) -> None:
@@ -84,6 +98,8 @@ class _DeviceGroup:
         self.workers = workers
         self.pipeline = pipeline
         self.cursor = 0
+        self.rank = _process_rank.get()
+        self.width = self.rank.width if self.rank is not None else len(lanes)
 
     def count(
         self, batches: Iterable[NDArray[np.int64]], lookup: _Lookup, baseline: int
@@ -140,15 +156,25 @@ class _DeviceGroup:
             return hits
 
         tasks = []
-        width = len(self.lanes)
+        width = self.width
+        rank = self.rank
         count = (shots + batch - 1) // batch
         for first in range(min(width, count)):
-            lane = self.lanes[(self.cursor + first) % width]
+            owner = (self.cursor + first) % width
+            if rank is not None and owner != rank.index:
+                continue
+            lane = self.lanes[owner if rank is None else 0]
             indices = range(first, count, width)
             lane.batches += len(indices)
             tasks.append(lane.executor.submit(run, lane, indices))
         self.cursor += count
-        return lambda: sum(task.result() for task in tasks)
+
+        def collect() -> int:
+            hits = sum(task.result() for task in tasks)
+            # Even idle ranks participate in every subgroup reduction.
+            return rank.reduce(key, shots, hits) if rank is not None else hits
+
+        return collect
 
     def summary(
         self, samplers: dict[torch.device, _DeviceSampler] | None = None
