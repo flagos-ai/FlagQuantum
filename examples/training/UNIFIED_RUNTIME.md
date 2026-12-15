@@ -195,19 +195,28 @@ budgets the 60-second timeout. To supply your own estimate, use
 `--probe-cost-seconds` with a positive finite number up to 86400. It
 overrides the estimate without changing the actual timeout.
 
-For each reference the scheduler estimates the seconds saved if
-switching from the initial worker count to the other count would
-improve latency under the 8% rule. It averages those opportunities
-using the existing similarity weights and multiplies by the number
-of remaining launches. A fresh measurement requires projected savings
-strictly greater than the estimated cost and all the risk checks below.
-This assumes future launches can benefit from correcting a decision.
-Actual measurements and changing load may change later decisions.
+For each reference, the scheduler asks whether using its timing estimates
+with the existing local samples would change the choice under the 8% rule
+and save time. It then simulates ordinary launches at the current width
+using that reference's time. The simulation uses the same first-sample
+blend and local median as placement. Savings stop at the first predicted
+switch or when both widths have local medians. After five identical
+observations the rolling median is stationary. If the choice still depends
+on a prediction and never switches, the opportunity can persist for the
+whole requested horizon. No additional jobs are launched by this calculation.
+
+The scheduler weights these limited savings by reference similarity.
+A fresh probe still requires savings strictly above cost and all risk
+checks below. Reference times are scenarios, not calibrated probabilities.
+Actual probes may be noisy and subsequent choices may change again.
 
 Inspect `economics.action` in receipt.json. The values are `skip_cost`,
 `probe` or `reuse`. A null economics field means there was no economic
-decision. For a fresh probe or a cost skip, `minimum_runs` gives the
-first profitable integer horizon, or null for zero opportunity.
+decision. For a fresh probe or cost skip, `feedback_limits` follows the
+decision's neighbor order. Zero means no initial opportunity, a positive
+count limits the credited launches, and null means no predicted correction.
+`opportunity_per_run` reports only the first launch. `minimum_runs` gives
+the first profitable integer horizon up to 1,000,000, or null if none.
 `projected_net_seconds` is the modeled gain after subtracting one probe.
 To measure actual savings compare complete commands under independent
 histories. Do not add the projections of overlapping horizons.

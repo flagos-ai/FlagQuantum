@@ -697,17 +697,18 @@ def test_probe_reuse_expiry_and_timeout(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "flag,hit,horizon,expected,action",
+    "flag,hit,horizon,cost,expected,action",
     [
-        ("auto", True, 1, "cached", "reuse"),
-        ("off", True, 1, "skipped", None),
-        ("auto", False, 1, "skipped", "skip_cost"),
-        ("auto", False, 100, "measured", "probe"),
-        ("off", False, 100, "skipped", None),
+        ("auto", True, 1, 8.0, "cached", "reuse"),
+        ("off", True, 1, 8.0, "skipped", None),
+        ("auto", False, 1, 8.0, "skipped", "skip_cost"),
+        ("auto", False, 100, 8.0, "skipped", "skip_cost"),
+        ("auto", False, 44, 0.1, "measured", "probe"),
+        ("off", False, 100, 8.0, "skipped", None),
     ],
 )
 def test_scheduler_probe_policy(
-    monkeypatch, tmp_path, flag, hit, horizon, expected, action
+    monkeypatch, tmp_path, flag, hit, horizon, cost, expected, action
 ):
     import sys
 
@@ -720,7 +721,7 @@ def test_scheduler_probe_policy(
     def history(folder, profile, now, *, probes, costs):
         if hit:
             probes.append(dict(pilot, finished=now - 1))
-        costs.append((now - 1, 8.0))
+        costs.append((now - 1, cost))
         profiles = {
             n.workload: {
                 64000: (
@@ -791,12 +792,16 @@ def test_scheduler_probe_policy(
 
 
 def test_probe_cost_and_strict_payback():
-    from flagquantum.runtime._placement_policy import probe_budget
+    from flagquantum.runtime._placement_policy import Anchor, probe_budget
 
     _, plan = _uncertain_plan()
     a, b = plan.neighbors
-    plan = replace(plan, neighbors=(replace(a, weight=0.8), replace(b, weight=0.2)))
+    # Single-worker observations cannot reveal a faster untried second width.
+    a = replace(a, weight=0.8, sources=(Anchor(64000, 20, 20),))
+    b = replace(b, weight=0.2, sources=(Anchor(64000, 20, 15),))
+    plan = replace(plan, neighbors=(a, b))
     cold = probe_budget(plan, 64000, expected_runs=1)
+    assert cold.feedback_limits == (0, None)
     assert cold.cost_source == "timeout_fallback" and cold.cost_seconds == 60
     assert cold.opportunity_per_run == 1 and cold.minimum_runs == 61
     even = probe_budget(plan, 64000, expected_runs=8, costs=[90, 6, 7, 8, 9, 10])
@@ -820,8 +825,50 @@ def test_probe_budget_can_correct_dual_selection():
     ref = replace(plan.neighbors[0], weight=1.0, sources=(Anchor(64000, 12, 15),))
     plan = replace(plan, devices=("a", "b"), neighbors=(ref,))
     result = probe_budget(plan, 64000, expected_runs=4, cost_hint=10)
-    assert result.minimum_runs == 4 and result.projected_savings_seconds == 12
-    assert result.projected_net_seconds == 2 and result.allow_new
+    assert result.minimum_runs is None and result.projected_savings_seconds == 3
+    assert result.projected_net_seconds == -7 and not result.allow_new
+    cheap = probe_budget(plan, 64000, expected_runs=4, cost_hint=2)
+    assert cheap.minimum_runs == 1 and cheap.allow_new
+
+
+def test_feedback_stops_at_local_switch_and_respects_existing_samples():
+    from flagquantum.runtime._placement_policy import Anchor, probe_budget
+
+    _, plan = _uncertain_plan()
+    a, b = plan.neighbors
+    a = replace(a, weight=0.8, sources=(Anchor(64000, 20, 21.25),))
+    plan = replace(plan, neighbors=(a, replace(b, weight=0.2)))
+    # Prior (21, 21). One 25 s launch leaves the single estimate below
+    # 21 / 0.92. Two such launches switch the uncalibrated decision.
+    cold = probe_budget(plan, 64000, expected_runs=1_000_000, cost_hint=2)
+    assert cold.feedback_limits == (0, 2)
+    assert cold.projected_savings_seconds == 2
+    assert cold.minimum_runs is None and not cold.allow_new
+    warm = probe_budget(plan, 64000, expected_runs=44, cost_hint=1.5, single=[25])
+    assert warm.feedback_limits == (0, 1)
+    assert warm.projected_savings_seconds == 1 and not warm.allow_new
+    cheap = probe_budget(plan, 64000, expected_runs=2, cost_hint=1.5)
+    assert cheap.minimum_runs == 2 and cheap.allow_new
+    fixed = probe_budget(plan, 64000, expected_runs=44, cost_hint=0.1, dual=[28, 28])
+    assert fixed.feedback_limits == (0, 0)
+    assert not fixed.allow_new
+
+
+def test_feedback_mixes_persistent_and_transient_opportunities():
+    from flagquantum.runtime._placement_policy import Anchor, probe_budget
+
+    _, plan = _uncertain_plan()
+    a, b = plan.neighbors
+    refs = tuple(
+        replace(a, weight=w, sources=(Anchor(64000, x, y),))
+        for w, x, y in ((0.6, 20, 22), (0.2, 25, 20), (0.2, 20, 15))
+    )
+    plan = replace(plan, neighbors=refs)
+    result = probe_budget(plan, 64000, expected_runs=9, cost_hint=8)
+    assert result.feedback_limits == (0, 1, None)
+    assert result.opportunity_per_run == 2
+    assert result.projected_savings_seconds == 10 and result.minimum_runs == 8
+    assert result.allow_new
 
 
 @pytest.mark.parametrize(

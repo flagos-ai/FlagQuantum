@@ -349,6 +349,32 @@ class ProbeBudget:
     projected_net_seconds: float
     minimum_runs: int | None
     allow_new: bool
+    feedback_limits: tuple[int | None, ...]
+
+
+def _feedback_limit(
+    width: int,
+    prior: tuple[float, float],
+    scenario: tuple[float, float],
+    single: Sequence[float],
+    dual: Sequence[float],
+) -> int | None:
+    """Count launches before ordinary feedback removes a probe's initial edge.
+
+    Only the chosen width gets observations. Five repetitions replace the
+    entire local median window, after which the decision is stationary.
+    """
+    index = width - 1
+    samples = [list(single[-5:]), list(dual[-5:])]
+    for count in range(1, 6):
+        samples[index].append(scenario[index])
+        if min(map(len, samples)) >= 2:
+            return count  # Neither width uses a transferable estimate anymore.
+        a = _update(samples[0], prior[0])
+        b = _update(samples[1], prior[1])
+        if a is None or b is None or (b <= 0.92 * a) != (width == 2):
+            return count
+    return None
 
 
 def probe_budget(
@@ -356,6 +382,8 @@ def probe_budget(
     shots: int,
     *,
     expected_runs: int,
+    single: Sequence[float] = (),
+    dual: Sequence[float] = (),
     costs: Sequence[float] = (),
     cost_hint: float | None = None,
 ) -> ProbeBudget:
@@ -377,24 +405,52 @@ def probe_budget(
     else:
         cost, source = 60.0, "timeout_fallback"
 
-    gain = 0.0
+    prior = _transfer(shots, plan.neighbors)
+    width = len(plan.devices)
+    gains: list[float] = []
+    limits: list[int | None] = []
     for neighbor in plan.neighbors:
         a, b = _transfer(shots, (Neighbor(neighbor.workload, 1.0, neighbor.sources),))
-        if len(plan.devices) == 1 and b <= 0.92 * a:
-            gain += neighbor.weight * (a - b)
-        elif len(plan.devices) == 2 and a < b:
-            gain += neighbor.weight * (b - a)
-    projected = gain * expected_runs
-    minimum = (
-        math.floor(cost / gain) + 1 if gain > 0 and math.isfinite(cost / gain) else None
-    )
+        # Even an ideal reference cannot override two local observations.
+        x, y = _update(single, a), _update(dual, b)
+        if (
+            x is None
+            or y is None
+            or (y <= 0.92 * x) == (width == 2)
+            or not (b <= 0.92 * a if width == 1 else a < b)
+        ):
+            gains.append(0.0)
+            limits.append(0)
+            continue
+        gains.append(neighbor.weight * abs(a - b))
+        limits.append(_feedback_limit(width, prior, (a, b), single, dual))
+
+    def savings(runs: int) -> float:
+        return sum(
+            gain * (runs if limit is None else min(limit, runs))
+            for gain, limit in zip(gains, limits, strict=True)
+        )
+
+    projected = savings(expected_runs)
+    # Monotone, piecewise linear savings. Search only supported horizons.
+    minimum = None
+    low, high = 1, 1_000_000
+    if savings(high) > cost:
+        while low < high:
+            mid = (low + high) // 2
+            if savings(mid) > cost:
+                high = mid
+            else:
+                low = mid + 1
+        minimum = low
     return ProbeBudget(
         expected_runs,
         cost,
         source,
-        gain,
+        savings(1),
         projected,
         projected - cost,
         minimum,
         projected > cost,
+        tuple(limits),
     )

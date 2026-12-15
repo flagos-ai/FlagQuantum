@@ -367,6 +367,8 @@ def main() -> None:
             plan,
             shots,
             expected_runs=opts.expected_runs,
+            single=single,
+            dual=dual,
             costs=[t for _, t in sorted(costs)],
             cost_hint=opts.probe_cost_seconds,
         )
