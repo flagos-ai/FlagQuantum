@@ -264,3 +264,25 @@ def test_shared_ladders_fit_bounded_outputs(expression, oracle) -> None:
     )
     with pytest.raises(synth.SynthesisError):
         synth.synthesize(function, max_qubits=18, max_operations=16)
+
+
+@pytest.mark.parametrize(
+    "expression, oracle",
+    [
+        ("(x*x+2*x+1)//(y+1)", lambda x, y: (x * x + 2 * x + 1) // (y + 1)),
+        ("(x*x+5*x+3)//(y+1)", lambda x, y: (x * x + 5 * x + 3) // (y + 1)),
+        ("(5*x+y+5)%(y+5)", lambda x, y: (5 * x + y + 5) % (y + 5)),
+    ],
+)
+def test_dense_division_all_inputs(expression, oracle) -> None:
+    function = definition(
+        "x:Output[QNum],y:Output[QNum],result:Output[QNum]",
+        "allocate(3,x)\nallocate(3,y)\nhadamard_transform(x)\nhadamard_transform(y)\n"
+        f"result |= {expression}",
+    )
+    program = synth.synthesize(function, max_qubits=18, memory_limit_bytes=64 * 1024**2)
+    assert program.circuit.n_wires <= 15
+    joint = program.probabilities(fq.run(program), registers=("x", "y", "result"))
+    assert dict(joint) == pytest.approx(
+        {(x, y, oracle(x, y)): 1 / 64 for x in range(8) for y in range(8)}, abs=1e-12
+    )

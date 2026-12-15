@@ -99,3 +99,57 @@ def test_full_state_uses_only_declared_registers_and_honors_limits() -> None:
             max_workspace=0,
             max_operations=len(program.circuit.instructions) - 1,
         )
+
+
+@qfunc
+def quotient(x: Output[QNum], y: Output[QNum], z: Output[QNum]) -> None:
+    allocate(2, x)
+    allocate(3, y)
+    z |= (x * x + x + 2) // (y + 5)
+
+
+@qfunc
+def residue(x: Output[QNum], y: Output[QNum], z: Output[QNum]) -> None:
+    allocate(3, x)
+    allocate(3, y)
+    z |= (7 * x + 4 * y + 6) % (y + 7)
+
+
+@qfunc
+def choice(x: Output[QNum], y: Output[QNum], z: Output[QNum]) -> None:
+    allocate(2, x)
+    allocate(3, y)
+    z |= 7 * x + 7 if 6 * x + y >= 17 else y + 7
+
+
+@pytest.mark.parametrize(
+    "function, oracle",
+    [
+        (quotient, lambda x, y: (x * x + x + 2) // (y + 5)),
+        (residue, lambda x, y: (7 * x + 4 * y + 6) % (y + 7)),
+        (choice, lambda x, y: 7 * x + 7 if 6 * x + y >= 17 else y + 7),
+    ],
+)
+def test_zero_workspace_selection_preserves_xor(function, oracle) -> None:
+    program = synth.synthesize(function, max_workspace=0)
+    registers = tuple(program.registers[name] for name in ("x", "y", "z"))
+    assert program.circuit.n_wires == sum(map(len, registers))
+    assert program.report["workspace_qubits"] == 0
+    for x, y, z in product(*(range(1 << len(reg)) for reg in registers)):
+        initial = encode((x, y, z), registers)
+        expected = encode((x, y, z ^ oracle(x, y)), registers)
+        assert classical_apply(program.circuit, initial) == expected
+
+
+@qfunc
+def weighted_sum_product(x: Output[QNum], y: Output[QNum], z: Output[QNum]) -> None:
+    allocate(3, x)
+    allocate(2, y)
+    z |= (x + 7) * (y + 6) + 7 * x
+
+
+def test_compare_fitting_zero_workspace_schedules() -> None:
+    program = synth.synthesize(weighted_sum_product, max_workspace=0)
+    assert program.circuit.n_wires == 13
+    gates = program.circuit.instructions
+    assert sum(6 if g.name == "ccx" else int(g.name == "cx") for g in gates) <= 429

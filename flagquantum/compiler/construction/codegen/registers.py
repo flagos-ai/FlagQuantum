@@ -32,6 +32,7 @@ from flagquantum.compiler.construction.codegen.boolean import (
     BooleanCandidateError,
     lower_boolean_value,
 )
+from flagquantum.compiler.construction.codegen.borrowed_products import _cx_cost
 from flagquantum.compiler.construction.codegen.computed_rotation import (
     computed_rotation,
 )
@@ -737,11 +738,12 @@ def schedule_register_program(
                     and position <= clean_qubits
                     and (
                         boolean is None
+                        or position == clean_qubits
                         or len(boolean.workspace) > clean_qubits - position
                     )
                 ):
                     try:
-                        boolean = lower_boolean_value(
+                        alternative = lower_boolean_value(
                             segment_functions,
                             inputs,
                             output,
@@ -751,11 +753,21 @@ def schedule_register_program(
                             _borrow_output=True,
                         )
                     except BooleanCandidateError as error:
-                        if error.exhausted:
+                        if error.exhausted and (boolean is None or boolean.workspace):
                             raise
                         # Retain the original diagnostic or candidate for recovery.
                     else:
-                        borrowed_output = True
+                        # With no clean bits left, compare both fitting XOR
+                        # schedules. Logical depth counts a CCX as one layer,
+                        # so prefer fewer estimated CX after decomposition.
+                        if (
+                            boolean is None
+                            or boolean.workspace
+                            or _cx_cost(alternative.circuit.instructions)
+                            < _cx_cost(boolean.circuit.instructions)
+                        ):
+                            boolean = alternative
+                            borrowed_output = True
                 if boolean is not None:
                     # Track individual ladder qubits, including cubes with multiple controls.
                     trace: list[ScheduleEvent] = []
