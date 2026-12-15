@@ -12,12 +12,20 @@ from pathlib import Path
 
 from examples.training._unified_args import arguments
 from examples.training.placement_gate import Limits, audit
+from examples.training.scheduled_runtime import OBJECTIVES
 
 
 def measure(
-    root: Path, history: Path, pairs: int, workflow: list[str], cost: float | None
+    root: Path,
+    history: Path,
+    pairs: int,
+    workflow: list[str],
+    cost: float | None,
+    objective: str = "latency",
 ) -> None:
     """Create an exclusive trace and never update the source history."""
+    if objective not in OBJECTIVES:
+        raise ValueError("unknown placement objective")
     if not 2 <= pairs <= 1_000_000:
         raise ValueError("expected 2 to 1000000 pairs")
     if cost is not None and not 0 < cost <= 86400:
@@ -54,6 +62,8 @@ def measure(
                 "examples.training.scheduled_runtime",
                 "--runs",
                 str(folder),
+                "--objective",
+                objective if arm == "auto" else "latency",
                 "--probe",
                 arm,
                 "--expected-runs",
@@ -74,6 +84,7 @@ def measure(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--objective", choices=tuple(OBJECTIVES), default="latency")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--history", type=Path, required=True)
     parser.add_argument("--pairs", type=int, required=True)
@@ -89,6 +100,7 @@ def main() -> int:
             opts.pairs,
             opts.workflow[1:],
             opts.probe_cost_seconds,
+            opts.objective,
         )
         result = audit(opts.output, "auto", "off", Limits())
     except (ValueError, OSError, KeyError, TypeError) as exc:

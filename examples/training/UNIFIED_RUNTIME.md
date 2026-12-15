@@ -111,6 +111,35 @@ GPU UUIDs and local paths. Use a trusted private directory for each code
 revision and cache regime. Changing the contents of a tuning cache at the
 same path does not change the key.
 
+### Selecting a placement objective
+
+Pass `--objective latency`, `--objective balanced` or `--objective cost`
+before the workflow separator. All three modes share compatible verified
+timings. The objective is recorded in receipt.json and does not change
+the workflow fingerprint. Older receipts default to latency. Explicit
+`--cards 1` or `--cards 2` overrides the objective and still requires
+eligible devices.
+
+| Objective | Estimated score for a worker time T on N cards | Dual selection outside trials |
+| --- | --- | --- |
+| latency (default) | T | At least 8% faster |
+| balanced | 0.75 T + 0.25 N T | More than 20% faster |
+| cost | N T | More than 50% faster |
+
+Card-seconds approximate occupied capacity for equal-priced matching
+devices. The score excludes electricity prices, utilization and billing
+granularity. A tie favors one card. The common 8% latency safeguard still
+applies. Only latency mode performs speculative calibration or width
+trials. The other objectives rely on existing timings and fall back to
+one card if evidence is insufficient. Populate both widths with explicit
+runs when needed.
+
+For example, use the same settings and private history as above and
+replace `--cards "$cards"` with `--objective balanced`. For predicted
+single and dual times of 26 and 23 seconds, latency selects two cards,
+while balanced and cost select one. At 18 seconds on two cards, balanced
+also selects two while cost continues to select one.
+
 ### Predicting a new sparse shot count
 
 Auto starts with one worker. Outside the bounded two-worker trial
@@ -193,12 +222,20 @@ timings at both widths. The measured times determine the choice.
 
 ### Trying two workers with insufficient history
 
-With automatic cards and `--probe auto`, the scheduler may use up to two
+With latency mode, automatic cards and `--probe auto`, the scheduler may use up to two
 requested jobs to collect the missing two-worker measurements. It requires
 two eligible matching devices, an explicit fixed sparse batch, at least
 32,768 shots per basis, one request per launch and no usable estimate for
 the second width. The latest two local single-worker measurements must
 each be within 10% of their rolling median. No separate job is launched.
+
+If sparse memory work took less than half the worker time in each of
+the two latest matching single-worker runs, the scheduler skips dual
+exploration with reason `low_sparse_share`. This heuristic limits the
+risk of paying for a second process when other stages dominate. The
+receipt records `sparse_seconds` for a single request. Missing or invalid
+stage times disable this check, preserving the historical behavior.
+Known two-worker timings still participate in placement.
 
 The scheduler reserves half the single-worker median for each missing
 measurement as an estimate of extra latency. The sum must fit within
@@ -213,7 +250,7 @@ For example, after two consistent single-worker timings of 26 seconds,
 ten remaining requests allow a total estimated overhead of 26 seconds.
 The trial receipt records `decision.reason=sample_dual` and the cost and
 budget in `sampling`. A denied request keeps `insufficient_history` with
-`sampling.reason` set to `short_horizon`, `unstable_single` or `slow_dual`
+`sampling.reason` set to `short_horizon`, `unstable_single`, `low_sparse_share` or `slow_dual`
 when the scheduler evaluated the trial. The worker time is already
 included in the paired benchmark. A stopped trial can leave too few
 observations for a retrospective accuracy estimate.
@@ -252,12 +289,20 @@ row of [arm, remaining launches, cards, elapsed seconds] per launch, and
 the matching scheduler output folders under each named arm. Start with
 the candidate. Keep seed receipts separate from measured reports.
 
-By default each case must avoid a wall-time regression, agree on at least
+Pass `--objective` to placement_benchmark to select the candidate mode.
+The baseline uses latency with probing disabled. The gate reads one
+consistent objective per arm. For balanced or cost, `--min-saved-percent`
+applies to `objective_saved_percent`. The score combines measured wall
+time and worker card-seconds with the weights above. Add single-device
+probe seconds to the card-seconds. The separate `saved_percent` always
+describes wall time and can be negative when the objective improves.
+
+By default each case must avoid a score regression, agree on at least
 90 percent of candidate launches with the measured width preference, and
 spend at most 10 percent of candidate wall time probing. Override these
 operating thresholds using `--min-saved-percent`, `--min-accuracy` and
 `--max-probe-fraction`. The preference uses pooled worker medians and the
-same 8 percent dual advantage rule. It is a retrospective consistency
+same objective-specific preference as the scheduler. It is a retrospective consistency
 check sensitive to load and selection bias. It requires two observations
 at each width. If both policies always choose the same width, the trace
 cannot establish that preference and the gate returns an input error.

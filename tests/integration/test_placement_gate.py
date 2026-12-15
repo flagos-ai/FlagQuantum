@@ -320,7 +320,15 @@ def simulated_launch(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(sched.subprocess, "run", worker)
 
-    def run(shape, seconds, cards="auto", remaining=1, mode="auto", repeat=1):
+    def run(
+        shape,
+        seconds,
+        cards="auto",
+        remaining=1,
+        mode="auto",
+        repeat=1,
+        objective="latency",
+    ):
         nonlocal duration
         duration = seconds
         argv = [
@@ -329,6 +337,8 @@ def simulated_launch(tmp_path, monkeypatch):
             str(tmp_path),
             "--cards",
             cards,
+            "--objective",
+            objective,
             "--expected-runs",
             str(remaining),
             "--probe",
@@ -481,3 +491,73 @@ def test_dual_trial_respects_limits(simulated_launch, case):
         repeat=2 if case == "repeat" else 1,
     )
     assert launches == ["a"] * 3
+
+
+@pytest.mark.parametrize(
+    "dual,expected",
+    [
+        (9.3, [1, 1, 1]),
+        (9.2, [2, 1, 1]),
+        (8.0, [2, 1, 1]),
+        (7.5, [2, 2, 1]),
+        (5.0, [2, 2, 1]),
+        (4.5, [2, 2, 2]),
+    ],
+)
+def test_shared_timings_respect_objective(simulated_launch, tmp_path, dual, expected):
+    run, _, launches = simulated_launch
+    shape = (9, 5, 144, 512)
+    for width in (1, 2, 2, 1):
+        run(shape, 100 if width == 1 else 10 * dual, cards=str(width), objective="cost")
+    assert launches == ["a", "a,b", "a,b", "a"]
+    for mode, width in zip(("latency", "balanced", "cost"), expected, strict=True):
+        run(shape, 10 * dual if width == 2 else 100, objective=mode)
+    rows = sorted(
+        (json.loads(p.read_text()) for p in tmp_path.glob("*/receipt.json")),
+        key=lambda r: r["finished"],
+    )[-3:]
+    assert [r["width"] for r in rows] == expected
+    assert [r["objective"] for r in rows] == ["latency", "balanced", "cost"]
+    assert all(r["worker_card_seconds"] == r["seconds"] * r["width"] for r in rows)
+
+
+@pytest.mark.parametrize("objective", ["cost", "balanced"])
+def test_resource_objectives_do_not_speculate(simulated_launch, objective):
+    run, _, launches = simulated_launch
+    for horizon in (20, 19, 18, 17):
+        run((11, 6, 122, 512), 27, remaining=horizon, objective=objective)
+    assert launches == ["a"] * 4
+
+
+@pytest.mark.parametrize(
+    "durations,expected",
+    [([4, 4], "a"), ([4, 5], "a,b"), ([6, 6], "a,b"), ([None, 4], "a,b")],
+)
+def test_dual_trial_uses_observed_sparse_share(
+    simulated_launch, monkeypatch, tmp_path, durations, expected
+):
+    from examples.training import scheduled_runtime as sched
+
+    run, _, launches = simulated_launch
+    series = iter([*durations, 4])
+    monkeypatch.setattr(sched, "verify", lambda *_: next(series))
+    for horizon in (12, 11, 10):
+        run((7, 4, 192, 384), 10, remaining=horizon)
+    assert launches == ["a", "a", expected]
+    row = max(
+        (json.loads(p.read_text()) for p in tmp_path.glob("*/receipt.json")),
+        key=lambda r: r["finished"],
+    )
+    if expected == "a":
+        assert row["sampling"]["reason"] == "low_sparse_share"
+
+
+def test_gate_separates_resource_score_from_elapsed_time():
+    baseline = [gate.Launch(2, 10, 9, 0, False)] * 2
+    candidate = [gate.Launch(1, 12, 11, 0, False, "cost")] * 2
+    result = gate.score(candidate, baseline, gate.Limits())
+    assert result["saved_percent"] == -20
+    assert result["objective_saved_percent"] == pytest.approx(100 * 7 / 18)
+    assert not result["failures"]
+    with pytest.raises(ValueError, match="objective"):
+        gate.score([candidate[0], baseline[0]], baseline, gate.Limits())

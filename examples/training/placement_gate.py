@@ -11,7 +11,12 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from examples.training.scheduled_runtime import verify
+from examples.training.scheduled_runtime import (
+    OBJECTIVES,
+    objective_score,
+    prefer_dual,
+    verify,
+)
 
 
 @dataclass(frozen=True)
@@ -21,6 +26,7 @@ class Launch:
     worker: float
     probe: float
     transferred: bool
+    objective: str = "latency"
 
 
 def seconds(value: Any, *, zero: bool = False) -> float:
@@ -55,6 +61,13 @@ def score(
     """Use full wall time for cost, worker medians for the placement oracle."""
     if len(candidate) != len(baseline) or len(candidate) < 2:
         raise ValueError("need at least two complete pairs")
+    objective = candidate[0].objective
+    if (
+        objective not in OBJECTIVES
+        or any(r.objective != objective for r in candidate)
+        or any(r.objective != "latency" for r in baseline)
+    ):
+        raise ValueError("use one candidate objective and a latency baseline")
     workers: dict[int, list[float]] = {1: [], 2: []}
     for run in candidate + baseline:
         if type(run.cards) is not int or run.cards not in workers:
@@ -68,16 +81,32 @@ def score(
     if min(map(len, workers.values())) < 2:
         raise ValueError("need at least two observations at each width")
     one, two = median(workers[1]), median(workers[2])
-    preferred = 2 if two <= 0.92 * one else 1
+    preferred = 2 if prefer_dual(objective, one, two) else 1
     new = sum(r.wall for r in candidate)
     old = sum(r.wall for r in baseline)
     probes = sum(r.probe for r in candidate)
     accuracy = sum(r.cards == preferred for r in candidate) / len(candidate)
     saved = 100 * (old - new) / old
     transferred = any(r.transferred for r in candidate)
+    metrics = {}
+    gain = saved
+    if objective != "latency":
+        candidate_cost = sum(r.cards * r.worker + r.probe for r in candidate)
+        baseline_cost = sum(r.cards * r.worker + r.probe for r in baseline)
+        gain = 100 * (
+            1
+            - objective_score(objective, new, candidate_cost)
+            / objective_score(objective, old, baseline_cost)
+        )
+        metrics = dict(
+            objective=objective,
+            objective_saved_percent=gain,
+            candidate_card_seconds=candidate_cost,
+            baseline_card_seconds=baseline_cost,
+        )
     failures = []
-    if saved < limits.min_saved_percent:
-        failures.append("net_time")
+    if gain < limits.min_saved_percent:
+        failures.append("net_time" if objective == "latency" else "objective")
     if accuracy < limits.min_accuracy:
         failures.append("placement_accuracy")
     if probes / new > limits.max_probe_fraction:
@@ -85,6 +114,7 @@ def score(
     if transferred and new > old:
         failures.append("negative_transfer")
     return dict(
+        **metrics,
         pairs=len(candidate),
         candidate_seconds=new,
         baseline_seconds=old,
@@ -187,6 +217,7 @@ def audit(root: Path, candidate: str, baseline: str, limits: Limits) -> dict[str
                     rec["seconds"],
                     cost,
                     transfer.get("reason") == "applied",
+                    rec.get("objective", "latency"),
                 )
             )
     if (

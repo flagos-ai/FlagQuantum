@@ -36,6 +36,31 @@ from flagquantum.experimental.workflows import (
 )
 from flagquantum.version import __version__
 
+# Fraction of the objective assigned to GPU occupancy rather than elapsed time.
+OBJECTIVES = {"latency": 0.0, "balanced": 0.25, "cost": 1.0}
+
+
+def objective_score(objective: str, elapsed: float, card_seconds: float) -> float:
+    weight = OBJECTIVES[objective]
+    return (1 - weight) * elapsed + weight * card_seconds
+
+
+def prefer_dual(objective: str, one: float, two: float) -> bool:
+    return two <= 0.92 * one and objective_score(objective, two, 2 * two) < one
+
+
+def _apply_objective(plan: Placement, objective: str) -> Placement:
+    if (
+        objective != "latency"
+        and len(plan.devices) == 2
+        and plan.reason != "explicit_trial"
+        and plan.single_seconds is not None
+        and plan.dual_seconds is not None
+        and not prefer_dual(objective, plan.single_seconds, plan.dual_seconds)
+    ):
+        return replace(plan, devices=plan.devices[:1], reason=f"{objective}_single")
+    return plan
+
 
 def inventory() -> list[DeviceLoad]:
     """Query only the caller's explicit UUID allowlist. Never expand a mask."""
@@ -184,11 +209,14 @@ def history(
     return buckets
 
 
-def verify(folder: Path, repeat: int, width: int, shots: int) -> None:
+def verify(folder: Path, repeat: int, width: int, shots: int) -> float | None:
+    sparse_seconds = None
     for index in range(repeat):
         p = folder / str(index) if repeat > 1 else folder
         report = json.loads((p / "report.json").read_text())
         sparse = report["sparse_memory"]
+        if repeat == 1:
+            sparse_seconds = sparse.get("elapsed_seconds")
         if not (
             report["placement"]["world_size"] == sparse["world_size"] == width
             and report["training"]["sharded"] is (width == 2)
@@ -199,6 +227,8 @@ def verify(folder: Path, repeat: int, width: int, shots: int) -> None:
             and all(sparse["bases"][b]["shots"] == shots for b in ("x", "z"))
         ):
             raise ValueError("worker report disagrees with the launch request")
+
+    return sparse_seconds
 
 
 def _measure(device: str, target: Workload, reference: Workload) -> list:
@@ -286,11 +316,28 @@ def _calibrate(
     )
 
 
+def _sparse_share(outcomes: list[dict], key: str) -> float | None:
+    rows = sorted(
+        (r for r in outcomes if r["key"] == key and r["width"] == 1),
+        key=lambda r: r["finished"],
+    )
+    if len(rows) < 2:
+        return None
+    fractions = []
+    for row in rows[-2:]:
+        sparse = row.get("sparse_seconds")
+        if type(sparse) not in (int, float) or not 0 < sparse <= row["seconds"]:
+            return None
+        fractions.append(sparse / row["seconds"])
+    return max(fractions)
+
+
 def _dual_trial(
     plan: Placement,
     single: list[float],
     dual: list[float],
     expected_runs: int,
+    sparse_share: float | None,
 ) -> dict | None:
     """Price up to two productive dual launches without a transfer estimate."""
     baseline = plan.single_seconds
@@ -306,7 +353,9 @@ def _dual_trial(
     needed = 2 - len(dual)
     exposure = 0.5 * needed * baseline
     budget = 0.10 * expected_runs * baseline
-    if exposure > budget:
+    if sparse_share is not None and sparse_share < 0.5:
+        reason = "low_sparse_share"
+    elif exposure > budget:
         reason = "short_horizon"
     elif any(abs(t - baseline) > 0.10 * baseline for t in single[-2:]):
         reason = "unstable_single"
@@ -322,6 +371,7 @@ def _dual_trial(
         estimated_extra_seconds=exposure,
         budget_seconds=budget,
         observed_single_seconds=baseline,
+        max_sparse_share=sparse_share,
     )
 
 
@@ -368,6 +418,7 @@ def _single_trial(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=Path, required=True)
+    parser.add_argument("--objective", choices=tuple(OBJECTIVES), default="latency")
     parser.add_argument("--cards", choices=("auto", "1", "2"), default="auto")
     parser.add_argument("--probe", choices=("auto", "off"), default="auto")
     parser.add_argument(
@@ -456,7 +507,8 @@ def main() -> None:
     economics = None
     probe = dict(status="skipped", seconds=0.0)
     if (
-        opts.probe == "auto"
+        opts.objective == "latency"
+        and opts.probe == "auto"
         and args.repeat == 1
         and shape is not None
         and plan.neighbors
@@ -513,7 +565,8 @@ def main() -> None:
         plan = choose_placement(devices, **settings, calibration=estimate)
     sampling = None
     can_sample = (
-        opts.probe == "auto"
+        opts.objective == "latency"
+        and opts.probe == "auto"
         and opts.cards == "auto"
         and args.repeat == 1
         and shape is not None
@@ -521,7 +574,9 @@ def main() -> None:
         and probe["status"] == "skipped"
     )
     if can_sample and plan.reason == "insufficient_history":
-        sampling = _dual_trial(plan, single, dual, opts.expected_runs)
+        sampling = _dual_trial(
+            plan, single, dual, opts.expected_runs, _sparse_share(outcomes, key)
+        )
         if sampling and sampling["allowed"]:
             trial = choose_placement(devices, **{**settings, "cards": "2"})
             plan = replace(trial, reason="sample_dual")
@@ -537,6 +592,7 @@ def main() -> None:
             sampling = _single_trial(plan, prior, single, dual, opts.expected_runs)
             if sampling and sampling["allowed"]:
                 plan = replace(plan, devices=plan.devices[:1], reason="sample_single")
+    plan = _apply_objective(plan, opts.objective)
     width = len(plan.devices)
     folder = opts.runs / uuid4().hex
     folder.mkdir(parents=True)
@@ -569,9 +625,12 @@ def main() -> None:
             stdout=log,
         )
         seconds = time.perf_counter() - start
-    verify(folder, args.repeat, width, shots)
+    sparse_seconds = verify(folder, args.repeat, width, shots)
     predicted = plan.single_seconds if width == 1 else plan.dual_seconds
     receipt = dict(
+        objective=opts.objective,
+        worker_card_seconds=seconds * width,
+        sparse_seconds=sparse_seconds,
         sampling=sampling,
         economics=economics,
         assessment=risk,
