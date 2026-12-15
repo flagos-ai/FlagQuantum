@@ -118,7 +118,8 @@ measured time reduction of at least 8% and more than one 64-shot block
 per basis. Each estimate uses at most the last five successful timings
 per width and size within seven days. The hardware pool, versions,
 native extension digest, working directory, OMP thread setting and
-workflow arguments must match. Only the sparse shot count can vary.
+non-sparse workflow arguments must match. The first interpolation
+step varies only the sparse shot count within a fixed configuration.
 
 At each width, two or more timings at the requested size take priority
 and supply the median. To predict a missing estimate, the launcher
@@ -140,6 +141,41 @@ null without an estimate. The next launch reads completed receipts.
 Choose nearby endpoints and collect new trials where cache changes or
 batch boundaries introduce discontinuities. Predictions are estimates,
 and the margin is a scheduling preference, not a confidence interval.
+
+### Estimating a new fixed-batch workload
+
+The launcher can use nearby workloads when exact measurements and
+shot-count interpolation at the requested configuration are unavailable.
+Set an explicit sparse batch size. Automatic sizing, adaptive runs and
+autotuning use separate histories and never transfer across configurations.
+The scheduler chooses the worker count. It preserves the requested
+distance, rounds, batch size and workspace. The decoder still checks
+whether the batch fits the workspace on each rank.
+
+1. Match all profile fields except sparse shots, distance, rounds,
+   batch size and workspace MiB. For each other configuration use
+   paired medians at the target shots or interpolate between paired
+   measurements at that configuration. Inferred times are never
+   stored as observed samples.
+2. On the four configuration coordinates, exclude any candidate more
+   than a factor of two away on any axis. Keep up to four nearest by
+   Euclidean distance in log2 coordinates. Require at least two and
+   check that the target lies within their range on every axis and on
+   the proxy `(distance**2 - 1) * rounds`. These are range checks,
+   not a guarantee that every combination has been observed.
+3. Weight estimates by inverse squared distance. At a width with
+   local observations, use the same one-sample update and median
+   precedence as above. Device eligibility and the 8% rule still apply.
+
+For example, fix 32769 sparse shots. Collect two single-worker and two
+dual-worker runs each at (distance, rounds, batch, MiB) values
+(7, 5, 128, 256) and (11, 3, 256, 512). Request (9, 4, 192, 384)
+with auto. Inspect `decision.neighbors` in receipt.json for normalized
+weights and the measured endpoints. An empty list means this estimate
+did not use other configurations. Latency can change sharply at batch
+boundaries. Check new regions with direct trials.
+
+### Device eligibility
 
 Eligible devices must have utilization at most 20% and at least the
 requested workspace plus 2048 MiB free. The least busy device wins, with

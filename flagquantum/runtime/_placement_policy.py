@@ -29,6 +29,38 @@ class Anchor:
     dual_seconds: float
 
 
+@dataclass(frozen=True, order=True)
+class Workload:
+    distance: int
+    rounds: int
+    batch_size: int
+    workspace_mib: int
+
+    def __post_init__(self) -> None:
+        if (
+            any(type(v) is not int for v in self.coordinates())
+            or self.distance not in (3, 5, 7, 9, 11)
+            or not 2 <= self.rounds <= 7
+            or not 1 <= self.batch_size <= 256
+            or not 1 <= self.workspace_mib <= 2**20
+        ):
+            raise ValidationError("invalid fixed-batch sparse workload")
+
+    def coordinates(self) -> tuple[int, ...]:
+        return self.distance, self.rounds, self.batch_size, self.workspace_mib
+
+    @property
+    def volume(self) -> int:
+        return (self.distance**2 - 1) * self.rounds
+
+
+@dataclass(frozen=True)
+class Neighbor:
+    workload: Workload
+    weight: float
+    sources: tuple[Anchor, ...]
+
+
 @dataclass(frozen=True)
 class Placement:
     devices: tuple[str, ...]
@@ -36,6 +68,7 @@ class Placement:
     single_seconds: float | None
     dual_seconds: float | None
     anchors: tuple[Anchor, ...] = ()
+    neighbors: tuple[Neighbor, ...] = ()
 
 
 def _valid(t: float) -> bool:
@@ -72,19 +105,72 @@ def _bracket(shots: int, history: Mapping[int, Samples]) -> tuple[Anchor, ...]:
     return lower, upper
 
 
-def _predict(
-    samples: Sequence[float], low: float, high: float, fraction: float
-) -> float | None:
+def _update(samples: Sequence[float], estimate: float) -> float | None:
     if len(samples) >= 2:
         return _estimate(samples)
-    estimate = low + fraction * (high - low)
-    # Treat the two endpoints as two observations until a local median exists.
+    # Treat the prediction as two observations until a local median exists.
     if samples:
         observation = samples[0]
         if not _valid(observation):
             return None
         return (2 * estimate + observation) / 3
     return estimate
+
+
+def _neighbors(
+    target: Workload, shots: int, profiles: Mapping[Workload, Mapping[int, Samples]]
+) -> tuple[Neighbor, ...]:
+    """Find nearby measured workloads without chaining inferred timings."""
+    candidates = []
+    for shape, samples in profiles.items():
+        if shape == target:
+            continue
+        singles, duals = samples.get(shots, ((), ()))
+        a, b = _estimate(singles), _estimate(duals)
+        sources = (
+            (Anchor(shots, a, b),)
+            if a is not None and b is not None
+            else _bracket(shots, samples)
+        )
+        if not sources:
+            continue
+        # Log ratios put MiB, rounds and batch size on comparable scales.
+        offsets = [
+            math.log2(x / y)
+            for x, y in zip(shape.coordinates(), target.coordinates(), strict=True)
+        ]
+        if max(map(abs, offsets)) > 1:
+            continue
+        candidates.append((sum(d * d for d in offsets), shape, sources))
+    closest = sorted(candidates, key=lambda row: (row[0], row[1]))[:4]
+    if len(closest) < 2:
+        return ()
+    # Bound each input and the joint spacetime check count.
+    points = [(*shape.coordinates(), shape.volume) for _, shape, _ in closest]
+    for j, x in enumerate((*target.coordinates(), target.volume)):
+        values = [point[j] for point in points]
+        if not min(values) <= x <= max(values):
+            return ()
+    total = sum(1 / d for d, _, _ in closest)
+    return tuple(
+        Neighbor(shape, 1 / d / total, sources) for d, shape, sources in closest
+    )
+
+
+def _transfer(shots: int, neighbors: tuple[Neighbor, ...]) -> tuple[float, float]:
+    single = dual = 0.0
+    for neighbor in neighbors:
+        low, high = neighbor.sources[0], neighbor.sources[-1]
+        t = (
+            0.0
+            if low.shots == high.shots
+            else (shots - low.shots) / (high.shots - low.shots)
+        )
+        single += neighbor.weight * (
+            (1 - t) * low.single_seconds + t * high.single_seconds
+        )
+        dual += neighbor.weight * ((1 - t) * low.dual_seconds + t * high.dual_seconds)
+    return single, dual
 
 
 def choose_placement(
@@ -96,6 +182,8 @@ def choose_placement(
     dual: Sequence[float] = (),
     cards: str = "auto",
     history: Mapping[int, Samples] | None = None,
+    workload: Workload | None = None,
+    profiles: Mapping[Workload, Mapping[int, Samples]] | None = None,
 ) -> Placement:
     """Use timings for this exact workload in chronological order.
 
@@ -129,8 +217,28 @@ def choose_placement(
         if anchors:
             lo, hi = anchors
             fraction = (shots - lo.shots) / (hi.shots - lo.shots)
-            a = _predict(single, lo.single_seconds, hi.single_seconds, fraction)
-            b = _predict(dual, lo.dual_seconds, hi.dual_seconds, fraction)
+            a = _update(
+                single,
+                lo.single_seconds + fraction * (hi.single_seconds - lo.single_seconds),
+            )
+            b = _update(
+                dual, lo.dual_seconds + fraction * (hi.dual_seconds - lo.dual_seconds)
+            )
+    neighbors: tuple[Neighbor, ...] = ()
+    if (
+        (a is None or b is None)
+        and not anchors
+        and workload
+        and profiles
+        and shots > 64
+    ):
+        if workspace_mib != workload.workspace_mib:
+            raise ValidationError("workspace differs from requested workload")
+        neighbors = _neighbors(workload, shots, profiles)
+        if neighbors:
+            x, y = _transfer(shots, neighbors)
+            a = _update(single, x)
+            b = _update(dual, y)
     pair = len(ready) == 2 and ready[0].model == ready[1].model
     width = 1
     if cards != "auto":
@@ -146,9 +254,17 @@ def choose_placement(
         reason = "insufficient_history"
     elif b <= 0.92 * a:
         width = 2
-        reason = "predicted_dual_advantage" if anchors else "measured_dual_advantage"
+        reason = (
+            "predicted_dual_advantage"
+            if anchors or neighbors
+            else "measured_dual_advantage"
+        )
     else:
         reason = (
-            "predicted_single_preferred" if anchors else "insufficient_dual_advantage"
+            "predicted_single_preferred"
+            if anchors or neighbors
+            else "insufficient_dual_advantage"
         )
-    return Placement(tuple(d.uuid for d in ready[:width]), reason, a, b, anchors)
+    return Placement(
+        tuple(d.uuid for d in ready[:width]), reason, a, b, anchors, neighbors
+    )

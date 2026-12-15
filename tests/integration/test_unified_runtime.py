@@ -226,7 +226,7 @@ def test_schedule_filters_receipts(tmp_path):
         (p / "receipt.json").write_text(json.dumps(good | overrides))
     (tmp_path / "bad").mkdir()
     (tmp_path / "bad" / "receipt.json").write_text("{")
-    assert history(tmp_path, profile, now) == {1234: ([12], [11])}
+    assert history(tmp_path, profile, now)[None] == {1234: ([12], [11])}
 
 
 def test_scheduler_preserves_mask(monkeypatch):
@@ -427,7 +427,140 @@ def test_model_history_isolates_profiles_and_uses_recent_samples(tmp_path):
     write(10, dict(low, pool=[]), fingerprint(low))
     write(11, dict(profile, workflow=dict(sparse_shots=None, repeat=1)))
     write(12, dict(profile, workflow=dict(sparse_shots=True, repeat=1)))
-    assert history(tmp_path, profile, 13) == {
+    assert history(tmp_path, profile, 13)[None] == {
         100: ([3, 4, 5, 6, 7], []),
         1024: ([11], []),
     }
+
+
+def _transfer_case(**overrides):
+    from flagquantum.runtime._placement_policy import Workload
+
+    profiles = {
+        Workload(7, 5, 128, 256): {100: ([8, 8], [6, 6]), 500: ([16, 16], [10, 10])},
+        Workload(11, 3, 256, 512): {300: ([18, 18], [13, 13])},
+    }
+    args = dict(
+        workspace_mib=384,
+        workload=Workload(9, 4, 192, 384),
+        history={},
+        profiles=profiles,
+    )
+    return _model_choice(**(args | overrides))
+
+
+def test_nearby_workloads_preserve_evidence_and_feedback():
+    result = _transfer_case()
+    assert result.reason == "predicted_dual_advantage"
+    assert len(result.neighbors) == 2 and not result.anchors
+    assert sum(n.weight for n in result.neighbors) == pytest.approx(1)
+    assert sorted(len(n.sources) for n in result.neighbors) == [1, 2]
+    assert 12 < result.single_seconds < 18
+    assert 8 < result.dual_seconds < 13
+    assert _transfer_case(single=[20]).single_seconds == pytest.approx(
+        (2 * result.single_seconds + 20) / 3
+    )
+    assert _transfer_case(single=[13, 15]).single_seconds == 14
+    assert not _transfer_case(single=[12, 13], dual=[14, 15]).neighbors
+    own = _transfer_case(history={100: ([10, 10], [12, 12]), 500: ([14, 14], [15, 15])})
+    assert own.anchors and not own.neighbors and own.single_seconds == 12
+    assert _transfer_case(cards="1").devices == ("a",)
+
+
+@pytest.mark.parametrize(
+    "coords",
+    [
+        (5, 4, 192, 384),
+        (9, 2, 192, 384),
+        (9, 4, 96, 384),
+        (9, 4, 192, 600),
+        (11, 5, 192, 384),
+    ],
+)
+def test_transfer_does_not_extrapolate(coords):
+    from flagquantum.runtime._placement_policy import Workload
+
+    result = _transfer_case(workload=Workload(*coords), workspace_mib=coords[3])
+    assert result.reason == "insufficient_history" and not result.neighbors
+
+
+def test_transfer_rejects_invalid_or_incomplete_evidence():
+    from flagquantum.runtime._placement_policy import Workload
+
+    with pytest.raises(ValidationError):
+        Workload(9, 4, True, 512)
+    with pytest.raises(ValidationError):
+        _transfer_case(workspace_mib=512)
+    assert not _transfer_case(shots=600).neighbors
+    assert not _transfer_case(shots=64).neighbors
+    a = Workload(7, 5, 128, 256)
+    b = Workload(11, 3, 256, 512)
+    sparse = {a: {300: ([8, 8], [6])}, b: {300: ([20, 20], [13, 13])}}
+    assert not _transfer_case(profiles=sparse).neighbors
+
+
+def test_nearby_workload_pool_is_bounded_and_deterministic():
+    from flagquantum.runtime._placement_policy import Workload
+
+    profiles = {
+        Workload(d, r, b, m): {300: ([14, 14], [10, 10])}
+        for d, r, b, m in (
+            (7, 4, 192, 384),
+            (11, 4, 192, 384),
+            (9, 3, 192, 384),
+            (9, 5, 192, 384),
+            (7, 5, 128, 256),
+            (9, 4, 64, 384),
+        )
+    }
+    neighbors = _transfer_case(profiles=profiles).neighbors
+    assert len(neighbors) == 4
+    assert (
+        neighbors
+        == _transfer_case(profiles=dict(reversed(list(profiles.items())))).neighbors
+    )
+    assert all(n.workload.batch_size == 192 for n in neighbors)
+
+
+def test_history_pool_isolates_automatic_batches(tmp_path):
+    from examples.training.scheduled_runtime import fingerprint, history, workload
+
+    fixed = dict(
+        sparse_distance=9,
+        sparse_rounds=4,
+        sparse_workspace_mib=384,
+        sparse_batch_size=192,
+        sparse_shots=300,
+    )
+    target = dict(workflow=fixed)
+    other = dict(
+        fixed,
+        sparse_distance=7,
+        sparse_rounds=5,
+        sparse_workspace_mib=256,
+        sparse_batch_size=128,
+    )
+    automatic = dict(fixed, sparse_batch_size=None)
+    for index, workflow in enumerate(
+        [
+            fixed,
+            other,
+            automatic,
+            dict(automatic, sparse_autotune=True),
+            dict(fixed, sparse_rounds=-1),
+        ]
+    ):
+        p = tmp_path / str(index)
+        p.mkdir()
+        profile = dict(workflow=workflow)
+        row = dict(
+            profile=profile,
+            key=fingerprint(profile),
+            status="verified",
+            seconds=index + 1,
+            width=1,
+            finished=10,
+        )
+        (p / "receipt.json").write_text(json.dumps(row))
+    assert set(history(tmp_path, target, 20)) == {workload(fixed), workload(other)}
+    assert history(tmp_path, dict(workflow=automatic), 20) == {None: {300: ([3], [])}}

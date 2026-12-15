@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import flagquantum
 from examples.training._unified_args import arguments
-from flagquantum.runtime._placement_policy import DeviceLoad, choose_placement
+from flagquantum.runtime._placement_policy import DeviceLoad, Workload, choose_placement
 from flagquantum.version import __version__
 
 
@@ -57,12 +57,42 @@ def fingerprint(profile: dict) -> str:
     ).hexdigest()
 
 
+def workload(workflow: dict) -> Workload | None:
+    """Only compare explicit BP sizes with predictable workspace behavior."""
+    if (
+        workflow.get("sparse_batch_size") is None
+        or workflow.get("sparse_autotune")
+        or workflow.get("sparse_adaptive")
+    ):
+        return None
+    return Workload(
+        workflow["sparse_distance"],
+        5 if workflow["sparse_rounds"] is None else workflow["sparse_rounds"],
+        workflow["sparse_batch_size"],
+        (
+            64
+            if workflow["sparse_workspace_mib"] is None
+            else workflow["sparse_workspace_mib"]
+        ),
+    )
+
+
+def _family(profile: dict, fixed: bool) -> str:
+    options = profile["workflow"].copy()
+    options.pop("sparse_shots")
+    if fixed:
+        for field in ("distance", "rounds", "batch_size", "workspace_mib"):
+            options.pop("sparse_" + field)
+    return fingerprint(dict(profile, workflow=options))
+
+
 def history(
     folder: Path, profile: dict, now: float
-) -> dict[int, tuple[list[float], list[float]]]:
-    """Validate each receipt against the current profile with only sparse shots varied."""
-    times: list[tuple[float, int, int, float]] = []
-    keys: dict[int | None, str] = {}
+) -> dict[Workload | None, dict[int, tuple[list[float], list[float]]]]:
+    """Group verified timings by workload, shot count and launch width."""
+    times: list[tuple[float, int, int, float, Workload | None]] = []
+    fixed = workload(profile["workflow"]) is not None
+    family = _family(profile, fixed)
     for path in folder.glob("*/receipt.json"):
         try:
             with path.open("rb") as f:
@@ -73,11 +103,10 @@ def history(
             size = source["workflow"]["sparse_shots"]
             if size is not None and (type(size) is not int or not 1 <= size <= 65536):
                 continue
-            if size not in keys:
-                keys[size] = fingerprint(
-                    dict(profile, workflow=dict(profile["workflow"], sparse_shots=size))
-                )
-            if r["key"] != keys[size] or fingerprint(source) != keys[size]:
+            if r["key"] != fingerprint(source) or _family(source, fixed) != family:
+                continue
+            shape = workload(source["workflow"])
+            if (shape is not None) != fixed:
                 continue
             stamp, width, seconds = r["finished"], r["width"], r["seconds"]
             if (
@@ -88,7 +117,9 @@ def history(
                 and type(seconds) in (int, float)
                 and 0 < seconds <= 86400
             ):
-                times.append((stamp, 1024 if size is None else size, width, seconds))
+                times.append(
+                    (stamp, 1024 if size is None else size, width, seconds, shape)
+                )
         except (
             OSError,
             ValueError,
@@ -98,9 +129,9 @@ def history(
             RecursionError,
         ):
             continue
-    buckets: dict[int, tuple[list[float], list[float]]] = {}
-    for _, shots, width, seconds in sorted(times):
-        samples = buckets.setdefault(shots, ([], []))[width - 1]
+    buckets: dict[Workload | None, dict[int, tuple[list[float], list[float]]]] = {}
+    for _, shots, width, seconds, shape in sorted(times, key=lambda item: item[0]):
+        samples = buckets.setdefault(shape, {}).setdefault(shots, ([], []))[width - 1]
         samples.append(seconds)
         del samples[:-5]
     return buckets
@@ -167,7 +198,9 @@ def main() -> None:
         cwd=str(Path.cwd()),
     )
     key = fingerprint(profile)
-    samples = history(opts.runs, profile, time.time())
+    profiles = history(opts.runs, profile, time.time())
+    shape = workload(profile["workflow"])
+    samples = profiles.get(shape, {})
     single, dual = samples.get(shots, ([], []))
     plan = choose_placement(
         devices,
@@ -177,6 +210,8 @@ def main() -> None:
         dual=dual,
         cards=opts.cards,
         history=samples,
+        workload=shape,
+        profiles={k: v for k, v in profiles.items() if k is not None},
     )
     width = len(plan.devices)
     folder = opts.runs / uuid4().hex
