@@ -103,14 +103,18 @@ class _Eight:
         self.weight = float(suffix[0])
         self.totals = totals
 
-    def contains(self, projected: _Ids) -> NDArray[np.bool_]:
+    def terminal(self, projected: _Ids) -> _Ids:
+        """Return the cheapest completion state, or -1 if over eight steps."""
         ordered = np.take_along_axis(
             projected, np.argsort(self.rank[projected], axis=1), axis=1
         )
         state = np.zeros(len(ordered), dtype=np.int64)
         for k in ordered.T:
             state = self.table[state, k]
-        return state >= self.n
+        return state
+
+    def contains(self, projected: _Ids) -> NDArray[np.bool_]:
+        return self.terminal(projected) >= self.n
 
     def draw(self, n: int, rng: np.random.Generator) -> _Ids:
         state = np.zeros(n, dtype=np.int64)

@@ -2469,6 +2469,65 @@ predicate for rejection sampling. Require a positive reduction, positive
 remaining mass and proposal acceptance above 1%. The supported residual
 still needs decoder replay and its own statistical interval.
 
+### Directing the fifth-order budget
+
+Enable `direct_five` to request the fourth-order cost bound and direct
+the fifth-order shots to the remaining uncertain outcomes.
+
+```python
+result = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-6, direct_five=True,
+    shots_by_order=(1, 256, 256, 131072, 2097152, 65536, 8192),
+    batch_shots=2048, seed=2041,
+)
+if result["directed_five"]:
+    for group in result["strata"][5]["subgroups"]:
+        print(group["name"], group["share"], group["contribution"])
+```
+
+The option is off by default. The split requires an active fourth-order
+cost bound, positive mass in all three fifth-order groups and acceptance
+above 1% for the five-distinct-edge proposal. Affordable full enumeration
+still takes priority. When the split is unavailable, `directed_five`
+is false and the ordinary fifth-order estimator applies. The lower-order
+options requested by `direct_five` can still take effect.
+
+Project the five distinct mechanisms onto the checked component. Count
+only edges of odd multiplicity. Three cases determine the allocation.
+
+* Up to three odd edges give the zero-fault outcome by the triple proof.
+* Four odd edges require four distinct projections and one mechanism
+  invisible in this component. The fifth mechanism can affect other
+  components. The fourth-order proof classifies the exact outcomes.
+  Both uncertain fourth-order groups require replay with the invisible
+  mechanism included.
+* Five odd edges require five distinct projections. If all five lie on
+  one logical path of length seven or eight, its two- or three-edge
+  complement has the same syndrome and opposite logical parity. The
+  triple proof guarantees a flip. Other five-edge sets require replay.
+
+The `path_flip` and `corrected` groups have opposite and identical
+outcomes respectively relative to the zero-fault reference. Their rates
+therefore also cover a target that disagrees with that reference.
+The conditional weights are products of mechanism odds. Sum the odds
+of mechanisms mapping to the same edge before calculating the fifth
+elementary symmetric sum for distinct projections. For common paths,
+run the eight-edge transition recurrence for five selections and accept
+every valid terminal state. A set admitting both path lengths counts
+once. For each four-edge group with distinct projections, multiply its
+unnormalized weight by the sum of invisible odds. Assign the leftover
+mass, including parity cancellations, to `corrected`.
+
+The `residual` sampler chooses each uncertain case in proportion to its
+mass. It draws five visible mechanisms independently by odds, rejecting
+repeated projections and paths of length at most eight, or draws from
+the corresponding fourth-order sampler and adds one invisible mechanism
+by odds. Each accepted five-edge set has 120 equally weighted orderings.
+Replay combines all five original detector and observable records.
+The resulting independent mixture uses one binomial interval allocation
+and the full fifth-order budget. Use the weighted contribution when
+combining orders. The raw failure count describes residual draws only.
+
 ### Single-stage A-state supply during hybrid execution
 
 Set `factory_noise` in `run_surgery_vm` or `select_surgery_distance` to

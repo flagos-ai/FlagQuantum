@@ -22,10 +22,10 @@ _Ids = NDArray[np.int64]
 _Weights = NDArray[np.float64]
 
 
-def _fourth(weights: _Weights) -> float:
-    """Sum products of four distinct entries."""
+def _elementary(weights: _Weights, order: int = 4) -> float:
+    """Sum products over subsets of the specified size."""
     sums = np.ones(len(weights) + 1)
-    for _ in range(4):
+    for _ in range(order):
         sums = np.r_[0.0, np.cumsum(weights * sums[:-1])]
     return float(sums[-1])
 
@@ -154,14 +154,16 @@ class _Four:
             visible = (self.first >= left) & (self.first < right)
             later = visible & (self.first >= stop)
             # The first commit containing a selected endpoint owns this set.
-            active += _fourth(edge_weight[visible]) - _fourth(edge_weight[later])
+            active += _elementary(edge_weight[visible]) - _elementary(
+                edge_weight[later]
+            )
             indices = np.flatnonzero(valid & visible[ids])
             weights = odds[indices]
             if len(indices):
                 block = float(weights.sum()) ** 4
                 self.blocks.append((indices, weights / weights.sum(), stop, block))
                 proposal += block
-        total = _fourth(odds)
+        total = _elementary(odds)
         self.shares = np.array([chain, active - chain, total - active]) / total
         self.acceptance = 24 * (active - chain) / proposal if proposal else 0.0
 
@@ -265,5 +267,5 @@ def _build_four(
     if not np.all(law.shares > 0) or not law.acceptance > 0.01:
         return None
     if bound_four:
-        law.restrict(graph, edges, windows, _fourth(odds / odds.sum()))
+        law.restrict(graph, edges, windows, _elementary(odds / odds.sum()))
     return law

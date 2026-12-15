@@ -670,3 +670,101 @@ def test_bound_retains_observed_window_cut_failure() -> None:
     logical = _pairs(edges, [], law.eight)
     assert not logical[ids[0, 1], ids[0, 2]]
     assert law.support.contains(ids).all()
+
+
+def test_five_exhaustive_partition_and_conditional_draws() -> None:
+    from flagquantum.qec._surgery.five import _Five
+    from flagquantum.qec._surgery.four import _Four, _successors
+    from flagquantum.qec._surgery.paths import _END, _START
+
+    # Either orientation of the middle edge is legal. Completions can
+    # share five selected edges, with parallel and invisible mechanisms.
+    edges = [
+        (0, _START),
+        (0, 1),
+        (0, 2),
+        (1, 2),
+        (1, 3),
+        (2, 3),
+        (3, 4),
+        (4, 5),
+        (5, 6),
+        (6, _END),
+    ]
+    shared = {0, 6, 7, 8, 9}
+    short = [shared | {1, 4}, shared | {2, 5}]
+    long = [shared | {1, 3, 5}, shared | {2, 3, 4}]
+    ids = np.array([*range(len(edges)), 0, 3, 3, -1, -1])
+    odds = np.arange(1, len(ids) + 1, dtype=float)
+    order = _successors(edges)
+    assert order is not None
+    four = _Four(edges, ids, odds, [dict(left=0, stop=7, right=7)], order, True)
+    assert four.eight is not None
+    mass = np.zeros(3)
+    inclusion = np.zeros(len(ids))
+    labels = {}
+    for selected in itertools.combinations(range(len(ids)), 5):
+        projected = ids[list(selected)]
+        odd = {
+            int(x) for x in projected if x >= 0 and np.count_nonzero(projected == x) % 2
+        }
+        if len(odd) <= 3:
+            group = 2
+        elif any(odd <= path for path in short) or (
+            len(odd) == 5 and any(odd <= path for path in long)
+        ):
+            group = 0
+        else:
+            group = 1
+        labels[selected] = group
+        weight = math.prod(odds[i] for i in selected)
+        mass[group] += weight
+        if group == 1:
+            inclusion[list(selected)] += weight
+    law = _Five(four, four.eight, odds, float(mass.sum()))
+    np.testing.assert_allclose(law.shares, mass / mass.sum(), rtol=1e-12)
+    assert (law.mix > 0).all()
+    samples = law.other(30000, np.random.default_rng(57))
+    assert all(labels[tuple(row)] == 1 for row in np.sort(samples, axis=1))
+    np.testing.assert_allclose(
+        np.bincount(samples.ravel(), minlength=len(ids)) / len(samples),
+        inclusion / mass[1],
+        atol=0.015,
+    )
+
+
+def test_direct_five_preserves_other_orders_and_reference() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0), 7)
+    opts = dict(noise=1e-6, shots_by_order=(1, 2, 3, 4, 64, 513, 16), batch_shots=127)
+    base = qec.estimate_surgery_stratified(plan, expected="0", bound_four=True, **opts)
+    result = qec.estimate_surgery_stratified(
+        plan, expected="0", direct_five=True, **opts
+    )
+    assert result["directed_five"] and result["bound_four"]
+    assert result["total_shots"] == base["total_shots"]
+    assert result["stratum_confidence"] == base["stratum_confidence"]
+    for k in (0, 1, 2, 3, 4, 6):
+        assert result["strata"][k] == base["strata"][k]
+    fifth = result["strata"][5]
+    groups = fifth["subgroups"]
+    assert [g["shots"] for g in groups] == [0, 513, 0]
+    assert [g["exact"] for g in groups] == [True, False, True]
+    assert groups[0]["conditional_rate"] == 1 and groups[2]["conditional_rate"] == 0
+    assert groups[1]["share"] == pytest.approx(0.13199182582)
+    for key in ("mass", "contribution", "lower", "upper"):
+        assert math.isclose(sum(g[key] for g in groups), fifth[key], rel_tol=1e-12)
+    opposite = qec.estimate_surgery_stratified(
+        plan, expected="1", direct_five=True, **opts
+    )["strata"][5]
+    assert fifth["conditional_rate"] + opposite["conditional_rate"] == pytest.approx(1)
+    assert fifth["failures"] + opposite["failures"] == 513
+
+
+def test_direct_five_fallback_and_validation() -> None:
+    plan = _plan(fq.Circuit(1).h(0).h(0))
+    opts = dict(expected="0", noise=1e-6, shots_by_order=(1, 2, 3, 4, 5, 6))
+    result = qec.estimate_surgery_stratified(plan, direct_five=True, **opts)
+    assert not result.pop("directed_five")
+    assert result == qec.estimate_surgery_stratified(plan, bound_four=True, **opts)
+    with pytest.raises(ValueError, match="direct_five"):
+        qec.estimate_surgery_stratified(plan, direct_five=1, **opts)

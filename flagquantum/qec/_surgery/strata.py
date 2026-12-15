@@ -15,6 +15,7 @@ from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
 )
+from flagquantum.qec._surgery.five import _build_five, _Five
 from flagquantum.qec._surgery.four import _build_four, _Four
 from flagquantum.qec._surgery.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.paths import _Count
@@ -193,8 +194,8 @@ class _Replay(_DecodingVM):
         self.frame[q] ^= residual[:, 0] + 2 * residual[:, 1]
 
 
-def _sample_four(
-    law: _Four,
+def _sample_directed(
+    law: _Four | _Five,
     layout: _Layout,
     plan: _Row,
     events: list[_Row],
@@ -206,34 +207,36 @@ def _sample_four(
     batch: int,
     alpha: float,
 ) -> _Row:
-    """Use independent streams for each sampled fourth-order subgroup."""
-    eight_shots = max(1, budget // 32) if law.eight is not None else 0
-    if law.support is not None:
-        eight_shots = max(1, budget // 4)
+    """Replay sampled subgroups with independent per-order streams."""
+    order = 5 if isinstance(law, _Five) else 4
     groups = [
-        ("shortest", 0, 1 - reference),
-        ("other_visible", budget - eight_shots, 0.0),
+        ("shortest" if order == 4 else "path_flip", 0, 1 - reference),
+        ("other_visible" if order == 4 else "residual", budget, 0.0),
         ("corrected", 0, reference),
     ]
-    if eight_shots:
+    if isinstance(law, _Four) and law.eight is not None:
+        eight_shots = max(1, budget // (4 if law.support is not None else 32))
+        groups[1] = ("other_visible", budget - eight_shots, 0.0)
         groups.append(("length_eight", eight_shots, 0.0))
     rows = []
     for i, (name, n, rate) in enumerate(groups):
         hits = 0
         if n:
             rng = np.random.default_rng(
-                np.random.SeedSequence(layout.seed, spawn_key=(4, i))
+                np.random.SeedSequence(layout.seed, spawn_key=(order, i))
             )
             draw = (
                 law.eight.draw
-                if name == "length_eight" and law.eight is not None
+                if isinstance(law, _Four)
+                and name == "length_eight"
+                and law.eight is not None
                 else law.other
             )
             for start in range(0, n, batch):
                 ids = draw(min(n - start, batch), rng)
                 packed = effects[ids[:, 0]] ^ effects[ids[:, 1]]
-                packed ^= effects[ids[:, 2]]
-                packed ^= effects[ids[:, 3]]
+                for col in range(2, order):
+                    packed ^= effects[ids[:, col]]
                 flips = layout._replay_flips(
                     plan, events, packed, [0], packed_effects=True
                 )
@@ -265,14 +268,18 @@ def _sample_four(
     lo = combine("conditional_lower")
     hi = combine("conditional_upper")
     return dict(
-        order=4,
+        order=order,
         mass=mass,
         shots=budget,
         failures=sum(row["failures"] for row in rows),
         exact=False,
         packed_effects=True,
         subgroups=rows,
-        **({"cost_margins": law.margins} if law.support is not None else {}),
+        **(
+            {"cost_margins": law.margins}
+            if isinstance(law, _Four) and law.support is not None
+            else {}
+        ),
         conditional_rate=rate,
         conditional_lower=lo,
         conditional_upper=hi,
@@ -292,6 +299,7 @@ def estimate_surgery_stratified(
     direct_four: bool = False,
     split_eight: bool = False,
     bound_four: bool = False,
+    direct_five: bool = False,
     batch_shots: int = 512,
     seed: int = 2026,
     confidence: float = 0.95,
@@ -318,6 +326,9 @@ def estimate_surgery_stratified(
         bound_four: Request split_eight and try a per-window correction cost
             bound. On success reserve one quarter of order four for length
             eight and sample only the remaining possible failures elsewhere.
+        direct_five: Request bound_four and condition order five on the
+            residual after projection and short-path certification. Retain
+            ordinary fifth-order draws if the proof is unavailable.
         batch_shots: Maximum trajectories per decoder batch.
         seed: Root for independent per-order random streams.
         confidence: Joint coverage across all reported contributions.
@@ -341,6 +352,9 @@ def estimate_surgery_stratified(
         raise ValueError("split_eight must be boolean")
     if type(bound_four) is not bool:
         raise ValueError("bound_four must be boolean")
+    if type(direct_five) is not bool:
+        raise ValueError("direct_five must be boolean")
+    bound_four = bound_four or direct_five
     split_eight = split_eight or bound_four
     direct_four = direct_four or split_eight
     certify_triples = certify_triples or direct_four
@@ -431,6 +445,9 @@ def estimate_surgery_stratified(
                 split_eight and budgets[4] >= 2,
                 bound_four,
             )
+    five = None
+    if direct_five and four is not None and len(budgets) > 5 and not exact[5]:
+        five = _build_five(four, p)
     eight_active = four is not None and four.eight is not None
     sampled = exact.count(False) + int(eight_active)
     alpha = (1 - confidence) / max(1, sampled)
@@ -462,10 +479,11 @@ def estimate_surgery_stratified(
                 )
             )
             continue
-        if k == 4 and four is not None and effects is not None:
+        directed = four if k == 4 else five if k == 5 else None
+        if directed is not None and effects is not None:
             strata.append(
-                _sample_four(
-                    four,
+                _sample_directed(
+                    directed,
                     layout,
                     plan,
                     events,
@@ -550,6 +568,7 @@ def estimate_surgery_stratified(
         )
     return dict(
         strata=strata,
+        **({"directed_five": five is not None} if direct_five else {}),
         **(
             {"bound_four": four is not None and four.support is not None}
             if bound_four
