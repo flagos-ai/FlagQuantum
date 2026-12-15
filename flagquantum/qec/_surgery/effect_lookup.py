@@ -14,21 +14,25 @@ from flagquantum.errors import CapabilityError
 
 _Bits = NDArray[np.uint8]
 _Ids = NDArray[np.int64]
-_Lookup = Callable[[_Ids], _Bits]
+_Batch = _Bits | torch.Tensor
+_Lookup = Callable[[_Ids], _Batch]
 
 
-def _device_lookup(table: torch.Tensor, ids: _Ids) -> _Bits:
+def _device_lookup(table: torch.Tensor, ids: _Ids) -> torch.Tensor:
     # Gather one column at a time to bound temporary storage for high orders.
     indices = torch.from_numpy(np.ascontiguousarray(ids.T)).to(table.device)
     packed = torch.index_select(table, 0, indices[0])
     for column in indices[1:]:
         packed.bitwise_xor_(torch.index_select(table, 0, column))
-    return packed.cpu().numpy()
+    return packed
 
 
 @contextmanager
 def _effect_lookup(
-    effects: _Bits | None, backend: str, info: dict[str, Any]
+    effects: _Bits | None,
+    backend: str,
+    info: dict[str, Any],
+    decoder_device: str = "cpu",
 ) -> Iterator[_Lookup | None]:
     if effects is None:
         if backend == "flaggems":
@@ -73,9 +77,11 @@ def _effect_lookup(
             effect_records=0,
         )
 
-        def lookup(ids: _Ids) -> _Bits:
+        def lookup(ids: _Ids) -> _Batch:
             result = _device_lookup(table, ids)
             info["effect_records"] += len(ids)
-            return result
+            if table.device.type == decoder_device:
+                return result
+            return result.cpu().numpy()
 
         yield lookup

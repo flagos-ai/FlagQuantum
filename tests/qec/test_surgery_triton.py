@@ -159,3 +159,41 @@ def test_triton_estimator_matches_cpu(pipeline: bool) -> None:
     assert result.pop("decoder_records") == result["total_shots"]
     assert result.pop("decoder_fallback_records") < result["total_shots"]
     assert result == run(plan, **opts)
+
+
+@pytest.mark.triton
+def test_resident_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use the production launch and retry routing on an interpreted kernel."""
+    if os.getenv("TRITON_INTERPRET") != "1":
+        pytest.skip("requires Triton interpreter")
+    from flagquantum.qec._surgery.effect_lookup import _device_lookup
+    from flagquantum.qec._surgery.triton_match import _patterns
+
+    class Interpreted(_TritonReplay):
+        def _prepare(self, pairs: np.ndarray, plan: np.ndarray) -> None:
+            self.pairs = torch.from_numpy(pairs)
+            self.plan = torch.from_numpy(plan)
+            self.patterns = _patterns(torch.device("cpu"))
+            self.block = _block_size(plan)
+
+        def _retry(self, events: np.ndarray) -> np.ndarray:
+            np.testing.assert_array_equal(events, [[5], [15]])
+            return np.array([[1], [0]], dtype=np.uint8)
+
+    replay = Interpreted(_square(), (8,), 2, 1)
+    effects = torch.tensor([[3, 1], [5, 0], [15, 1], [0, 0]], dtype=torch.uint8)
+    packed = _device_lookup(effects, np.arange(4)[:, None])
+    original = torch.Tensor.cpu
+    downloads = []
+
+    def track(tensor: torch.Tensor) -> torch.Tensor:
+        if tensor.dtype == torch.uint8:
+            downloads.append(tuple(tensor.shape))
+        return original(tensor)
+
+    monkeypatch.setattr(torch.Tensor, "cpu", track)
+    predicted, retries = replay.decode(packed[:, :1])
+    assert downloads == [(2, 1)]
+    assert (replay.resident, replay.resident_retries, retries) == (4, 2, 2)
+    np.testing.assert_array_equal(predicted, [[1], [1], [0], [0]])
+    assert torch.equal(packed, effects)

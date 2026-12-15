@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+import torch
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.allocation import _plan_allocation
 from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.checkpoint import _Checkpoint
-from flagquantum.qec._surgery.effect_lookup import _effect_lookup, _Lookup
+from flagquantum.qec._surgery.effect_lookup import _Batch, _effect_lookup, _Lookup
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
     validate_surgery_execution,
@@ -169,7 +170,7 @@ class _Layout(_LanePlan):
         self,
         plan: _Row,
         events: list[_Row],
-        inputs: Iterable[tuple[_Bits, NDArray[np.int64] | None]],
+        inputs: Iterable[tuple[_Batch, NDArray[np.int64] | None]],
         checked: list[int],
         packed: bool,
     ) -> Iterator[tuple[_Bits, NDArray[np.int64] | None]]:
@@ -192,7 +193,7 @@ class _Layout(_LanePlan):
         self,
         plan: _Row,
         events: list[_Row],
-        bits: _Bits,
+        bits: _Batch,
         checked: list[int],
         *,
         packed_effects: bool = False,
@@ -235,7 +236,7 @@ class _Layout(_LanePlan):
 class _Replay(_DecodingVM):
     """Propagate actual and decoded Paulis together through Clifford gates."""
 
-    errors: _Bits
+    errors: _Batch
     models: list[tuple[_Program, stim.DetectorErrorModel]]
     replay_caches: dict[_Program, _WindowCache]
     decoder_pool: ThreadPoolExecutor | None
@@ -246,7 +247,7 @@ class _Replay(_DecodingVM):
     cursor = 0
     offset = 0
 
-    prepared: list[tuple[_Bits, _Bits, Callable[[], tuple[_Bits, int]]]] | None = None
+    prepared: list[tuple[_Bits, Callable[[], tuple[_Bits, int]]]] | None = None
 
     def _matcher(self, program: _Program) -> _AcceleratorReplay:
         from flagquantum.qec._surgery.accelerator import _FlagOSReplay, _TritonReplay
@@ -275,17 +276,11 @@ class _Replay(_DecodingVM):
             finish = self._matcher(program).submit(
                 events, pool=self.decoder_pool, workers=self.decoder_workers
             )
-            self.prepared.append((events, actual, finish))
+            self.prepared.append((actual, finish))
 
     def _predict(
         self, program: _Program, events: _Bits, packed: bool, replay_cache: _WindowCache
     ) -> _Bits:
-        if self.prepared is not None:
-            return self.prepared[self.cursor - 1][2]()[0]
-        if self.accelerators is not None:
-            return self._matcher(program).decode(
-                events, pool=self.decoder_pool, workers=self.decoder_workers
-            )[0]
         predict = super()._predict
         return _decode_ranges(
             events,
@@ -294,20 +289,25 @@ class _Replay(_DecodingVM):
             self.decoder_workers,
         )
 
-    def _records(self, model: stim.DetectorErrorModel) -> tuple[_Bits, _Bits]:
+    def _records(self, model: stim.DetectorErrorModel) -> tuple[_Batch, _Bits]:
         if self.packed_effects:
             middle = self.offset + (model.num_detectors + 7) // 8
             end = middle + (model.num_observables + 7) // 8
             events = self.errors[:, self.offset : middle]
             actual = self.errors[:, middle:end]
+            if isinstance(actual, torch.Tensor):
+                actual = actual.contiguous().cpu().numpy()
         else:
             end = self.offset + (model.num_errors + 7) // 8
+            assert isinstance(self.errors, np.ndarray)
             bits = np.ascontiguousarray(self.errors[:, self.offset : end])
             events, actual, _ = model.compile_sampler(seed=0).sample(
                 self.shots, bit_packed=True, recorded_errors_to_replay=bits
             )
         self.offset = end
-        return events, actual
+        return events, np.unpackbits(
+            actual, axis=1, count=model.num_observables, bitorder="little"
+        )
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
@@ -316,22 +316,34 @@ class _Replay(_DecodingVM):
             raise RuntimeError("unexpected conditional decoder lane")
         program, model = self.models[self.cursor]
         self.cursor += 1
-        if self.prepared is None:
-            events, actual = self._records(model)
+        if self.prepared is not None:
+            actual, finish = self.prepared[self.cursor - 1]
+            predicted = finish()[0]
         else:
-            events, actual, _ = self.prepared[self.cursor - 1]
-        return self._decode_events(
-            program,
+            events, actual = self._records(model)
+            if self.accelerators is None:
+                assert isinstance(events, np.ndarray)
+                return self._decode_events(
+                    program,
+                    local,
+                    wires,
+                    rows,
+                    False,
+                    events,
+                    actual,
+                    packed=True,
+                    replay_cache=self.replay_caches.get(program),
+                )
+            predicted = self._matcher(program).decode(
+                events, pool=self.decoder_pool, workers=self.decoder_workers
+            )[0]
+        return self._complete_decode(
             local,
             wires,
             rows,
             False,
-            events,
-            np.unpackbits(
-                actual, axis=1, count=model.num_observables, bitorder="little"
-            ),
-            packed=True,
-            replay_cache=self.replay_caches.get(program),
+            actual,
+            predicted,
         )
 
     def _correct(self, ctx: _Row, q: int, offset: int = 0) -> None:
@@ -373,7 +385,7 @@ def _sample_directed(
         n: int,
         draw: Callable[[int, np.random.Generator], NDArray[np.int64]],
         rng: np.random.Generator,
-    ) -> Iterator[tuple[_Bits, None]]:
+    ) -> Iterator[tuple[_Batch, None]]:
         for start in range(0, n, batch):
             ids = draw(min(n - start, batch), rng)
             yield lookup(ids), None
@@ -810,7 +822,7 @@ def estimate_surgery_stratified(
         hits = 0
         totals = []
 
-        def draws() -> Iterator[tuple[_Bits, NDArray[np.int64] | None]]:
+        def draws() -> Iterator[tuple[_Batch, NDArray[np.int64] | None]]:
             for start in range(0, n, batch_shots):
                 count = min(batch_shots, n - start)
                 chosen = None
@@ -915,7 +927,7 @@ def estimate_surgery_stratified(
     layout.accelerators = {} if decoder_device != "cpu" else None
     effect_info: _Row = {}
     with (
-        _effect_lookup(effects, effect_backend, effect_info) as lookup,
+        _effect_lookup(effects, effect_backend, effect_info, decoder_device) as lookup,
         (
             ThreadPoolExecutor(
                 max_workers=decoder_workers, thread_name_prefix="surgery-decode"
@@ -1012,6 +1024,15 @@ def estimate_surgery_stratified(
                 m.fallback for m in layout.accelerators.values()
             ),
         )
+        if effect_info:
+            effect_info.update(
+                resident_detector_records=sum(
+                    m.resident for m in layout.accelerators.values()
+                ),
+                resident_retry_records=sum(
+                    m.resident_retries for m in layout.accelerators.values()
+                ),
+            )
     return dict(
         **device_info,
         **effect_info,

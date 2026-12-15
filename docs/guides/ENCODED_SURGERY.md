@@ -2403,14 +2403,31 @@ print(report["effect_vendor"], report["effect_device"], report["effect_records"]
 ```
 
 The packed table is transferred once per call. Each batch gathers one
-row per selected fault and XORs the rows on device using PyTorch. Packed
-bytes return to the host before decoding. This applies to packed exact
+row per selected fault and XORs the rows on device using PyTorch.
+This applies to packed exact
 orders one and two and directed orders four and five. Ordinary sampling
 stays on CPU. A missing table or unavailable operator raises an error.
 `effect_records` counts rows gathered in this invocation, including pilot
 batches. A completed checkpoint can report zero. Operator registration
 and row counts alone do not establish vendor kernel execution or speedup.
 Use a device profiler to verify dispatch and account for transfers.
+
+When lookup and matching use the same device type and index, packed
+detector rows stay on that device. Set `decoder_device="flagos"` or
+`"cuda"` in the example above to use a compatible Triton device.
+Triton reads a contiguous detector view or a device-local copy. Metal
+takes a private device copy because it writes carry bits into the input.
+The host receives packed observables, predictions, and only those
+detector rows requiring native retries. CPU matching or a different
+device retains host staging. This optimization also applies with
+`decoder_pipeline=True`.
+
+With FlagGems and accelerator matching, `resident_detector_records`
+counts detector rows passed directly from lookup to matching, summed
+over lanes. `resident_retry_records` counts the subset copied back for
+CPU retry. Both exclude restored checkpoint work. Ordinary sampling
+can increase `decoder_records` without increasing either counter.
+These counts measure routing, not physical bus traffic or elapsed time.
 
 Run `python -m pytest -q -rs tests/qec/test_surgery_flagos.py` on the
 target. Check the FlagGems and Torch-FL tests separately for skips.

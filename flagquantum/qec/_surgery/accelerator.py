@@ -136,13 +136,20 @@ def _tables(
     return np.concatenate(tables), np.asarray(plan, dtype=np.int32)
 
 
+_Events = NDArray[np.uint8] | torch.Tensor
+
+
 class _AcceleratorReplay(ABC):
     """Match up to eight defects per component and retry unresolved rows on CPU."""
+
+    pairs: torch.Tensor
+    mutates_input = False
 
     def __init__(
         self, graph: DecodingGraph, widths: tuple[int, ...], window: int, commit: int
     ):
         self.records = self.fallback = 0
+        self.resident = self.resident_retries = 0
         self.graph = graph
         self.widths = widths
         self.window = window
@@ -156,7 +163,7 @@ class _AcceleratorReplay(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def _match(self, events: NDArray[np.uint8]) -> NDArray[np.int32]:
+    def _match(self, data: torch.Tensor) -> NDArray[np.int32]:
         raise NotImplementedError
 
     def _retry(self, events: NDArray[np.uint8]) -> NDArray[np.uint8]:
@@ -172,7 +179,7 @@ class _AcceleratorReplay(ABC):
 
     def decode(
         self,
-        events: NDArray[np.uint8],
+        events: _Events,
         *,
         pool: ThreadPoolExecutor | None = None,
         workers: int = 1,
@@ -182,15 +189,16 @@ class _AcceleratorReplay(ABC):
 
     def submit(
         self,
-        events: NDArray[np.uint8],
+        events: _Events,
         *,
         pool: ThreadPoolExecutor | None,
         workers: int,
         defer: bool = True,
     ) -> Callable[[], tuple[NDArray[np.uint8], int]]:
         """Run the device kernel now and return a join for the native retry ranges."""
+        tensor = isinstance(events, torch.Tensor)
         if (
-            events.dtype != np.uint8
+            events.dtype != (torch.uint8 if tensor else np.uint8)
             or events.ndim != 2
             or events.shape[1] != self.graph.num_detectors // 8
         ):
@@ -200,9 +208,22 @@ class _AcceleratorReplay(ABC):
                 np.empty((0, self.graph.num_observables), dtype=np.uint8),
                 0,
             )
-        if events.size > 2**31 - 1:
+        if len(events) * events.shape[1] > 2**31 - 1:
             raise ValueError("packed batch exceeds device indexing limit")
-        raw = self._match(events)
+        if isinstance(events, torch.Tensor) and events.device != self.pairs.device:
+            # Different device indices must not share pointers.
+            events = events.cpu().numpy()
+        if isinstance(events, torch.Tensor):
+            # Metal writes carry bits into its input. Preserve the original
+            # syndromes for native retries even for contiguous single rows.
+            data = (
+                events.clone(memory_format=torch.contiguous_format)
+                if self.mutates_input
+                else events.contiguous()
+            )
+        else:
+            data = torch.from_numpy(np.ascontiguousarray(events)).to(self.pairs.device)
+        raw = self._match(data)
         missing = raw < 0
         rows = int(missing.sum())
         values = np.unpackbits(
@@ -211,12 +232,20 @@ class _AcceleratorReplay(ABC):
             bitorder="little",
             count=self.graph.num_observables,
         )
+        if isinstance(events, torch.Tensor):
+            self.resident += len(events)
+            self.resident_retries += rows
         self.records += len(events)
         self.fallback += rows
         if not rows:
             return lambda: (values, 0)
         # Preserve the native multi-shot path for a single unresolved row.
-        retry = events[missing]
+        if isinstance(events, torch.Tensor):
+            indices = torch.from_numpy(np.flatnonzero(missing)).to(events.device)
+            source = events.contiguous() if self.mutates_input else data
+            retry = torch.index_select(source, 0, indices).cpu().numpy()
+        else:
+            retry = events[missing]
         if rows == 1 and len(events) > 1:
             retry = np.repeat(retry, 2, axis=0)
         if not defer or pool is None:
@@ -268,10 +297,9 @@ class _TritonReplay(_AcceleratorReplay):
         self.patterns = triton_match._patterns(self.device)
         self.block = _block_size(plan)
 
-    def _match(self, events: NDArray[np.uint8]) -> NDArray[np.int32]:
+    def _match(self, data: torch.Tensor) -> NDArray[np.int32]:
         from .triton_match import _launch
 
-        data = torch.from_numpy(np.ascontiguousarray(events)).to(self.device)
         return (
             _launch(data, self.pairs, self.plan, self.patterns, self.block)
             .cpu()

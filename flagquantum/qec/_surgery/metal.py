@@ -93,6 +93,8 @@ kernel void match_rows(device int* out, device uchar* data,
 class _MetalReplay(_AcceleratorReplay):
     """Match packed rows on Apple GPUs."""
 
+    mutates_input = True
+
     def _prepare(self, pairs: NDArray[np.int32], plan: NDArray[np.int32]) -> None:
         if not torch.backends.mps.is_available() or not hasattr(
             torch.mps, "compile_shader"
@@ -102,8 +104,7 @@ class _MetalReplay(_AcceleratorReplay):
         self.pairs = torch.from_numpy(pairs).to("mps")
         self.plan = torch.from_numpy(plan).to("mps")
 
-    def _match(self, events: NDArray[np.uint8]) -> NDArray[np.int32]:
-        data = torch.from_numpy(np.ascontiguousarray(events)).to("mps")
-        out = torch.empty(len(events), dtype=torch.int32, device="mps")
+    def _match(self, data: torch.Tensor) -> NDArray[np.int32]:
+        out = torch.empty(len(data), dtype=torch.int32, device="mps")
         self.shader.match_rows(out, data, self.pairs, self.plan)
         return out.cpu().numpy()

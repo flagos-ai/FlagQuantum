@@ -271,6 +271,17 @@ class _DecodingVM(_Parallel):
                 else program.cache.fork(None)
             )
         predicted = self._predict(program, events, packed, replay_cache)
+        return self._complete_decode(local, wires, rows, inject, actual, predicted)
+
+    def _complete_decode(
+        self,
+        local: list[_Row],
+        wires: tuple[int, ...],
+        rows: Any,
+        inject: bool,
+        actual: _Bits,
+        predicted: _Bits,
+    ) -> Future:
         # Hand a completed job back to the normal frame and feedback dispatcher.
         self.counts["probes"] += 1
         cycles = local[-1]["end"] - local[0]["start"]

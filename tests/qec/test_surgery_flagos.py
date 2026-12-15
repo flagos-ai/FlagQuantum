@@ -29,7 +29,9 @@ def test_effect_bytes(device: str) -> None:
             ids = rng.integers(137, size=(513, order * 2))[:, ::2]
             expected = np.bitwise_xor.reduce(effects[ids], axis=1)
             np.testing.assert_array_equal(host(ids), expected)
-            np.testing.assert_array_equal(_device_lookup(table, ids), expected)
+            np.testing.assert_array_equal(
+                _device_lookup(table, ids).cpu().numpy(), expected
+            )
     np.testing.assert_array_equal(table.cpu().numpy(), effects)
 
 
@@ -127,10 +129,38 @@ def test_effect_estimator(monkeypatch: pytest.MonkeyPatch, provider: str) -> Non
     reference = run(plan, **opts)
     result = run(plan, effect_backend="flaggems", **opts)
     assert result.pop("effect_backend") == "flaggems"
-    assert result.pop("effect_device") != "cpu"
+    device = torch.device(result.pop("effect_device"))
+    assert device.type != "cpu"
     result.pop("effect_vendor")
     assert result.pop("effect_records") == 513
     assert result == reference
+    if device.type not in ("cuda", "flagos", "mps"):
+        return
+    for pipeline in (False, True):
+        resident = run(
+            plan,
+            effect_backend="flaggems",
+            decoder_device=device.type,
+            decoder_pipeline=pipeline,
+            **opts,
+        )
+        assert resident.pop("resident_detector_records") == 513
+        assert (
+            0
+            <= resident.pop("resident_retry_records")
+            <= resident.pop("decoder_fallback_records")
+        )
+        assert resident.pop("decoder_device") == device.type
+        assert resident.pop("decoder_pipeline", False) is pipeline
+        assert resident.pop("decoder_records") == resident["total_shots"]
+        for key in (
+            "effect_backend",
+            "effect_vendor",
+            "effect_device",
+            "effect_records",
+        ):
+            resident.pop(key)
+        assert resident == reference
 
 
 @pytest.mark.gpu

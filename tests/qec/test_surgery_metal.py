@@ -91,6 +91,13 @@ def test_metal_carries_and_overflow() -> None:
     )
     actual, fallback = _MetalReplay(graph, widths, 2, 1).decode(events)
     assert 0 < fallback < len(events)
+    resident = torch.from_numpy(events).to("mps")
+    decoder = _MetalReplay(graph, widths, 2, 1)
+    values, retries = decoder.decode(resident)
+    assert (decoder.resident, decoder.resident_retries) == (len(events), fallback)
+    assert retries == fallback
+    np.testing.assert_array_equal(values, expected)
+    np.testing.assert_array_equal(resident.cpu().numpy(), before)
     np.testing.assert_array_equal(events, before)
     np.testing.assert_array_equal(expected, actual)
 
