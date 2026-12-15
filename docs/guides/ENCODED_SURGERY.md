@@ -2578,6 +2578,24 @@ can combine components and keeps all detectors. Full predictions also
 keep all detectors. The host mask only reduces retry work and does
 not affect which rows are sent back by the device.
 
+For projected CUDA counts with at least 4096 records per batch and
+up to 256 detector bytes per record, a matcher can reuse native
+decisions within one estimate. After a CPU retry completes, it stores
+the projected detector bytes and the predicted observable 1 bit on
+the GPU. A subsequent unresolved row must match every projected byte
+before the GPU can use that bit. Hash collisions can evict entries.
+The current record supplies its own actual frame and baseline. Full
+predictions, small batches and other CUDA streams bypass this table.
+
+The table is local to the matcher and its creating stream. It holds
+32,768 slots and an array of writer indices, allocated on the first
+eligible retry. At 90 detector bytes this uses 2.97 MiB per matcher.
+Its contents are independent of the immutable shared path tables and
+are released with the matcher. A hit counts as a device decision.
+The number of CPU retries can therefore vary with device assignment
+and when prior batches finish. First occurrences and misses still use
+the native decoder, including its handling of equal-cost choices.
+
 The shared path table stores one representative frame for each pair
 and up to two XOR differences from that frame. A single difference
 that fits in 31 bits stays in the ambiguity field. A wider difference

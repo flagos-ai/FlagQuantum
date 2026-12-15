@@ -519,3 +519,72 @@ def test_native_count_retries_preserve_target_and_single_shot(
     padded = replay._schedule_retry(one, 2, None, 1, False, count_only=True)()
     np.testing.assert_array_equal(padded, np.zeros((2, 2), dtype=np.uint8))
     np.testing.assert_array_equal(events, original)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_decision_table_compares_full_rows_and_isolates_streams() -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    from flagquantum.qec._surgery.triton_decisions import _Decisions
+
+    # Force every key to collide. The last writer must publish a whole
+    # entry, including the last byte of a non-power-of-two detector row.
+    keys = torch.tensor(
+        [[0, 0, 0], [1, 2, 3], [1, 2, 4], [1, 2, 4]], device="cuda", dtype=torch.uint8
+    )
+    table = _Decisions(keys, slots=1)
+    raw = torch.tensor([-1, -1, -1, 0], device="cuda", dtype=torch.int32)
+    table.lookup(keys, raw)
+    assert raw.tolist() == [-1, -1, -1, 0]
+    rows = np.array([[1, 2, 3, 3], [1, 2, 132, 0]], dtype=np.uint8)
+    mask = np.array([255, 255, 127], dtype=np.uint8)
+    table.remember(rows, mask, np.array([0, 1], dtype=np.uint8))
+    table.lookup(keys, raw)
+    assert raw.tolist() == [-1, -1, 2, 0]
+    with torch.cuda.stream(torch.cuda.Stream()):
+        other = torch.full_like(raw, -1)
+        table.lookup(keys, other)
+        assert other.tolist() == [-1] * 4
+        table.remember(rows[:1], mask, np.array([0], dtype=np.uint8))
+    raw.fill_(-1)
+    table.lookup(keys, raw)
+    assert raw.tolist() == [-1, -1, 2, 2]
+    table.remember(rows[:1], mask, np.array([0], dtype=np.uint8))
+    raw.fill_(-1)
+    table.lookup(keys, raw)
+    assert raw.tolist() == [-1, 0, -1, -1]
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_count_reuses_native_bit_without_reusing_actual_or_baseline() -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    replay = _TritonReplay(_two_squares(), (8,), 2, 1)
+    packed = torch.zeros((4096, 2), dtype=torch.uint8, device="cuda")
+    packed[:, 0] = 85
+    expected = int(replay._retry(np.array([[85], [85]], dtype=np.uint8))[0, 1])
+
+    def count(baseline: int) -> int:
+        return replay.submit_count(
+            packed, baseline, pool=None, workers=1, defer=False
+        )()
+
+    assert count(0) == 4096 * expected
+    assert replay.fallback == 4096
+    packed[:, 0] = 80
+    packed[:, 1] = 2
+    assert count(0) == 4096 * (1 - expected)
+    assert count(1) == 4096 * expected
+    assert replay.fallback == 4096 and replay.device_counted == 8192
+    # Independent matchers share immutable path tables only.
+    fresh = _TritonReplay(_two_squares(), (8,), 2, 1)
+    assert fresh._decisions is None
+    assert fresh.pairs is replay.pairs
+    single = replay.submit_count(packed[:1], 0, pool=None, workers=1, defer=False)
+    single()
+    assert replay.fallback == 4097

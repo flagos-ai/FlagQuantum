@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -23,6 +24,9 @@ from flagquantum.qec._surgery.stream import (
     _WindowCache,
 )
 from flagquantum.qec.dem.graph import DecodingGraph
+
+if TYPE_CHECKING:
+    from flagquantum.qec._surgery.triton_decisions import _Decisions
 
 _INF = (1 << 30) - 1
 _MAX = (1 << 24) - 1
@@ -232,6 +236,7 @@ class _AcceleratorReplay(ABC):
         self.device = self._prepare()
         key = _TableKey(graph, tuple(widths), window, commit, self.device)
         tables = _pair_tables.get(key, lambda: self._upload(host_tables))
+        self._decisions: _Decisions | None = None
         self.count_mask = tables.count_mask
         self.retry_mask = np.frombuffer(tables.retry_mask, dtype=np.uint8)
         self.pairs, self.plan, self.block = tables.pairs, tables.plan, tables.block
@@ -413,6 +418,19 @@ class _AcceleratorReplay(ABC):
         else:
             data = events.contiguous()
         raw = self._match(data)
+        # Only projected multi-shot counts have the same native decision
+        # for each repeated row. Avoid allocating a table for small batches.
+        decisions = None
+        eligible = (
+            self.count_mask is not None
+            and data.is_cuda
+            and 0 < width <= 256
+            and len(data) >= 4096
+        )
+        if eligible:
+            decisions = self._decisions
+            if decisions is not None:
+                decisions.lookup(data, raw)
         missing = raw < 0
         # Observable 1 toggles X in the final frame. Exclude unresolved
         # rows before reducing, regardless of the negative sentinel value.
@@ -436,6 +454,10 @@ class _AcceleratorReplay(ABC):
             else torch.nonzero(missing)
         ).flatten()
         retry = torch.index_select(packed, 0, indices).cpu().numpy()
+        if eligible and decisions is None:
+            from .triton_decisions import _Decisions
+
+            decisions = self._decisions = _Decisions(data)
         actual = (retry[:, width] >> 1) & 1
         join = self._schedule_retry(
             np.ascontiguousarray(retry[:, :width]),
@@ -448,6 +470,8 @@ class _AcceleratorReplay(ABC):
 
         def finish() -> int:
             predicted = join()[:rows, 1]
+            if decisions is not None:
+                decisions.remember(retry, self.retry_mask, predicted)
             return hits + int(np.count_nonzero(actual ^ predicted ^ baseline))
 
         return finish
