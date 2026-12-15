@@ -6,7 +6,7 @@ import hashlib
 import os
 import struct
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Protocol
@@ -89,6 +89,13 @@ class _NativeGraph:
     num_observables: int
     num_edges: int
     topology: Any
+    payload: bytes = field(repr=False, compare=False)
+
+    def materialize(self) -> DecodingGraph:
+        """Expose the same immutable edges for structural proofs."""
+        graph = _decode(self.payload, self, direct=False)
+        assert isinstance(graph, DecodingGraph)
+        return graph
 
 
 class _Shape(Protocol):
@@ -114,7 +121,7 @@ def _decode(
         except (ImportError, AttributeError):
             pass
         else:
-            return _NativeGraph(n, m, count, load(n, m, payload))
+            return _NativeGraph(n, m, count, load(n, m, payload), payload)
 
     edges = []
     offset = _HEADER.size

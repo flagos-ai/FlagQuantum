@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from flagquantum.qec._surgery.graph_cache import _NativeGraph
 from flagquantum.qec._surgery.stream import _Stream, _Window, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph
 
@@ -158,11 +159,63 @@ def _project(
     return adj, components
 
 
+class _NativeObjective:
+    """Probe the native MWPM objective without carrying frame labels."""
+
+    def __init__(
+        self, width: int, records: tuple[tuple[int, int, float, tuple[()]], ...]
+    ):
+        try:
+            from flagquantum.qec.decoders import _sparse_blossom
+
+            self._weighted = _sparse_blossom.decode_batch_with_weights
+            create = _sparse_blossom.create
+        except (ImportError, AttributeError) as exc:
+            raise _InconclusiveError("native weight probes unavailable") from exc
+        self._handle = create(width, 1, records)
+        self._edges = [(u, None if v == width else v, w) for u, v, w, _ in records]
+
+    def edges(self) -> list[tuple[int, int | None, float]]:
+        return self._edges
+
+    def decode(
+        self, bits: np.ndarray, *, return_weights: bool
+    ) -> tuple[bytes, np.ndarray]:
+        if not return_weights:
+            raise ValueError("objective probes require weights")
+        result, weights = self._weighted(self._handle, bits.tobytes(), False, False)
+        return result, np.frombuffer(weights, dtype=np.float64)
+
+
+class _CostCache(_WindowCache):
+    """Build cost probes for the solver selected by the lane certificate."""
+
+    def __init__(self, graph: DecodingGraph, native: bool):
+        super().__init__(graph)
+        self.native = native
+
+    def _compile(self, left: int, stop: int, right: int) -> _Window:
+        if not self.native:
+            return super()._compile(left, stop, right)
+        # Labels affect frame updates only. Omit them so even a wide
+        # overlap fits the native weighted batch interface.
+        records = tuple(
+            (i - left, j - left, edge.weight, ())
+            for (i, j), edge in self._candidates(left, right).items()
+        )
+        if not records:
+            raise _InconclusiveError("empty native window")
+        objective = _NativeObjective(right - left, records)
+        return _Window(
+            right - left, objective.decode, np.empty(0, dtype=np.intp), len(records)
+        )
+
+
 def _costs(compiled: _Window) -> tuple[float, float]:
     """Probe single-edge syndromes using the actual discretized MWPM objective."""
     matcher = getattr(compiled.decode, "__self__", None)
     if matcher is None or not compiled.detectors:
-        raise _InconclusiveError("unavailable PyMatching window")
+        raise _InconclusiveError("unavailable matching window")
     edges = matcher.edges()
     low, high = math.inf, 0.0
     for start in range(0, len(edges), 256):
@@ -182,11 +235,15 @@ def _costs(compiled: _Window) -> tuple[float, float]:
 
 
 def _windows(
-    program: _Program, adj: list[dict[int, int]], window: int, commit: int
+    program: _Program,
+    graph: DecodingGraph,
+    adj: list[dict[int, int]],
+    window: int,
+    commit: int,
 ) -> list[_Row]:
     records: list[_Row] = []
 
-    class Trace(_WindowCache):
+    class Trace(_CostCache):
         def get(self, left: int, stop: int, right: int) -> _Window:
             gap = _gap(adj, left, stop, right)
             if gap is not None and gap <= 6:
@@ -203,9 +260,15 @@ def _windows(
                     max_cost=high,
                 )
             )
-            return compiled
+            if self.native:
+                records[-1]["backend"] = "native"
+            # The geometry trace pushes only zero syndromes. It needs no
+            # frame updates, and the native probe carries no frame labels.
+            return compiled._replace(detectors=0)
 
-    stream = _Stream(program.graph, 1, window, commit, cache=Trace(program.graph))
+    stream = _Stream(
+        graph, 1, window, commit, cache=Trace(graph, program.backend == "native")
+    )
     for width in program.detector_widths:
         stream.push(np.zeros((1, width), dtype=np.uint8))
     stream.finish()
@@ -233,15 +296,18 @@ def _certify(
     lanes = []
     try:
         for program, model in models:
-            if program.backend != "pymatching" or not isinstance(
-                program.graph, DecodingGraph
+            graph = program.graph
+            if program.backend == "native" and isinstance(graph, _NativeGraph):
+                graph = graph.materialize()
+            if program.backend not in ("native", "pymatching") or not isinstance(
+                graph, DecodingGraph
             ):
-                raise _InconclusiveError("requires a PyMatching graph")
-            adj, components = _project(program.graph, model, total)
+                raise _InconclusiveError("requires a supported matching graph")
+            adj, components = _project(graph, model, total)
             lanes.append(
                 dict(
                     components=components,
-                    windows=_windows(program, adj, window, commit),
+                    windows=_windows(program, graph, adj, window, commit),
                 )
             )
     except _InconclusiveError as exc:

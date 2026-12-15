@@ -248,9 +248,13 @@ def test_odd_projection_partition() -> None:
     assert _groups(sizes, 4) == counts
 
 
-def test_certified_chain_matches_every_triple() -> None:
+@pytest.mark.parametrize("backend", ["pymatching", "native"])
+def test_certified_chain_matches_every_triple(backend: str) -> None:
+    if backend == "native":
+        pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from flagquantum.qec._surgery.probe import _Program
     from flagquantum.qec._surgery.stream import _Stream
-    from flagquantum.qec._surgery.triples import _project
+    from flagquantum.qec._surgery.triples import _certify, _project
     from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
     graph = DecodingGraph(
@@ -267,6 +271,10 @@ def test_certified_chain_matches_every_triple() -> None:
             + [f"error(0.01) D{i} D{i + 1}" for i in range(5)]
         )
     )
+    program = _Program.__new__(_Program)
+    program._setup(graph, backend)
+    program.detector_widths = (6,)
+    assert _certify([(program, model)], 7, 9, 3)["triples"] == 35
     _, components = _project(graph, model, 7)
     assert components[0]["boundary_distance"] == 7
     assert components[0]["triples_by_odd_edges"] == [0, 0, 0, 35]
@@ -275,7 +283,7 @@ def test_certified_chain_matches_every_triple() -> None:
     events, actual, _ = model.compile_sampler(seed=3).sample(
         35, recorded_errors_to_replay=patterns
     )
-    decoder = _Stream(graph, 35, 9, 3)
+    decoder = _Stream(graph, 35, 9, 3, backend=backend)
     decoder.push(events)
     np.testing.assert_array_equal(decoder.finish(), actual)
 
@@ -322,11 +330,20 @@ def test_certified_output_uses_zero_fault_reference() -> None:
     ("d", "window", "noise", "reason"),
     [(3, 9, 1e-6, "boundary"), (7, 8, 1e-6, "unseen"), (7, 9, 0.005, "costs")],
 )
+@pytest.mark.parametrize("backend", ["pymatching", "native"])
 def test_inconclusive_certificate_preserves_sampling(
-    d: int, window: int, noise: float, reason: str
+    d: int, window: int, noise: float, reason: str, backend: str
 ) -> None:
+    if backend == "native":
+        pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     plan = _plan(fq.Circuit(1).h(0).h(0), d)
-    opts = dict(expected="0", noise=noise, window=window, shots_by_order=(1, 4, 8, 16))
+    opts = dict(
+        matching_backend=backend,
+        expected="0",
+        noise=noise,
+        window=window,
+        shots_by_order=(1, 4, 8, 16),
+    )
     r = qec.estimate_surgery_stratified(plan, certify_triples=True, **opts)
     evidence = r.pop("triple_certificate")
     assert not evidence["certified"] and reason in evidence["reason"]

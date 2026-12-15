@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.four_bound import _pairs
 from flagquantum.qec._surgery.paths import _END, _START, _distances
-from flagquantum.qec._surgery.stream import _WindowCache
+from flagquantum.qec._surgery.triples import _CostCache
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -65,7 +65,7 @@ def _costs(
     graph: DecodingGraph, edges: _Edges, windows: list[_Row]
 ) -> tuple[_Weights, _Weights]:
     """Bracket every edge by its probed single-syndrome costs across windows."""
-    cache = _WindowCache(graph)
+    cache = _CostCache(graph, bool(windows and windows[0].get("backend") == "native"))
     first, second = np.asarray(edges).T
     low = np.full(len(edges), np.inf)
     high = np.zeros(len(edges))

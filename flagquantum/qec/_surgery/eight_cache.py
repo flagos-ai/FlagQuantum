@@ -33,6 +33,7 @@ class _Key:
     windows: tuple[tuple[int, int, int, int | None], ...]
     totals: bytes
     weight: float
+    native: bool = False
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ class _ProofCache:
                 cuts,
                 eight.totals.tobytes(),
                 eight.weight,
+                bool(windows and windows[0].get("backend") == "native"),
             )
             result = self.entries.get(key)
             if result is not None:

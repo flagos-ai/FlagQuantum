@@ -33,8 +33,14 @@ _DOMAIN = b"FlagQuantum/eight-proof/v1\0"
 
 
 def _identity(key: _Key, tag: bytes) -> bytes:
-    import pymatching
     import scipy
+
+    if key.native:
+        solver = "native-sparse-blossom-v1"
+    else:
+        import pymatching
+
+        solver = pymatching.__version__
 
     # Exclude the local epoch and root. Graph records are immutable and
     # ordered. Encode binary64 probabilities without decimal rounding.
@@ -45,7 +51,7 @@ def _identity(key: _Key, tag: bytes) -> bytes:
             (
                 np.__version__,
                 scipy.__version__,
-                pymatching.__version__,
+                solver,
                 graph.num_detectors,
                 graph.num_observables,
                 key.edges,

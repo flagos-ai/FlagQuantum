@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery.paths import _distances
-from flagquantum.qec._surgery.stream import _WindowCache
+from flagquantum.qec._surgery.triples import _CostCache
 
 if TYPE_CHECKING:
     from flagquantum.qec._surgery.eight import _Eight
@@ -34,7 +34,7 @@ def _cost_bound(
         if e.detectors[0] in nodes or e.detectors[1] in nodes
     }:
         return None
-    cache = _WindowCache(graph)
+    cache = _CostCache(graph, bool(windows and windows[0].get("backend") == "native"))
     margins = []
     for w in windows:
         left = w["left"]

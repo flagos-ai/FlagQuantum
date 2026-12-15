@@ -89,6 +89,8 @@ def test_no_python_edges_on_hit(
         s.advance(len(source.rounds), {0: [("X", 0)]})
     np.testing.assert_array_equal(probes[0].finish(), probes[1].finish())
     assert probes[0].counts == probes[1].counts
+    monkeypatch.undo()
+    assert loaded.graph.materialize() == source.graph
 
 
 def test_invalid_binary_rebuild(

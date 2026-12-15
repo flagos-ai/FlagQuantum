@@ -184,7 +184,10 @@ def test_native_replay_cache_is_local_to_each_estimate(
     assert handles and handles[0] is not handle
 
 
-def test_native_matching_keeps_certificate_fallback() -> None:
+@pytest.mark.parametrize("window", [8, 9])
+def test_native_matching_certificate(
+    window: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     pytest.importorskip("stim", minversion="1.16")
     from flagquantum.experimental import qec
@@ -193,14 +196,30 @@ def test_native_matching_keeps_certificate_fallback() -> None:
     plan = _plan(distance=7, gates=2)
     opts = dict(
         matching_backend="native",
+        window=window,
         expected="0",
         noise=1e-6,
         shots_by_order=(1, 32, 32, 64, 256, 128),
         seed=2041,
     )
+
+    def fail(*args, **kwargs):
+        pytest.fail("native proof used a PyMatching window")
+
+    monkeypatch.setattr("pymatching.Matching", fail)
     requested = qec.estimate_surgery_stratified(
         plan, refine_four="direct", direct_five=True, bound_eight=True, **opts
     )
+    if window == 9:
+        proof = requested["triple_certificate"]
+        assert proof["certified"]
+        assert all(w["backend"] == "native" for w in proof["lanes"][0]["windows"])
+        assert requested["conditional_four"] and requested["directed_five"]
+        assert requested["bound_eight"]
+        assert all(
+            row["exact"] and not row["shots"] for row in requested["strata"][1:4]
+        )
+        return
     ordinary = qec.estimate_surgery_stratified(plan, **opts)
     assert not requested["triple_certificate"]["certified"]
     assert not requested["conditional_four"] and not requested["directed_five"]

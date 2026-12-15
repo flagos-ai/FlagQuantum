@@ -22,6 +22,7 @@ from flagquantum.qec._surgery.execution import (
 from flagquantum.qec._surgery.five import _build_five, _Five
 from flagquantum.qec._surgery.four import _build_four, _Four
 from flagquantum.qec._surgery.four_anchor import _Anchor
+from flagquantum.qec._surgery.graph_cache import _NativeGraph
 from flagquantum.qec._surgery.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.probe import _Program
@@ -595,7 +596,9 @@ def estimate_surgery_stratified(
         effects = _effects(layout.models, len(p))
         if effects is not None:
             four = _build_four(
-                program.graph,
+                program.graph.materialize()
+                if isinstance(program.graph, _NativeGraph)
+                else program.graph,
                 model,
                 p,
                 certificate["lanes"][0]["windows"],

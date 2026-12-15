@@ -94,7 +94,9 @@ class _WindowCache:
             state.edges += entry.edges
         return entry
 
-    def _compile(self, left: int, stop: int, right: int) -> _Window:
+    def _candidates(
+        self, left: int, right: int
+    ) -> dict[tuple[int, int], DecodingGraphEdge]:
         # Edges leaving the visible interval compete as parallel boundary
         # edges in the uncommitted overlap only.
         candidates: dict[tuple[int, int], DecodingGraphEdge] = {}
@@ -104,6 +106,10 @@ class _WindowCache:
                 key = (i, min(j, right))
                 if key not in candidates or edge.weight < candidates[key].weight:
                     candidates[key] = edge
+        return candidates
+
+    def _compile(self, left: int, stop: int, right: int) -> _Window:
+        candidates = self._candidates(left, right)
         records = []
         labels = self.graph.num_observables
         endpoints: dict[int, int] = {}

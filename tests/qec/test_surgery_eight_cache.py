@@ -304,3 +304,14 @@ def test_proof_disk_avoids_stale_publication(
     monkeypatch.setattr(eight_cache, "_certify_eight", rotate)
     assert _ProofCache().apply(_graph(), _EDGES, _WINDOWS, _law()) < 1
     assert qec.surgery_cache_info()["eight_proofs_disk"]["files"] == 0
+
+
+def test_native_certificate_has_separate_memory_and_disk_keys() -> None:
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    cache = _ProofCache()
+    first, second = _law(), _law()
+    baseline = cache.apply(_graph(), _EDGES, _WINDOWS, first)
+    native = [dict(_WINDOWS[0], backend="native")]
+    assert cache.apply(_graph(), _EDGES, native, second) == baseline
+    assert first.cdf is not second.cdf
+    assert len({eight_disk._identity(key, b"test") for key in cache.entries}) == 2

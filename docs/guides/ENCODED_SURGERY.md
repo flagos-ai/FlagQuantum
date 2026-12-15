@@ -2235,15 +2235,13 @@ one estimate reuse the native matcher and its bounded window cache.
 The handle is private to the estimate and is rebuilt on resume. These
 optimizations are independent of the `packed_effects` flag.
 
-For an end-to-end comparison, use identical fixed per-order budgets,
-seed, noise, window, commit and batch size. Leave certification and
-directed sampling off. The triple certificate below requires a
-PyMatching graph. Requesting it with native matching records an
-unsuccessful check and retains ordinary sampling, including for orders
-that would otherwise use a directed sampler. Check `triple_certificate`
-and `conditional_four` when requesting those features. Agreement on
-sampled syndromes does not establish the certificate for another
-backend. Use separate checkpoints for different backends.
+For an end-to-end comparison, use identical per-order budgets, seed,
+noise, window, commit, batch size and sampling options. Keep separate
+checkpoints for different backends. Inspect `triple_certificate`,
+`conditional_four`, `directed_five` and `bound_eight` to see which
+checks and samplers were active. If a previous native run fell back to
+ordinary sampling and the new run certifies the first three orders,
+start a fresh checkpoint because the sampling allocation changed.
 
 For example, the distance-seven two-H execution model at noise 1e-6
 has 12,567 mechanisms. A budget of 78,958,461 for entry two covers all
@@ -2266,7 +2264,7 @@ coverage analysis.
 ### Certifying orders one through three by graph components
 
 Use `certify_triples=True` to try a sufficient correction test for a
-deterministic checked output on a fixed PyMatching plan. The budgets
+deterministic checked output on a fixed PyMatching or native plan. The budgets
 remain active if the test is inconclusive. For example, with a
 distance-seven two-H plan and Z readout, run
 
@@ -2290,7 +2288,7 @@ reports a reason and runs the original estimator with the original
 random streams. It does not imply that a particular triple fails.
 
 The certificate assumes the compiled detector error model and minimum
-weight decoding in each PyMatching window. It checks the following
+weight decoding in each window. It checks the following
 conditions on the actual graph and decision schedule.
 
 1. Remove the common boundary vertex and treat boundary ends as
@@ -2310,6 +2308,17 @@ conditions on the actual graph and decision schedule.
    unseen detector is reachable. Probe the compiled matcher with every
    single-edge syndrome. Let L and H be the minimum and maximum
    returned costs. Require positive costs and 3 H < 4 L.
+
+With `matching_backend="native"`, each certificate window records
+`backend="native"`. The proof reconstructs the visible graph, choosing
+the cheapest edge per clipped endpoint pair, and probes the bundled
+Sparse Blossom solver with its own weight discretization. The objective
+probes omit frame labels, which do not affect costs. The component test
+uses the original labels. On a binary graph cache hit, the program retains
+the serialized payload so the proof can recover the exact graph without
+recompiling the circuit. Four- and eight-edge cost checks use the same
+backend. Eight-edge certificates have separate memory and disk cache
+keys for the two solvers.
 
 To see why these checks suffice, consider one component with at most
 three residual edges. Its visible syndrome is feasible using the
