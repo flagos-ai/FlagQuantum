@@ -77,6 +77,32 @@ parameters. Missing tools and failed compilation raise actionable errors and
 never substitute another renderer or circuit. Bundle export refuses to overwrite
 existing files with different contents.
 
+## Wrap long LaTeX circuits
+
+```python
+from flagquantum.dynamic import DynamicCircuit
+
+circuit = DynamicCircuit(2)
+for _ in range(4):
+    circuit.h(0).measure(0, classical_bit=0)
+    circuit.conditional("z", 1, classical_bit=0).reset(0)
+
+figure = circuit.draw(format="latex", gates_per_panel=8)
+figure.save_source("feedback.tex")  # two panels, read from top to bottom
+```
+
+Use a positive instruction count for `gates_per_panel`. Omit it to keep
+the original single picture. Panel widths depend on gate and label sizes.
+A measurement stays with its dependent feedback and the reset ending its
+measured interval. Overlapping groups stay together and can exceed the
+target. The circuit itself runs unchanged.
+
+Paper drawings repeat input row labels and show outputs only at the end.
+Their gate and feedback anchors use zero-based panel numbers and the original
+circuit instruction indices. Ordinary unitary drawings keep observables and
+readout on the last panel. Manual register layouts already specify absolute
+coordinates and cannot be combined with automatic wrapping.
+
 ## Register layouts for paper figures
 
 Import `GateSymbol` and `RegisterLayout` from

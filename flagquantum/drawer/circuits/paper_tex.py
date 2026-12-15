@@ -2,8 +2,10 @@
 
 from collections.abc import Mapping
 
+from flagquantum.drawer.circuits._circuit_panels import feedback_panels, stack_pictures
 from flagquantum.drawer.circuits.ir_adapter import to_drawable_circuit
 from flagquantum.drawer.circuits.paper_drawer import (
+    CircuitGate,
     _circuit_columns,
     _measurement_spans,
 )
@@ -18,10 +20,40 @@ def paper_circuit_tex(
     program: object,
     inputs: Mapping[int, str],
     outputs: Mapping[int, str],
+    *,
+    gates_per_panel: int | None = None,
 ) -> str:
     """Render circuit columns, using narrower spacing around control symbols."""
     circuit = to_drawable_circuit(program)
     columns = _circuit_columns(circuit.op_history)
+    sections = (
+        [range(len(columns))]
+        if gates_per_panel is None or len(columns) <= gates_per_panel
+        else list(feedback_panels(columns, gates_per_panel))
+    )
+    pictures = []
+    for panel, section in enumerate(sections):
+        pictures.append(
+            _paper_picture(
+                circuit.n_qubits,
+                columns[section.start : section.stop],
+                inputs,
+                outputs if section.stop == len(columns) else {},
+                panel,
+                section.start,
+            )
+        )
+    return stack_pictures(pictures)
+
+
+def _paper_picture(
+    n_qubits: int,
+    columns: list[CircuitGate],
+    inputs: Mapping[int, str],
+    outputs: Mapping[int, str],
+    panel: int,
+    offset: int,
+) -> str:
     positions = []
     previous_width = 0.0
     x = 0.0
@@ -48,7 +80,7 @@ def paper_circuit_tex(
         r"doublewire/.style={double=white,double distance=.42mm},",
         r"every node/.style={font=\fontsize{8}{9}\selectfont}]",
     ]
-    for wire in range(circuit.n_qubits):
+    for wire in range(n_qubits):
         start = 0.0
         for step, stop in spans.get(wire, {}).items():
             split = positions[step]
@@ -62,22 +94,34 @@ def paper_circuit_tex(
             lines.append(rf"\draw ({start:g},{wire}) -- ({end:g},{wire});")
     for step, (label, target, controls) in enumerate(columns):
         x = positions[step]
-        lines.append(source_link(f"gate-0-{step}", x, target, 4, 3))
+        lines.append(source_link(f"gate-{panel}-{offset + step}", x, target, 4, 3))
         for wire, bit, measurement in controls:
             classical = measurement is not None
             kind = "classical" if classical else "quantum" if bit == 0 else "gate"
-            lines.append(source_link(f"{kind}-0-{step}", x, wire, 2.2, 2.2))
+            lines.append(
+                source_link(f"{kind}-{panel}-{offset + step}", x, wire, 2.2, 2.2)
+            )
             if measurement is not None:
                 lines.append(
-                    source_link(f"classical-0-{step}", x, (wire + target) / 2, 2, 2.6)
+                    source_link(
+                        f"classical-{panel}-{offset + step}",
+                        x,
+                        (wire + target) / 2,
+                        2,
+                        2.6,
+                    )
                 )
                 left = (
-                    positions[measurement] + 2.8
+                    positions[measurement - offset] + 2.8
                 )  # Leave the measurement symbol independently clickable.
-                if left < x and step < spans[wire][measurement]:
+                if left < x and step < spans[wire][measurement - offset]:
                     lines.append(
                         source_link(
-                            f"classical-0-{step}", (left + x) / 2, wire, x - left, 1.6
+                            f"classical-{panel}-{offset + step}",
+                            (left + x) / 2,
+                            wire,
+                            x - left,
+                            1.6,
                         )
                     )
             style = "[doublewire]" if classical else ""
@@ -108,10 +152,10 @@ def paper_circuit_tex(
             lines.append(rf"\node[gate] at ({x:g},{target}) {{{math_label}}};")
     for labels, x, anchor in ((inputs, -0.7, "east"), (outputs, end + 0.7, "west")):
         for wire, label in labels.items():
-            if wire not in range(circuit.n_qubits):
+            if wire not in range(n_qubits):
                 raise ValueError("Wire labels must reference existing wires.")
             if anchor == "east":
-                lines.append(source_link(f"input-0-{wire}", x - 2, wire, 4, 3))
+                lines.append(source_link(f"input-{panel}-{wire}", x - 2, wire, 4, 3))
             lines.append(
                 rf"\node[anchor={anchor},inner sep=.4mm] at ({x:g},{wire}) {{{label}}};"
             )
