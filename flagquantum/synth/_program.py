@@ -12,6 +12,7 @@ from flagquantum.compiler.construction.scheduling.target import Target
 from flagquantum.compiler.frontends.structured.model import HybridProgram
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.planner.estimates import (
+    estimate_state_bytes,
     exact_basis_mps_bond,
     exact_interval_mps_bond,
 )
@@ -107,20 +108,26 @@ def synthesize_registers(
         source_format == "python"
         and selected is not None
         and selected.target is not None
-        and selected.target.submitted.n_wires > 32
+        # A compact CPU register circuit can still exceed its dense
+        # complex128 state budget below the usual wide-circuit threshold.
+        and (
+            selected.target.submitted.n_wires > 32
+            or estimate_state_bytes(selected.target.submitted.n_wires, complex_bytes=16)
+            > memory_limit_bytes
+        )
         and not any(
             gate.metadata.get("is_channel")
             for gate in selected.target.submitted.instructions
         )
     ):
         submitted = selected.target.submitted
-        if exact_basis_mps_bond(submitted) == 1:
+        if exact_basis_mps_bond(submitted, cpu_basis_controls=True) == 1:
             exact_mps = True
             report.update(
                 execution_profile="exact_computational_basis_mps",
                 intermediate_mps_bond_bound=1,
             )
-        else:
+        elif submitted.n_wires > 32:
             bond = exact_interval_mps_bond(
                 tuple(gate.wires for gate in submitted.instructions)
             )

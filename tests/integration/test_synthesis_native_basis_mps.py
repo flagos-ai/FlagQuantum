@@ -242,3 +242,31 @@ def test_basis_proof_does_not_certify_custom_initial_state_or_coherent_sequence(
     assert plan.state_bytes > 2048
     # The raw Runtime plan remains inspectable; Services refuses admission
     # against the state-buffer ceiling before executing a synthesis Program.
+
+
+def test_cpu_rank_one_cx_bucket_and_remote(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(MPSState, "to_statevector", forbid_dense)
+    circuit = CircuitIR(
+        40,
+        (
+            Instruction("x", (0,)),
+            Instruction("cx", (0, 1)),
+            Instruction("cx", (2, 3)),
+            Instruction("cx", (1, 39)),
+            Instruction("cx", (39, 0)),
+        ),
+    )
+    result = fq.run(
+        circuit,
+        options=fq.ExecutionOptions(
+            method="mps",
+            precision="complex128",
+            allow_approximate=False,
+            memory_limit_bytes=1280,
+        ),
+    )
+    native = native_mps(result)
+    assert native and native.max_bond == 1
+    assert [
+        i for i, t in enumerate(native.tensors) if torch.count_nonzero(t[:, :, 1, :])
+    ] == [1, 39]

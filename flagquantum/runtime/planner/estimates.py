@@ -158,15 +158,19 @@ def exact_interval_mps_bond(qubits: tuple[tuple[int, ...], ...]) -> int | None:
     return 1 << (largest // 2)
 
 
-def exact_basis_mps_bond(source_ir: CircuitIR) -> int | None:
+def exact_basis_mps_bond(
+    source_ir: CircuitIR, *, cpu_basis_controls: bool = False
+) -> int | None:
     """Prove rank one for a closed permutation/sign circuit on implicit zero input.
 
     This proof applies to raw CircuitIR only, not an external initial tensor.
     The caller must establish that initialization contract before using it.
-    CX/SWAP stay outside this storage proof: their current exact SVD path may
-    retain zero singular directions even for a mathematical product state.
+    The local CPU implementation can skip CX routing on definite controls.
+    Other CX and SWAP paths can retain zero singular directions after SVD.
     """
     arities = {"i": 1, "x": 1, "z": 1, "ccx": 3}
+    if cpu_basis_controls:
+        arities["cx"] = 2
     if any(
         arities.get(gate.name) != len(gate.wires)
         or len(set(gate.wires)) != len(gate.wires)
@@ -197,14 +201,24 @@ def _exact_mps_bond(
         and not resolved.allow_approximate
         and not has_noise
         and not is_dynamic
-        and source_ir.n_wires > 32
         and world_size == 1
     ):
-        if zero_initial_state and exact_basis_mps_bond(source_ir) == 1:
+        wide = source_ir.n_wires > 32
+        if (
+            zero_initial_state
+            and (wide or (resolved.device == "cpu" and resolved.backend == "torch"))
+            and exact_basis_mps_bond(
+                source_ir,
+                cpu_basis_controls=resolved.device == "cpu"
+                and resolved.backend == "torch",
+            )
+            == 1
+        ):
             return 1
-        return exact_interval_mps_bond(
-            tuple(gate.wires for gate in source_ir.instructions)
-        )
+        if wide:
+            return exact_interval_mps_bond(
+                tuple(gate.wires for gate in source_ir.instructions)
+            )
     return None
 
 
@@ -229,7 +243,13 @@ def _mps_storage_policy(
         zero_initial_state=zero_initial_state,
     )
     preserve_basis_vocabulary = (
-        bond == 1 and zero_initial_state and exact_basis_mps_bond(source_ir) == 1
+        bond == 1
+        and zero_initial_state
+        and exact_basis_mps_bond(
+            source_ir,
+            cpu_basis_controls=resolved.device == "cpu" and resolved.backend == "torch",
+        )
+        == 1
     )
     if (
         has_noise
