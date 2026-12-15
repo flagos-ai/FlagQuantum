@@ -104,9 +104,56 @@ def is_test_file(path: str) -> bool:
     )
 
 
+WORKFLOW_TESTS = {
+    "tests/integration/test_workflow_contract.py",
+    "tests/integration/test_circuit_pauli.py",
+    "tests/integration/test_sparse_runtime.py",
+    "tests/integration/test_unified_runtime.py",
+    "tests/integration/test_vqe_workflow.py",
+    "tests/integration/test_logical_vqe.py",
+    "tests/integration/test_twin_routing.py",
+    "tests/qec/test_adaptive_parity.py",
+}
+WORKFLOW_PATHS = (
+    WORKFLOW_TESTS
+    | {
+        "flagquantum/runtime/" + name + ".py"
+        for name in (
+            "unified",
+            "workflow",
+            "_placement_policy",
+            "_memory_policy",
+            "_sparse_memory",
+            "_sparse_cache",
+            "_sparse_balance",
+            "_workflow_training",
+        )
+    }
+    | {
+        "flagquantum/qec/execution/circuit_pauli.py",
+        "flagquantum/qec/execution/logical_vqe.py",
+        "flagquantum/qec/decoders/surface.py",
+        "flagquantum/qec/decoders/_ai/pauli_pairs.py",
+        "flagquantum/qec/decoders/_ai/joint_osd.py",
+        "flagquantum/qec/decoders/csrc/sparse_osd.cpp",
+        "flagquantum/qec/decoders/_ai/adaptive_parity.py",
+        "examples/training/unified_runtime.py",
+        "examples/training/_placement_probe.py",
+        "examples/training/scheduled_runtime.py",
+        "examples/training/_unified_args.py",
+        "examples/qec/sparse_decode.py",
+        "examples/qec/sparse_batch_sweep.py",
+        "examples/qec/sparse_scaling.py",
+        "tests/distributed/test_unified_runtime.py",
+    }
+)
+
+
 def focused_matrix(paths: list[str]) -> dict[str, list[FocusedShard]]:
     """Balance affected CPU test files by the committed pytest duration hints."""
     files = {"tests/smoke/test_smoke_baseline.py"}
+    if WORKFLOW_PATHS.intersection(paths):
+        files.update(WORKFLOW_TESTS)
     for path in paths:
         if is_test_file(path) and not path.startswith(
             ("tests/gpu/", "tests/distributed/", "tests/reference/")
@@ -208,7 +255,8 @@ def select_jobs(paths: list[str], *, full: bool = False) -> set[str]:
     }
     jobs.add(FOCUSED_JOB)
     if any(
-        "distributed" in p
+        p in WORKFLOW_PATHS
+        or "distributed" in p
         or p == "flagquantum/runtime/execution_plan_contract.py"
         or p.startswith(("benchmarks/", "tests/benchmark_contract/"))
         for p in code
@@ -236,7 +284,7 @@ def select_jobs(paths: list[str], *, full: bool = False) -> set[str]:
                 jobs.add("qiskit-compat")
     if any("fermion" in p or "chemistry" in p for p in code):
         jobs.add("native-fermion")
-    if any("qec" in p for p in code):
+    if WORKFLOW_PATHS.intersection(code) or any("qec" in p for p in code):
         jobs.add("package-qec-installed")
     if any(any(word in p for word in ("ftqc", "qualtran", "synth")) for p in code):
         jobs |= {"ftqc-reference-plan", "ftqc-reference"}

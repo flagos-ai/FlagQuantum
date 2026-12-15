@@ -6,7 +6,7 @@ See the stabilizer README for ownership, dependency rationale and refusals.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from itertools import product
@@ -944,8 +944,7 @@ def _prepare_noisy_measurements(
     outside = tuple(qubit for qubit in selected if qubit >= ir.n_wires)
     if outside:
         raise ValidationError(
-            f"terminal qubit(s) {outside} outside circuit range "
-            f"[0, {ir.n_wires - 1}]"
+            f"terminal qubit(s) {outside} outside circuit range [0, {ir.n_wires - 1}]"
         )
     operations = _noisy_operations(ir)
     recorded = sum(1 for name, _, _ in operations if name == _MEASURE_ENGINE_NAME)
@@ -996,24 +995,40 @@ def _prepare_stim_experiment(
     circuit_text: str, *, seed: int | None
 ) -> tuple[_PreparedMeasurements, int, int]:
     """Prepare normalized flips from the original noisy circuit, not its DEM."""
+    return _stim_block_factory(circuit_text)(seed)
+
+
+def _stim_block_factory(
+    circuit_text: str,
+) -> Callable[[int | None], tuple[_PreparedMeasurements, int, int]]:
+    """Reuse a validated SDK circuit within one study, never its RNG stream."""
     if Path(__file__).with_name("_embedded_stim_profile.txt").is_file():
         from ._embedded_sampler import _prepare_text_experiment
 
-        sampler, detectors, observables = _prepare_text_experiment(circuit_text, seed)
+        def embedded(seed: int | None) -> tuple[_PreparedMeasurements, int, int]:
+            sampler, detectors, observables = _prepare_text_experiment(
+                circuit_text, seed
+            )
+            return (
+                _PreparedMeasurements(sampler, detectors + observables),
+                detectors,
+                observables,
+            )
+
+        return embedded
+    circuit = _parse_stim_experiment(circuit_text)
+    _validate_stim_reference(circuit)
+    detectors, observables = circuit.num_detectors, circuit.num_observables
+
+    def prepare(seed: int | None) -> tuple[_PreparedMeasurements, int, int]:
+        sampler = circuit.compile_detector_sampler(seed=_validate_seed(seed))
         return (
-            _PreparedMeasurements(sampler, detectors + observables),
+            _PreparedMeasurements(sampler, detectors + observables, True),
             detectors,
             observables,
         )
-    circuit = _parse_stim_experiment(circuit_text)
-    _validate_stim_reference(circuit)
-    sampler = circuit.compile_detector_sampler(seed=_validate_seed(seed))
-    detectors, observables = circuit.num_detectors, circuit.num_observables
-    return (
-        _PreparedMeasurements(sampler, detectors + observables, True),
-        detectors,
-        observables,
-    )
+
+    return prepare
 
 
 def _stim_experiment_dem_text(
