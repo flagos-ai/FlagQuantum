@@ -98,17 +98,18 @@ def test_affine_max_fits_bounded_memory_without_quantizing() -> None:
         "allocate(x)\nallocate(y)\nhadamard_transform(x)\nhadamard_transform(y)\n"
         "result |= max(x*1.0,x*0.75+y*0.75-1.25)",
     )
-    program = synth.synthesize(
-        entry, max_qubits=11, max_workspace=2, memory_limit_bytes=2**20
-    )
-    assert program.circuit.n_wires == 11
-    assert program.report["workspace_qubits"] == 2
     expected = {
         (a, b, int(4 * max(Fraction(a), Fraction(3 * (a + b) - 5, 4)))): 0.25 + 0j
         for a, b in product(range(4), range(4))
     }
-    check_state(program, fq.run(program), expected)
-    for workspace, qubits, operations in ((1, 11, 1000), (2, 10, 1000), (2, 11, 10)):
+    for qubits, workspace, used in ((11, 2, 1), (11, 1, 1), (10, 2, 1), (9, 0, 0)):
+        program = synth.synthesize(
+            entry, max_qubits=qubits, max_workspace=workspace, memory_limit_bytes=2**20
+        )
+        assert program.circuit.n_wires == 9 + used
+        assert program.report["workspace_qubits"] == used
+        check_state(program, fq.run(program), expected)
+    for workspace, qubits, operations in ((0, 11, 35), (2, 8, 1000), (2, 11, 10)):
         with pytest.raises(synth.SynthesisError):
             synth.synthesize(
                 entry,

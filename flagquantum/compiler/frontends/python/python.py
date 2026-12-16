@@ -600,7 +600,7 @@ def capture_named(
         zero = constant(0, source, node)
         quotient_bits = (dividend[1] // minimum).bit_length()
         residue_word = dividend
-        quotient_word: _Expression | None = None
+        digits: list[_Expression] = []
         # Subtraction wraps only on the discarded branch. The selected
         # residue never exceeds the dividend, including for wider divisors.
         word_mask = (1 << unsigned_width(dividend[1])) - 1
@@ -614,13 +614,14 @@ def capture_named(
             smaller = operation("qint.less", 1, residue_word, trial)
             if not remainder:
                 digit = operation("qint.select", 1 << shift, smaller, zero, weight)
-                quotient_word = (
-                    arithmetic("qint.add", quotient_word, digit, source, node)
-                    if quotient_word is not None
-                    else digit
-                )
+                digits.append(digit)
                 if not shift:
-                    return quotient_word
+                    # Each digit is zero or a distinct power of two. XOR is
+                    # exact and combining low bits first keeps prefixes narrow.
+                    quotient = digits.pop()
+                    for higher in reversed(digits):
+                        quotient = bitwise("^", (higher, quotient), source, node)
+                    return quotient
             difference = operation("qint.subtract_mod", word_mask, residue_word, trial)
             residue_word = operation(
                 "qint.select", word_mask, smaller, residue_word, difference

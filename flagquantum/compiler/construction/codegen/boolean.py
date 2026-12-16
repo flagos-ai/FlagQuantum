@@ -18,8 +18,12 @@ from flagquantum.compiler.construction.analysis.lifetimes import (
     LifetimeAnalysis,
     analyze_lifetimes,
 )
-from flagquantum.compiler.construction.codegen.borrowed_products import factor_products
-from flagquantum.compiler.construction.mcx import _dirty_mcx
+from flagquantum.compiler.construction.codegen.borrowed_products import (
+    _cx_cost,
+    _depth,
+    _toggle,
+    factor_products,
+)
 from flagquantum.compiler.construction.verification.bindings import verify_bindings
 from flagquantum.compiler.construction.verification.profile import _positive_integer
 from flagquantum.compiler.frontends.structured.model import HybridProgram, ValueId
@@ -266,7 +270,7 @@ class _Expansion:
 def _borrowed_output_gates(
     input_qubits: Sequence[int], output: Sequence[int], bits: _Bits, max_operations: int
 ) -> tuple[Instruction, ...]:
-    """XOR each shared monomial once, using only restored output bits as scratch."""
+    """XOR each shared monomial once, restoring all borrowed qubits."""
     targets: dict[int, list[int]] = {}
     for target, terms in zip(reversed(output), bits, strict=True):
         for mask in terms:
@@ -280,19 +284,11 @@ def _borrowed_output_gates(
             name = ("x", "cx", "ccx")[degree]
             gates.extend(Instruction(name, (*controls, t)) for t in destinations)
         else:
-            pivot = destinations[0]
-            borrowed = tuple(w for w in output if w != pivot)
-            if len(borrowed) < degree - 2:
+            if len(output) < 2:
                 raise BooleanCandidateError(
                     "mapping: insufficient output bits to borrow"
                 )
-            # Copy the old pivot into the other destinations, then cancel it
-            # with the new pivot. The dirty ladder restores every borrowed bit
-            # before the second copy, even if a destination was borrowed.
-            fanout = tuple(Instruction("cx", (pivot, t)) for t in destinations[1:])
-            gates.extend(fanout)
-            gates.extend(_dirty_mcx(controls, pivot, borrowed))
-            gates.extend(reversed(fanout))
+            gates.extend(_toggle(controls, destinations, output))
         if len(gates) > 8192:
             raise BooleanCandidateError(
                 "budget: borrowed Boolean operations", exhausted=max_operations < 8192
@@ -303,6 +299,127 @@ def _borrowed_output_gates(
             "budget: borrowed Boolean operations", exhausted=True
         )
     return chosen
+
+
+_Schedule = tuple[tuple[Instruction, ...], tuple[int, ...]]
+
+
+def _products(bits: _Bits) -> dict[int, list[int]]:
+    products: dict[int, list[int]] = {}
+    for index, poly in enumerate(bits):
+        for mask in sorted(poly):
+            products.setdefault(mask, []).append(index)
+    return products
+
+
+def _best_polarity(bits: _Bits, support: int) -> tuple[int, _Bits]:
+    """Shortlist one polarity by shared product cost over at most 64 choices."""
+    best = (0, bits)
+    cost: int | None = None
+    polarity = support
+    while True:
+        transformed = bits
+        remaining = polarity
+        while remaining:
+            bit = remaining & -remaining
+            # Substitute x = 1 XOR x' in each square-free product.
+            transformed = tuple(
+                poly ^ frozenset(m ^ bit for m in poly if m & bit)
+                for poly in transformed
+            )
+            remaining ^= bit
+        estimate = (
+            sum(
+                (
+                    (12 * (mask.bit_count() - 2) + 6 + 2 * (len(indices) - 1))
+                    if mask.bit_count() >= 2
+                    else len(indices)
+                )
+                for mask, indices in _products(transformed).items()
+            )
+            + 2 * polarity.bit_count()
+        )
+        if cost is None or estimate <= cost:
+            cost = estimate
+            best = polarity, transformed
+        if not polarity:
+            return best
+        polarity = (polarity - 1) & support
+
+
+def _product_schedule(
+    products: dict[int, list[int]],
+    qubits: Sequence[int],
+    output: Sequence[int],
+    scratch: tuple[int, ...],
+    polarity: int,
+    reverse: bool,
+) -> _Schedule:
+    """Share clean prefixes and borrow restored output bits for the remaining controls."""
+    flips = tuple(
+        Instruction("x", (w,)) for i, w in enumerate(qubits) if polarity >> i & 1
+    )
+    terms = []
+    for mask, indices in products.items():
+        controls = tuple(w for i, w in enumerate(qubits) if mask >> i & 1)
+        if reverse:
+            controls = controls[::-1]
+        length = min(len(scratch), max(0, len(controls) - 2))
+        terms.append((controls[: length + 1] if length else (), controls, indices))
+    gates = list(flips)
+    for prefix, controls, indices in sorted(terms):
+        ladder = []
+        if prefix:
+            head = prefix[0]
+            for qubit, target in zip(prefix[1:], scratch, strict=False):
+                ladder.append(Instruction("ccx", (head, qubit, target)))
+                head = target
+            controls = (head, *controls[len(prefix) :])
+        targets = [output[-1 - i] for i in indices]
+        for gate in (*ladder, *_toggle(controls, targets, output), *reversed(ladder)):
+            if gates and gates[-1] == gate:
+                gates.pop()
+            else:
+                gates.append(gate)
+    return (*gates, *reversed(flips)), scratch
+
+
+def _choose_schedule(
+    baseline: _Schedule,
+    qubits: Sequence[int],
+    output: Sequence[int],
+    bits: _Bits,
+    support: int,
+    limit: int,
+) -> _Schedule:
+    """Minimize equal-weight relative resource use without worsening any baseline metric."""
+    gates, scratch = baseline
+    if not scratch or len(gates) < 16:
+        return baseline
+    cx, depth, width = _cx_cost(gates), _depth(gates), len(scratch)
+    best = baseline
+    score = 3 * cx * depth * width
+    polarity, transformed = _best_polarity(bits, support)
+    variants = [(0, bits)]
+    if polarity:
+        variants.append((polarity, transformed))
+    for flips, polys in variants:
+        products = _products(polys)
+        # Each missing clean bit needs one dirty bit distinct from the pivot.
+        for count in range(max(0, width + 1 - len(output)), width + 1):
+            for reverse in (False, True):
+                candidate = _product_schedule(
+                    products, qubits, output, scratch[:count], flips, reverse
+                )
+                if len(candidate[0]) > limit:
+                    continue
+                c, d = _cx_cost(candidate[0]), _depth(candidate[0])
+                if c > cx or d > depth:
+                    continue
+                value = c * depth * width + d * cx * width + count * cx * depth
+                if value < score:
+                    best, score = candidate, value
+    return best
 
 
 def _shared_ladders(
@@ -379,16 +496,25 @@ def lower_boolean_value(
     if len(original.operations) > _MAX_OPERATIONS:
         raise BooleanCandidateError("budget: Boolean source operations")
     supported = {"arith.constant", "qint.add", "qint.multiply", "qint.subtract_mod"}
-    if _borrow_output and (
-        len(output) < 2
-        or sum(map(len, inputs.values())) > 8
-        or not any(op.name == "qint.multiply" for op in original.operations)
-        or any(
-            op.name not in {"arith.constant", "qint.add", "qint.multiply"}
+    if _borrow_output:
+        input_bits = sum(map(len, inputs.values()))
+        # Keep the wider profile exclusive to unsigned products. Narrow
+        # selections include restoring division and remainder.
+        product = any(op.name == "qint.multiply" for op in original.operations) and all(
+            op.name in {"arith.constant", "qint.add", "qint.multiply"}
             for op in original.operations[:-1]
         )
-    ):
-        raise BooleanCandidateError("unsupported: bounded unsigned product required")
+        selection = input_bits <= _MAX_INPUT_BITS and any(
+            op.name == "qint.select" for op in original.operations
+        )
+        if len(output) < 2 or input_bits > 8 or not (product or selection):
+            raise BooleanCandidateError(
+                "unsupported: bounded product or selection required"
+            )
+        if not product:
+            width_limit = _MAX_WIDTH
+            if len(output) > width_limit:
+                raise BooleanCandidateError("budget: Boolean input or output width")
     predicate_profile = len(output) == 1 and any(
         op.name in {"qint.equal", "qint.less"} for op in original.operations[:-1]
     )
@@ -405,9 +531,14 @@ def lower_boolean_value(
     normalized = normalize_arithmetic(analysis)
     block = normalized.program.body.blocks[0]
     input_width = sum(len(inputs[arg.id]) for arg in block.arguments)
+    # Restoring division repeatedly multiplies dense Boolean polynomials.
+    # Point sets bound each product by the small input domain instead.
+    modular = input_width <= _MAX_INPUT_BITS and any(
+        op.name == "qint.subtract_mod" for op in block.operations
+    )
     truth_width = (
         input_width
-        if (predicate_profile or _borrow_output) and input_width <= 8
+        if (predicate_profile or _borrow_output or modular) and input_width <= 8
         else None
     )
     expand = _Expansion(truth_width)
@@ -518,7 +649,9 @@ def lower_boolean_value(
                 wires, output, bits, workspace, min(max_operations, 256)
             )
             if shared is not None:
-                sequence, scratch_used = shared
+                sequence, scratch_used = _choose_schedule(
+                    shared, wires, output, bits, support, min(max_operations, 256)
+                )
                 return BooleanValueCandidate(
                     CircuitIR(n_qubits, sequence),
                     bits,
@@ -636,8 +769,18 @@ def lower_boolean_value(
                 gates.append(
                     Instruction(("x", "cx", "ccx")[degree], (*controls, target))
                 )
+    sequence = tuple(gates)
+    if not predicate_profile:
+        sequence, used_workspace = _choose_schedule(
+            (sequence, used_workspace),
+            wires,
+            output,
+            bits,
+            support,
+            min(max_operations, 256),
+        )
     return BooleanValueCandidate(
-        CircuitIR(n_qubits, tuple(gates)),
+        CircuitIR(n_qubits, sequence),
         bits,
         tuple(wires),
         used_workspace,

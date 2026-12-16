@@ -50,3 +50,18 @@ def test_conflicting_product_target_cannot_serve_as_pivot() -> None:
                 if basis & term == term:
                     expected ^= 1 << wire
         assert classical_apply(circuit, basis) == expected
+
+
+@pytest.mark.parametrize("degree", [4, 5, 6, 7, 8])
+def test_single_borrowed_bit_restores_both_control_groups(degree: int) -> None:
+    # Both outputs need the high-degree term. The borrowed bit must
+    # retain its arbitrary initial value through the pivot update.
+    mask = (1 << degree) - 1
+    terms = (frozenset({mask, 1}), frozenset({mask, 2}))
+    gates = _borrowed_output_gates(range(degree), (degree, degree + 1), terms, 256)
+    circuit = CircuitIR(degree + 2, gates)
+    for basis in range(1 << (degree + 2)):
+        high = int(basis & mask == mask)
+        expected = basis ^ ((high ^ (basis & 1)) << (degree + 1))
+        expected ^= (high ^ ((basis >> 1) & 1)) << degree
+        assert classical_apply(circuit, basis) == expected

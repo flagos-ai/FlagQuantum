@@ -29,23 +29,23 @@ def _compose_one_qubit_matrices(
     return torch.bmm(new_matrix, current_matrix)
 
 
-def _apply_ccx_with_basis_controls(mps: MPSState, instruction: Instruction) -> bool:
-    """Apply an exact Toffoli without routing if its control values prove the branch."""
+def _apply_x_with_basis_controls(mps: MPSState, instruction: Instruction) -> bool:
+    """Apply a controlled X without routing if its control values prove the branch."""
     if (
         mps.device.type != "cpu"
-        or instruction.name != "ccx"
+        or instruction.name not in {"cx", "ccx"}
         or instruction.matrix is not None
         or instruction.params
         or getattr(instruction, "parameter_slots", None)
         or instruction.metadata
-        or len(instruction.wires) != 3
-        or len(set(instruction.wires)) != 3
+        or len(instruction.wires) != (3 if instruction.name == "ccx" else 2)
+        or len(set(instruction.wires)) != len(instruction.wires)
     ):
         return False
-    first, second, target = instruction.wires
-    for wire in (first, second, target):
+    *sources, target = instruction.wires
+    for wire in instruction.wires:
         mps._validate_qubit(wire)
-    controls = (mps.tensors[first], mps.tensors[second])
+    controls = tuple(mps.tensors[q] for q in sources)
     if torch.is_grad_enabled() and any(site.requires_grad for site in controls):
         return False
     # A zero physical slice proves the control value even at nontrivial bonds.
@@ -69,6 +69,12 @@ def run_local_mps(
     """Apply one validated IR to an initialized local MPS."""
 
     instructions = tuple(ir)
+    # Narrow basis programs can also carry a rank-one storage proof.
+    # Leave ordinary narrow rotation and entangling workloads unchanged.
+    basis_controls = mps.device.type == "cpu" and (
+        mps.n_qubits > 32
+        or all(g.name in {"i", "x", "z", "cx", "ccx"} for g in instructions)
+    )
     signature = (
         mps.n_qubits,
         mps.bsz,
@@ -94,7 +100,7 @@ def run_local_mps(
         group = operation.instruction_indices
         instruction = instructions[group[0]]
         if operation.kind == "dense_fallback":
-            if _apply_ccx_with_basis_controls(mps, instruction):
+            if _apply_x_with_basis_controls(mps, instruction):
                 continue
             # The program labelled this operation before execution, and the state
             # applies it by expanding to the full dense state vector and
@@ -113,6 +119,21 @@ def run_local_mps(
                 warned_dense_fallback = True
             mps.apply_instruction(instruction, parameter_bindings)
             continue
+        if basis_controls and operation.kind in {
+            "adjacent_two",
+            "remote_two",
+            "adjacent_two_bucket",
+        }:
+            # A spatial bucket operates on disjoint pairs. Apply proven
+            # branches directly and keep all other pairs on the usual path.
+            group = tuple(
+                index
+                for index in group
+                if not _apply_x_with_basis_controls(mps, instructions[index])
+            )
+            if not group:
+                continue
+            instruction = instructions[group[0]]
         if operation.kind == "adjacent_two_bucket":
             if not spatial_bucket:
                 for index in group:

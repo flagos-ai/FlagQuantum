@@ -131,3 +131,38 @@ def test_budget_and_unavailable_clean_workspace_are_distinct() -> None:
             workspace_state="fresh_zero",
             max_operations=1,
         )
+
+
+def weighted_product(x: int, y: int) -> int:
+    return (3 * x + 2) * (y + 5)
+
+
+def test_product_selection_restores_borrowed_bits_and_respects_limits() -> None:
+    graph = capture(weighted_product, {"x": 2, "y": 2})
+    x, y = graph.body.blocks[0].arguments
+    registers = ((0, 1), (2, 3), tuple(range(4, 11)))
+
+    def lower(limit):
+        return lower_boolean_value(
+            (graph,),
+            {x.id: registers[0], y.id: registers[1]},
+            registers[2],
+            entry=graph.name,
+            n_qubits=13,
+            workspace=(11, 12),
+            workspace_state="fresh_zero",
+            max_operations=limit,
+        )
+
+    candidate = lower(256)
+    assert candidate.workspace == ()
+    assert candidate.circuit == lower(256).circuit
+    gates = candidate.circuit.instructions
+    assert sum(6 if g.name == "ccx" else int(g.name == "cx") for g in gates) <= 210
+    assert estimate_resources(candidate.circuit).depth <= 70
+    for a, b, old in product(range(4), range(4), range(128)):
+        initial = encode((a, b, old), registers)
+        expected = encode((a, b, old ^ weighted_product(a, b)), registers)
+        assert classical_apply(candidate.circuit, initial) == expected
+    with pytest.raises(BooleanCandidateError, match="budget"):
+        lower(16)

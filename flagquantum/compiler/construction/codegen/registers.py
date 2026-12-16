@@ -32,6 +32,7 @@ from flagquantum.compiler.construction.codegen.boolean import (
     BooleanCandidateError,
     lower_boolean_value,
 )
+from flagquantum.compiler.construction.codegen.borrowed_products import _cx_cost
 from flagquantum.compiler.construction.codegen.computed_rotation import (
     computed_rotation,
 )
@@ -58,6 +59,7 @@ from flagquantum.compiler.construction.codegen.transforms import (
 from flagquantum.compiler.construction.codegen.transforms import (
     _type2_instructions as _type2_instructions,
 )
+from flagquantum.compiler.construction.codegen.wide import wide_candidate
 from flagquantum.compiler.construction.composition import (
     controlled_instruction,
     inverted_instruction,
@@ -737,11 +739,12 @@ def schedule_register_program(
                     and position <= clean_qubits
                     and (
                         boolean is None
+                        or position == clean_qubits
                         or len(boolean.workspace) > clean_qubits - position
                     )
                 ):
                     try:
-                        boolean = lower_boolean_value(
+                        alternative = lower_boolean_value(
                             segment_functions,
                             inputs,
                             output,
@@ -751,11 +754,21 @@ def schedule_register_program(
                             _borrow_output=True,
                         )
                     except BooleanCandidateError as error:
-                        if error.exhausted:
+                        if error.exhausted and (boolean is None or boolean.workspace):
                             raise
                         # Retain the original diagnostic or candidate for recovery.
                     else:
-                        borrowed_output = True
+                        # With no clean bits left, compare both fitting XOR
+                        # schedules. Logical depth counts a CCX as one layer,
+                        # so prefer fewer estimated CX after decomposition.
+                        if (
+                            boolean is None
+                            or boolean.workspace
+                            or _cx_cost(alternative.circuit.instructions)
+                            < _cx_cost(boolean.circuit.instructions)
+                        ):
+                            boolean = alternative
+                            borrowed_output = True
                 if boolean is not None:
                     # Track individual ladder qubits, including cubes with multiple controls.
                     trace: list[ScheduleEvent] = []
@@ -823,7 +836,27 @@ def schedule_register_program(
                     )
                     used_boolean = True
                 else:
-                    segment = BoundArithmetic(
+                    wide = (
+                        None
+                        if phase
+                        else wide_candidate(
+                            segment_functions,
+                            name,
+                            inputs,
+                            output,
+                            workspace,
+                            n_qubits=n_qubits,
+                            scheduling=scheduling,
+                            fresh_output=op.name == "qreg.compute",
+                            max_workspace=(
+                                None
+                                if _clean_qubits is None
+                                else clean_qubits - position
+                            ),
+                            max_operations=remaining,
+                        )
+                    )
+                    segment = wide or BoundArithmetic(
                         segment_functions,
                         name,
                         inputs,
