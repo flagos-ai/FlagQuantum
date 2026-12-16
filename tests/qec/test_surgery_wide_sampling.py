@@ -749,6 +749,7 @@ def test_hh_six_fault_crossing_with_competing_completions() -> None:
     stim = pytest.importorskip("stim", minversion="1.16")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     pytest.importorskip("pymatching")
+    from flagquantum.qec._surgery.triples import _CostCache
     from tests.qec.test_surgery_checkpoint import _plan
 
     plan = _plan(11, gates=2)
@@ -769,15 +770,25 @@ def test_hh_six_fault_crossing_with_competing_completions() -> None:
     effects = strata._effects(layout.models, len(rates))
     assert effects is not None and graph.num_detectors == 2760
     # Each tuple lists detector bits plus observable bit 2761 where applicable.
-    # The first row is the fault set. The others close two 12-step crossings.
+    # Rows 1 and 2 complete row 0 at different costs. Rows 3 and 4
+    # are complementary optimal corrections tied on a second syndrome.
     groups = (
         ((605, 616), (509, 616), (518, 627), (420, 431), (335, 442), (335, 344)),
         ((605, 2761), (509, 627), (411, 518), (411, 420), (431, 442), (344,)),
         ((605, 2761), (509, 627), (409, 518), (409, 420), (431, 442), (344,)),
+        (
+            (2327, 2338),
+            (2332, 2430),
+            (2439, 2450),
+            (2450, 2761),
+            (2443, 2552),
+            (2434, 2445),
+        ),
+        ((2327,), (2430, 2439), (2332, 2441), (2434, 2443), (2338, 2445), (2441, 2552)),
     )
     weights = {edge.detectors: edge.weight for edge in graph.edges}
     costs = []
-    choices = np.empty((3, 6), dtype=np.int64)
+    choices = np.empty((len(groups), 6), dtype=np.int64)
     for j, group in enumerate(groups):
         cost = 0.0
         for k, bits in enumerate(group):
@@ -792,18 +803,35 @@ def test_hh_six_fault_crossing_with_competing_completions() -> None:
     packed = np.bitwise_xor.reduce(effects[choices], axis=1)
     np.testing.assert_array_equal(packed[0, :-1], packed[1, :-1])
     np.testing.assert_array_equal(packed[0, :-1], packed[2, :-1])
-    np.testing.assert_array_equal(packed[:, -1] ^ packed[0, -1], [0, 2, 2])
+    np.testing.assert_array_equal(packed[:3, -1] ^ packed[0, -1], [0, 2, 2])
+    np.testing.assert_array_equal(packed[3, :-1], packed[4, :-1])
+    assert packed[3, -1] ^ packed[4, -1] == 2
     layout.decoder_workers = 1
     layout.decoder_pool = None
-    mask = np.zeros((4, len(rates)), dtype=np.uint8)
-    mask[np.arange(1, 4)[:, None], choices] = 1
+    mask = np.zeros((len(groups) + 1, len(rates)), dtype=np.uint8)
+    mask[np.arange(1, len(groups) + 1)[:, None], choices] = 1
     frame = layout._replay_flips(
         plan, events, np.packbits(mask, axis=1, bitorder="little"), [0]
     )()
-    np.testing.assert_array_equal(frame[1:, 0] ^ frame[0, 0], [1, 0, 0])
+    flips = frame[1:, 0] ^ frame[0, 0]
+    np.testing.assert_array_equal(flips[:3], [1, 0, 0])
+    assert flips[3] != flips[4]
+    n = graph.num_detectors
+    tied = np.unpackbits(packed[3:, :-1], axis=1, bitorder="little")
+    singles = np.unpackbits(
+        effects[choices[3:].ravel(), :-1], axis=1, bitorder="little"
+    )
     for backend in ("native", "pymatching"):
+        matcher = _CostCache(graph, backend == "native").get(0, n, n)
+        _, optimum = matcher.decode(tied, return_weights=True)
+        _, edge_costs = matcher.decode(singles, return_weights=True)
+        np.testing.assert_allclose(
+            edge_costs.reshape(2, 6).sum(axis=1), optimum, rtol=0, atol=1e-9
+        )
         decoder = _Stream(graph, len(packed), 100, 1, backend=backend)
         predicted = decoder.decode_packed_record(
             packed[:, :-1].copy(), program.detector_widths
         )
-        np.testing.assert_array_equal(predicted[:, 1] ^ (packed[:, -1] >> 1), [1, 0, 0])
+        decoded = predicted[:, 1] ^ (packed[:, -1] >> 1)
+        np.testing.assert_array_equal(decoded[:3], flips[:3])
+        assert decoded[3] != decoded[4]
