@@ -77,6 +77,7 @@ def _component(
     width: tl.tensor,
     table: tl.tensor,
     patterns: tl.tensor,
+    count: tl.tensor,
     slots: tl.constexpr,
     dual: tl.constexpr = False,
 ) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
@@ -99,10 +100,15 @@ def _component(
     ambiguous = tl.full((), 0, tl.int1)
     difference = tl.full((), 0, tl.uint64)
     second = tl.full((), 0, tl.uint64)
-    groups: tl.constexpr = 99 if slots == 12 else 9 if slots == 10 else 1
-    for group in range(groups):
-        partner = group % 9
-        outer = group // 9
+    # Compile a single matching body per pass. Unused high pairs
+    # (8, 9) and (10, 11) stay in padding and contribute zero.
+    groups = tl.where(count > 8, 9, 1)
+    if slots == 12:
+        groups = tl.where(count > 10, 99, groups)
+    group = tl.full((), 0, tl.int32)
+    while group < (1 if slots == 8 else groups):
+        partner = tl.where(count > 8, group % 9, 8)
+        outer = tl.where(count > 10, group // 9, 10)
         costs = tl.full((lanes,), 0, tl.int32)
         x = tl.full((lanes,), 0, tl.int32)
         y = tl.full((lanes,), 0, tl.int32)
@@ -190,6 +196,7 @@ def _component(
         low = tl.where(best < optimum, u, low)
         high = tl.where(best < optimum, v, high)
         optimum = tl.minimum(optimum, best)
+        group += 1
     return low, high, difference, second, (optimum >= inf) | ambiguous
 
 
@@ -262,18 +269,9 @@ def _match_rows(
                 # Compact only the active slots instead of sorting the
                 # full window. All candidate lanes gather from this same vector.
                 rank = tl.cumsum(selected.to(tl.int32), 0)
-                if retry and (n > 10) and (n <= 12):
-                    u, v, _, _, unresolved = _component(
-                        selected, rank, idx, width, table, patterns, 12
-                    )
-                elif retry and n > 8:
-                    u, v, _, _, unresolved = _component(
-                        selected, rank, idx, width, table, patterns, 10
-                    )
-                else:
-                    u, v, _, _, unresolved = _component(
-                        selected, rank, idx, width, table, patterns, 8
-                    )
+                u, v, _, _, unresolved = _component(
+                    selected, rank, idx, width, table, patterns, n, 12 if retry else 8
+                )
             failed = failed | unresolved
             low = low ^ u
             high = high ^ v
@@ -319,14 +317,9 @@ def _advance(
         n = tl.sum(group.to(tl.int32), 0)
         selected = group | ((idx == width) & ((n % 2) == 1))
         rank = tl.cumsum(selected.to(tl.int32), 0)
-        if n > 8:
-            lo, hi, delta, alternate, overflow = _component(
-                selected, rank, idx, width, table, patterns, 10, True
-            )
-        else:
-            lo, hi, delta, alternate, overflow = _component(
-                selected, rank, idx, width, table, patterns, 8, True
-            )
+        lo, hi, delta, alternate, overflow = _component(
+            selected, rank, idx, width, table, patterns, n, 10, True
+        )
         # Independent components combine by XOR, not by set union.
         extra = (
             (delta != 0)
@@ -424,7 +417,10 @@ def _launch(
         warps = 2
     _match_rows[grid](data, pairs, plan, patterns, out, block, False, num_warps=warps)
     _match_rows[grid](data, pairs, plan, patterns, out, block, True, num_warps=warps)
-    _replay_ties[grid](data, pairs, plan, patterns, out, block, num_warps=warps)
+    # A single cut has no later window in which tied frames can merge.
+    # Use plan metadata to avoid compiling a no-op kernel or reading the GPU.
+    if plan.numel() > 7:
+        _replay_ties[grid](data, pairs, plan, patterns, out, block, num_warps=warps)
     return out
 
 

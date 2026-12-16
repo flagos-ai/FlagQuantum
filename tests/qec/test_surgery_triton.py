@@ -1,6 +1,7 @@
 """Optional Triton matching, tie detection, overflow and frame propagation."""
 
 import os
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -202,6 +203,22 @@ def _check_device(device: torch.device) -> None:
         (16,),
         [[255, 0], [255, 1], [255, 3], [255, 7], [255, 15], [255, 31], [1, 0]],
     ) == [1, 1, 1, 1, 1, -1, 1]
+    # A large first component forces replay of the whole row. The smaller
+    # second component must use only its own slots, including odd counts.
+    mixed = DecodingGraph(
+        24,
+        2,
+        tuple(
+            DecodingGraphEdge((i, i + 1), 0.01, (label,) if i == start else ())
+            for label, start in enumerate((0, 12))
+            for i in range(start, start + 11)
+        )
+        + (DecodingGraphEdge((11, 24), 0.01), DecodingGraphEdge((23, 24), 0.01)),
+    )
+    records = [
+        list((((1 << n) - 1) << 12 | 511).to_bytes(3, "little")) for n in range(3, 13)
+    ]
+    assert run(mixed, (24,), records) == [3] * len(records)
     # Mix resolved, oversized and replayable records in one launch.
     # A late large component must replay from the start, retaining the
     # observable parity contributed by the earlier window.
@@ -908,3 +925,26 @@ def test_count_reuses_native_bit_without_reusing_actual_or_baseline(
     single = replay.submit_count(packed[:1], 0, pool=None, workers=1, defer=False)
     single()
     assert replay.fallback == 4097
+
+
+def test_single_cut_skips_tie_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.qec._surgery import triton_match
+
+    calls: list[str] = []
+
+    class Kernel:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def __getitem__(self, grid: tuple[int, ...]) -> Callable[..., None]:
+            return lambda *args, **kwargs: calls.append(self.name)
+
+    monkeypatch.setattr(triton_match, "_match_rows", Kernel("match"))
+    monkeypatch.setattr(triton_match, "_replay_ties", Kernel("ties"))
+    data = torch.zeros((1, 1), dtype=torch.uint8)
+    for cuts in (1, 2):
+        calls.clear()
+        plan = torch.empty(3 + 4 * cuts, dtype=torch.int32)
+        triton_match._launch(data, data, plan, data, 128)
+        assert calls == ["match", "match"] + (["ties"] if cuts > 1 else [])
