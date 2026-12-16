@@ -706,3 +706,39 @@ def test_hh_six_fault_crossing_with_unselected_horizontal_edge() -> None:
             records[:, :-1].copy(), program.detector_widths
         )
         np.testing.assert_array_equal(predicted[:, 1] ^ (records[:, -1] >> 1), expected)
+
+    # Preserve a failing six-edge syndrome with two invisible mechanisms,
+    # a cancelling pair on another edge, or two extra copies of one edge.
+    # A single invisible mechanism also preserves the seven-edge crossing.
+    positive = rates[: len(law.ids)] > 0
+    hidden = np.flatnonzero((law.ids < 0) & positive)
+    failing = selected[1]
+    available = positive.copy()
+    available[failing] = False
+    multiplicity = np.bincount(law.ids[available & (law.ids >= 0)])
+    candidates = np.flatnonzero(multiplicity >= 2)
+    overlap = np.isin(candidates, law.ids[failing])
+    eight = np.empty((4, 8), dtype=int)
+    eight[:3, :6] = failing
+    eight[0, 6:] = hidden[:2]
+    for index, edge in enumerate((candidates[~overlap][0], candidates[overlap][0]), 1):
+        eight[index, 6:] = np.flatnonzero(available & (law.ids == edge))[:2]
+    eight[3, :7] = faults
+    eight[3, 7] = hidden[0]
+    assert np.all(np.diff(np.sort(eight, axis=1), axis=1) > 0)
+    for row, peak in zip(law.ids[eight], (1, 2, 3, 1), strict=True):
+        assert np.bincount(row[row >= 0]).max() == peak
+    mask.fill(0)
+    mask[np.arange(1, 5)[:, None], eight] = 1
+    bits = np.packbits(mask[:5], axis=1, bitorder="little")
+    frame = layout._replay_flips(plan, events, bits, [0])()
+    np.testing.assert_array_equal(frame[1:, 0] ^ frame[0, 0], [1, 1, 1, 1])
+    records = np.bitwise_xor.reduce(effects[eight], axis=1)
+    for backend in ("native", "pymatching"):
+        decoder = _Stream(graph, len(records), 100, 1, backend=backend)
+        predicted = decoder.decode_packed_record(
+            records[:, :-1].copy(), program.detector_widths
+        )
+        np.testing.assert_array_equal(
+            predicted[:, 1] ^ (records[:, -1] >> 1), [1, 1, 1, 1]
+        )
