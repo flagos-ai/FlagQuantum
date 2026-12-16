@@ -917,6 +917,26 @@ def test_adaptive_pilot_is_charged_and_excluded_from_inference() -> None:
     assert "allocation" not in fixed
 
 
+@pytest.mark.parametrize(("pool", "pilot"), [(63, 0), (64, 2), (127, 2), (128, 4)])
+def test_adaptive_pilot_budget_boundaries(pool: int, pilot: int) -> None:
+    """At each pilot threshold charge both groups and replay only inference."""
+    plan = _plan(fq.Circuit(1).h(0))
+    opts = dict(expected="1", noise=1e-5, batch_shots=17, seed=251)
+    result = qec.estimate_surgery_stratified(
+        plan, shots_by_order=(pool // 2, pool - pool // 2), adaptive=True, **opts
+    )
+    assert result["total_shots"] == pool
+    assert result["pilot_shots"] == pilot
+    assert [g["pilot_shots"] for g in result["allocation"]] == (
+        [pilot // 2] * 2 if pilot else []
+    )
+    counts = tuple(s["shots"] for s in result["strata"])
+    assert sum(counts) == pool - pilot
+    replay = qec.estimate_surgery_stratified(plan, shots_by_order=counts, **opts)
+    assert result["strata"] == replay["strata"]
+    assert (result["lower"], result["upper"]) == (replay["lower"], replay["upper"])
+
+
 def test_adaptive_intrinsic_randomness_and_pooled_budget() -> None:
     plan = _plan(fq.Circuit(1).h(0))
     opts = dict(expected="1", noise=1e-5, adaptive=True, batch_shots=63)
