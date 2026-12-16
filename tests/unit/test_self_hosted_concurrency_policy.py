@@ -76,6 +76,8 @@ def test_self_hosted_cpu_capacity_groups_do_not_serialize_ready_work() -> None:
                 if name == "ftqc-reference"
                 else "strategy.job-index || 0"
             )
+            if name == "pr-focused-tests":
+                guard = "matrix.locked && " + guard
             selector = (
                 "${{ ("
                 + guard

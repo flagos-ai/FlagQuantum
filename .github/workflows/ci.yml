@@ -1424,10 +1424,12 @@ jobs:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'pr-focused-tests') }}
     name: Affected CPU tests
     needs: [plan, prepare-source]
+    # Online shards need a reliable package index. Only trusted, locked
+    # shards can use the qualified offline environment.
     runs-on: >-
-      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
-      && (matrix.locked && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
-      || '["self-hosted","linux","x64","flagquantum-cpu-general"]') || '["ubuntu-latest"]') }}
+      ${{ fromJSON((matrix.locked && needs.prepare-source.outputs.cpu-runner == 'self-hosted')
+      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
+      || '["ubuntu-latest"]') }}
     # The ten-minute objective includes setup. Keep a separate failure deadline.
     timeout-minutes: 25
     permissions:
@@ -1435,7 +1437,7 @@ jobs:
       contents: read
       packages: read
     concurrency:
-      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (matrix.locked && needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     strategy:
       fail-fast: false
