@@ -43,6 +43,12 @@ runs:
           [ -d "$cpu_wheel_cache" ] && \
           python -m pip install --no-index --find-links "$cpu_wheel_cache" "$FQ_TORCH_SPEC"; then
           echo "CPU PyTorch dependencies resolved from the host-local wheel cache"
+        elif [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted && -n "${PIP_INDEX_URL:-}" && "${PIP_INDEX_URL%/}" != https://pypi.org/simple ]]; then
+          # Resolve ordinary dependencies only after selecting the CPU wheel.
+          if ! timeout --kill-after=10s 120s python -m pip install "$FQ_TORCH_SPEC"; then
+            echo "::warning::CPU dependency mirror failed or timed out; retrying on PyPI"
+            PIP_INDEX_URL=https://pypi.org/simple timeout --kill-after=10s 120s python -m pip install "$FQ_TORCH_SPEC"
+          fi
         else
           python -m pip install "$FQ_TORCH_SPEC"
         fi
