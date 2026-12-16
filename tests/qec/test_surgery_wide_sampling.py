@@ -467,3 +467,39 @@ def test_wide_partition_survives_reference_and_cutoff_changes(
     ]
     assert estimate("1", (515,), 1e-9)["tail_mass"] < full["tail_mass"]
     assert estimate("1", (515,))["strata"] == full["strata"]
+
+
+def test_sixth_order_rechecks_cost_certificate_after_noise_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same full window can lose its five-edge cost bound at higher noise."""
+    pytest.importorskip("stim", minversion="1.16")
+    pytest.importorskip("pymatching")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from flagquantum.qec._surgery import preparation
+    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    monkeypatch.setattr(preparation, "_preparations", _ByteCache())
+    plan = _plan(11, gates=2)
+
+    def estimate(noise: float) -> dict:
+        return qec.estimate_surgery_stratified(
+            plan,
+            expected="0",
+            noise=noise,
+            matching_backend="native",
+            direct_five=True,
+            direct_six=True,
+            shots_by_order=(1, 8, 8, 8, 8, 8, 64, 64),
+            window=100,
+            commit=1,
+            seed=930011,
+        )
+
+    low = estimate(1e-8)
+    assert low["directed_six"]
+    assert low["total_shots"] == 129
+    with pytest.raises(ValueError, match="certified fifth-order partition"):
+        estimate(1e-7)
+    assert estimate(1e-8)["strata"] == low["strata"]
