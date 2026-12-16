@@ -408,3 +408,62 @@ def test_six_fault_correction_can_take_seven_edges(
     decoder = _Stream(graph, 1, 3, 1, backend=backend)
     decoder.push(events)
     assert (decoder.finish()[0, 1] ^ actual[0, 1]) == expected
+
+
+@pytest.mark.parametrize("distance", [9, 11])
+def test_wide_partition_survives_reference_and_cutoff_changes(
+    distance: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reusing preparation must preserve conditional draws and the omitted tail."""
+    pytest.importorskip("stim", minversion="1.16")
+    pytest.importorskip("pymatching")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    import flagquantum as fq
+    from flagquantum.qec._surgery import preparation
+    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from tests.qec.test_surgery_paths import _plan
+
+    monkeypatch.setattr(preparation, "_preparations", _ByteCache())
+    plan = _plan(fq.Circuit(1).x(0), distance)
+    k = (distance + 1) // 2
+    budget = (1,) + (8,) * (k - 1) + (513,)
+
+    def estimate(expected: str, extra: tuple[int, ...], noise: float = 1e-8) -> dict:
+        return qec.estimate_surgery_stratified(
+            plan,
+            expected=expected,
+            noise=noise,
+            matching_backend="native",
+            direct_five=True,
+            direct_six=distance == 11,
+            shots_by_order=budget + extra,
+            window=3,
+            commit=1,
+            batch_shots=128,
+            seed=836017,
+        )
+
+    short = estimate("1", ())
+    full = estimate("1", (515,))
+    reverse = estimate("0", (515,))
+    assert full["total_shots"] == 1 + 513 + 515
+    assert full["strata"][0]["conditional_rate"] == 0
+    assert reverse["strata"][0]["conditional_rate"] == 1
+    assert short["strata"][k]["failures"] == full["strata"][k]["failures"]
+    assert short["tail_mass"] > full["tail_mass"] > 0
+    assert math.isclose(
+        short["tail_mass"],
+        full["strata"][k + 1]["mass"] + full["tail_mass"],
+        rel_tol=1e-11,
+    )
+    for a, b in zip(full["strata"], reverse["strata"], strict=True):
+        assert a["mass"] == b["mass"]
+        assert a["failures"] + b["failures"] == a["shots"]
+        assert math.isclose(a["conditional_rate"] + b["conditional_rate"], 1.0)
+    groups = full["strata"][k]["subgroups"]
+    assert [g["name"] for g in groups] == ["path_flip", "residual", "corrected"]
+    assert [g["share"] for g in groups] == [
+        g["share"] for g in reverse["strata"][k]["subgroups"]
+    ]
+    assert estimate("1", (515,), 1e-9)["tail_mass"] < full["tail_mass"]
+    assert estimate("1", (515,))["strata"] == full["strata"]
