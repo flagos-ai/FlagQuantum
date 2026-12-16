@@ -361,3 +361,17 @@ def test_quadratic_phase_uses_no_scratch(
     torch.testing.assert_close(
         fq.run(program).statevector().flatten(), expected, atol=1e-12, rtol=0
     )
+
+
+@pytest.mark.parametrize("angle", [-0.59, 0.37])
+def test_unsigned_affine_phase_preserves_offset_through_qft(angle: float) -> None:
+    entry = definition(
+        f"allocate(5,q)\nhadamard_transform(q)\nphase(3*q+3,{angle})\nqft(q)",
+        "q:Output[QNum]",
+    )
+    program = synth.synthesize(entry, max_qubits=5, max_workspace=0)
+    basis = torch.arange(32, dtype=torch.float64)
+    expected = torch.fft.ifft(torch.exp(1j * angle * (3 * basis + 3)))
+    torch.testing.assert_close(
+        fq.run(program).statevector().flatten(), expected, atol=1e-12, rtol=0
+    )
