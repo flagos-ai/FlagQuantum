@@ -503,3 +503,66 @@ def test_sixth_order_rechecks_cost_certificate_after_noise_change(
     with pytest.raises(ValueError, match="certified fifth-order partition"):
         estimate(1e-7)
     assert estimate(1e-8)["strata"] == low["strata"]
+
+
+@pytest.mark.parametrize(
+    "noise, flips", [(1e-7, False), (1.27e-5, False), (1.28e-5, True), (1.3e-5, True)]
+)
+def test_hh_five_fault_logical_path(noise: float, flips: bool) -> None:
+    """The same five faults can lose to a cheaper six-edge correction."""
+    stim = pytest.importorskip("stim", minversion="1.16")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    pytest.importorskip("pymatching")
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    plan = _plan(11, gates=2)
+    layout = strata._Layout(plan, 2, 2040, noise, 100, 1, True, faults=(), trace=False)
+    layout.matching_backend = "native"
+    layout.ideal = stim.Circuit()
+    layout.lane_programs = []
+    layout.replay_caches = {}
+    events = list(strata._emit_instructions(plan))
+    for event in events:
+        layout.dispatch(event)
+    layout._finish_plan()
+    rates = layout.prepare_models(False)
+    [(program, model)] = layout.models
+    graph = program.graph
+    if isinstance(graph, _NativeGraph):
+        graph = graph.materialize()
+    assert graph.num_detectors == 2760
+    # Identify mechanisms by their complete detector effects. In the target
+    # component the projected path runs from detector 2646 to detector 2705.
+    signatures = [
+        (2646, 2647, 2656, 2657),
+        (2657, 2658, 2669, 2670),
+        (2670, 2671, 2680, 2681),
+        (2681, 2682, 2693, 2694),
+        (2694, 2695, 2704, 2705),
+    ]
+    effects = strata._effects(layout.models, len(rates))
+    assert effects is not None
+    selected = np.zeros((32, model.num_errors), dtype=np.bool_)
+    for bit, signature in enumerate(signatures):
+        effect = np.zeros(effects.shape[1] * 8, dtype=np.uint8)
+        effect[list(signature)] = 1
+        matches = np.all(effects == np.packbits(effect, bitorder="little"), axis=1)
+        index = np.flatnonzero(matches & (rates > 0))[0]
+        selected[:, index] = (np.arange(32) >> bit) & 1
+    syndromes, actual, _ = model.compile_sampler(seed=11).sample(
+        len(selected), recorded_errors_to_replay=selected
+    )
+    expected = np.zeros(32, dtype=np.bool_)
+    expected[-1] = flips
+    for backend in ("native", "pymatching"):
+        decoder = _Stream(graph, len(selected), 100, 1, backend=backend)
+        offset = 0
+        for width in program.detector_widths:
+            decoder.push(syndromes[:, offset : offset + width])
+            offset += width
+        np.testing.assert_array_equal(decoder.finish()[:, 1] ^ actual[:, 1], expected)
+    layout.decoder_workers = 1
+    layout.decoder_pool = None
+    packed = np.packbits(selected, axis=1, bitorder="little")
+    frame = layout._replay_flips(plan, events, packed, [0])()
+    np.testing.assert_array_equal(frame[:, 0] ^ frame[0, 0], expected)
