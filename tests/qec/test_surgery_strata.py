@@ -66,6 +66,28 @@ def test_fixed_budget_rare_hit_limits(n: int, alpha: float) -> None:
         assert opposite == pytest.approx((1 - hi, 1 - lo), abs=1e-14)
 
 
+@pytest.mark.parametrize(("n", "limit"), [(140, 6), (140, 12), (422, 30), (422, 44)])
+def test_binomial_gate_inversion(n: int, limit: int) -> None:
+    """Check inclusive count thresholds and the complementary miss convention."""
+    alpha = 0.04
+    _, upper = strata._interval(limit, n, alpha)
+    lower, _ = strata._interval(limit + 1, n, alpha)
+
+    def accepted(p: float) -> float:
+        return math.fsum(
+            math.comb(n, k) * p**k * (1 - p) ** (n - k) for k in range(limit + 1)
+        )
+
+    assert accepted(upper) == pytest.approx(alpha / 2, abs=1e-13)
+    assert accepted(lower) == pytest.approx(1 - alpha / 2, abs=1e-13)
+    assert strata._interval(n - limit, n, alpha)[0] == pytest.approx(
+        1 - upper, abs=1e-14
+    )
+    assert strata._interval(n - limit - 1, n, alpha)[1] == pytest.approx(
+        1 - lower, abs=1e-14
+    )
+
+
 def test_weighted_binomial_bounds_at_tail_breakpoints() -> None:
     """Check both one-sided limits before combining unequal stratum weights."""
     sizes = (5, 8, 19)
