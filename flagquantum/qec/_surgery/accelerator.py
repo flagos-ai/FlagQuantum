@@ -189,6 +189,24 @@ def _python_paths(adj: _Adjacency) -> NDArray[np.int32]:
     return rows.view(np.int32)
 
 
+def _triangle(rows: NDArray[np.int32], size: int) -> NDArray[np.int32]:
+    """Keep one orientation of each undirected path, including its diagonal."""
+    # Reversal preserves both the weight and the set of XOR frames. Use
+    # the same orientation for every lookup, including tied paths.
+    count = size * (size + 1) // 2
+    square = size * size
+    packed = np.empty((count + len(rows) - square, 4), dtype=np.int32)
+    for end in range(size):
+        start = end * (end + 1) // 2
+        packed[start : start + end + 1] = rows[end:square:size][: end + 1]
+    # Negative tags below -1 address wide frame differences after the
+    # dense part, relative to this window. Preserve -1 as overflow.
+    tags = packed[:count, 3]
+    tags[tags < -1] += square - count
+    packed[count:] = rows[square:]
+    return packed
+
+
 def _tables(
     graph: DecodingGraph,
     widths: tuple[int, ...],
@@ -217,14 +235,20 @@ def _tables(
     if left < right:
         cuts.append((left, right, right))
     mapped = cuts if view is None else [view.window(*cut) for cut in cuts]
-    if sum((end - start + 1) ** 2 for start, _, end in mapped) > limit:
+    sizes = [end - start + 1 for start, _, end in mapped]
+    required = sum(n * n if view is None else n * (n + 1) // 2 for n in sizes)
+    if required > limit or max(sizes) ** 2 > 4_000_000:
         raise _TableLimitError("pair tables exceed the experimental memory limit")
     plan = [mapped[-1][2] // 8, graph.num_observables, len(cuts)]
     tables = []
     offset = 0
     for cut, local in zip(cuts, mapped, strict=True):
-        plan.extend((*local, offset))
+        # Complement the offset to distinguish triangular CUDA views
+        # from square tables used by the other backends.
+        plan.extend((*local, offset if view is None else ~offset))
         table = _pairs(cache, *cut, view)
+        if view is not None:
+            table = _triangle(table, local[2] - local[0] + 1)
         offset += len(table)
         if offset > limit:
             raise _TableLimitError("pair tables exceed the experimental memory limit")
@@ -334,9 +358,8 @@ class _AcceleratorReplay(ABC):
                 # cannot reach a boundary, ignoring zero-only padding bits.
                 for left, _, right, offset in plan[3:].reshape(-1, 4):
                     width = int(right - left)
-                    costs = pairs[
-                        offset + width : offset + width * (width + 1) : width + 1, 0
-                    ]
+                    boundary = int(~offset) + width * (width + 1) // 2
+                    costs = pairs[boundary : boundary + width, 0]
                     if np.any((view.sources[left:right] >= 0) & (costs >= _INF)):
                         raise ValueError("unreachable projected detector")
             other = _DeviceTables(

@@ -96,7 +96,7 @@ def test_proof_requires_strict_margin_at_every_cut() -> None:
 
 
 @pytest.mark.parametrize(
-    "d,window,commit", [(9, 11, 3), (11, 24, 3), (11, 17, 7), (11, 13, 3)]
+    "d,window,commit", [(9, 11, 3), (11, 24, 3), (11, 17, 7), (11, 13, 3), (11, 13, 1)]
 )
 @pytest.mark.parametrize("cuda", [False, True])
 def test_real_path_and_complements(
@@ -143,7 +143,7 @@ def test_real_path_and_complements(
         edge = rng.choice(np.flatnonzero(choices))
         vertex = law.end[edge]
         path.append(rng.choice(np.flatnonzero(law.ids == edge)))
-    if cuda and window == 13:
+    if cuda and window == 13 and commit == 1:
         from flagquantum.qec._surgery.accelerator import _TableLimitError
 
         with pytest.raises(_TableLimitError, match="memory limit"):
@@ -247,3 +247,34 @@ def test_projection_masks_partial_window_end_without_moving_carry() -> None:
     assert view.window(32, 80, 80) == (16, 40, 40)
     assert view.targets[32] == 16
     np.testing.assert_array_equal(view.sources[view.sources >= 0], np.flatnonzero(keep))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("window,commit", [(25, 3), (18, 8)])
+def test_hzh_fits_split_table_budget(window: int, commit: int) -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    import flagquantum as fq
+    from tests.qec.test_surgery_paths import _plan
+
+    plan = _plan(fq.Circuit(1).h(0).z(0).h(0), 11)
+    result = qec.estimate_surgery_stratified(
+        plan,
+        expected="1",
+        noise=1e-8,
+        matching_backend="native",
+        decoder_device="cuda",
+        sampling_device="cuda",
+        window=window,
+        commit=commit,
+        direct_six=True,
+        shots_by_order=(1, 8, 8, 8, 8, 8, 4096, 4096),
+        batch_shots=4096,
+        seed=2041,
+    )
+    assert result["triple_certificate"]["corrected_through"] == 5
+    assert result["strata"][0]["conditional_rate"] == 0
+    assert result["sampling_records"] == result["resident_detector_records"] == 8192
+    assert result["decoder_records"] == 8193

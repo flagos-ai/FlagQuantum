@@ -2544,7 +2544,7 @@ print(report["decoder_records"], report["decoder_fallback_records"])
 
 Triton shares Metal's 32-defect window limit, native weight scale and
 checkpoint rules. The first kernel handles components of up to eight
-defects. If it encounters nine to twelve defects, it marks the trajectory
+defects. If it encounters nine to fourteen defects, it marks the trajectory
 for GPU replay. A second kernel on the same stream reads the markers
 and restarts only those rows from the original packed input. Replaying
 from the first window reconstructs earlier frame updates and detector
@@ -2563,9 +2563,12 @@ evaluates the same 105 patterns on the remaining eight slots. This
 covers all 945 matchings. For eleven or twelve defects it first chooses
 one of eleven partners for slot 11, then matches the remaining ten
 slots. The kernel evaluates all 10,395 matchings in 99 groups using
-the same eight-slot pattern table. It compares costs and frame updates
-across groups, so equal-cost optima with conflicting frames remain
-unresolved. Larger components retry on the CPU. Metal retains its
+the same eight-slot pattern table. For thirteen or fourteen defects,
+slot 13 has thirteen possible partners. Matching the other twelve
+slots for each choice covers 135,135 matchings in 1,287 groups.
+The kernel compares costs and frame updates across groups, so equal-cost
+optima with conflicting frames remain unresolved. Components above
+fourteen defects retry on the CPU. Metal retains its
 eight-defect component limit.
 
 For multiple windows, a third Triton kernel revisits unresolved rows.
@@ -2605,17 +2608,25 @@ inside a byte because both matching passes mask out later bits.
 The two views are disjoint and together
 cover every physical detector. If either view would have an empty
 detector round, the split is rejected. The same 4,000,000-row budget is
-shared by both views. When the window exceeds the entire record, no
-intermediate cut is read. Each view then pads only its final byte.
-For 23 rounds of 60 detectors per view this reduces the two dense tables
-from 4,339,458 to 3,836,450 rows before ambiguity metadata.
+shared by both views. Each split window stores one triangle including
+the diagonal. Reversing an undirected path preserves the cost and
+the set of possible XOR frame updates. The virtual boundary is the
+last endpoint. With `n` endpoints including that boundary, each window
+uses `n * (n + 1) // 2` rows plus ambiguity metadata. The host still
+builds a square scratch table per window, subject to a 4,000,000-entry
+limit on its dense part. Unsplit tables retain their square layout.
+
+For a distance-eleven H-Z-H plan with 24 rounds of 60 detectors per
+view, a final-only window uses 2,077,922 rows before ambiguity metadata.
+The square layout would require 4,152,962 rows. Both `window=25, commit=3`
+and `window=18, commit=8` fit the split budget for this example.
 
 For the distance-eleven two-Hadamard example below, a streaming
 alternative is `window=17, commit=7`. The first cut commits seven
 rounds and the final cut decodes the remaining sixteen. In each view,
 the first 420 projected bits occupy 424 bits after alignment. The two
-windows span 1,024 and 960 bits. The shared dense requirement is
-`2 * (1025**2 + 961**2)` rows, plus ambiguity metadata. The table
+windows span 1,024 and 960 bits. The shared triangular requirement is
+`1025 * 1026 + 961 * 962` rows, plus ambiguity metadata. The table
 budget and certification are independent checks. A shorter window
 can require more tables because overlapping cuts repeat detectors.
 

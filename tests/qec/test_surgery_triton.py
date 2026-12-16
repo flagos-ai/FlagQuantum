@@ -197,12 +197,22 @@ def _check_device(device: torch.device) -> None:
             for i in range(16)
         ),
     )
-    # Odd counts include a boundary endpoint. Thirteen still overflow.
+    # Odd counts include a boundary endpoint. Fifteen still overflow.
     assert run(
         chain,
         (16,),
-        [[255, 0], [255, 1], [255, 3], [255, 7], [255, 15], [255, 31], [1, 0]],
-    ) == [1, 1, 1, 1, 1, -1, 1]
+        [
+            [255, 0],
+            [255, 1],
+            [255, 3],
+            [255, 7],
+            [255, 15],
+            [255, 31],
+            [255, 63],
+            [255, 127],
+            [1, 0],
+        ],
+    ) == [1, 1, 1, 1, 1, 1, 1, -1, 1]
     # A large first component forces replay of the whole row. The smaller
     # second component must use only its own slots, including odd counts.
     mixed = DecodingGraph(
@@ -549,8 +559,10 @@ def test_projected_tables_cover_disjoint_rounds() -> None:
     selected = _Projection.build(keep, (8,))
     other = _Projection.build(~keep, (8,))
     pairs, plan = _tables(graph, (8,), 2, 1, selected)
-    assert pairs.shape == (81, 4)
-    assert plan.tolist() == [1, 2, 1, 0, 8, 8, 0]
+    assert pairs.shape == (45, 4)
+    assert plan.tolist() == [1, 2, 1, 0, 8, 8, -1]
+    with pytest.raises(_TableLimitError, match="memory limit"):
+        _tables(graph, (8,), 2, 1, selected, limit=44)
     assert selected.sources.tolist() == [4, 5, 6, 7, -1, -1, -1, -1]
     covered = np.concatenate(
         (selected.sources[selected.sources >= 0], other.sources[other.sources >= 0])
@@ -948,3 +960,58 @@ def test_single_cut_skips_tie_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
         plan = torch.empty(3 + 4 * cuts, dtype=torch.int32)
         triton_match._launch(data, data, plan, data, 128)
         assert calls == ["match", "match"] + (["ties"] if cuts > 1 else [])
+
+
+def test_triangle_retains_components_and_relocates_wide_ties() -> None:
+    from flagquantum.qec._surgery.accelerator import _triangle
+
+    square = np.arange(18 * 4, dtype=np.int32).reshape(18, 4)
+    square[1, 3], square[2, 3], square[3, 3] = -16, -17, -1
+    packed = _triangle(square, 4)
+    assert packed.shape == (12, 4)
+    for j in range(4):
+        for i in range(j + 1):
+            row = packed[j * (j + 1) // 2 + i]
+            source = square[i * 4 + j]
+            np.testing.assert_array_equal(row[:3], source[:3])
+            if source[3] < -1:
+                np.testing.assert_array_equal(packed[-row[3]], square[-source[3]])
+            else:
+                assert row[3] == source[3]
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_fourteen_slot_outer_partners_and_conflicting_optima() -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    from flagquantum.qec._surgery.triton_match import _launch, _patterns
+
+    device = torch.device("cuda")
+    patterns = _patterns(device)
+    data = torch.tensor([[255, 63]], dtype=torch.uint8, device=device)
+    plan = torch.tensor([2, 1, 1, 0, 16, 16, 0], dtype=torch.int32, device=device)
+    for partner in range(13):
+        table = np.zeros((17, 17, 4), dtype=np.int32)
+        table[:, :, 0] = 8
+        remaining = [i for i in range(13) if i != partner]
+        for a, b in zip(remaining[:6], remaining[6:], strict=True):
+            table[a, b] = table[b, a] = (1, 0, 0, 0)
+        table[partner, 13] = table[13, partner] = (1, 1, 0, 0)
+        assert (
+            _launch(
+                data, torch.from_numpy(table).to(device), plan, patterns, 128
+            ).item()
+            == 1
+        )
+    # Two alternating minimum matchings on a cycle disagree on the frame.
+    table[:, :, 0] = 8
+    table[:, :, 1] = 0
+    for i in range(14):
+        j = (i + 1) % 14
+        table[i, j] = table[j, i] = (1, int(i == 0), 0, 0)
+    assert (
+        _launch(data, torch.from_numpy(table).to(device), plan, patterns, 128).item()
+        == -1
+    )
