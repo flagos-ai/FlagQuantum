@@ -353,3 +353,58 @@ def test_x_six_fault_residual_failures() -> None:
             packed[:, :-1].copy(), program.detector_widths
         )
         assert np.all(predicted[:, 1] != ((packed[:, -1] >> 1) & 1))
+
+
+@pytest.mark.parametrize("backend", ["native", "pymatching"])
+@pytest.mark.parametrize("heavy,expected", [(6.9, 0), (7.1, 1)])
+def test_six_fault_correction_can_take_seven_edges(
+    backend: str, heavy: float, expected: int
+) -> None:
+    """A five-fault certificate alone cannot exclude longer logical paths."""
+    stim = pytest.importorskip("stim", minversion="1.16")
+    pytest.importorskip("pymatching")
+    if backend == "native":
+        pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from flagquantum.qec._surgery.probe import _Program
+    from flagquantum.qec._surgery.triples import _certify
+    from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
+
+    # Three length-eleven rails connect opposite boundary labels. Bridges
+    # at layers three and eight allow a length-thirteen crossing. The six
+    # alternating faults include both bridges, so no length-twelve crossing
+    # contains them. The seven complementary edges cost 42 in total.
+    faults = {(0, 1), (2, 12), (13, 14), (15, 16), (17, 27), (28, 29)}
+    # Detector 30 provides a mechanism outside the target component.
+    pairs = [(2, 12), (17, 27), (30, 31)]
+    for start in (0, 10, 20):
+        pairs.extend((i, i + 1) for i in range(start, start + 9))
+        pairs.extend([(start, 31), (start + 9, 31)])
+    edges = []
+    instructions = []
+    for u, v in pairs:
+        weight = heavy if (u, v) in faults else 6.0
+        probability = 1 / (1 + math.exp(weight))
+        label = v == 31 and u in (0, 10, 20)
+        edges.append(DecodingGraphEdge((u, v), probability, (1,) if label else ()))
+        suffix = f" D{v}" if v != 31 else " L1" if label else ""
+        instructions.append(f"error({probability}) D{u}{suffix}")
+    graph = DecodingGraph(31, 2, tuple(edges))
+    model = stim.DetectorErrorModel("\n".join(instructions))
+    program = _Program.__new__(_Program)
+    program._setup(graph, backend)
+    program.detector_widths = (31,)
+    proof = _certify([(program, model)], len(edges), 3, 1)
+    assert proof["certified"]
+    assert _certified_order(proof["lanes"][0], 5) == 5
+    law = _build_wide(graph, model, np.array([e.probability for e in edges]), 6)
+    assert law is not None
+    selected = np.array([[pair in faults for pair in pairs]])
+    projected = law.ids[selected[0]][None, :]
+    assert (law.steps[projected] == 11).sum() == 2
+    assert not law._chain(projected).item()
+    events, actual, _ = model.compile_sampler(seed=3).sample(
+        1, recorded_errors_to_replay=selected
+    )
+    decoder = _Stream(graph, 1, 3, 1, backend=backend)
+    decoder.push(events)
+    assert (decoder.finish()[0, 1] ^ actual[0, 1]) == expected
