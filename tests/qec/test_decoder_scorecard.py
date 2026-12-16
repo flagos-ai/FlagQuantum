@@ -6,6 +6,8 @@ np = pytest.importorskip("numpy")
 
 from examples.qec.decoder_scorecard import failures  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def test_shot_failures() -> None:
     truth = np.array([[1, 0], [1, 1], [0, 1]], dtype=bool)

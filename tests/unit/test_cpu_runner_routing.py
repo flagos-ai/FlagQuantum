@@ -702,7 +702,8 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     )
     assert steps[checkout]["with"]["persist-credentials"] is False
     if name == "plan":
-        assert steps[checkout]["with"]["path"] == "fq-ci-plan"
+        plan_checkout = "fq-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}"
+        assert steps[checkout]["with"]["path"] == plan_checkout
         assert steps[checkout]["with"]["fetch-depth"] == 1
         expected_paths = (
             {".github/workflows", "contracts", "tests", "tools/ci"}
@@ -710,7 +711,7 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
             else {"tools/ci"}
         )
         assert set(steps[checkout]["with"]["sparse-checkout"].split()) == expected_paths
-        assert steps[checkout + 1]["working-directory"] == "fq-ci-plan"
+        assert steps[checkout + 1]["working-directory"] == plan_checkout
         return
     if workflow == "ci.yml":
         assert steps[checkout]["with"]["fetch-depth"] == 16
