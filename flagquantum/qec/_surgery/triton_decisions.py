@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from threading import Lock
-from typing import Any
 
 import numpy as np
 import torch
@@ -13,7 +12,7 @@ from numpy.typing import NDArray
 
 
 @triton.jit  # type: ignore[untyped-decorator]
-def _slot(values: Any, offsets: Any, slots: tl.constexpr) -> Any:
+def _slot(values: tl.tensor, offsets: tl.tensor, slots: tl.constexpr) -> tl.tensor:
     # Mix byte positions before reducing so sparse rows use the whole table.
     weights = (offsets + 1).to(tl.uint32) * 0x9E3779B1
     weights = (weights ^ (weights >> 16)) * 0x85EBCA77
@@ -23,9 +22,9 @@ def _slot(values: Any, offsets: Any, slots: tl.constexpr) -> Any:
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _lookup(
-    data: Any,
-    raw: Any,
-    table: Any,
+    data: tl.tensor,
+    raw: tl.tensor,
+    table: tl.tensor,
     width: tl.constexpr,
     block: tl.constexpr,
     slots: tl.constexpr,
@@ -45,9 +44,9 @@ def _lookup(
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _publish(
-    rows: Any,
-    table: Any,
-    owners: Any,
+    rows: tl.tensor,
+    table: tl.tensor,
+    owners: tl.tensor,
     width: tl.constexpr,
     block: tl.constexpr,
     slots: tl.constexpr,

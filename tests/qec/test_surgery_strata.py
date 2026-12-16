@@ -3,6 +3,7 @@
 import itertools
 import json
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,9 @@ from flagquantum.qec._surgery import preparation, strata
 from flagquantum.qec._surgery.byte_cache import _ByteCache
 
 pytestmark = pytest.mark.unit
+
+# Patch model construction where the lane replay looks it up.
+_lane_module = sys.modules[strata._Layout.__module__]
 stim = pytest.importorskip("stim", minversion="1.16")
 pytest.importorskip("pymatching")
 
@@ -55,7 +59,7 @@ def test_exact_enumeration_uses_unequal_pattern_weights(
             f"error(0.1) L1\nerror(0.3) L0\ndetector D{last}"
         )
 
-    monkeypatch.setattr(strata, "_model", model)
+    monkeypatch.setattr(_lane_module, "_model", model)
     plan = _plan(fq.Circuit(1).h(0).h(0))
     r = qec.estimate_surgery_stratified(
         plan, expected="0", noise=0.001, shots_by_order=(1, 2, 1), batch_shots=1
@@ -72,7 +76,7 @@ def test_separate_lanes_share_one_count(monkeypatch: pytest.MonkeyPatch) -> None
             f"error(0.1) L1\ndetector D{program.graph.num_detectors - 1}"
         )
 
-    monkeypatch.setattr(strata, "_model", model)
+    monkeypatch.setattr(_lane_module, "_model", model)
     plan = _plan(fq.Circuit(2).h(0).h(1).h(0).h(1))
     r = qec.estimate_surgery_stratified(
         plan, expected="0*", noise=0.001, shots_by_order=(1, 2)
@@ -196,7 +200,7 @@ def test_packed_matches_fallback_across_lanes(
             f"error(0.1) L1\nerror(0) L0\nerror(0.3) L0\nerror(0.2) L0 L1\ndetector D{last}"
         )
 
-    monkeypatch.setattr(strata, "_model", model)
+    monkeypatch.setattr(_lane_module, "_model", model)
     plan = _plan(fq.Circuit(2).h(0).h(1).h(0).h(1))
 
     def run():
@@ -1105,7 +1109,7 @@ def test_auto_cutoff_charges_added_exact_order(monkeypatch: pytest.MonkeyPatch) 
             f"error(0.2) L1\nerror(0.1) L0\ndetector D{program.graph.num_detectors - 1}"
         )
 
-    monkeypatch.setattr(strata, "_model", model)
+    monkeypatch.setattr(_lane_module, "_model", model)
     plan = _plan(fq.Circuit(1).h(0).h(0))
     result = qec.estimate_surgery_stratified(
         plan,

@@ -1,5 +1,6 @@
 """Directed preparation reuse, configuration boundaries and live state isolation."""
 
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from threading import Barrier
@@ -12,6 +13,9 @@ from flagquantum.qec._surgery import preparation, strata
 from flagquantum.qec._surgery.preparation import _preparations, _storage
 
 pytestmark = pytest.mark.unit
+
+# Patch model construction where the lane replay looks it up.
+_lane_module = sys.modules[strata._Layout.__module__]
 
 
 def _plan():
@@ -52,9 +56,9 @@ def test_reports_and_seeds(monkeypatch):
         pytest.fail("recomputed static data")
 
     with monkeypatch.context() as patch:
+        patch.setattr(_lane_module, "_model", fail)
+        patch.setattr(_lane_module, "_probabilities", fail)
         for name in (
-            "_model",
-            "_probabilities",
             "_masses",
             "_certify",
             "_effects",
@@ -136,7 +140,7 @@ def test_changed_program_and_cutoff(monkeypatch):
 
     plan = _plan()
     _run(plan)
-    model = strata._model
+    model = _lane_module._model
     masses = strata._masses
     calls = []
 
@@ -148,7 +152,7 @@ def test_changed_program_and_cutoff(monkeypatch):
         calls.append(stop)
         return masses(p, stop)
 
-    monkeypatch.setattr(strata, "_model", record_model)
+    monkeypatch.setattr(_lane_module, "_model", record_model)
     monkeypatch.setattr(strata, "_masses", record_masses)
     short = dict(
         direct_five=False, bound_four=True, shots_by_order=(1, 32, 32, 64, 257)

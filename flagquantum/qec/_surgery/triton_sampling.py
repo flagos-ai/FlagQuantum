@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
 
 import torch
 import triton
@@ -13,7 +12,9 @@ from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _proposal_s
 
 
 @triton.jit  # type: ignore[untyped-decorator]
-def _search(cdf: Any, low: Any, high: Any, u: Any, depth: tl.constexpr) -> Any:
+def _search(
+    cdf: tl.tensor, low: tl.tensor, high: tl.tensor, u: tl.tensor, depth: tl.constexpr
+) -> tl.tensor:
     # Each reachable interval ends with 1, and uniforms are strictly below 1.
     for _ in tl.static_range(depth):
         mid = (low + high) // 2
@@ -24,13 +25,15 @@ def _search(cdf: Any, low: Any, high: Any, u: Any, depth: tl.constexpr) -> Any:
 
 
 @triton.jit  # type: ignore[untyped-decorator]
-def _swap(keys: Any, a: Any, b: Any) -> tuple[Any, Any]:
+def _swap(keys: tl.tensor, a: tl.tensor, b: tl.tensor) -> tuple[tl.tensor, tl.tensor]:
     reverse = tl.load(keys + a) > tl.load(keys + b)
     return tl.where(reverse, b, a), tl.where(reverse, a, b)
 
 
 @triton.jit  # type: ignore[untyped-decorator]
-def _sort_four(keys: Any, a: Any, b: Any, c: Any, d: Any) -> tuple[Any, Any, Any, Any]:
+def _sort_four(
+    keys: tl.tensor, a: tl.tensor, b: tl.tensor, c: tl.tensor, d: tl.tensor
+) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
     a, b = _swap(keys, a, b)
     c, d = _swap(keys, c, d)
     a, c = _swap(keys, a, c)
@@ -40,7 +43,14 @@ def _sort_four(keys: Any, a: Any, b: Any, c: Any, d: Any) -> tuple[Any, Any, Any
 
 
 @triton.jit  # type: ignore[untyped-decorator]
-def _chain(relation: Any, width: Any, a: Any, b: Any, c: Any, d: Any) -> Any:
+def _chain(
+    relation: tl.tensor,
+    width: tl.tensor,
+    a: tl.tensor,
+    b: tl.tensor,
+    c: tl.tensor,
+    d: tl.tensor,
+) -> tl.tensor:
     return (
         tl.load(relation + a * width + b)
         & tl.load(relation + b * width + c)
@@ -50,25 +60,25 @@ def _chain(relation: Any, width: Any, a: Any, b: Any, c: Any, d: Any) -> Any:
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _propose(
-    blocks: Any,
-    uniforms: Any,
-    cdf: Any,
-    indices: Any,
-    projection: Any,
-    first: Any,
-    stops: Any,
-    steps: Any,
-    after: Any,
-    support_keys: Any,
-    pairs: Any,
-    rank: Any,
-    table: Any,
-    out: Any,
-    counts: Any,
-    n: Any,
-    width: Any,
-    edges: Any,
-    threshold: Any,
+    blocks: tl.tensor,
+    uniforms: tl.tensor,
+    cdf: tl.tensor,
+    indices: tl.tensor,
+    projection: tl.tensor,
+    first: tl.tensor,
+    stops: tl.tensor,
+    steps: tl.tensor,
+    after: tl.tensor,
+    support_keys: tl.tensor,
+    pairs: tl.tensor,
+    rank: tl.tensor,
+    table: tl.tensor,
+    out: tl.tensor,
+    counts: tl.tensor,
+    n: tl.tensor,
+    width: tl.tensor,
+    edges: tl.tensor,
+    threshold: tl.tensor,
     order: tl.constexpr,
     depth: tl.constexpr,
     support: tl.constexpr,
@@ -83,8 +93,8 @@ def _propose(
         start = block * width
     else:
         start = row * 0
-    projected: tuple[Any, ...] = ()
-    mechanisms: tuple[Any, ...] = ()
+    projected = ()  # type: tuple[tl.tensor, ...]
+    mechanisms = ()  # type: tuple[tl.tensor, ...]
     for k in tl.static_range(order):
         u = tl.load(uniforms + row * order + k)
         index = _search(cdf, start, start + width - 1, u, depth)
@@ -117,7 +127,7 @@ def _propose(
             z, w = _swap(rank, z, w)
             y, z = _swap(rank, y, z)
             x, y = _swap(rank, x, y)
-            path: tuple[Any, ...] = (x, y, z, w, v)
+            path = (x, y, z, w, v)  # type: tuple[tl.tensor, ...]
         else:
             path = (x, y, z, w)
         state = row * 0
@@ -139,7 +149,11 @@ def _propose(
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _compact(
-    source: Any, ends: Any, out: Any, order: tl.constexpr, tile: tl.constexpr
+    source: tl.tensor,
+    ends: tl.tensor,
+    out: tl.tensor,
+    order: tl.constexpr,
+    tile: tl.constexpr,
 ) -> None:
     # Exclusive tile offsets give deterministic destinations regardless
     # of the execution order of the programs.
@@ -157,25 +171,25 @@ def _compact(
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _anchors(
-    choices: Any,
-    uniforms: Any,
-    lead: Any,
-    second: Any,
-    successors: Any,
-    starts: Any,
-    other: Any,
-    stop: Any,
-    links: Any,
-    ordered: Any,
-    steps: Any,
-    after: Any,
-    rank: Any,
-    table: Any,
-    out: Any,
-    counts: Any,
-    n: Any,
-    width: Any,
-    threshold: Any,
+    choices: tl.tensor,
+    uniforms: tl.tensor,
+    lead: tl.tensor,
+    second: tl.tensor,
+    successors: tl.tensor,
+    starts: tl.tensor,
+    other: tl.tensor,
+    stop: tl.tensor,
+    links: tl.tensor,
+    ordered: tl.tensor,
+    steps: tl.tensor,
+    after: tl.tensor,
+    rank: tl.tensor,
+    table: tl.tensor,
+    out: tl.tensor,
+    counts: tl.tensor,
+    n: tl.tensor,
+    width: tl.tensor,
+    threshold: tl.tensor,
     paired: tl.constexpr,
     depth: tl.constexpr,
     tile: tl.constexpr,
@@ -188,7 +202,7 @@ def _anchors(
     a = tl.load(lead + k)
     base = tl.load(second + k)
     low = (base + tl.where(repeat, width, 0)) * width
-    draws: tuple[Any, ...] = ()
+    draws = ()  # type: tuple[tl.tensor, ...]
     for j in tl.static_range(3):
         u = tl.load(uniforms + 3 * row + j)
         draws += (_search(successors, low, low + width - 1, u, depth) - low,)
@@ -233,18 +247,18 @@ def _anchors(
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _paths(
-    cdfs: Any,
-    edge_offsets: Any,
-    edge_ids: Any,
-    draws: Any,
-    table: Any,
-    offsets: Any,
-    mechanism_cdf: Any,
-    valid: Any,
-    uniforms: Any,
-    out: Any,
-    n: Any,
-    width: Any,
+    cdfs: tl.tensor,
+    edge_offsets: tl.tensor,
+    edge_ids: tl.tensor,
+    draws: tl.tensor,
+    table: tl.tensor,
+    offsets: tl.tensor,
+    mechanism_cdf: tl.tensor,
+    valid: tl.tensor,
+    uniforms: tl.tensor,
+    out: tl.tensor,
+    n: tl.tensor,
+    width: tl.tensor,
     edge_depth: tl.constexpr,
     mech_depth: tl.constexpr,
     tile: tl.constexpr,
@@ -268,11 +282,11 @@ def _paths(
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _xor_effects(
-    ids: Any,
-    effects: Any,
-    output: Any,
-    size: Any,
-    width: Any,
+    ids: tl.tensor,
+    effects: tl.tensor,
+    output: tl.tensor,
+    size: tl.tensor,
+    width: tl.tensor,
     order: tl.constexpr,
     tile: tl.constexpr,
 ) -> None:
