@@ -50,6 +50,22 @@ def test_overflow_mass_and_intervals() -> None:
     assert strata._interval(30, 30, 0.05) == pytest.approx((0.025 ** (1 / 30), 1))
 
 
+@pytest.mark.parametrize(("n", "alpha"), [(472, 0.005), (32, 0.0005), (648, 0.0045)])
+def test_fixed_budget_rare_hit_limits(n: int, alpha: float) -> None:
+    """Verify zero and single hit tails independently of the beta quantile."""
+    zero = strata._interval(0, n, alpha)
+    one = strata._interval(1, n, alpha)
+    assert zero[0] == 0 < one[0] < zero[1] < one[1] < 1
+    assert math.exp(n * math.log1p(-zero[1])) == pytest.approx(alpha / 2, rel=1e-11)
+    assert -math.expm1(n * math.log1p(-one[0])) == pytest.approx(alpha / 2, rel=1e-11)
+    upper = one[1]
+    left_tail = (1 + (n - 1) * upper) * math.exp((n - 1) * math.log1p(-upper))
+    assert left_tail == pytest.approx(alpha / 2, rel=1e-11)
+    for hits, (lo, hi) in enumerate((zero, one)):
+        opposite = strata._interval(n - hits, n, alpha)
+        assert opposite == pytest.approx((1 - hi, 1 - lo), abs=1e-14)
+
+
 def test_weighted_binomial_bounds_at_tail_breakpoints() -> None:
     """Check both one-sided limits before combining unequal stratum weights."""
     sizes = (5, 8, 19)
