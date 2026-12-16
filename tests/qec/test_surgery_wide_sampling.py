@@ -835,3 +835,49 @@ def test_hh_six_fault_crossing_with_competing_completions() -> None:
         decoded = predicted[:, 1] ^ (packed[:, -1] >> 1)
         np.testing.assert_array_equal(decoded[:3], flips[:3])
         assert decoded[3] != decoded[4]
+
+    # Both halves also excite four detectors in the other component.
+    # The full detector records must agree before cancelling opposite labels.
+    mixed = (
+        (
+            (1306, 1422),
+            (1411,),
+            (1422, 1529),
+            (1512, 1620, 1621, 1631),
+            (1528, 1539, 1540, 1647),
+            (1647, 1756),
+        ),
+        (
+            (1306, 1411),
+            (1512, 1620, 1631, 2761),
+            (1528, 1529, 1539, 1540),
+            (1621, 1732),
+            (1732, 1743),
+            (1743, 1756),
+        ),
+    )
+    selected = np.empty((2, 6), dtype=np.int64)
+    for j, row in enumerate(mixed):
+        for k, signature in enumerate(row):
+            effect = np.zeros(effects.shape[1] * 8, dtype=np.uint8)
+            effect[list(signature)] = 1
+            matches = np.all(effects == np.packbits(effect, bitorder="little"), axis=1)
+            selected[j, k] = np.flatnonzero(matches & (rates > 0))[0]
+    packed = np.bitwise_xor.reduce(effects[selected], axis=1)
+    np.testing.assert_array_equal(packed[0, :-1], packed[1, :-1])
+    assert packed[0, -1] ^ packed[1, -1] == 2
+    detectors = np.unpackbits(packed[0, :-1], bitorder="little")
+    assert detectors[[1528, 1539, 1620, 1631]].all()
+    mask.fill(0)
+    mask[np.arange(1, 3)[:, None], selected] = 1
+    replay = layout._replay_flips(
+        plan, events, np.packbits(mask[:3], axis=1, bitorder="little"), [0]
+    )()
+    expected = replay[1:, 0] ^ replay[0, 0]
+    assert expected.sum() == 1
+    for backend in ("native", "pymatching"):
+        decoder = _Stream(graph, len(packed), 100, 1, backend=backend)
+        predicted = decoder.decode_packed_record(
+            packed[:, :-1].copy(), program.detector_widths
+        )
+        np.testing.assert_array_equal(predicted[:, 1] ^ (packed[:, -1] >> 1), expected)
