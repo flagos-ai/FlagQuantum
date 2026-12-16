@@ -404,11 +404,11 @@ def _batched_kronecker_product(
 
 
 def _wide_hadamard(state: torch.Tensor) -> bool:
-    # Bound temporary storage on small CPU batches. Rounding 1/sqrt(2)
+    # Bound temporary storage on small batches. Rounding 1/sqrt(2)
     # before every product causes systematic norm loss in deep H networks.
     return (
         state.dtype == torch.complex64
-        and state.device.type == "cpu"
+        and state.device.type in ("cpu", "cuda")
         and state.numel() <= 4096
     )
 

@@ -12,6 +12,7 @@ from unittest.mock import patch
 import torch
 
 from benchmarks.synthesis.algorithm_states import WIDTHS, check
+from benchmarks.synthesis.dense_algorithms import check_dense
 from benchmarks.synthesis.sparse_batch import check_kernel, measure
 
 MAX_RATIO = 1.10
@@ -63,6 +64,9 @@ def main() -> None:
 
     check_kernel()
     algorithms = [check(name, "cuda", False) for name in WIDTHS]
+    dense = [check_dense(name, "cuda", "complex64") for name in WIDTHS]
+    if any(row["named_readout"] != "passed" for row in dense):
+        raise RuntimeError("CUDA single-precision named readout failed")
     cases = []
     for x, y in ((5, 5), (6, 7)):
         with patch.object(
@@ -81,6 +85,7 @@ def main() -> None:
         "gpu": torch.cuda.get_device_name(0),
         "torch": torch.__version__,
         "algorithms": algorithms,
+        "dense_algorithms": dense,
         "cases": cases,
         "max_ratio": MAX_RATIO,
         "ratios": ratios,

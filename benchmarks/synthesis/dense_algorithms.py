@@ -12,7 +12,7 @@ from benchmarks.synthesis.algorithm_states import WIDTHS, build, reference
 
 def check_dense(
     name: str,
-    device: Literal["cpu", "flagos"],
+    device: Literal["cpu", "flagos", "cuda"],
     precision: Literal["complex64", "complex128"],
 ) -> dict[str, object]:
     bound = build(name).to_device(device, precision=precision)
@@ -44,7 +44,7 @@ def check_dense(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", required=True, choices=("cpu", "flagos"))
+    parser.add_argument("--device", required=True, choices=("cpu", "flagos", "cuda"))
     parser.add_argument(
         "--precision", required=True, choices=("complex64", "complex128")
     )
