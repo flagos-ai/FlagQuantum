@@ -2580,7 +2580,10 @@ round is compacted into a byte-aligned view, with padding for repeated
 traces of the virtual boundary. The two views are disjoint and together
 cover every physical detector. If either view would have an empty
 detector round, the split is rejected. The same 4,000,000-row budget is
-shared by both views.
+shared by both views. When the window exceeds the entire record, no
+intermediate cut is read. Each view then pads only its final byte.
+For 23 rounds of 60 detectors per view this reduces the two dense tables
+from 4,339,458 to 3,836,450 rows before ambiguity metadata.
 
 A full decode runs both projections on the current CUDA stream and XORs
 their final frame predictions. An ambiguity or unreachable matching in
@@ -2766,14 +2769,59 @@ uploading the residual. First use and cache misses still pay setup costs. Compar
 width target. For staged runs the pool also accepts `tilted=True` or
 `tilted="multiscale"` to use the corresponding odds tests.
 
+#### Certifying the leading order at distances nine and eleven
+
+For a single deterministic two-observable lane, fixed CPU proposals can
+extend the triple certificate. Use a two-Hadamard plan at distance nine
+or eleven and choose a window wide enough for the proof. The example
+uses a full record at distance eleven to fit the split CUDA tables.
+
+```python
+d = plan["distance"]
+k = (d + 1) // 2
+report = qec.estimate_surgery_stratified(
+    plan, expected="0", noise=1e-8, matching_backend="native",
+    window=11 if d == 9 else 24, commit=3, seed=2041,
+    direct_five=True, direct_six=(d == 11),
+    shots_by_order=(1,) + (8,) * (k - 1) + (65536,),
+    batch_shots=4096, sampling_device="cpu",
+)
+print(report["triple_certificate"].get("corrected_through"))
+print(report["strata"][k].get("subgroups"), report["upper"])
+```
+
+Each cut must separate the commit from unseen detectors by more than
+`2*t` edges. Distinct boundary labels must also be farther apart than
+`2*t`. Every window must satisfy `t * max_cost < (t + 1) * min_cost`
+with a numerical margin. A successful extension records
+`corrected_through=t` and uses the zero-fault reference through that
+order without consuming samples. The code distance alone cannot certify
+a particular decoder, noise model or window schedule.
+
+When the checked component has shortest boundary paths of length
+`2*t + 1`, the sampler counts each distinct set of `t + 1` edges on
+such a path once. Its complement is correctable, so `path_flip` has
+the opposite logical outcome. Fewer distinct visible edges give
+`corrected`. Only `residual` consumes draws. Its confidence interval
+and the unsampled higher-order tail still contribute to the upper bound.
+A zero residual count does not establish a zero failure probability.
+
+Single-GPU decoding is optional with `decoder_device="cuda"`. Check
+`decoder_fallback_records` for native CPU retries. Adaptive budgets,
+target widths, device sampling and multi-device decoding retain their
+previous partitions. Missing proofs or resource limits can leave order
+five on ordinary draws. A sampled order six with `direct_six=True`
+requires a valid partition and raises an error if none is available.
+
 #### Directing sixth-order samples to unresolved cases
 
 Set `direct_six=True` on `estimate_surgery_stratified` or
 `SurgeryProcessPool.estimate` to request the fifth-order partition and
-sample only the unresolved part of order six. This option requires
-successful certification of the fifth-order partition when sampling
-order six. It works with fixed budgets, pilot allocation and staged
-stopping, including automatic extension to order six. For example:
+sample only the unresolved part of order six. The distance-eleven
+case above can certify order five in full with fixed budgets. The
+construction below requires a certified fifth-order partition and
+supports fixed budgets, pilot allocation and staged stopping, including
+automatic extension to order six. For example:
 
 ```python
 report = qec.estimate_surgery_stratified(

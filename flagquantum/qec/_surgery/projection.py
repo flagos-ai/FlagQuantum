@@ -42,7 +42,13 @@ class _Projection:
     sources: NDArray[np.int32]
 
     @classmethod
-    def build(cls, keep: NDArray[np.bool_], widths: tuple[int, ...]) -> _Projection:
+    def build(
+        cls,
+        keep: NDArray[np.bool_],
+        widths: tuple[int, ...],
+        *,
+        single_window: bool = False,
+    ) -> _Projection:
         sources: list[int] = []
         targets: dict[int, int] = {}
         cuts = {0: 0}
@@ -55,7 +61,8 @@ class _Projection:
             for node in nodes:
                 targets[node] = len(sources)
                 sources.append(node)
-            sources.extend([-1] * (-len(nodes) % 8))
+            if not single_window or right == len(keep):
+                sources.extend([-1] * (-len(sources) % 8))
             cuts[right] = len(sources)
             left = right
         return cls(targets, cuts, np.asarray(sources, dtype=np.int32))

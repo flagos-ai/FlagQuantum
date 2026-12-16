@@ -1,0 +1,191 @@
+"""Independent checks for higher-order correction and shortest-path weights."""
+
+import math
+import os
+from collections import defaultdict
+from itertools import combinations
+
+import numpy as np
+import pytest
+import torch
+
+from flagquantum.experimental import qec
+from flagquantum.qec._surgery import strata
+from flagquantum.qec._surgery.graph_cache import _NativeGraph
+from flagquantum.qec._surgery.paths import _END, _START, _distances
+from flagquantum.qec._surgery.stream import _Stream
+from flagquantum.qec._surgery.wide_sampling import (
+    _build_wide,
+    _certified_order,
+    _WideLaw,
+)
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("d", [9, 11])
+def test_partition_by_enumeration(d: int) -> None:
+    k = (d + 1) // 2
+    edges = [
+        (_START, 0),
+        *((i, i + 1) for i in range(d - 2)),
+        (d - 2, _END),
+        (0, 100),
+        (100, 2),
+        (1, 101),
+    ]
+    ids = np.array([*range(len(edges)), 0, -1])
+    odds = np.linspace(1, 2, len(ids))
+    adj: dict[int, set[int]] = defaultdict(set)
+    for u, v in edges:
+        adj[u].add(v)
+        adj[v].add(u)
+    law = _WideLaw(edges, ids, odds, k, _distances(adj, _START), _distances(adj, _END))
+    first = set(range(d))
+    second = (first - {1, 2}) | {d, d + 1}
+    mass = np.zeros(3)
+    inclusion = np.zeros(len(ids))
+    for selected in combinations(range(len(ids)), k):
+        projected = set(ids[list(selected)]) - {-1}
+        weight = math.prod(odds[i] for i in selected)
+        group = (
+            2
+            if len(projected) < k
+            else 0
+            if projected <= first or projected <= second
+            else 1
+        )
+        mass[group] += weight
+        if group == 1:
+            inclusion[list(selected)] += weight
+    np.testing.assert_allclose(law.shares, mass / mass.sum(), rtol=1e-12)
+    samples = law.other(20000, np.random.default_rng(13))
+    for row in ids[samples]:
+        s = set(row) - {-1}
+        assert len(s) == k and not s <= first and not s <= second
+    np.testing.assert_allclose(
+        np.bincount(samples.ravel(), minlength=len(ids)) / len(samples),
+        inclusion / mass[1],
+        atol=0.02,
+    )
+
+
+def test_proof_requires_strict_margin_at_every_cut() -> None:
+    cut = dict(gap=11, min_cost=1.0, max_cost=1.19)
+    component = dict(boundary_distance=11)
+    lane = dict(components=[component], windows=[cut.copy(), cut])
+    assert _certified_order(lane, 5) == 5
+    cut["max_cost"] = 1.2
+    assert _certified_order(lane, 5) == 4
+    cut.update(max_cost=1.19, gap=10)
+    assert _certified_order(lane, 5) == 4
+    component["boundary_distance"] = 8
+    assert _certified_order(lane, 5) == 3
+
+
+@pytest.mark.parametrize("d", [9, 11])
+@pytest.mark.parametrize("cuda", [False, True])
+def test_real_path_and_complements(d: int, cuda: bool) -> None:
+    if cuda:
+        if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+            pytest.skip("requires CUDA or ROCm")
+        pytest.importorskip("triton")
+    from flagquantum.qec._surgery.accelerator import _TritonReplay
+
+    stim = pytest.importorskip("stim", minversion="1.16")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    pytest.importorskip("pymatching")
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    plan = _plan(d, gates=2)
+    k = (d + 1) // 2
+    window = 24 if cuda and d == 11 else d + 2
+    layout = strata._Layout(
+        plan, 2, 2040, 1e-8, window, 3, True, faults=(), trace=False
+    )
+    layout.matching_backend = "native"
+    layout.ideal = stim.Circuit()
+    layout.lane_programs = []
+    layout.replay_caches = {}
+    for event in strata._emit_instructions(plan):
+        layout.dispatch(event)
+    layout._finish_plan()
+    p = layout.prepare_models(True)
+    [(program, model)] = layout.models
+    graph = program.graph
+    if isinstance(graph, _NativeGraph):
+        graph = graph.materialize()
+    law = _build_wide(graph, model, p, k)
+    table = strata._effects(layout.models, len(p))
+    assert law is not None and table is not None
+    rng = np.random.default_rng(13)
+    path = []
+    vertex = 0
+    for step in range(d):
+        choices = law.steps == step
+        if step:
+            choices &= law.start == vertex
+        edge = rng.choice(np.flatnonzero(choices))
+        vertex = law.end[edge]
+        path.append(rng.choice(np.flatnonzero(law.ids == edge)))
+    replay = _TritonReplay(graph, program.detector_widths, window, 3) if cuda else None
+    for count in (k - 1, k):
+        selected = np.array(list(combinations(path, count)))
+        packed = np.bitwise_xor.reduce(table[selected], axis=1)
+        decoder = _Stream(graph, len(selected), window, 3, backend="native")
+        predicted = decoder.decode_packed_record(
+            packed[:, :-1].copy(), program.detector_widths
+        )
+        assert np.all((predicted[:, 1] ^ ((packed[:, -1] >> 1) & 1)) == (count == k))
+
+        if replay is not None:
+            actual, _ = replay.decode(packed[:, :-1].copy())
+            np.testing.assert_array_equal(actual, predicted)
+
+    opts = dict(
+        noise=1e-8,
+        shots_by_order=(1,) + (8,) * (k - 1) + (128,),
+        window=window,
+        decoder_device="cuda" if cuda else "cpu",
+        commit=3,
+        direct_five=True,
+        direct_six=d == 11,
+        seed=2041,
+        matching_backend="native",
+    )
+    for bit in (0, 1):
+        r = qec.estimate_surgery_stratified(plan, expected=str(bit), **opts)
+        assert r["triple_certificate"]["corrected_through"] == k - 1
+        assert r["total_shots"] == 129
+        assert all(
+            row["shots"] == 0 and row["conditional_rate"] == bit
+            for row in r["strata"][1:k]
+        )
+        flip, residual, corrected = r["strata"][k]["subgroups"]
+        assert (
+            flip["conditional_rate"] == 1 - bit and corrected["conditional_rate"] == bit
+        )
+        assert residual["shots"] == 128
+    opts["noise"] = 1e-6
+    if d == 11:
+        with pytest.raises(ValueError, match="certified fifth-order"):
+            qec.estimate_surgery_stratified(plan, expected="0", **opts)
+    else:
+        r = qec.estimate_surgery_stratified(plan, expected="0", **opts)
+        assert not r["directed_five"] and r["strata"][4]["shots"] == 8
+
+
+def test_single_window_pads_only_final_detector_byte() -> None:
+    from flagquantum.qec._surgery.projection import _Projection
+
+    widths = (120,) * 23
+    keep = np.tile(np.arange(120) % 2 == 0, len(widths))
+    for mask in (keep, ~keep):
+        full = _Projection.build(mask, widths, single_window=True)
+        streaming = _Projection.build(mask, widths)
+        assert 2 * (len(full.sources) + 1) ** 2 <= 4_000_000
+        assert 2 * (len(streaming.sources) + 1) ** 2 > 4_000_000
+        assert full.window(0, 2760, 2760) == (0, 1384, 1384)
+        np.testing.assert_array_equal(full.sources[:1380], np.flatnonzero(mask))
+        assert (full.sources[1380:] == -1).all()
+        assert streaming.cuts[120] == 64

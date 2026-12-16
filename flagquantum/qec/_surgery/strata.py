@@ -46,6 +46,11 @@ from flagquantum.qec._surgery.six import _Six
 from flagquantum.qec._surgery.stream import _decode_ranges
 from flagquantum.qec._surgery.triples import _certify
 from flagquantum.qec._surgery.vm import _Row, _validate_decoder
+from flagquantum.qec._surgery.wide_sampling import (
+    _build_wide,
+    _certified_order,
+    _WideLaw,
+)
 
 if TYPE_CHECKING:
     import stim
@@ -207,7 +212,7 @@ class _Layout(_LanePlan):
                 native_bytes=lambda pair: 128 * len(pair[0]) + len(str(pair[0])),
             )
             self.models = [(program, model.copy())]
-            return p.copy()
+            return np.array(p, dtype=np.float64, copy=True)
         self.models = [(lane, _model(lane)) for lane in self.lane_programs]
         return _probabilities(model for _, model in self.models)
 
@@ -445,10 +450,19 @@ def _directed_count(
     return lambda: int(np.count_nonzero(finish()[:, 0] ^ mismatch))
 
 
+def _law_order(law: _Four | _Five | _Six | _WideLaw) -> int:
+    if isinstance(law, _WideLaw):
+        return law.order
+    return 6 if isinstance(law, _Six) else 5 if isinstance(law, _Five) else 4
+
+
 def _directed_groups(
-    law: _Four | _Five | _Six, reference: float, budget: int, eight_shots: int | None
+    law: _Four | _Five | _Six | _WideLaw,
+    reference: float,
+    budget: int,
+    eight_shots: int | None,
 ) -> list[tuple[str, int, float]]:
-    order = 6 if isinstance(law, _Six) else 5 if isinstance(law, _Five) else 4
+    order = _law_order(law)
     groups = [
         ("shortest" if order == 4 else "path_flip", 0, 1 - reference),
         ("other_visible" if order == 4 else "residual", budget, 0.0),
@@ -514,7 +528,7 @@ def _count_packed(
 
 
 def _sample_directed(
-    law: _Four | _Five | _Six,
+    law: _Four | _Five | _Six | _WideLaw,
     layout: _Layout,
     plan: _Row,
     events: list[_Row],
@@ -535,7 +549,7 @@ def _sample_directed(
     queued: dict[tuple[int, ...], Callable[[], int]],
 ) -> _Row:
     """Replay sampled subgroups with independent per-order streams."""
-    order = 6 if isinstance(law, _Six) else 5 if isinstance(law, _Five) else 4
+    order = _law_order(law)
     groups = _directed_groups(law, reference, budget, eight_shots)
     rows: list[_Row] = []
     for i, (name, n, rate) in enumerate(groups):
@@ -690,9 +704,13 @@ def estimate_surgery_stratified(
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.
+            On fixed CPU proposals at distance nine, try to certify four
+            faults and partition fifth-order shortest paths.
         direct_six: Request direct_five and condition order six on the
             residual after projecting invisible mechanisms. Requires a
             certified fifth-order partition when order six is sampled.
+            At distance eleven, fixed CPU proposals may instead use a
+            proof through five faults and a length-eleven partition.
         adaptive: Without target_width, pool sampled budgets across orders and subgroups. Spend
             up to 1/32 on an independent pilot and use the rest for inference.
             Exact rows retain their original costs. Combine with direct_five
@@ -977,8 +995,26 @@ def estimate_surgery_stratified(
         else:
             certificate = _certify(layout.models, len(ids), window, commit)
     proved = bool(certificate and certificate["certified"])
-    if proved:
-        exact[1:4] = [True] * 3
+    certified = 3 if proved else 0
+    # The higher-order laws use fixed budgets. Sequential checkpoints and
+    # adaptive allocation retain their existing partitions and accounting.
+    if (
+        proved
+        and certificate is not None
+        and preparation_key is not None
+        and direct_five
+        and not adaptive
+        and target_width is None
+        and sampling_device == "cpu"
+        and decoder_devices is None
+        and layout.models[0][1].num_observables == 2
+    ):
+        maximum = min(len(budgets) - 1, 5 if direct_six else 4)
+        certified = _certified_order(cast(list[_Row], certificate["lanes"])[0], maximum)
+        if certified > 3:
+            certificate["corrected_through"] = certified
+    if certified:
+        exact[1 : certified + 1] = [True] * certified
     pool = sum(budgets[k] for k in range(initial + 1) if not exact[k])
     if added:
         # An added singleton costs one replay, a certified row costs none.
@@ -1051,8 +1087,27 @@ def estimate_surgery_stratified(
                     five = five.with_eight_proof(four)
                 elif include_five:
                     five = _build_five(four, p)
+    wide: _WideLaw | None = None
+    leading = certified + 1
+    if (
+        certified > 3
+        and leading < len(budgets)
+        and not exact[leading]
+        and (leading == 5 or direct_six)
+        and effects is not None
+        and directed_graph is not None
+    ):
+        wide = _prepare(
+            ("leading", preparation_key, leading),
+            lambda: _build_wide(directed_graph, model, p, leading),
+        )
     six = None
-    if direct_six and len(budgets) > 6 and not exact[6]:
+    if (
+        direct_six
+        and len(budgets) > 6
+        and not exact[6]
+        and not (wide is not None and leading == 6)
+    ):
         if five is None:
             raise ValueError("direct_six requires a certified fifth-order partition")
         six = _Six(five)
@@ -1062,7 +1117,7 @@ def estimate_surgery_stratified(
         raise ValueError(
             "decoder_devices requires a certified single-lane directed partition"
         )
-    if sampling_workers and four is None:
+    if sampling_workers and four is None and wide is None:
         raise ValueError("sampling_workers requires a certified directed partition")
     conditional_four = (
         four is not None
@@ -1135,7 +1190,12 @@ def estimate_surgery_stratified(
         pilot: bool = False,
         stage: int = 0,
     ) -> _Row:
-        directed = {4: four, 5: five, 6: six}.get(k)
+        directed: _Four | _Five | _Six | _WideLaw | None
+        directed = (
+            wide
+            if k == leading and wide is not None
+            else {4: four, 5: five, 6: six}.get(k)
+        )
         if directed is not None and lookup is not None:
             return _sample_directed(
                 directed,
@@ -1402,7 +1462,7 @@ def estimate_surgery_stratified(
                         )
         for k in range(len(strata), len(budgets)):
             budget = budgets[k]
-            if proved and 1 <= k <= 3:
+            if 1 <= k <= certified:
                 # A corrected trajectory has the same output as the zero-fault
                 # reference, which may itself disagree with the user's expectation.
                 rate = strata[0]["conditional_rate"]
@@ -1538,8 +1598,16 @@ def estimate_surgery_stratified(
             if bound_eight
             else {}
         ),
-        **({"directed_six": six is not None} if direct_six else {}),
-        **({"directed_five": five is not None} if direct_five else {}),
+        **(
+            {"directed_six": six is not None or (wide is not None and leading == 6)}
+            if direct_six
+            else {}
+        ),
+        **(
+            {"directed_five": five is not None or (wide is not None and leading == 5)}
+            if direct_five
+            else {}
+        ),
         **(
             {"bound_four": four is not None and four.support is not None}
             if bound_four

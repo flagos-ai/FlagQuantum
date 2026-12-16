@@ -180,7 +180,7 @@ def _tables(
         right += width
         while end - first >= window:
             stop = left + sum(widths[first : first + commit])
-            if cache.reach[left:stop].max() >= right:
+            if np.max(cache.reach[left:stop]) >= right:
                 break
             cuts.append((left, stop, right))
             left = stop
@@ -290,7 +290,10 @@ class _AcceleratorReplay(ABC):
         other = None
         mask = np.packbits(keep, bitorder="little")
         for selected in (~keep, keep):
-            view = _Projection.build(selected, self.widths)
+            # A final-only decode never indexes intermediate round cuts.
+            view = _Projection.build(
+                selected, self.widths, single_window=self.window > len(self.widths)
+            )
             pairs, plan = _tables(
                 self.graph, self.widths, self.window, self.commit, view, limit=remaining
             )
@@ -618,5 +621,5 @@ class _FlagOSReplay(_TritonReplay):
 
 def _block_size(plan: NDArray[np.int32]) -> int:
     # Include the virtual boundary and all 128 matching candidates.
-    width = int((plan[5::4] - plan[3::4]).max())
+    width = int(np.max(plan[5::4] - plan[3::4]))
     return max(128, 1 << width.bit_length())
