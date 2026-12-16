@@ -2568,6 +2568,28 @@ if any edge can toggle observable 1 or any visible detector lacks a
 finite path to the boundary in any window. The matching table cache
 accounts for both device and host copies of the packed mask.
 
+The full two-observable table has two hard representation limits. It
+may contain at most 4,000,000 packed pair-table rows in total, and a
+future-detector carry must fit below bit 64 of the native table word.
+Crossing either limit on a CUDA two-observable matcher activates the
+experimental split-table path.
+
+The split path partitions the physical detector components into the
+components that can change observable 1 and their complement. Each
+round is compacted into a byte-aligned view, with padding for repeated
+traces of the virtual boundary. The two views are disjoint and together
+cover every physical detector. If either view would have an empty
+detector round, the split is rejected. The same 4,000,000-row budget is
+shared by both views.
+
+A full decode runs both projections on the current CUDA stream and XORs
+their final frame predictions. An ambiguity or unreachable matching in
+either view marks the complete row for a native CPU retry from the
+original unpacked record. A single-lane count runs only the view that
+can change observable 1 and skips the complementary launch. The other
+view is still checked when the tables are built, so it cannot hide an
+impossible syndrome that would make that optimization unsound.
+
 CPU retries start from the original records. For CUDA single-lane
 counts, native multi-shot decoding solves components independently,
 so the retry worker applies the same mask to a private copy. The
@@ -2580,10 +2602,11 @@ not affect which rows are sent back by the device.
 
 For projected CUDA counts with at least 4096 records per batch and
 up to 256 detector bytes per record, matchers can reuse native decisions
-across estimates, including runs with different seeds. On the first
-eligible CPU retry, a cold matcher allocates a table on the GPU. It
-stores the projected detector bytes and the predicted observable 1 bit.
-A subsequent unresolved row must match every projected byte before the
+across estimates, including runs with different seeds. The split path
+raises this width to 512 detector bytes. On the first eligible CPU
+retry, a cold matcher allocates a table on the GPU. It stores the
+projected detector bytes and the predicted observable 1 bit. A
+subsequent unresolved row must match every projected byte before the
 GPU can use that bit. Hash collisions can evict entries. The current
 record supplies its own actual frame and baseline. Full predictions
 and small batches bypass this table.
@@ -2621,6 +2644,12 @@ For 512-slot matching blocks on NVIDIA compute capability 9.0, the
 three matching passes use two warps per program. Other block sizes
 and targets keep four warps. The block still covers the same detector
 slots and matching candidates.
+
+The split-table path is experimental evidence for the two-observable
+CUDA workflow in this guide. It does not establish universal support
+for arbitrary detector graphs, hardware timing, or production-level
+fault tolerant quantum computing. A CPU result remains semantic
+validation and is not device-performance evidence.
 
 For a device check, run
 `python -m pytest -q tests/qec/test_surgery_triton.py -m gpu`

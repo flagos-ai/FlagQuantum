@@ -7,7 +7,12 @@ import pytest
 import torch
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.accelerator import _block_size, _tables, _TritonReplay
+from flagquantum.qec._surgery.accelerator import (
+    _block_size,
+    _TableLimitError,
+    _tables,
+    _TritonReplay,
+)
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 pytestmark = pytest.mark.unit
@@ -93,10 +98,26 @@ def test_path_delta_encoding() -> None:
 
 def _check_device(device: torch.device) -> None:
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_match import _launch, _patterns
+    from flagquantum.qec._surgery.triton_match import _launch, _patterns, _project
 
     patterns = _patterns(device)
     assert len(set(map(tuple, patterns.T.cpu().tolist()))) == 105
+    sources = torch.tensor(
+        [7, 0, 9, -1, 3, 15, 11, 5, 4, -1, 1, 14, 6, 12, 2, 10],
+        dtype=torch.int32,
+        device=device,
+    )
+    detector_bytes = np.array(
+        [[0x5A, 0xC3], [0x00, 0xFF], [0x12, 0x34], [0xA5, 0x81]],
+        dtype=np.uint8,
+    )
+    projected = _project(torch.from_numpy(detector_bytes).to(device), sources)
+    bits = np.unpackbits(detector_bytes, axis=1, bitorder="little")
+    selected = np.zeros((len(bits), sources.numel()), dtype=np.uint8)
+    valid = sources.cpu().numpy() >= 0
+    selected[:, valid] = bits[:, sources.cpu().numpy()[valid]]
+    expected = np.packbits(selected, axis=1, bitorder="little")
+    np.testing.assert_array_equal(projected.cpu().numpy(), expected)
 
     def run(graph, widths, data):
         pairs, plan = _tables(graph, widths, 2, 1)
@@ -421,6 +442,176 @@ def _two_squares() -> DecodingGraph:
     )
 
 
+def _many_two_squares(rounds: int) -> DecodingGraph:
+    """Repeat two independent four-detector squares in every detector round."""
+    n = rounds * 8
+    return DecodingGraph(
+        n,
+        2,
+        tuple(
+            DecodingGraphEdge(
+                (base + a + offset, base + b + offset),
+                0.1,
+                (label,) if a == 0 and b == 1 else (),
+            )
+            for base in range(0, n, 8)
+            for label, offset in enumerate((0, 4))
+            for a, b in ((0, 1), (1, 2), (2, 3), (0, 3))
+        )
+        + tuple(
+            DecodingGraphEdge((base + offset + 3, n), 0.001)
+            for base in range(0, n, 8)
+            for offset in (0, 4)
+        ),
+    )
+
+
+def test_projection_aligns_and_remaps_component_rounds() -> None:
+    from flagquantum.qec._surgery.projection import _Projection
+
+    keep = np.zeros(16, dtype=bool)
+    keep[[0, 2, 9]] = True
+    view = _Projection.build(keep, (8, 8))
+    assert view.targets == {0: 0, 2: 1, 9: 8}
+    assert view.window(0, 8, 16) == (0, 8, 16)
+    assert view.sources.tolist() == [
+        0,
+        2,
+        -1,
+        -1,
+        -1,
+        -1,
+        -1,
+        -1,
+        9,
+        -1,
+        -1,
+        -1,
+        -1,
+        -1,
+        -1,
+        -1,
+    ]
+    with pytest.raises(ValueError, match="empty projected detector round"):
+        _Projection.build(keep[:8], (8, 8))
+
+
+def test_components_follow_physical_edges_and_requested_nodes() -> None:
+    from flagquantum.qec._surgery.projection import _components
+
+    graph = _two_squares()
+    np.testing.assert_array_equal(
+        _components(graph, []),
+        [False, False, False, False, True, True, True, True],
+    )
+    np.testing.assert_array_equal(_components(graph, [0]), [True] * 8)
+
+
+def test_projected_tables_cover_disjoint_rounds() -> None:
+    from flagquantum.qec._surgery.projection import _Projection
+
+    graph = _two_squares()
+    keep = np.array([False] * 4 + [True] * 4)
+    selected = _Projection.build(keep, (8,))
+    other = _Projection.build(~keep, (8,))
+    pairs, plan = _tables(graph, (8,), 2, 1, selected)
+    assert pairs.shape == (81, 4)
+    assert plan.tolist() == [1, 2, 1, 0, 8, 8, 0]
+    assert selected.sources.tolist() == [4, 5, 6, 7, -1, -1, -1, -1]
+    covered = np.concatenate(
+        (selected.sources[selected.sources >= 0], other.sources[other.sources >= 0])
+    )
+    np.testing.assert_array_equal(np.sort(covered), np.arange(8))
+
+
+def test_table_limits_distinguish_budget_and_carry_span() -> None:
+    graph = _two_squares()
+    with pytest.raises(_TableLimitError, match="memory limit"):
+        _tables(graph, (8,), 2, 1, limit=80)
+    carry = DecodingGraph(
+        80,
+        1,
+        (
+            DecodingGraphEdge((0, 71), 0.1, (0,)),
+            DecodingGraphEdge((71, 72), 0.1),
+        ),
+    )
+    with pytest.raises(_TableLimitError, match="unsupported carry span"):
+        _tables(carry, (8, 64, 8), 2, 1)
+
+
+def test_table_errors_only_fall_back_for_two_observables_on_cuda() -> None:
+    class HostReplay(_TritonReplay):
+        def _prepare(self) -> torch.device:
+            return torch.device("cpu")
+
+    def too_large() -> tuple[np.ndarray, np.ndarray]:
+        raise _TableLimitError("forced")
+
+    with pytest.raises(_TableLimitError, match="forced"):
+        HostReplay(_two_squares(), (8,), 2, 1)._upload(too_large)
+    one_observable = HostReplay(_square(), (8,), 2, 1)
+    one_observable.device = torch.device("cuda")
+    with pytest.raises(_TableLimitError, match="forced"):
+        one_observable._upload(too_large)
+
+
+def test_split_tables_share_budget_and_reject_unreachable_other_view() -> None:
+    class HostReplay(_TritonReplay):
+        def _prepare(self) -> torch.device:
+            return torch.device("cpu")
+
+    graph = _two_squares()
+    replay = HostReplay(graph, (8,), 2, 1)
+    tables = replay._split_tables()
+    assert tables.other is not None
+    assert tables.count_mask is not None
+    assert tables.retry_mask == bytes([240])
+    assert tables.sources is not None and tables.other.sources is not None
+    np.testing.assert_array_equal(
+        tables.sources[tables.sources >= 0].cpu().numpy(), np.arange(4, 8)
+    )
+    np.testing.assert_array_equal(
+        tables.other.sources[tables.other.sources >= 0].cpu().numpy(), np.arange(4)
+    )
+    covered = np.concatenate(
+        (
+            tables.sources[tables.sources >= 0].cpu().numpy(),
+            tables.other.sources[tables.other.sources >= 0].cpu().numpy(),
+        )
+    )
+    np.testing.assert_array_equal(np.sort(covered), np.arange(8))
+
+    limits: list[int] = []
+    original = _tables
+    from flagquantum.qec._surgery.projection import _Projection
+
+    def tracked(
+        graph: DecodingGraph,
+        widths: tuple[int, ...],
+        window: int,
+        commit: int,
+        view: _Projection | None = None,
+        *,
+        limit: int = 4_000_000,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        limits.append(limit)
+        return original(graph, widths, window, commit, view, limit=limit)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr("flagquantum.qec._surgery.accelerator._tables", tracked)
+        replay._split_tables()
+    assert len(limits) == 2
+    assert limits[0] == 4_000_000
+    assert 0 < limits[1] == 4_000_000 - tables.other.pairs.numel() // 4
+
+    closed = DecodingGraph(
+        8, 2, tuple(edge for edge in graph.edges if edge.detectors != (3, 8))
+    )
+    with pytest.raises(ValueError, match="unreachable projected detector"):
+        HostReplay(closed, (8,), 2, 1)._split_tables()
+
+
 def test_count_mask_tracks_components_across_windows() -> None:
     from flagquantum.qec._surgery.accelerator import _count_mask
 
@@ -487,6 +678,91 @@ def test_count_projection_preserves_native_retries_and_full_decode() -> None:
     np.testing.assert_array_equal(
         packed.cpu().numpy(), np.column_stack((events, events))
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_split_tables_match_native_full_decode_and_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from flagquantum.qec._surgery import accelerator
+    from flagquantum.qec._surgery.pair_cache import _PairCache
+
+    monkeypatch.setattr(accelerator, "_pair_tables", _PairCache())
+
+    def too_large() -> tuple[np.ndarray, np.ndarray]:
+        raise accelerator._TableLimitError("forced split")
+
+    graph = _two_squares()
+    replay = _TritonReplay(graph, (8,), 2, 1, host_tables=too_large)
+    assert replay._views is not None and replay._views.other is not None
+    events = np.arange(256, dtype=np.uint8).reshape(-1, 1)
+    expected = replay._retry(events)
+    actual, _ = replay.decode(events)
+    np.testing.assert_array_equal(actual, expected)
+    packed = torch.from_numpy(
+        np.column_stack((events, ((np.arange(len(events)) & 1) << 1).astype(np.uint8)))
+    ).cuda()
+    for baseline in (0, 1):
+        count = replay.submit_count(
+            packed, baseline, pool=None, workers=1, defer=False
+        )()
+        assert count == np.count_nonzero(
+            expected[:, 1] ^ ((np.arange(len(events)) & 1) ^ baseline)
+        )
+    assert replay._decisions is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_split_count_reuses_512_byte_decision_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FQ_SURGERY_CACHE_DIR", raising=False)
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from flagquantum.qec._surgery import accelerator
+    from flagquantum.qec._surgery.pair_cache import _decision_tables, _PairCache
+
+    _decision_tables.clear()
+    monkeypatch.setattr(accelerator, "_pair_tables", _PairCache())
+
+    def too_large() -> tuple[np.ndarray, np.ndarray]:
+        raise accelerator._TableLimitError("forced split")
+
+    widths = (8,) * 512
+    graph = _many_two_squares(len(widths))
+    replay = _TritonReplay(graph, widths, 2, 1, host_tables=too_large)
+    assert replay._views is not None
+    packed = torch.full((4096, 513), 80, dtype=torch.uint8, device="cuda")
+    packed[:, -1] = 0
+    reference = replay._retry(np.full((2, 512), 80, dtype=np.uint8), count_only=True)[
+        0, 1
+    ]
+
+    finish = replay.submit_count(packed, 0, pool=None, workers=1, defer=False)
+    assert finish() == 4096 * int(reference)
+    assert replay.fallback == 4096
+
+    def reused_tables() -> tuple[np.ndarray, np.ndarray]:
+        raise AssertionError("shared tables were not reused")
+
+    fresh = _TritonReplay(graph, widths, 2, 1, host_tables=reused_tables)
+    finish = fresh.submit_count(packed, 0, pool=None, workers=1, defer=False)
+    assert finish() == 4096 * int(reference)
+    assert fresh.fallback == 0
+    assert fresh._decisions is replay._decisions
+    assert replay._decisions is not None
+    assert replay._decisions.width == 512
+    finish = replay.submit_count(packed, 0, pool=None, workers=1, defer=False)
+    assert finish() == 4096 * int(reference)
+    assert replay.fallback == 4096
 
 
 def test_native_count_retries_preserve_target_and_single_shot(

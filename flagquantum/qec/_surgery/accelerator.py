@@ -22,6 +22,7 @@ from flagquantum.qec._surgery.pair_cache import (
     _pair_tables,
     _TableKey,
 )
+from flagquantum.qec._surgery.projection import _components, _Projection
 from flagquantum.qec._surgery.stream import (
     _decode_ranges,
     _Stream,
@@ -37,7 +38,17 @@ _INF = (1 << 30) - 1
 _MAX = (1 << 24) - 1
 
 
-def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.int32]:
+class _TableLimitError(ValueError):
+    """The device representation cannot hold this detector layout."""
+
+
+def _pairs(
+    cache: _WindowCache,
+    left: int,
+    stop: int,
+    right: int,
+    view: _Projection | None = None,
+) -> NDArray[np.int32]:
     """Compute native integer distances and track conflicting frame updates.
 
     Positive weights finalize all predecessors before a vertex is settled.
@@ -47,7 +58,12 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
     frames directly when it fits in 31 bits. Larger or paired deltas use a negative
     row offset into the same window table. Reserve -1 for overflow.
     """
-    size = right - left + 1
+    start, cut, end = (
+        (left, stop, right) if view is None else view.window(left, stop, right)
+    )
+    size = end - start + 1
+    # Quantize against every candidate in the original window. Dropping
+    # an unrelated edge before choosing the scale can change ties.
     edges = cache._candidates(left, right)
     weights = [e.weight for e in edges.values()]
     if not weights or not 0 < min(weights) <= max(weights) <= _MAX:
@@ -59,18 +75,23 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
         weight = int(whole) + int(frac >= 0.5)
         if not weight:
             raise ValueError("zero after quantization")
+        if view is not None and a not in view.targets:
+            continue
         mask = 0
         if a < stop:
             for label in edge.observables:
                 mask ^= 1 << label
             dest = edge.detectors[1]
             if stop <= dest < cache.graph.num_detectors:
-                bit = cache.graph.num_observables + dest - stop
+                target = dest if view is None else view.targets[dest]
+                bit = cache.graph.num_observables + target - cut
                 if dest >= right or bit >= 64:
-                    raise ValueError("unsupported carry span")
+                    raise _TableLimitError("unsupported carry span")
                 mask ^= 1 << bit
-        adj[a - left].append((b - left, weight, mask))
-        adj[b - left].append((a - left, weight, mask))
+        u = (a if view is None else view.targets[a]) - start
+        v = (b if view is None else end if b == right else view.targets[b]) - start
+        adj[u].append((v, weight, mask))
+        adj[v].append((u, weight, mask))
     table = np.zeros((size, size, 4), dtype=np.uint32)
     wide: dict[tuple[int, int], int] = {}
     for source in range(size):
@@ -140,7 +161,13 @@ def _pairs(cache: _WindowCache, left: int, stop: int, right: int) -> NDArray[np.
 
 
 def _tables(
-    graph: DecodingGraph, widths: tuple[int, ...], window: int, commit: int
+    graph: DecodingGraph,
+    widths: tuple[int, ...],
+    window: int,
+    commit: int,
+    view: _Projection | None = None,
+    *,
+    limit: int = 4_000_000,
 ) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
     if not 1 <= graph.num_observables <= 30 or any(w <= 0 or w % 8 for w in widths):
         raise ValueError("require byte-aligned rounds and 1 to 30 observables")
@@ -160,17 +187,18 @@ def _tables(
             first += commit
     if left < right:
         cuts.append((left, right, right))
-    if sum((end - start + 1) ** 2 for start, _, end in cuts) > 4_000_000:
-        raise ValueError("pair tables exceed the experimental memory limit")
-    plan = [graph.num_detectors // 8, graph.num_observables, len(cuts)]
+    mapped = cuts if view is None else [view.window(*cut) for cut in cuts]
+    if sum((end - start + 1) ** 2 for start, _, end in mapped) > limit:
+        raise _TableLimitError("pair tables exceed the experimental memory limit")
+    plan = [mapped[-1][2] // 8, graph.num_observables, len(cuts)]
     tables = []
     offset = 0
-    for cut in cuts:
-        plan.extend((*cut, offset))
-        table = _pairs(cache, *cut)
+    for cut, local in zip(cuts, mapped, strict=True):
+        plan.extend((*local, offset))
+        table = _pairs(cache, *cut, view)
         offset += len(table)
-        if offset > 4_000_000:
-            raise ValueError("pair tables exceed the experimental memory limit")
+        if offset > limit:
+            raise _TableLimitError("pair tables exceed the experimental memory limit")
         tables.append(table)
     return np.concatenate(tables), np.asarray(plan, dtype=np.int32)
 
@@ -181,19 +209,7 @@ def _count_mask(
     """Keep detector components needed for a single-lane observable 1 count."""
     if graph.num_observables != 2:
         return None
-    n = graph.num_detectors
-    # The boundary can absorb any number of defects. Only physical
-    # detector edges couple decisions, including carries across cuts.
-    neighbors: list[list[int]] = [[] for _ in range(n)]
     pending: list[int] = []
-    for edge in graph.edges:
-        a, b = edge.detectors
-        if b < n:
-            neighbors[a].append(b)
-            neighbors[b].append(a)
-        if 1 in edge.observables:
-            pending.append(a)
-
     # Never hide an impossible syndrome. A discarded component must
     # have a finite path to the boundary from every visible detector.
     for left, _, right, offset in plan[3:].reshape(-1, 4):
@@ -201,12 +217,7 @@ def _count_mask(
         boundary = pairs[offset + width : offset + width * (width + 1) : width + 1, 0]
         pending.extend((left + np.flatnonzero(boundary >= _INF)).tolist())
 
-    keep = np.zeros(n, dtype=bool)
-    while pending:
-        node = pending.pop()
-        if not keep[node]:
-            keep[node] = True
-            pending.extend(neighbors[node])
+    keep = _components(graph, pending)
     return None if keep.all() else np.packbits(keep, bitorder="little")
 
 
@@ -218,6 +229,7 @@ class _AcceleratorReplay(ABC):
     """Match bounded components on device and retry unresolved rows on CPU."""
 
     pairs: torch.Tensor
+    patterns: torch.Tensor
     mutates_input = False
 
     def __init__(
@@ -243,16 +255,22 @@ class _AcceleratorReplay(ABC):
         self._table_key = key
         tables = _pair_tables.get(key, lambda: self._upload(host_tables))
         self._decisions: _Decisions | None = None
+        self._views = tables if tables.other is not None else None
         self.count_mask = tables.count_mask
         self.retry_mask = np.frombuffer(tables.retry_mask, dtype=np.uint8)
         self.pairs, self.plan, self.block = tables.pairs, tables.plan, tables.block
 
     def _upload(self, host_tables: _HostTables | None) -> _DeviceTables:
-        pairs, plan = (
-            host_tables()
-            if host_tables is not None
-            else _tables(self.graph, self.widths, self.window, self.commit)
-        )
+        try:
+            pairs, plan = (
+                host_tables()
+                if host_tables is not None
+                else _tables(self.graph, self.widths, self.window, self.commit)
+            )
+        except _TableLimitError:
+            if self.device.type != "cuda" or self.graph.num_observables != 2:
+                raise
+            return self._split_tables()
         mask = (
             _count_mask(self.graph, pairs, plan) if self.device.type == "cuda" else None
         )
@@ -264,6 +282,61 @@ class _AcceleratorReplay(ABC):
             None if mask is None else torch.from_numpy(mask).to(self.device),
             b"" if mask is None else mask.tobytes(),
         )
+
+    def _split_tables(self) -> _DeviceTables:
+        """Split a wide two-observable lane without changing its native decoder."""
+        keep = _components(self.graph, [])
+        remaining = 4_000_000
+        other = None
+        mask = np.packbits(keep, bitorder="little")
+        for selected in (~keep, keep):
+            view = _Projection.build(selected, self.widths)
+            pairs, plan = _tables(
+                self.graph, self.widths, self.window, self.commit, view, limit=remaining
+            )
+            remaining -= len(pairs)
+            if other is None:
+                # Count-only calls skip this view. Never hide defects that
+                # cannot reach a boundary, ignoring zero-only padding bits.
+                for left, _, right, offset in plan[3:].reshape(-1, 4):
+                    width = int(right - left)
+                    costs = pairs[
+                        offset + width : offset + width * (width + 1) : width + 1, 0
+                    ]
+                    if np.any((view.sources[left:right] >= 0) & (costs >= _INF)):
+                        raise ValueError("unreachable projected detector")
+            other = _DeviceTables(
+                torch.from_numpy(pairs).to(self.device),
+                torch.from_numpy(plan).to(self.device),
+                _block_size(plan),
+                None if other is None else torch.from_numpy(mask).to(self.device),
+                b"" if other is None else mask.tobytes(),
+                torch.from_numpy(view.sources).to(self.device),
+                other,
+            )
+        assert other is not None
+        return other
+
+    def _match_views(self, data: torch.Tensor, *, count_only: bool) -> torch.Tensor:
+        if self._views is None:
+            return self._match(data)
+        from .triton_match import _launch, _project
+
+        tables = self._views
+        assert tables.sources is not None
+        raw = self._match(_project(data, tables.sources))
+        if count_only:
+            return raw
+        other = tables.other
+        assert other is not None and other.sources is not None
+        extra = _launch(
+            _project(data, other.sources),
+            other.pairs,
+            other.plan,
+            self.patterns,
+            other.block,
+        )
+        return torch.where((raw < 0) | (extra < 0), -1, raw ^ extra)
 
     @abstractmethod
     def _prepare(self) -> torch.device:
@@ -337,7 +410,7 @@ class _AcceleratorReplay(ABC):
             )
         else:
             data = torch.from_numpy(np.ascontiguousarray(events)).to(self.pairs.device)
-        raw = self._match(data).cpu().numpy()
+        raw = self._match_views(data, count_only=False).cpu().numpy()
         missing = raw < 0
         rows = int(missing.sum())
         values = np.unpackbits(
@@ -438,14 +511,14 @@ class _AcceleratorReplay(ABC):
             data = events.clone(memory_format=torch.contiguous_format)
         else:
             data = events.contiguous()
-        raw = self._match(data)
+        raw = self._match_views(data, count_only=True)
         # Only projected multi-shot counts have the same native decision
         # for each repeated row. Avoid allocating a table for small batches.
         decisions = None
         eligible = (
             self.count_mask is not None
             and data.is_cuda
-            and 0 < width <= 256
+            and 0 < width <= (512 if self._views is not None else 256)
             and len(data) >= 4096
         )
         if eligible:
@@ -484,7 +557,7 @@ class _AcceleratorReplay(ABC):
             pool,
             workers,
             defer,
-            count_only=True,
+            count_only=self._views is None,
         )
 
         def finish() -> int:

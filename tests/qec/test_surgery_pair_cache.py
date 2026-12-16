@@ -149,6 +149,14 @@ def test_count_mask_is_charged_to_matching_table_budget() -> None:
     tables = replace(_value(), count_mask=torch.ones(2, dtype=torch.uint8))
     assert tables.size == 18
     assert replace(tables, retry_mask=bytes(2)).size == 20
+    sources = torch.ones(4, dtype=torch.int32)
+    nested = replace(
+        _value(),
+        sources=torch.ones(2, dtype=torch.int32),
+        other=_value(),
+    )
+    split = replace(tables, sources=sources, other=nested)
+    assert split.size == tables.size + sources.nbytes + nested.size
     store = _PairCache(budget=17)
     assert store.get(_key(), lambda: tables) is tables
     assert store.info()["bytes"] == 0
@@ -159,7 +167,7 @@ def test_decision_table_retention_and_generation(
 ) -> None:
     from flagquantum.qec._surgery.byte_cache import _ByteCache
 
-    store = _ByteCache(limit=3, budget=2 * _value().size)
+    store: _ByteCache[_DeviceTables] = _ByteCache(limit=3, budget=2 * _value().size)
     monkeypatch.setattr(cache, "_decision_tables", store)
     monkeypatch.setenv("FQ_SURGERY_CACHE_DIR", str(tmp_path))
     first = store.get("first", _value)

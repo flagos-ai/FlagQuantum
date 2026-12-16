@@ -385,3 +385,25 @@ def _launch(
     _match_rows[grid](data, pairs, plan, patterns, out, block, True, num_warps=warps)
     _replay_ties[grid](data, pairs, plan, patterns, out, block, num_warps=warps)
     return out
+
+
+@triton.jit
+def _pack_view(data, sources, output, stride, width, block: tl.constexpr):
+    row = tl.program_id(0)
+    offsets = tl.arange(0, block)
+    source = tl.load(sources + offsets, offsets < width, -1)
+    byte = tl.load(data + row * stride + source // 8, source >= 0, 0)
+    bits = ((byte.to(tl.int32) >> (source % 8)) & 1) << (offsets % 8)
+    packed = tl.sum(tl.reshape(bits, (block // 8, 8)), 1)
+    dst = tl.arange(0, block // 8)
+    tl.store(output + row * (width // 8) + dst, packed, dst < width // 8)
+
+
+def _project(data: torch.Tensor, sources: torch.Tensor) -> torch.Tensor:
+    """Gather packed detector bits, leaving the original retry rows untouched."""
+    width = sources.numel()
+    out = data.new_empty((len(data), width // 8))
+    _pack_view[(len(data),)](
+        data, sources, out, data.stride(0), width, triton.next_power_of_2(width)
+    )
+    return out
