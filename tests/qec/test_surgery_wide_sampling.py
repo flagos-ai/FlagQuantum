@@ -592,3 +592,64 @@ def test_hh_five_fault_logical_path(noise: float, flips: bool) -> None:
     packed = np.packbits(selected, axis=1, bitorder="little")
     frame = layout._replay_flips(plan, events, packed, [0])()
     np.testing.assert_array_equal(frame[:, 0] ^ frame[0, 0], expected)
+
+
+def test_hh_six_fault_crossing_with_unselected_horizontal_edge() -> None:
+    """The failing half of a length-twelve crossing can omit its horizontal edge."""
+    stim = pytest.importorskip("stim", minversion="1.16")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    pytest.importorskip("pymatching")
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    plan = _plan(11, gates=2)
+    layout = strata._Layout(plan, 2, 2040, 1e-7, 100, 1, True, faults=(), trace=False)
+    layout.matching_backend = "native"
+    layout.ideal = stim.Circuit()
+    layout.lane_programs = []
+    layout.replay_caches = {}
+    events = list(strata._emit_instructions(plan))
+    for event in events:
+        layout.dispatch(event)
+    layout._finish_plan()
+    rates = layout.prepare_models(False)
+    [(program, model)] = layout.models
+    graph = program.graph
+    if isinstance(graph, _NativeGraph):
+        graph = graph.materialize()
+    assert graph.num_detectors == 2760
+    effects = strata._effects(layout.models, len(rates))
+    law = _build_wide(graph, model, rates, 6)
+    assert effects is not None and law is not None
+
+    # Bit 2761 is observable 1. The step between 49 and 169 stays at
+    # layer five. Both complementary subsets lie outside the shortest DAG
+    # chains, although only the first subset selects this step.
+    path = (2761, 5, 16, 27, 38, 49, 169, 60, 71, 82, 93, 104)
+    mechanisms = []
+    for i in range(len(path)):
+        effect = np.zeros(effects.shape[1] * 8, dtype=np.uint8)
+        effect[list(path[i : i + 2])] = 1
+        matches = np.all(effects == np.packbits(effect, bitorder="little"), axis=1)
+        mechanisms.append(int(np.flatnonzero(matches & (rates > 0))[0]))
+    subsets = np.array([[0, 1, 2, 3, 5, 7], [4, 6, 8, 9, 10, 11]])
+    selected = np.asarray(mechanisms)[subsets]
+    projected = law.ids[selected]
+    assert np.all(projected >= 0) and np.unique(projected).size == 12
+    assert not law._chain(projected).any()
+    np.testing.assert_array_equal((law.steps[projected] == 11).sum(axis=1), [1, 0])
+    packed = np.bitwise_xor.reduce(effects[selected], axis=1)
+    np.testing.assert_array_equal(packed[0, :-1], packed[1, :-1])
+    assert packed[0, -1] ^ packed[1, -1] == 2
+    for backend in ("native", "pymatching"):
+        decoder = _Stream(graph, 2, 100, 1, backend=backend)
+        predicted = decoder.decode_packed_record(
+            packed[:, :-1].copy(), program.detector_widths
+        )
+        np.testing.assert_array_equal(predicted[:, 1] ^ (packed[:, -1] >> 1), [0, 1])
+    layout.decoder_workers = 1
+    layout.decoder_pool = None
+    mask = np.zeros((3, len(rates)), dtype=np.uint8)
+    mask[np.arange(1, 3)[:, None], selected] = 1
+    bits = np.packbits(mask, axis=1, bitorder="little")
+    frame = layout._replay_flips(plan, events, bits, [0])()
+    np.testing.assert_array_equal(frame[:, 0] ^ frame[0, 0], [0, 0, 1])
