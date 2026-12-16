@@ -2794,7 +2794,7 @@ width target. For staged runs the pool also accepts `tilted=True` or
 
 #### Certifying the leading order at distances nine and eleven
 
-For a single deterministic two-observable lane, fixed CPU proposals can
+For a single deterministic two-observable lane, fixed budgets can
 extend the triple certificate. Use a two-Hadamard plan at distance nine
 or eleven and choose a window wide enough for the proof. The example
 uses a full record at distance eleven to fit the split CUDA tables.
@@ -2829,12 +2829,28 @@ the opposite logical outcome. Fewer distinct visible edges give
 and the unsampled higher-order tail still contribute to the upper bound.
 A zero residual count does not establish a zero failure probability.
 
-Single-GPU decoding is optional with `decoder_device="cuda"`. Check
-`decoder_fallback_records` for native CPU retries. Adaptive budgets,
-target widths, device sampling and multi-device decoding retain their
-previous partitions. Missing proofs or resource limits can leave order
-five on ordinary draws. A sampled order six with `direct_six=True`
-requires a valid partition and raises an error if none is available.
+CPU sampling remains the default. For one GPU, set
+`decoder_device="cuda"` and select the proposal device separately.
+
+| Sampling device | Leading-order residual | Effect packing |
+| --- | --- | --- |
+| `cpu` | NumPy on the host | NumPy by default |
+| `cuda` | Torch on the decoder device | Torch or fused Triton XOR |
+
+For CUDA sampling, end the budget at the certified leading order.
+The CPU still certifies the lane and computes exact masses. The GPU
+draws visible mechanisms by odds, rejects repeated projected edges and
+shortest-path subsets, then passes packed effects directly to the decoder.
+Here `sampling_kernel="triton"` only fuses packing. Compare distributions
+across CPU and CUDA, as their random streams differ.
+
+Check `sampling_records` against residual shots. For this device path,
+`resident_detector_records` includes retries and `device_counted_records`
+excludes them. Check `decoder_fallback_records` for native retries across
+all orders, including the reference. Adaptive budgets, target widths and
+multi-device decoding retain their existing partitions. Missing proofs
+can leave order five on ordinary CPU draws. CUDA sampling requires a
+supported directed partition and fails if none is available.
 
 #### Directing sixth-order samples to unresolved cases
 

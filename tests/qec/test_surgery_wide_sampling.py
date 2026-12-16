@@ -11,6 +11,7 @@ import torch
 
 from flagquantum.experimental import qec
 from flagquantum.qec._surgery import strata
+from flagquantum.qec._surgery.device_sampling import _DeviceSampler
 from flagquantum.qec._surgery.graph_cache import _NativeGraph
 from flagquantum.qec._surgery.paths import _END, _START, _distances
 from flagquantum.qec._surgery.stream import _Stream
@@ -24,7 +25,8 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("d", [9, 11])
-def test_partition_by_enumeration(d: int) -> None:
+@pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
+def test_partition_by_enumeration(d: int, backend: str) -> None:
     k = (d + 1) // 2
     edges = [
         (_START, 0),
@@ -59,7 +61,17 @@ def test_partition_by_enumeration(d: int) -> None:
         if group == 1:
             inclusion[list(selected)] += weight
     np.testing.assert_allclose(law.shares, mass / mass.sum(), rtol=1e-12)
-    samples = law.other(20000, np.random.default_rng(13))
+    if backend == "numpy":
+        samples = law.other(20000, np.random.default_rng(13))
+    else:
+        if backend == "cuda" and not torch.cuda.is_available():
+            pytest.skip("requires CUDA")
+        effects = np.eye(len(ids), dtype=np.uint8)
+        sampler = _DeviceSampler(law, None, effects, torch.device(backend))
+        sampler.generator.manual_seed(13)
+        samples = sampler.draw(20000, k, 1).cpu().numpy()
+        with pytest.raises(ValueError, match="leading-order"):
+            sampler.draw(1, k, 0)
     for row in ids[samples]:
         s = set(row) - {-1}
         assert len(s) == k and not s <= first and not s <= second
@@ -166,7 +178,22 @@ def test_real_path_and_complements(d: int, cuda: bool) -> None:
             flip["conditional_rate"] == 1 - bit and corrected["conditional_rate"] == bit
         )
         assert residual["shots"] == 128
+        if cuda:
+            result = qec.estimate_surgery_stratified(
+                plan, expected=str(bit), sampling_device="cuda", batch_shots=63, **opts
+            )
+            assert (
+                result["resident_detector_records"] == result["sampling_records"] == 128
+            )
+            assert result["strata"][k]["subgroups"][1]["failures"] == 128 * bit
+            assert result["lower"] == r["lower"] and result["upper"] == r["upper"]
+            assert result["tail_mass"] == r["tail_mass"]
     opts["noise"] = 1e-6
+    if cuda:
+        with pytest.raises(ValueError, match="certified"):
+            qec.estimate_surgery_stratified(
+                plan, expected="0", sampling_device="cuda", **opts
+            )
     if d == 11:
         with pytest.raises(ValueError, match="certified fifth-order"):
             qec.estimate_surgery_stratified(plan, expected="0", **opts)

@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 import torch
+from numpy.typing import NDArray
 
 from flagquantum.qec._surgery import cache, device_sampling, strata
 from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _select
@@ -131,6 +132,68 @@ def test_tensor_law(monkeypatch):
         )
         assert (five.eight.terminal(edges[visible == 5, :5]) < 0).all()
         assert four.support.contains(edges[visible == 4, :4]).all()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("d", [9, 11])
+def test_wide_device_replay(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    from flagquantum.qec._surgery.wide_sampling import _WideLaw
+    from tests.qec.test_surgery_checkpoint import _plan
+
+    k = (d + 1) // 2
+    plan = _plan(d, 2)
+    opts = dict(
+        expected="0",
+        noise=1e-8,
+        matching_backend="native",
+        shots_by_order=(1,) + (8,) * (k - 1) + (4097,),
+        batch_shots=2048,
+        window=24 if d == 11 else 11,
+        commit=3,
+        direct_five=True,
+        direct_six=d == 11,
+        seed=2041,
+    )
+    run = strata.estimate_surgery_stratified
+    saved: list[NDArray[np.int64]] = []
+    draw = _DeviceSampler.draw
+
+    def record(self: _DeviceSampler, n: int, order: int, subgroup: int) -> torch.Tensor:
+        ids = draw(self, n, order, subgroup)
+        assert ids.is_cuda
+        saved.append(ids.cpu().numpy())
+        return ids
+
+    monkeypatch.setattr(_DeviceSampler, "draw", record)
+    gpu = dict(decoder_device="cuda", sampling_device="cuda", decoder_pipeline=True)
+    state = torch.cuda.get_rng_state()
+    result = run(plan, **opts, **gpu)
+    assert result["sampling_records"] == 4097 and result["decoder_records"] == 4098
+    assert result["device_counted_records"] + result["resident_retry_records"] == 4097
+    first = saved.copy()
+    assert [len(ids) for ids in first] == [2048, 2048, 1]
+    for kernel in ("torch", "triton"):
+        saved.clear()
+        check = run(plan, **opts, **gpu, sampling_kernel=kernel)
+        assert check["strata"] == result["strata"]
+        for a, b in zip(first, saved, strict=True):
+            np.testing.assert_array_equal(a, b)
+    assert torch.equal(state, torch.cuda.get_rng_state())
+
+    def replay(self: _WideLaw, n: int, rng: np.random.Generator) -> NDArray[np.int64]:
+        ids = saved.pop(0)
+        assert ids.shape == (n, k)
+        return ids
+
+    monkeypatch.setattr(_WideLaw, "other", replay)
+    ref = run(plan, **opts)
+    assert not saved
+    for field in ("strata", "lower", "upper", "tail_mass"):
+        assert result[field] == ref[field]
 
 
 @pytest.mark.gpu

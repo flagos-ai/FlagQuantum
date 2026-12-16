@@ -16,6 +16,7 @@ from flagquantum.qec._surgery.four_anchor import _Anchor
 from flagquantum.qec._surgery.four_bound import _Support
 from flagquantum.qec._surgery.paths import _Count
 from flagquantum.qec._surgery.six import _Six
+from flagquantum.qec._surgery.wide_sampling import _WideLaw
 
 
 def _six_ids(negative_suffix: torch.Tensor, uniforms: torch.Tensor) -> torch.Tensor:
@@ -92,7 +93,7 @@ class _SamplingTables:
 
     def __init__(
         self,
-        four: _Four,
+        four: _Four | _WideLaw,
         five: _Five | None,
         effects: NDArray[np.uint8],
         device: torch.device,
@@ -122,6 +123,22 @@ class _SamplingTables:
         elif six_rates is not None:
             self.six = upload(-np.stack(_Count(six_rates, 6).suffix[:0:-1]))
         self.ids = upload(four.ids)
+        self.wide_order = 0
+        if isinstance(four, _WideLaw):
+            self.wide_order = four.order
+            self.visible = upload(four.indices)
+            self.visible_cdf = upload(_cdf(four.prob))
+            self.start = upload(four.start)
+            self.end = upload(four.end)
+            self.reach = upload(four.reach)
+            # Break step ties by edge ID so duplicate edges become adjacent.
+            self.rank = upload(
+                four.steps * len(four.steps) + np.arange(len(four.steps))
+            )
+            self.acceptance = four.acceptance
+            self.tensors = tuple(tensors)
+            self.size = sum(t.untyped_storage().nbytes() for t in self.tensors)
+            return
         self.first = upload(four.first)
         self.steps = upload(four.steps)
         self.after = upload(four.after)
@@ -216,7 +233,7 @@ class _DeviceSampler:
 
     def __init__(
         self,
-        four: _Four,
+        four: _Four | _WideLaw,
         five: _Five | None,
         effects: NDArray[np.uint8],
         device: torch.device,
@@ -235,7 +252,10 @@ class _DeviceSampler:
             return _SamplingTables(four, five, effects, device, six_rates, six)
 
         store = _sampling_tables
-        if four.eight is not None and four.eight.residual is not None:
+        if isinstance(four, _WideLaw):
+            if partition_key is not None:
+                partition_key = ("wide", four.order, partition_key)
+        elif four.eight is not None and four.eight.residual is not None:
             token = four.eight.proof_token
             # An untracked residual must never alias the ordinary partition.
             partition_key = (
@@ -377,13 +397,19 @@ class _DeviceSampler:
 
     def _residual(self, n: int, order: int) -> torch.Tensor:
         acceptance = (
-            self.tables.acceptance if order == 4 else self.tables.five_acceptance
+            self.tables.acceptance
+            if order == 4 or self.tables.wide_order
+            else self.tables.five_acceptance
         )
         anchored = order == 4 and self.tables.anchor is not None
         chunks = []
         remaining = n
         while remaining:
-            if anchored:
+            if self.tables.wide_order:
+                accepted = self._wide_candidates(
+                    _proposal_size(n, remaining, acceptance)
+                )
+            elif anchored:
                 accepted = self._anchor_edges(_proposal_size(n, remaining, acceptance))
             else:
                 accepted = self._rejection_step(n, remaining, order, acceptance)
@@ -424,7 +450,25 @@ class _DeviceSampler:
                 ]
         return ids
 
+    def _wide_candidates(self, size: int) -> torch.Tensor:
+        table = self.tables
+        # Draw mechanisms before projection to preserve parallel fault odds.
+        indices = torch.searchsorted(
+            table.visible_cdf, self._uniform(size, table.wide_order), right=True
+        )
+        candidates = table.visible[indices]
+        edges = table.ids[candidates]
+        ordered = edges.gather(1, table.rank[edges].argsort(dim=1))
+        left, right = ordered[:, :-1], ordered[:, 1:]
+        distinct = (left != right).all(dim=1)
+        chain = table.reach[table.end[left], table.start[right]].all(dim=1)
+        return candidates[distinct & ~chain]
+
     def draw(self, n: int, order: int, subgroup: int) -> torch.Tensor:
+        if self.tables.wide_order:
+            if order != self.tables.wide_order or subgroup != 1:
+                raise ValueError("expected the certified leading-order residual")
+            return self._residual(n, order)
         if order == 6:
             if self.tables.six_mix is not None:
                 return self._directed_six(n)

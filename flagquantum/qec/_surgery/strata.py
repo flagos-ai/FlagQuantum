@@ -747,7 +747,8 @@ def estimate_surgery_stratified(
         decoder_pipeline: Overlap native retries with the next accelerator batch
             within a sampling group. Requires an accelerator.
         sampling_kernel: Select fused "triton" proposals for CUDA sampling
-            or use the default "torch" tensor operations.
+            or use the default "torch" tensor operations. For certified wide
+            orders Triton fuses packing only.
         sampling_device: Use "cuda" to sample and pack directed batches
             on each selected CUDA device alongside its decoder. Uses a separate
             device random stream. Adaptive runs require explicit decoder_devices.
@@ -1005,7 +1006,6 @@ def estimate_surgery_stratified(
         and direct_five
         and not adaptive
         and target_width is None
-        and sampling_device == "cpu"
         and decoder_devices is None
         and layout.models[0][1].num_observables == 2
     ):
@@ -1127,12 +1127,14 @@ def estimate_surgery_stratified(
     device_sampler = None
     device_samplers: dict[torch.device, _DeviceSampler] = {}
     if sampling_device == "cuda":
+        proposal = wide if wide is not None else four
         if (
-            four is None
+            proposal is None
             or effects is None
             or layout.models[0][1].num_observables != 2
             or len(budgets) > 7
-            or (len(budgets) >= 6 and five is None)
+            or (certified > 3 and (wide is None or leading != len(budgets) - 1))
+            or (wide is None and len(budgets) >= 6 and five is None)
             or (len(budgets) == 7 and exact[6])
         ):
             raise ValueError(
@@ -1144,7 +1146,7 @@ def estimate_surgery_stratified(
             raise CapabilityError(
                 "CUDA sampling_device requires an available CUDA device"
             )
-        six_rates = p if len(budgets) == 7 and six is None else None
+        six_rates = p if len(budgets) == 7 and six is None and wide is None else None
         sampler_type = _DeviceSampler
         if sampling_kernel == "triton":
             from flagquantum.qec._surgery.triton_sampling import _TritonSampler
@@ -1152,7 +1154,7 @@ def estimate_surgery_stratified(
             sampler_type = _TritonSampler
         if decoder_devices is None:
             device_sampler = sampler_type(
-                four,
+                proposal,
                 five,
                 effects,
                 torch.device("cuda"),
@@ -1165,7 +1167,7 @@ def estimate_surgery_stratified(
                 device = torch.device("cuda", index)
                 with torch.cuda.device(device):
                     device_samplers[device] = sampler_type(
-                        four,
+                        proposal,
                         five,
                         effects,
                         device,
@@ -1513,7 +1515,7 @@ def estimate_surgery_stratified(
                 m.fallback for m in layout.accelerators.values()
             ),
         )
-        if effect_info:
+        if effect_info or (wide is not None and device_sampler is not None):
             effect_info.update(
                 device_counted_records=sum(
                     m.device_counted for m in layout.accelerators.values()
