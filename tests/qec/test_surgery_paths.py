@@ -82,6 +82,37 @@ def test_fixed_count_distribution():
     np.testing.assert_allclose(observed / len(packed), probs / probs.sum(), atol=0.009)
 
 
+def test_ninth_order_conditional_masks_and_overflow() -> None:
+    """Resolve a rare ninth-order event across two bytes without losing the tail."""
+    from flagquantum.qec._surgery.strata import _masses
+
+    p = np.zeros(16)
+    active = [0, 1, 2, 4, 6, 7, 8, 10, 11, 13, 15]
+    p[active] = np.arange(1, 12) * 1e-8
+    mass, tail = _masses(p, 9)
+    law = _Count(p, 9)
+    expected = np.zeros(1 << 16)
+    overflow = []
+    for k in range(9, 12):
+        for subset in itertools.combinations(active, k):
+            weight = math.prod(x if i in subset else 1 - x for i, x in enumerate(p))
+            if k == 9:
+                expected[sum(1 << i for i in subset)] = weight
+            else:
+                overflow.append(weight)
+    assert math.isclose(mass[9], expected.sum(), rel_tol=1e-12)
+    assert math.isclose(math.exp(law.log_mass), mass[9], rel_tol=1e-12)
+    assert math.isclose(tail, math.fsum(overflow), rel_tol=1e-12)
+
+    packed = np.full((60000, 2), 255, dtype=np.uint8)
+    law.force(packed, np.random.default_rng(17009))
+    masks = packed[:, 0].astype(np.int64) + 256 * packed[:, 1].astype(np.int64)
+    counts = np.bincount(masks, minlength=len(expected))
+    probs = expected / expected.sum()
+    sigma = np.sqrt(probs * (1 - probs) / len(packed))
+    assert np.all(np.abs(counts / len(packed) - probs) <= 6 * sigma)
+
+
 @pytest.mark.parametrize("d", [3, 5])
 def test_walk_replay_and_budget(d):
     plan = _plan(fq.Circuit(1).h(0).h(0), d)
