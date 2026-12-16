@@ -30,10 +30,10 @@ if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body
 
 
-def is_unsigned_quadratic_phase(
+def is_unsigned_polynomial_phase(
     owner: _Body, expression: ast.expr, angle: float
 ) -> bool:
-    """Route a bounded single-word quadratic to the same expansion as literal powers.
+    """Route a bounded single-word affine or quadratic phase to the same expansion as literal powers.
 
     For unsigned sums and products the all-ones input bounds every coefficient.
     Keep other integer expressions on the existing reversible arithmetic path.
@@ -84,7 +84,12 @@ def is_unsigned_quadratic_phase(
         return degree, maximum
 
     result = bounds(expression, 0)
-    return result is not None and result[0] == 2 and abs(angle) * result[1] <= 2**53
+    return (
+        result is not None
+        and result[0] in (1, 2)
+        and isinstance(expression, ast.BinOp)
+        and abs(angle) * result[1] <= 2**53
+    )
 
 
 def expand_native_phase(

@@ -305,6 +305,45 @@ def _borrowed_output_gates(
     return chosen
 
 
+def _shared_ladders(
+    input_qubits: Sequence[int],
+    output: Sequence[int],
+    bits: _Bits,
+    workspace: Sequence[int],
+    limit: int,
+) -> tuple[tuple[Instruction, ...], tuple[int, ...]] | None:
+    """Share clean AND prefixes across XOR terms when separate ladders do not fit."""
+    terms = [
+        (tuple(q for i, q in enumerate(input_qubits) if mask & (1 << i)), target)
+        for target, masks in zip(reversed(output), bits, strict=True)
+        for mask in masks
+    ]
+    if len(terms) > limit:
+        return None
+    required = max((len(c) - 2 for c, _ in terms), default=0)
+    if required <= 0 or required > len(workspace):
+        return None
+    # Every term ends with its inverse ladder. Sorting by the computed
+    # prefix puts matching uncompute/compute pairs next to one another.
+    gates: list[Instruction] = []
+    for controls, target in sorted(terms, key=lambda t: (t[0][:-1], t)):
+        block = (
+            _clean_mcx_instructions(
+                controls, target, workspace[: max(0, len(controls) - 2)]
+            )
+            if controls
+            else (Instruction("x", (target,)),)
+        )
+        for gate in block:
+            if gates and gates[-1] == gate:
+                gates.pop()
+            else:
+                gates.append(gate)
+    if len(gates) > limit:
+        return None
+    return tuple(gates), tuple(workspace[:required])
+
+
 def lower_boolean_value(
     functions: Sequence[HybridProgram],
     inputs: Mapping[ValueId, Sequence[int]],
@@ -472,6 +511,26 @@ def lower_boolean_value(
         raise BooleanCandidateError(
             "budget: Boolean input or output width (active inputs)"
         )
+
+    def recover_overflow() -> BooleanValueCandidate:
+        if not predicate_profile:
+            shared = _shared_ladders(
+                wires, output, bits, workspace, min(max_operations, 256)
+            )
+            if shared is not None:
+                sequence, scratch_used = shared
+                return BooleanValueCandidate(
+                    CircuitIR(n_qubits, sequence),
+                    bits,
+                    tuple(wires),
+                    scratch_used,
+                    result,
+                    analysis,
+                )
+        raise BooleanCandidateError(
+            "budget: Boolean mapped operations", exhausted=max_operations < 256
+        )
+
     used_workspace: tuple[int, ...] = ()
     gates: list[Instruction] = []
     for target, terms in zip(reversed(output), bits, strict=True):
@@ -554,10 +613,7 @@ def lower_boolean_value(
                     *flips,
                 )
                 if len(gates) + len(mapped) > min(max_operations, 256):
-                    raise BooleanCandidateError(
-                        "budget: Boolean mapped operations",
-                        exhausted=max_operations < 256,
-                    )
+                    return recover_overflow()
                 gates.extend(mapped)
                 used_workspace = tuple(dict.fromkeys((*used_workspace, *cube_scratch)))
                 continue
@@ -571,9 +627,7 @@ def lower_boolean_value(
                 )
             mapped_count = 2 * degree - 3 if degree >= 3 else 1
             if len(gates) + mapped_count > min(max_operations, 256):
-                raise BooleanCandidateError(
-                    "budget: Boolean mapped operations", exhausted=max_operations < 256
-                )
+                return recover_overflow()
             if degree >= 3:
                 scratch = tuple(workspace[:required])
                 used_workspace = tuple(dict.fromkeys((*used_workspace, *scratch)))

@@ -74,7 +74,6 @@ def synthesize_registers(
                 if op.location is not None
             )
         ),
-        "scope": "actual_cpu_preparation_arithmetic_cleanup",
         "source_format": source_format,
     }
     if source_format == "qmod":

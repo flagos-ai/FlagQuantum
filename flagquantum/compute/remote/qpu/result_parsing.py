@@ -153,26 +153,29 @@ def _probability_counts(
     independently, can disagree with the shot count the vendor reported.
     """
 
-    weighted: list[tuple[str, float, int, float]] = []
+    # Equivalent spellings must compete for the last shot as one outcome.
+    combined: dict[str, float] = {}
     for outcome, raw_probability in probabilities.items():
         probability = float(raw_probability)
         if not math.isfinite(probability) or probability < 0:
             raise RuntimeError(f"{provider} result contains an invalid probability")
+        key = outcome_key(outcome)
+        combined[key] = combined.get(key, 0.0) + probability
+    if not math.isclose(sum(combined.values()), 1.0, rel_tol=1e-6, abs_tol=1e-6):
+        raise RuntimeError(f"{provider} probabilities do not sum to one")
+
+    counts: dict[str, int] = {}
+    remainders: dict[str, float] = {}
+    for key, probability in combined.items():
         exact = probability * shots
         base = math.floor(exact)
-        weighted.append((outcome_key(outcome), probability, base, exact - base))
-    total_probability = sum(item[1] for item in weighted)
-    if not math.isclose(total_probability, 1.0, rel_tol=1e-6, abs_tol=1e-6):
-        raise RuntimeError(f"{provider} probabilities do not sum to one")
-    remaining = shots - sum(item[2] for item in weighted)
-    ranked = sorted(
-        range(len(weighted)), key=lambda index: (-weighted[index][3], index)
-    )
-    increments = set(ranked[:remaining])
-    return {
-        outcome: base + (index in increments)
-        for index, (outcome, _probability, base, _remainder) in enumerate(weighted)
-    }
+        counts[key] = base
+        remainders[key] = exact - base
+    remaining = shots - sum(counts.values())
+    ranked = sorted(remainders, key=remainders.__getitem__, reverse=True)
+    for key in ranked[:remaining]:
+        counts[key] += 1
+    return counts
 
 
 def _outcome_counts(
@@ -201,7 +204,10 @@ def _outcome_counts(
     table = _outcome_table(collection, provider=provider)
     numeric = {outcome: float(value) for outcome, value in table.items()}
     if all(value.is_integer() and value >= 0 for value in numeric.values()):
-        counts = {outcome_key(key): int(value) for key, value in numeric.items()}
+        counts = {}
+        for outcome, value in numeric.items():
+            key = outcome_key(outcome)
+            counts[key] = counts.get(key, 0) + int(value)
         total = sum(counts.values())
         if total == shots:
             return counts

@@ -1468,9 +1468,13 @@ jobs:
         if: runner.environment != 'self-hosted' || !matrix.locked
         with:
           python-version: "3.12"
+        # A cold tool cache bootstraps pip before the job venv exists.
+        env:
+          PIP_REQUIRE_VIRTUALENV: "false"
       - uses: ./.github/actions/isolated-python
         if: runner.environment != 'self-hosted' || !matrix.locked
         with:
+          seed-wheel-responses: "true"
           self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/install-cpu-torch
         if: runner.environment != 'self-hosted' || !matrix.locked
@@ -1505,11 +1509,12 @@ jobs:
           case "$FQ_TEST_FILES" in
             *triton*) extras="$extras,cuda" ;;
           esac
-          if ! python -m pip install --no-build-isolation -e ".[$extras]"; then
-            if [[ "${PIP_INDEX_URL:-https://pypi.org/simple}" == https://pypi.org/simple ]]; then
-              exit 1
-            fi
-            PIP_INDEX_URL=https://pypi.org/simple python -m pip install --no-build-isolation -e ".[$extras]"
+          # A slow stream can outlive pip's read timeout. Leave time for PyPI and tests.
+          if [[ -z "${PIP_INDEX_URL:-}" || "${PIP_INDEX_URL%/}" == https://pypi.org/simple ]]; then
+            python -m pip install --no-build-isolation -e ".[$extras]"
+          elif ! timeout --kill-after=10s 300s python -m pip install --no-build-isolation -e ".[$extras]"; then
+            echo "::warning::Focused dependency mirror failed or timed out; retrying on PyPI"
+            PIP_INDEX_URL=https://pypi.org/simple timeout --kill-after=10s 480s python -m pip install --no-build-isolation -e ".[$extras]"
           fi
           python -m pip check
       - name: Run affected tests
