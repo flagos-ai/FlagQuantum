@@ -17,6 +17,11 @@ from pathlib import Path
 from uuid import uuid4
 
 import flagquantum
+from examples.training._placement_recovery import (
+    assess_recovery,
+    is_recovery_trial,
+    recovered_samples,
+)
 from examples.training._probe_history import (
     Transfer,
     gain_ratios,
@@ -463,6 +468,11 @@ def main() -> None:
         action="store_true",
         help="Keep the previous balanced width for 18-22%% measured savings",
     )
+    parser.add_argument(
+        "--adaptive-recovery",
+        action="store_true",
+        help="Budget a recheck after a sustained slowdown in balanced mode",
+    )
     parser.add_argument("--cards", choices=("auto", "1", "2"), default="auto")
     parser.add_argument("--probe", choices=("auto", "off"), default="auto")
     parser.add_argument(
@@ -478,6 +488,8 @@ def main() -> None:
     )
     parser.add_argument("workflow", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
+    if opts.adaptive_recovery and opts.objective != "balanced":
+        parser.error("--adaptive-recovery requires --objective balanced")
     if opts.hysteresis and opts.objective != "balanced":
         parser.error("--hysteresis requires --objective balanced")
     if not 1 <= opts.expected_runs <= 1_000_000:
@@ -524,7 +536,7 @@ def main() -> None:
     key = fingerprint(profile)
     cached = []
     costs = []
-    outcomes = []
+    outcomes: list[dict] = []
     donors = {}
     profiles = history(
         opts.runs,
@@ -538,6 +550,22 @@ def main() -> None:
     shape = workload(profile["workflow"])
     samples = profiles.get(shape, {})
     single, dual = samples.get(shots, ([], []))
+    recovery = None
+    exact: list[dict] = []
+    if (
+        opts.adaptive_recovery
+        and opts.cards == "auto"
+        and args.repeat == 1
+        and shape is not None
+        and shots > 64
+        and min(len(single), len(dual)) >= 2
+    ):
+        exact = sorted(
+            (r for r in outcomes if r["key"] == key), key=lambda r: r["finished"]
+        )
+        single, reset_one = recovered_samples(exact, 1)
+        dual, reset_two = recovered_samples(exact, 2)
+        recovery = reset_one or reset_two
     settings = dict(
         workspace_mib=budget,
         shots=shots,
@@ -639,7 +667,21 @@ def main() -> None:
             if sampling and sampling["allowed"]:
                 plan = replace(plan, devices=plan.devices[:1], reason="sample_single")
     previous = _previous_width(outcomes, key) if opts.hysteresis else None
+    if recovery and is_recovery_trial(exact[-1]):
+        previous = None
     plan = _apply_objective(plan, opts.objective, previous)
+    if (
+        exact
+        and opts.probe == "auto"
+        and plan.reason != "no_eligible_pair"
+        and not recovery
+    ):
+        recovery = assess_recovery(exact, len(plan.devices), opts.expected_runs)
+        if recovery and recovery.action == "trial":
+            trial = choose_placement(
+                devices, **{**settings, "cards": str(recovery.width)}
+            )
+            plan = replace(trial, reason="recovery_trial")
     width = len(plan.devices)
     folder = opts.runs / uuid4().hex
     folder.mkdir(parents=True)
@@ -677,7 +719,9 @@ def main() -> None:
     receipt = dict(
         objective=opts.objective,
         hysteresis=opts.hysteresis,
+        adaptive_recovery=opts.adaptive_recovery,
         previous_width=previous,
+        recovery=asdict(recovery) if recovery else None,
         worker_card_seconds=seconds * width,
         sparse_seconds=sparse_seconds,
         sampling=sampling,

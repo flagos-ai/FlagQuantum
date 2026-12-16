@@ -329,6 +329,7 @@ def simulated_launch(tmp_path, monkeypatch):
         repeat=1,
         objective="latency",
         hysteresis=False,
+        recovery=False,
     ):
         nonlocal duration
         duration = seconds
@@ -347,6 +348,7 @@ def simulated_launch(tmp_path, monkeypatch):
             "--probe-cost-seconds",
             "10.95",
             *(["--hysteresis"] if hysteresis else []),
+            *(["--adaptive-recovery"] if recovery else []),
             "--",
             "--sparse-shots",
             "35001",
@@ -698,3 +700,133 @@ def test_balanced_hysteresis_responds_to_sustained_slowdown(
     for _ in range(4):
         run(shape, slower, **opts)
     assert launched == expected
+
+
+def _seed_slowdown(run, former=2, slow=95):
+    shape = (9, 6, 48, 512)
+    old, current = (79, 100) if former == 2 else (95, 80)
+    for _ in range(2):
+        run(shape, current, cards=str(3 - former))
+    for seconds in [old] * 5 + [slow] * 3:
+        run(shape, seconds, cards=str(former))
+    for _ in range(3):
+        run(shape, current, objective="balanced", hysteresis=True)
+    return shape
+
+
+def _latest_receipt(root: Path) -> dict:
+    return max(
+        (json.loads(path.read_text()) for path in root.glob("*/receipt.json")),
+        key=lambda r: r["finished"],
+    )
+
+
+@pytest.mark.parametrize("former,slow,normal", [(2, 95, 79), (1, 120, 95)])
+def test_recovery_confirms_return_and_discounts_only_for_opt_in(
+    tmp_path, simulated_launch, former, slow, normal
+):
+    run, _, launches = simulated_launch
+    shape = _seed_slowdown(run, former, slow)
+    args = dict(remaining=4, objective="balanced", hysteresis=True)
+    run(shape, normal, recovery=True, **args)
+    trial = _latest_receipt(tmp_path)
+    assert trial["width"] == former
+    assert trial["adaptive_recovery"] is True
+    assert trial["decision"]["reason"] == "recovery_trial"
+    assert 0 < trial["recovery"]["estimated_penalty"] <= trial["recovery"]["budget"]
+    run(shape, normal, recovery=True, **args)
+    after = _latest_receipt(tmp_path)
+    assert after["width"] == former
+    assert after["previous_width"] is None
+    assert after["recovery"]["action"] == "discount"
+    assert slow not in after["dual" if former == 2 else "single"]
+    run(shape, 100, **args)
+    raw = _latest_receipt(tmp_path)
+    assert raw["adaptive_recovery"] is False
+    assert raw["recovery"] is None
+    assert slow in raw["dual" if former == 2 else "single"]
+    assert len(launches) == 16
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"mode": "off"},
+        {"cards": "1"},
+        {"remaining": 2},
+        {"recovery": False},
+    ],
+)
+def test_recovery_respects_controls(tmp_path, simulated_launch, options):
+    run, _, _ = simulated_launch
+    shape = _seed_slowdown(run)
+    args = dict(objective="balanced", remaining=4, recovery=True)
+    run(shape, 100, **{**args, **options})
+    row = _latest_receipt(tmp_path)
+    assert row["width"] == 1
+    assert row["adaptive_recovery"] is options.get("recovery", True)
+    if "remaining" in options:
+        assert row["recovery"]["action"] == "defer"
+    else:
+        assert row["recovery"] is None
+
+
+def test_recovery_cannot_override_pressure(tmp_path, simulated_launch):
+    from dataclasses import replace
+
+    run, devices, _ = simulated_launch
+    shape = _seed_slowdown(run)
+    devices[1] = replace(devices[1], utilization=99)
+    run(shape, 100, objective="balanced", remaining=4, recovery=True)
+    assert _latest_receipt(tmp_path)["decision"]["reason"] == "no_eligible_pair"
+
+
+def test_recovery_isolates_workloads(tmp_path, simulated_launch):
+    run, _, _ = simulated_launch
+    _seed_slowdown(run)
+    shape = (9, 6, 49, 512)
+    for width in (2, 2, 1, 1, 1):
+        run(shape, 100 if width == 1 else 95, cards=str(width))
+    run(shape, 100, objective="balanced", remaining=4, recovery=True)
+    assert _latest_receipt(tmp_path)["recovery"] is None
+
+
+@pytest.mark.parametrize("objective", ["latency", "cost"])
+def test_recovery_requires_balanced(simulated_launch, objective, capsys):
+    run, _, launches = simulated_launch
+    with pytest.raises(SystemExit):
+        run((9, 6, 48, 512), 10, objective=objective, recovery=True)
+    assert (
+        "--adaptive-recovery requires --objective balanced" in capsys.readouterr().err
+    )
+    assert not launches
+
+
+def test_unsuccessful_recheck_is_not_repeated(simulated_launch, tmp_path):
+    run, _, launches = simulated_launch
+    shape = _seed_slowdown(run)
+    launches.clear()
+    for t in [95] + [100] * 12:
+        run(shape, t, objective="balanced", remaining=10, recovery=True)
+    assert launches == ["a,b"] + ["a"] * 12
+    assert _latest_receipt(tmp_path)["recovery"] is None
+
+
+@pytest.mark.parametrize(
+    "times,action",
+    [
+        ([80] * 3 + [95] * 3, None),
+        ([79] * 3 + [79, 95, 95], None),
+        ([79] * 3 + [95] * 2, None),
+        ([79] * 3 + [95] * 3, "trial"),
+        ([79] * 3 + [125] * 3, "defer"),
+    ],
+)
+def test_recovery_detection_and_budget_cap(times, action):
+    from examples.training._placement_recovery import assess_recovery
+
+    rows = [dict(width=2, seconds=t) for t in times] + [dict(width=1, seconds=100)] * 3
+    proposal = assess_recovery(rows, 1, 10000)
+    assert (proposal.action if proposal else None) == action
+    if proposal:
+        assert proposal.budget == 50

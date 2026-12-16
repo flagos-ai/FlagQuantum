@@ -173,6 +173,56 @@ launch updates only the selected width. A performance change on the
 unused width can go unnoticed until fresh measurements are collected.
 Use explicit trials at both widths after a change in operating conditions.
 
+### Rechecking a previously faster width
+
+Use the optional `--adaptive-recovery` flag with `--objective balanced`.
+It can use one scheduled job to recheck a width that became slow and was
+subsequently left idle. The default is off. Count the current job when
+setting `--expected-runs`. Use a private history and serialize launches.
+
+```bash
+python -m examples.training.scheduled_runtime --runs run/history \
+  --objective balanced --hysteresis --adaptive-recovery --expected-runs 4 \
+  -- --distance 3 --rounds 2 --shots 129 --pilot-shots 64 --logical \
+  --circuit-pauli --sparse-distance 9 --sparse-rounds 6 --sparse-shots 50001 \
+  --sparse-batch-size 48 --sparse-workspace-mib 512 \
+  --sparse-balance --sparse-balance-interval auto
+```
+
+For example, suppose the last three single-worker timings were 31 seconds
+after five 25-second runs. Three subsequent dual-worker runs took 21
+seconds each. The balanced score for dual is 26.25, so the old single
+baseline was better. The estimated penalty of 4.75 fits a four-job
+budget of 10.5. Expect `recovery_trial` on one worker. The job produces a
+normal verified result and its entire cost counts toward the batch.
+
+- A recheck requires exact verified history, fixed sparse sizing, more
+  than 64 shots, one repeat, automatic placement and two eligible devices.
+  The last three launches must use the currently preferred width. The
+  other width must have three consecutive timings at least 10% above its
+  preceding three-to-five-sample median and a better historical balanced
+  score. This rule does not detect an unobserved speedup from a stable
+  baseline.
+- At least three runs must remain. The estimated excess balanced score
+  cannot exceed 10% of the current score times the smaller of the
+  remaining run count and five. This is an estimate, not a hard cap on
+  elapsed time. A trial blocks another for eight matching results, and
+  cannot itself be one of the three slow observations. Use `--probe off`
+  to suppress new trials. Explicit card counts override recovery.
+- A result within 8% above the old baseline or faster, and at least 10%
+  faster than the slow median, confirms recovery. During subsequent
+  adaptive estimates, the three slow observations get zero weight while
+  the trial is among the latest five observations at its width. The
+  underlying receipts stay intact. The first decision immediately after
+  confirmation uses the ordinary 20% boundary before resuming hysteresis.
+  An unsuccessful trial leaves the ordinary timing window in place.
+
+The `adaptive_recovery` receipt field records whether recovery was
+requested. The optional `recovery` field records `trial`, `defer` or
+`discount` along with the width, old and slow medians, estimated penalty
+and budget. A null `recovery` value indicates no recovery action. Do not
+interpret the trial as an additional calibration subprocess.
+
 ### Predicting a new sparse shot count
 
 Auto starts with one worker. Outside the bounded two-worker trial
