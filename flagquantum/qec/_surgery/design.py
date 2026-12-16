@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 from flagquantum.compiler.lowering.schedule_legalization import CircuitSchedule
 from flagquantum.qec._surgery.scale import _durations, _pipeline, _prepare, _schedule
@@ -80,7 +80,7 @@ def _risk(
 ) -> dict[str, Any]:
     """Union over exhausted lanes and delivered faulty states, conditional on clean tiles."""
     p = raw_error
-    stages = []
+    stages: list[dict[str, Any]] = []
     for level, limit in zip(levels, attempts, strict=True):
         reject, p = _channel(p)
         stages.append(
@@ -203,9 +203,9 @@ def optimize_surgery_resources(
     widths = sorted({min(s, n) for s in _positive(parallelism)})
     lanes = _positive(final_lanes)
     plans = sorted(set(map(tuple, retry_plans))) if demand else [()]
-    rows = []
-    winner = None
-    key = None
+    rows: list[dict[str, Any]] = []
+    winner: dict[str, Any] | None = None
+    key: tuple[int, int, float] | None = None
     for snake in (False, True):
         layout, paths = _layout(dag, snake)
         for d in grid:
@@ -263,14 +263,15 @@ def optimize_surgery_resources(
                             winner = dict(row)
                             key = rank
     if winner and trace:
-        _, paths = _layout(dag, winner["layout"]["placement"] == "snake")
-        d = winner["distance"]
+        layout = cast(dict[str, Any], winner["layout"])
+        _, paths = _layout(dag, layout["placement"] == "snake")
+        d = int(winner["distance"])
         winner["operations"] = _schedule(
             dag,
             owners,
             _durations(d, feedback_cycles),
-            winner["parallel_slots"],
-            winner["factory_levels"],
+            int(winner["parallel_slots"]),
+            cast(list[dict[str, int]], winner["factory_levels"]),
             True,
             paths,
             d,

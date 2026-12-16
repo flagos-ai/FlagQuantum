@@ -146,7 +146,7 @@ def _sample(
             reason = "precision"
             break
     completed = shots - aborted - timeouts
-    summary = dict(
+    summary: dict[str, Any] = dict(
         **history[-1],
         output_errors=errors,
         aborted_shots=aborted,
@@ -161,10 +161,12 @@ def _sample(
     )
     if cycles:
         summary.update(
-            cycle_histogram=dict(cycles),
-            max_cycles=max(map(int, cycles)),
-            mean_cycles=sum(int(k) * n for k, n in cycles.items())
-            / sum(cycles.values()),
+            dict(
+                cycle_histogram=dict(cycles),
+                max_cycles=max(map(int, cycles)),
+                mean_cycles=sum(int(k) * n for k, n in cycles.items())
+                / sum(cycles.values()),
+            )
         )
     return summary
 

@@ -7,9 +7,10 @@ import os
 import struct
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from importlib import import_module
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from flagquantum.qec._surgery import cache_state as metrics
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
@@ -115,8 +116,7 @@ def _decode(
     n, m = circuit.num_detectors, circuit.num_observables
     if direct:
         try:
-            from flagquantum.qec.decoders import _sparse_blossom
-
+            _sparse_blossom = import_module("flagquantum.qec.decoders._sparse_blossom")
             load = _sparse_blossom.load_topology
         except (ImportError, AttributeError):
             pass
@@ -263,7 +263,7 @@ def _cached_graph(
         publish,
     ):
         if graph is not None:
-            return graph, key
+            return cast(DecodingGraph | _NativeGraph, graph), key
         built = build()
         if publish and (built.num_detectors, built.num_observables) == (
             circuit.num_detectors,

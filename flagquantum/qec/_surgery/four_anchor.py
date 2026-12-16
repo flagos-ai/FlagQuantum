@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -150,8 +150,10 @@ class _Anchor:
 
     def _unrestricted(self, a: _Ids, b: _Ids, c: _Ids) -> NDArray[np.bool_]:
         stop = self.stop[a]
-        return np.minimum(np.minimum(self.other[a], self.other[b]), stop) == np.minimum(
-            self.first[c], stop
+        return cast(
+            NDArray[np.bool_],
+            np.minimum(np.minimum(self.other[a], self.other[b]), stop)
+            == np.minimum(self.first[c], stop),
         )
 
     def contains(self, projected: _Ids) -> NDArray[np.bool_]:
@@ -162,7 +164,7 @@ class _Anchor:
         silent = (self.first[a] == self.first[b]) & (
             (self.first[c] == self.first[d]) | self._unrestricted(a, b, c)
         )
-        return (star | silent) & (d < self.end[a])
+        return cast(NDArray[np.bool_], (star | silent) & (d < self.end[a]))
 
     def propose(self, n: int, rng: np.random.Generator) -> _Ids:
         """Draw from the cover, allowing rejections before mechanism lookup."""

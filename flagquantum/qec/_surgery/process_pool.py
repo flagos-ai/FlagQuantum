@@ -9,7 +9,7 @@ import traceback
 from multiprocessing.connection import Connection, wait
 from threading import Lock
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import torch
 
@@ -29,18 +29,18 @@ if TYPE_CHECKING:
 
 
 def _worker(
-    pipe: Connection, device: int, index: int, width: int, counter: Synchronized
+    pipe: Connection, device: int, index: int, width: int, counter: Synchronized[int]
 ) -> None:
     def claim(count: int) -> int:
         with counter.get_lock():
             index = counter.value
             if index < count:
                 counter.value = index + 1
-            return index
+            return int(index)
 
     def reduce(key: tuple[int, ...], shots: int, hits: int) -> int:
         pipe.send(("reduce", (key, shots, hits)))
-        return pipe.recv()
+        return cast(int, pipe.recv())
 
     try:
         torch.cuda.set_device(device)
@@ -194,7 +194,7 @@ class SurgeryProcessPool:
             ready = wait(list(pending), timeout=max(0.0, deadline - monotonic()))
             if not ready:
                 raise TimeoutError(f"surgery ranks timed out: {list(pending.values())}")
-            for pipe in ready:
+            for pipe in cast(list[Connection], ready):
                 i = pending.pop(pipe)
                 try:
                     kind, value = pipe.recv()

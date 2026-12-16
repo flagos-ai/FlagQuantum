@@ -32,7 +32,11 @@ def _instructions(plan: _Row, events: Iterable[_Row] | None) -> Iterator[_Row]:
         yield ref
 
 
-def _faults(plan: _Row, faults: Iterable[_Row], control: bool) -> tuple[dict, set]:
+def _faults(
+    plan: _Row, faults: Iterable[_Row], control: bool
+) -> tuple[
+    dict[tuple[int, str], dict[int, list[tuple[str, int]]]], set[tuple[int, str]]
+]:
     operations = {op["index"]: op for op in plan["operations"]}
     forced: dict[tuple[int, str], dict[int, list[tuple[str, int]]]] = {}
     flips = set()
@@ -95,9 +99,9 @@ class _Machine:
     ) -> None:
         self.locations = plan["homes"].copy()
         self.homes = plan["homes"]
-        self.n = plan["logical_qubits"]
-        self.d = plan["distance"]
-        self.shots = shots
+        self.n = int(plan["logical_qubits"])
+        self.d = int(plan["distance"])
+        self.shots = int(shots)
         self.control = control
         self.trace = trace
         self.noise = noise
@@ -457,7 +461,7 @@ def run_surgery_vm(
         )
     requested = shots
     supply = None
-    errors = {}
+    errors: dict[int, np.ndarray] = {}
     if factory_noise is not None:
         if (
             mode != "hybrid"

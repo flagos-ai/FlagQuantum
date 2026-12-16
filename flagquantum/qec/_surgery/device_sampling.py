@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Iterator
+from typing import Any
 
 import numpy as np
 import torch
@@ -99,9 +100,9 @@ class _SamplingTables:
         six: _Six | None = None,
     ):
         self.device = device
-        tensors = []
+        tensors: list[torch.Tensor] = []
 
-        def upload(array):
+        def upload(array: NDArray[Any]) -> torch.Tensor:
             # Complete each host copy before publishing to another stream.
             tensor = torch.from_numpy(np.ascontiguousarray(array)).to(
                 device, non_blocking=False
@@ -345,7 +346,9 @@ class _DeviceSampler:
         keep = first.amin(1) < self.tables.stops[block]
         keep &= edges.sort(1).values.diff(dim=1).ne(0).all(1)
         if self.tables.pairs is not None:
-            order = self.tables.support_keys[edges].argsort(dim=1)
+            support_keys = self.tables.support_keys
+            assert support_keys is not None
+            order = support_keys[edges].argsort(dim=1)
             path = edges.gather(1, order)
             repeated = self.tables.first[path[:, 0]] == self.tables.first[path[:, 1]]
             keep &= repeated | self.tables.pairs[path[:, :-1], path[:, 1:]].all(1)

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections import OrderedDict, deque
 from copy import copy
+from importlib import import_module
 from threading import local
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -212,7 +213,7 @@ class _Stream:
         self.shots = shots
         if backend == "native":
             try:
-                from flagquantum.qec.decoders import _sparse_blossom as ext
+                ext = import_module("flagquantum.qec.decoders._sparse_blossom")
 
                 self._advance = ext.advance_stream
                 self._packet = ext.push_packet
@@ -293,7 +294,10 @@ class _Stream:
         else:
             record = sim.get_detector_flips(bit_packed=True)
         try:
-            return self._update(self._record(self._stream, record, widths, end))
+            return cast(
+                int,
+                self._update(self._record(self._stream, record, widths, end)),
+            )
         except BufferError as exc:
             raise CapabilityError(str(exc)) from exc
 

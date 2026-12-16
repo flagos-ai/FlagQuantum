@@ -30,7 +30,7 @@ class _Parallel(_Continuous):
         self.covered = [0] * self.n
         self.until = [0] * self.n
         self.lanes: list[list[_Row]] = [[] for _ in self.until]
-        self.jobs: dict[int, tuple[tuple[int, ...], Any, Future]] = {}
+        self.jobs: dict[int, tuple[tuple[int, ...], Any, Future[Any]]] = {}
         self.pool: ThreadPoolExecutor
 
     def _submit(
@@ -39,7 +39,7 @@ class _Parallel(_Continuous):
         events: list[_Row],
         rows: Any,
         inject: bool = False,
-    ) -> Future | None:
+    ) -> Future[Any] | None:
         if not events or not len(rows):
             return None
         # A branch may partition the shots, but each resulting probe must
@@ -58,7 +58,7 @@ class _Parallel(_Continuous):
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
-    ) -> Future | None:
+    ) -> Future[Any] | None:
         self.counts["probes"] += 1
         job = self.pool.submit(
             self._decode,
@@ -72,7 +72,7 @@ class _Parallel(_Continuous):
             self.jobs[self.counts["probes"]] = (wires, rows, job)
         return job
 
-    def _collect(self, wires: tuple[int, ...], job: Future) -> Any:
+    def _collect(self, wires: tuple[int, ...], job: Future[Any]) -> Any:
         decoded, counts, history = job.result()
         counts["wire_shot_cycles"] = counts.pop("extraction_shot_cycles") * len(wires)
         for record in history:

@@ -295,12 +295,12 @@ def validate_surgery_execution(plan: _Row) -> _Row:
         or plan["physical_qubits"] > plan["physical_qubit_budget"]
     ):
         raise ValueError("execution budget mismatch")
-    prior = {}
-    seen = set()
+    prior: dict[int, int] = {}
+    seen: set[int] = set()
     busy: dict[tuple[str, int], int] = {}
-    used = set()
+    used: set[tuple[int, int]] = set()
     active: list[int] = []
-    checked = set()
+    checked: set[str] = set()
     peak = finish = previous = rounds = moves = feedback = 0
     for op in plan["operations"]:
         i, a, b = op["index"], op["start"], op["end"]

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from functools import lru_cache
 from itertools import groupby
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
+from numpy.typing import NDArray
 
 from flagquantum.qec.resources.error_model import LogicalErrorModel, SurfaceCodeScheme
 from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
@@ -23,7 +24,7 @@ _WORDS = np.array(
 
 
 @lru_cache(maxsize=64)
-def _outcomes(distance: int, noise: float, raw: bool) -> np.ndarray:
+def _outcomes(distance: int, noise: float, raw: bool) -> NDArray[np.float64]:
     """Joint X-check and twirled A measurement, output in the high bit."""
     model = LogicalErrorModel(noise, SurfaceCodeScheme.gidney_fowler())
     ir = FifteenToOneFactory(distance, distance, distance)._factory_ir(
@@ -38,7 +39,7 @@ def _outcomes(distance: int, noise: float, raw: bool) -> np.ndarray:
     if p.min() < -1e-12 or abs(p.sum() - 1) > 1e-10:
         raise ValueError("invalid factory measurement distribution")
     p = p.clip(min=0)
-    return p / p.sum()
+    return cast(NDArray[np.float64], p / p.sum())
 
 
 class _Pipeline:
@@ -83,7 +84,7 @@ class _Pipeline:
         parity = (1 - np.power(1 - 2 * stats["storage_z_per_cycle"], age)) / 2
         flips = self.rng.random(age.shape) < parity
         stats["storage_faults"] += int(flips.sum())
-        return bits ^ flips
+        return cast(np.ndarray, bits ^ flips)
 
     def inputs(self, i: int, n: int) -> tuple[np.ndarray, np.ndarray]:
         """Two upstream waves per parent. Store until the parent's start."""

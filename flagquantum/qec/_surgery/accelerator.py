@@ -532,7 +532,8 @@ class _AcceleratorReplay(ABC):
         summary = torch.stack(
             ((wrong & ~missing).sum(dtype=torch.int32), missing.sum(dtype=torch.int32))
         )
-        hits, rows = summary.cpu().tolist()
+        hit_count, rows = summary.cpu().tolist()
+        hits = int(hit_count)
         self.records += len(packed)
         self.resident += len(packed)
         self.fallback += rows
@@ -587,12 +588,14 @@ class _TritonReplay(_AcceleratorReplay):
         if os.getenv("TRITON_INTERPRET") == "1":
             raise CapabilityError("disable TRITON_INTERPRET for device matching")
         try:
+            import triton.language as triton_language
+
             from . import triton_match
         except ImportError as exc:
             raise CapabilityError(
                 "install the optional Triton runtime for matching"
             ) from exc
-        if not hasattr(triton_match.tl, "gather"):
+        if not hasattr(triton_language, "gather"):
             raise CapabilityError("Triton matching requires triton.language.gather")
         device = torch.device(
             target.type, torch.get_device_module(target).current_device()

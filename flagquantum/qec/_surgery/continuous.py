@@ -47,7 +47,7 @@ class _Continuous(_Machine):
             ):
                 raise ValueError("invalid timed data fault")
             self.timed.setdefault(cycle, []).append((axis, wire * n + site))
-        super().__init__(plan, *args, faults=local, **kwargs)
+        super().__init__(plan, *args, **dict(kwargs, faults=local))
         self.clock = 0
         self.pending: list[_Row] = []
 

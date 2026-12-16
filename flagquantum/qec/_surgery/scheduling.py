@@ -20,10 +20,10 @@ def _candidate() -> torch.device | None:
     # Explicit providers remain available even if not benchmarked for auto.
     if torch.cuda.is_available() and os.getenv("TRITON_INTERPRET") != "1":
         try:
-            from . import triton_match
+            import triton.language as triton_language
         except ImportError:
             return None
-        if hasattr(triton_match.tl, "gather"):
+        if hasattr(triton_language, "gather"):
             return torch.device("cuda", torch.cuda.current_device())
     if torch.backends.mps.is_available() and hasattr(torch.mps, "compile_shader"):
         return torch.device("mps", 0)

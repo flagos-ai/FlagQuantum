@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, deque
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -88,7 +89,9 @@ def _dispatch(
     return scheduled, peak, stock
 
 
-def _schedules(plan: _Row, shots: int, pipeline: _Pipeline, timing: _Timing):
+def _schedules(
+    plan: _Row, shots: int, pipeline: _Pipeline, timing: _Timing
+) -> Iterator[tuple[list[_Row], int, int, int, dict[int, np.ndarray], int, Any]]:
     """Batch trajectories by heralded availability, never by hidden faults."""
     top = plan["factory_levels"][-1]
     width = top["lanes"]

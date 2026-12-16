@@ -166,7 +166,9 @@ class _NativeObjective:
         self, width: int, records: tuple[tuple[int, int, float, tuple[()]], ...]
     ):
         try:
-            from flagquantum.qec.decoders import _sparse_blossom
+            from importlib import import_module
+
+            _sparse_blossom = import_module("flagquantum.qec.decoders._sparse_blossom")
 
             self._weighted = _sparse_blossom.decode_batch_with_weights
             create = _sparse_blossom.create

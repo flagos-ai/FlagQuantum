@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -149,4 +150,4 @@ class _Eight:
             advance = self.mechanism_cdf[mid] <= uniforms
             low = np.where(advance, mid + 1, low)
             high = np.where(advance, high, mid)
-        return self.valid[low]
+        return cast(_Ids, self.valid[low])

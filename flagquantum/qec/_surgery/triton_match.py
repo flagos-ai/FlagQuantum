@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import torch
 import triton
@@ -26,13 +27,13 @@ def _patterns(device: torch.device) -> torch.Tensor:
     return torch.tensor(rows, dtype=torch.int32, device=device).T.contiguous()
 
 
-@triton.jit
-def _frame(x, y):
+@triton.jit  # type: ignore[untyped-decorator]
+def _frame(x: Any, y: Any) -> Any:
     return x.to(tl.uint32).to(tl.uint64) | (y.to(tl.uint32).to(tl.uint64) << 32)
 
 
-@triton.jit
-def _differences(table, tag):
+@triton.jit  # type: ignore[untyped-decorator]
+def _differences(table: Any, tag: Any) -> tuple[Any, Any]:
     # Wide XORs live after the square pair table, relative to this cut.
     ptr = table - tag * 4
     lo = tl.load(ptr, tag < -1, 0)
@@ -42,8 +43,10 @@ def _differences(table, tag):
     return first, second
 
 
-@triton.jit
-def _union(base, first, second, other, x, y):
+@triton.jit  # type: ignore[untyped-decorator]
+def _union(
+    base: Any, first: Any, second: Any, other: Any, x: Any, y: Any
+) -> tuple[Any, Any, Any]:
     # Insert the other three frames relative to base. Zero denotes the
     # representative itself. Never drop a fourth frame silently.
     offset = base ^ other
@@ -62,17 +65,17 @@ def _union(base, first, second, other, x, y):
     return first, second, overflow
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _component(
-    selected,
-    rank,
-    idx,
-    width,
-    table,
-    patterns,
+    selected: Any,
+    rank: Any,
+    idx: Any,
+    width: Any,
+    table: Any,
+    patterns: Any,
     slots: tl.constexpr,
     dual: tl.constexpr = False,
-):
+) -> tuple[Any, Any, Any, Any, Any]:
     inf = 1073741823
     lanes: tl.constexpr = 128
     pattern = tl.arange(0, lanes)
@@ -173,7 +176,7 @@ def _component(
     return low, high, difference, second, (optimum >= inf) | ambiguous
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _match_rows(
     data: tl.tensor,
     pairs: tl.tensor,
@@ -266,8 +269,18 @@ def _match_rows(
     tl.store(output + shot, tl.where(failed, failure_code, prediction))
 
 
-@triton.jit
-def _advance(state, fired, components, idx, width, shift, labels, table, patterns):
+@triton.jit  # type: ignore[untyped-decorator]
+def _advance(
+    state: Any,
+    fired: Any,
+    components: Any,
+    idx: Any,
+    width: Any,
+    shift: Any,
+    labels: Any,
+    table: Any,
+    patterns: Any,
+) -> tuple[Any, Any, Any, Any]:
     carry = state >> labels.to(tl.uint64)
     flips = ((carry >> (idx % 64).to(tl.uint64)) & 1) != 0
     active = fired ^ ((idx < 64) & flips)
@@ -308,8 +321,15 @@ def _advance(state, fired, components, idx, width, shift, labels, table, pattern
     return base, difference, second, failed
 
 
-@triton.jit
-def _replay_ties(data, pairs, plan, patterns, output, block: tl.constexpr):
+@triton.jit  # type: ignore[untyped-decorator]
+def _replay_ties(
+    data: Any,
+    pairs: Any,
+    plan: Any,
+    patterns: Any,
+    output: Any,
+    block: tl.constexpr,
+) -> None:
     shot = tl.program_id(0)
     if tl.load(output + shot) != -1:
         return
@@ -387,8 +407,15 @@ def _launch(
     return out
 
 
-@triton.jit
-def _pack_view(data, sources, output, stride, width, block: tl.constexpr):
+@triton.jit  # type: ignore[untyped-decorator]
+def _pack_view(
+    data: Any,
+    sources: Any,
+    output: Any,
+    stride: Any,
+    width: Any,
+    block: tl.constexpr,
+) -> None:
     row = tl.program_id(0)
     offsets = tl.arange(0, block)
     source = tl.load(sources + offsets, offsets < width, -1)

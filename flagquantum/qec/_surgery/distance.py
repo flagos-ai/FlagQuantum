@@ -32,7 +32,7 @@ def _geometry(d: int, merge: str) -> tuple[list[_Check], list[_Check]]:
     def wire(base: int, i: int) -> int:
         return base + (d * (i % d) + d - 1 - i // d if dual else i)
 
-    extensions = {}
+    extensions: dict[frozenset[int], tuple[int, ...]] = {}
     if merge:
         for side in (0, 1):
             base = first + side * n
@@ -44,12 +44,14 @@ def _geometry(d: int, merge: str) -> tuple[list[_Check], list[_Check]]:
             if side:
                 seams.append((merge, (wire(base, edge), 3 * n)))
             for i in range(1 - side, d - 1, 2):
-                data = (wire(base, edge + i), wire(base, edge + i + 1))
-                extensions[frozenset(data)] = (*data, 3 * n + i, 3 * n + i + 1)
+                extended = (wire(base, edge + i), wire(base, edge + i + 1))
+                extensions[frozenset(extended)] = (*extended, 3 * n + i, 3 * n + i + 1)
     for base in (0, n, 2 * n):
         for check in code.stabilizers:
             axis = "X" if check.x_qubits else "Z"
-            data = tuple(base + i for i in check.x_qubits or check.z_qubits)
+            data: tuple[int, ...] = tuple(
+                base + i for i in check.x_qubits or check.z_qubits
+            )
             if axis == "Z":
                 data = tuple(sorted(data, key=lambda q: (q % d, q // d)))
             patches.append((axis, extensions.get(frozenset(data), data)))

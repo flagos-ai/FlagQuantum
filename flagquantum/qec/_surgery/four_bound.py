@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -126,7 +126,7 @@ def _pairs(
                 reachable[x].update(suffix)
             possible[port, candidates] = True
             possible[candidates, port] = True
-    return possible
+    return cast(_Mask, possible)
 
 
 def _support_mass(
@@ -179,4 +179,7 @@ class _Support:
         key = self.first[projected] * len(self.first) + projected
         ordered = np.take_along_axis(projected, np.argsort(key, axis=1), axis=1)
         repeated = self.first[ordered[:, 0]] == self.first[ordered[:, 1]]
-        return repeated | self.pairs[ordered[:, :-1], ordered[:, 1:]].all(axis=1)
+        return cast(
+            _Mask,
+            repeated | self.pairs[ordered[:, :-1], ordered[:, 1:]].all(axis=1),
+        )

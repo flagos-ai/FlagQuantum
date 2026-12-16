@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from threading import Lock
+from typing import Any
 
 import numpy as np
 import torch
@@ -11,8 +12,8 @@ import triton.language as tl
 from numpy.typing import NDArray
 
 
-@triton.jit
-def _slot(values, offsets, slots: tl.constexpr):
+@triton.jit  # type: ignore[untyped-decorator]
+def _slot(values: Any, offsets: Any, slots: tl.constexpr) -> Any:
     # Mix byte positions before reducing so sparse rows use the whole table.
     weights = (offsets + 1).to(tl.uint32) * 0x9E3779B1
     weights = (weights ^ (weights >> 16)) * 0x85EBCA77
@@ -20,10 +21,15 @@ def _slot(values, offsets, slots: tl.constexpr):
     return ((key ^ (key >> 16)) & (slots - 1)).to(tl.int32)
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _lookup(
-    data, raw, table, width: tl.constexpr, block: tl.constexpr, slots: tl.constexpr
-):
+    data: Any,
+    raw: Any,
+    table: Any,
+    width: tl.constexpr,
+    block: tl.constexpr,
+    slots: tl.constexpr,
+) -> None:
     i = tl.program_id(0)
     if tl.load(raw + i) >= 0:
         return
@@ -37,16 +43,16 @@ def _lookup(
         tl.store(raw + i, (tag - 1) << 1)
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _publish(
-    rows,
-    table,
-    owners,
+    rows: Any,
+    table: Any,
+    owners: Any,
     width: tl.constexpr,
     block: tl.constexpr,
     slots: tl.constexpr,
     write: tl.constexpr,
-):
+) -> None:
     i = tl.program_id(0)
     idx = tl.arange(0, block)
     src = rows + i * (width + 1)

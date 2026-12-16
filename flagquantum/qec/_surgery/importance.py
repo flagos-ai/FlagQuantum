@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -192,7 +192,7 @@ def _mixture(log_ratios: _Floats, shares: _Floats) -> _Floats:
     """Log of the tilted mixture density relative to the target."""
     if log_ratios.ndim == 1:
         return log_ratios
-    return np.logaddexp.reduce(log_ratios + np.log(shares), axis=1)
+    return cast(_Floats, np.logaddexp.reduce(log_ratios + np.log(shares), axis=1))
 
 
 def _adapt(mass: _Floats, failure_ess: float) -> _Floats:
@@ -212,7 +212,7 @@ def _fit_strategies(prior: _Floats, second: _Floats, ess: float) -> _Floats:
     # Responsibilities smoothly divide contributions on overlapping supports.
     score = np.sqrt(prior * (second / second.max()))
     strength = 0.6 * ess / (ess + 8)
-    return (1 - strength) * prior + strength * score / score.sum()
+    return cast(_Floats, (1 - strength) * prior + strength * score / score.sum())
 
 
 def _weights(log_ratio: _Floats, nominal: float) -> _Floats:
@@ -262,7 +262,7 @@ class _DecodingVM(_Parallel):
         *,
         packed: bool = False,
         replay_cache: _WindowCache | None = None,
-    ) -> Future:
+    ) -> Future[Any]:
         # Use the nominal decoder even on tilted trajectories.
         if replay_cache is None:
             replay_cache = (
@@ -281,11 +281,11 @@ class _DecodingVM(_Parallel):
         inject: bool,
         actual: _Bits,
         predicted: _Bits,
-    ) -> Future:
+    ) -> Future[Any]:
         # Hand a completed job back to the normal frame and feedback dispatcher.
         self.counts["probes"] += 1
         cycles = local[-1]["end"] - local[0]["start"]
-        job: Future = Future()
+        job: Future[Any] = Future()
         job.set_result(
             (
                 (actual, predicted),
@@ -354,7 +354,7 @@ class _WeightedVM(_DecodingVM):
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
-    ) -> Future:
+    ) -> Future[Any]:
         program = self._compile(local, 0 if inject else None, len(wires))
         law = self.law(program)
         if self.path_log is None:
@@ -454,7 +454,10 @@ def estimate_surgery_importance(
         raise ValueError("importance sampling requires pymatching or native matching")
     if type(max_bond) is not int or max_bond < 1:
         raise ValueError("invalid max_bond")
-    adaptive = type(path_fraction) is str and path_fraction == "auto"
+    requested_path_fraction = path_fraction
+    adaptive = (
+        type(requested_path_fraction) is str and requested_path_fraction == "auto"
+    )
     automatic = odds_multiplier is None or adaptive
     if pilot_shots is None:
         pilot_shots = min(shots, 1024) if automatic else 0
@@ -467,10 +470,15 @@ def estimate_surgery_importance(
         raise ValueError("invalid nominal_fraction")
 
     if adaptive:
-        path_fraction = 0.9
-    elif type(path_fraction) not in (float, int) or not 0 <= path_fraction < 1:
-        raise ValueError("invalid path_fraction")
-    directed = bool(path_fraction and noise and nominal_fraction < 1 and plan["cycles"])
+        fraction = 0.9
+    else:
+        if type(requested_path_fraction) not in (float, int):
+            raise ValueError("invalid path_fraction")
+        numeric_fraction = cast(float | int, requested_path_fraction)
+        if not 0 <= numeric_fraction < 1:
+            raise ValueError("invalid path_fraction")
+        fraction = float(numeric_fraction)
+    directed = bool(fraction and noise and nominal_fraction < 1 and plan["cycles"])
 
     if odds_multiplier is None:
         factors = (
@@ -505,7 +513,7 @@ def estimate_surgery_importance(
     ) -> tuple[_Row, _Floats]:
         mass = np.zeros_like(shares)
         global_shares = shares
-        local_fraction = path_fraction
+        local_fraction = fraction
         count_share = None
         if adaptive:
             global_shares = shares[:-2] / shares[:-2].sum()
@@ -559,6 +567,7 @@ def estimate_surgery_importance(
             squares += float(weights @ weights)
             errors = weights[wrong]
             if adaptive:
+                assert vm.path_log is not None
                 outside = np.isneginf(vm.path_log[wrong, 0])
                 off_walk += int(outside.sum())
                 off_walk_mass += float(errors[outside].sum())
@@ -572,6 +581,7 @@ def estimate_surgery_importance(
                 # trajectories. Weight failures back to the target before fitting.
                 ratios = vm.log_ratio[wrong]
                 if adaptive:
+                    assert vm.path_log is not None
                     ratios = np.column_stack((ratios, vm.path_log[wrong]))
                 responsibilities = np.exp(
                     ratios + np.log(shares) - _mixture(ratios, shares)[:, None]
@@ -579,7 +589,7 @@ def estimate_surgery_importance(
                 # Fit the second moment for the joint proposal. Preserve the
                 # existing first-moment update for numeric path fractions.
                 mass += (errors**2 if adaptive else errors) @ responsibilities
-        if path_fraction:
+        if fraction:
             allocations[0] -= path_shots
             allocations = np.append(allocations, path_shots)
         return dict(
@@ -630,7 +640,7 @@ def estimate_surgery_importance(
         eval_rng = np.random.default_rng(seed)
     summary, _ = run(shots, eval_rng, shares, False)
     if adaptive:
-        path_fraction = float(shares[-2:].sum())
+        fraction = float(shares[-2:].sum())
         shares = shares[:-2] / shares[:-2].sum()
     estimate = summary["failure_rate"]
     # The defensive component bounds each weighted indicator by 1 / nominal.
@@ -657,7 +667,7 @@ def estimate_surgery_importance(
         if isinstance(odds_multiplier, tuple)
         else odds_multiplier,
         nominal_fraction=nominal_fraction,
-        path_fraction=path_fraction,
+        path_fraction=fraction,
         seed=seed,
         batch_shots=batch_shots,
         matching_backend=matching_backend,

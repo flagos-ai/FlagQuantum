@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -39,8 +39,8 @@ def _identity(config: _Row) -> str:
 
 
 def _decode(data: bytes) -> _Row:
-    record = json.loads(data)
-    state = record["state"]
+    record = cast(dict[str, Any], json.loads(data))
+    state = cast("_Row", record["state"])
     if hashlib.sha256(_encode(state)).hexdigest() != record["sha256"]:
         raise ValueError("checksum mismatch")
     return state

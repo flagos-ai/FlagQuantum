@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from flagquantum.qec._surgery import cache_state as metrics
 from flagquantum.qec._surgery import graph_cache as disk
 from flagquantum.qec.dem.graph import DecodingGraph
+from flagquantum.version import __version__
 
 if TYPE_CHECKING:
     import stim
@@ -60,17 +61,17 @@ class _Template:
         identity = (
             _REVISION,
             disk._SCHEMA,
-            disk.__version__,
+            __version__,
             stim.__version__,
             _matching_version(),
             backend,
             schedule,
         )
-        token = metrics.generation(Path(root), disk.__version__)
+        token = metrics.generation(Path(root), __version__)
         return cls(
             Path(root),
             hashlib.sha256(repr(identity).encode() + token).digest(),
-            metrics.tag(disk.__version__, token),
+            metrics.tag(__version__, token),
         )
 
     @property

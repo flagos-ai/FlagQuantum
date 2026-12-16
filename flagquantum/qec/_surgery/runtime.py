@@ -386,10 +386,10 @@ def _run(
             export,
             hardware,
         )
-    target = get_unitary(ir, dtype=torch.complex128, device="cpu")[:, 0].numpy()
+    target_state = get_unitary(ir, dtype=torch.complex128, device="cpu")[:, 0].numpy()
     if not np.allclose(np.linalg.norm(state, axis=1), 1, atol=1e-10, rtol=0):
         raise RuntimeError("trajectory lost normalization")
-    fidelity = np.abs(state @ target.conj()) ** 2
+    fidelity = np.abs(state @ target_state.conj()) ** 2
     return dict(
         source=ir.to_dict(),
         distance=d,

@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from itertools import combinations, islice
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import torch
@@ -156,7 +156,7 @@ def _pair_indices(
 
 def _probabilities(models: Iterable[stim.DetectorErrorModel]) -> _Floats:
     """Preserve byte-aligned replay offsets, including zero-probability padding."""
-    probabilities = []
+    probabilities: list[float] = []
     for model in models:
         probabilities.extend(op.args_copy()[0] for op in model if op.type == "error")
         probabilities.extend([0.0] * (-model.num_errors % 8))
@@ -280,7 +280,7 @@ class _Layout(_LanePlan):
             vm.result()
             if vm.cursor != len(self.models) or vm.offset != bits.shape[1]:
                 raise RuntimeError("incomplete decoder lane replay")
-            return vm.frame[checked].T >> 1
+            return cast(_Bits, vm.frame[checked].T >> 1)
 
         return finish
 
@@ -344,7 +344,7 @@ class _Replay(_DecodingVM):
 
     def _enqueue(
         self, local: list[_Row], wires: tuple[int, ...], rows: Any, inject: bool
-    ) -> Future:
+    ) -> Future[Any]:
         if inject or len(rows) != self.shots:
             raise RuntimeError("unexpected conditional decoder lane")
         program, model = self.models[self.cursor]
@@ -394,14 +394,20 @@ def _matcher(owner: _Layout | _Replay, program: _Program) -> _AcceleratorReplay:
         graph = program.graph
         if isinstance(graph, _NativeGraph):
             graph = graph.materialize()
-        matcher = {
-            "mps": _MetalReplay,
-            "cuda": _TritonReplay,
-            "flagos": _FlagOSReplay,
-        }[owner.decoder_device]
-        owner.accelerators[program] = matcher(
-            graph, program.detector_widths, owner.window, owner.commit
-        )
+        matcher: _MetalReplay | _TritonReplay | _FlagOSReplay
+        if owner.decoder_device == "mps":
+            matcher = _MetalReplay(
+                graph, program.detector_widths, owner.window, owner.commit
+            )
+        elif owner.decoder_device == "cuda":
+            matcher = _TritonReplay(
+                graph, program.detector_widths, owner.window, owner.commit
+            )
+        else:
+            matcher = _FlagOSReplay(
+                graph, program.detector_widths, owner.window, owner.commit
+            )
+        owner.accelerators[program] = matcher
     return owner.accelerators[program]
 
 
@@ -531,11 +537,11 @@ def _sample_directed(
     """Replay sampled subgroups with independent per-order streams."""
     order = 6 if isinstance(law, _Six) else 5 if isinstance(law, _Five) else 4
     groups = _directed_groups(law, reference, budget, eight_shots)
-    rows = []
+    rows: list[_Row] = []
     for i, (name, n, rate) in enumerate(groups):
         hits = 0
         if n:
-            key = (order, 0, i) if pilot else (order, i)
+            key: tuple[int, ...] = (order, 0, i) if pilot else (order, i)
             if stage:
                 key = (order, 2, stage, i)
             draw = (
@@ -800,6 +806,8 @@ def estimate_surgery_stratified(
         type(refine_four) is str and refine_four in ("pair", "direct")
     ):
         raise ValueError("refine_four must be boolean, 'pair' or 'direct'")
+    direct_refine = isinstance(refine_four, str) and refine_four == "direct"
+    pair_refine = isinstance(refine_four, str) and refine_four in ("pair", "direct")
     if type(bound_eight) is not bool:
         raise ValueError("bound_eight must be boolean")
     bound_four = bound_four or direct_five or bool(refine_four) or bound_eight
@@ -850,7 +858,7 @@ def estimate_surgery_stratified(
         or not direct_four
         or ((adaptive or target_width is not None) and decoder_devices is None)
         or checkpoint is not None
-        or refine_four == "direct"
+        or direct_refine
     ):
         raise ValueError(
             "CUDA sampling_device requires CUDA decoding, directed budgets, default effects and no CPU sampling workers, direct anchor indices or checkpoints. Adaptive sampling requires decoder_devices"
@@ -1005,7 +1013,8 @@ def estimate_surgery_stratified(
         )
         include_five = direct_five and len(budgets) > 5 and not exact[5]
         assert certificate is not None
-        windows = certificate["lanes"][0]["windows"]
+        lanes = cast(list[_Row], certificate["lanes"])
+        windows = lanes[0]["windows"]
 
         def build_partition() -> tuple[_Bits | None, _Four | None, _Five | None]:
             table = _effects(layout.models, len(p))
@@ -1150,7 +1159,7 @@ def estimate_surgery_stratified(
                 queued,
             )
         n = sizes[k] if exact[k] else budget
-        key = (k, 0) if pilot else (k,)
+        key: tuple[int, ...] = (k, 0) if pilot else (k,)
         if stage:
             key = (k, 2, stage)
         if k == 6 and sampling_device == "cuda":
@@ -1267,7 +1276,7 @@ def estimate_surgery_stratified(
         )
         if six is not None:
             config["six"] = six.shares.tolist()
-        if refine_four == "direct":
+        if direct_refine:
             config["conditional_four"] = conditional_four
         if sampling_workers:
             config["sampling_stream"] = _STREAM
@@ -1289,8 +1298,9 @@ def estimate_surgery_stratified(
             rows,
             batch_shots,
         )
-        decoder_device = (
-            route.matcher.device.type if route.matcher is not None else "cpu"
+        decoder_device = cast(
+            Literal["cpu", "mps", "cuda", "flagos", "auto"],
+            route.matcher.device.type if route.matcher is not None else "cpu",
         )
         decoder_pipeline = decoder_pipeline and route.matcher is not None
     layout.pipeline = decoder_pipeline and decoder_devices is None
@@ -1504,14 +1514,14 @@ def estimate_surgery_stratified(
             if auto_extend
             else {}
         ),
-        **({"conditional_four": conditional_four} if refine_four == "direct" else {}),
+        **({"conditional_four": conditional_four} if direct_refine else {}),
         **(
             {
                 "paired_four": four is not None
                 and isinstance(four.support, _Anchor)
                 and four.support.paired
             }
-            if refine_four in ("pair", "direct")
+            if pair_refine
             else {}
         ),
         **(

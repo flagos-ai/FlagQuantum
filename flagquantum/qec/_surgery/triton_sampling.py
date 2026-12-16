@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import torch
 import triton
@@ -11,8 +12,8 @@ import triton.language as tl
 from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _proposal_size
 
 
-@triton.jit
-def _search(cdf, low, high, u, depth: tl.constexpr):
+@triton.jit  # type: ignore[untyped-decorator]
+def _search(cdf: Any, low: Any, high: Any, u: Any, depth: tl.constexpr) -> Any:
     # Each reachable interval ends with 1, and uniforms are strictly below 1.
     for _ in tl.static_range(depth):
         mid = (low + high) // 2
@@ -22,14 +23,14 @@ def _search(cdf, low, high, u, depth: tl.constexpr):
     return low
 
 
-@triton.jit
-def _swap(keys, a, b):
+@triton.jit  # type: ignore[untyped-decorator]
+def _swap(keys: Any, a: Any, b: Any) -> tuple[Any, Any]:
     reverse = tl.load(keys + a) > tl.load(keys + b)
     return tl.where(reverse, b, a), tl.where(reverse, a, b)
 
 
-@triton.jit
-def _sort_four(keys, a, b, c, d):
+@triton.jit  # type: ignore[untyped-decorator]
+def _sort_four(keys: Any, a: Any, b: Any, c: Any, d: Any) -> tuple[Any, Any, Any, Any]:
     a, b = _swap(keys, a, b)
     c, d = _swap(keys, c, d)
     a, c = _swap(keys, a, c)
@@ -38,8 +39,8 @@ def _sort_four(keys, a, b, c, d):
     return a, b, c, d
 
 
-@triton.jit
-def _chain(relation, width, a, b, c, d):
+@triton.jit  # type: ignore[untyped-decorator]
+def _chain(relation: Any, width: Any, a: Any, b: Any, c: Any, d: Any) -> Any:
     return (
         tl.load(relation + a * width + b)
         & tl.load(relation + b * width + c)
@@ -47,33 +48,33 @@ def _chain(relation, width, a, b, c, d):
     )
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _propose(
-    blocks,
-    uniforms,
-    cdf,
-    indices,
-    projection,
-    first,
-    stops,
-    steps,
-    after,
-    support_keys,
-    pairs,
-    rank,
-    table,
-    out,
-    counts,
-    n,
-    width,
-    edges,
-    threshold,
+    blocks: Any,
+    uniforms: Any,
+    cdf: Any,
+    indices: Any,
+    projection: Any,
+    first: Any,
+    stops: Any,
+    steps: Any,
+    after: Any,
+    support_keys: Any,
+    pairs: Any,
+    rank: Any,
+    table: Any,
+    out: Any,
+    counts: Any,
+    n: Any,
+    width: Any,
+    edges: Any,
+    threshold: Any,
     order: tl.constexpr,
     depth: tl.constexpr,
     support: tl.constexpr,
     split: tl.constexpr,
     tile: tl.constexpr,
-):
+) -> None:
     offset = tl.program_id(0) * tile + tl.arange(0, tile)
     # Tail lanes duplicate a valid row for indirect reads and never write.
     row = tl.where(offset < n, offset, 0).to(tl.int64)
@@ -82,8 +83,8 @@ def _propose(
         start = block * width
     else:
         start = row * 0
-    projected = ()
-    mechanisms = ()
+    projected: tuple[Any, ...] = ()
+    mechanisms: tuple[Any, ...] = ()
     for k in tl.static_range(order):
         u = tl.load(uniforms + row * order + k)
         index = _search(cdf, start, start + width - 1, u, depth)
@@ -116,7 +117,7 @@ def _propose(
             z, w = _swap(rank, z, w)
             y, z = _swap(rank, y, z)
             x, y = _swap(rank, x, y)
-            path = (x, y, z, w, v)
+            path: tuple[Any, ...] = (x, y, z, w, v)
         else:
             path = (x, y, z, w)
         state = row * 0
@@ -136,8 +137,10 @@ def _propose(
     tl.store(counts + tl.program_id(0), tl.sum(flags, axis=0))
 
 
-@triton.jit
-def _compact(source, ends, out, order: tl.constexpr, tile: tl.constexpr):
+@triton.jit  # type: ignore[untyped-decorator]
+def _compact(
+    source: Any, ends: Any, out: Any, order: tl.constexpr, tile: tl.constexpr
+) -> None:
     # Exclusive tile offsets give deterministic destinations regardless
     # of the execution order of the programs.
     pid = tl.program_id(0)
@@ -152,31 +155,31 @@ def _compact(source, ends, out, order: tl.constexpr, tile: tl.constexpr):
         tl.store(out + dst + k, value, valid)
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _anchors(
-    choices,
-    uniforms,
-    lead,
-    second,
-    successors,
-    starts,
-    other,
-    stop,
-    links,
-    ordered,
-    steps,
-    after,
-    rank,
-    table,
-    out,
-    counts,
-    n,
-    width,
-    threshold,
+    choices: Any,
+    uniforms: Any,
+    lead: Any,
+    second: Any,
+    successors: Any,
+    starts: Any,
+    other: Any,
+    stop: Any,
+    links: Any,
+    ordered: Any,
+    steps: Any,
+    after: Any,
+    rank: Any,
+    table: Any,
+    out: Any,
+    counts: Any,
+    n: Any,
+    width: Any,
+    threshold: Any,
     paired: tl.constexpr,
     depth: tl.constexpr,
     tile: tl.constexpr,
-):
+) -> None:
     """Filter projected proposals before resolving parallel mechanisms."""
     offset = tl.program_id(0) * tile + tl.arange(0, tile)
     row = tl.where(offset < n, offset, 0).to(tl.int64)
@@ -185,7 +188,7 @@ def _anchors(
     a = tl.load(lead + k)
     base = tl.load(second + k)
     low = (base + tl.where(repeat, width, 0)) * width
-    draws = ()
+    draws: tuple[Any, ...] = ()
     for j in tl.static_range(3):
         u = tl.load(uniforms + 3 * row + j)
         draws += (_search(successors, low, low + width - 1, u, depth) - low,)
@@ -228,24 +231,24 @@ def _anchors(
     tl.store(counts + tl.program_id(0), tl.sum(valid.to(tl.int32), axis=0))
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _paths(
-    cdfs,
-    edge_offsets,
-    edge_ids,
-    draws,
-    table,
-    offsets,
-    mechanism_cdf,
-    valid,
-    uniforms,
-    out,
-    n,
-    width,
+    cdfs: Any,
+    edge_offsets: Any,
+    edge_ids: Any,
+    draws: Any,
+    table: Any,
+    offsets: Any,
+    mechanism_cdf: Any,
+    valid: Any,
+    uniforms: Any,
+    out: Any,
+    n: Any,
+    width: Any,
     edge_depth: tl.constexpr,
     mech_depth: tl.constexpr,
     tile: tl.constexpr,
-):
+) -> None:
     offset = tl.program_id(0) * tile + tl.arange(0, tile)
     row = tl.where(offset < n, offset, 0).to(tl.int64)
     state = row * 0
@@ -263,10 +266,16 @@ def _paths(
         tl.store(out + 4 * row + k, tl.load(valid + pos), offset < n)
 
 
-@triton.jit
+@triton.jit  # type: ignore[untyped-decorator]
 def _xor_effects(
-    ids, effects, output, size, width, order: tl.constexpr, tile: tl.constexpr
-):
+    ids: Any,
+    effects: Any,
+    output: Any,
+    size: Any,
+    width: Any,
+    order: tl.constexpr,
+    tile: tl.constexpr,
+) -> None:
     """Gather and XOR one packed byte per lane without intermediate rows."""
     pos = tl.program_id(0).to(tl.int64) * tile + tl.arange(0, tile)
     valid = pos < size

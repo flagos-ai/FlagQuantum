@@ -6,9 +6,10 @@ from collections import Counter, OrderedDict, deque
 from collections.abc import Callable
 from concurrent.futures import Future
 from functools import cached_property
+from importlib import import_module
 from threading import Lock
 from time import perf_counter_ns
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -180,8 +181,9 @@ class _Program:
     @cached_property
     def frame_plan(self) -> Any:
         try:
-            from flagquantum.simulation.stabilizer import _embedded_stim
-
+            _embedded_stim = import_module(
+                "flagquantum.simulation.stabilizer._embedded_stim"
+            )
             prepare = _embedded_stim.prepare_rounds
         except (ImportError, AttributeError) as exc:
             raise CapabilityError(
@@ -331,9 +333,10 @@ class _Probe:
         self._fused = program.backend == "fused"
         if self._fused:
             plan = program.frame_plan
-            from flagquantum.qec.decoders import _sparse_blossom
-            from flagquantum.simulation.stabilizer import _embedded_stim
-
+            _sparse_blossom = import_module("flagquantum.qec.decoders._sparse_blossom")
+            _embedded_stim = import_module(
+                "flagquantum.simulation.stabilizer._embedded_stim"
+            )
             self._cursor = _embedded_stim.start_frame(plan, shots, seed)
             self._step = _sparse_blossom.advance_frame
         else:
@@ -402,7 +405,7 @@ class _Probe:
         if faults:
             self.counts["injected_paulis"] += len(faults)
         self.offset += rounds
-        return self.decoder._update(stats)
+        return cast(bytes, self.decoder._update(stats))
 
     def advance(self, rounds: int, faults: dict[int, list[tuple[str, int]]]) -> None:
         import stim
@@ -451,8 +454,7 @@ class _Probe:
         self.counts["nonzero_predictions"] += int(predicted.any(axis=1).sum())
         self.counts["residual_blocks"] += int((predicted ^ actual).any(axis=1).sum())
         if self._idle is not None:
-            from flagquantum.qec.decoders import _sparse_blossom
-
+            _sparse_blossom = import_module("flagquantum.qec.decoders._sparse_blossom")
             state = self.decoder.cache.local
             _sparse_blossom.clear_corrections(state.native)
             self._idle.append(state.native)

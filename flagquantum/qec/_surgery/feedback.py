@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 import torch
 from numpy.typing import NDArray
@@ -51,7 +53,7 @@ def _inject(
     state[:] = np.where(one[:, None], state * resources[:, 1 - bit], zero)
     state /= np.linalg.norm(state, axis=1, keepdims=True)
     _fault(state, mask, errors)
-    return one ^ ((errors & 8) != 0)
+    return cast(NDArray[np.bool_], one ^ ((errors & 8) != 0))
 
 
 def _distill(

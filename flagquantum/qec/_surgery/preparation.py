@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import numpy as np
 
@@ -57,4 +57,4 @@ def _prepare(
         extra = native_bytes(value) if native_bytes is not None else 0
         return _Prepared(value, _storage((key, value)) + extra)
 
-    return _preparations.get(key, create).value
+    return cast(_T, _preparations.get(key, create).value)

@@ -70,7 +70,7 @@ def _schedule(
     ops = dag.program.instructions
     pending = []
     children: list[list[int]] = [[] for _ in ops]
-    ends = []
+    ends: list[int] = []
     ordinary: list[int] = []
     injections: list[int] = []
     running: list[tuple[int, int]] = []

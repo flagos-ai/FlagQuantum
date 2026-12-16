@@ -29,7 +29,9 @@ class _Register:
         self.checks = _geometry(d, "")[0][: self.n - 1]
         self.ids = {(a, frozenset(w)): i for i, (a, w) in enumerate(self.checks)}
         self.history: dict[tuple[int, int], set[int]] = {}
-        self.frame = {(q, a): set() for q in range(width + 1) for a in "XZ"}
+        self.frame: dict[tuple[int, str], set[int]] = {
+            (q, a): set() for q in range(width + 1) for a in "XZ"
+        }
         if initialize:
             for q in range(width):
                 self.prepare(q, "Z")

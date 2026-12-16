@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -148,7 +148,7 @@ class _Proof:
             safe &= cost > limit
         # Two sides of a triangle can always be replaced by the third,
         # preserving detector and logical parity and leaving at most three.
-        return safe | triangle
+        return cast(NDArray[np.bool_], safe | triangle)
 
 
 def _certify_eight(
@@ -183,7 +183,7 @@ def _certify_eight(
 def _products(totals: _Weights, words: _Ids | NDArray[np.uint16]) -> _Weights:
     """Multiply in edge order without materializing a four-column weight array."""
     a, b, c, d = words.T
-    return totals[a] * totals[b] * totals[c] * totals[d]
+    return cast(_Weights, totals[a] * totals[b] * totals[c] * totals[d])
 
 
 def _cdf(eight: _Eight, words: NDArray[np.uint16]) -> _Weights:

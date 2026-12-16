@@ -37,7 +37,8 @@ def _partition(plan: dict[str, Any]) -> tuple[list[int], list[int]]:
     for q in range(len(parent)):
         groups.setdefault(root(q), []).append(q)
     # Keep disconnected components contiguous to avoid unnecessary routing.
-    stabilizer, mps = [], []
+    stabilizer: list[int] = []
+    mps: list[int] = []
     for key, wires in groups.items():
         (mps if key in magic else stabilizer).extend(wires)
     return stabilizer, mps

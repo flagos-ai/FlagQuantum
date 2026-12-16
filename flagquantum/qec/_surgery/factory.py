@@ -10,7 +10,7 @@ from flagquantum.qec.resources.error_model import SurfaceCodeScheme
 
 def _sample_factory(
     plan: dict[str, Any], shots: int, seed: int, noise: float, pooled: bool = False
-):
+) -> tuple[dict[str, Any], dict[int, np.ndarray]]:
     levels = plan["factory_levels"]
     if levels and (len(levels) > 1 or pooled):
         from flagquantum.qec._surgery.pipeline import _sample_pipeline

@@ -168,7 +168,7 @@ def _paths(circuit: stim.Circuit, model: stim.DetectorErrorModel) -> list[_Path]
     ).flattened():
         if op.type != "error":
             continue
-        det = []
+        det: list[int] = []
         mask = 0
         for t in [*op.targets_copy(), None]:
             if t is None or t.is_separator():
