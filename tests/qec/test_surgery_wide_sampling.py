@@ -637,19 +637,44 @@ def test_hh_six_fault_crossing_with_unselected_horizontal_edge() -> None:
     assert np.all(projected >= 0) and np.unique(projected).size == 12
     assert not law._chain(projected).any()
     np.testing.assert_array_equal((law.steps[projected] == 11).sum(axis=1), [1, 0])
-    packed = np.bitwise_xor.reduce(effects[selected], axis=1)
-    np.testing.assert_array_equal(packed[0, :-1], packed[1, :-1])
-    assert packed[0, -1] ^ packed[1, -1] == 2
+    # A seventh invisible mechanism preserves the six-edge outcome.
+    # A parallel mechanism cancels an edge, leaving five. A fresh target
+    # edge preserves the common syndrome and opposite labels of the pair.
+    invisible = int(np.flatnonzero(law.ids == -1)[0])
+    parallel = []
+    for row in selected:
+        matches = np.isin(law.ids, law.ids[row])
+        matches[row] = False
+        parallel.append(int(np.flatnonzero(matches)[0]))
+    fresh = int(np.flatnonzero((law.ids >= 0) & ~np.isin(law.ids, projected))[0])
+    seven = np.column_stack(
+        (np.tile(selected, (3, 1)), [invisible, invisible, *parallel, fresh, fresh])
+    )
+    assert np.all(np.diff(np.sort(seven, axis=1), axis=1) > 0)
+    odd_counts = []
+    for row in law.ids[seven]:
+        counts = np.bincount(row[row >= 0])
+        odd_counts.append(int(np.count_nonzero(counts % 2)))
+    assert odd_counts == [6, 6, 5, 5, 7, 7]
+    packed = np.vstack(
+        [np.bitwise_xor.reduce(effects[group], axis=1) for group in (selected, seven)]
+    )
+    for i in (0, 2, 6):
+        np.testing.assert_array_equal(packed[i, :-1], packed[i + 1, :-1])
+        assert packed[i, -1] ^ packed[i + 1, -1] == 2
+    layout.decoder_workers = 1
+    layout.decoder_pool = None
+    mask = np.zeros((9, len(rates)), dtype=np.uint8)
+    mask[np.arange(1, 3)[:, None], selected] = 1
+    mask[np.arange(3, 9)[:, None], seven] = 1
+    bits = np.packbits(mask, axis=1, bitorder="little")
+    frame = layout._replay_flips(plan, events, bits, [0])()
+    flips = frame[1:, 0] ^ frame[0, 0]
+    np.testing.assert_array_equal(flips[:6], [0, 1, 0, 1, 0, 0])
+    assert flips[6] != flips[7]
     for backend in ("native", "pymatching"):
-        decoder = _Stream(graph, 2, 100, 1, backend=backend)
+        decoder = _Stream(graph, len(packed), 100, 1, backend=backend)
         predicted = decoder.decode_packed_record(
             packed[:, :-1].copy(), program.detector_widths
         )
-        np.testing.assert_array_equal(predicted[:, 1] ^ (packed[:, -1] >> 1), [0, 1])
-    layout.decoder_workers = 1
-    layout.decoder_pool = None
-    mask = np.zeros((3, len(rates)), dtype=np.uint8)
-    mask[np.arange(1, 3)[:, None], selected] = 1
-    bits = np.packbits(mask, axis=1, bitorder="little")
-    frame = layout._replay_flips(plan, events, bits, [0])()
-    np.testing.assert_array_equal(frame[:, 0] ^ frame[0, 0], [0, 0, 1])
+        np.testing.assert_array_equal(predicted[:, 1] ^ (packed[:, -1] >> 1), flips)
