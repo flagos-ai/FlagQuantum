@@ -4,10 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import TracebackType
+from typing import Any
 
 import torch
 from torch import Tensor
 
+from flagquantum.compute.local import get_platform_runtime
+from flagquantum.compute.local.pytorch import (
+    create_cuda_graph,
+    cuda_current_stream,
+    cuda_device_context,
+    cuda_event_query,
+    cuda_event_record,
+    cuda_graph_context,
+    cuda_stream_context,
+)
 from flagquantum.errors import CapabilityError
 from flagquantum.qec.decoders import _batch_bp as bp
 from flagquantum.qec.decoders._osd_cuda import PAGE_OVERFLOW, _library
@@ -75,9 +86,10 @@ class _Slot:
 
     def __init__(self, plan: bp.BPPlan, batch: int, audit: bool) -> None:
         dev = plan._priors.device
-        self.stream = torch.cuda.Stream(device=dev)
-        self.stream.wait_stream(torch.cuda.current_stream(dev))
-        self.done = torch.cuda.Event()
+        platform = get_platform_runtime("cuda")
+        self.stream: Any = platform.stream(dev)
+        self.stream.wait_stream(cuda_current_stream(dev))
+        self.done: Any = platform.event(dev)
         self.busy = False
         self.host = torch.empty(
             (batch, plan._graph.num_detectors),
@@ -85,13 +97,13 @@ class _Slot:
             device="cpu",
             pin_memory=True,
         )
-        self.graph = torch.cuda.CUDAGraph()
-        with torch.cuda.stream(self.stream):
+        self.graph = create_cuda_graph()
+        with cuda_stream_context(self.stream):
             self.bits = torch.zeros_like(self.host, device=dev)
             # Initialize Triton, CUDA library handles and allocator before capture.
             _fixed(plan, self.bits, audit)
         self.stream.synchronize()
-        with torch.cuda.graph(self.graph, stream=self.stream):
+        with cuda_graph_context(self.graph, self.stream):
             self.outputs = _fixed(plan, self.bits, audit)
         self.buffers = tuple(
             torch.empty_like(v, device="cpu", pin_memory=True) for v in self.outputs
@@ -99,12 +111,12 @@ class _Slot:
 
     def enqueue(self, rows: Tensor) -> None:
         self.host.copy_(rows)
-        with torch.cuda.stream(self.stream):
+        with cuda_stream_context(self.stream):
             self.bits.copy_(self.host, non_blocking=True)
             self.graph.replay()
             for dst, src in zip(self.buffers, self.outputs, strict=True):
                 dst.copy_(src, non_blocking=True)
-            self.done.record(self.stream)
+            cuda_event_record(self.done, self.stream)
         self.busy = True
 
 
@@ -117,7 +129,7 @@ class Ticket:
         self._plan = plan
 
     def ready(self) -> bool:
-        return self._slot is None or self._slot.done.query()
+        return self._slot is None or cuda_event_query(self._slot.done)
 
     def result(self) -> HostBatch:
         batch, status = self._collect()
@@ -144,7 +156,7 @@ class Ticket:
             # The original input is still owned by this slot. Only failed
             # shots need a full GPU matrix, one at a time, outside capture.
             for i in (status == PAGE_OVERFLOW).nonzero().flatten().tolist():
-                with torch.cuda.stream(slot.stream):
+                with cuda_stream_context(slot.stream):
                     replay = _fixed(
                         self._plan, slot.bits[i : i + 1], bool(extra), retry=True
                     )
@@ -179,7 +191,7 @@ class CudaPipeline:
         self._plan = plan
         self._slots: list[_Slot] = []
         self._shape = (batch, plan._graph.num_detectors)
-        with torch.cuda.device(plan._priors.device):
+        with cuda_device_context(plan._priors.device):
             self._slots = [_Slot(plan, batch, audit) for _ in range(depth)]
 
     def submit(self, rows: Tensor) -> Ticket:
@@ -195,7 +207,7 @@ class CudaPipeline:
             raise ValueError(f"expected CPU bool syndromes of shape {self._shape}")
         for slot in self._slots:
             if not slot.busy:
-                with torch.cuda.device(self._plan._priors.device):
+                with cuda_device_context(self._plan._priors.device):
                     slot.enqueue(rows)
                 return Ticket(slot, self._plan)
         raise RuntimeError("pipeline full: collect a ticket before submitting")

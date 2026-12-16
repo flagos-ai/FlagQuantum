@@ -92,8 +92,12 @@ class AdaptiveDecoder(RealtimeDecoder):
             samples[self.last_unresolved].append(elapsed)
         rate = len(samples[1]) / len(rows)
         costs: dict[tuple[Device, int], float] = {}
-        for device, lane in (("cuda", self._gpu), ("npu", self._npu)):
-            if lane is None:
+        lanes: tuple[tuple[Device, bool], tuple[Device, bool]] = (
+            ("cuda", self._gpu is not None),
+            ("npu", self._npu is not None),
+        )
+        for device, available in lanes:
+            if not available:
                 continue
             sizes = self._sizes if device == "npu" else (self._small_batch, self.batch)
             for size in sizes:

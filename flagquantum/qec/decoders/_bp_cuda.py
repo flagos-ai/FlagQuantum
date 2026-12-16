@@ -2,26 +2,40 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any, Protocol, cast
+
 import torch
 import triton
 import triton.language as tl
 from torch import Tensor
 
+from flagquantum.compute.local.pytorch import cuda_device_context
 
-@triton.jit
+
+class _Kernel(Protocol):
+    """A Triton kernel launched by indexing its execution grid."""
+
+    def __getitem__(self, grid: Any, /) -> Callable[..., Any]: ...
+
+
+_jit = cast(Callable[[Callable[..., Any]], _Kernel], triton.jit)
+
+
+@_jit
 def _exclude(
-    tangent,
-    signs,
-    logs,
-    offsets,
-    output,
-    sums,
-    width,
-    checks,
+    tangent: Any,
+    signs: Any,
+    logs: Any,
+    offsets: Any,
+    output: Any,
+    sums: Any,
+    width: int,
+    checks: int,
     syndrome: tl.constexpr,
     has_tails: tl.constexpr,
     block: tl.constexpr,
-):
+) -> None:
     # One lane per target edge. Broadcast the same source edge to all
     # lanes and consume neighbors in check order, including exact zeros.
     check = tl.program_id(0)
@@ -65,7 +79,7 @@ def check_messages(
     logs = None if tails is None else tails.clamp_max_(0.25).mul_(-2).log1p_()
     sums = None if logs is None else torch.empty_like(logs)
     block = min(128, max(32, triton.next_power_of_2(degree)))
-    with torch.cuda.device(tangent.device):
+    with cuda_device_context(tangent.device):
         for start in range(0, len(tangent), 65535):
             end = min(start + 65535, len(tangent))
             grid = (len(offsets) - 1, end - start, triton.cdiv(degree, block))

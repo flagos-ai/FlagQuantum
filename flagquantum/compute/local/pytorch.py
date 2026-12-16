@@ -7,12 +7,12 @@ import os
 import sys
 from _thread import LockType
 from collections.abc import Callable, Iterable
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
-from typing import Protocol
+from typing import Any, Protocol
 
 import torch
 
@@ -355,6 +355,60 @@ def cuda_current_stream(device: torch.device) -> torch.cuda.Stream:
 def cuda_stream_is_capturing(device: torch.device) -> bool:
     with torch.cuda.device(device):
         return torch.cuda.is_current_stream_capturing()
+
+
+def cuda_device_count() -> int:
+    """Return the visible CUDA device count through the platform adapter."""
+    count_devices: Callable[[], int] = torch.cuda.device_count
+    return count_devices()
+
+
+def cuda_device_context(device: torch.device) -> AbstractContextManager[None]:
+    """Select the PyTorch device for a direct accelerator operation."""
+    make_context: Callable[[torch.device], AbstractContextManager[None]] = (
+        torch.cuda.device
+    )
+    return make_context(device)
+
+
+def cuda_stream_context(stream: Any) -> AbstractContextManager[None]:
+    """Select a PyTorch CUDA stream for a scoped launch sequence."""
+    make_context: Callable[[Any], AbstractContextManager[None]] = torch.cuda.stream
+    return make_context(stream)
+
+
+def cuda_graph_context(graph: Any, stream: Any) -> AbstractContextManager[None]:
+    """Capture operations into a CUDA graph on the selected stream."""
+    make_context: Callable[..., AbstractContextManager[None]] = torch.cuda.graph
+    return make_context(graph, stream=stream)
+
+
+def create_cuda_graph() -> Any:
+    """Construct one reusable CUDA graph through the platform adapter."""
+    create_graph: Callable[[], Any] = torch.cuda.CUDAGraph
+    return create_graph()
+
+
+def cuda_stream_handle(stream: Any) -> int:
+    """Return the raw stream handle expected by native decoder kernels."""
+    return int(stream.cuda_stream)
+
+
+def cuda_current_stream_handle(device: torch.device) -> int:
+    """Return the current stream handle expected by native decoder kernels."""
+    return cuda_stream_handle(cuda_current_stream(device))
+
+
+def cuda_event_query(event: Any) -> bool:
+    """Return whether a CUDA event has completed."""
+    query: Callable[[], bool] = event.query
+    return query()
+
+
+def cuda_event_record(event: Any, stream: Any) -> None:
+    """Record a CUDA event on a stream."""
+    record: Callable[[Any], None] = event.record
+    record(stream)
 
 
 @dataclass(frozen=True)

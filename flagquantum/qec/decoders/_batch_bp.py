@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 import torch
 from torch import Tensor
 
+from flagquantum.compute.local import get_platform_runtime
+from flagquantum.compute.local.pytorch import cuda_device_count
 from flagquantum.errors import CapabilityError
 from flagquantum.qec.decoders.belief_propagation import (
     _CLIP,
@@ -138,9 +140,10 @@ def prepare_bp(
     elif target.type == "cuda":
         if kernel != "native" or precision not in (torch.float32, torch.float64):
             raise CapabilityError("CUDA requires native FP32 or FP64")
-        if not torch.cuda.is_available():
+        cuda_platform = get_platform_runtime("cuda")
+        if not cuda_platform.is_available():
             raise CapabilityError("CUDA is unavailable")
-        if target.index is not None and target.index >= torch.cuda.device_count():
+        if target.index is not None and target.index >= cuda_device_count():
             raise CapabilityError(f"CUDA device {target} is unavailable")
     elif target.type == "mps" and target.index in (None, 0):
         if kernel != "native" or precision != torch.float32:
@@ -249,23 +252,31 @@ def prepare_bp(
         _graph=graph,
         _osd_solver=solver,
         osd_workers=workers,
-        _offsets=_indices(list(accumulate(map(len, graph.checks), initial=0)))
-        if fuse_checks
-        else None,
+        _offsets=(
+            _indices(list(accumulate(map(len, graph.checks), initial=0)))
+            if fuse_checks
+            else None
+        ),
         _pack_four=graph.num_detectors <= 65535
         and all(len(col) <= 4 for col in graph.columns),
-        _osd_columns=torch.tensor(
-            [k for col in graph.columns for k in col], dtype=torch.int32, device=target
-        )
-        if target.type == "cuda"
-        else None,
-        _osd_starts=torch.tensor(
-            list(accumulate(map(len, graph.columns), initial=0)),
-            dtype=torch.int32,
-            device=target,
-        )
-        if target.type == "cuda"
-        else None,
+        _osd_columns=(
+            torch.tensor(
+                [k for col in graph.columns for k in col],
+                dtype=torch.int32,
+                device=target,
+            )
+            if target.type == "cuda"
+            else None
+        ),
+        _osd_starts=(
+            torch.tensor(
+                list(accumulate(map(len, graph.columns), initial=0)),
+                dtype=torch.int32,
+                device=target,
+            )
+            if target.type == "cuda"
+            else None
+        ),
         _max_degree=max(groups, default=0),
         decoder=decoder,
         _osd_order=osd_order,
@@ -717,8 +728,9 @@ def _route_capacity(
 
 def _cuda_capacity(plan: BPPlan, failed: int, threshold: int | None) -> int:
     device = plan._priors.device
-    free, _ = torch.cuda.mem_get_info(device)
-    reusable = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+    memory = get_platform_runtime("cuda").memory_snapshot(device)
+    free = memory.free_bytes or 0
+    reusable = (memory.reserved_bytes or 0) - (memory.allocated_bytes or 0)
     # Leave headroom for allocator fragmentation and concurrent workloads.
     return _route_capacity(plan, failed, threshold, (free + reusable) * 4 // 5)
 
@@ -748,7 +760,7 @@ def decode(
     target = plan._priors.device
     output = target if output_device is None else torch.device(output_device)
     if target.type == "cuda" and output == torch.device("cuda"):
-        output = torch.device("cuda", torch.cuda.current_device())
+        output = target
     if syndromes.device != target or output not in (target, torch.device(target.type)):
         raise CapabilityError("batch BP input and output must match the plan device")
     if syndromes.layout != torch.strided or not syndromes.is_contiguous():

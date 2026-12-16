@@ -190,6 +190,7 @@ class ConcurrentDecoder:
         if _choose_npu(
             count, slack_ns, self._cpu_ns, len(self._cpu), cpu is not None, cost
         ):
+            assert self._npu is not None
             lane = self._npu
             pool = self._device
         elif cpu is not None:

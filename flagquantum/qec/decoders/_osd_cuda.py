@@ -5,11 +5,15 @@ from __future__ import annotations
 import ctypes
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 from torch import Tensor
 
+from flagquantum.compute.local.pytorch import (
+    cuda_current_stream_handle,
+    cuda_device_context,
+)
 from flagquantum.errors import CapabilityError
 
 if TYPE_CHECKING:
@@ -27,18 +31,25 @@ def _library() -> ctypes.CDLL:
     if not hasattr(lib, "detector_forward") or not hasattr(lib, "detector_solve"):
         raise CapabilityError("rebuild _osd_kernels.so for detector-space OSD")
     ptr = ctypes.c_void_p
-    lib.detector_forward.argtypes = [ptr] + [ctypes.c_int] * 4 + [ptr] * 11
-    lib.detector_solve.argtypes = [ptr] + [ctypes.c_int] * 3 + [ptr] * 8
+    detector_forward: list[Any] = [ptr] + [ctypes.c_int] * 4 + [ptr] * 11
+    detector_solve: list[Any] = [ptr] + [ctypes.c_int] * 3 + [ptr] * 8
+    lib.detector_forward.argtypes = detector_forward
+    lib.detector_solve.argtypes = detector_solve
     if hasattr(lib, "hybrid_forward"):
-        lib.hybrid_forward.argtypes = [ptr] + [ctypes.c_int] * 4 + [ptr] * 14
-        lib.hybrid_solve.argtypes = [ptr] + [ctypes.c_int] * 4 + [ptr] * 10
-        lib.hybrid_retry.argtypes = [ptr] + [ctypes.c_int] * 3 + [ptr] * 5
+        hybrid_forward: list[Any] = [ptr] + [ctypes.c_int] * 4 + [ptr] * 14
+        hybrid_solve: list[Any] = [ptr] + [ctypes.c_int] * 4 + [ptr] * 10
+        hybrid_retry: list[Any] = [ptr] + [ctypes.c_int] * 3 + [ptr] * 5
+        lib.hybrid_forward.argtypes = hybrid_forward
+        lib.hybrid_solve.argtypes = hybrid_solve
+        lib.hybrid_retry.argtypes = hybrid_retry
     if hasattr(lib, "paged_forward"):
-        lib.paged_forward.argtypes = lib.hybrid_forward.argtypes
-        lib.paged_solve.argtypes = lib.hybrid_solve.argtypes + [ptr]
+        lib.paged_forward.argtypes = hybrid_forward
+        paged_solve: list[Any] = hybrid_solve + [ptr]
+        lib.paged_solve.argtypes = paged_solve
     if hasattr(lib, "parallel_solve"):
-        lib.parallel_solve.argtypes = lib.paged_solve.argtypes + [ptr]
-        lib.compact_forward.argtypes = lib.paged_forward.argtypes
+        parallel_solve: list[Any] = paged_solve + [ptr]
+        lib.parallel_solve.argtypes = parallel_solve
+        lib.compact_forward.argtypes = hybrid_forward
     return lib
 
 
@@ -82,10 +93,10 @@ def solve(
     overflow = None
     finite = beliefs.isfinite().all(dim=1)
     if d and m and b:
-        with torch.cuda.device(dev):
+        with cuda_device_context(dev):
             assert plan._osd_columns is not None and plan._osd_starts is not None
             lib = _library()
-            stream = torch.cuda.current_stream(dev).cuda_stream
+            stream = cuda_current_stream_handle(dev)
             w = (d + 31) // 32
             owners = rows.new_full((b, m), -1, dtype=torch.int32)
             leads = rows.new_full((b, d), -1, dtype=torch.int32)
@@ -232,7 +243,7 @@ def _hybrid(
     assert plan._osd_columns is not None and plan._osd_starts is not None
     cols = plan._osd_columns.data_ptr()
     starts = plan._osd_starts.data_ptr()
-    stream = torch.cuda.current_stream(rhs.device).cuda_stream
+    stream = cuda_current_stream_handle(rhs.device)
     if not 0 <= capacity <= (d if paged else d // b):
         raise ValueError("invalid OSD pool capacity")
     pool = leads.new_empty((b, max(1, capacity), 33) if paged else (d, w))
