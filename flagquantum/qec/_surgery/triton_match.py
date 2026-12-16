@@ -90,30 +90,43 @@ def _component(
     # With ten slots, pair slot 9 with each of 0..8 and substitute
     # slot 8 for its partner in the 105 patterns. Keeping each group
     # at 128 lanes avoids reserving a wide vector for small components.
+    # Twelve slots repeat this construction: remove slot 11 and its
+    # partner first, replacing that partner with slot 10 in the ten-slot
+    # matching. Each of the 11 * 9 * 105 matchings has a unique decomposition.
     optimum = tl.full((), inf, tl.int32)
     low = tl.full((), 0, tl.int32)
     high = tl.full((), 0, tl.int32)
     ambiguous = tl.full((), 0, tl.int1)
     difference = tl.full((), 0, tl.uint64)
     second = tl.full((), 0, tl.uint64)
-    for partner in range(9 if slots == 10 else 1):
+    groups: tl.constexpr = 99 if slots == 12 else 9 if slots == 10 else 1
+    for group in range(groups):
+        partner = group % 9
+        outer = group // 9
         costs = tl.full((lanes,), 0, tl.int32)
         x = tl.full((lanes,), 0, tl.int32)
         y = tl.full((lanes,), 0, tl.int32)
         ties = tl.full((lanes,), 0, tl.int32)
         repeated = tl.full((lanes,), 0, tl.int1)
         for k in tl.static_range(slots // 2):
-            if slots == 10 and k == 4:
-                a = tl.gather(nodes, pattern * 0 + partner, axis=0)
-                b = tl.gather(nodes, tl.full((lanes,), 9, tl.int32), axis=0)
+            if k == 5:
+                i = tl.full((lanes,), 0, tl.int32) + outer
+                j = tl.full((lanes,), 11, tl.int32)
             else:
-                i = tl.load(patterns + (2 * k) * 128 + pattern)
-                j = tl.load(patterns + (2 * k + 1) * 128 + pattern)
-                if slots == 10:
-                    i = tl.where(i == partner, 8, i)
-                    j = tl.where(j == partner, 8, j)
-                a = tl.gather(nodes, i, axis=0)
-                b = tl.gather(nodes, j, axis=0)
+                if k == 4:
+                    i = tl.full((lanes,), 0, tl.int32) + partner
+                    j = tl.full((lanes,), 9, tl.int32)
+                else:
+                    i = tl.load(patterns + (2 * k) * 128 + pattern)
+                    j = tl.load(patterns + (2 * k + 1) * 128 + pattern)
+                    if slots >= 10:
+                        i = tl.where(i == partner, 8, i)
+                        j = tl.where(j == partner, 8, j)
+                if slots == 12:
+                    i = tl.where(i == outer, 10, i)
+                    j = tl.where(j == outer, 10, j)
+            a = tl.gather(nodes, i, axis=0)
+            b = tl.gather(nodes, j, axis=0)
             valid = (a <= width) & (b <= width)
             edge = table + (a * (width + 1) + b) * 4
             cost = tl.load(edge, valid, 0)
@@ -227,12 +240,12 @@ def _match_rows(
             group = active & (components == root)
             n = tl.sum(group.to(tl.int32), 0)
             if not retry:
-                # A size overflow ends this pass. Only nine or ten
+                # A size overflow ends this pass. Only nine to twelve
                 # defects are eligible for a second pass on the device.
-                failure_code = tl.where((n > 8) & (n <= 10), -2, -1)
+                failure_code = tl.where((n > 8) & (n <= 12), -2, -1)
                 failed = failed | (n > 8)
             else:
-                failed = failed | (n > 10)
+                failed = failed | (n > 12)
             # Odd components get one boundary endpoint. Remaining padding
             # slots must pair only with one another at zero cost.
             selected = group | ((idx == width) & ((n % 2) == 1))
@@ -249,7 +262,11 @@ def _match_rows(
                 # Compact only the active slots instead of sorting the
                 # full window. All candidate lanes gather from this same vector.
                 rank = tl.cumsum(selected.to(tl.int32), 0)
-                if retry and n > 8:
+                if retry and (n > 10) and (n <= 12):
+                    u, v, _, _, unresolved = _component(
+                        selected, rank, idx, width, table, patterns, 12
+                    )
+                elif retry and n > 8:
                     u, v, _, _, unresolved = _component(
                         selected, rank, idx, width, table, patterns, 10
                     )

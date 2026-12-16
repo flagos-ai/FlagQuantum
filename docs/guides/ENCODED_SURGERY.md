@@ -2532,7 +2532,7 @@ print(report["decoder_records"], report["decoder_fallback_records"])
 
 Triton shares Metal's 32-defect window limit, native weight scale and
 checkpoint rules. The first kernel handles components of up to eight
-defects. If it encounters nine or ten defects, it marks that trajectory
+defects. If it encounters nine to twelve defects, it marks the trajectory
 for GPU replay. A second kernel on the same stream reads the markers
 and restarts only those rows from the original packed input. Replaying
 from the first window reconstructs earlier frame updates and detector
@@ -2546,11 +2546,17 @@ flag. Three to eight defects use the 105 perfect matchings on eight
 slots. Unused slots may pair only with each other. For nine or ten
 defects, Triton tries each of nine partners for the last slot and
 evaluates the same 105 patterns on the remaining eight slots. This
-covers all 945 matchings. Larger components retry on the CPU. Metal
-retains its eight-defect component limit.
+covers all 945 matchings. For eleven or twelve defects it first chooses
+one of eleven partners for slot 11, then matches the remaining ten
+slots. The kernel evaluates all 10,395 matchings in 99 groups using
+the same eight-slot pattern table. It compares costs and frame updates
+across groups, so equal-cost optima with conflicting frames remain
+unresolved. Larger components retry on the CPU. Metal retains its
+eight-defect component limit.
 
 A third Triton kernel revisits unresolved rows with multiple windows.
-It keeps up to three distinct minimum-cost frame updates, including
+This tie replay handles components with at most ten defects. It keeps
+up to three distinct minimum-cost frame updates, including
 observable labels and future detector toggles. Two paths can disagree
 at one window and still produce the same final prediction. Each incoming
 state advances independently. Equal states merge after each window.

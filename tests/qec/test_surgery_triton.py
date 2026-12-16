@@ -196,10 +196,12 @@ def _check_device(device: torch.device) -> None:
             for i in range(16)
         ),
     )
-    # Nine defects include a boundary endpoint. Eleven still overflow.
+    # Odd counts include a boundary endpoint. Thirteen still overflow.
     assert run(
-        chain, (16,), [[255, 0], [255, 1], [255, 3], [255, 7], [255, 15], [1, 0]]
-    ) == [1, 1, 1, -1, -1, 1]
+        chain,
+        (16,),
+        [[255, 0], [255, 1], [255, 3], [255, 7], [255, 15], [255, 31], [1, 0]],
+    ) == [1, 1, 1, 1, 1, -1, 1]
     # Mix resolved, oversized and replayable records in one launch.
     # A late large component must replay from the start, retaining the
     # observable parity contributed by the earlier window.
@@ -233,6 +235,18 @@ def _check_device(device: torch.device) -> None:
         + (DecodingGraphEdge((0, 9), 0.1, ()),),
     )
     assert run(cycle, (16,), [[255, 3], [255, 1]]) == [-1, -1]
+    # The two optimal twelve-cycle matchings have different partners
+    # for slot 11 and disagree on parity. Neither one may be preferred.
+    ring = DecodingGraph(
+        16,
+        1,
+        tuple(
+            DecodingGraphEdge((i, i + 1), 0.1, (0,) if i == 0 else ())
+            for i in range(11)
+        )
+        + (DecodingGraphEdge((0, 11), 0.1),),
+    )
+    assert run(ring, (16,), [[255, 15], [255, 7]]) == [-1, -1]
     separated = DecodingGraph(
         40,
         1,
@@ -397,15 +411,16 @@ def test_count_transfers_only_summary_and_retries(
 
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_each_ten_slot_pairing_can_win() -> None:
-    """Force each matching to be the unique optimum on ten active nodes."""
+@pytest.mark.parametrize(("slots", "expected"), [(10, 945), (12, 10395)])
+def test_each_pairing_can_win(slots: int, expected: int) -> None:
+    """Force each matching to be the unique optimum on the active nodes."""
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
     from flagquantum.qec._surgery.triton_match import _launch, _pairings, _patterns
 
-    matches = list(_pairings(tuple(range(10))))
-    assert len(matches) == 945
+    matches = list(_pairings(tuple(range(slots))))
+    assert len(matches) == expected
     # All other edges carry a conflict flag so omitting a winner forces
     # an observable retry. Diagonal slots store the common component ID.
     tables = np.zeros((len(matches), 17, 17, 4), dtype=np.int32)
@@ -417,7 +432,9 @@ def test_each_ten_slot_pairing_can_win() -> None:
         for i, j in zip(match[::2], match[1::2], strict=True):
             table[i, j] = table[j, i] = (1, int(i == 0), 0, 0)
     device = torch.device("cuda")
-    data = torch.tensor([[255, 3]], device=device, dtype=torch.uint8)
+    data = torch.tensor(
+        [[255, (1 << (slots - 8)) - 1]], device=device, dtype=torch.uint8
+    )
     plan = torch.tensor([2, 1, 1, 0, 16, 16, 0], device=device, dtype=torch.int32)
     patterns = _patterns(device)
     uploaded = torch.from_numpy(tables).to(device)
