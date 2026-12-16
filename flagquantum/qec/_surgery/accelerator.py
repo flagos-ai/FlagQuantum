@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from importlib import import_module
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -92,6 +93,48 @@ def _pairs(
         v = (b if view is None else end if b == right else view.targets[b]) - start
         adj[u].append((v, weight, mask))
         adj[v].append((u, weight, mask))
+    rows = _path_rows(adj)
+    table = rows[: size * size].reshape(size, size, 4)
+    # Remove the common boundary before finding independent components.
+    # Distinct defects never query a diagonal path, so store IDs there.
+    seen: set[int] = set()
+    for root in range(size - 1):
+        if root in seen:
+            continue
+        stack = [root]
+        while stack:
+            u = stack.pop()
+            if u in seen:
+                continue
+            seen.add(u)
+            table[u, u, 3] = root
+            stack.extend(v for v, _, _ in adj[u] if v != size - 1 and v not in seen)
+    return rows
+
+
+_Adjacency = list[list[tuple[int, int, int]]]
+
+
+def _path_rows(adj: _Adjacency) -> NDArray[np.int32]:
+    # Older optional extensions still support native replay without this builder.
+    try:
+        native = import_module("flagquantum.qec.decoders._sparse_blossom")
+    except ImportError:
+        return _python_paths(adj)
+    if not hasattr(native, "pair_paths"):
+        return _python_paths(adj)
+    arcs = [
+        (u, v, weight, mask) for u, edges in enumerate(adj) for v, weight, mask in edges
+    ]
+    packed = np.asarray(arcs, dtype=np.uint64).tobytes()
+    return np.frombuffer(native.pair_paths(len(adj), packed), dtype=np.int32).reshape(
+        -1, 4
+    )
+
+
+def _python_paths(adj: _Adjacency) -> NDArray[np.int32]:
+    """Portable reference for quantized paths and their frame differences."""
+    size = len(adj)
     table = np.zeros((size, size, 4), dtype=np.uint32)
     wide: dict[tuple[int, int], int] = {}
     for source in range(size):
@@ -138,20 +181,6 @@ def _pairs(
             np.asarray(parity, dtype="<u8").view("<u4").reshape(-1, 2)
         )
         table[source, :, 3].view(np.int32)[:] = delta
-    # Remove the common boundary before finding independent components.
-    # Distinct defects never query a diagonal path, so store IDs there.
-    seen: set[int] = set()
-    for root in range(size - 1):
-        if root in seen:
-            continue
-        stack = [root]
-        while stack:
-            u = stack.pop()
-            if u in seen:
-                continue
-            seen.add(u)
-            table[u, u, 3] = root
-            stack.extend(v for v, _, _ in adj[u] if v != size - 1 and v not in seen)
     rows = table.reshape(-1, 4)
     if wide:
         extra = np.zeros((len(wide), 4), dtype=np.uint32)
@@ -200,7 +229,8 @@ def _tables(
         if offset > limit:
             raise _TableLimitError("pair tables exceed the experimental memory limit")
         tables.append(table)
-    return np.concatenate(tables), np.asarray(plan, dtype=np.int32)
+    rows = tables[0] if len(tables) == 1 else np.concatenate(tables)
+    return rows, np.asarray(plan, dtype=np.int32)
 
 
 def _count_mask(
@@ -251,7 +281,7 @@ class _AcceleratorReplay(ABC):
         self.commit = commit
         self.cache = retry_cache if retry_cache is not None else _WindowCache(graph)
         self.device = self._prepare()
-        key = _TableKey(graph, tuple(widths), window, commit, self.device)
+        key = _TableKey.for_schedule(graph, tuple(widths), window, commit, self.device)
         self._table_key = key
         tables = _pair_tables.get(key, lambda: self._upload(host_tables))
         self._decisions: _Decisions | None = None

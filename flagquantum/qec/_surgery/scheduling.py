@@ -68,7 +68,7 @@ def _select(
         return _Route("no_accelerator")
     if device.type == "mps" and batch < 8192:
         return _Route("small_metal_batch")
-    key = _TableKey(graph, tuple(widths), window, commit, device)
+    key = _TableKey.for_schedule(graph, tuple(widths), window, commit, device)
     warm = _pair_tables.contains(key)
     if not warm and rows < 1048576:
         return _Route("cold_tables")

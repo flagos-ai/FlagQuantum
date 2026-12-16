@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
 
+import numpy as np
 import pytest
 import torch
 
@@ -183,3 +184,78 @@ def test_decision_table_retention_and_generation(
     assert not store.contains("first")
     qec.invalidate_surgery_cache(version=info["version"])
     assert store.info()["bytes"] == 0
+
+
+def test_final_only_schedule_reuses_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.qec._surgery import scheduling
+
+    class HostReplay(accelerator._TritonReplay):
+        def _prepare(self) -> torch.device:
+            return torch.device("cpu")
+
+    store = _PairCache()
+    monkeypatch.setattr(accelerator, "_pair_tables", store)
+    monkeypatch.setattr(scheduling, "_pair_tables", store)
+    monkeypatch.setattr(scheduling, "_candidate", lambda: torch.device("cpu"))
+    monkeypatch.setattr(accelerator, "_TritonReplay", HostReplay)
+    graph = DecodingGraph(
+        16, 1, (DecodingGraphEdge((0, 16), 0.1, (0,)), DecodingGraphEdge((8, 16), 0.1))
+    )
+    first = HostReplay(graph, (8, 8), 3, 1)
+    same = HostReplay(graph, (8, 8), 6, 4)
+    assert same.pairs is first.pairs and same.plan is first.plan
+    assert same.commit == 4 and same.window == 6
+    route = scheduling._select(graph, (8, 8), 5, 2, 65536, 2048)
+    assert route.reason == "cached_tables" and store.info()["hits"] == 2
+    assert HostReplay(graph, (8, 8), 2, 1).pairs is not first.pairs
+    with pytest.raises(ValueError, match="invalid window"):
+        HostReplay(graph, (8, 8), 3, 3)
+
+
+def test_native_paths_match_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    native = pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    if not hasattr(native, "pair_paths"):
+        pytest.skip("rebuild the native extension for pair paths")
+    rng = np.random.default_rng(210)
+    reference = accelerator._python_paths
+
+    def unexpected(adj: accelerator._Adjacency) -> None:
+        pytest.fail("unexpected fallback")
+
+    monkeypatch.setattr(accelerator, "_python_paths", unexpected)
+    for size in (1, 7, 16, 70):
+        for trial in range(8):
+            adj: accelerator._Adjacency = [[] for _ in range(size)]
+            for u in range(size):
+                for v in range(u):
+                    if rng.random() > 0.25:
+                        continue
+                    weight = (1 << 24) - 1 if trial == 0 else int(rng.integers(1, 5))
+                    mask = int(rng.bit_generator.random_raw())
+                    adj[u].append((v, weight, mask))
+                    adj[v].append((u, weight, mask))
+            np.testing.assert_array_equal(accelerator._path_rows(adj), reference(adj))
+    # Include disconnected nodes, multiple equal paths, high carry bits and overflow.
+    for count in (2, 3, 4):
+        adj = [[(1, 1, 1 << bit) for bit in (0, 1, 31, 63)[:count]], [], []]
+        np.testing.assert_array_equal(accelerator._path_rows(adj), reference(adj))
+
+
+def test_native_path_input_validation() -> None:
+    native = pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    if not hasattr(native, "pair_paths"):
+        pytest.skip("rebuild the native extension for pair paths")
+    for size, data in ((0, b""), (2001, b""), (2, b"x")):
+        with pytest.raises(ValueError, match="dimensions"):
+            native.pair_paths(size, data)
+    for edge in [(0, 2, 1, 0), (2, 0, 1, 0), (0, 1, 0, 0), (0, 1, 1 << 24, 0)]:
+        with pytest.raises(ValueError, match="edge"):
+            native.pair_paths(2, np.asarray(edge, dtype=np.uint64).tobytes())
+
+
+def test_optional_path_builder(monkeypatch: pytest.MonkeyPatch) -> None:
+    adj = [[(1, 2, 1)], [(0, 2, 1)]]
+    monkeypatch.setattr(accelerator, "import_module", lambda name: object())
+    np.testing.assert_array_equal(
+        accelerator._path_rows(adj), accelerator._python_paths(adj)
+    )

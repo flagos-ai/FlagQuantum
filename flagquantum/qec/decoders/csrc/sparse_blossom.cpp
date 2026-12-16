@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../../../simulation/stabilizer/csrc/frame_bridge.h"
+#include "pair_paths.h"
 #include "pymatching/sparse_blossom/matcher/mwpm.h"
 
 namespace {
@@ -1378,7 +1379,43 @@ PyObject* clear_corrections(PyObject*, PyObject* capsule) {
     Py_RETURN_NONE;
 }
 
+// Edges are directed (source, target, integer weight, frame) uint64 rows.
+PyObject* pair_paths(PyObject*, PyObject* args) {
+    int size;
+    const char* data;
+    Py_ssize_t length;
+    if (!PyArg_ParseTuple(args, "iy#", &size, &data, &length)) return nullptr;
+    using InputArc = std::array<uint64_t, 4>;
+    if (size < 1 || size > 2000 || length % sizeof(InputArc)) {
+        return PyErr_Format(PyExc_ValueError, "invalid pair table dimensions");
+    }
+    try {
+        std::vector<fq_pairs::Row> rows;
+        {
+            DetachedThread detached;
+            std::vector<std::vector<fq_pairs::Arc>> adj(size);
+            for (Py_ssize_t offset = 0; offset < length; offset += sizeof(InputArc)) {
+                InputArc edge;
+                std::memcpy(edge.data(), data + offset, sizeof(edge));
+                const auto [u, v, weight, mask] = edge;
+                if (u >= adj.size() || v >= adj.size() || !weight || weight > (1u << 24) - 1) {
+                    throw std::invalid_argument("invalid pair table edge");
+                }
+                adj[u].push_back({uint32_t(v), uint32_t(weight), mask});
+            }
+            rows = fq_pairs::paths(adj);
+        }
+        return PyByteArray_FromStringAndSize(
+            reinterpret_cast<const char*>(rows.data()), rows.size() * sizeof(fq_pairs::Row));
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    } catch (const std::exception& e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
 PyMethodDef methods[] = {
+    {"pair_paths", pair_paths, METH_VARARGS, "Compute packed accelerator paths and ambiguity tags."},
     {"clear_corrections", clear_corrections, METH_O, "Discard syndrome cache entries between VM jobs."},
     {"prewarm_stream", prewarm_stream, METH_VARARGS, "Compile a cacheable window prefix."},
     {"push_sparse", push_sparse, METH_VARARGS, "Push sorted shot and detector pairs."},

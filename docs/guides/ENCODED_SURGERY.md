@@ -2490,6 +2490,18 @@ state, native retries and counters. The cache key includes the full
 decoding graph (including probabilities and labels), ordered detector
 widths, window, commit and concrete device type and index. Equivalent
 graphs can share tables across seeds, batch sizes and pipeline settings.
+When the window strictly exceeds the number of rounds, only the final
+cut runs. Such schedules share a table for any valid commit size. A
+window equal to the number of rounds can still commit a prefix and
+keeps its own key. Automatic routing uses the same rule as replay.
+
+The optional native Sparse Blossom extension builds shortest-path
+tables on the CPU before upload. The builder releases the GIL during
+the search and preserves integer costs, frame differences and tie
+ordering. If the extension or its path builder is unavailable, the
+Python search constructs the same packed format. Rebuild the extension
+after upgrading to enable the faster builder. This optimization leaves
+the matching device, retry policy and Triton compilation unchanged.
 
 ```python
 info = qec.surgery_cache_info()

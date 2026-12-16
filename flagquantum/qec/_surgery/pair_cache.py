@@ -22,6 +22,21 @@ class _TableKey:
     commit: int
     device: torch.device
 
+    @classmethod
+    def for_schedule(
+        cls,
+        graph: DecodingGraph,
+        widths: tuple[int, ...],
+        window: int,
+        commit: int,
+        device: torch.device,
+    ) -> _TableKey:
+        # No intermediate cut can fire beyond the last round. Keep invalid
+        # schedules distinct so a warm hit cannot bypass their validation.
+        if 1 <= commit < window and window > len(widths):
+            window, commit = len(widths) + 1, 1
+        return cls(graph, widths, window, commit, device)
+
 
 @dataclass(frozen=True)
 class _DeviceTables:
