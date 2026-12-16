@@ -77,11 +77,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-          path: fq-ci-plan
+          # Self-hosted runners can retain a stale sparse-checkout lock across jobs.
+          path: fq-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}
           sparse-checkout: tools/ci
       - name: Select hardware validation from changed paths and labels
         id: select
-        working-directory: fq-ci-plan
+        working-directory: fq-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/pr_ci_plan.py --gpu
