@@ -352,7 +352,7 @@ def _advance(
         selected = group | ((idx == width) & ((n % 2) == 1))
         rank = tl.cumsum(selected.to(tl.int32), 0)
         lo, hi, delta, alternate, overflow = _component(
-            selected, rank, idx, width, table, packed, patterns, n, 10, True
+            selected, rank, idx, width, table, packed, patterns, n, 12, True
         )
         # Independent components combine by XOR, not by set union.
         extra = (
@@ -361,7 +361,7 @@ def _advance(
             & ((delta != difference) | (second != 0) | (alternate != 0))
         )
         second = second | alternate
-        failed = failed | overflow | extra | (n > 10)
+        failed = failed | overflow | extra | (n > 12)
         difference = difference | delta
         base = base ^ _frame(lo, hi)
         active = active & (~group)

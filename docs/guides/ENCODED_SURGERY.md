@@ -2575,7 +2575,7 @@ For multiple windows, a third Triton kernel revisits unresolved rows.
 A single cut has no later window in which distinct frames could merge.
 The host checks the plan length and skips compilation and launch of
 this kernel for single-cut plans without synchronizing the device.
-This tie replay handles components with at most ten defects. It keeps
+This tie replay handles components with at most twelve defects. It keeps
 up to three distinct minimum-cost frame updates, including
 observable labels and future detector toggles. Two paths can disagree
 at one window and still produce the same final prediction. Each incoming

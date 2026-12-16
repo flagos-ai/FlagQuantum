@@ -1015,3 +1015,37 @@ def test_fourteen_slot_outer_partners_and_conflicting_optima() -> None:
         _launch(data, torch.from_numpy(table).to(device), plan, patterns, 128).item()
         == -1
     )
+
+
+@pytest.mark.parametrize("defects", [11, 12, 13])
+def test_streaming_cycle_tie_replay(defects: int) -> None:
+    """Follow both optimal frames through a second cut, within the replay limit."""
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    from flagquantum.qec._surgery.triton_match import _launch, _patterns
+
+    device = torch.device("cuda")
+    patterns = _patterns(device)
+    data = torch.tensor(
+        [[255, (1 << (defects - 8)) - 1, 0]], dtype=torch.uint8, device=device
+    )
+    plan = torch.tensor(
+        [3, 1, 2, 0, 16, 16, 0, 16, 24, 24, 17 * 17],
+        dtype=torch.int32,
+        device=device,
+    )
+    first = np.zeros((17, 17, 4), dtype=np.int32)
+    first[:, :, 0] = 8
+    nodes = list(range(defects))
+    if defects % 2:
+        nodes.append(16)
+    # The two alternating cycle matchings differ by a detector toggle.
+    for i, j in zip(nodes, nodes[1:] + nodes[:1], strict=True):
+        first[i, j] = first[j, i] = (1, 2 if i == 0 else 0, 0, 0)
+    second = np.zeros((9, 9, 4), dtype=np.int32)
+    for flip in (0, 1):
+        second[0, 8] = second[8, 0] = (1, flip, 0, 0)
+        pairs = np.vstack((first.reshape(-1, 4), second.reshape(-1, 4)))
+        result = _launch(data, torch.from_numpy(pairs).to(device), plan, patterns, 128)
+        assert result.item() == (0 if defects <= 12 and not flip else -1)
