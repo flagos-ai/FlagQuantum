@@ -542,18 +542,44 @@ def test_hh_five_fault_logical_path(noise: float, flips: bool) -> None:
     ]
     effects = strata._effects(layout.models, len(rates))
     assert effects is not None
-    selected = np.zeros((32, model.num_errors), dtype=np.bool_)
-    for bit, signature in enumerate(signatures):
+
+    def mechanism(signature: tuple[int, ...]) -> int:
         effect = np.zeros(effects.shape[1] * 8, dtype=np.uint8)
         effect[list(signature)] = 1
         matches = np.all(effects == np.packbits(effect, bitorder="little"), axis=1)
-        index = np.flatnonzero(matches & (rates > 0))[0]
-        selected[:, index] = (np.arange(32) >> bit) & 1
+        return int(np.flatnonzero(matches & (rates > 0))[0])
+
+    selected = np.zeros((34, model.num_errors), dtype=np.bool_)
+    for bit, signature in enumerate(signatures):
+        selected[:32, mechanism(signature)] = (np.arange(32) >> bit) & 1
+
+    # The sixth-order geometry alone cannot certify either deterministic
+    # group. Add an invisible mechanism to the five faults, then try the
+    # six remaining edges of the same shortest path in a separate shot.
+    law = _build_wide(graph, model, rates, 6)
+    assert law is not None
+    invisible = mechanism((0, 6))
+    assert law.ids[invisible] == -1
+    selected[32] = selected[31]
+    selected[32, invisible] = True
+    complement = [
+        (2527, 2536, 2646, 2761),
+        (2586, 2597, 2598, 2705),
+        (2479, 2488, 2587, 2598),
+        (2468, 2479, 2578, 2587),
+        (2459, 2468, 2567, 2578),
+        (2448, 2459, 2567),
+    ]
+    selected[33, [mechanism(s) for s in complement]] = True
+    projected = law.ids[selected[33]]
+    assert len(set(projected)) == 6 and np.all(projected >= 0)
+    assert law._chain(projected[None, :]).item()
+    np.testing.assert_array_equal(selected[32:].sum(axis=1), [6, 6])
     syndromes, actual, _ = model.compile_sampler(seed=11).sample(
         len(selected), recorded_errors_to_replay=selected
     )
-    expected = np.zeros(32, dtype=np.bool_)
-    expected[-1] = flips
+    expected = np.zeros(len(selected), dtype=np.bool_)
+    expected[31:] = [flips, flips, not flips]
     for backend in ("native", "pymatching"):
         decoder = _Stream(graph, len(selected), 100, 1, backend=backend)
         offset = 0
