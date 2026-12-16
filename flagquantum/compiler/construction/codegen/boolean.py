@@ -270,7 +270,7 @@ class _Expansion:
 def _borrowed_output_gates(
     input_qubits: Sequence[int], output: Sequence[int], bits: _Bits, max_operations: int
 ) -> tuple[Instruction, ...]:
-    """XOR each shared monomial once, restoring all borrowed wires."""
+    """XOR each shared monomial once, restoring all borrowed qubits."""
     targets: dict[int, list[int]] = {}
     for target, terms in zip(reversed(output), bits, strict=True):
         for mask in terms:
@@ -349,7 +349,7 @@ def _best_polarity(bits: _Bits, support: int) -> tuple[int, _Bits]:
 
 def _product_schedule(
     products: dict[int, list[int]],
-    wires: Sequence[int],
+    qubits: Sequence[int],
     output: Sequence[int],
     scratch: tuple[int, ...],
     polarity: int,
@@ -357,11 +357,11 @@ def _product_schedule(
 ) -> _Schedule:
     """Share clean prefixes and borrow restored output bits for the remaining controls."""
     flips = tuple(
-        Instruction("x", (w,)) for i, w in enumerate(wires) if polarity >> i & 1
+        Instruction("x", (w,)) for i, w in enumerate(qubits) if polarity >> i & 1
     )
     terms = []
     for mask, indices in products.items():
-        controls = tuple(w for i, w in enumerate(wires) if mask >> i & 1)
+        controls = tuple(w for i, w in enumerate(qubits) if mask >> i & 1)
         if reverse:
             controls = controls[::-1]
         length = min(len(scratch), max(0, len(controls) - 2))
@@ -371,8 +371,8 @@ def _product_schedule(
         ladder = []
         if prefix:
             head = prefix[0]
-            for wire, target in zip(prefix[1:], scratch, strict=False):
-                ladder.append(Instruction("ccx", (head, wire, target)))
+            for qubit, target in zip(prefix[1:], scratch, strict=False):
+                ladder.append(Instruction("ccx", (head, qubit, target)))
                 head = target
             controls = (head, *controls[len(prefix) :])
         targets = [output[-1 - i] for i in indices]
@@ -386,7 +386,7 @@ def _product_schedule(
 
 def _choose_schedule(
     baseline: _Schedule,
-    wires: Sequence[int],
+    qubits: Sequence[int],
     output: Sequence[int],
     bits: _Bits,
     support: int,
@@ -409,7 +409,7 @@ def _choose_schedule(
         for count in range(max(0, width + 1 - len(output)), width + 1):
             for reverse in (False, True):
                 candidate = _product_schedule(
-                    products, wires, output, scratch[:count], flips, reverse
+                    products, qubits, output, scratch[:count], flips, reverse
                 )
                 if len(candidate[0]) > limit:
                     continue

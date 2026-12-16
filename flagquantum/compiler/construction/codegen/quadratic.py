@@ -85,7 +85,7 @@ def _plan(form: _Form) -> tuple[_Form, tuple[_Step, ...]]:
 def _scale(
     word: _Word, m: int, pad: _Word, dirty: _Word, gates: list[Instruction]
 ) -> _Word:
-    """Emit one low bit per step, retaining the quotient in the carry wires."""
+    """Emit one low bit per step, retaining the quotient in the carry qubits."""
     shift = (m & -m).bit_length() - 1
     m >>= shift
     if m == 1:

@@ -112,7 +112,7 @@ def _prefix_schedule(
     """Traverse sorted products, keeping common control prefixes live.
 
     Scratch i holds the AND of the first i+2 controls. Undo every
-    differing suffix before reusing its slots. Only output wires are
+    differing suffix before reusing its slots. Only output qubits are
     borrowed by the residual toggle, so the cached prefix survives it.
     """
     gates: list[Instruction] = []
@@ -140,7 +140,7 @@ def _prefix_schedule(
 
 
 def _borrowed_word(
-    wires: _Word, out: _Word, values: list[int], limit: int, scratch: _Word
+    qubits: _Word, out: _Word, values: list[int], limit: int, scratch: _Word
 ) -> _Plan | None:
     """Rank feasible prefix depths by exact CCX expansion cost, depth and space."""
     _subset_transform(values, xor=True)
@@ -150,7 +150,7 @@ def _borrowed_word(
             continue
         targets = tuple(q for i, q in enumerate(reversed(out)) if word >> i & 1)
         if targets:
-            controls = tuple(q for i, q in enumerate(wires) if mask >> i & 1)
+            controls = tuple(q for i, q in enumerate(qubits) if mask >> i & 1)
             terms.append((controls, targets))
     best: _Plan | None = None
     rank: tuple[int, int, int] | None = None
@@ -276,7 +276,7 @@ def _polynomial(
                 and 2 * len(affine.prefix) + len(affine.writes) <= borrow_limit
             ):
                 return affine
-        wires = tuple(q for word in roots.values() for q in word)
+        qubits = tuple(q for word in roots.values() for q in word)
         scratch = work[: width - 1]
         schedule = (
             windowed_xor(coefficients, out, scratch, borrow_limit) if scratch else None
@@ -289,16 +289,16 @@ def _polynomial(
                 schedule is None or _cx_cost(factored) < _cx_cost(schedule)
             ):
                 return _Plan("factored_polynomial", scratch, (), factored)
-            if schedule is None and len(wires) > 12 and scratch:
+            if schedule is None and len(qubits) > 12 and scratch:
                 rows = borrowed_rows_xor(coefficients, out, scratch, borrow_limit)
                 if rows is not None:
                     return _Plan("borrowed_rows_xor", scratch, (), rows)
-        if len(wires) <= 12:
-            values = [0] * (1 << len(wires))
+        if len(qubits) <= 12:
+            values = [0] * (1 << len(qubits))
             for controls, coefficient in coefficients.items():
-                values[sum(1 << wires.index(q) for q in controls)] = coefficient
+                values[sum(1 << qubits.index(q) for q in controls)] = coefficient
             _subset_transform(values, xor=False)
-            borrowed = _borrowed_word(wires, out, values, borrow_limit, work)
+            borrowed = _borrowed_word(qubits, out, values, borrow_limit, work)
             if borrowed is not None and (
                 schedule is None or _cx_cost(borrowed.writes) <= _cx_cost(schedule)
             ):
@@ -342,7 +342,7 @@ def _polynomial(
             )
         return _Plan("affine_accumulator", work[:size], tuple(gates), writes)
     # With an odd width leave the extra bit in the upper half. Its
-    # largest increment needs at most (block + 1) - 2 borrowed wires.
+    # largest increment needs at most (block + 1) - 2 borrowed qubits.
     base = 0 if direct else width
     block = min(width // 2, fresh_capacity - 1) if direct else width // 2
     size = base + block + 1
@@ -353,8 +353,8 @@ def _polynomial(
     # Short rows can propagate beyond the row buffer. Input words
     # are disjoint from the carry and accumulator and are restored by
     # the dirty ladder before the next partial product is computed.
-    dirty_wires = scratch + tuple(q for word in roots.values() for q in word)
-    if direct and width - block > len(dirty_wires) + 2:
+    dirty_qubits = scratch + tuple(q for word in roots.values() for q in word)
+    if direct and width - block > len(dirty_qubits) + 2:
         return None
     columns: list[list[_Word]] = [[] for _ in acc]
     for controls, coefficient in coefficients.items():
@@ -395,7 +395,9 @@ def _polynomial(
                 # be read before being flipped. The dirty ladder restores
                 # the row before the reverse sweep consumes it.
                 for i in reversed(range(stop, high)):
-                    gates.extend(_dirty_mcx((carry, *acc[stop:i]), acc[i], dirty_wires))
+                    gates.extend(
+                        _dirty_mcx((carry, *acc[stop:i]), acc[i], dirty_qubits)
+                    )
                 gates.extend(backward)
                 gates.extend(reversed(prepare))
             bound += added
