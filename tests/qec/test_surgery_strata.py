@@ -88,6 +88,24 @@ def test_binomial_gate_inversion(n: int, limit: int) -> None:
     )
 
 
+@pytest.mark.parametrize("cohorts", [1, 2])
+def test_simultaneous_pilot_limits_at_extreme_counts(cohorts: int) -> None:
+    """Charge both tails in each of six rates per independent pilot budget."""
+    alpha = 0.05 / (6 * cohorts)
+    for n in (10 * 512, 128 * 648, 128 * 6478):
+        zero = strata._interval(0, n, alpha)
+        full = strata._interval(n, n, alpha)
+        expected = -math.expm1(math.log(alpha / 2) / n)
+        assert zero[0] == 0 and full[1] == 1
+        assert zero[1] == pytest.approx(expected, rel=1e-11, abs=1e-16)
+        assert full[0] == pytest.approx(1 - expected, abs=1e-14)
+        one = strata._interval(1, n, alpha)
+        assert 0 < one[0] < zero[1] < one[1]
+        assert -math.expm1(n * math.log1p(-one[0])) == pytest.approx(
+            alpha / 2, rel=1e-11
+        )
+
+
 def test_weighted_binomial_bounds_at_tail_breakpoints() -> None:
     """Check both one-sided limits before combining unequal stratum weights."""
     sizes = (5, 8, 19)
