@@ -4,14 +4,17 @@ import importlib.util
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-import numpy as np
 import pytest
 import torch
 
-from flagquantum.errors import CapabilityError
-from flagquantum.qec.decoders import _batch_bp as bp
-from flagquantum.qec.decoders.belief_propagation import _ordered_statistics
-from flagquantum.qec.dem import DemError, DetectorErrorModel
+np = pytest.importorskip("numpy")
+
+from flagquantum.errors import CapabilityError  # noqa: E402
+from flagquantum.qec.decoders import _batch_bp as bp  # noqa: E402
+from flagquantum.qec.decoders.belief_propagation import (  # noqa: E402
+    _ordered_statistics,
+)
+from flagquantum.qec.dem import DemError, DetectorErrorModel  # noqa: E402
 
 pytestmark = pytest.mark.unit
 MODULE = "flagquantum.qec.decoders._native_osd"

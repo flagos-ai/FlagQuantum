@@ -1,9 +1,10 @@
 """Guard the shot denominator and observable semantics of the scorecard."""
 
-import numpy as np
 import pytest
 
-from examples.qec.decoder_scorecard import failures
+np = pytest.importorskip("numpy")
+
+from examples.qec.decoder_scorecard import failures  # noqa: E402
 
 
 def test_shot_failures() -> None:

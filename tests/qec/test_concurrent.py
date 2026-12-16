@@ -4,14 +4,18 @@ from importlib.util import find_spec
 from threading import Event
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
-from flagquantum.qec.decoders import _adaptive
-from flagquantum.qec.decoders import _batch_bp as bp
-from flagquantum.qec.decoders._concurrent import ConcurrentDecoder, _choose_npu
-from flagquantum.qec.decoders._realtime import Bits
-from flagquantum.qec.dem import DemError, DetectorErrorModel
+np = pytest.importorskip("numpy")
+
+from flagquantum.qec.decoders import _adaptive  # noqa: E402
+from flagquantum.qec.decoders import _batch_bp as bp  # noqa: E402
+from flagquantum.qec.decoders._concurrent import (  # noqa: E402
+    ConcurrentDecoder,
+    _choose_npu,
+)
+from flagquantum.qec.decoders._realtime import Bits  # noqa: E402
+from flagquantum.qec.dem import DemError, DetectorErrorModel  # noqa: E402
 
 pytestmark = pytest.mark.unit
 native = pytest.mark.skipif(

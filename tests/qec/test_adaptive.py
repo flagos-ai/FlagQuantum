@@ -2,13 +2,14 @@
 
 from importlib.util import find_spec
 
-import numpy as np
 import pytest
 
-from flagquantum.qec.decoders import _batch_bp as bp
-from flagquantum.qec.decoders._adaptive import AdaptiveDecoder, _pick
-from flagquantum.qec.decoders._realtime import Bits
-from flagquantum.qec.dem import DemError, DetectorErrorModel
+np = pytest.importorskip("numpy")
+
+from flagquantum.qec.decoders import _batch_bp as bp  # noqa: E402
+from flagquantum.qec.decoders._adaptive import AdaptiveDecoder, _pick  # noqa: E402
+from flagquantum.qec.decoders._realtime import Bits  # noqa: E402
+from flagquantum.qec.dem import DemError, DetectorErrorModel  # noqa: E402
 
 pytestmark = pytest.mark.unit
 native = pytest.mark.skipif(

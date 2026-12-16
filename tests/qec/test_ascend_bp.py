@@ -3,14 +3,17 @@
 import math
 from importlib.util import find_spec
 
-import numpy as np
 import pytest
 import torch
 
-from flagquantum.errors import CapabilityError
-from flagquantum.qec.decoders import _ascend_bp as ab
-from flagquantum.qec.decoders.belief_propagation import BeliefPropagationDecoder
-from flagquantum.qec.dem import DemError, DetectorErrorModel
+np = pytest.importorskip("numpy")
+
+from flagquantum.errors import CapabilityError  # noqa: E402
+from flagquantum.qec.decoders import _ascend_bp as ab  # noqa: E402
+from flagquantum.qec.decoders.belief_propagation import (  # noqa: E402
+    BeliefPropagationDecoder,
+)
+from flagquantum.qec.dem import DemError, DetectorErrorModel  # noqa: E402
 
 pytestmark = pytest.mark.unit
 native = pytest.mark.skipif(

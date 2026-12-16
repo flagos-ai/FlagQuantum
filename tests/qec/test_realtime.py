@@ -2,14 +2,18 @@
 
 from importlib.util import find_spec
 
-import numpy as np
 import pytest
 import torch
 
-from flagquantum.errors import CapabilityError
-from flagquantum.qec.decoders import _batch_bp as bp
-from flagquantum.qec.decoders._realtime import RealtimeDecoder, _use_cuda
-from flagquantum.qec.dem import DemError, DetectorErrorModel
+np = pytest.importorskip("numpy")
+
+from flagquantum.errors import CapabilityError  # noqa: E402
+from flagquantum.qec.decoders import _batch_bp as bp  # noqa: E402
+from flagquantum.qec.decoders._realtime import (  # noqa: E402
+    RealtimeDecoder,
+    _use_cuda,
+)
+from flagquantum.qec.dem import DemError, DetectorErrorModel  # noqa: E402
 
 pytestmark = pytest.mark.unit
 native = pytest.mark.skipif(
