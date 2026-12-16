@@ -241,3 +241,26 @@ def test_bound_width_operation_and_workspace_budgets_are_not_bypassed() -> None:
             max_workspace=0,
             max_qubits=40,
         )
+
+
+@pytest.mark.parametrize(
+    "expression, oracle",
+    [
+        ("(5*x+1)//(y+5)", lambda x, y: (5 * x + 1) // (y + 5)),
+        ("(2*x+3)%(y+2)", lambda x, y: (2 * x + 3) % (y + 2)),
+        ("x+2 if 3*x+y>=5 else y+4", lambda x, y: x + 2 if 3 * x + y >= 5 else y + 4),
+    ],
+)
+def test_shared_ladders_fit_bounded_outputs(expression, oracle) -> None:
+    function = definition(
+        "x:Output[QNum],y:Output[QNum],result:Output[QNum]",
+        "allocate(3,x)\nallocate(3,y)\nhadamard_transform(x)\nhadamard_transform(y)\n"
+        f"result |= {expression}",
+    )
+    program = synth.synthesize(function, max_qubits=18, max_operations=256)
+    joint = program.probabilities(fq.run(program), registers=("x", "y", "result"))
+    assert dict(joint) == pytest.approx(
+        {(x, y, oracle(x, y)): 1 / 64 for x in range(8) for y in range(8)}, abs=1e-12
+    )
+    with pytest.raises(synth.SynthesisError):
+        synth.synthesize(function, max_qubits=18, max_operations=16)
