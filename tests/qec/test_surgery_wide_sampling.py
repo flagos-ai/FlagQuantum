@@ -678,3 +678,31 @@ def test_hh_six_fault_crossing_with_unselected_horizontal_edge() -> None:
             packed[:, :-1].copy(), program.detector_widths
         )
         np.testing.assert_array_equal(predicted[:, 1] ^ (packed[:, -1] >> 1), flips)
+
+    # A 13-step crossing can fail only when all seven selected faults
+    # are present. Check each single deletion against the full replay.
+    crossing = (2761, 853, 862, 873, 882, 1002, 1015, 1133, 1144, 1157, 1166, 1057, 946)
+    faults = []
+    for step in (0, 4, 5, 6, 7, 8, 9):
+        effect = np.zeros(effects.shape[1] * 8, dtype=np.uint8)
+        effect[list(crossing[step : step + 2])] = 1
+        matches = np.all(effects == np.packbits(effect, bitorder="little"), axis=1)
+        faults.append(int(np.flatnonzero(matches & (rates > 0))[0]))
+    edges = law.ids[faults]
+    assert np.all(edges >= 0) and np.unique(edges).size == 7
+    mask.fill(0)
+    mask[1:, faults] = 1
+    mask[np.arange(2, 9), faults] = 0
+    bits = np.packbits(mask, axis=1, bitorder="little")
+    frame = layout._replay_flips(plan, events, bits, [0])()
+    expected = [1, 0, 0, 0, 0, 0, 0, 0]
+    np.testing.assert_array_equal(frame[1:, 0] ^ frame[0, 0], expected)
+    records = np.stack(
+        [np.bitwise_xor.reduce(effects[row.astype(bool)]) for row in mask[1:]]
+    )
+    for backend in ("native", "pymatching"):
+        decoder = _Stream(graph, len(records), 100, 1, backend=backend)
+        predicted = decoder.decode_packed_record(
+            records[:, :-1].copy(), program.detector_widths
+        )
+        np.testing.assert_array_equal(predicted[:, 1] ^ (records[:, -1] >> 1), expected)
