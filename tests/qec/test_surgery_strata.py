@@ -50,6 +50,43 @@ def test_overflow_mass_and_intervals() -> None:
     assert strata._interval(30, 30, 0.05) == pytest.approx((0.025 ** (1 / 30), 1))
 
 
+def test_weighted_binomial_bounds_at_tail_breakpoints() -> None:
+    """Check both one-sided limits before combining unequal stratum weights."""
+    sizes = (5, 8, 19)
+    alphas = (0.002, 0.004, 0.034)
+    weights = np.array([0.12, 0.18, 0.70])
+    ends = []
+    for n, alpha in zip(sizes, alphas, strict=True):
+        limits = np.array([strata._interval(k, n, alpha) for k in range(n + 1)])
+        assert np.all(np.diff(limits, axis=0) > 0)
+        for p in np.unique(limits):
+            mass = np.array(
+                [math.comb(n, k) * p**k * (1 - p) ** (n - k) for k in range(n + 1)]
+            )
+            # The closed interval includes its endpoints. The adjacent
+            # open ranges may lose an outcome at the breakpoint.
+            if p > 0:
+                assert mass[limits[:, 0] >= p].sum() <= alpha / 2 + 1e-12
+            if p < 1:
+                assert mass[limits[:, 1] <= p].sum() <= alpha / 2 + 1e-12
+        ends.append(limits)
+
+    counts = np.array(list(itertools.product(*(range(n + 1) for n in sizes))))
+    bounds = sum(
+        w * limits[k] for w, limits, k in zip(weights, ends, counts.T, strict=True)
+    )
+    for rates in ((0.0, 1.0, 0.0), (1e-7, 0.96, 0.5), (0.01, 0.99, 1.0)):
+        target = weights @ rates
+        probabilities = np.ones(len(counts))
+        for k, n, p in zip(counts.T, sizes, rates, strict=True):
+            probabilities *= (
+                np.array([math.comb(n, i) for i in k]) * p**k * (1 - p) ** (n - k)
+            )
+        assert math.isclose(float(probabilities.sum()), 1.0)
+        covered = (bounds[:, 0] <= target) & (target <= bounds[:, 1])
+        assert probabilities[covered].sum() >= 1 - sum(alphas) - 1e-12
+
+
 def test_exact_enumeration_uses_unequal_pattern_weights(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
