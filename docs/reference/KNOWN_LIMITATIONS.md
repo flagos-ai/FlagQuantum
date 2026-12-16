@@ -267,6 +267,10 @@ requires one deterministic two-observable lane, one GPU and a fixed budget
 through the leading order (five or six) with at most one further sampled
 order (six or seven). This extension uses the full conditional law and
 does not extend the proof. Certification depends on costs and window cuts.
+The split CUDA decoder also requires both projected views and ambiguity
+metadata to fit 4,000,000 rows. The distance-eleven two-Hadamard example
+fits at window 17 with commit 7. Window 13 with commit 3 exceeds the
+table limit even when the same low orders are certified.
 Native retries can transfer packed rows back to the CPU. The residual
 interval and unsampled tail remain relevant even with no observed failures.
 

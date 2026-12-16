@@ -95,9 +95,13 @@ def test_proof_requires_strict_margin_at_every_cut() -> None:
     assert _certified_order(lane, 5) == 3
 
 
-@pytest.mark.parametrize("d", [9, 11])
+@pytest.mark.parametrize(
+    "d,window,commit", [(9, 11, 3), (11, 24, 3), (11, 17, 7), (11, 13, 3)]
+)
 @pytest.mark.parametrize("cuda", [False, True])
-def test_real_path_and_complements(d: int, cuda: bool) -> None:
+def test_real_path_and_complements(
+    d: int, window: int, commit: int, cuda: bool
+) -> None:
     if cuda:
         if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
             pytest.skip("requires CUDA or ROCm")
@@ -111,9 +115,8 @@ def test_real_path_and_complements(d: int, cuda: bool) -> None:
 
     plan = _plan(d, gates=2)
     k = (d + 1) // 2
-    window = 24 if cuda and d == 11 else d + 2
     layout = strata._Layout(
-        plan, 2, 2040, 1e-8, window, 3, True, faults=(), trace=False
+        plan, 2, 2040, 1e-8, window, commit, True, faults=(), trace=False
     )
     layout.matching_backend = "native"
     layout.ideal = stim.Circuit()
@@ -140,11 +143,19 @@ def test_real_path_and_complements(d: int, cuda: bool) -> None:
         edge = rng.choice(np.flatnonzero(choices))
         vertex = law.end[edge]
         path.append(rng.choice(np.flatnonzero(law.ids == edge)))
-    replay = _TritonReplay(graph, program.detector_widths, window, 3) if cuda else None
+    if cuda and window == 13:
+        from flagquantum.qec._surgery.accelerator import _TableLimitError
+
+        with pytest.raises(_TableLimitError, match="memory limit"):
+            _TritonReplay(graph, program.detector_widths, window, commit)
+        return
+    replay = (
+        _TritonReplay(graph, program.detector_widths, window, commit) if cuda else None
+    )
     for count in (k - 1, k):
         selected = np.array(list(combinations(path, count)))
         packed = np.bitwise_xor.reduce(table[selected], axis=1)
-        decoder = _Stream(graph, len(selected), window, 3, backend="native")
+        decoder = _Stream(graph, len(selected), window, commit, backend="native")
         predicted = decoder.decode_packed_record(
             packed[:, :-1].copy(), program.detector_widths
         )
@@ -159,7 +170,7 @@ def test_real_path_and_complements(d: int, cuda: bool) -> None:
         shots_by_order=(1,) + (8,) * (k - 1) + (128,),
         window=window,
         decoder_device="cuda" if cuda else "cpu",
-        commit=3,
+        commit=commit,
         direct_five=True,
         direct_six=d == 11,
         seed=2041,
@@ -168,6 +179,13 @@ def test_real_path_and_complements(d: int, cuda: bool) -> None:
     for bit in (0, 1):
         r = qec.estimate_surgery_stratified(plan, expected=str(bit), **opts)
         assert r["triple_certificate"]["corrected_through"] == k - 1
+        if d == 11 and window == 17:
+            cuts = r["triple_certificate"]["lanes"][0]["windows"]
+            assert [cut["gap"] for cut in cuts] == [11, None]
+            if replay is not None:
+                assert replay._views is not None and replay._views.other is not None
+                assert len(replay.pairs) + len(replay._views.other.pairs) <= 4_000_000
+                assert replay.plan[3:6].tolist() == [0, 424, 1024]
         assert r["total_shots"] == 129
         assert all(
             row["shots"] == 0 and row["conditional_rate"] == bit
@@ -208,7 +226,7 @@ def test_single_window_pads_only_final_detector_byte() -> None:
     widths = (120,) * 23
     keep = np.tile(np.arange(120) % 2 == 0, len(widths))
     for mask in (keep, ~keep):
-        full = _Projection.build(mask, widths, single_window=True)
+        full = _Projection.build(mask, widths, align_after=range(0))
         streaming = _Projection.build(mask, widths)
         assert 2 * (len(full.sources) + 1) ** 2 <= 4_000_000
         assert 2 * (len(streaming.sources) + 1) ** 2 > 4_000_000
@@ -216,3 +234,16 @@ def test_single_window_pads_only_final_detector_byte() -> None:
         np.testing.assert_array_equal(full.sources[:1380], np.flatnonzero(mask))
         assert (full.sources[1380:] == -1).all()
         assert streaming.cuts[120] == 64
+
+
+def test_projection_masks_partial_window_end_without_moving_carry() -> None:
+    from flagquantum.qec._surgery.projection import _Projection
+
+    # Ten rounds, window seven and commit four. Only round four can
+    # start another window. The first right endpoint is inside a byte.
+    keep = np.tile(np.arange(8) < 3, 10)
+    view = _Projection.build(keep, (8,) * 10, align_after=range(4, 8, 4))
+    assert view.window(0, 32, 56) == (0, 16, 25)
+    assert view.window(32, 80, 80) == (16, 40, 40)
+    assert view.targets[32] == 16
+    np.testing.assert_array_equal(view.sources[view.sources >= 0], np.flatnonzero(keep))

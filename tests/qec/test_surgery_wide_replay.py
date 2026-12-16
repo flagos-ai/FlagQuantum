@@ -85,3 +85,32 @@ def test_wide_tie_uses_original_graph_then_cached_bit(
         packed
     )
     assert fresh.fallback == 0 and fresh._decisions is replay._decisions
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_streaming_window_masks_uncommitted_byte(
+    lane: tuple[DecodingGraph, tuple[int, ...], NDArray[np.uint8]],
+) -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    graph, widths, _ = lane
+    replay = _TritonReplay(graph, widths, 11, 6)
+    if widths[0] == 120:
+        # Each projected round contributes 60 bits. The next four bits
+        # in the last byte belong to the following round.
+        assert replay._views is not None
+        assert replay.plan[3:6].tolist() == [0, 360, 660]
+    rng = np.random.default_rng(2041)
+    bits = np.zeros((256, graph.num_detectors), dtype=np.uint8)
+    rows = np.arange(len(bits))
+    bits[rows[:, None], rng.integers(graph.num_detectors, size=(len(bits), 4))] = 1
+    for cut in (6, 11):
+        bits[rows, sum(widths[:cut]) + rows % 16 - 8] = 1
+    events = np.packbits(bits, axis=1, bitorder="little")
+    native = _Stream(graph, len(bits), 11, 6, backend="native")
+    expected = native.decode_packed_record(events, widths)
+    actual, retries = replay.decode(events)
+    assert retries < len(events)
+    np.testing.assert_array_equal(actual, expected)

@@ -2599,14 +2599,25 @@ experimental split-table path.
 
 The split path partitions the physical detector components into the
 components that can change observable 1 and their complement. Each
-round is compacted into a byte-aligned view, with padding for repeated
-traces of the virtual boundary. The two views are disjoint and together
+view keeps the original detector order. Only possible window starts
+and the end of the record need byte alignment. A window may end
+inside a byte because both matching passes mask out later bits.
+The two views are disjoint and together
 cover every physical detector. If either view would have an empty
 detector round, the split is rejected. The same 4,000,000-row budget is
 shared by both views. When the window exceeds the entire record, no
 intermediate cut is read. Each view then pads only its final byte.
 For 23 rounds of 60 detectors per view this reduces the two dense tables
 from 4,339,458 to 3,836,450 rows before ambiguity metadata.
+
+For the distance-eleven two-Hadamard example below, a streaming
+alternative is `window=17, commit=7`. The first cut commits seven
+rounds and the final cut decodes the remaining sixteen. In each view,
+the first 420 projected bits occupy 424 bits after alignment. The two
+windows span 1,024 and 960 bits. The shared dense requirement is
+`2 * (1025**2 + 961**2)` rows, plus ambiguity metadata. The table
+budget and certification are independent checks. A shorter window
+can require more tables because overlapping cuts repeat detectors.
 
 A full decode runs both projections on the current CUDA stream and XORs
 their final frame predictions. An ambiguity or unreachable matching in
@@ -2798,7 +2809,8 @@ width target. For staged runs the pool also accepts `tilted=True` or
 For a single deterministic two-observable lane, fixed budgets can
 extend the triple certificate. Use a two-Hadamard plan at distance nine
 or eleven and choose a window wide enough for the proof. The example
-uses a full record at distance eleven to fit the split CUDA tables.
+uses a full record at distance eleven. For the same circuit and noise,
+try `window=17, commit=7` for two cuts and check the certificate again.
 
 ```python
 d = plan["distance"]

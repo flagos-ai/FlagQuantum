@@ -319,11 +319,12 @@ class _AcceleratorReplay(ABC):
         remaining = 4_000_000
         other = None
         mask = np.packbits(keep, bitorder="little")
+        # A commit advances by exactly commit rounds. Long edges may
+        # postpone a cut, but cannot introduce another possible start.
+        last_start = len(self.widths) - self.window + self.commit
+        starts = range(self.commit, last_start + 1, self.commit)
         for selected in (~keep, keep):
-            # A final-only decode never indexes intermediate round cuts.
-            view = _Projection.build(
-                selected, self.widths, single_window=self.window > len(self.widths)
-            )
+            view = _Projection.build(selected, self.widths, align_after=starts)
             pairs, plan = _tables(
                 self.graph, self.widths, self.window, self.commit, view, limit=remaining
             )

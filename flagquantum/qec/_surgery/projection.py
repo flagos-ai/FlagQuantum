@@ -1,4 +1,4 @@
-"""Round-aligned detector views for independent CUDA matching components."""
+"""Window-aligned detector views for independent CUDA matching components."""
 
 from __future__ import annotations
 
@@ -47,13 +47,13 @@ class _Projection:
         keep: NDArray[np.bool_],
         widths: tuple[int, ...],
         *,
-        single_window: bool = False,
+        align_after: range | None = None,
     ) -> _Projection:
         sources: list[int] = []
         targets: dict[int, int] = {}
         cuts = {0: 0}
         left = 0
-        for width in widths:
+        for index, width in enumerate(widths, 1):
             right = left + width
             nodes = (np.flatnonzero(keep[left:right]) + left).tolist()
             if not nodes:
@@ -61,7 +61,9 @@ class _Projection:
             for node in nodes:
                 targets[node] = len(sources)
                 sources.append(node)
-            if not single_window or right == len(keep):
+            # Triton reads bytes relative to a window start. Its right
+            # edge is masked in bits and need not end on a byte boundary.
+            if align_after is None or index in align_after or right == len(keep):
                 sources.extend([-1] * (-len(sources) % 8))
             cuts[right] = len(sources)
             left = right
