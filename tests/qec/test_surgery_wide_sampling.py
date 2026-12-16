@@ -278,3 +278,78 @@ def test_hzh_fits_split_table_budget(window: int, commit: int) -> None:
     assert result["strata"][0]["conditional_rate"] == 0
     assert result["sampling_records"] == result["resident_detector_records"] == 8192
     assert result["decoder_records"] == 8193
+
+
+def test_x_six_fault_residual_failures() -> None:
+    """Six faults can flip the target without lying on a shortest path."""
+    stim = pytest.importorskip("stim", minversion="1.16")
+    pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
+    pytest.importorskip("pymatching")
+    import flagquantum as fq
+    from tests.qec.test_surgery_paths import _plan
+
+    plan = _plan(fq.Circuit(1).x(0), 11)
+    layout = strata._Layout(plan, 2, 2040, 1e-8, 3, 1, True, faults=(), trace=False)
+    layout.matching_backend = "native"
+    layout.ideal = stim.Circuit()
+    layout.lane_programs = []
+    layout.replay_caches = {}
+    for event in strata._emit_instructions(plan):
+        layout.dispatch(event)
+    layout._finish_plan()
+    rates = layout.prepare_models(True)
+    [(program, model)] = layout.models
+    graph = program.graph
+    if isinstance(graph, _NativeGraph):
+        graph = graph.materialize()
+    law = _build_wide(graph, model, rates, 6)
+    effects = strata._effects(layout.models, len(rates))
+    assert law is not None and effects is not None
+    assert graph.num_detectors == 240
+    # Use packed effect signatures so reordering mechanisms is harmless.
+    # Bits 240 and 241 are observable labels. Only the first two examples
+    # select a same-layer edge. The third needs one in the correction.
+    signatures = [
+        [
+            (20, 130, 138, 139),
+            (13, 14, 23, 24),
+            (12, 23),
+            (4, 14),
+            (10, 130),
+            (40, 150, 158, 159),
+        ],
+        [
+            (41, 161),
+            (72, 73, 82, 241),
+            (56, 57, 165, 175),
+            (61, 72, 73, 180),
+            (156, 167),
+            (54, 163),
+        ],
+        [
+            (38, 148, 158, 241),
+            (30, 39),
+            (30, 31, 138, 139),
+            (22, 131, 132, 141),
+            (23, 134),
+            (36, 145),
+        ],
+    ]
+    index = {
+        tuple(np.flatnonzero(np.unpackbits(row, bitorder="little")).tolist()): i
+        for i, row in enumerate(effects)
+        if rates[i] > 0
+    }
+    selected = np.array([[index[s] for s in row] for row in signatures])
+    projected = law.ids[selected]
+    assert np.all(projected >= 0)
+    assert np.all(np.diff(np.sort(projected, axis=1), axis=1) > 0)
+    assert not law._chain(projected).any()
+    np.testing.assert_array_equal((law.steps[projected] == 11).sum(axis=1), [1, 1, 0])
+    packed = np.bitwise_xor.reduce(effects[selected], axis=1)
+    for backend in ("native", "pymatching"):
+        decoder = _Stream(graph, len(selected), 3, 1, backend=backend)
+        predicted = decoder.decode_packed_record(
+            packed[:, :-1].copy(), program.detector_widths
+        )
+        assert np.all(predicted[:, 1] != ((packed[:, -1] >> 1) & 1))
