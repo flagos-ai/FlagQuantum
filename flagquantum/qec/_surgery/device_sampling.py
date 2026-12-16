@@ -19,7 +19,7 @@ from flagquantum.qec._surgery.six import _Six
 from flagquantum.qec._surgery.wide_sampling import _WideLaw
 
 
-def _six_ids(negative_suffix: torch.Tensor, uniforms: torch.Tensor) -> torch.Tensor:
+def _count_ids(negative_suffix: torch.Tensor, uniforms: torch.Tensor) -> torch.Tensor:
     """Invert the conditional suffix CDFs in descending count order."""
     start = torch.zeros(uniforms.shape[1], device=uniforms.device, dtype=torch.long)
     columns = []
@@ -97,7 +97,7 @@ class _SamplingTables:
         five: _Five | None,
         effects: NDArray[np.uint8],
         device: torch.device,
-        six_rates: NDArray[np.float64] | None = None,
+        count_rates: NDArray[np.float64] | None = None,
         six: _Six | None = None,
     ):
         self.device = device
@@ -112,6 +112,7 @@ class _SamplingTables:
             return tensor
 
         self.effects = upload(effects)
+        self.suffix = None
         self.six = None
         self.six_mix = None
         self.hidden_pair = None
@@ -120,8 +121,9 @@ class _SamplingTables:
             self.six = upload(six.visible)
             if six.hidden is not None:
                 self.hidden_pair = upload(six.hidden)
-        elif six_rates is not None:
-            self.six = upload(-np.stack(_Count(six_rates, 6).suffix[:0:-1]))
+        elif count_rates is not None:
+            order = four.order + 1 if isinstance(four, _WideLaw) else 6
+            self.suffix = upload(-np.stack(_Count(count_rates, order).suffix[:0:-1]))
         self.ids = upload(four.ids)
         self.wide_order = 0
         if isinstance(four, _WideLaw):
@@ -239,7 +241,7 @@ class _DeviceSampler:
         device: torch.device,
         *,
         partition_key: Hashable | None = None,
-        six_rates: NDArray[np.float64] | None = None,
+        count_rates: NDArray[np.float64] | None = None,
         six: _Six | None = None,
     ):
         if device.type == "cuda" and device.index is None:
@@ -249,7 +251,7 @@ class _DeviceSampler:
         self.records = 0
 
         def build() -> _SamplingTables:
-            return _SamplingTables(four, five, effects, device, six_rates, six)
+            return _SamplingTables(four, five, effects, device, count_rates, six)
 
         store = _sampling_tables
         if isinstance(four, _WideLaw):
@@ -268,7 +270,7 @@ class _DeviceSampler:
             self.tables = build()
         else:
             self.tables = store.get(
-                (partition_key, device, six_rates is not None, six is not None), build
+                (partition_key, device, count_rates is not None, six is not None), build
             )
             # An eviction may release the last reference while a consumer's
             # kernels on another stream are still using these allocations.
@@ -434,7 +436,7 @@ class _DeviceSampler:
             if not count:
                 continue
             if k == 0:
-                ids[rows] = t.visible[_six_ids(t.six, self._uniform(6, count))]
+                ids[rows] = t.visible[_count_ids(t.six, self._uniform(6, count))]
             elif k == 1:
                 ids[rows, :5] = self._residual(count, 5)
                 ids[rows, 5] = t.hidden[
@@ -446,7 +448,7 @@ class _DeviceSampler:
                     self._residual(count, 4) if k == 2 else self._eight(count)
                 )
                 ids[rows, 4:] = t.hidden[
-                    _six_ids(t.hidden_pair, self._uniform(2, count))
+                    _count_ids(t.hidden_pair, self._uniform(2, count))
                 ]
         return ids
 
@@ -465,15 +467,15 @@ class _DeviceSampler:
         return candidates[distinct & ~chain]
 
     def draw(self, n: int, order: int, subgroup: int) -> torch.Tensor:
+        suffix = self.tables.suffix
+        if suffix is not None and order == len(suffix):
+            return _count_ids(suffix, self._uniform(order, n))
         if self.tables.wide_order:
             if order != self.tables.wide_order or subgroup != 1:
                 raise ValueError("expected the certified leading-order residual")
             return self._residual(n, order)
         if order == 6:
-            if self.tables.six_mix is not None:
-                return self._directed_six(n)
-            assert self.tables.six is not None
-            return _six_ids(self.tables.six, self._uniform(6, n))
+            return self._directed_six(n)
         if order == 4:
             return self._eight(n) if subgroup == 3 else self._residual(n, 4)
         kind = torch.searchsorted(self.tables.mix, self._uniform(n), right=True)

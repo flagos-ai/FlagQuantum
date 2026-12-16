@@ -264,7 +264,9 @@ See [drawer usage and dependency matrix](../../flagquantum/drawer/README.md).
 
 [Leading-order CUDA sampling](../guides/ENCODED_SURGERY.md#certifying-the-leading-order-at-distances-nine-and-eleven)
 requires one deterministic two-observable lane, one GPU and a fixed budget
-ending at order five or six. Certification depends on costs and window cuts.
+through the leading order (five or six) with at most one further sampled
+order (six or seven). This extension uses the full conditional law and
+does not extend the proof. Certification depends on costs and window cuts.
 Native retries can transfer packed rows back to the CPU. The residual
 interval and unsampled tail remain relevant even with no observed failures.
 

@@ -2732,8 +2732,9 @@ for example `shots_by_order=(1, 32, 32, 64, 65537, 196608, 262144)`.
 Leave `sampling_workers` and `effect_backend` at their defaults.
 For adaptive allocation or staged stopping, supply an explicit
 `decoder_devices` tuple, even for a single GPU. CUDA can extend the
-cutoff through order six with `auto_extend=True`. Higher cutoffs and
-checkpoint resume still require CPU sampling. Incompatible options raise an error.
+cutoff through order six with `auto_extend=True`. Higher automatic cutoffs and
+checkpoint resume still require CPU sampling. The fixed distance-eleven
+case below can explicitly sample order seven. Incompatible options raise an error.
 
 The host prepares conditional CDFs and the packed effect table. A private
 Torch generator draws double precision uniforms on the device. Tensor
@@ -2837,14 +2838,31 @@ CPU sampling remains the default. For one GPU, set
 | `cpu` | NumPy on the host | NumPy by default |
 | `cuda` | Torch on the decoder device | Torch or fused Triton XOR |
 
-For CUDA sampling, end the budget at the certified leading order.
+For fixed CUDA sampling, end the budget at the leading order or append
+one ordinary order. To spend 131,072 draws across both orders, replace
+the budget in the example with
+`shots_by_order=(1,) + (8,) * (k - 1) + (126976, 4096)` and set both
+`sampling_device="cuda"` and `decoder_device="cuda"`. Keep
+`direct_six=(d == 11)`. At distance nine this samples all of order six
+conditionally on six faults. At distance eleven it does the same for
+order seven. The suffix CDF includes hidden and parallel mechanisms,
+excludes zero-probability padding and selects distinct mechanism IDs.
+The additional order has its own random stream.
+
+To evaluate the tradeoff, add `tail_mass` to the sum of the stratum
+upper contributions, capped at one. The new order replaces part of the
+tail with a confidence interval. Both sampled rows now share the error
+budget, so the leading interval can widen even with unchanged samples.
+Compare complete bounds at a fixed cost before choosing a cutoff.
+
+
 The CPU still certifies the lane and computes exact masses. The GPU
 draws visible mechanisms by odds, rejects repeated projected edges and
 shortest-path subsets, then passes packed effects directly to the decoder.
 Here `sampling_kernel="triton"` only fuses packing. Compare distributions
 across CPU and CUDA, as their random streams differ.
 
-Check `sampling_records` against residual shots. For this device path,
+Check `sampling_records` against the total draws across sampled orders. For this device path,
 `resident_detector_records` includes retries and `device_counted_records`
 excludes them. Check `decoder_fallback_records` for native retries across
 all orders, including the reference. Adaptive budgets, target widths and

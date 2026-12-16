@@ -189,9 +189,58 @@ def test_wide_device_replay(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
         assert ids.shape == (n, k)
         return ids
 
+    # Extending the cutoff preserves the leading stream even on a cache hit.
+    saved.clear()
+    extended = dict(opts, shots_by_order=opts["shots_by_order"] + (257,))
+    extra = run(plan, **extended, **gpu)
+    assert extra["sampling_records"] == 4097 + 257
+    assert extra["strata"][-1]["order"] == k + 1
+    assert extra["strata"][-1]["shots"] == 257
+    assert extra["strata"][-1]["packed_effects"]
+    assert extra["tail_mass"] < result["tail_mass"]
+    assert extra["tail_mass"] + extra["strata"][-1]["mass"] == pytest.approx(
+        result["tail_mass"], rel=1e-10, abs=0
+    )
+    assert np.isclose(
+        extra["upper"],
+        sum(row["upper"] for row in extra["strata"]) + extra["tail_mass"],
+        rtol=1e-14,
+        atol=0,
+    )
+    next_ids = saved.pop()
+    assert next_ids.shape == (257, k + 1) and (np.diff(next_ids, axis=1) > 0).all()
+    for a, b in zip(first, saved, strict=True):
+        np.testing.assert_array_equal(a, b)
+    with pytest.raises(ValueError, match="certified directed"):
+        run(
+            plan,
+            **dict(extended, shots_by_order=extended["shots_by_order"] + (8,)),
+            **gpu,
+        )
+
     monkeypatch.setattr(_WideLaw, "other", replay)
     ref = run(plan, **opts)
     assert not saved
+
+    def force(
+        self: strata._Count, bits: NDArray[np.uint8], rng: np.random.Generator
+    ) -> None:
+        assert self.k == k + 1
+        bits.fill(0)
+        np.bitwise_or.at(
+            bits,
+            (np.arange(len(bits))[:, None], next_ids // 8),
+            (1 << (next_ids % 8)).astype(np.uint8),
+        )
+
+    monkeypatch.setattr(strata._Count, "force", force)
+    saved.extend(first)
+    host = run(plan, **extended)
+    assert not saved
+    assert extra["strata"][-1].pop("packed_effects")
+    assert not host["strata"][-1].pop("packed_effects")
+    for field in ("strata", "lower", "upper", "tail_mass"):
+        assert extra[field] == host[field]
     for field in ("strata", "lower", "upper", "tail_mass"):
         assert result[field] == ref[field]
 
@@ -549,19 +598,20 @@ def test_grouped_rejection_preserves_rng_and_tail(accepted):
     assert torch.equal(batched.generator.get_state(), serial.generator.get_state())
 
 
-def test_six_suffix_matches_host_inverse_cdf():
+@pytest.mark.parametrize("order", [6, 7])
+def test_suffix_matches_host_inverse_cdf(order: int) -> None:
     from flagquantum.qec._surgery.paths import _Count
 
     p = np.array(
         [0, 0.2, 0.001, 0, 0.9, 0.1, 0.3, 0, 0.4, 0.05, 0.8, 0.2, 0.01, 0, 0, 0]
     )
-    law = _Count(p, 6)
+    law = _Count(p, order)
     suffix = torch.from_numpy(-np.stack(law.suffix[:0:-1]))
     rng = np.random.default_rng(197)
-    uniforms = rng.random((6, 1024))
+    uniforms = rng.random((order, 1024))
     uniforms[:, 0] = 0
     uniforms[:, 1] = np.nextafter(1.0, 0.0)
-    ids = device_sampling._six_ids(suffix, torch.from_numpy(uniforms)).numpy()
+    ids = device_sampling._count_ids(suffix, torch.from_numpy(uniforms)).numpy()
 
     class Replay:
         def __init__(self):
@@ -573,7 +623,7 @@ def test_six_suffix_matches_host_inverse_cdf():
     bits = np.zeros((1024, 2), dtype=np.uint8)
     law.force(bits, Replay())
     expected = np.nonzero(np.unpackbits(bits, axis=1, bitorder="little"))[1].reshape(
-        -1, 6
+        -1, order
     )
     np.testing.assert_array_equal(ids, expected)
     assert (p[ids] > 0).all() and (np.diff(ids, axis=1) > 0).all()

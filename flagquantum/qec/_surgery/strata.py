@@ -704,13 +704,15 @@ def estimate_surgery_stratified(
         direct_five: Request bound_four and condition order five on the
             residual after projection and short-path certification. Retain
             ordinary fifth-order draws if the proof is unavailable.
-            On fixed CPU proposals at distance nine, try to certify four
+            With fixed budgets at distance nine, try to certify four
             faults and partition fifth-order shortest paths.
         direct_six: Request direct_five and condition order six on the
             residual after projecting invisible mechanisms. Requires a
             certified fifth-order partition when order six is sampled.
-            At distance eleven, fixed CPU proposals may instead use a
+            At distance eleven, fixed budgets may instead use a
             proof through five faults and a length-eleven partition.
+            A fixed single-GPU budget may include one additional ordinary
+            order after either certified wide partition.
         adaptive: Without target_width, pool sampled budgets across orders and subgroups. Spend
             up to 1/32 on an independent pilot and use the rest for inference.
             Exact rows retain their original costs. Combine with direct_five
@@ -1126,19 +1128,21 @@ def estimate_surgery_stratified(
     )
     device_sampler = None
     device_samplers: dict[torch.device, _DeviceSampler] = {}
+    count_order = leading + 1 if wide is not None else 6
     if sampling_device == "cuda":
         proposal = wide if wide is not None else four
         if (
             proposal is None
             or effects is None
             or layout.models[0][1].num_observables != 2
-            or len(budgets) > 7
-            or (certified > 3 and (wide is None or leading != len(budgets) - 1))
+            or (certified > 3 and wide is None)
+            or (wide is not None and len(budgets) > leading + 2)
+            or (wide is None and len(budgets) > 7)
             or (wide is None and len(budgets) >= 6 and five is None)
-            or (len(budgets) == 7 and exact[6])
+            or (len(budgets) == count_order + 1 and exact[-1])
         ):
             raise ValueError(
-                "CUDA sampling_device requires certified directed orders through four or five and optionally sampled order six"
+                "CUDA sampling_device requires certified directed orders and at most one additional sampled order"
             )
         if not torch.cuda.is_available():
             from flagquantum.errors import CapabilityError
@@ -1146,7 +1150,8 @@ def estimate_surgery_stratified(
             raise CapabilityError(
                 "CUDA sampling_device requires an available CUDA device"
             )
-        six_rates = p if len(budgets) == 7 and six is None and wide is None else None
+        # The suffix sampler covers all mechanisms, including hidden faults.
+        count_rates = p if len(budgets) == count_order + 1 and six is None else None
         sampler_type = _DeviceSampler
         if sampling_kernel == "triton":
             from flagquantum.qec._surgery.triton_sampling import _TritonSampler
@@ -1159,7 +1164,7 @@ def estimate_surgery_stratified(
                 effects,
                 torch.device("cuda"),
                 partition_key=partition_key,
-                six_rates=six_rates,
+                count_rates=count_rates,
                 six=six,
             )
         else:
@@ -1172,7 +1177,7 @@ def estimate_surgery_stratified(
                         effects,
                         device,
                         partition_key=partition_key,
-                        six_rates=six_rates,
+                        count_rates=count_rates,
                         six=six,
                     )
     eight_active = four is not None and four.eight is not None
@@ -1224,7 +1229,7 @@ def estimate_surgery_stratified(
         key: tuple[int, ...] = (k, 0) if pilot else (k,)
         if stage:
             key = (k, 2, stage)
-        if k == 6 and sampling_device == "cuda":
+        if sampling_device == "cuda" and k == count_order:
             # Sample the entire conditional stratum, including hidden mechanisms.
             reference = strata[0]["conditional_rate"]
             if device_samplers:
