@@ -201,7 +201,7 @@ def prepare_dense_instructions(
     device: torch.device,
 ) -> tuple[tuple[Instruction, ...], frozenset[int]]:
     """Collapse selected regions and return their positions in the lowered word."""
-    lowered = []
+    lowered: list[Instruction] = []
     dense_positions = set()
     previous = 0
     for start, end, wires in regions:

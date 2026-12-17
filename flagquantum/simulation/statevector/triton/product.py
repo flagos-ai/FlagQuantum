@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import torch
 
@@ -491,12 +491,14 @@ def absorb_product_prefix_regions(
             for wire in group
         }
         words = tuple(
-            _region_word(
-                tuple(item for item in absorbed if item.wires[0] in wires),
-                wires,
+            (
+                _region_word(
+                    tuple(item for item in absorbed if item.wires[0] in wires),
+                    wires,
+                )
+                if wires[0] not in wide
+                else ()
             )
-            if wires[0] not in wide
-            else ()
             for wires in wires_by_group
         )
         wide_words = tuple(
@@ -603,7 +605,7 @@ def independent_prefix(
     for split in sorted(range(n_qubits - 16, 17), key=lambda k: abs(2 * k - n_qubits)):
         # A delayed gate blocks both qubits for every later dependent gate.
         # Stable partition therefore preserves the complete order on each qubit.
-        blocked = set()
+        blocked: set[int] = set()
         early = []
         late = []
         for index, (a, b) in enumerate(pairs):
@@ -754,7 +756,9 @@ def try_finish_indexed_product(
 
     local = {wire: index for index, wire in enumerate(active)}
     bits = tuple(width - 1 - local[wire] for wire in reversed(qubits))
-    kind = "inplace-strided" if bits[0] >= 3 else "inplace"
+    kind: Literal["inplace", "inplace-strided"] = (
+        "inplace-strided" if bits[0] >= 3 else "inplace"
+    )
     function = runtime_tile_aot_function(matrix.device, 3, kind=kind)
     if function is None:
         return None

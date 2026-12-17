@@ -9,6 +9,7 @@ import torch
 from flagquantum.core.ir.circuit import CircuitIR
 
 from ...kernels.triton.statevector import runtime_tile_aot as aot
+from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
 from ...matrices import cphase_mat, rx_mat, rxx_mat, ry_mat, rz_mat, rzz_mat, u3_mat
 from . import cut
 from .dense import _can_precompose
@@ -33,7 +34,7 @@ def parameter_slots(program: CircuitIR) -> Slots:
         raise ValueError(
             "Expected an unbatched complex64 statevector program without measurements"
         )
-    slots = []
+    slots: list[tuple[int, str]] = []
     for index, item in enumerate(program.instructions):
         name = item.name
         if not _can_precompose(item) or name not in (*_BUILDERS, "h", "cx", "cz"):
@@ -41,9 +42,7 @@ def parameter_slots(program: CircuitIR) -> Slots:
         keys = (
             ("theta", "phi", "lbd")
             if name == "u3"
-            else ("theta",)
-            if name in _BUILDERS
-            else ()
+            else ("theta",) if name in _BUILDERS else ()
         )
         if set(keys) != set(item.params):
             raise ValueError(f"Unexpected parameters for {name}")
@@ -57,13 +56,15 @@ def matrix_binder(
     program: CircuitIR, slots: Slots, device: torch.device
 ) -> Callable[[torch.Tensor], list[torch.Tensor]]:
     """Keep constant gates and gathers alive for the lifetime of the graph."""
-    indices = {}
+    indices: dict[str, list[int]] = {}
     for offset, (i, _) in enumerate(slots):
         indices.setdefault(program.instructions[i].name, []).append(offset)
     batches = {
-        name: None
-        if len(offsets) == len(slots)
-        else torch.tensor(offsets, device=device, dtype=torch.long)
+        name: (
+            None
+            if len(offsets) == len(slots)
+            else torch.tensor(offsets, device=device, dtype=torch.long)
+        )
         for name, offsets in indices.items()
     }
     fixed = {}
@@ -105,13 +106,13 @@ def bind_factors(
         ops[i] = ops[i] @ ops[prev]
     matrices = [identity] * plan.size
     if plan.pairs:
-        gates, left, right, dest = zip(*plan.pairs, strict=True)
+        gates, left_indices, right_indices, dest_indices = zip(*plan.pairs, strict=True)
 
         def stack(indices: tuple[int, ...]) -> torch.Tensor:
             return torch.stack([ops[i] for i in indices])
 
-        pairs = stack(gates) @ kron_pair(stack(left), stack(right))
-        for index, value in zip(dest, pairs.unbind(), strict=True):
+        pairs = stack(gates) @ kron_pair(stack(left_indices), stack(right_indices))
+        for index, value in zip(dest_indices, pairs.unbind(), strict=True):
             matrices[index] = value
     for i, left, right, dest in plan.branches:
         op = ops[i]
@@ -157,7 +158,9 @@ def factor_evolution(
     )
     if suffix is None:
         raise ValueError("No calibrated Triton factor schedule")
-    kinds = tuple(dict.fromkeys(("matrix1", "matrix2", *(k for k, _, _ in suffix))))
+    kinds: tuple[WideArtifactKind, ...] = tuple(
+        dict.fromkeys(("matrix1", "matrix2", *(k for k, _, _ in suffix)))
+    )
     functions = aot.wide_matrix_aot_functions(device, kinds)
     if functions is None:
         raise ValueError("Missing precompiled matrix kernels")

@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 
+from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
+
 if TYPE_CHECKING:
+    from ctypes import c_void_p
+
     import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
@@ -410,14 +414,14 @@ def _lower(
     packed = np.zeros((plan.size, 16), dtype=np.complex128)
     matrices = packed.reshape(-1, 4, 4)
     if plan.pairs:
-        gates, left, right, dest = zip(*plan.pairs, strict=True)
-        a = np.asarray([ops[i] for i in left], dtype=np.complex128)
-        b = np.asarray([ops[i] for i in right], dtype=np.complex128)
+        gates, left_indices, right_indices, dest_indices = zip(*plan.pairs, strict=True)
+        a = np.asarray([ops[i] for i in left_indices], dtype=np.complex128)
+        b = np.asarray([ops[i] for i in right_indices], dtype=np.complex128)
         # Batched Kronecker products preserve the original operand order.
         local = a[:, :, None, :, None] * b[:, None, :, None, :]
-        matrices[list(dest)] = np.asarray([ops[i] for i in gates]) @ local.reshape(
-            -1, 4, 4
-        )
+        matrices[list(dest_indices)] = np.asarray(
+            [ops[i] for i in gates]
+        ) @ local.reshape(-1, 4, 4)
     small = packed[:, :4].reshape(-1, 2, 2)
     for i, left, right, dest in plan.branches:
         op = ops[i]
@@ -471,7 +475,7 @@ def _window_order(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     while pending:
         # Only the first pending operation on each qubit can enter this tile.
         # Reserve at most one low address bit to keep quad loads coalesced.
-        busy = set()
+        busy: set[int] = set()
         selected = []
         low = 0
         for i, step in enumerate(pending[:16]):
@@ -495,7 +499,7 @@ def _window_order(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     return tuple(result)
 
 
-_Pass = tuple[str, tuple[int, ...], tuple[int, ...]]
+_Pass = tuple[WideArtifactKind, tuple[int, ...], tuple[int, ...]]
 
 
 class _Frontier(NamedTuple):
@@ -569,7 +573,7 @@ def _path_candidates(
     """Find the first eligible path for each active policy in priority order."""
     successors, masks = frontier.successors, frontier.masks
     paths: list[tuple[int, int, int, int, bool]] = []
-    found = {}
+    found: dict[str, tuple[int, ...]] = {}
     for i in pairs:
         for j in successors[i]:
             if remaining[j] != 1 or len(steps[j].bits) != 2:
@@ -657,6 +661,7 @@ def _priced_pass(
     group: tuple[_Step, ...], costs: CudaLaunchCosts
 ) -> tuple[float, _Pass]:
     bits = tuple(b for step in group for b in step.bits)
+    kind: WideArtifactKind
     size = len(group)
     low = sum(b < 3 for b in bits[:8])
     if size == 8 or (size == 6 and len(set(bits[:8])) < 8):
@@ -712,7 +717,7 @@ def _tile_choices(
         (i for i in ready if len(steps[i].bits) == 2), key=lambda i: (-height[i], i)
     )
     choices = {}
-    default = ()
+    default: tuple[int, ...] = ()
     if len(pairs) >= 2 and ("chain" in active or "extended" in active):
         choices = _path_candidates(
             steps, pairs, frontier, remaining, "chain" in active, "extended" in active
@@ -740,9 +745,11 @@ def _fusion_plans(
     """Search shared prefixes. Each fork splits the finite set of policies."""
     frontier = _frontier(steps)
     successors = frontier.successors
-    results = {}
+    results: dict[str, tuple[float, tuple[_Pass, ...]]] = {}
     ready = {i for i, p in enumerate(frontier.indegree) if not p}
-    pending = [(policies, ready, frontier.indegree.copy(), 0.0, [])]
+    pending: list[tuple[tuple[str, ...], set[int], list[int], float, list[_Pass]]] = [
+        (policies, ready, frontier.indegree.copy(), 0.0, [])
+    ]
     while pending:
         active, ready, remaining, price, plan = pending.pop()
         # The first policy has priority over the two retry strategies.
@@ -790,7 +797,9 @@ def _suffix(
 
     baseline, alternatives = _suffix_choices(steps, n, device)
     for candidate in alternatives:
-        kinds = tuple(dict.fromkeys(k for k, _, _ in candidate))
+        kinds: tuple[WideArtifactKind, ...] = tuple(
+            dict.fromkeys(k for k, _, _ in candidate)
+        )
         if aot.wide_matrix_aot_functions(device, kinds) is not None:
             return candidate
     return baseline
@@ -823,21 +832,21 @@ def _suffix_choices(
 
     price, plan = schedule(steps)
     if len(steps) > 24:
-        candidate = _window_order(steps)
-        if candidate != steps:
-            estimate, alternate = schedule(candidate)
+        window = _window_order(steps)
+        if window != steps:
+            estimate, alternate = schedule(window)
             if estimate < price:
                 plan, price = alternate, estimate
     if not costs.factor_bridge or len(steps) <= 24:
         return plan, ()
 
-    policies = ("greedy", "reserve")
+    policies: tuple[str, ...] = ("greedy", "reserve")
     if costs.factor_chain:
         policies += ("chain",)
         if costs.factor_star and costs.factor_mixed and costs.factor_ring:
             policies += ("extended",)
     plans = _fusion_plans(steps, costs, policies, 0.95 * price)
-    choices = []
+    choices: list[tuple[_Pass, ...]] = []
     for policy in policies:
         if policy != "extended" and choices:
             continue
@@ -855,7 +864,7 @@ def _evolve_factors(
     split: int,
     prefix: tuple[_Step, ...],
     matrices: tuple[torch.Tensor, ...],
-    functions,
+    functions: dict[WideArtifactKind, c_void_p],
     device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     from ...kernels.triton.statevector import runtime_tile_aot as aot
@@ -867,7 +876,7 @@ def _evolve_factors(
     for state in states:
         state[0, :1].fill_(1)
     for side, bits, i, branch in prefix:
-        kind = "matrix1" if len(bits) == 1 else "matrix2"
+        kind: WideArtifactKind = "matrix1" if len(bits) == 1 else "matrix2"
         state = states[side]
         first = aot.launch_wide_matrix_aot(
             functions[kind], kind, state, (matrices[i],), bits
@@ -925,7 +934,9 @@ def try_cut(
     suffix = _suffix(steps[start:], n, device) if start < len(steps) else ()
     if suffix is None:
         return None
-    kinds = tuple(dict.fromkeys(("matrix1", "matrix2", *(k for k, _, _ in suffix))))
+    kinds: tuple[WideArtifactKind, ...] = tuple(
+        dict.fromkeys(("matrix1", "matrix2", *(k for k, _, _ in suffix)))
+    )
     functions = aot.wide_matrix_aot_functions(device, kinds)
     if functions is None:
         return None

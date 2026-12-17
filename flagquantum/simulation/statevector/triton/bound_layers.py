@@ -8,8 +8,12 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
+
 if TYPE_CHECKING:
-    pass
+    from ctypes import c_void_p
+
+    from .dense import _GateKey
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
@@ -17,7 +21,7 @@ from ...kernels.triton.statevector import runtime_tile_aot as aot
 from . import cut, layers
 from .binding import Evolution, factor_evolution, kron_pair
 
-_RotationLayout = tuple[tuple[str, tuple[int, ...]], ...]
+_RotationLayout = tuple[tuple[WideArtifactKind, tuple[int, ...]], ...]
 
 
 def _rotations(n: int, qubits: Iterable[int]) -> _RotationLayout:
@@ -33,7 +37,7 @@ def _rotate(
     n: int,
     layout: _RotationLayout,
     ops: dict[int, torch.Tensor],
-    functions,
+    functions: dict[WideArtifactKind, c_void_p],
 ) -> torch.Tensor:
     for kind, bits in layout:
         gates = [ops[n - 1 - bit] for bit in bits]
@@ -56,8 +60,8 @@ def _phase_layer(
 
     split = n // 2
     widths = (split, n - split)
-    local = ([], [])
-    crossing = []
+    local: tuple[list[tuple[int, int, int]], ...] = ([], [])
+    crossing: list[int] = []
     header = np.zeros(98, dtype=np.float32)
     header[2:96:6] = header[4:96:6] = 1
     header[96] = split
@@ -78,8 +82,8 @@ def _phase_layer(
         groups = []
         for start in range(0, len(items), 8):
             chunk = items[start : start + 8]
-            edges = tuple((a, b) for _, a, b in chunk)
-            codes = layers._parity_index(width, edges)
+            block_edges = tuple((a, b) for _, a, b in chunk)
+            codes = layers._parity_index(width, block_edges)
             groups.append(
                 (
                     tuple(i for i, _, _ in chunk),
@@ -149,8 +153,14 @@ def _ising(program: CircuitIR, device: torch.device) -> Evolution | None:
     stop, prefix = _compact_prefix(program, groups, device)
     if stop == len(groups):
         return prefix
-    steps = []
-    kinds = {"parity-phases"}
+    steps: list[
+        tuple[
+            Evolution | None,
+            _RotationLayout | None,
+            list[tuple[int, tuple[int, ...]]] | None,
+        ]
+    ] = []
+    kinds: set[WideArtifactKind] = {"parity-phases"}
     for phase, indices in groups[stop:]:
         group = [(i + n, wires[i]) for i in indices]
         if phase:
@@ -184,7 +194,8 @@ def _ising(program: CircuitIR, device: torch.device) -> Evolution | None:
                     (),
                 )
             else:
-                local = {}
+                assert group is not None and layout is not None
+                local: dict[int, torch.Tensor] = {}
                 for i, (wire,) in group:
                     local[wire] = ops[i] @ local[wire] if wire in local else ops[i]
                 state = _rotate(state, n, layout, local, functions)
@@ -200,7 +211,7 @@ def _prefix(
     projected = False
     rank = 1
     stop = len(items)
-    actions = []
+    actions: list[tuple[int | None, int, int]] = []
     for index, item in enumerate(items):
         wires = item.wires
         if len(wires) == 1:
@@ -255,11 +266,11 @@ def _star(program: CircuitIR, control: int, device: torch.device) -> Evolution |
         2**-0.5
     )
     # A CX is H-CZ-H on its leaf. Defer the second H until the next update.
-    pending = {}
-    before = {}
-    phases = []
+    pending: dict[int, tuple[int, ...]] = {}
+    before: dict[int, tuple[int, ...]] = {}
+    phases: list[_GateKey] = []
     steps = []
-    kinds = {"matrix1", "phase-rotation"}
+    kinds: set[WideArtifactKind] = {"matrix1", "phase-rotation"}
 
     def flush(mixer: int | None) -> None:
         if len(before) % 2 and len(before) < n:

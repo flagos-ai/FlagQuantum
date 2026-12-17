@@ -10,7 +10,7 @@ from functools import lru_cache
 from importlib import import_module, metadata
 from importlib.util import find_spec
 from inspect import getmodulename
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from flagquantum.errors import CapabilityError
@@ -68,7 +68,7 @@ def _triton_module_owners() -> Iterator[str]:
                 continue
             path = PurePosixPath(raw)
             name = path.parts[0] if len(path.parts) > 1 else getmodulename(raw)
-            if name == "triton" and distribution.locate_file(path).exists():
+            if name == "triton" and Path(str(distribution.locate_file(path))).exists():
                 yield distribution.metadata["Name"]
                 break
 

@@ -8,8 +8,14 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
+
 if TYPE_CHECKING:
     import numpy as np
+
+    HostStep = tuple[WideArtifactKind, tuple[np.ndarray, ...], tuple[int, ...]]
+    LayerPlan = tuple[list[HostStep], np.ndarray | None]
+    DeviceStep = tuple[WideArtifactKind, tuple[torch.Tensor, ...], tuple[int, ...]]
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -35,7 +41,7 @@ def _operators(word: tuple[_GateKey, ...]) -> list[np.ndarray]:
         "rzz": rzz_mat,
         "cphase": cphase_mat,
     }
-    rows = {}
+    rows: dict[str, list[tuple[int | float, ...]]] = {}
     for name, _, params in word:
         if name in builders:
             values = dict(params)
@@ -52,7 +58,7 @@ def _operators(word: tuple[_GateKey, ...]) -> list[np.ndarray]:
     return [next(batches[g[0]]) if g[0] in batches else _matrix(g) for g in word]
 
 
-def _phase_tables(n, qubit, controls):
+def _phase_tables(n: int, qubit: int, controls: list[_GateKey]) -> np.ndarray:
     # The target is absent from the compressed pair index. Splitting the
     # remaining bits bounds each table by 2**15 entries for n <= 31.
     import numpy as np
@@ -68,7 +74,7 @@ def _phase_tables(n, qubit, controls):
     ).astype(np.complex64)
 
 
-def _swap_map(n, swaps):
+def _swap_map(n: int, swaps: list[_GateKey]) -> np.ndarray:
     sources = list(range(n))
     for _, (a, b), _ in swaps:
         sources[a], sources[b] = sources[b], sources[a]
@@ -94,10 +100,12 @@ def _permutation_map(sources: tuple[int, ...]) -> np.ndarray:
     return output
 
 
-def _rotations(n, gates, matrices):
+def _rotations(
+    n: int, gates: tuple[_GateKey, ...], matrices: tuple[np.ndarray, ...]
+) -> list[HostStep] | None:
     # Independently compose each qubit, then spread the three least significant
     # bits across groups for coalesced state loads.
-    operators = {}
+    operators: dict[int, np.ndarray] = {}
     for gate, op in zip(gates, matrices, strict=True):
         wire = gate[1][0]
         operators[wire] = op @ operators[wire] if wire in operators else op
@@ -106,7 +114,7 @@ def _rotations(n, gates, matrices):
     return _rotation_steps(n, operators)
 
 
-def _rotation_steps(n: int, operators: dict[int, np.ndarray]):
+def _rotation_steps(n: int, operators: dict[int, np.ndarray]) -> list[HostStep]:
     wires = sorted(operators)
     low = [w for w in wires if w >= n - 3]
     high = [w for w in wires if w < n - 3]
@@ -114,7 +122,7 @@ def _rotation_steps(n: int, operators: dict[int, np.ndarray]):
     remaining = len(wires) % 8
     if remaining:
         sizes.append(remaining)
-    result = []
+    result: list[HostStep] = []
     for size in sizes:
         group = [low.pop()] if low else []
         while len(group) < size:
@@ -132,14 +140,17 @@ def _rotation_steps(n: int, operators: dict[int, np.ndarray]):
             )
             for a, b in zip(group[::2], group[1::2], strict=True)
         )
-        kind = ("matrix2", "factor-pair", "factor-triple", "factor-quad")[
-            len(matrices) - 1
-        ]
+        kind: WideArtifactKind = (
+            "matrix2",
+            "factor-pair",
+            "factor-triple",
+            "factor-quad",
+        )[len(matrices) - 1]
         result.append((kind, matrices, tuple(n - 1 - w for w in group)))
     return result
 
 
-def _as_complex(matrix):
+def _as_complex(matrix: np.ndarray) -> np.ndarray:
     import numpy as np
 
     return np.ascontiguousarray(matrix, dtype=np.complex64)
@@ -159,18 +170,20 @@ def _parity_index(width: int, edges: tuple[tuple[int, int], ...]) -> np.ndarray:
     return codes
 
 
-def _parity_terms(n, gates, matrices=None):
+def _parity_terms(
+    n: int, gates: tuple[_GateKey, ...], matrices: tuple[np.ndarray, ...] | None = None
+) -> np.ndarray | None:
     """Evaluate each block of local RZZ edges with one cached index lookup."""
     import numpy as np
 
     split = n // 2
     widths = (split, n - split)
-    local = ([], [])
+    local: tuple[list[tuple[tuple[int, int], tuple[complex, complex]]], ...] = ([], [])
     terms = np.zeros((16, 6), dtype=np.float32)
     terms[:, 2] = terms[:, 4] = 1
     row = 0
     if matrices is None:
-        matrices = _operators(gates)
+        matrices = tuple(_operators(gates))
     for gate, m in zip(gates, matrices, strict=True):
         a, b = (n - 1 - w for w in gate[1])
         if (a < split) == (b < split):
@@ -272,18 +285,18 @@ def _prepare_fanout(
         return _fanout_prefix(n, word, control, device=device)
 
 
-def _fanout(n: int, word: tuple[_GateKey, ...], control: int):
+def _fanout(n: int, word: tuple[_GateKey, ...], control: int) -> LayerPlan | None:
     """Factor shared-control gates into local bases and one diagonal pass."""
     import numpy as np
 
     identity = np.eye(2, dtype=np.complex128)
     h = _matrix(("h", (0,), ()))
-    pending = {}
-    before = {}
-    phases = []
-    steps = []
+    pending: dict[int, np.ndarray] = {}
+    before: dict[int, np.ndarray] = {}
+    phases: list[_GateKey] = []
+    steps: list[HostStep] = []
 
-    def flush(rotation):
+    def flush(rotation: np.ndarray) -> None:
         if n >= 25 and len(before) % 2 and len(before) < n:
             # One identity lane avoids a standalone single-qubit state pass.
             before[next(w for w in range(n) if w not in before)] = identity
@@ -336,7 +349,7 @@ def _parity_groups(
 ) -> tuple[tuple[bool, tuple[int, ...]], ...]:
     """Even levels contain commuting phases, odd levels contain unary gates."""
     levels = [0] * n
-    buckets = {}
+    buckets: dict[int, list[int]] = {}
     for index, operands in enumerate(qubits):
         level = max(levels[w] for w in operands)
         if level % 2 != int(len(operands) == 1):
@@ -351,8 +364,8 @@ def _parity_groups(
     )
 
 
-def _lower(n, word):
-    steps = []
+def _lower(n: int, word: tuple[_GateKey, ...]) -> LayerPlan | None:
+    steps: list[HostStep] = []
     mapping = list(range(n))
     swaps = []
     gates = []
@@ -367,7 +380,7 @@ def _lower(n, word):
     if kinds and kinds <= {"cphase", "cz"}:
         # Diagonal gates commute. Consume each edge at the first unary
         # operation touching either endpoint, never across that operation.
-        pending = {}
+        pending: dict[tuple[int, ...], list[_GateKey]] = {}
         for gate in gates:
             _, wires, _ = gate
             if len(wires) == 2:
@@ -414,7 +427,9 @@ def _lower(n, word):
 
 
 @lru_cache(maxsize=4)
-def _prepare(n, word, device, control=None):
+def _prepare(
+    n: int, word: tuple[_GateKey, ...], device: torch.device, control: int | None = None
+) -> tuple[tuple[DeviceStep, ...], torch.Tensor | None] | None:
     import numpy as np
 
     with torch.no_grad(), torch.inference_mode(False):
@@ -427,9 +442,11 @@ def _prepare(n, word, device, control=None):
         # Use float lanes for both complex matrices and real parity tables.
         arrays = [a for _, group, _ in steps for a in group]
         if not arrays:
-            return (), None if permutation is None else torch.from_numpy(
-                permutation
-            ).to(device)
+            return (), (
+                None
+                if permutation is None
+                else torch.from_numpy(permutation).to(device)
+            )
         # Preserve 16-byte pointer alignment for AOT kernels following a table.
         lanes = [a.reshape(-1).view(np.float32) for a in arrays]
         packed = np.concatenate(
@@ -449,7 +466,7 @@ def _prepare(n, word, device, control=None):
 
         return tuple(
             (kind, tuple(map(view, group)), bits) for kind, group, bits in steps
-        ), None if permutation is None else torch.from_numpy(permutation).to(device)
+        ), (None if permutation is None else torch.from_numpy(permutation).to(device))
 
 
 def try_layers(
@@ -526,5 +543,6 @@ def try_layers(
     for kind, matrices, bits in steps:
         state = aot.launch_wide_matrix_aot(functions[kind], kind, state, matrices, bits)
     if expansion is not None:
+        assert permutation is not None
         state = aot.launch_product_expansion_aot(expansion, state, permutation, n)
     return state

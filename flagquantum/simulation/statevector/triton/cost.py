@@ -55,7 +55,7 @@ class CudaLaunchCosts:
         starts: list[int] | None = None,
     ) -> list[int]:
         """Choose adjacent disjoint factors. A zero mask marks a barrier."""
-        widths = (self.factor_pair, self.factor_triple)
+        widths: tuple[tuple[float, ...], ...] = (self.factor_pair, self.factor_triple)
         if quads and self.factor_quad:
             widths += (self.factor_quad,)
         single = [
@@ -178,7 +178,9 @@ def available_state_bytes(device: torch.device) -> int:
     """Include cached allocator blocks that can be reused for state buffers."""
     backend = torch.get_device_module(device)
     free, _ = backend.mem_get_info(device)
-    return free + backend.memory_reserved(device) - backend.memory_allocated(device)
+    return int(
+        free + backend.memory_reserved(device) - backend.memory_allocated(device)
+    )
 
 
 def matches_cuda_model(device: torch.device | None, model: str) -> bool:

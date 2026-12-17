@@ -576,7 +576,7 @@ def _fixed_matrix(name: str) -> torch.Tensor:
 
 def gate_entry(name: str) -> _GateEntry:
     """Look up the gate and initialize only its fixed master when needed."""
-    registry = globals().get("GATE_MAT_DICT")
+    registry: dict[str, _GateEntry] | None = globals().get("GATE_MAT_DICT")
     if registry is not None:
         return registry[name]
     entry = _GATE_ENTRIES[name]

@@ -420,8 +420,8 @@ def _lower_dense_regions(
     if order:
         qubits = tuple(qubits[index] for index in order)
         gate_names = tuple(gate_names[index] for index in order)
-    lowered_wires = []
-    lowered_names = []
+    lowered_wires: list[tuple[int, ...]] = []
+    lowered_names: list[str] = []
     previous = 0
     for start, end, wires in regions:
         lowered_wires.extend(qubits[previous:start])
@@ -596,9 +596,11 @@ def _dense_cache_scenarios(
             for candidate in estimates[1:]:
                 if candidate.kind == "tile":
                     startup = sum(
-                        _RUNTIME_TILE_DISK_LOAD_US
-                        if width in disk
-                        else _RUNTIME_TILE_COLD_US
+                        (
+                            _RUNTIME_TILE_DISK_LOAD_US
+                            if width in disk
+                            else _RUNTIME_TILE_COLD_US
+                        )
                         for width in candidate.tile_widths & cold_widths
                     )
                     tile = replace(candidate, startup_us=startup)
@@ -613,9 +615,11 @@ def _dense_cache_scenarios(
                 missing = execution.widths & cold_widths
                 if candidate.kind == "precomposed":
                     startup = sum(
-                        _DENSE_REGION_DISK_LOAD_US
-                        if width in disk or width in offline_dense_widths
-                        else _DENSE_REGION_COLD_US[width]
+                        (
+                            _DENSE_REGION_DISK_LOAD_US
+                            if width in disk or width in offline_dense_widths
+                            else _DENSE_REGION_COLD_US[width]
+                        )
                         for width in missing
                         if width != 2
                         or not (candidate.shares_two_wire_matrix or replaying)
@@ -792,7 +796,7 @@ def select_precomposed_regions(
         qubits, names, n_qubits, device, regions, warm_widths, costs
     )
     widths = frozenset(width for candidate in estimates for width in candidate.widths)
-    offline_dense_widths = frozenset()
+    offline_dense_widths: frozenset[int] = frozenset()
     if 2 in widths - warm_widths and offline_two_wire:
         offline_dense_widths |= {2}
     if 3 in widths - warm_widths:
@@ -809,7 +813,7 @@ def select_precomposed_regions(
         offline_dense_widths,
         replaying=replaying,
     )
-    disk_widths = frozenset()
+    disk_widths: frozenset[int] = frozenset()
     if probe:
         from ...kernels.triton.statevector.tiles.amplitude import (
             runtime_tile_has_reusable_binary,

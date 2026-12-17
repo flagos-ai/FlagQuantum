@@ -380,10 +380,22 @@ def _wide_basis_prefix_length(
     return length
 
 
-def _staggered_order(qubits, names, start, n_qubits, offset, limit, reverse):
+_Steps = tuple[tuple[_MatrixStep, int, int], ...]
+_Qubits = tuple[tuple[int, ...], ...]
+
+
+def _staggered_order(
+    qubits: _Qubits,
+    names: tuple[str, ...],
+    start: int,
+    n_qubits: int,
+    offset: int,
+    limit: int,
+    reverse: bool,
+) -> tuple[tuple[int, ...], frozenset[int]]:
     """Group adjacent pairs and their interior successors across two layers."""
 
-    def run(i):
+    def run(i: int) -> int:
         end = i
         while end < len(names) and names[end] == PRECOMPOSED_GATE:
             pair = qubits[end]
@@ -413,7 +425,7 @@ def _staggered_order(qubits, names, start, n_qubits, offset, limit, reverse):
             start = mid
             continue
         skip = int(qubits[start][0] > qubits[mid][0])
-        used = set()
+        used: set[int] = set()
         for i in range(start + offset, min(mid - 3, start + offset + 4 * limit), 4):
             j = mid + skip + i - start
             if j + 3 > end or qubits[i + 3][1] >= n_qubits - 2:
@@ -423,28 +435,37 @@ def _staggered_order(qubits, names, start, n_qubits, offset, limit, reverse):
             order.extend(indices)
             used.update(indices)
         for begin, stop in ((start, mid), (mid, end)):
-            indices = range(begin, stop)
+            interval = range(begin, stop)
             order.extend(
-                k for k in (reversed(indices) if reverse else indices) if k not in used
+                k
+                for k in (reversed(interval) if reverse else interval)
+                if k not in used
             )
         start = end
     return tuple(order), frozenset(tiles)
 
 
 @lru_cache(maxsize=16)
-def _choose_staggered(qubits, names, prefix, n, costs, original):
+def _choose_staggered(
+    qubits: _Qubits,
+    names: tuple[str, ...],
+    prefix: int,
+    n: int,
+    costs: CudaLaunchCosts,
+    original: _Steps,
+) -> tuple[tuple[int, ...], _Steps]:
     """Compare cross-layer tiles and the remaining factor launches as a unit."""
     # Warm H800 measurements for an aligned eight-qubit window. Avoid the two
     # lowest address bits where the extra memory transactions erase the gain.
     tile_us = costs.staggered_us
 
-    def price(layout, steps):
+    def price(layout: _Qubits, steps: _Steps) -> float:
         other = tuple(step for step in steps if step[0] != "staggered")
         return tile_us * (len(steps) - len(other)) + _calibrated_schedule_us(
             _MatrixSchedule((), layout, other, 0), n, costs
         )
 
-    best = (), original
+    best: tuple[tuple[int, ...], _Steps] = (), original
     if any(
         k
         not in {
@@ -472,7 +493,7 @@ def _choose_staggered(qubits, names, prefix, n, costs, original):
                 if not tiles:
                     continue
                 layout = tuple(qubits[i] for i in order)
-                residual = []
+                residual: list[tuple[_MatrixStep, int, int]] = []
                 i = prefix
                 while i < len(names):
                     if i in tiles:
@@ -508,8 +529,8 @@ def prepare_wide_factor_aot(
     if costs is None or not costs.factor_pair or not qubits:
         return None
 
+    from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
     from ...kernels.triton.statevector.runtime_tile_aot import (
-        WideArtifactKind,
         indexed_product_aot_function,
         launch_wide_matrix_aot,
         wide_matrix_aot_functions,
@@ -532,7 +553,7 @@ def prepare_wide_factor_aot(
     ) -> Callable[[tuple[torch.Tensor, ...]], torch.Tensor] | None:
         ordered: list[tuple[WideArtifactKind, int, int, tuple[int, ...]]] = []
         reordered: tuple[int, ...] = ()
-        original = ()
+        original: _Steps = ()
         layout = qubits
         # Only leading two-qubit dense steps are permuted, so names and step
         # offsets stay valid. Staggered tiles only reorder the remaining suffix.
@@ -912,4 +933,4 @@ def estimate_cuda_matrix_program_ms(
     schedule = _select_matrix_schedule(
         qubits, names, n_qubits=n_qubits, cuda=True, gradients=gradients
     )
-    return matrix_ms + schedule.scans * max(0.004, (2**n_qubits) * 16 / 1.2e9)
+    return matrix_ms + schedule.scans * max(0.004, (1 << n_qubits) * 16 / 1.2e9)
