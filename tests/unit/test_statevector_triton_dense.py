@@ -586,10 +586,12 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
         pytest.skip("requires a built SM80 tile artifact")
     triton = pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
-    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+    from flagquantum.simulation.kernels.triton.statevector.aot.catalog import (
         ARTIFACT_NAME,
         DENSE_ARTIFACT_NAME,
         STRIDED_ARTIFACT_NAME,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
         runtime_tile_aot_function,
     )
     from flagquantum.simulation.kernels.triton.statevector.tiles import (
