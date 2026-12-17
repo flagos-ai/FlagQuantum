@@ -223,12 +223,64 @@ the run. The peers expose no remote address or key.
   polls completions and submits CUDA work after a receive, then waits for
   the kernel before posting the send. Only an error count returns from
   device to host. This path uses host control on every request.
-- The client steady clock measures from posting the send through local
+- In host and gpu modes the client steady clock measures from posting the send through local
   send and reply completions. Exclude 64 warm-up RPCs, connection setup,
   client request generation and response validation. Report nearest-rank
   percentiles and population standard deviation in nanoseconds. The modes
   change compute placement as well as buffer placement. Their difference
   cannot isolate the cost of DMA. No FPGA or physical feedback is involved.
+
+### Optional GPU-initiated mlx5 path
+
+Use `--memory device` for device-owned queues and `--memory gpu` for the
+host-driven GPU buffer baseline. Both modes register GPU payload memory.
+Only the device-owned mode removes CPU posting, polling and per-call kernel
+launches. This experiment requires Linux, CUDA with SM80+ support, native
+GPUDirect write ordering for the owning device, an mlx5 direct-verbs provider
+and permission to map the process's own user access region into CUDA. Select
+a compute GPU without a kernel watchdog. No DOCA or NVSHMEM install is needed.
+
+Build on both peers, adjusting the target for the selected GPU:
+
+```bash
+nvcc -std=c++17 -O2 -arch=sm_90 -DFQLINK_MLX5 \
+    flagquantum/compute/fqlink/csrc/rdma.cu \
+    -lmlx5 -libverbs -lcuda -o "$HOME/fqlink-bin/peer"
+```
+
+Use the same coordinator arguments as above, changing the memory option to
+`device`. With both peer environment variables set, run the hardware tests:
+
+```bash
+FQLINK_TEST_RDMA=1 FQLINK_TEST_MLX5=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
+```
+
+The CPU establishes a single RC queue pair per peer. The optional build
+uses [mlx5dv_init_obj](https://man7.org/linux/man-pages/man3/mlx5dv_init_obj.3.html)
+to take ownership of that process's send, receive and completion queues.
+Queue storage and doorbell records remain in CUDA-mapped host memory.
+Payload buffers reside on the GPU. The server GPU posts the first receive
+before the startup barrier. Each peer launches a single-lane persistent
+kernel for the complete exchange, with the host waiting in blocking sync.
+The GPU publishes descriptors, rings the NIC doorbell, checks completion
+ownership, opcode, length and counter, then advances the CQ consumer.
+The client also validates the RPC result. There is no CPU proxy or fallback.
+
+This path accepts only the tested layout (64-byte SQ stride, 16-byte RQ
+stride, 64-byte uncompressed CQEs, no scatter-to-CQE). It uses one
+outstanding RPC, one queue owner and fixed 64-byte slots. It does not
+support shared queues or out-of-order request processing. A five-second
+device polling deadline and the coordinator's remote timeout bound failures.
+The wrap test checks 70,064 sends and receives on each peer, covering the
+16-bit WQE counter rollover. Both peers must report the exact expected
+completion counts before the coordinator emits any latency results.
+
+The client GPU reads the GPU global timer before publishing the send and
+after both completions. Timings exclude client generation and validation.
+The report identifies the queue owner, clock and verified counts including
+warm-up. Host-controlled measurements use a different clock and software
+boundary. Results characterize these implementations on the selected route,
+without an FPGA or a QPU. GPU initiation alone does not guarantee lower RTT.
 
 ## Partner integration checklist
 

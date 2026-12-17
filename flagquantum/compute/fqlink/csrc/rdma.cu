@@ -199,20 +199,47 @@ struct Endpoint {
 };
 } // namespace
 
+#ifdef FQLINK_MLX5
+#include "mlx5_device.cuh"
+#endif
+
 int main(int argc, char **argv) try {
     if (argc != 8) return 2;
     const std::string role(argv[1]), memory(argv[2]);
     const int index = std::stoi(argv[4]), count = std::stoi(argv[5]);
-    check((role == "client" || role == "server") && (memory == "host" || memory == "gpu")
+    bool device = false;
+#ifdef FQLINK_MLX5
+    device = memory == "device";
+    if (device) gpu(cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync));
+#endif
+    check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
     Endpoint ep;
     ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
-    ep.open(argv[3], memory == "gpu");
+    ep.open(argv[3], memory != "host");
     ep.connect(index);
-    if (role == "server") ep.receive();
+#ifdef FQLINK_MLX5
+    Mappings maps;
+    DeviceQueue queue{};
+    if (device) {
+        queue = maps.bind(ep);
+        if (role == "server") {
+            prime<<<1, 1>>>(queue, ep.buf);
+            gpu(cudaGetLastError());
+            gpu(cudaDeviceSynchronize());
+        }
+    }
+#endif
+    if (!device && role == "server") ep.receive();
     std::cout << "ready" << std::endl;
     std::string go;
     check(bool(std::cin >> go) && go == "go", "missing start barrier");
+#ifdef FQLINK_MLX5
+    if (device) {
+        run_device(ep, queue, role == "client", count);
+        return 0;
+    }
+#endif
     std::vector<long long> times;
     times.reserve(count);
     for (Word i = 0; i < warmup + count; ++i) {

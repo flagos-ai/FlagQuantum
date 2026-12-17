@@ -5,7 +5,13 @@ from io import StringIO
 
 import pytest
 
-from benchmarks.fqlink.bench_rdma import Peer, _endpoint, _report, measure
+from benchmarks.fqlink.bench_rdma import (
+    Peer,
+    _endpoint,
+    _report,
+    _verify_completion,
+    measure,
+)
 from flagquantum.compute import realtime as rt
 
 pytestmark = pytest.mark.unit
@@ -65,3 +71,20 @@ def test_report_preserves_alternating_handlers() -> None:
     for values in ([0], [], [1, 2]):
         with pytest.raises(ValueError, match="RTT"):
             _report("host", 1, values)
+
+
+def test_device_path_requires_both_completion_counts() -> None:
+    _verify_completion("ok device 70000 70064 70064", "device", 70000)
+    for line in (
+        "ok gpu 70000",
+        "ok device 70000",
+        "ok device 70000 70064 70063",
+        "ok device 70000 4528 4528",
+    ):
+        with pytest.raises(RuntimeError, match="completion"):
+            _verify_completion(line, "device", 70000)
+    result = _report("device", 2, [200, 210])
+    assert result["queue_owner"] == "gpu"
+    assert result["memory"] == "gpu"
+    assert result["host_posts_and_polls"] is False
+    assert result["clock"] == "gpu_globaltimer"

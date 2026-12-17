@@ -28,3 +28,17 @@ def test_two_peer_echo_and_vote(memory: str) -> None:
     assert result["host_posts_and_polls"] is True
     assert result["hardware_feedback"] is False
     assert set(result["handler_median_ns"]) == {"echo", "majority_vote"}
+
+
+@pytest.mark.skipif(
+    os.getenv("FQLINK_TEST_MLX5") != "1", reason="requires mlx5 device peers"
+)
+def test_device_owned_queues_wrap() -> None:
+    result = measure(_peer("CLIENT"), _peer("SERVER"), "device", 70000)
+    assert result["verified_device_completions_per_peer"] == {
+        "send": 70064,
+        "receive": 70064,
+    }
+    assert result["host_posts_and_polls"] is False
+    assert result["gpu_memory_registered"] is True
+    assert result["hardware_feedback"] is False

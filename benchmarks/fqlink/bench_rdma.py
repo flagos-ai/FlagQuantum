@@ -74,6 +74,14 @@ def _endpoint(stream: IO[str]) -> str:
     return f"{IPv6Address(parts[0])} {int(parts[1])}"
 
 
+def _verify_completion(line: str, memory: str, samples: int) -> None:
+    expected = f"ok {memory} {samples}"
+    if memory == "device":
+        expected += f" {samples + 64} {samples + 64}"
+    if line.strip() != expected:
+        raise RuntimeError("peer failed RPC verification or completion")
+
+
 def _report(memory: str, samples: int, times: list[int]) -> dict[str, object]:
     if len(times) != samples or not times or min(times) <= 0:
         raise ValueError("incomplete or invalid RTT data")
@@ -86,13 +94,15 @@ def _report(memory: str, samples: int, times: list[int]) -> dict[str, object]:
     return {
         "scope": "two_peer_rpc",
         "transport": "verbs_rc_send_recv",
-        "memory": memory,
-        "gpu_memory_registered": memory == "gpu",
-        "host_posts_and_polls": True,
+        "memory": "gpu" if memory == "device" else memory,
+        "mode": memory,
+        "queue_owner": "gpu" if memory == "device" else "cpu",
+        "gpu_memory_registered": memory in ("gpu", "device"),
+        "host_posts_and_polls": memory != "device",
         "hardware_feedback": False,
         "slot_bytes": 64,
         "handler_median_ns": handlers,
-        "clock": "client_steady_clock",
+        "clock": "gpu_globaltimer" if memory == "device" else "client_steady_clock",
         "payload_bytes": 1,
         "samples": samples,
         "warmup": 64,
@@ -108,11 +118,11 @@ def measure(client: Peer, server: Peer, memory: str, samples: int) -> dict[str, 
     """Exchange only QP setup, barriers and final timing data over SSH."""
     if (
         client.host == server.host
-        or memory not in ("host", "gpu")
+        or memory not in ("host", "gpu", "device")
         or not 1 <= samples <= 100000
     ):
         raise ValueError(
-            "require distinct hosts, host/gpu memory and 1..100000 samples"
+            "require distinct hosts, host/gpu/device mode and 1..100000 samples"
         )
     with ExitStack() as stack:
         workers = []
@@ -138,14 +148,18 @@ def measure(client: Peer, server: Peer, memory: str, samples: int) -> dict[str, 
             raise RuntimeError("peer setup failed")
         for worker in reversed(workers):
             print("go", file=worker.stdin, flush=True)
-        if any(
-            stream.readline().strip() != f"ok {memory} {samples}" for stream in outputs
-        ):
-            raise RuntimeError("peer failed RPC verification or completion")
+        for stream in outputs:
+            _verify_completion(stream.readline(), memory, samples)
         times = [int(outputs[0].readline()) for _ in range(samples)]
         if any(worker.wait(timeout=10) for worker in workers):
             raise RuntimeError("peer exited unsuccessfully")
-        return _report(memory, samples, times)
+        report = _report(memory, samples, times)
+        if memory == "device":
+            report["verified_device_completions_per_peer"] = {
+                "send": samples + 64,
+                "receive": samples + 64,
+            }
+        return report
 
 
 def main() -> None:
@@ -157,7 +171,7 @@ def main() -> None:
             nargs=5,
             metavar=("SSH", "BINARY", "NIC", "GPU", "GID"),
         )
-    parser.add_argument("--memory", choices=("host", "gpu"), required=True)
+    parser.add_argument("--memory", choices=("host", "gpu", "device"), required=True)
     parser.add_argument("--samples", type=int, default=1000)
     args = parser.parse_args()
 
