@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.decoding.channel import _Gates, _window
 from flagquantum.qec._surgery.decoding.distance import _decoded_batches
@@ -209,6 +210,225 @@ def _apply_window(
     return guard
 
 
+def _routes(program: CircuitIR, hardware: _Hardware) -> list[dict[str, Any]]:
+    width = program.n_wires
+    routes = []
+    for op in program:
+        if op.name in ("cx", "s", "t"):
+            control = op.wires[0]
+            target = op.wires[1] if op.name == "cx" else width
+            path = hardware.path(width, control, target)
+            if path:
+                routes.append(
+                    dict(
+                        gate=op.name,
+                        wires=op.wires,
+                        outbound=path,
+                        hops=hardware.hops(width, control, target),
+                    )
+                )
+    return routes
+
+
+@dataclass(frozen=True, slots=True)
+class _Factory:
+    supply: _Supply
+    vectors: torch.Tensor
+    probs: NDArray[np.float64]
+    report: dict[str, Any]
+
+
+def _prepare_factory(
+    program: CircuitIR,
+    fd: int,
+    p: float,
+    shots: int,
+    factories: int,
+    factory_start: int,
+    hardware: _Hardware,
+    rng: np.random.Generator,
+) -> _Factory | None:
+    demand = sum(op.name == "t" for op in program)
+    if not demand:
+        return None
+    model, acceptance, _, vectors, probs = _distill(fd, p)
+    if hardware.ideal_injection or hardware.ideal_factory_output:
+        _, _, _, vectors, probs = _distill(fd, 0.0)
+    attempts = rng.geometric(acceptance, (shots, demand))
+    supply = _Supply(attempts, factories, 6 * fd)
+    supply.ready += factory_start
+    factory = dict(
+        start_cycle=factory_start,
+        count=factories,
+        distance=fd,
+        qubits=factories * model.n_physical_qubits(),
+        period_cycles=6 * fd,
+        acceptance=acceptance,
+        accepted=shots * demand,
+        attempts=int(attempts.sum()),
+    )
+    return _Factory(supply, vectors, probs, factory)
+
+
+class _Trajectories:
+    """Evolve dense shots and their per-shot factory and controller clocks together."""
+
+    def __init__(
+        self,
+        width: int,
+        shots: int,
+        d: int,
+        p: float,
+        seed: int,
+        wait_noise: bool,
+        hardware: _Hardware,
+        export: Path | None,
+        factory: _Factory | None,
+        rng: np.random.Generator,
+    ) -> None:
+        self.width = width
+        self.shots = shots
+        self.d = d
+        self.p = p
+        self.seed = seed
+        self.wait_noise = wait_noise
+        self.hardware = hardware
+        self.export = export
+        self.factory = factory
+        self.rng = rng
+        self.state: _State = np.zeros((shots, 1 << width), dtype=np.complex128)
+        self.state[:, 0] = 1
+        self.zeros = np.zeros(shots, dtype=np.int64)
+        self.clock = self.zeros.copy()
+        self.waited = self.zeros.copy()
+        self.stored = self.zeros.copy()
+        self.moved = self.zeros.copy()
+        self.delayed = self.zeros.copy()
+        self.log: list[dict[str, Any]] = []
+        self.trace: list[dict[str, Any]] = []
+        self.y = np.broadcast_to(np.array([1, 1j]) / np.sqrt(2), (shots, 2))
+
+    def inject(self, name: str, q: int, owner: int, pending: _Gates) -> None:
+        mask = 1 << (self.width - 1 - q)
+        if name == "t":
+            assert self.factory is not None
+            wait, hold = self.factory.supply.take(self.clock)
+            self.clock += wait
+            self.waited += wait
+            self.stored += hold
+            resources = self.factory.vectors.T.numpy()[
+                self.rng.choice(2, self.shots, p=self.factory.probs)
+            ]
+        else:
+            wait, hold = self.zeros, self.zeros + self.d
+            resources = self.y
+        guard = _apply_window(
+            self.state,
+            pending,
+            self.d,
+            self.p,
+            q,
+            resources,
+            wait if self.wait_noise else self.zeros,
+            hold if self.wait_noise or name == "s" else self.zeros,
+            self.rng,
+            self.seed + 1,
+            self.log,
+            self.export,
+            self.hardware,
+        )
+        hops = self.hardware.hops(self.width, q, self.width)
+        self.moved += hops
+        self.delayed += self.hardware.feedback_cycles
+        self.clock += 5 * self.d + hops + self.hardware.feedback_cycles
+        if name == "s":
+            _fault(self.state, mask, guard.astype(np.uint8))
+        elif guard.any():
+            selected = self.state[guard]
+            correction = _apply_window(
+                selected,
+                (),
+                self.d,
+                self.p,
+                q,
+                self.y[guard],
+                self.zeros[guard],
+                self.zeros[guard] + self.d,
+                self.rng,
+                self.seed + 1,
+                self.log,
+                self.export,
+                self.hardware,
+            )
+            _fault(selected, mask, correction.astype(np.uint8))
+            self.state[guard] = selected
+            self.moved[guard] += hops
+            self.delayed[guard] += self.hardware.feedback_cycles
+            self.clock[guard] += 5 * self.d + hops + self.hardware.feedback_cycles
+        self.trace.append(
+            dict(
+                source_index=owner,
+                gate=name,
+                guard_true=int(guard.sum()),
+                mean_wait=float(wait.mean()),
+                mean_resource_cycles=float(hold.mean()),
+                mean_end=float(self.clock.mean()),
+            )
+        )
+
+    def execute(self, program: CircuitIR, owners: list[int]) -> None:
+        cols = np.arange(1 << self.width)
+        pending: _Gates = ()
+        for op, owner in zip(program, owners, strict=True):
+            q = op.wires[0]
+            mask = 1 << (self.width - 1 - q)
+            name = op.name
+            if name in ("h", "cx"):
+                pending += ((name, op.wires),)
+                if name == "h":
+                    self.state = (
+                        self.state[:, cols ^ mask]
+                        + self.state * np.where(cols & mask, -1, 1)
+                    ) / np.sqrt(2)
+                    self.clock += self.d
+                else:
+                    self.state = self.state[
+                        :,
+                        cols
+                        ^ np.where(cols & mask, 1 << (self.width - 1 - op.wires[1]), 0),
+                    ]
+                    hops = self.hardware.hops(self.width, q, op.wires[1])
+                    self.moved += hops
+                    self.clock += 5 * self.d + hops
+            elif name in ("i", "x", "y", "z"):
+                # Ideal Paulis change only the signs of propagated Pauli faults.
+                if name in ("x", "y"):
+                    self.state = self.state[:, cols ^ mask]
+                if name in ("z", "y"):
+                    self.state[:, (cols & mask) != 0] *= -1
+            elif name in ("s", "t"):
+                self.inject(name, q, owner, pending)
+                pending = ()
+            else:
+                raise CapabilityError(f"unsupported lowered gate {name}")
+        if pending:
+            _apply_window(
+                self.state,
+                pending,
+                self.d,
+                self.p,
+                None,
+                None,
+                self.zeros,
+                self.zeros,
+                self.rng,
+                self.seed + 1,
+                self.log,
+                self.export,
+                self.hardware,
+            )
+
+
 def _run(
     source: object,
     d: int,
@@ -241,166 +461,39 @@ def _run(
     if type(factory_start) is not int or not 0 <= factory_start < 2**31:
         raise ValueError("invalid factory start cycle")
     hardware.validate(width)
-    routes = []
-    for op in program:
-        if op.name in ("cx", "s", "t"):
-            control = op.wires[0]
-            target = op.wires[1] if op.name == "cx" else width
-            path = hardware.path(width, control, target)
-            if path:
-                routes.append(
-                    dict(
-                        gate=op.name,
-                        wires=op.wires,
-                        outbound=path,
-                        hops=hardware.hops(width, control, target),
-                    )
-                )
+    routes = _routes(program, hardware)
     if export:
         export.mkdir(parents=True, exist_ok=False)
     rng = np.random.default_rng(seed)
-    demand = sum(op.name == "t" for op in program)
-    factory = None
-    if demand:
-        model, acceptance, _, vectors, probs = _distill(fd, p)
-        if hardware.ideal_injection or hardware.ideal_factory_output:
-            _, _, _, vectors, probs = _distill(fd, 0.0)
-        attempts = rng.geometric(acceptance, (shots, demand))
-        supply = _Supply(attempts, factories, 6 * fd)
-        supply.ready += factory_start
-        factory = dict(
-            start_cycle=factory_start,
-            count=factories,
-            distance=fd,
-            qubits=factories * model.n_physical_qubits(),
-            period_cycles=6 * fd,
-            acceptance=acceptance,
-            accepted=shots * demand,
-            attempts=int(attempts.sum()),
-        )
-    cols = np.arange(1 << width)
-    state = np.zeros((shots, len(cols)), dtype=np.complex128)
-    state[:, 0] = 1
-    zeros = np.zeros(shots, dtype=np.int64)
-    clock = zeros.copy()
-    waited = zeros.copy()
-    stored = zeros.copy()
-    moved = zeros.copy()
-    delayed = zeros.copy()
-    log: list[dict[str, Any]] = []
-    trace = []
-    pending: _Gates = ()
-    y = np.broadcast_to(np.array([1, 1j]) / np.sqrt(2), (shots, 2))
-    for op, owner in zip(program, owners, strict=True):
-        q = op.wires[0]
-        mask = 1 << (width - 1 - q)
-        name = op.name
-        if name in ("h", "cx"):
-            pending += ((name, op.wires),)
-            if name == "h":
-                state = (
-                    state[:, cols ^ mask] + state * np.where(cols & mask, -1, 1)
-                ) / np.sqrt(2)
-                clock += d
-            else:
-                state = state[
-                    :, cols ^ np.where(cols & mask, 1 << (width - 1 - op.wires[1]), 0)
-                ]
-                hops = hardware.hops(width, q, op.wires[1])
-                moved += hops
-                clock += 5 * d + hops
-        elif name in ("i", "x", "y", "z"):
-            # Ideal Paulis change only the signs of propagated Pauli faults.
-            if name in ("x", "y"):
-                state = state[:, cols ^ mask]
-            if name in ("z", "y"):
-                state[:, (cols & mask) != 0] *= -1
-        elif name in ("s", "t"):
-            if name == "t":
-                wait, hold = supply.take(clock)
-                clock += wait
-                waited += wait
-                stored += hold
-                resources = vectors.T.numpy()[rng.choice(2, shots, p=probs)]
-            else:
-                wait, hold = zeros, zeros + d
-                resources = y
-            guard = _apply_window(
-                state,
-                pending,
-                d,
-                p,
-                q,
-                resources,
-                wait if wait_noise else zeros,
-                hold if wait_noise or name == "s" else zeros,
-                rng,
-                seed + 1,
-                log,
-                export,
-                hardware,
-            )
-            pending = ()
-            hops = hardware.hops(width, q, width)
-            moved += hops
-            delayed += hardware.feedback_cycles
-            clock += 5 * d + hops + hardware.feedback_cycles
-            if name == "s":
-                _fault(state, mask, guard.astype(np.uint8))
-            elif guard.any():
-                selected = state[guard]
-                correction = _apply_window(
-                    selected,
-                    (),
-                    d,
-                    p,
-                    q,
-                    y[guard],
-                    zeros[guard],
-                    zeros[guard] + d,
-                    rng,
-                    seed + 1,
-                    log,
-                    export,
-                    hardware,
-                )
-                _fault(selected, mask, correction.astype(np.uint8))
-                state[guard] = selected
-                moved[guard] += hops
-                delayed[guard] += hardware.feedback_cycles
-                clock[guard] += 5 * d + hops + hardware.feedback_cycles
-            trace.append(
-                dict(
-                    source_index=owner,
-                    gate=name,
-                    guard_true=int(guard.sum()),
-                    mean_wait=float(wait.mean()),
-                    mean_resource_cycles=float(hold.mean()),
-                    mean_end=float(clock.mean()),
-                )
-            )
-        else:
-            raise CapabilityError(f"unsupported lowered gate {name}")
-    if pending:
-        _apply_window(
-            state,
-            pending,
-            d,
-            p,
-            None,
-            None,
-            zeros,
-            zeros,
-            rng,
-            seed + 1,
-            log,
-            export,
-            hardware,
-        )
+    factory = _prepare_factory(
+        program=program,
+        fd=fd,
+        p=p,
+        shots=shots,
+        factories=factories,
+        factory_start=factory_start,
+        hardware=hardware,
+        rng=rng,
+    )
+    trajectories = _Trajectories(
+        width=width,
+        shots=shots,
+        d=d,
+        p=p,
+        seed=seed,
+        wait_noise=wait_noise,
+        hardware=hardware,
+        export=export,
+        factory=factory,
+        rng=rng,
+    )
+    trajectories.execute(program, owners)
     target_state = get_unitary(ir, dtype=torch.complex128, device="cpu")[:, 0].numpy()
-    if not np.allclose(np.linalg.norm(state, axis=1), 1, atol=1e-10, rtol=0):
+    if not np.allclose(
+        np.linalg.norm(trajectories.state, axis=1), 1, atol=1e-10, rtol=0
+    ):
         raise RuntimeError("trajectory lost normalization")
-    fidelity = np.abs(state @ target_state.conj()) ** 2
+    fidelity = np.abs(trajectories.state @ target_state.conj()) ** 2
     return dict(
         source=ir.to_dict(),
         distance=d,
@@ -424,19 +517,19 @@ def _run(
         ),
         syndrome_bytes=hardware.syndrome_bytes,
         routes=routes,
-        mean_transfer_cycles=float(moved.mean()),
-        mean_controller_cycles=float(delayed.mean()),
-        factory=factory,
-        mean_wait_cycles=float(waited.mean()),
-        mean_inventory_cycles=float(stored.mean()),
-        mean_cycles=float(clock.mean()),
-        p95_cycles=int(np.quantile(clock, 0.95, method="higher")),
+        mean_transfer_cycles=float(trajectories.moved.mean()),
+        mean_controller_cycles=float(trajectories.delayed.mean()),
+        factory=factory.report if factory is not None else None,
+        mean_wait_cycles=float(trajectories.waited.mean()),
+        mean_inventory_cycles=float(trajectories.stored.mean()),
+        mean_cycles=float(trajectories.clock.mean()),
+        p95_cycles=int(np.quantile(trajectories.clock, 0.95, method="higher")),
         mean_state_fidelity=float(fidelity.mean()),
         standard_error=(
             float(fidelity.std(ddof=1) / np.sqrt(shots)) if shots > 1 else None
         ),
-        feedback=trace,
-        windows=log,
+        feedback=trajectories.trace,
+        windows=trajectories.log,
         scope="Independent histories at feedback boundaries. Ideal Pauli gates and Y seeds. No spectator noise during active gates. Routed transfers assume transversal inter-tile SWAPs. Sliding decisions approximate full matching.",
     )
 

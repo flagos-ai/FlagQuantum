@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from itertools import product
 
 import numpy as np
 
-from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.execution.controller import _Timing
 from flagquantum.qec._surgery.execution.vm import run_surgery_vm
@@ -47,6 +48,130 @@ def _measure(result: _Row, expected: str, choices: int) -> _Row:
         ),
         counts=result["counts"],
     )
+
+
+def _evaluate(
+    row: _Row,
+    plan: _Row,
+    *,
+    simulate: Callable[..., _Row],
+    expected: str,
+    shots: int,
+    batch_shots: int | None,
+    target_error: float,
+    elastic: bool,
+    comparisons_count: int,
+) -> None:
+    """Measure one feasible design using the full grid for simultaneous coverage."""
+    run = partial(simulate, plan)
+    row.update(
+        physical_qubits=plan["physical_qubits"],
+        cycles=plan["cycles"],
+        layout=plan["layout"],
+    )
+    if batch_shots is None:
+        result = run(shots=shots, seed=row["seed"])
+        row.update(_measure(result, expected, comparisons_count))
+        if elastic:
+            row.update(
+                mean_cycles=result["mean_cycles"],
+                cycle_histogram=result["cycle_histogram"],
+                max_cycles=result["cycles"],
+            )
+    else:
+        row.update(
+            _sample(
+                run,
+                expected=expected,
+                seed=row["seed"],
+                batch_shots=batch_shots,
+                max_shots=shots,
+                confidence=0.95,
+                choices=comparisons_count,
+                target_error=target_error,
+            )
+        )
+
+
+def _search(
+    ir: CircuitIR,
+    grid: list[int],
+    choices: list[tuple[int | None, tuple[int, ...] | None]],
+    slots: int,
+    physical_qubit_budget: int,
+    feedback_cycles: int,
+    seed: int,
+    evaluate: Callable[[_Row, _Row], None],
+    target_error: float,
+    joint: bool,
+) -> tuple[list[_Row], _Row | None, list[_Row]]:
+    """Assign a seed to every design, including those that exceed the space budget."""
+    rng = np.random.default_rng(seed)
+    rows: list[_Row] = []
+    winner = None
+    best = None
+    previous = None
+    comparisons = []
+    for d, (lanes, limits) in product(grid, choices):
+        options: _Row = (
+            {} if not joint else dict(final_lanes=(lanes,), retry_plans=(limits,))
+        )
+        design = optimize_surgery_resources(
+            ir,
+            distances=(d,),
+            parallelism=(slots,),
+            physical_qubit_budget=physical_qubit_budget,
+            physical_error=0,
+            raw_state_error=0,
+            error_budget=0,
+            feedback_cycles=feedback_cycles,
+            **options,
+        )
+        row = dict(
+            distance=d,
+            seed=int(rng.integers(0, 2**62)),
+            physical_qubits=design["minimum_physical_qubits"],
+            status="over_budget",
+        )
+        if joint:
+            if (
+                design["selected"] is not None
+                and not design["selected"]["factory_levels"]
+            ):
+                raise ValueError("joint selection requires magic-state demand")
+            row.update(final_lanes=lanes, attempt_limits=limits)
+        rows.append(row)
+        if design["selected"] is None:
+            continue
+        plan = compile_surgery_execution(ir, design)
+        evaluate(row, plan)
+        if previous is not None and not joint:
+            comparisons.append(
+                dict(
+                    distances=[previous["distance"], d],
+                    change=(
+                        "decrease"
+                        if row["upper"] < previous["lower"]
+                        else (
+                            "increase"
+                            if row["lower"] > previous["upper"]
+                            else "unresolved"
+                        )
+                    ),
+                )
+            )
+        previous = row
+        if row["upper"] <= target_error:
+            row["status"] = "eligible"
+            rank = (row["physical_qubits"], row.get("mean_cycles", row["cycles"]), d)
+            if best is None or rank < best:
+                best = rank
+                winner = plan
+        else:
+            row["status"] = (
+                "over_target" if row["lower"] > target_error else "inconclusive"
+            )
+    return rows, winner, comparisons
 
 
 def select_surgery_distance(
@@ -150,121 +275,54 @@ def select_surgery_distance(
             product(_positive(final_lanes), sorted(set(map(tuple, retry_plans))))
         )
     slots = ir.n_wires if parallelism is None else parallelism
-    rng = np.random.default_rng(seed)
-    rows: list[_Row] = []
-    winner = None
-    best = None
-    previous = None
-    comparisons = []
-    for d, (lanes, limits) in product(grid, choices):
-        options: _Row = (
-            {} if not joint else dict(final_lanes=(lanes,), retry_plans=(limits,))
-        )
-        design = optimize_surgery_resources(
-            ir,
-            distances=(d,),
-            parallelism=(slots,),
-            physical_qubit_budget=physical_qubit_budget,
-            physical_error=0,
-            raw_state_error=0,
-            error_budget=0,
-            feedback_cycles=feedback_cycles,
-            **options,
-        )
-        row = dict(
-            distance=d,
-            seed=int(rng.integers(0, 2**62)),
-            physical_qubits=design["minimum_physical_qubits"],
-            status="over_budget",
-        )
-        if joint:
-            if (
-                design["selected"] is not None
-                and not design["selected"]["factory_levels"]
-            ):
-                raise ValueError("joint selection requires magic-state demand")
-            row.update(final_lanes=lanes, attempt_limits=limits)
-        rows.append(row)
-        if design["selected"] is None:
-            continue
-        plan = compile_surgery_execution(ir, design)
-        run = partial(
-            run_surgery_vm,
-            plan,
-            mode="hybrid",
-            matching_backend=matching_backend,
-            noise=noise,
-            factory_noise=factory_noise,
-            pooled=pooled,
-            elastic=elastic,
-            controller_latency=controller_latency,
-            decoder_rounds_per_cycle=decoder_rounds_per_cycle,
-            feedback_deadline=feedback_deadline,
-            **timing.settings(),
-            workers=workers,
-            window=window,
-            commit=commit,
-            max_bond=max_bond,
-        )
-        row.update(
-            physical_qubits=plan["physical_qubits"],
-            cycles=plan["cycles"],
-            layout=plan["layout"],
-        )
-        comparisons_count = len(grid) * len(choices)
-        if batch_shots is None:
-            result = run(shots=shots, seed=row["seed"])
-            row.update(_measure(result, expected, comparisons_count))
-            if elastic:
-                row.update(
-                    mean_cycles=result["mean_cycles"],
-                    cycle_histogram=result["cycle_histogram"],
-                    max_cycles=result["cycles"],
-                )
-        else:
-            row.update(
-                _sample(
-                    run,
-                    expected=expected,
-                    seed=row["seed"],
-                    batch_shots=batch_shots,
-                    max_shots=shots,
-                    confidence=0.95,
-                    choices=comparisons_count,
-                    target_error=target_error,
-                )
-            )
-        if previous is not None and not joint:
-            comparisons.append(
-                dict(
-                    distances=[previous["distance"], d],
-                    change=(
-                        "decrease"
-                        if row["upper"] < previous["lower"]
-                        else (
-                            "increase"
-                            if row["lower"] > previous["upper"]
-                            else "unresolved"
-                        )
-                    ),
-                )
-            )
-        previous = row
-        if row["upper"] <= target_error:
-            row["status"] = "eligible"
-            rank = (row["physical_qubits"], row.get("mean_cycles", row["cycles"]), d)
-            if best is None or rank < best:
-                best = rank
-                winner = plan
-        else:
-            row["status"] = (
-                "over_target" if row["lower"] > target_error else "inconclusive"
-            )
+    simulate = partial(
+        run_surgery_vm,
+        mode="hybrid",
+        matching_backend=matching_backend,
+        noise=noise,
+        factory_noise=factory_noise,
+        pooled=pooled,
+        elastic=elastic,
+        controller_latency=controller_latency,
+        decoder_rounds_per_cycle=decoder_rounds_per_cycle,
+        feedback_deadline=feedback_deadline,
+        **timing.settings(),
+        workers=workers,
+        window=window,
+        commit=commit,
+        max_bond=max_bond,
+    )
+    evaluate = partial(
+        _evaluate,
+        simulate=simulate,
+        expected=expected,
+        shots=shots,
+        batch_shots=batch_shots,
+        target_error=target_error,
+        elastic=elastic,
+        comparisons_count=len(grid) * len(choices),
+    )
+    rows, winner, comparisons = _search(
+        ir,
+        grid,
+        choices,
+        slots=slots,
+        physical_qubit_budget=physical_qubit_budget,
+        feedback_cycles=feedback_cycles,
+        seed=seed,
+        evaluate=evaluate,
+        target_error=target_error,
+        joint=joint,
+    )
     return dict(
         status=(
             "selected"
             if winner
-            else "no_distance_confirmed" if previous else "insufficient_budget"
+            else (
+                "no_distance_confirmed"
+                if any(r["status"] != "over_budget" for r in rows)
+                else "insufficient_budget"
+            )
         ),
         selected_distance=winner["distance"] if winner else None,
         plan=winner,

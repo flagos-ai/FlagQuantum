@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -13,11 +13,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery._types import _Row
-from flagquantum.qec._surgery.cache.management import _LanePlan
+from flagquantum.qec._surgery.decoding.events import _circuit, _DecodingVM, _model
+from flagquantum.qec._surgery.decoding.precompile import _LanePlan
 from flagquantum.qec._surgery.decoding.probe import _Program
-from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
 from flagquantum.qec._surgery.execution.hybrid import _Hybrid
-from flagquantum.qec._surgery.execution.parallel import _Parallel
 from flagquantum.qec._surgery.execution.vm import _validate_decoder
 from flagquantum.qec._surgery.planning.optimizer import _lower_bound
 from flagquantum.qec._surgery.planning.schedule import (
@@ -56,20 +55,6 @@ def _tilt(
         proposal.append("error", q, op.targets_copy())
         terms.append(math.log1p((multiplier - 1) * p))
     return proposal, math.fsum(terms)
-
-
-def _circuit(program: _Program) -> stim.Circuit:
-    import stim
-
-    circuit = stim.Circuit()
-    for fragment in program.rounds:
-        circuit += fragment
-    circuit += program.tail
-    return circuit
-
-
-def _model(program: _Program) -> stim.DetectorErrorModel:
-    return _circuit(program).detector_error_model().flattened()
 
 
 def _candidates(
@@ -229,76 +214,6 @@ class _Readout(_Hybrid):
         return dict(samples=samples)
 
 
-class _DecodingVM(_Parallel):
-    """Decode supplied events and return them to the normal frame dispatcher."""
-
-    def _predict(
-        self, program: _Program, events: _Bits, packed: bool, replay_cache: _WindowCache
-    ) -> _Bits:
-        decoder = _Stream(
-            program.graph,
-            len(events),
-            self.window,
-            self.commit,
-            cache=replay_cache,
-            backend=program.backend,
-        )
-        if packed:
-            return decoder.decode_packed_record(events, program.detector_widths)
-        start = 0
-        for width in program.detector_widths:
-            decoder.push(events[:, start : start + width])
-            start += width
-        return decoder.finish()
-
-    def _decode_events(
-        self,
-        program: _Program,
-        local: list[_Row],
-        wires: tuple[int, ...],
-        rows: Any,
-        inject: bool,
-        events: _Bits,
-        actual: _Bits,
-        *,
-        packed: bool = False,
-        replay_cache: _WindowCache | None = None,
-    ) -> Future[Any]:
-        # Use the nominal decoder even on tilted trajectories.
-        if replay_cache is None:
-            replay_cache = (
-                program.cache
-                if program.backend == "pymatching"
-                else program.cache.fork(None)
-            )
-        predicted = self._predict(program, events, packed, replay_cache)
-        return self._complete_decode(local, wires, rows, inject, actual, predicted)
-
-    def _complete_decode(
-        self,
-        local: list[_Row],
-        wires: tuple[int, ...],
-        rows: Any,
-        inject: bool,
-        actual: _Bits,
-        predicted: _Bits,
-    ) -> Future[Any]:
-        # Hand a completed job back to the normal frame and feedback dispatcher.
-        self.counts["probes"] += 1
-        cycles = local[-1]["end"] - local[0]["start"]
-        job: Future[Any] = Future()
-        job.set_result(
-            (
-                (actual, predicted),
-                Counter(extraction_shot_cycles=cycles * len(rows)),
-                [],
-            )
-        )
-        if not inject:
-            self.jobs[self.counts["probes"]] = (wires, rows, job)
-        return job
-
-
 class _WeightedVM(_DecodingVM):
     """Follow the VM's guarded lane schedule while retaining original shot indices."""
 
@@ -398,63 +313,27 @@ class _WeightedVM(_DecodingVM):
         return self._decode_events(program, local, wires, rows, inject, events, actual)
 
 
-def estimate_surgery_importance(
+@dataclass(frozen=True, slots=True)
+class _Proposal:
+    factors: tuple[float, ...]
+    fraction: float
+    adaptive: bool
+    directed: bool
+    pilot_shots: int
+
+
+def _proposal(
     plan: _Row,
-    *,
-    expected: str,
     noise: float,
-    odds_multiplier: float | tuple[float, ...] | None = None,
-    pilot_shots: int | None = None,
-    shots: int = 8192,
-    batch_shots: int = 512,
-    nominal_fraction: float = 0.1,
-    path_fraction: float | Literal["auto"] = 0.0,
-    seed: int = 2026,
-    confidence: float = 0.95,
-    matching_backend: str = "pymatching",
-    window: int = 9,
-    commit: int = 3,
-    max_bond: int = 64,
-) -> _Row:
-    """Estimate static hybrid VM output mismatch with a frozen evaluation mixture.
-
-    Args:
-        plan: Compiled execution plan with ideal resource inputs.
-        expected: Expected bits in qubit order, with '*' for ignored qubits.
-        noise: Physical noise defining the target model and decoder.
-        odds_multiplier: Single factor, tuple of distinct factors or None for
-            automatic selection from the plan's detector error models.
-        pilot_shots: Extra trajectories for tuning the mixture. Defaults to
-            min(shots, 1024) for automatic factor or strategy selection and
-            zero for explicit factors alone. Zero freezes the initial shares.
-        shots: Number of evaluation trajectories, excluding pilot samples.
-        batch_shots: Maximum number of trajectories in each VM call.
-        nominal_fraction: Probability of drawing a whole trajectory from the target.
-        path_fraction: Share of non-nominal draws using shortest boundary paths
-            and fixed fault counts in one randomly chosen qubit and cycle, in [0, 1).
-            Use "auto" to fit global, walk and count shares on pilot data.
-        seed: Root seed for batch and detector sampling.
-        confidence: Coverage for a single fixed-budget experiment.
-        matching_backend: Either pymatching or native.
-        window: Decoder window in rounds.
-        commit: Committed rounds per decision.
-        max_bond: Hybrid simulator bond limit.
-
-    Returns:
-        Unnormalized importance estimate, bounded-mean KL interval, sample
-        standard error, effective sample sizes and raw proposal failure count.
-        The estimate can exceed one. Only the interval is clipped to [0, 1].
-    """
-    validate_surgery_execution(plan)
-    _check_expected(expected, plan["logical_qubits"])
-    _validate_budget(shots, batch_shots, seed, confidence)
-    _validate_decoder(
-        plan, "hybrid", matching_backend, batch_shots, seed, window, commit, noise
-    )
-    if matching_backend == "fused":
-        raise ValueError("importance sampling requires pymatching or native matching")
-    if type(max_bond) is not int or max_bond < 1:
-        raise ValueError("invalid max_bond")
+    odds_multiplier: float | tuple[float, ...] | None,
+    pilot_shots: int | None,
+    shots: int,
+    nominal_fraction: float,
+    path_fraction: float | Literal["auto"],
+    matching_backend: str,
+    window: int,
+    commit: int,
+) -> _Proposal:
     requested_path_fraction = path_fraction
     adaptive = (
         type(requested_path_fraction) is str and requested_path_fraction == "auto"
@@ -503,15 +382,70 @@ def estimate_surgery_importance(
             raise ValueError("pilot_shots requires multiple active proposals")
         pilot_shots = 0
 
-    @lru_cache(maxsize=12)
-    def law(program: _Program) -> _Law:
-        return _Law(program, factors, directed) if directed else _Law(program, factors)
+    return _Proposal(factors, fraction, adaptive, directed, pilot_shots)
 
-    checks = [(i, int(v)) for i, v in enumerate(expected) if v != "*"]
+
+@dataclass(frozen=True, slots=True)
+class _Experiment:
+    """Share the proposal and compiled laws, but keep each run's moments local."""
+
+    plan: _Row
+    proposal: _Proposal
+    law: Callable[[_Program], _Law]
+    checks: list[tuple[int, int]]
+    nominal_fraction: float
+    noise: float
+    batch_shots: int
+    matching_backend: str
+    window: int
+    commit: int
+    max_bond: int
+
+    def _draw(
+        self,
+        n: int,
+        rng: np.random.Generator,
+        global_shares: _Floats,
+        local_fraction: float,
+        count_share: float | None,
+    ) -> tuple[_WeightedVM, _Bits, _Floats]:
+        batch_seed = int(rng.integers(2**62))
+        hybrid = _Readout(self.plan, n, batch_seed, self.max_bond)
+        vm = _WeightedVM(
+            self.plan,
+            n,
+            batch_seed,
+            self.noise,
+            self.window,
+            self.commit,
+            False,
+            faults=(),
+            trace=False,
+            hybrid=hybrid,
+        )
+        vm.matching_backend = self.matching_backend
+        if self.proposal.directed:
+            samples, weights = vm.sample(
+                self.plan,
+                self.law,
+                rng,
+                self.nominal_fraction,
+                global_shares,
+                local_fraction,
+                count_share,
+            )
+        else:
+            samples, weights = vm.sample(
+                self.plan, self.law, rng, self.nominal_fraction, global_shares
+            )
+        return vm, samples, weights
 
     def run(
-        count: int, rng: np.random.Generator, shares: _Floats, tuning: bool
+        self, count: int, rng: np.random.Generator, shares: _Floats, tuning: bool
     ) -> tuple[_Row, _Floats]:
+        factors = self.proposal.factors
+        fraction = self.proposal.fraction
+        adaptive = self.proposal.adaptive
         mass = np.zeros_like(shares)
         global_shares = shares
         local_fraction = fraction
@@ -527,40 +461,17 @@ def estimate_surgery_importance(
         off_walk = 0
         off_walk_mass = 0.0
         lengths: set[int] = set()
-        for start in range(0, count, batch_shots):
-            n = min(batch_shots, count - start)
-            batch_seed = int(rng.integers(2**62))
-            hybrid = _Readout(plan, n, batch_seed, max_bond)
-            vm = _WeightedVM(
-                plan,
-                n,
-                batch_seed,
-                noise,
-                window,
-                commit,
-                False,
-                faults=(),
-                trace=False,
-                hybrid=hybrid,
+        for start in range(0, count, self.batch_shots):
+            n = min(self.batch_shots, count - start)
+            vm, samples, weights = self._draw(
+                n, rng, global_shares, local_fraction, count_share
             )
-            vm.matching_backend = matching_backend
-            if directed:
-                samples, weights = vm.sample(
-                    plan,
-                    law,
-                    rng,
-                    nominal_fraction,
-                    global_shares,
-                    local_fraction,
-                    count_share,
-                )
+            if self.proposal.directed:
                 path_shots += int(vm.path_draw.sum())
                 directed_shots += vm.directed_shots
                 lengths.update(vm.path_lengths)
-            else:
-                samples, weights = vm.sample(plan, law, rng, nominal_fraction, shares)
             wrong = np.zeros(n, dtype=bool)
-            for i, value in checks:
+            for i, value in self.checks:
                 wrong |= samples[:, i] != value
             failures += int(wrong.sum())
             underflows += int(np.count_nonzero(weights == 0))
@@ -634,6 +545,99 @@ def estimate_surgery_importance(
             mass,
         )
 
+
+def estimate_surgery_importance(
+    plan: _Row,
+    *,
+    expected: str,
+    noise: float,
+    odds_multiplier: float | tuple[float, ...] | None = None,
+    pilot_shots: int | None = None,
+    shots: int = 8192,
+    batch_shots: int = 512,
+    nominal_fraction: float = 0.1,
+    path_fraction: float | Literal["auto"] = 0.0,
+    seed: int = 2026,
+    confidence: float = 0.95,
+    matching_backend: str = "pymatching",
+    window: int = 9,
+    commit: int = 3,
+    max_bond: int = 64,
+) -> _Row:
+    """Estimate static hybrid VM output mismatch with a frozen evaluation mixture.
+
+    Args:
+        plan: Compiled execution plan with ideal resource inputs.
+        expected: Expected bits in qubit order, with '*' for ignored qubits.
+        noise: Physical noise defining the target model and decoder.
+        odds_multiplier: Single factor, tuple of distinct factors or None for
+            automatic selection from the plan's detector error models.
+        pilot_shots: Extra trajectories for tuning the mixture. Defaults to
+            min(shots, 1024) for automatic factor or strategy selection and
+            zero for explicit factors alone. Zero freezes the initial shares.
+        shots: Number of evaluation trajectories, excluding pilot samples.
+        batch_shots: Maximum number of trajectories in each VM call.
+        nominal_fraction: Probability of drawing a whole trajectory from the target.
+        path_fraction: Share of non-nominal draws using shortest boundary paths
+            and fixed fault counts in one randomly chosen qubit and cycle, in [0, 1).
+            Use "auto" to fit global, walk and count shares on pilot data.
+        seed: Root seed for batch and detector sampling.
+        confidence: Coverage for a single fixed-budget experiment.
+        matching_backend: Either pymatching or native.
+        window: Decoder window in rounds.
+        commit: Committed rounds per decision.
+        max_bond: Hybrid simulator bond limit.
+
+    Returns:
+        Unnormalized importance estimate, bounded-mean KL interval, sample
+        standard error, effective sample sizes and raw proposal failure count.
+        The estimate can exceed one. Only the interval is clipped to [0, 1].
+    """
+    validate_surgery_execution(plan)
+    _check_expected(expected, plan["logical_qubits"])
+    _validate_budget(shots, batch_shots, seed, confidence)
+    _validate_decoder(
+        plan, "hybrid", matching_backend, batch_shots, seed, window, commit, noise
+    )
+    if matching_backend == "fused":
+        raise ValueError("importance sampling requires pymatching or native matching")
+    if type(max_bond) is not int or max_bond < 1:
+        raise ValueError("invalid max_bond")
+    proposal = _proposal(
+        plan=plan,
+        noise=noise,
+        odds_multiplier=odds_multiplier,
+        pilot_shots=pilot_shots,
+        shots=shots,
+        nominal_fraction=nominal_fraction,
+        path_fraction=path_fraction,
+        matching_backend=matching_backend,
+        window=window,
+        commit=commit,
+    )
+    factors, fraction = proposal.factors, proposal.fraction
+    adaptive, directed = proposal.adaptive, proposal.directed
+    pilot_shots = proposal.pilot_shots
+
+    @lru_cache(maxsize=12)
+    def law(program: _Program) -> _Law:
+        return _Law(program, factors, directed) if directed else _Law(program, factors)
+
+    checks = [(i, int(v)) for i, v in enumerate(expected) if v != "*"]
+
+    experiment = _Experiment(
+        plan=plan,
+        proposal=proposal,
+        law=law,
+        checks=checks,
+        nominal_fraction=nominal_fraction,
+        noise=noise,
+        batch_shots=batch_shots,
+        matching_backend=matching_backend,
+        window=window,
+        commit=commit,
+        max_bond=max_bond,
+    )
     shares = np.full(len(factors), 1 / len(factors))
     if adaptive:
         shares = np.r_[0.1 * shares, 0.18, 0.72]
@@ -642,12 +646,12 @@ def estimate_surgery_importance(
         pilot_rng, eval_rng = map(
             np.random.default_rng, np.random.SeedSequence(seed).spawn(2)
         )
-        pilot, mass = run(pilot_shots, pilot_rng, shares, True)
+        pilot, mass = experiment.run(pilot_shots, pilot_rng, shares, True)
         ess = pilot["failure_effective_sample_size"]
         shares = _fit_strategies(shares, mass, ess) if adaptive else _adapt(mass, ess)
     else:
         eval_rng = np.random.default_rng(seed)
-    summary, _ = run(shots, eval_rng, shares, False)
+    summary, _ = experiment.run(shots, eval_rng, shares, False)
     if adaptive:
         fraction = float(shares[-2:].sum())
         shares = shares[:-2] / shares[:-2].sum()

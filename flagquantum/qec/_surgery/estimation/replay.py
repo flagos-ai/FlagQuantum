@@ -15,15 +15,15 @@ from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.accelerators.device_sampling import _DeviceSampler
 from flagquantum.qec._surgery.accelerators.effect_lookup import _Batch, _Lookup
 from flagquantum.qec._surgery.cache.graph_cache import _NativeGraph
-from flagquantum.qec._surgery.cache.management import _LanePlan
 from flagquantum.qec._surgery.cache.preparation import _prepare
 from flagquantum.qec._surgery.certification.fifth_order import _Five
 from flagquantum.qec._surgery.certification.fourth_order import _Four
 from flagquantum.qec._surgery.certification.sixth_order import _Six
+from flagquantum.qec._surgery.decoding.events import _DecodingVM, _model
+from flagquantum.qec._surgery.decoding.precompile import _LanePlan
 from flagquantum.qec._surgery.decoding.probe import _Program
 from flagquantum.qec._surgery.decoding.stream import _decode_ranges
 from flagquantum.qec._surgery.sampling.directed_sampling import _draw_batches
-from flagquantum.qec._surgery.sampling.importance import _DecodingVM, _model
 from flagquantum.qec._surgery.sampling.wide_sampling import _WideLaw
 
 if TYPE_CHECKING:

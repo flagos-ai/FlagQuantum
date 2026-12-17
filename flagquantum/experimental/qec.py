@@ -7,13 +7,13 @@ from flagquantum.qec._surgery.cache.management import (
     invalidate_surgery_cache as invalidate_surgery_cache,
 )
 from flagquantum.qec._surgery.cache.management import (
-    precompile_surgery as precompile_surgery,
-)
-from flagquantum.qec._surgery.cache.management import (
     prune_surgery_cache as prune_surgery_cache,
 )
 from flagquantum.qec._surgery.cache.management import (
     surgery_cache_info as surgery_cache_info,
+)
+from flagquantum.qec._surgery.decoding.precompile import (
+    precompile_surgery as precompile_surgery,
 )
 from flagquantum.qec._surgery.estimation.forecast import (
     forecast_surgery_budget as forecast_surgery_budget,
