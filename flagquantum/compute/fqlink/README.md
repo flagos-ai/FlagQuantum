@@ -230,6 +230,52 @@ the run. These SEND/RECV modes expose no remote address or key.
   change compute placement as well as buffer placement. Their difference
   cannot isolate the cost of DMA. No FPGA or physical feedback is involved.
 
+### Tagged host and GPU write loopbacks
+
+Compare three modes on the same trusted, isolated fabric. All use one
+outstanding request, RC RDMA Write, 64 bytes each way, sixteen nonzero
+16-bit tags and sixteen 16-bit data fragments. The client prepares the
+same logical request for each mode. Both loopbacks return those 32 logical
+bytes unchanged and check every byte after timing. No handler runs in
+either loopback. Send completions are checked every 16 writes and for the
+last partial batch. There are no receive CQEs.
+
+| Benchmark | Memory | Queue owner and timing |
+| --- | --- | --- |
+| `host_write` | `host` | CPU verbs, inline write, client steady clock |
+| `bf_loopback` | `vram` | GPU BlueFlame, client GPU global timer |
+| `bf_rpc` | `vram` | GPU BlueFlame with echo and majority dispatch |
+
+For `host_write`, the ordinary verbs build is sufficient. Each NIC must
+support 64 inline bytes and at least 16 outstanding send entries. Use the
+SM90 mlx5 build described below to run all three. Each mode grants the
+other peer remote write access to one temporary 64-byte receive slot.
+Run only between trusted peers. Addresses and keys go over SSH.
+
+```bash
+for mode in host_write bf_loopback bf_rpc; do
+    memory=vram
+    if [ "$mode" = host_write ]; then memory=host; fi
+    python -S -m benchmarks.fqlink.bench_rdma \
+        --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --memory "$memory" --benchmark "$mode" --samples 10000
+done
+```
+
+With the endpoint variables above, enable `FQLINK_TEST_RDMA=1` and
+`FQLINK_TEST_WRITE=1` for the host test. Add `FQLINK_TEST_VRAM=1` and
+`FQLINK_TEST_PUSH=1` for the BlueFlame test.
+
+Report full RTT, without halving it. Host timing starts before inline
+submission with the frame already tagged and ends after polling a matching
+reply snapshot. GPU timing includes tag assembly and reply decoding.
+Client verification follows the stop timestamp. The host result includes
+CPU work and memory access. CPU placement and scheduling can affect it.
+The GPU loopback copies the whole decoded frame instead of constructing
+a handler response. Differences between modes cannot isolate fabric,
+PCIe or handler latency. None establishes a physical lower bound.
+
 ### Optional GPU-initiated mlx5 path
 
 Both GPU-initiated modes use GPU payload buffers and remove CPU posting,
@@ -239,7 +285,7 @@ GPU payload baseline.
 | Option | Queue storage and doorbell records | Setup |
 | --- | --- | --- |
 | `--memory device` | CUDA-mapped host memory | [mlx5dv_init_obj](https://man7.org/linux/man-pages/man3/mlx5dv_init_obj.3.html) on provider queues |
-| `--memory vram` | GPU memory | DevX CQ and QP with GPU UMEM and a non-cached UAR (BlueFlame for `bf_rpc` and `bf_profile`) |
+| `--memory vram` | GPU memory | DevX CQ and QP with GPU UMEM and a non-cached UAR (BlueFlame for `bf_loopback`, `bf_rpc` and `bf_profile`) |
 
 The VRAM mode requires DevX access and a driver that can register GPU
 allocations with `mlx5dv_devx_umem_reg`. It uses three 64 KiB aligned

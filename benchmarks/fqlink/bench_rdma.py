@@ -16,14 +16,23 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
-BLUEFLAME_MODES = ("bf_rpc", "bf_profile")
+BLUEFLAME_MODES = ("bf_rpc", "bf_profile", "bf_loopback")
 PACKED_MODES = ("packed_rpc", *BLUEFLAME_MODES)
 EARLY_MODES = ("early_rpc", "gpu_fence_rpc", *PACKED_MODES)
 COLLAPSED_MODES = ("collapsed_rpc", *EARLY_MODES)
 INLINE_MODES = ("inline_rpc", "write_rpc", "poll_rpc", *COLLAPSED_MODES)
 BATCHED_MODES = (*INLINE_MODES, "staged_rpc", "doca_rpc")
 POLL_MODES = ("poll_rpc", "staged_rpc", "doca_rpc", *COLLAPSED_MODES)
-BENCHMARKS = ("rpc", *BATCHED_MODES, "loopback", "write", "doorbell", "breakdown")
+WRITE_MODES = ("write", "host_write", *POLL_MODES)
+BENCHMARKS = (
+    "rpc",
+    "host_write",
+    *BATCHED_MODES,
+    "loopback",
+    "write",
+    "doorbell",
+    "breakdown",
+)
 PROFILE = ("doorbell", "breakdown", "bf_profile")
 DEVICE_MODES = ("device", "vram")
 
@@ -101,8 +110,10 @@ def _inbox(stream: IO[str]) -> str:
 def _completion_counts(benchmark: str, samples: int) -> dict[str, int]:
     total = samples + 64
     return {
-        "send": (total + 15) // 16 if benchmark in BATCHED_MODES else total,
-        "receive": 0 if benchmark in ("write", *POLL_MODES) else total,
+        "send": (
+            (total + 15) // 16 if benchmark in ("host_write", *BATCHED_MODES) else total
+        ),
+        "receive": 0 if benchmark in WRITE_MODES else total,
     }
 
 
@@ -115,6 +126,9 @@ def _verify_completion(
     if memory in DEVICE_MODES:
         counts = _completion_counts(benchmark, samples)
         expected += f" {counts['send']} {counts['receive']}"
+    if benchmark == "host_write":
+        counts = _completion_counts(benchmark, samples)
+        expected += f" {counts['send']} 0 {samples + 64}"
     if line.strip() != expected:
         raise RuntimeError("peer failed RPC verification or completion")
 
@@ -186,9 +200,10 @@ def _report(
         for i, name in enumerate(("echo", "majority_vote"))
         if i < samples
     }
-    raw = benchmark in ("loopback", "write")
+    tagged = benchmark in ("host_write", "bf_loopback")
+    raw = tagged or benchmark in ("loopback", "write")
     transport = "verbs_rc_send_recv"
-    if benchmark in ("write", *POLL_MODES):
+    if benchmark in WRITE_MODES:
         transport = "rc_rdma_write"
     elif benchmark == "write_rpc":
         transport = "rc_rdma_write_imm"
@@ -206,8 +221,10 @@ def _report(
         "blockers": ["single outstanding request", "no quantum controller"],
         "scope": "two_peer_loopback" if raw else "two_peer_rpc",
         "transport": transport,
-        "inline_payload": benchmark in INLINE_MODES,
-        "send_signal_interval": 16 if benchmark in BATCHED_MODES else 1,
+        "inline_payload": benchmark in ("host_write", *INLINE_MODES),
+        "send_signal_interval": (
+            16 if benchmark in ("host_write", *BATCHED_MODES) else 1
+        ),
         "communication": "64-byte request and reply",
         "memory": "gpu" if memory in DEVICE_MODES else memory,
         "mode": memory,
@@ -219,7 +236,7 @@ def _report(
         "slot_bytes": 64,
         "handler_median_ns": {} if raw else handlers,
         "clock": "gpu_globaltimer" if memory in DEVICE_MODES else "client_steady_clock",
-        "payload_bytes": 64 if raw else 1,
+        "payload_bytes": 32 if tagged else (64 if raw else 1),
         "samples": samples,
         "warmup": 64,
         "jitter_stddev_ns": statistics.pstdev(times),
@@ -231,7 +248,10 @@ def measure(
     client: Peer, server: Peer, memory: str, samples: int, benchmark: str = "rpc"
 ) -> dict[str, object]:
     """Exchange only QP setup, barriers and final timing data over SSH."""
-    if benchmark not in BENCHMARKS or (benchmark != "rpc" and memory != "vram"):
+    if benchmark == "host_write":
+        if memory != "host":
+            raise ValueError("host_write requires host memory")
+    elif benchmark not in BENCHMARKS or (benchmark != "rpc" and memory != "vram"):
         raise ValueError("diagnostic benchmarks require vram")
     if (
         client.host == server.host
@@ -261,7 +281,7 @@ def measure(
         endpoints = [_endpoint(stream) for stream in outputs]
         for worker, endpoint in zip(workers, reversed(endpoints), strict=True):
             print(endpoint, file=worker.stdin, flush=True)
-        if benchmark in ("write", "write_rpc", *POLL_MODES):
+        if benchmark in ("write_rpc", *WRITE_MODES):
             slots = [_inbox(stream) for stream in outputs]
             for worker, slot in zip(workers, reversed(slots), strict=True):
                 print(slot, file=worker.stdin, flush=True)
@@ -297,9 +317,14 @@ def measure(
                 if benchmark in ("gpu_fence_rpc", "doca_rpc", *PACKED_MODES)
                 else "system"
             )
+        if benchmark in ("host_write", *POLL_MODES):
             report["frame_encoding"] = "16 tagged halfwords, 32 logical bytes"
-        if benchmark in ("write", *POLL_MODES):
+        if benchmark in WRITE_MODES:
             report["verified_inbox_updates_per_peer"] = samples + 64
+        if benchmark == "host_write":
+            report["verified_host_completions_per_peer"] = _completion_counts(
+                benchmark, samples
+            )
         if memory in DEVICE_MODES:
             report["verified_device_completions_per_peer"] = _completion_counts(
                 benchmark, samples

@@ -74,6 +74,7 @@ struct Endpoint {
     ibv_mr *mr{};
     ibv_mr *inbox{}, *stage_mr{};
     Word *staging{};
+    alignas(64) Word raw_rx[width / sizeof(Word)]{};
     Buffers host{};
     Buffers *buf = &host;
     Table table{};
@@ -90,7 +91,7 @@ struct Endpoint {
         if (context) ibv_close_device(context);
     }
 
-    void open(const char *device, bool direct, bool vram) {
+    void open(const char *device, bool direct, bool vram, bool raw) {
         int n = 0;
         auto devices = ibv_get_device_list(&n);
         check(devices, "cannot list verbs devices");
@@ -134,6 +135,10 @@ struct Endpoint {
         init.qp_type = IBV_QPT_RC;
         init.cap.max_send_wr = init.cap.max_recv_wr = 2;
         init.cap.max_send_sge = init.cap.max_recv_sge = 1;
+        if (raw) {
+            init.cap.max_send_wr = 16;
+            init.cap.max_inline_data = width;
+        }
         qp = ibv_create_qp(pd, &init);
         check(qp, "cannot create RC queue pair");
     }
@@ -165,9 +170,10 @@ struct Endpoint {
         return exchange_on(context, index, number);
     }
 
-    void connect(int index) {
+    void connect(int index, bool raw) {
         ibv_qp_attr a{};
         a.qp_state = IBV_QPS_INIT;
+        if (raw) a.qp_access_flags = IBV_ACCESS_REMOTE_WRITE;
         a.port_num = 1;
         check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX |
               IBV_QP_PORT | IBV_QP_ACCESS_FLAGS), "QP INIT failed");
@@ -232,7 +238,7 @@ struct Endpoint {
 } // namespace
 
 static bool blueflame(const std::string &bench) {
-    return bench == "bf_rpc" || bench == "bf_profile";
+    return bench == "bf_loopback" || bench == "bf_rpc" || bench == "bf_profile";
 }
 
 static bool gpu_scope_rpc(const std::string &bench) {
@@ -257,6 +263,8 @@ static void start_barrier() {
     std::string go;
     check(bool(std::cin >> go) && go == "go", "missing start barrier");
 }
+
+#include "host_write.h"
 
 int main(int argc, char **argv) try {
 #ifdef FQLINK_MLX5
@@ -292,10 +300,15 @@ int main(int argc, char **argv) try {
     const bool staged = bench == "staged_rpc";
     const bool poll = staged || polling_rpc(bench);
     const bool fast = poll || bench == "inline_rpc" || bench == "write_rpc";
-    check(bench == "rpc" || (vram && (fast || bench == "loopback" || bench == "write" ||
+    const bool raw = memory == "host" && bench == "host_write";
+    check(raw || bench == "rpc" || (vram && (fast || bench == "loopback" || bench == "write" ||
           bench == "breakdown" || bench == "doorbell")), "unsupported benchmark");
-    ep.open(argv[3], memory != "host", vram);
-    if (!vram) ep.connect(index);
+    ep.open(argv[3], memory != "host", vram, raw);
+    if (!vram) ep.connect(index, raw);
+    if (raw) {
+        host_write(ep, role == "client", count);
+        return 0;
+    }
 #ifdef FQLINK_MLX5
     VramQueues queues;
     Mappings maps;
@@ -324,7 +337,7 @@ int main(int argc, char **argv) try {
             }
             if (blueflame(bench)) {
                 cudaFuncAttributes attr{};
-                gpu(cudaFuncGetAttributes(&attr, batched_rpc<false, true, true, true, false, DeviceQueue>));
+                gpu(cudaFuncGetAttributes(&attr, batched_rpc<false, true, true, true, false, false, DeviceQueue>));
                 check(CUDA_VERSION >= 12000 && attr.binaryVersion >= 90 && attr.ptxVersion >= 90,
                       "BlueFlame requires a CUDA 12+ SM90 build");
             }

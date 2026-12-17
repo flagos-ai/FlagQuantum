@@ -269,3 +269,32 @@ def test_blueflame_profile_accounts_for_both_local_intervals() -> None:
             _profile([StringIO(left), StringIO(right)], 1, "bf_profile")
     with pytest.raises(RuntimeError, match="completion"):
         _verify_completion("ok vram 129 bf_rpc 13 0", "vram", 129, "bf_profile")
+
+
+@pytest.mark.parametrize(
+    "memory,mode", [("host", "host_write"), ("vram", "bf_loopback")]
+)
+def test_tagged_loopback_requires_matching_transport(memory: str, mode: str) -> None:
+    result = _report(memory, 1, [9], mode)
+    assert result["scope"] == "two_peer_loopback"
+    assert result["handler_median_ns"] == {}
+    assert result["transport"] == "rc_rdma_write"
+    assert result["inline_payload"] is True
+    assert result["send_signal_interval"] == 16
+    assert result["slot_bytes"] == 64 and result["payload_bytes"] == 32
+    assert result["host_posts_and_polls"] == (memory == "host")
+    wrong = "host" if memory == "vram" else "vram"
+    with pytest.raises(ValueError, match="require"):
+        measure(
+            Peer("a", "/peer", "nic", 0, 3),
+            Peer("b", "/peer", "nic", 0, 3),
+            wrong,
+            1,
+            mode,
+        )
+    prefix = f"ok {memory} 17 {mode}"
+    suffix = " 81" if mode == "host_write" else ""
+    _verify_completion(prefix + " 6 0" + suffix, memory, 17, mode)
+    for bad in (" 5 0" + suffix, " 6 1" + suffix, " 6 0 80", ""):
+        with pytest.raises(RuntimeError, match="completion"):
+            _verify_completion(prefix + bad, memory, 17, mode)

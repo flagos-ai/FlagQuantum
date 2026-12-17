@@ -494,10 +494,11 @@ namespace {
 #include "mlx5_push.cuh"
 
 template<bool Immediate, bool Poll = false, bool Packed = false, bool Blue = false,
-         bool Profile = false, class Queue>
+         bool Profile = false, bool Loopback = false, class Queue>
 __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
                            bool client, Tick *times, Progress *out) {
     Progress p{};
+    static_assert(!Loopback || (Blue && !Profile));
     static_assert(!Profile || Blue);
     static_assert(!Blue || Packed);
     static_assert(!Packed || Poll);
@@ -535,10 +536,16 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
                     row[3] = end - trace.after_mmio;
                 } else times[i - warmup] = end - start;
             }
-            process(local, Step::verify, i, table, Poll ? frame : nullptr);
+            if constexpr (Loopback) {
+                #pragma unroll
+                for (Word j = 0; j < width / 2; ++j)
+                    if (frame[j] != local->tx[j]) ++local->errors;
+            } else process(local, Step::verify, i, table, Poll ? frame : nullptr);
         } else {
             if constexpr (Profile) start = device_time();
-            if constexpr (Packed) {
+            if constexpr (Loopback) {
+                memcpy(local->tx, frame, width / 2);
+            } else if constexpr (Packed) {
                 // Only the first 25 bytes are meaningful. Leave the rest
                 // zero, and dispatch through the same one-byte handlers.
                 if (load(frame + 8) != 1 ||
@@ -631,6 +638,8 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
     const bool poll = staged || polling_rpc(bench);
     if constexpr (staged)
         batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
+    else if (bench == "bf_loopback")
+        batched_rpc<false, true, true, true, false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "bf_profile")
         batched_rpc<false, true, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "bf_rpc")

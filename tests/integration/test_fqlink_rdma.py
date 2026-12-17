@@ -178,3 +178,38 @@ def test_batched_rpc_wrap_and_partial_batch(benchmark: str) -> None:
     assert report["scope"] == "two_peer_rpc"
     assert set(report["handler_median_ns"]) == {"echo", "majority_vote"}
     assert report["hardware_feedback"] is False
+
+
+@pytest.mark.skipif(
+    os.getenv("FQLINK_TEST_WRITE") != "1",
+    reason="requires trusted peers with explicit write opt-in",
+)
+@pytest.mark.parametrize(
+    "memory,mode",
+    [
+        ("host", "host_write"),
+        pytest.param(
+            "vram",
+            "bf_loopback",
+            marks=pytest.mark.skipif(
+                os.getenv("FQLINK_TEST_PUSH") != "1"
+                or os.getenv("FQLINK_TEST_VRAM") != "1",
+                reason="requires SM90 and BlueFlame",
+            ),
+        ),
+    ],
+)
+def test_tagged_write_loopback(memory: str, mode: str) -> None:
+    report = measure(_peer("CLIENT"), _peer("SERVER"), memory, 70001, mode)
+    owner = "host" if memory == "host" else "device"
+    assert report[f"verified_{owner}_completions_per_peer"] == {
+        "send": 4380,
+        "receive": 0,
+    }
+    assert report["verified_inbox_updates_per_peer"] == 70065
+    assert report["scope"] == "two_peer_loopback"
+    assert report["handler_median_ns"] == {}
+    assert report["host_posts_and_polls"] == (memory == "host")
+    assert report["gpu_memory_registered"] == (memory == "vram")
+    if memory == "vram":
+        assert report["blueflame"] is True
