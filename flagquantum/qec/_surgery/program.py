@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from flagquantum.qec._surgery.distance import _extractor, _geometry
-
-if TYPE_CHECKING:
-    pass
 
 
 class _Register:

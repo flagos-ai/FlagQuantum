@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.channel import _window
 from flagquantum.qec._surgery.probe import _Probe, _Program, _programs
-from flagquantum.qec._surgery.vm import _Machine, _Row
+from flagquantum.qec._surgery.vm import _Machine
 
 if TYPE_CHECKING:
     import stim
@@ -47,7 +48,8 @@ class _Continuous(_Machine):
             ):
                 raise ValueError("invalid timed data fault")
             self.timed.setdefault(cycle, []).append((axis, wire * n + site))
-        super().__init__(plan, *args, **dict(kwargs, faults=local))
+        kwargs["faults"] = local
+        super().__init__(plan, *args, **kwargs)
         self.clock = 0
         self.pending: list[_Row] = []
 

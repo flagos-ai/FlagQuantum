@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from multiprocessing.sharedctypes import Synchronized
     from types import TracebackType
 
-    from flagquantum.qec._surgery.vm import _Row
+    from flagquantum.qec._surgery._types import _Row
 
 
 def _worker(

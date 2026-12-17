@@ -24,10 +24,10 @@ from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.accelerator import _tables, _TritonReplay
 
 if TYPE_CHECKING:
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec._surgery.device_sampling import _DeviceSampler
     from flagquantum.qec._surgery.effect_lookup import _Lookup
     from flagquantum.qec._surgery.probe import _Program
-    from flagquantum.qec._surgery.vm import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
 
 

@@ -12,8 +12,8 @@ from flagquantum.qec._surgery.paths import _distances
 from flagquantum.qec._surgery.triples import _CostCache
 
 if TYPE_CHECKING:
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec._surgery.eight import _Eight
-    from flagquantum.qec._surgery.vm import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
 
 _Mask = NDArray[np.bool_]

@@ -16,7 +16,7 @@ from flagquantum.qec._surgery.sequential import (
 )
 
 if TYPE_CHECKING:
-    from flagquantum.qec._surgery.vm import _Row
+    from flagquantum.qec._surgery._types import _Row
 
 
 def _observations(source: _Row | str | Path) -> _Row:

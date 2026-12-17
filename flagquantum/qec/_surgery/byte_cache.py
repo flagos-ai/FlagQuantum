@@ -15,7 +15,7 @@ from flagquantum.version import __version__
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from flagquantum.qec._surgery.vm import _Row
+    from flagquantum.qec._surgery._types import _Row
 
 
 class _Sized(Protocol):

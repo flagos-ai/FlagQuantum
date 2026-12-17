@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from itertools import zip_longest
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
 from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.controller import _Timing
 from flagquantum.qec._surgery.execution import iter_surgery_instructions
 from flagquantum.qec._surgery.feedback import _fault
@@ -17,8 +18,6 @@ from flagquantum.qec._surgery.probe import _Probe, _Program, _programs
 
 if TYPE_CHECKING:
     from flagquantum.qec._surgery.hybrid import _Hybrid
-
-_Row = dict[str, Any]
 
 
 def _instructions(plan: _Row, events: Iterable[_Row] | None) -> Iterator[_Row]:

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from flagquantum.qec._surgery import cache_state, eight_disk, graph_cache
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.continuous import _Continuous
 from flagquantum.qec._surgery.device_sampling import (
     _proof_sampling_tables,
@@ -22,7 +23,7 @@ from flagquantum.qec._surgery.parallel import _Parallel
 from flagquantum.qec._surgery.preparation import _preparations
 from flagquantum.qec._surgery.probe import _Program, _programs
 from flagquantum.qec._surgery.stream import _Stream
-from flagquantum.qec._surgery.vm import _Machine, _Row, _validate_decoder
+from flagquantum.qec._surgery.vm import _Machine, _validate_decoder
 from flagquantum.version import __version__
 
 

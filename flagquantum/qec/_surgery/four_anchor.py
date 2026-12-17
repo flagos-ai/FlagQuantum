@@ -11,8 +11,8 @@ from flagquantum.qec._surgery.four_bound import _pairs
 from flagquantum.qec._surgery.four_direct import _LIMIT, _Direct
 
 if TYPE_CHECKING:
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec._surgery.eight import _Eight
-    from flagquantum.qec._surgery.vm import _Row
 
 _Ids = NDArray[np.int64]
 _Weights = NDArray[np.float64]

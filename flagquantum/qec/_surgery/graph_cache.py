@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol
 
 from flagquantum.qec._surgery import cache_state as metrics
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
@@ -263,7 +263,8 @@ def _cached_graph(
         publish,
     ):
         if graph is not None:
-            return cast(DecodingGraph | _NativeGraph, graph), key
+            assert isinstance(graph, (DecodingGraph, _NativeGraph))
+            return graph, key
         built = build()
         if publish and (built.num_detectors, built.num_observables) == (
             circuit.num_detectors,

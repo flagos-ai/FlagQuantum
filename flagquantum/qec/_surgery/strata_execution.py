@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.device_sampling import _DeviceSampler
 from flagquantum.qec._surgery.directed_sampling import _draw_batches
@@ -23,7 +24,6 @@ from flagquantum.qec._surgery.preparation import _prepare
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.six import _Six
 from flagquantum.qec._surgery.stream import _decode_ranges
-from flagquantum.qec._surgery.vm import _Row
 from flagquantum.qec._surgery.wide_sampling import _WideLaw
 
 if TYPE_CHECKING:

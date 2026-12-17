@@ -8,11 +8,10 @@ from typing import Any
 
 import numpy as np
 
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.execution import validate_surgery_execution
 from flagquantum.qec._surgery.optimizer import _lower_bound
 from flagquantum.qec._surgery.vm import run_surgery_vm
-
-_Row = dict[str, Any]
 
 
 def _check_expected(expected: str, width: int) -> None:

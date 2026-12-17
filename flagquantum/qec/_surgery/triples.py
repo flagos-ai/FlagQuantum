@@ -15,8 +15,8 @@ from flagquantum.qec.dem.graph import DecodingGraph
 if TYPE_CHECKING:
     import stim
 
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec._surgery.probe import _Program
-    from flagquantum.qec._surgery.vm import _Row
 
 _Edge = tuple[int, int]
 

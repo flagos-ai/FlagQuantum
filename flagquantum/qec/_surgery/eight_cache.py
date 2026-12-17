@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy.typing import NDArray
 
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec._surgery.eight import _Eight
-    from flagquantum.qec._surgery.vm import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
 
 

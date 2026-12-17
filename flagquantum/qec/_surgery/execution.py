@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.design import (
     _footprint,
     _homes,
@@ -17,8 +18,6 @@ from flagquantum.qec._surgery.design import (
 )
 from flagquantum.qec._surgery.distance import _geometry
 from flagquantum.qec._surgery.scale import _durations, _pipeline, _prepare, _schedule
-
-_Row = dict[str, Any]
 
 
 def _checks(d: int) -> _Row:

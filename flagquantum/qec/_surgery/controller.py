@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import heapq
 from dataclasses import dataclass
-from typing import Any
 
-_Row = dict[str, Any]
+from flagquantum.qec._surgery._types import _Row
 
 
 @dataclass(frozen=True)

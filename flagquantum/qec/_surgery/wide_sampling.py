@@ -15,7 +15,7 @@ from flagquantum.qec._surgery.paths import _END, _START, _distances
 if TYPE_CHECKING:
     import stim
 
-    from flagquantum.qec._surgery.vm import _Row
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
 
 _Ids = NDArray[np.int64]

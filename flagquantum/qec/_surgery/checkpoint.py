@@ -16,7 +16,7 @@ from flagquantum.qec._surgery.sequential import _interval_method
 from flagquantum.version import __version__
 
 if TYPE_CHECKING:
-    from flagquantum.qec._surgery.vm import _Row
+    from flagquantum.qec._surgery._types import _Row
 
 
 def _encode(value: object) -> bytes:

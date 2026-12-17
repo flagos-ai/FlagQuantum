@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from flagquantum.qec._surgery import cache, device_sampling, strata, strata_execution
 from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _select
+from flagquantum.qec._surgery.paths import _Count
 
 pytestmark = pytest.mark.unit
 
@@ -222,9 +223,7 @@ def test_wide_device_replay(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
     ref = run(plan, **opts)
     assert not saved
 
-    def force(
-        self: strata._Count, bits: NDArray[np.uint8], rng: np.random.Generator
-    ) -> None:
+    def force(self: _Count, bits: NDArray[np.uint8], rng: np.random.Generator) -> None:
         assert self.k == k + 1
         bits.fill(0)
         np.bitwise_or.at(
@@ -233,7 +232,7 @@ def test_wide_device_replay(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
             (1 << (next_ids % 8)).astype(np.uint8),
         )
 
-    monkeypatch.setattr(strata._Count, "force", force)
+    monkeypatch.setattr(_Count, "force", force)
     saved.extend(first)
     host = run(plan, **extended)
     assert not saved
@@ -338,7 +337,7 @@ def test_cuda_replay(monkeypatch, order, directed, refine):
                 (1 << (ids % 8)).astype(np.uint8),
             )
 
-        monkeypatch.setattr(strata._Count, "force", force)
+        monkeypatch.setattr(_Count, "force", force)
     ref = run(plan, **opts)
     if order == 6 and not directed:
         assert result["strata"][6].pop("packed_effects")

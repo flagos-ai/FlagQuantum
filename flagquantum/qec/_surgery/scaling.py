@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from functools import partial
 from itertools import product
-from typing import Any
 
 import numpy as np
 
 from flagquantum.core.ir import ensure_circuit_ir
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.controller import _Timing
 from flagquantum.qec._surgery.design import _positive, optimize_surgery_resources
 from flagquantum.qec._surgery.execution import compile_surgery_execution
@@ -20,8 +20,6 @@ from flagquantum.qec._surgery.sampling import (
     _validate_budget,
 )
 from flagquantum.qec._surgery.vm import run_surgery_vm
-
-_Row = dict[str, Any]
 
 
 def _measure(result: _Row, expected: str, choices: int) -> _Row:

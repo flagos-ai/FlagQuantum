@@ -8,14 +8,13 @@ from typing import Any
 
 import numpy as np
 
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.controller import _Controller, _Timing
 from flagquantum.qec._surgery.execution import _emit_instructions
 from flagquantum.qec._surgery.hybrid import _Hybrid
 from flagquantum.qec._surgery.parallel import _Parallel
 from flagquantum.qec._surgery.pipeline import _Pipeline
 from flagquantum.qec._surgery.vm import _faults
-
-_Row = dict[str, Any]
 
 
 def _dispatch(
@@ -111,7 +110,7 @@ def _schedules(
     subsets = np.split(order, np.cumsum(np.bincount(labels))[:-1])
     for pattern, rows in zip(patterns, subsets, strict=True):
         arrivals = [
-            (int(t), *divmod(j, width)) for j, t in enumerate(pattern) if t >= 0
+            (int(t), j // width, j % width) for j, t in enumerate(pattern) if t >= 0
         ]
         controller = _Controller(plan, timing) if timing.enabled else None
         ops, peak, stock = _dispatch(plan, arrivals, controller)

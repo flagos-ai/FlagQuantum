@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.cache import _LanePlan
 from flagquantum.qec._surgery.execution import (
     _emit_instructions,
@@ -24,7 +25,7 @@ from flagquantum.qec._surgery.paths import _Directed
 from flagquantum.qec._surgery.probe import _Program
 from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
 from flagquantum.qec._surgery.stream import _Stream, _WindowCache
-from flagquantum.qec._surgery.vm import _Row, _validate_decoder
+from flagquantum.qec._surgery.vm import _validate_decoder
 
 if TYPE_CHECKING:
     import stim
@@ -197,7 +198,7 @@ def _mixture(log_ratios: _Floats, shares: _Floats) -> _Floats:
 
 def _adapt(mass: _Floats, failure_ess: float) -> _Floats:
     """Shrink a weighted failure-responsibility update toward equal shares."""
-    uniform = np.full(len(mass), 1 / len(mass))
+    uniform: _Floats = np.full(len(mass), 1 / len(mass))
     if not mass.sum():
         return uniform
     strength = 0.8 * failure_ess / (failure_ess + 8)

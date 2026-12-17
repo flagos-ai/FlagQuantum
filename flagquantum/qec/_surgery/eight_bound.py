@@ -15,8 +15,8 @@ from flagquantum.qec._surgery.triples import _CostCache
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec._surgery.eight import _Eight
-    from flagquantum.qec._surgery.vm import _Row
     from flagquantum.qec.dem.graph import DecodingGraph
 
 _Ids = NDArray[np.int64]

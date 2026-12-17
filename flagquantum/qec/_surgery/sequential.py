@@ -10,8 +10,8 @@ from flagquantum.qec._surgery.allocation import _allocate
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from flagquantum.qec._surgery._types import _Row
     from flagquantum.qec._surgery.checkpoint import _Checkpoint
-    from flagquantum.qec._surgery.vm import _Row
 
 
 def _sequence(hits: int, n: int, alpha: float) -> tuple[float, float]:

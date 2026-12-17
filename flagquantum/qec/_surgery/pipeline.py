@@ -4,17 +4,16 @@ from __future__ import annotations
 
 from functools import lru_cache
 from itertools import groupby
-from typing import Any, cast
+from typing import cast
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec.resources.error_model import LogicalErrorModel, SurfaceCodeScheme
 from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
-
-_Row = dict[str, Any]
 
 # Each input Z contributes the Pauli word of its rotation. Every nonzero
 # check mask occurs once. The output bit makes each word odd weight.

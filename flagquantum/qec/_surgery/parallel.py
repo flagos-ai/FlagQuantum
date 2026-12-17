@@ -8,8 +8,9 @@ from typing import Any
 
 import numpy as np
 
+from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.continuous import _Continuous
-from flagquantum.qec._surgery.vm import _Machine, _Row
+from flagquantum.qec._surgery.vm import _Machine
 
 
 class _Parallel(_Continuous):
