@@ -4,7 +4,8 @@
 
 ## Following a stratified estimate in the source
 
-Start in `flagquantum/qec/_surgery/estimation/strata.py`. The public function collects
+See the [module map](../../flagquantum/qec/_surgery/README.md) for package boundaries.
+Start in [strata.py](../../flagquantum/qec/_surgery/estimation/strata.py). The public function collects
 arguments and calls the private implementation. It prepares the problem,
 certifies orders and partitions the remaining probability mass before
 starting workers. The private `estimation` package divides the remaining work.
