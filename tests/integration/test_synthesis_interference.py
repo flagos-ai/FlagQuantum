@@ -40,6 +40,20 @@ def test_coherent_parity_interference(angle, precision) -> None:
     )
 
 
+def test_sparse_readout_validates_once_per_call() -> None:
+    from flagquantum.runtime import execution_plan_contract as contract
+
+    program = build(2, 2, 0.73)
+    with patch.object(
+        contract, "_inspect_plan_payload", wraps=contract._inspect_plan_payload
+    ) as inspect:
+        automatic = program.auto_probabilities()
+        assert inspect.call_count == 1
+        explicit = program.sparse_probabilities()
+        assert inspect.call_count == 2
+    assert dict(automatic) == pytest.approx(dict(explicit))
+
+
 def test_grover_dense_and_forced_sparse() -> None:
     program = build_program()
     names = ("x", "y")

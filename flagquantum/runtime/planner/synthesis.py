@@ -52,7 +52,16 @@ def _check_limits(limits: CircuitLimits, resources: ResourceEstimate) -> None:
 _UNBOUNDED_LIMITS = CircuitLimits()
 
 
-def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str, str]:
+@dataclass(frozen=True)
+class _ValidatedProgram:
+    """Keep device and precision with the IR for one inspection only."""
+
+    circuit: CircuitIR
+    device: str
+    precision: str
+
+
+def _program(plan: ExecutionPlan) -> tuple[_ValidatedProgram, str, str]:
     """Validate this call and return the canonical program and its checked identities."""
     if not isinstance(plan, ExecutionPlan):
         raise TypeError("inspection requires an existing ExecutionPlan from fq.plan")
@@ -241,7 +250,11 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str, str]:
         raise ExecutionContractError(
             "execution.profile", "density execution needs a checked full reset"
         )
-    return actual, identity, program_fingerprint
+    return (
+        _ValidatedProgram(actual, config.device, config.complex_dtype),
+        identity,
+        program_fingerprint,
+    )
 
 
 def _controls(plan: ExecutionPlan, program: CircuitIR) -> str:
@@ -390,8 +403,9 @@ class CheckedExecution:
     _controls_json: str
     numeric_formats: tuple[tuple[str, bool, int], ...] = ()
 
-    def _check(self, plan: ExecutionPlan) -> CircuitIR:
-        program, identity, program_hash = _program(plan)
+    def _check(self, plan: ExecutionPlan) -> _ValidatedProgram:
+        validated, identity, program_hash = _program(plan)
+        program = validated.circuit
         if (
             identity != self._identity
             or program_hash != self._program_hash
@@ -403,28 +417,30 @@ class CheckedExecution:
             )
         _check_basis(program, self.basis)
         _layout(program, plan, self.coupling)
-        return program
+        return validated
 
     @property
     def resources(self) -> ResourceEstimate:
         return self._inspect()[1]
 
-    def _inspect(self) -> tuple[CircuitIR, ResourceEstimate]:
+    def _inspect(self) -> tuple[_ValidatedProgram, ResourceEstimate]:
         """Return one freshly checked executable and its measured resources."""
-        program = self._check(self.plan)
-        resources = estimate_resources(program)
+        validated = self._check(self.plan)
+        resources = estimate_resources(validated.circuit)
         _check_limits(self.limits, resources)
-        return program, resources
+        return validated, resources
 
     def verify_result(self, result: ExecutionResult) -> ResourceEstimate:
         """Verify association and actual executable costs without planning or running."""
-        checked_program = self._check(self.plan)
+        checked_program = self._check(self.plan).circuit
         if not isinstance(result.plan, ExecutionPlan):
             raise ExecutionContractError(
                 "execution.identity", "result has no matching executable plan"
             )
         program = (
-            checked_program if result.plan is self.plan else self._check(result.plan)
+            checked_program
+            if result.plan is self.plan
+            else self._check(result.plan).circuit
         )
         state = result.state
         expected_dtype = (
@@ -517,7 +533,8 @@ def _inspect_execution_with_resources(
     """
     if not isinstance(limits, CircuitLimits):
         raise TypeError("limits must be CircuitLimits")
-    program, identity, program_hash = _program(plan)
+    validated, identity, program_hash = _program(plan)
+    program = validated.circuit
     gates = None if basis is None else require_basis(basis)
     _check_basis(program, gates)
     layout = _layout(program, plan, coupling)
