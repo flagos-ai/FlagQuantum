@@ -171,16 +171,15 @@ def test_inline_rpc_requires_final_send_and_every_reply(
     )
 
 
-def test_poll_rpc_requires_arrivals_without_receive_cqes() -> None:
-    _verify_completion("ok vram 70001 poll_rpc 4380 0", "vram", 70001, "poll_rpc")
+@pytest.mark.parametrize("mode", ["poll_rpc", "doca_rpc", "staged_rpc"])
+def test_poll_rpc_requires_arrivals_without_receive_cqes(mode: str) -> None:
+    _verify_completion(f"ok vram 70001 {mode} 4380 0", "vram", 70001, mode)
     with pytest.raises(RuntimeError):
-        _verify_completion(
-            "ok vram 70001 poll_rpc 4380 70065", "vram", 70001, "poll_rpc"
-        )
-    assert _clock_mhz(StringIO("345 1000 70065"), "poll_rpc", 70001) == 345
+        _verify_completion(f"ok vram 70001 {mode} 4380 70065", "vram", 70001, mode)
+    assert _clock_mhz(StringIO("345 1000 70065"), mode, 70001) == 345
     for line in ("345 1000 70064", "0 1 70065", "1 0 70065", ""):
         with pytest.raises(ValueError):
-            _clock_mhz(StringIO(line), "poll_rpc", 70001)
+            _clock_mhz(StringIO(line), mode, 70001)
     with pytest.raises(ValueError):
         _clock_mhz(StringIO("1 2 3"), "write_rpc", 1)
 
@@ -190,3 +189,15 @@ def test_dependent_load_probe() -> None:
     for line in ("1 1 0", "1 1 4095", "0 2 4096", "1 2"):
         with pytest.raises(ValueError):
             read_costs(line)
+
+
+def test_vendor_peer_is_explicit_and_distinct() -> None:
+    vendor = _report("vram", 2, [10, 12], "doca_rpc")
+    staged = _report("vram", 2, [10, 12], "staged_rpc")
+    assert vendor["implementation"] == "nvidia_doca_gpunetio"
+    assert staged["implementation"] == "fqlink"
+    assert vendor["transport"] == staged["transport"] == "rc_rdma_write"
+    assert vendor["inline_payload"] is staged["inline_payload"] is False
+    assert vendor["send_signal_interval"] == staged["send_signal_interval"] == 16
+    with pytest.raises(RuntimeError):
+        _verify_completion("ok vram 1 staged_rpc 5 0", "vram", 1, "doca_rpc")

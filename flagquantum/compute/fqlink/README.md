@@ -358,12 +358,13 @@ The remaining padding is reconstructed as zero. This encoding is specific
 to these benchmarks and cannot be sent to an unmodified CUDA-Q peer.
 The rollover test verifies 70,065 arrivals per peer and zero receive CQEs.
 
-All three inline modes report `effective_sm_mhz` for each peer using the
+The inline and staged RPC modes report `effective_sm_mhz` for each peer using the
 ratio of SM cycles to elapsed GPU timer nanoseconds over the measured loop
 after warm-up. This includes local validation and waiting. The two GPUs
 use independent clocks. No clock or power settings are changed.
 
-Only `write`, `write_rpc` and `poll_rpc` grant remote write access. Use an isolated,
+The `write`, `write_rpc`, `poll_rpc`, `staged_rpc` and `doca_rpc` modes grant
+remote write access. Use an isolated,
 trusted fabric. Each process registers exactly its 64-byte receive slot for
 remote write, exchanges its address and temporary key over SSH, and releases
 the registration at teardown. No remote reads or atomics are granted. To run
@@ -386,6 +387,66 @@ GPUs or interpret MMIO timing as NIC acknowledgement latency. Profiling
 changes execution time. Compare against `rpc` on the same route. Both
 loopbacks include GPU and NIC work and do not establish a wire latency
 floor or measure a quantum controller.
+
+### Optional NVIDIA GPUNetIO comparison
+
+The external dependency is NVIDIA's [open-source GPUNetIO and Verbs
+implementation](https://github.com/NVIDIA-DOCA/gpunetio/tree/af636ddca1781162467aaa4881244bb77ad722db).
+Use a separate build on each trusted Linux peer. The example resource
+helpers and device headers are revision-specific. The default peer builds
+without this dependency. No vendor driver, SDK or system library installation
+is performed by these commands. Keep the checkout and the runtime library in
+a private directory for the lifetime of the peer.
+
+```bash
+d="$HOME/fqlink-bin/gpunetio"
+git clone https://github.com/NVIDIA-DOCA/gpunetio.git "$d"
+git -C "$d" checkout --detach af636ddca1781162467aaa4881244bb77ad722db
+make -C "$d" -j4 lib CUDA_ARCH=90
+nvcc -std=c++17 -O2 -arch=sm_90 -DFQLINK_MLX5 -DFQLINK_DOCA \
+    -I"$d/include" -I"$d/include/common" -I"$d/include/device" \
+    -I"$d/include/host" -I"$d/examples" -I"$d/src" \
+    flagquantum/compute/fqlink/csrc/rdma.cu "$d/examples/verbs_common.cpp" \
+    -L"$d/lib" -Xlinker -rpath -Xlinker "$d/lib" \
+    -ldoca_gpunetio_host -lmlx5 -libverbs -lcuda -o "$HOME/fqlink-bin/peer-doca"
+```
+
+Set both peer paths to the new binary. Use the same NIC, GPU and GID on
+each host throughout. These modes require the trusted write setup above.
+Run on the coordinator with the same isolated fabric and idle devices.
+
+```bash
+for mode in doca_rpc staged_rpc poll_rpc staged_rpc poll_rpc doca_rpc poll_rpc doca_rpc staged_rpc; do
+    python -S -m benchmarks.fqlink.bench_rdma \
+        --client node-a /home/user/fqlink-bin/peer-doca mlx5_0 0 3 \
+        --server node-b /home/user/fqlink-bin/peer-doca mlx5_0 0 3 \
+        --memory vram --samples 10000 --benchmark "$mode"
+done
+```
+
+All three cases run the same one-lane persistent CUDA kernel, tagged
+64-byte slot, polling decoder, alternating one-byte echo and five-bit vote,
+and per-reply validation. The client times send preparation through decoding
+the reply and any required send completion. Checks cover the signaled tail
+of each group of 16 writes and the last partial group. There are no posted
+receives. Each peer shares only its 64-byte remote-write registration.
+The comparison uses these data paths.
+
+| Mode | WQE submission and completion | TX placement |
+| --- | --- | --- |
+| `poll_rpc` | FQLink DevX and ordinary CQ | Inline |
+| `staged_rpc` | FQLink DevX and ordinary CQ | 16 registered GPU slots |
+| `doca_rpc` | GPUNetIO native GPU SM doorbell and collapsed CQ | 16 registered GPU slots |
+
+The GPUNetIO arm uses the vendor's QP setup, WQE preparation, submission
+and collapsed completion polling APIs. It rejects CPU proxy mode. The
+coordinator retains the SSH control exchange. The vendor completion wait
+is bounded externally by the peer process timeout. The comparison measures
+the combined transport implementation, including queue configuration and
+ordering. It does not run the vendor's standalone latency example, the
+full SDK, an FPGA or NVQLink. Use `FQLINK_TEST_DOCA=1` with the write and
+VRAM test flags above and matching peer binaries to include the vendor
+rollover case. A non-vendor peer rejects `doca_rpc`.
 
 ## Partner integration checklist
 

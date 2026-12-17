@@ -106,19 +106,31 @@ def test_vram_diagnostics(benchmark: str) -> None:
                     reason="requires explicit remote write opt-in",
                 ),
             )
-            for name in ("write_rpc", "poll_rpc")
+            for name in ("write_rpc", "poll_rpc", "staged_rpc")
+        ),
+        pytest.param(
+            "doca_rpc",
+            marks=pytest.mark.skipif(
+                os.getenv("FQLINK_TEST_WRITE") != "1"
+                or os.getenv("FQLINK_TEST_DOCA") != "1",
+                reason="requires GPUNetIO peers and explicit write opt-in",
+            ),
         ),
     ],
 )
-def test_inline_rpc_wrap_and_partial_batch(benchmark: str) -> None:
+def test_batched_rpc_wrap_and_partial_batch(benchmark: str) -> None:
     report = measure(_peer("CLIENT"), _peer("SERVER"), "vram", 70001, benchmark)
+    polling = benchmark in ("poll_rpc", "staged_rpc", "doca_rpc")
+    assert report["implementation"] == (
+        "nvidia_doca_gpunetio" if benchmark == "doca_rpc" else "fqlink"
+    )
     assert report["verified_device_completions_per_peer"] == {
         "send": 4380,
-        "receive": 0 if benchmark == "poll_rpc" else 70065,
+        "receive": 0 if polling else 70065,
     }
     clocks = report["effective_sm_mhz"]
     assert isinstance(clocks, dict) and min(clocks["client"], clocks["server"]) > 0
-    if benchmark == "poll_rpc":
+    if polling:
         assert report["verified_inbox_updates_per_peer"] == 70065
     assert report["scope"] == "two_peer_rpc"
     assert set(report["handler_median_ns"]) == {"echo", "majority_vote"}

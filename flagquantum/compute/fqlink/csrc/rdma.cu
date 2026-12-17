@@ -8,6 +8,7 @@
 #ifdef FQLINK_MLX5
 #include <infiniband/mlx5dv.h>
 #endif
+#include <type_traits>
 #include <chrono>
 #include <cstring>
 #include <iostream>
@@ -71,7 +72,8 @@ struct Endpoint {
     ibv_cq *cq{};
     ibv_qp *qp{};
     ibv_mr *mr{};
-    ibv_mr *inbox{};
+    ibv_mr *inbox{}, *stage_mr{};
+    Word *staging{};
     Buffers host{};
     Buffers *buf = &host;
     Table table{};
@@ -79,6 +81,8 @@ struct Endpoint {
     ~Endpoint() {
         if (qp) ibv_destroy_qp(qp);
         if (cq) ibv_destroy_cq(cq);
+        if (stage_mr) ibv_dereg_mr(stage_mr);
+        if (staging) cudaFree(staging);
         if (inbox) ibv_dereg_mr(inbox);
         if (mr) ibv_dereg_mr(mr);
         if (buf != &host) cudaFree(buf);
@@ -134,7 +138,7 @@ struct Endpoint {
         check(qp, "cannot create RC queue pair");
     }
 
-    ibv_qp_attr exchange(int index, Word number) {
+    static ibv_qp_attr exchange_on(ibv_context *context, int index, Word number) {
         ibv_qp_attr a{};
         ibv_gid_entry gid{};
         char address[INET6_ADDRSTRLEN]{};
@@ -155,6 +159,10 @@ struct Endpoint {
               inet_pton(AF_INET6, peer.c_str(), a.ah_attr.grh.dgid.raw) == 1,
               "invalid peer endpoint");
         return a;
+    }
+
+    ibv_qp_attr exchange(int index, Word number) {
+        return exchange_on(context, index, number);
     }
 
     void connect(int index) {
@@ -228,6 +236,12 @@ struct Endpoint {
 #include "mlx5_vram.cuh"
 #endif
 
+static void start_barrier() {
+    std::cout << "ready" << std::endl;
+    std::string go;
+    check(bool(std::cin >> go) && go == "go", "missing start barrier");
+}
+
 int main(int argc, char **argv) try {
 #ifdef FQLINK_MLX5
     if (argc == 2 && std::string(argv[1]) == "pcie") {
@@ -247,12 +261,23 @@ int main(int argc, char **argv) try {
 #endif
     check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
-    const bool poll = bench == "poll_rpc";
+    Endpoint ep;
+    ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
+#if defined(FQLINK_MLX5) && defined(FQLINK_DOCA)
+    if (vram && bench == "doca_rpc") {
+        Mappings{}.validate();
+        DocaPeer peer;
+        peer.open(argv[3], index, role == "client", count);
+        start_barrier();
+        run_device(peer.buf, ep.table, peer.queue, role == "client", count, bench);
+        return 0;
+    }
+#endif
+    const bool staged = bench == "staged_rpc";
+    const bool poll = staged || bench == "poll_rpc";
     const bool fast = poll || bench == "inline_rpc" || bench == "write_rpc";
     check(bench == "rpc" || (vram && (fast || bench == "loopback" || bench == "write" ||
           bench == "breakdown" || bench == "doorbell")), "unsupported benchmark");
-    Endpoint ep;
-    ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
     ep.open(argv[3], memory != "host", vram);
     if (!vram) ep.connect(index);
 #ifdef FQLINK_MLX5
@@ -266,6 +291,12 @@ int main(int argc, char **argv) try {
                 ep.inbox = ibv_reg_mr(ep.pd, ep.buf->rx, width,
                     IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE);
                 check(ep.inbox, "cannot register write inbox");
+            }
+            if (staged) {
+                gpu(cudaMalloc(&ep.staging, signal_interval * width));
+                ep.stage_mr = ibv_reg_mr(ep.pd, ep.staging, signal_interval * width,
+                                         IBV_ACCESS_LOCAL_WRITE);
+                check(ep.stage_mr, "cannot register staged TX slots");
             }
             queue = queues.create(ep, maps);
             queues.connect(ep, index);
@@ -293,12 +324,16 @@ int main(int argc, char **argv) try {
     }
 #endif
     if (!device && role == "server") ep.receive();
-    std::cout << "ready" << std::endl;
-    std::string go;
-    check(bool(std::cin >> go) && go == "go", "missing start barrier");
+    start_barrier();
 #ifdef FQLINK_MLX5
     if (device) {
-        run_device(ep, queue, role == "client", count, bench);
+        if (staged) {
+            queue.key = ep.stage_mr->lkey;
+            run_device(ep.buf, ep.table, StagedQueue{queue, ep.staging},
+                       role == "client", count, bench);
+        } else {
+            run_device(ep.buf, ep.table, queue, role == "client", count, bench);
+        }
         return 0;
     }
 #endif

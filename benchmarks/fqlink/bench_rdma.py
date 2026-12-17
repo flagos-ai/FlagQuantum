@@ -17,7 +17,9 @@ from typing import IO
 from flagquantum.compute.realtime import function_id
 
 INLINE_MODES = ("inline_rpc", "write_rpc", "poll_rpc")
-BENCHMARKS = ("rpc", *INLINE_MODES, "loopback", "write", "doorbell", "breakdown")
+BATCHED_MODES = (*INLINE_MODES, "staged_rpc", "doca_rpc")
+POLL_MODES = ("poll_rpc", "staged_rpc", "doca_rpc")
+BENCHMARKS = ("rpc", *BATCHED_MODES, "loopback", "write", "doorbell", "breakdown")
 PROFILE = ("doorbell", "breakdown")
 DEVICE_MODES = ("device", "vram")
 
@@ -95,8 +97,8 @@ def _inbox(stream: IO[str]) -> str:
 def _completion_counts(benchmark: str, samples: int) -> dict[str, int]:
     total = samples + 64
     return {
-        "send": (total + 15) // 16 if benchmark in INLINE_MODES else total,
-        "receive": 0 if benchmark in ("write", "poll_rpc") else total,
+        "send": (total + 15) // 16 if benchmark in BATCHED_MODES else total,
+        "receive": 0 if benchmark in ("write", *POLL_MODES) else total,
     }
 
 
@@ -119,7 +121,7 @@ def _clock_mhz(stream: IO[str], benchmark: str, samples: int) -> float:
         raise ValueError("missing GPU timing or slot counts")
     cycles, elapsed_ns, updates = map(int, fields)
     if min(cycles, elapsed_ns) <= 0 or updates != (
-        samples + 64 if benchmark == "poll_rpc" else 0
+        samples + 64 if benchmark in POLL_MODES else 0
     ):
         raise ValueError("invalid GPU timing or slot counts")
     return 1000 * cycles / elapsed_ns
@@ -175,6 +177,9 @@ def _report(
     raw = benchmark in ("loopback", "write")
     return {
         "benchmark": benchmark,
+        "implementation": (
+            "nvidia_doca_gpunetio" if benchmark == "doca_rpc" else "fqlink"
+        ),
         "world_size": 2,
         "local_world_size": 1,
         "node_count": 2,
@@ -186,10 +191,12 @@ def _report(
         "transport": {
             "write": "rc_rdma_write",
             "poll_rpc": "rc_rdma_write",
+            "doca_rpc": "rc_rdma_write",
+            "staged_rpc": "rc_rdma_write",
             "write_rpc": "rc_rdma_write_imm",
         }.get(benchmark, "verbs_rc_send_recv"),
         "inline_payload": benchmark in INLINE_MODES,
-        "send_signal_interval": 16 if benchmark in INLINE_MODES else 1,
+        "send_signal_interval": 16 if benchmark in BATCHED_MODES else 1,
         "communication": "64-byte request and reply",
         "memory": "gpu" if memory in DEVICE_MODES else memory,
         "mode": memory,
@@ -243,7 +250,7 @@ def measure(
         endpoints = [_endpoint(stream) for stream in outputs]
         for worker, endpoint in zip(workers, reversed(endpoints), strict=True):
             print(endpoint, file=worker.stdin, flush=True)
-        if benchmark in ("write", "write_rpc", "poll_rpc"):
+        if benchmark in ("write", "write_rpc", *POLL_MODES):
             slots = [_inbox(stream) for stream in outputs]
             for worker, slot in zip(workers, reversed(slots), strict=True):
                 print(slot, file=worker.stdin, flush=True)
@@ -253,7 +260,7 @@ def measure(
             print("go", file=worker.stdin, flush=True)
         for stream in outputs:
             _verify_completion(stream.readline(), memory, samples, benchmark)
-        if benchmark in INLINE_MODES:
+        if benchmark in BATCHED_MODES:
             clocks = {
                 role: _clock_mhz(stream, benchmark, samples)
                 for role, stream in zip(("client", "server"), outputs, strict=True)
@@ -267,11 +274,11 @@ def measure(
         report = _report(memory, samples, times, benchmark)
         if benchmark in PROFILE:
             report["stages_ns"] = stages
-        if benchmark in INLINE_MODES:
+        if benchmark in BATCHED_MODES:
             report["effective_sm_mhz"] = clocks
-        if benchmark == "poll_rpc":
+        if benchmark in POLL_MODES:
             report["frame_encoding"] = "16 tagged halfwords, 32 logical bytes"
-        if benchmark in ("write", "poll_rpc"):
+        if benchmark in ("write", *POLL_MODES):
             report["verified_inbox_updates_per_peer"] = samples + 64
         if memory in DEVICE_MODES:
             report["verified_device_completions_per_peer"] = _completion_counts(

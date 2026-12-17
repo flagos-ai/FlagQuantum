@@ -201,8 +201,18 @@ __global__ void prime_ring(DeviceQueue q, Buffers *buf) {
 // including at wrap. Only one outstanding call can update the inbox.
 __device__ Word round_tag(Word i) { return ((i % 65535) + 1) << 16; }
 
+__device__ void notify_send(const DeviceQueue &q, Word next, Word qp, Word op) {
+    // Preserve WQE -> producer -> NC doorbell ordering. Acquire/release
+    // system fences order MMIO without a sequentially consistent total order.
+    publish(q.db + 1, next & 0xffff);
+    Tick notification = (Tick(qp) << 32) | op;
+    asm volatile("fence.acq_rel.sys;\n"
+                 "st.mmio.relaxed.sys.global.u64 [%0], %1;\n"
+                 "fence.acq_rel.sys;" :: "l"(q.doorbell), "l"(notification) : "memory");
+}
+
 template<bool Immediate, bool Poll = false>
-__device__ void inline_send(const DeviceQueue &q, Buffers *buf, Word i, Word total,
+__device__ void submit_frame(const DeviceQueue &q, Buffers *buf, Word i, Word total,
                             Word received) {
     // Return eight credits at once, before the next peer can exhaust the RQ.
     if (!Poll && received && !(received % 8)) q.db[0] = network((received + q.rq_count) & 0xffff);
@@ -236,13 +246,7 @@ __device__ void inline_send(const DeviceQueue &q, Buffers *buf, Word i, Word tot
         }
     }
 
-    // Preserve WQE -> producer -> NC doorbell ordering. Acquire/release
-    // system fences order MMIO without a sequentially consistent total order.
-    publish(q.db + 1, (producer + 2) & 0xffff);
-    Tick notification = (Tick(qp) << 32) | op;
-    asm volatile("fence.acq_rel.sys;\n"
-                 "st.mmio.relaxed.sys.global.u64 [%0], %1;\n"
-                 "fence.acq_rel.sys;" :: "l"(q.doorbell), "l"(notification) : "memory");
+    notify_send(q, producer + 2, qp, op);
 }
 
 struct Progress {
@@ -250,7 +254,7 @@ struct Progress {
     Tick cycles, elapsed;
 };
 
-template<bool Inline = false, bool Immediate = false>
+template<bool Inline = false, bool Immediate = false, Word Blocks = 2>
 __device__ bool drain(const DeviceQueue &q, Progress &p, Word sends, Word receives,
                       Word total = 0) {
     Tick deadline = device_time() + 5000000000ULL;
@@ -276,7 +280,7 @@ __device__ bool drain(const DeviceQueue &q, Progress &p, Word sends, Word receiv
         Word expected = p.sent;
         if constexpr (Inline) {
             Word end = (p.sent + 1) * signal_interval;
-            expected = 2 * ((end < total ? end : total) - 1);
+            expected = Blocks * ((end < total ? end : total) - 1);
         }
         constexpr Word reply = Immediate ? MLX5_CQE_RESP_WR_IMM : MLX5_CQE_RESP_SEND;
         if (!(status & 0x0e) && (status >> 4) == MLX5_CQE_REQ &&
@@ -375,8 +379,57 @@ __device__ bool read_frame(const Byte *inbox, Byte *frame, Word i) {
     return false;
 }
 
-template<bool Immediate, bool Poll = false>
-__global__ void inline_rpc(DeviceQueue q, Buffers *buf, Table table, Word total,
+// Both non-inline transports use one registered TX slot per unretired
+// write. The signaled tail must complete before its batch can be reused.
+__device__ Word *stage_frame(Word *storage, const Byte *tx, Word i) {
+    Word *slot = storage + (i % signal_interval) * (width / sizeof(Word));
+    #pragma unroll
+    for (Word j = 0; j < width / 4; ++j)
+        slot[j] = round_tag(i) | Word(tx[2*j]) | (Word(tx[2*j+1]) << 8);
+    return slot;
+}
+
+struct StagedQueue {
+    DeviceQueue q;
+    Word *storage;
+};
+
+template<bool Immediate, bool Poll>
+__device__ void submit_frame(const StagedQueue &queue, Buffers *buf, Word i,
+                            Word total, Word) {
+    static_assert(Poll && !Immediate);
+    auto &q = queue.q;
+    Word *slot = stage_frame(queue.storage, buf->tx, i);
+    auto wqe = reinterpret_cast<volatile Word *>(q.sq + (i % q.sq_count) * 64);
+    Word op = network(((i & 0xffff) << 8) | MLX5_OPCODE_RDMA_WRITE);
+    Word qp = network((q.number << 8) | 3);
+    bool signal = (i + 1) % signal_interval == 0 || i + 1 == total;
+    wqe[0] = op;
+    wqe[1] = qp;
+    wqe[2] = signal ? network(MLX5_WQE_CTRL_CQ_UPDATE) : 0;
+    wqe[3] = 0;
+    wqe[4] = network(Word(q.remote >> 32));
+    wqe[5] = network(Word(q.remote));
+    wqe[6] = network(q.rkey);
+    wqe[7] = 0;
+    segment(wqe + 8, q.key, reinterpret_cast<Byte *>(slot));
+    notify_send(q, i + 1, qp, op);
+}
+
+template<bool Batched, bool Immediate = false>
+__device__ bool drain(const StagedQueue &queue, Progress &p, Word sends, Word receives, Word total) {
+    static_assert(Batched && !Immediate);
+    return drain<true, false, 1>(queue.q, p, sends, receives, total);
+}
+
+} // namespace
+#ifdef FQLINK_DOCA
+#include "doca_rpc.cuh"
+#endif
+
+namespace {
+template<bool Immediate, bool Poll = false, class Queue>
+__global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
                            bool client, Tick *times, Progress *out) {
     Progress p{};
     Byte frame[width]{};
@@ -390,7 +443,7 @@ __global__ void inline_rpc(DeviceQueue q, Buffers *buf, Table table, Word total,
         if (client) {
             process(buf, Step::prepare, i, table);
             start = device_time();
-            inline_send<Immediate, Poll>(q, buf, i, total, p.received);
+            submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
         }
         const Word required = signals(i + Word(client), total);
         if constexpr (Poll) {
@@ -404,7 +457,7 @@ __global__ void inline_rpc(DeviceQueue q, Buffers *buf, Table table, Word total,
             process(buf, Step::verify, i, table, Poll ? frame : nullptr);
         } else {
             process(buf, Step::respond, i, table, Poll ? frame : nullptr);
-            inline_send<Immediate, Poll>(q, buf, i, total, p.received);
+            submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
         }
     }
     if (!client && !p.error)
@@ -463,7 +516,8 @@ __global__ void device_loop(DeviceQueue q, Buffers *buf, Table table, Word total
     *out = p;
 }
 
-void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
+template<class Queue>
+void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
                 const std::string &bench) {
     const Word total = count + warmup;
     const bool profile = bench == "breakdown" || bench == "doorbell";
@@ -473,27 +527,30 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
     Tick *values{};
     gpu(cudaMalloc(&state, sizeof(Progress)));
     if (columns) gpu(cudaMalloc(&values, times.size() * sizeof(Tick)));
-    const bool poll = bench == "poll_rpc";
-    if (poll)
-        inline_rpc<false, true><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+    constexpr bool staged = !std::is_same_v<Queue, DeviceQueue>;
+    const bool poll = staged || bench == "poll_rpc";
+    if constexpr (staged)
+        batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
+    else if (poll)
+        batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "write_rpc")
-        inline_rpc<true><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+        batched_rpc<true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "inline_rpc")
-        inline_rpc<false><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+        batched_rpc<false><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "write")
-        loopback<true><<<1, 1>>>(queue, ep.buf, total, client, values, state);
+        loopback<true><<<1, 1>>>(queue, buf, total, client, values, state);
     else if (bench == "loopback")
-        loopback<false><<<1, 1>>>(queue, ep.buf, total, client, values, state);
+        loopback<false><<<1, 1>>>(queue, buf, total, client, values, state);
     else if (profile)
-        device_loop<true><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+        device_loop<true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else
-        device_loop<false><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+        device_loop<false><<<1, 1>>>(queue, buf, table, total, client, values, state);
     gpu(cudaGetLastError());
     gpu(cudaDeviceSynchronize());
     Progress p{};
     Word errors{};
     gpu(cudaMemcpy(&p, state, sizeof(p), cudaMemcpyDeviceToHost));
-    gpu(cudaMemcpy(&errors, &ep.buf->errors, sizeof(errors), cudaMemcpyDeviceToHost));
+    gpu(cudaMemcpy(&errors, &buf->errors, sizeof(errors), cudaMemcpyDeviceToHost));
     gpu(cudaFree(state));
     if (columns) {
         gpu(cudaMemcpy(times.data(), values, times.size() * sizeof(Tick), cudaMemcpyDeviceToHost));
@@ -508,7 +565,9 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
         throw std::runtime_error("GPU queue verification failed");
     }
     // Provider queues require a nonzero BF stride. DevX uses one NC register.
-    std::cout << (queue.bf_size ? "ok device " : "ok vram ") << count
+    bool mapped = false;
+    if constexpr (!staged) mapped = queue.bf_size != 0;
+    std::cout << (mapped ? "ok device " : "ok vram ") << count
               << (bench == "rpc" ? "" : " " + bench)
               << ' ' << p.sent << ' ' << p.received << std::endl;
     if (fast) std::cout << p.cycles << ' ' << p.elapsed << ' ' << p.updates << std::endl;
