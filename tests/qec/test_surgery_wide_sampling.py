@@ -28,8 +28,20 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("d", [9, 11])
-@pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
+@pytest.mark.parametrize("backend", ["numpy", "cpu"])
 def test_partition_by_enumeration(d: int, backend: str) -> None:
+    _check_partition(d, backend)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("d", [9, 11])
+def test_cuda_partition_by_enumeration(d: int) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    _check_partition(d, "cuda")
+
+
+def _check_partition(d: int, backend: str) -> None:
     k = (d + 1) // 2
     edges = [
         (_START, 0),
@@ -65,8 +77,6 @@ def test_partition_by_enumeration(d: int, backend: str) -> None:
     if backend == "numpy":
         samples = law.other(20000, np.random.default_rng(13))
     else:
-        if backend == "cuda" and not torch.cuda.is_available():
-            pytest.skip("requires CUDA")
         effects = np.eye(len(ids), dtype=np.uint8)
         sampler = _DeviceSampler(law, None, effects, torch.device(backend))
         sampler.generator.manual_seed(13)
@@ -96,17 +106,27 @@ def test_proof_requires_strict_margin_at_every_cut() -> None:
     assert _certified_order(lane, 5) == 3
 
 
-@pytest.mark.parametrize(
-    "d,window,commit", [(9, 11, 3), (11, 24, 3), (11, 17, 7), (11, 13, 3), (11, 13, 1)]
-)
-@pytest.mark.parametrize("cuda", [False, True])
-def test_real_path_and_complements(
-    d: int, window: int, commit: int, cuda: bool
+_WINDOWS = [(9, 11, 3), (11, 24, 3), (11, 17, 7), (11, 13, 3), (11, 13, 1)]
+
+
+@pytest.mark.parametrize("d,window,commit", _WINDOWS)
+def test_real_path_and_complements(d: int, window: int, commit: int) -> None:
+    _check_real_path_and_complements(d, window, commit, cuda=False)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize("d,window,commit", _WINDOWS)
+def test_cuda_real_path_and_complements(d: int, window: int, commit: int) -> None:
+    if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
+        pytest.skip("requires CUDA or ROCm")
+    pytest.importorskip("triton")
+    _check_real_path_and_complements(d, window, commit, cuda=True)
+
+
+def _check_real_path_and_complements(
+    d: int, window: int, commit: int, *, cuda: bool
 ) -> None:
-    if cuda:
-        if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
-            pytest.skip("requires CUDA or ROCm")
-        pytest.importorskip("triton")
     from flagquantum.qec._surgery.accelerators.matching import _TritonReplay
 
     stim = pytest.importorskip("stim", minversion="1.16")
@@ -251,6 +271,7 @@ def test_projection_masks_partial_window_end_without_moving_carry() -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.parametrize("window,commit", [(25, 3), (18, 8)])
 def test_hzh_fits_split_table_budget(window: int, commit: int) -> None:
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":

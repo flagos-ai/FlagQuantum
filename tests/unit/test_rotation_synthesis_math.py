@@ -167,8 +167,10 @@ def test_real_abs_keeps_backend_and_precision() -> None:
         assert real_abs(value) == abs(value)
 
 
+@pytest.mark.ftqc_reference
 def test_real_abs_keeps_arbitrary_precision() -> None:
-    mp = pytest.importorskip("mpmath")
+    import mpmath as mp
+
     with mp.workdps(80):
         value = mp.mpf("-1.000000000000000000000000000001")
         assert real_abs(value) == -value > 1

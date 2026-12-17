@@ -145,6 +145,7 @@ def test_tensor_law(monkeypatch):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.parametrize("d", [9, 11])
 def test_wide_device_replay(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
     if not torch.cuda.is_available():
@@ -254,6 +255,7 @@ def test_wide_device_replay(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.parametrize(
     "order,directed,refine",
     [
@@ -367,6 +369,7 @@ def test_cuda_replay(monkeypatch, order, directed, refine):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_stable_device_groups_and_compaction():
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
@@ -448,6 +451,7 @@ def test_sampling_table_lifetime(monkeypatch):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_cuda_batch_stream_across_devices(monkeypatch):
     if torch.cuda.device_count() < 2:
         pytest.skip("requires two CUDA devices")
@@ -551,6 +555,7 @@ def test_compact_path_cdf_preserves_right_boundaries():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_fused_effect_packing():
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
@@ -573,6 +578,7 @@ def test_fused_effect_packing():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.parametrize("accepted", [0, 120, 150, 600])
 def test_grouped_rejection_preserves_rng_and_tail(accepted):
     if not torch.cuda.is_available():
@@ -728,6 +734,7 @@ def test_anchor_tensor_ownership(monkeypatch, refine):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_proof_sampling_table_reuse(monkeypatch):
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")

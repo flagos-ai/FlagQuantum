@@ -952,6 +952,7 @@ def test_count_reuses_native_bit_without_reusing_actual_or_baseline(
     assert replay.fallback == 4097
 
 
+@pytest.mark.triton
 def test_single_cut_skips_tie_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("triton")
     from flagquantum.qec._surgery.accelerators import triton_match
@@ -1030,6 +1031,8 @@ def test_fourteen_slot_outer_partners_and_conflicting_optima() -> None:
     )
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.parametrize("defects", [11, 12, 13])
 def test_streaming_cycle_tie_replay(defects: int) -> None:
     """Follow both optimal frames through a second cut, within the replay limit."""

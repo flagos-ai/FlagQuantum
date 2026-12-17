@@ -189,6 +189,7 @@ def test_rank_ranges(monkeypatch):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.distributed_accel
 def test_real_pool():
     if torch.cuda.device_count() < 2:

@@ -56,6 +56,35 @@ Examples driven by the root-level `fq` alias use:
 
 These examples do not use that alias:
 
+The lattice surgery examples import QEC APIs directly.
+
+- `qec/encoded_surgery.py`
+- `qec/surgery_boundary.py`
+- `qec/surgery_calibrate.py`
+- `qec/surgery_channel.py`
+- `qec/surgery_design.py`
+- `qec/surgery_distance.py`
+- `qec/surgery_distillation.py`
+- `qec/surgery_execution.py`
+- `qec/surgery_extraction.py`
+- `qec/surgery_fused_replay.py`
+- `qec/surgery_injection.py`
+- `qec/surgery_layout.py`
+- `qec/surgery_optimize.py`
+- `qec/surgery_phase.py`
+- `qec/surgery_plan_check.py`
+- `qec/surgery_qpe_sweep.py`
+- `qec/surgery_readout.py`
+- `qec/surgery_record_replay.py`
+- `qec/surgery_scan.py`
+- `qec/surgery_sequence.py`
+- `qec/surgery_sparse_replay.py`
+- `qec/surgery_stream.py`
+- `qec/surgery_throughput.py`
+- `qec/surgery_tiles.py`
+- `qec/surgery_transport.py`
+- `qec/surgery_vm.py`
+
 The Triton command-line entry points `simulation/routes/triton_cuda_statevector.py` and `simulation/routes/triton_flagos_statevector.py` call the shared statevector training example that uses the alias.
 
 The register-component and resource examples also use direct domain imports.

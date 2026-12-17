@@ -24,7 +24,6 @@ from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("pymatching")
-pytest.importorskip("scipy")
 
 _EDGES = [
     (0, _START),

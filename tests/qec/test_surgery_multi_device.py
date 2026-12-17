@@ -80,6 +80,7 @@ def test_batch_ownership(monkeypatch: pytest.MonkeyPatch, pipeline: bool) -> Non
 
 
 @pytest.mark.gpu
+@pytest.mark.distributed_accel
 @pytest.mark.parametrize("pipeline", [False, True])
 @pytest.mark.parametrize("workers", [0, 4])
 def test_two_device_estimate(pipeline: bool, workers: int) -> None:

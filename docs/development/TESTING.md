@@ -391,6 +391,13 @@ python -m pytest -m "triton and gpu" -q
 A local CPU run may select these tests and skip them; that is wiring validation,
 not hardware evidence.
 
+The scheduled GPU workflow also installs NumPy, Stim and PyMatching for
+lattice surgery and runs the QEC device checks outside these two selectors.
+For Metal parity, run `python -m pytest tests/qec/test_surgery_metal.py -q -rs`
+on an MPS-enabled Mac. The FlagGems case in
+`tests/qec/test_surgery_flagos.py` requires a working FlagGems installation.
+Check the skip reasons before reporting backend coverage.
+
 The Phase 5 MPS accelerator boundary test requires at least two local non-CPU
 JAX devices. When hardware is available it records device placement,
 rank-to-device mapping, world/local/node topology, XLA boundary communication,
@@ -412,6 +419,7 @@ the device and run the file directly.
 
 | Variable | Test | What it runs |
 | --- | --- | --- |
+| `TRITON_INTERPRET` | `tests/qec/test_surgery_triton.py` | Set to `1` before starting Python to run Triton interpreter checks on CPU. Leave unset for hardware replay tests. |
 | `FLAGQUANTUM_ISING_SOURCE` | `tests/qec/test_ising_comparison.py` | Path to the pinned NVIDIA Ising-Decoding checkout; runs real-upstream CPU smoke, X/Z boundary-mask conformance and SafeTensors loading checks. Install the optional inference dependencies described in [the comparison protocol](QEC_AI_ISING_COMPARISON.md), then run this file directly. No gated weights are needed for these explicitly untrained integration checks. |
 | `FLAGQUANTUM_DOMESTIC_ATTESTATION` | `tests/test_domestic_single_card_certification.py` | `tools/validation/validate_domestic_single_card.py --attestation <value>` over the P0-P5 phases |
 | `FLAGQUANTUM_TEST_TORCH_FL_FP64` | `tests/unit/test_statevector_ry_fp64.py`, `tests/unit/test_statevector_cx_fp64.py` | Direct FP64 RY/CX conformance on a provisioned Torch-FL GPU. Set to `1`, import `torch_fl` before pytest, and use the vendor configuration from `benchmarks/torch_fl_fp64/README.md`. These tests fail if the opted-in environment is missing; a stock CUDA FlagTree lane skips them and does not certify Torch-FL. |
