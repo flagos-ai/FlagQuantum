@@ -121,9 +121,8 @@ def test_the_round_is_the_default_level_and_has_no_second_declaration() -> None:
     level = optimization_levels.DEFAULT_OPTIMIZATION_LEVEL
 
     assert (
-        (optimization_levels.OPTIMIZATION_LEVEL_STAGES[level])
-        == pass_manager.OPTIMIZATION_PIPELINE
-    )
+        optimization_levels.OPTIMIZATION_LEVEL_STAGES[level]
+    ) == pass_manager.OPTIMIZATION_PIPELINE
     # The order is the declaration's, so it is pinned where it is declared; what
     # this assertion holds is the two ends and the round-tripped pair, which is what
     # a sequence that silently lost a slot would break.

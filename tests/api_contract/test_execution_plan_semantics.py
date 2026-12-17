@@ -23,8 +23,7 @@ def _bell() -> fq.Circuit:
 
 
 def test_static_planning_loads_only_required_runtime_paths() -> None:
-    source = dedent(
-        """\
+    source = dedent("""\
         import sys
 
         import flagquantum as fq
@@ -47,8 +46,7 @@ def test_static_planning_loads_only_required_runtime_paths() -> None:
         from flagquantum.runtime.planner import NoiseExecutionSelection
         assert callable(evaluate_distributed_evidence_contract)
         assert NoiseExecutionSelection.__name__ == "NoiseExecutionSelection"
-        """
-    )
+        """)
     result = subprocess.run(
         [sys.executable, "-c", source], capture_output=True, text=True, timeout=60
     )

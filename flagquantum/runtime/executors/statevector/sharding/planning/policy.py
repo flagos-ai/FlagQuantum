@@ -21,11 +21,16 @@ def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
     mapping = list(range(ir.n_wires))
     mapping[rank_qubit], mapping[-1] = mapping[-1], mapping[rank_qubit]
     order = tuple(mapping)
-    return replace(
-        ir,
-        instructions=tuple(remap_instruction_qubits(i, order) for i in ir.instructions),
-        metadata={**ir.metadata, "statevector_logical_to_physical_wires": order},
-    ), order
+    return (
+        replace(
+            ir,
+            instructions=tuple(
+                remap_instruction_qubits(i, order) for i in ir.instructions
+            ),
+            metadata={**ir.metadata, "statevector_logical_to_physical_wires": order},
+        ),
+        order,
+    )
 
 
 def select_forward_layout(

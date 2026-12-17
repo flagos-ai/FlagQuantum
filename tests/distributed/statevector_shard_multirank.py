@@ -72,9 +72,10 @@ def check(device):
             torch.view_as_real(full), torch.view_as_real(shard.flatten())
         )
         axes = [(w + bits) % n for w in result.logical_to_physical_qubits]
-        return full.view([2] * n).permute(
-            axes
-        ).contiguous().flatten(), result.communication_bytes
+        return (
+            full.view([2] * n).permute(axes).contiguous().flatten(),
+            result.communication_bytes,
+        )
 
     for fan in (True, False):
         circuit = fq.Circuit(n)

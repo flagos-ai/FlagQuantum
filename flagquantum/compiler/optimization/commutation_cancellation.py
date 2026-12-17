@@ -337,9 +337,11 @@ def cancel_commuting_self_inverse(
     groups = _cancellable_positions(
         instructions,
         blocks,
-        _repeat_positions(blocks, len(instructions))
-        if self_inverse is _SELF_INVERSE
-        else range(len(instructions)),
+        (
+            _repeat_positions(blocks, len(instructions))
+            if self_inverse is _SELF_INVERSE
+            else range(len(instructions))
+        ),
         self_inverse,
     )
     removed: set[int] = set()

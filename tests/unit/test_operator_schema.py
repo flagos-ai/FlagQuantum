@@ -28,8 +28,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_fixed_matrix_masters_are_lazy_and_share_the_legacy_registry():
-    source = dedent(
-        """\
+    source = dedent("""\
         import torch
 
         from flagquantum.core.ir.circuit import Instruction
@@ -55,8 +54,7 @@ def test_fixed_matrix_masters_are_lazy_and_share_the_legacy_registry():
         assert registry["h"] is h and registry["cx"] is registry["cnot"]
         registry["h"] = registry["x"]
         assert matrices.gate_entry("h") is registry["x"]
-        """
-    )
+        """)
     result = subprocess.run(
         [sys.executable, "-c", source], capture_output=True, text=True, timeout=90
     )

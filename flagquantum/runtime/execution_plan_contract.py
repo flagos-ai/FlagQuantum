@@ -233,9 +233,9 @@ def attach_execution_contract(
             )
     program_payload = executable_program.to_dict() if snapshot is None else None
     fingerprints = {
-        "program": snapshot.fingerprint
-        if snapshot
-        else canonical_hash(program_payload),
+        "program": (
+            snapshot.fingerprint if snapshot else canonical_hash(program_payload)
+        ),
         "options": canonical_hash(resolved),
         "environment": canonical_hash(environment),
         "compiler": canonical_hash(compiler),
@@ -826,9 +826,11 @@ def _validate_plan_environment_payload(
         validate_simulation_route(
             backend,
             device,
-            program=program
-            if program is not None
-            else CircuitIR.from_dict(payload["program"]),
+            program=(
+                program
+                if program is not None
+                else CircuitIR.from_dict(payload["program"])
+            ),
             options=ResolvedExecutionOptions(**resolved, sources=()),
             world_size=int(decision["world_size"]),
         )
