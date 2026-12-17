@@ -16,14 +16,15 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
-PACKED_MODES = ("packed_rpc", "bf_rpc")
+BLUEFLAME_MODES = ("bf_rpc", "bf_profile")
+PACKED_MODES = ("packed_rpc", *BLUEFLAME_MODES)
 EARLY_MODES = ("early_rpc", "gpu_fence_rpc", *PACKED_MODES)
 COLLAPSED_MODES = ("collapsed_rpc", *EARLY_MODES)
 INLINE_MODES = ("inline_rpc", "write_rpc", "poll_rpc", *COLLAPSED_MODES)
 BATCHED_MODES = (*INLINE_MODES, "staged_rpc", "doca_rpc")
 POLL_MODES = ("poll_rpc", "staged_rpc", "doca_rpc", *COLLAPSED_MODES)
 BENCHMARKS = ("rpc", *BATCHED_MODES, "loopback", "write", "doorbell", "breakdown")
-PROFILE = ("doorbell", "breakdown")
+PROFILE = ("doorbell", "breakdown", "bf_profile")
 DEVICE_MODES = ("device", "vram")
 
 
@@ -149,9 +150,11 @@ def _profile(
             row = [int(x) for x in stream.readline(128).split()]
             if len(row) != 4 or min(row) < 0:
                 raise ValueError("invalid timing row")
+            if (peer == "client" or benchmark == "bf_profile") and row[0] != sum(
+                row[1:]
+            ):
+                raise ValueError(f"inconsistent {peer} timing")
             if peer == "client":
-                if row[0] != sum(row[1:]):
-                    raise ValueError("inconsistent client RTT")
                 times.append(row[0])
             rows.append(row)
         names = (
@@ -159,9 +162,15 @@ def _profile(
             if peer == "client"
             else ("dispatch", "rearm", "prepare_send", "mmio_and_fence")
         )
+        if benchmark == "bf_profile":
+            names = (
+                ("rtt", "prepare_send", "push_and_notify", "wait_reply")
+                if peer == "client"
+                else ("service", "dispatch", "prepare_send", "push_and_notify")
+            )
         for index, stage in enumerate(names):
             if stage != "rtt" and (
-                benchmark == "breakdown" or stage == "mmio_and_fence"
+                benchmark != "doorbell" or stage == "mmio_and_fence"
             ):
                 stages[f"{peer}_{stage}"] = _percentiles([row[index] for row in rows])
     return times, stages
@@ -279,7 +288,7 @@ def measure(
         if benchmark in BATCHED_MODES:
             report["effective_sm_mhz"] = clocks
         if benchmark in POLL_MODES:
-            report["blueflame"] = benchmark == "bf_rpc"
+            report["blueflame"] = benchmark in BLUEFLAME_MODES
             report["packed_frame_io"] = benchmark in PACKED_MODES
             report["collapsed_cq"] = benchmark in (*COLLAPSED_MODES, "doca_rpc")
             report["early_doorbell"] = benchmark in (*EARLY_MODES, "doca_rpc")

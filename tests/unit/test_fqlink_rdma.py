@@ -182,6 +182,7 @@ def test_inline_rpc_requires_final_send_and_every_reply(
         "gpu_fence_rpc",
         "packed_rpc",
         "bf_rpc",
+        "bf_profile",
     ],
 )
 def test_poll_rpc_requires_arrivals_without_receive_cqes(mode: str) -> None:
@@ -216,7 +217,15 @@ def test_vendor_peer_is_explicit_and_distinct() -> None:
 
 
 @pytest.mark.parametrize(
-    "mode", ["collapsed_rpc", "early_rpc", "gpu_fence_rpc", "packed_rpc", "bf_rpc"]
+    "mode",
+    [
+        "collapsed_rpc",
+        "early_rpc",
+        "gpu_fence_rpc",
+        "packed_rpc",
+        "bf_rpc",
+        "bf_profile",
+    ],
 )
 def test_collapsed_rpc_does_not_accept_baseline(mode: str) -> None:
     report = _report("vram", 2, [10, 15], mode)
@@ -239,3 +248,24 @@ def test_blueflame_rejects_packed_fallback() -> None:
     with pytest.raises(RuntimeError, match="completion"):
         _verify_completion("ok vram 129 packed_rpc 13 0", "vram", 129, "bf_rpc")
     _verify_completion("ok vram 129 bf_rpc 13 0", "vram", 129, "bf_rpc")
+
+
+def test_blueflame_profile_accounts_for_both_local_intervals() -> None:
+    client = "30 4 3 23\n"
+    server = "19 5 6 8\n"
+    times, stages = _profile([StringIO(client), StringIO(server)], 1, "bf_profile")
+    assert times == [30]
+    assert {name: data["p50"] for name, data in stages.items()} == {
+        "client_prepare_send": 4,
+        "client_push_and_notify": 3,
+        "client_wait_reply": 23,
+        "server_service": 19,
+        "server_dispatch": 5,
+        "server_prepare_send": 6,
+        "server_push_and_notify": 8,
+    }
+    for left, right in (("31 4 3 23", server), (client, "18 5 6 8")):
+        with pytest.raises(ValueError, match="inconsistent"):
+            _profile([StringIO(left), StringIO(right)], 1, "bf_profile")
+    with pytest.raises(RuntimeError, match="completion"):
+        _verify_completion("ok vram 129 bf_rpc 13 0", "vram", 129, "bf_profile")

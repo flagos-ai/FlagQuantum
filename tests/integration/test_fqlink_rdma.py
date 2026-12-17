@@ -128,7 +128,7 @@ def test_vram_diagnostics(benchmark: str) -> None:
                     reason="requires SM90, BlueFlame and explicit write opt-in",
                 ),
             )
-            for name in ("packed_rpc", "bf_rpc")
+            for name in ("packed_rpc", "bf_rpc", "bf_profile")
         ),
         pytest.param(
             "doca_rpc",
@@ -142,7 +142,7 @@ def test_vram_diagnostics(benchmark: str) -> None:
 )
 def test_batched_rpc_wrap_and_partial_batch(benchmark: str) -> None:
     report = measure(_peer("CLIENT"), _peer("SERVER"), "vram", 70001, benchmark)
-    packed = benchmark in ("packed_rpc", "bf_rpc")
+    packed = benchmark in ("packed_rpc", "bf_rpc", "bf_profile")
     collapsed = packed or benchmark in (
         "collapsed_rpc",
         "early_rpc",
@@ -159,8 +159,13 @@ def test_batched_rpc_wrap_and_partial_batch(benchmark: str) -> None:
     }
     clocks = report["effective_sm_mhz"]
     assert isinstance(clocks, dict) and min(clocks["client"], clocks["server"]) > 0
+    if benchmark == "bf_profile":
+        stages = report["stages_ns"]
+        assert isinstance(stages, dict) and len(stages) == 7
+        assert stages["client_wait_reply"]["p50"] > 0
+        assert stages["server_service"]["p50"] > 0
     if polling:
-        assert report["blueflame"] == (benchmark == "bf_rpc")
+        assert report["blueflame"] == (benchmark in ("bf_rpc", "bf_profile"))
         assert report["packed_frame_io"] == packed
         assert report["collapsed_cq"] == collapsed
         assert report["early_doorbell"] == (

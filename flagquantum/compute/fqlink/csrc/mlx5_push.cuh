@@ -6,8 +6,8 @@ struct alignas(128) InlineWork {
     Word words[32];
 };
 
-template<bool Blue>
-__device__ void submit_packed(const DeviceQueue &q, const Byte *tx, Word i, Word total) {
+template<bool Blue, bool Profile>
+__device__ void submit_packed(const DeviceQueue &q, const Byte *tx, Word i, Word total, Trace &trace) {
     const Word producer = 2 * i;
     InlineWork work{};
     Word *w = work.words;
@@ -33,6 +33,7 @@ __device__ void submit_packed(const DeviceQueue &q, const Byte *tx, Word i, Word
         __shared__ InlineWork shared;
         shared = work;
         Word src = __cvta_generic_to_shared(&shared);
+        if constexpr (Profile) trace.before_mmio = device_time();
         // Make shared writes visible to the async proxy. Complete the
         // push before reusing shared storage or issuing the recovery DB.
         asm volatile("fence.proxy.async.shared::cta;\n"
@@ -44,6 +45,7 @@ __device__ void submit_packed(const DeviceQueue &q, const Byte *tx, Word i, Word
                      :: "l"(q.db + 1), "r"(network((producer + 2) & 0xffff)) : "memory");
         asm volatile("cp.async.bulk.wait_group 0;" ::: "memory");
         ring_nc<true>(q.doorbell, notification);
+        if constexpr (Profile) trace.after_mmio = device_time();
 #else
         asm volatile("trap;");
 #endif

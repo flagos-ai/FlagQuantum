@@ -239,7 +239,7 @@ GPU payload baseline.
 | Option | Queue storage and doorbell records | Setup |
 | --- | --- | --- |
 | `--memory device` | CUDA-mapped host memory | [mlx5dv_init_obj](https://man7.org/linux/man-pages/man3/mlx5dv_init_obj.3.html) on provider queues |
-| `--memory vram` | GPU memory | DevX CQ and QP with GPU UMEM and a non-cached UAR (BlueFlame for `bf_rpc`) |
+| `--memory vram` | GPU memory | DevX CQ and QP with GPU UMEM and a non-cached UAR (BlueFlame for `bf_rpc` and `bf_profile`) |
 
 The VRAM mode requires DevX access and a driver that can register GPU
 allocations with `mlx5dv_devx_umem_reg`. It uses three 64 KiB aligned
@@ -402,6 +402,7 @@ FQLink variants do not require the optional GPUNetIO library.
 | `gpu_fence_rpc` | Latest CQE | Notify, update record, notify again | GPU |
 | `packed_rpc` | Latest CQE | Same as `gpu_fence_rpc`, packed frame I/O | GPU |
 | `bf_rpc` | Latest CQE | Push inline WQE, update record, notify for recovery | GPU |
+| `bf_profile` | Latest CQE | Instrumented `bf_rpc` | GPU |
 
 A collapsed send CQ uses the mlx5 CQC collapsed and overrun bits. The NIC
 replaces the first entry with the latest completion. The GPU checks the
@@ -441,11 +442,35 @@ network frame remains 64 bytes. Correct replies do not establish how
 often the NIC used the push or how many PCIe reads it avoided. These
 two-host measurements exclude any FPGA or quantum controller.
 
+#### BlueFlame stage timing
+
+Run `bf_profile` alongside `bf_rpc` on the same route. Only the profile
+kernel records additional timestamps. Compare uninstrumented RTTs for
+performance decisions. The extra instructions and stores can change timing.
+
+The coordinator checks the sum of the three intervals against each local
+total for every measured RPC, then reports percentiles under `stages_ns`.
+The client total is the usual `latency_ns`. The server total is
+`server_service`, from a decoded request through the recovery notification.
+
+| Stage suffix | Boundary |
+| --- | --- |
+| `prepare_send` | Build the inline WQE and stage both copies up to the proxy fence |
+| `push_and_notify` | Proxy and GPU fences, bulk push, record update, wait and recovery notification |
+| `client_wait_reply` | From notification through reply decoding, including any required send completion |
+| `server_dispatch` | Request length check and handler execution before reply preparation |
+
+Both GPUs use local global timers. The push interval ends after issuing
+the notification and does not measure NIC acceptance. Client wait includes
+overlapping work on both peers and the fabric. Do not subtract timestamps
+across GPUs, add server service to client RTT or expect independently
+computed percentiles to sum to the total.
+
 On the same trusted peers as above, vary only the benchmark argument.
 Use the vendor build below to include `doca_rpc` as a separate comparator.
 
 ```bash
-for mode in poll_rpc collapsed_rpc early_rpc gpu_fence_rpc packed_rpc bf_rpc; do
+for mode in poll_rpc collapsed_rpc early_rpc gpu_fence_rpc packed_rpc bf_rpc bf_profile; do
     python -S -m benchmarks.fqlink.bench_rdma \
         --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
         --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \

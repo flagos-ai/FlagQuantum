@@ -231,8 +231,12 @@ struct Endpoint {
 };
 } // namespace
 
+static bool blueflame(const std::string &bench) {
+    return bench == "bf_rpc" || bench == "bf_profile";
+}
+
 static bool gpu_scope_rpc(const std::string &bench) {
-    return bench == "gpu_fence_rpc" || bench == "packed_rpc" || bench == "bf_rpc";
+    return bench == "gpu_fence_rpc" || bench == "packed_rpc" || blueflame(bench);
 }
 
 static bool collapsed_rpc(const std::string &bench) {
@@ -318,13 +322,13 @@ int main(int argc, char **argv) try {
                       !ibv_query_device(ep.context, &nic) && nic.vendor_id == 0x02c9 &&
                       nic.vendor_part_id == 4129, "GPU fence experiment requires SM90 and ConnectX-7");
             }
-            if (bench == "bf_rpc") {
+            if (blueflame(bench)) {
                 cudaFuncAttributes attr{};
-                gpu(cudaFuncGetAttributes(&attr, batched_rpc<false, true, true, true, DeviceQueue>));
+                gpu(cudaFuncGetAttributes(&attr, batched_rpc<false, true, true, true, false, DeviceQueue>));
                 check(CUDA_VERSION >= 12000 && attr.binaryVersion >= 90 && attr.ptxVersion >= 90,
                       "BlueFlame requires a CUDA 12+ SM90 build");
             }
-            queue = queues.create(ep, maps, collapsed_rpc(bench), bench == "bf_rpc");
+            queue = queues.create(ep, maps, collapsed_rpc(bench), blueflame(bench));
             if (gpu_scope_rpc(bench)) queue.submission = Submission::early_gpu;
             if (bench == "early_rpc") queue.submission = Submission::early_system;
             if (bench == "collapsed_rpc") queue.submission = Submission::collapsed;

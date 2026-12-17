@@ -493,10 +493,12 @@ __device__ bool drain(const StagedQueue &queue, Progress &p, Word sends, Word re
 namespace {
 #include "mlx5_push.cuh"
 
-template<bool Immediate, bool Poll = false, bool Packed = false, bool Blue = false, class Queue>
+template<bool Immediate, bool Poll = false, bool Packed = false, bool Blue = false,
+         bool Profile = false, class Queue>
 __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
                            bool client, Tick *times, Progress *out) {
     Progress p{};
+    static_assert(!Profile || Blue);
     static_assert(!Blue || Packed);
     static_assert(!Packed || Poll);
     Buffers scratch{};
@@ -508,11 +510,12 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
             start_ns = device_time();
             start_cycles = clock64();
         }
-        Tick start{};
+        Trace trace{};
+        Tick start{}, handled{};
         if (client) {
             process(local, Step::prepare, i, table);
             start = device_time();
-            if constexpr (Packed) submit_packed<Blue>(q, local->tx, i, total);
+            if constexpr (Packed) submit_packed<Blue, Profile>(q, local->tx, i, total, trace);
             else submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
         }
         const Word required = signals(i + Word(client), total);
@@ -523,18 +526,37 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
         } else if (!drain<true, Immediate>(q, p, required, i + 1, total)) break;
         if (client) {
             Tick end = device_time();
-            if (i >= warmup) times[i - warmup] = end - start;
+            if (i >= warmup) {
+                if constexpr (Profile) {
+                    Tick *row = times + (i - warmup) * 4;
+                    row[0] = end - start;
+                    row[1] = trace.before_mmio - start;
+                    row[2] = trace.after_mmio - trace.before_mmio;
+                    row[3] = end - trace.after_mmio;
+                } else times[i - warmup] = end - start;
+            }
             process(local, Step::verify, i, table, Poll ? frame : nullptr);
         } else {
+            if constexpr (Profile) start = device_time();
             if constexpr (Packed) {
                 // Only the first 25 bytes are meaningful. Leave the rest
                 // zero, and dispatch through the same one-byte handlers.
                 if (load(frame + 8) != 1 ||
                     !dispatch(frame, local->tx, header + 1, table))
                     ++local->errors;
+                if constexpr (Profile) handled = device_time();
             } else process(local, Step::respond, i, table, Poll ? frame : nullptr);
-            if constexpr (Packed) submit_packed<Blue>(q, local->tx, i, total);
+            if constexpr (Packed) submit_packed<Blue, Profile>(q, local->tx, i, total, trace);
             else submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
+            if constexpr (Profile) {
+                if (i >= warmup) {
+                    Tick *row = times + (i - warmup) * 4;
+                    row[0] = trace.after_mmio - start;
+                    row[1] = handled - start;
+                    row[2] = trace.before_mmio - handled;
+                    row[3] = trace.after_mmio - trace.before_mmio;
+                }
+            }
         }
     }
     if (!client && !p.error)
@@ -598,7 +620,7 @@ template<class Queue>
 void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
                 const std::string &bench) {
     const Word total = count + warmup;
-    const bool profile = bench == "breakdown" || bench == "doorbell";
+    const bool profile = bench == "breakdown" || bench == "doorbell" || bench == "bf_profile";
     const Word columns = profile ? 4 : (client ? 1 : 0);
     std::vector<Tick> times(count * columns);
     Progress *state{};
@@ -609,6 +631,8 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
     const bool poll = staged || polling_rpc(bench);
     if constexpr (staged)
         batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
+    else if (bench == "bf_profile")
+        batched_rpc<false, true, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "bf_rpc")
         batched_rpc<false, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "packed_rpc")
