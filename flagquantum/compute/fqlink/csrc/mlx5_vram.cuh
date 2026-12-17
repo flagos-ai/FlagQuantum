@@ -142,8 +142,8 @@ struct VramQueues {
                 sq_depth, rq_depth, cq_depth, 0, number, ep.mr->lkey};
     }
 
-    void connect(Endpoint &ep, int index) {
-        auto a = ep.exchange(index, number);
+    void connect(Endpoint &ep, int index, const ibv_qp_attr *peer = nullptr) {
+        auto a = peer ? *peer : ep.exchange(index, number);
         auto ah = ibv_create_ah(ep.pd, &a.ah_attr);
         check(ah, "RoCE address resolution failed");
         mlx5dv_obj obj{};

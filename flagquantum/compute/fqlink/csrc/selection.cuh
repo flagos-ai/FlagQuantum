@@ -12,7 +12,9 @@ struct Candidate {
     Word key{};
     long long median{}, tail{}, sum{};
 
-    void open(const char *nic, int index, Table table, bool client) {
+    ibv_qp_attr peer{};
+
+    void open(const char *nic, Table table, bool client) {
         ep.table = table;
         ep.open(nic, !client, !client, client);
         void *rx = client ? static_cast<void *>(ep.raw_rx) : static_cast<void *>(ep.buf->rx);
@@ -24,14 +26,18 @@ struct Candidate {
             q = queues.create(ep, maps, true, true);
             q.submission = Submission::early_gpu;
         }
-        Endpoint::announce(ep.context, index, client ? ep.qp->qp_num : queues.number);
-        ep.announced = true;
-        std::cout << reinterpret_cast<uintptr_t>(rx) << ' ' << ep.inbox->rkey << std::endl;
     }
 
-    void connect(int index, bool client) {
-        if (client) ep.connect(index, true);
-        else queues.connect(ep, index);
+    Word number(bool client) const { return client ? ep.qp->qp_num : queues.number; }
+
+    void announce(int index, bool client) {
+        Endpoint::announce(ep.context, index, number(client));
+        ep.announced = true;
+        std::cout << reinterpret_cast<uintptr_t>(ep.inbox->addr) << ' ' << ep.inbox->rkey << std::endl;
+    }
+
+    void receive(int index, bool client) {
+        peer = ep.exchange(index, number(client));
         check(bool(std::cin >> address >> key) && address && !(address % width),
               "invalid candidate inbox");
         q.remote = address;
@@ -68,14 +74,14 @@ long long elapsed_ns(Clock::time_point end, Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
 }
 
+#include "connection_pool.cuh"
+
 void select_qp(const char *nic, int index, Table table, bool client, Word count,
-               int size, int probes, Clock::time_point entered) {
+               int size, int probes, Clock::time_point entered, const std::string &mode) {
     check(size >= 1 && size <= 8 && probes >= 16 && probes <= 4096 && probes % 16 == 0,
           "invalid candidate or probe count");
-    auto pool = std::make_unique<Candidate[]>(size);
-    // Publish all descriptors before blocking on the peer's descriptors.
-    for (int k = 0; k < size; ++k) pool[k].open(nic, index, table, client);
-    for (int k = 0; k < size; ++k) pool[k].connect(index, client);
+    ConnectionPool connections(nic, index, table, client, size, mode == "parallel");
+    Candidate *pool = connections.entries.get();
     start_barrier();
     const auto ready = Clock::now();
     const Word first = size == 1 ? 0 : warmup + probes;
@@ -92,12 +98,13 @@ void select_qp(const char *nic, int index, Table table, bool client, Word count,
                 run_device(c.ep.buf, table, c.q, false, probes, "bf_rpc", 0, true);
             }
         }
-        if (!client) best = await_winner(pool.get(), size, first);
+        if (!client) best = await_winner(pool, size, first);
     }
     auto &winner = pool[best];
     if (!client) {
         std::cout << "selected " << best << std::endl;
         run_device(winner.ep.buf, table, winner.q, false, count, "bf_rpc", first);
+        if (mode != "once") connections.serve(best, first + warmup + count);
         return;
     }
     const auto selected = size > 1 ? Clock::now() : ready;
@@ -110,5 +117,6 @@ void select_qp(const char *nic, int index, Table table, bool client, Word count,
         for (int k = 0; k < size; ++k)
             std::cout << pool[k].median << ' ' << pool[k].tail << ' ' << pool[k].sum << '\n';
     print_host(run, count, true);
+    if (mode != "once") connections.serve(best, first + warmup + count);
 }
 } // namespace

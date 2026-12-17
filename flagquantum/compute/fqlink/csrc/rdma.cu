@@ -12,6 +12,7 @@
 #include <chrono>
 #include <algorithm>
 #include <memory>
+#include <future>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -177,14 +178,14 @@ struct Endpoint {
         return exchange_on(context, index, number, announced);
     }
 
-    void connect(int index, bool raw) {
+    void connect(int index, bool raw, const ibv_qp_attr *peer = nullptr) {
         ibv_qp_attr a{};
         a.qp_state = IBV_QPS_INIT;
         if (raw) a.qp_access_flags = IBV_ACCESS_REMOTE_WRITE;
         a.port_num = 1;
         check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX |
               IBV_QP_PORT | IBV_QP_ACCESS_FLAGS), "QP INIT failed");
-        a = exchange(index, qp->qp_num);
+        a = peer ? *peer : exchange(index, qp->qp_num);
         check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_AV | IBV_QP_PATH_MTU |
               IBV_QP_DEST_QPN | IBV_QP_RQ_PSN | IBV_QP_MAX_DEST_RD_ATOMIC |
               IBV_QP_MIN_RNR_TIMER), "QP RTR failed; check RoCE routing");
@@ -298,7 +299,7 @@ int main(int argc, char **argv) try {
     }
 #endif
     const auto entered = Clock::now();
-    if (argc != 8 && argc != 9 && argc != 11) return 2;
+    if (argc != 8 && argc != 9 && argc != 11 && argc != 12) return 2;
     const std::string bench = argc >= 9 ? argv[8] : "rpc";
     const std::string role(argv[1]), memory(argv[2]);
     const int index = std::stoi(argv[4]), count = std::stoi(argv[5]);
@@ -312,12 +313,16 @@ int main(int argc, char **argv) try {
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
     Endpoint ep;
     ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
-    if (argc == 11) {
+    if (argc >= 11) {
 #ifdef FQLINK_MLX5
         bool client = role == "client";
         check(client ? memory == "host" && bench == "host_rpc" : vram && bench == "bf_rpc",
               "selection requires a host RPC client and BlueFlame server");
-        select_qp(argv[3], index, ep.table, client, count, std::stoi(argv[9]), std::stoi(argv[10]), entered);
+        const std::string mode = argc == 12 ? argv[11] : "once";
+        check(mode == "once" || ((mode == "serial" || mode == "parallel") && count == 16),
+              "invalid pool mode");
+        select_qp(argv[3], index, ep.table, client, count, std::stoi(argv[9]),
+                  std::stoi(argv[10]), entered, mode);
         return 0;
 #else
         throw std::runtime_error("selection requires an mlx5 build");

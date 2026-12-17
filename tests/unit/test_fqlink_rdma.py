@@ -17,6 +17,7 @@ from benchmarks.fqlink.bench_rdma import (
     measure,
 )
 from benchmarks.fqlink.bench_topology import paths, read_costs
+from benchmarks.fqlink.session import Session, _read_task, open_session
 from flagquantum.compute import realtime as rt
 
 pytestmark = pytest.mark.unit
@@ -393,3 +394,39 @@ def test_qp_limits_before_ssh(size: int | None, probes: int) -> None:
             qp_candidates=size,
             probe_samples=probes,
         )
+
+
+def test_pool_validates_tails_and_windows() -> None:
+    rows = "elapsed 12 321\n100000 6000 7000 8000 10000 14000 3\n16 6000 7000 7000 7000 7000 0\n100016 6000 7000 8000 10000 14000 3\n"
+    result = _read_task(StringIO(rows), 100016)
+    assert result["deadline_miss_rate"] == 3 / 100016
+    for bad in (
+        rows.replace("14000 3", "14000 1", 1),
+        rows.replace("14000 3", "9000 3"),
+        rows.replace("100000 ", "99999 "),
+        rows.replace("14000 3", "14000 0"),
+        rows[:-10],
+    ):
+        with pytest.raises(ValueError):
+            _read_task(StringIO(bad), 100016)
+
+
+def test_pool_rejects_changed_queue_and_invalidates_session() -> None:
+    times = "16 100 120 120 120 120 0\n"
+    client = StringIO("elapsed 1 2000\n" + times * 2 + "done 1 91 480\n")
+    server = StringIO("ok vram 16 bf_rpc 5 0\n200 100 80\ndone 1 93 480\n")
+    session = Session([StringIO(), StringIO()], [client, server], 1, [91, 92], 400)
+    for n in (0, 17, 10000016):
+        with pytest.raises(ValueError):
+            session.run(n)
+    with pytest.raises(RuntimeError, match="identity"):
+        session.run(16)
+    with pytest.raises(RuntimeError, match="unavailable"):
+        session.run(16)
+
+
+def test_pool_rejects_invalid_options_before_launch() -> None:
+    a, b = Peer("a", "/peer", "nic", 0, 3), Peer("b", "/peer", "nic", 0, 3)
+    for size, probes in ((0, 16), (9, 16), (4, 17)):
+        with pytest.raises(ValueError), open_session(a, b, size, probes):
+            pytest.fail("invalid pool opened")

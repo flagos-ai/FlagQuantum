@@ -6,6 +6,7 @@ import shlex
 import pytest
 
 from benchmarks.fqlink.bench_rdma import Peer, measure
+from benchmarks.fqlink.session import open_session
 
 pytestmark = [
     pytest.mark.integration,
@@ -264,3 +265,29 @@ def test_selected_qp_continues_through_wrap(size: int) -> None:
     assert report["verified_inbox_updates_per_peer"] == 70065
     for role in ("client_host", "server_device"):
         assert report[f"verified_{role}_completions"] == {"send": 4380, "receive": 0}
+
+
+@pytest.mark.skipif(
+    any(os.getenv("FQLINK_TEST_" + key) != "1" for key in ("WRITE", "PUSH", "VRAM")),
+    reason="requires two trusted mlx5 peers and a BlueFlame server",
+)
+@pytest.mark.parametrize("parallel", [False, True])
+def test_session_reuses_winner_across_tasks(parallel: bool) -> None:
+    with open_session(_peer("CLIENT"), _peer("SERVER"), 4, 128, parallel=parallel) as (
+        session,
+        info,
+    ):
+        assert info["total_probe_calls"] == 4 * 192
+        assert info["mode"] == ("parallel" if parallel else "serial")
+        offset = 192 + 80
+        for n in (16, 100016, 32):
+            task = session.run(n)
+            assert task["first_sequence"] == offset
+            assert task["selected_index"] == info["selected_index"]
+            offset += n + 64
+            assert task["next_sequence"] == offset
+            assert task["verified_arrivals_per_peer"] == n + 64
+            assert task["send_completions_per_peer"] == (n + 64) // 16
+            assert 0 <= task["deadline_miss_rate"] <= 1
+    with pytest.raises(RuntimeError, match="unavailable"):
+        session.run(16)

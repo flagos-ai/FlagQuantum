@@ -55,6 +55,7 @@ class Peer:
         benchmark: str = "rpc",
         qp_candidates: int | None = None,
         probe_samples: int = 256,
+        pool_mode: str | None = None,
     ) -> list[str]:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", self.host):
             raise ValueError("expected an SSH config alias")
@@ -67,7 +68,7 @@ class Peer:
         remote = shlex.join(
             [
                 "timeout",
-                "90",
+                "90" if pool_mode is None else "0",
                 "env",
                 "CUDA_DEVICE_ORDER=PCI_BUS_ID",
                 "MLX5_SCATTER_TO_CQE=0",
@@ -86,6 +87,7 @@ class Peer:
                     if qp_candidates is None
                     else [str(qp_candidates), str(probe_samples)]
                 ),
+                *([] if pool_mode is None else [pool_mode]),
             ]
         )
         return [

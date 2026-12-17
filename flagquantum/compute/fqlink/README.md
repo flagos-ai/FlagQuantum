@@ -369,6 +369,65 @@ in setup and warm-up costs as well as probes. A faster median alone does
 not establish lower session cost. Each fresh connection can take a
 different path. No latency bound or automatic failover is implied.
 
+#### Reuse connections across benchmark tasks
+
+The optional session driver keeps both native peers, candidate QPs, memory
+registrations and the selected queue pair alive across commands. Use the
+same isolated, trusted host-to-GPU setup above. Both binaries need mlx5
+and a C++17 thread runtime (add `-Xcompiler=-pthread` to the nvcc command).
+The original one-shot command and its timeout remain available.
+
+```bash
+python -S -m benchmarks.fqlink.session \
+    --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+    --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+    --qp-candidates 8 --probe-samples 256 --tasks 100000 10000000 100000
+```
+
+For live use, the coordinator accepts one task at a time.
+
+```python
+from benchmarks.fqlink.bench_rdma import Peer
+from benchmarks.fqlink.session import open_session
+
+client = Peer("node-a", "/home/user/fqlink-bin/peer", "mlx5_0", 0, 3)
+server = Peer("node-b", "/home/user/fqlink-bin/peer", "mlx5_0", 0, 3)
+with open_session(client, server, candidates=8) as (session, initialization):
+    first = session.run(100000)
+    second = session.run(10000000)
+```
+
+By default a worker per candidate creates resources, then connects after
+ordered descriptor exchange. Use `--serial` or `parallel=False` for an
+otherwise identical serial control. Probe ranking stays serial. The
+initialization record covers one selection, 64 new warm-ups and 16
+validation calls on the winner. The role-specific creation and connection
+timers omit descriptor exchange and overlap between peers. The coordinator
+open timer includes SSH and the startup validation.
+
+Each task launches a fresh GPU kernel on the same QP. There is no polling
+kernel between tasks. The native peers wait for the next command on stdin
+until the context closes or the channel disconnects. Only this session
+mode disables the one-shot 90-second process timer. Per-operation completion
+and arrival timeouts remain active. Use one owner and close the context
+when finished. A failed command invalidates the session.
+
+Tasks take 16 through 10,000,000 measured requests in multiples of 16 to
+retire full completion batches. Each includes 64 additional warm-ups.
+Open a fresh session before the next sequence would exceed 2,147,483,647.
+The coordinator checks both original QP numbers, the selected index and
+the continuous request sequence at each boundary. Task warm-up, host loop
+and coordinator timing are separate. The CLI wall time includes startup,
+tasks, reporting and shutdown. Its denominator excludes probes and warm-ups.
+
+The client records every RTT in memory and sorts only after the final
+verified response. Nearest-rank P50, P99, P99.9, P99.99 and maximum are in
+nanoseconds, both overall and in successive windows of 100,000 samples.
+The last window may be shorter. `above_10us` counts RTTs strictly above
+10,000 ns. A transport timeout or incorrect result fails the task instead
+of emitting a partial success. These metrics cover synthetic echo and
+majority RPCs without an FPGA or quantum controller.
+
 ### Optional GPU-initiated mlx5 path
 
 Both GPU-initiated modes use GPU payload buffers and remove CPU posting,
