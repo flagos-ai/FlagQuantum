@@ -233,7 +233,7 @@ def _split_product(
     spare, prepare = transformed
     original = _expand(x, y, (0, 0, c))
     original[()] = constant
-    # Keep each multiplier row together even on permuted wires. The
+    # Keep each multiplier row together even after qubit permutation. The
     # two words are disjoint, so each pair occurs exactly once.
     terms: dict[_Word, int] = {
         (flag, source): 1 << (i + j)
