@@ -3,8 +3,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.experimental import qec
 from flagquantum.qec._surgery.directed_sampling import _draw_batches

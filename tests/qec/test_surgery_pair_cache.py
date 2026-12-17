@@ -6,8 +6,11 @@ from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 import torch
 
 from flagquantum.experimental import qec

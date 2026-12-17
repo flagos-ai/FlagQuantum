@@ -1,7 +1,10 @@
 """Window-local matching across disconnected detector subgraphs."""
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.qec._surgery.stream import _Stream, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph
