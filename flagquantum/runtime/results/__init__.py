@@ -371,6 +371,14 @@ class ExecutionResult:
         return summary
 
 
+def _native_compatibility(output: Any) -> dict[str, Any]:
+    return {
+        "native_output_adapted": True,
+        "source_type": type(output).__name__,
+        "full_state_materialized_by_adapter": False,
+    }
+
+
 def normalize_execution_result(
     output: Any,
     *,
@@ -385,7 +393,9 @@ def normalize_execution_result(
     state = (
         output
         if isinstance(output, torch.Tensor)
-        else native_state if isinstance(native_state, torch.Tensor) else None
+        else native_state
+        if isinstance(native_state, torch.Tensor)
+        else None
     )
     samples = getattr(output, "samples", None)
     if not isinstance(samples, torch.Tensor):
@@ -401,11 +411,7 @@ def normalize_execution_result(
         samples=samples,
         plan=plan,
         runtime=runtime,
-        compatibility={
-            "native_output_adapted": True,
-            "source_type": type(output).__name__,
-            "full_state_materialized_by_adapter": False,
-        },
+        compatibility=_native_compatibility(output),
     )
     object.__setattr__(result, "_native_output", output)
     return result

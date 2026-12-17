@@ -2,34 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from math import isqrt
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
-from flagquantum.compute.local.cpu_target_capabilities import (
-    probe_local_cpu_target_capabilities,
-)
 from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.runtime.results import ExecutionResult
 
 from ..core.classical.control import is_classical_control_instruction
 from ..core.runtime_config import RuntimeConfig
-from ..core.target_capabilities import (
-    CapabilityRequirement,
-    CapabilityScope,
-    ComparisonOperator,
-    EvidenceLevel,
-    FactExposure,
-    RequirementSet,
-    RequirementSource,
-    RequirementStrength,
-    TargetIdentity,
-)
 from ..errors import CapabilityError, ExecutionError, FlagQuantumError
 from .execution_plan import ExecutionPlan
 from .execution_plan_contract import (
@@ -48,97 +34,39 @@ from .execution_plan_contract import (
 from .measurements import validate_measurements
 
 if TYPE_CHECKING:
-    from .target_capability_matching import (
-        RouteIntent,
-        TargetCapabilityCandidate,
-        TargetCapabilityDecision,
+    from ..core.target_capabilities import TargetCapabilitySnapshot
+    from ._plan_targets import (
+        execution_plan_precision_requirements,
+        match_execution_plan_target_candidates,
     )
 
-_LOCAL_CPU_REQUIREMENTS = RequirementSet(
-    requirements=(
-        CapabilityRequirement(
-            name="device.kind",
-            operator=ComparisonOperator.EQUALS,
-            value="cpu",
-            strength=RequirementStrength.MANDATORY,
-            source=RequirementSource.RUNTIME_PROTOCOL,
-            minimum_evidence_level=EvidenceLevel.OBSERVABLE,
-            accepted_exposures=(FactExposure.OBSERVED,),
-        ),
-        CapabilityRequirement(
-            name="device.count",
-            operator=ComparisonOperator.AT_LEAST,
-            value=1,
-            strength=RequirementStrength.MANDATORY,
-            source=RequirementSource.RUNTIME_PROTOCOL,
-            minimum_evidence_level=EvidenceLevel.OBSERVABLE,
-            accepted_exposures=(FactExposure.OBSERVED,),
-        ),
-    )
-)
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()).union(__all__))
 
 
-def _effective_precision_requirements(
+def __getattr__(name: str) -> Any:
+    if name in {
+        "execution_plan_precision_requirements",
+        "match_execution_plan_target_candidates",
+    }:
+        from . import _plan_targets
+
+        return getattr(_plan_targets, name)
+    raise AttributeError(name)
+
+
+def probe_local_cpu_target_capabilities(
     precision: str,
-    requirements: RequirementSet | None = None,
-) -> RequirementSet:
-    precision_requirement = CapabilityRequirement(
-        name="precision.effective_dtype",
-        operator=ComparisonOperator.EQUALS,
-        value=precision,
-        strength=RequirementStrength.MANDATORY,
-        source=RequirementSource.COMPILER,
-        minimum_evidence_level=EvidenceLevel.OBSERVABLE,
-        accepted_exposures=(FactExposure.OBSERVED,),
-    )
-    if requirements is None:
-        return RequirementSet(requirements=(precision_requirement,))
-    if not isinstance(requirements, RequirementSet):
-        raise TypeError("requirements must be a Core RequirementSet")
-    return RequirementSet(
-        requirements=(*requirements.requirements, precision_requirement),
-        fallback_authorizations=requirements.fallback_authorizations,
-        extensions=requirements.extensions,
-    )
-
-
-def execution_plan_precision_requirements(
-    plan: ExecutionPlan,
-    requirements: RequirementSet | None = None,
-) -> RequirementSet:
-    """Require candidates to prove the effective precision chosen by ``plan``."""
-
-    return _effective_precision_requirements(plan.precision, requirements)
-
-
-def match_execution_plan_target_candidates(
-    plan: ExecutionPlan,
-    candidates: Iterable[TargetCapabilityCandidate],
     *,
-    requirements: RequirementSet | None = None,
-    evaluated_at: datetime | None = None,
-    expected_target_identity: TargetIdentity | None = None,
-    required_scope: CapabilityScope | None = None,
-    claim_minimum_evidence_level: EvidenceLevel = EvidenceLevel.BASIC,
-    route_intent: RouteIntent | None = None,
-) -> TargetCapabilityDecision:
-    """Match candidates after adding the plan's mandatory effective precision."""
-
-    from .target_capability_matching import match_target_capability_candidates
-
-    if route_intent is not None and route_intent.effective_precision != plan.precision:
-        raise ValueError(
-            "route_intent.effective_precision must match ExecutionPlan.precision"
-        )
-    return match_target_capability_candidates(
-        execution_plan_precision_requirements(plan, requirements),
-        candidates,
-        evaluated_at=evaluated_at,
-        expected_target_identity=expected_target_identity,
-        required_scope=required_scope,
-        claim_minimum_evidence_level=claim_minimum_evidence_level,
-        route_intent=route_intent,
+    captured_at: datetime | None = None,
+    ttl: timedelta = timedelta(minutes=5),
+) -> TargetCapabilitySnapshot:
+    from flagquantum.compute.local.cpu_target_capabilities import (
+        probe_local_cpu_target_capabilities as probe,
     )
+
+    return probe(precision, captured_at=captured_at, ttl=ttl)
 
 
 @lru_cache(maxsize=4)
@@ -148,6 +76,10 @@ def _require_local_cpu_capabilities(
 ) -> None:
     """Validate each process-stable local CPU route once."""
 
+    from ._plan_targets import (
+        _LOCAL_CPU_REQUIREMENTS,
+        _effective_precision_requirements,
+    )
     from .target_capability_matching import (
         CandidateProvenance,
         RouteIntent,
@@ -328,6 +260,8 @@ def execute_plan(
                 payload,
                 inputs,
                 prepared.binding.names,
+                scalar=not torch.is_grad_enabled()
+                and len(prepared.program.instructions) < 12,
             )
         else:
             bound_program = bind_runtime_inputs(
@@ -496,21 +430,7 @@ def execute_plan(
             "mps": "distributed_mps",
             "tensor_network": "distributed_tensor_network",
         }.get(mode, mode)
-    targets = {
-        "auto": "full_state",
-        "state": "full_state",
-        "expectation": "expectation",
-        "samples": "samples",
-        "amplitudes": "few_amplitudes",
-    }
     precision = str(decision["precision"])
-    selected_config = RuntimeConfig(
-        backend=str(decision["backend"]),
-        device=str(decision["device"]),
-        complex_dtype=precision,
-        real_dtype="float64" if precision == "complex128" else "float32",
-        jax_enable_x64=precision == "complex128",
-    )
     if decision["backend"] in {"jax", "triton"}:
         if owned_input is not None or noise_model is not None:
             raise CapabilityError(
@@ -546,18 +466,24 @@ def execute_plan(
                 and precision == "complex64"
                 and decision["batch_size"] == 1
                 and not decision["require_gradients"]
-                and 25 <= execution_ir.n_wires <= 27
-                and 32 <= len(execution_ir.instructions) <= 1200
+                and (
+                    (
+                        22 <= execution_ir.n_wires <= 27
+                        and 32 <= len(execution_ir.instructions) <= 1200
+                    )
+                    or (
+                        direct_values is not None
+                        and not torch.is_grad_enabled()
+                        and 1 <= execution_ir.n_wires <= 16
+                        and 1 <= len(execution_ir.instructions) < 12
+                    )
+                )
             )
             state = None
             if direct_values is not None:
                 assert prepared is not None and prepared.binding is not None
                 if adaptive:
-                    from .executors.statevector.triton_auto_graph import (
-                        try_named_replay,
-                    )
-
-                    state = try_named_replay(
+                    state = prepared.binding.named_replay(
                         execution_ir,
                         str(decision["device"]),
                         cast(int | None, decision["memory_limit_bytes"]),
@@ -602,6 +528,24 @@ def execute_plan(
             selected = require_jax_device(str(decision["device"]))
             provider_metadata["jax_platform"] = str(selected.platform)
             provider_metadata["jax_device_id"] = int(selected.id)
+        runtime = {
+            "simulation_engine": engine,
+            **provider_metadata,
+            "backend": str(decision["backend"]),
+            "device": str(state.device),
+            "distribution_semantics": "single_device_fast_path",
+            "scalability_claim_allowed": False,
+        }
+        if not requests and type(state) is torch.Tensor:
+            from .results import _native_compatibility
+
+            # A plain state has no measurements or native summary to adapt.
+            return ExecutionResult(
+                state=state,
+                plan=execution_plan,
+                runtime={"mode": mode, **runtime},
+                compatibility=_native_compatibility(state),
+            )
         result = _normalize_execution_output(
             state,
             execution_plan,
@@ -610,18 +554,21 @@ def execute_plan(
             mode=mode,
             stamp_local_engine=False,
         )
-        return replace(
-            result,
-            runtime={
-                **dict(result.runtime),
-                "simulation_engine": engine,
-                **provider_metadata,
-                "backend": str(decision["backend"]),
-                "device": str(state.device),
-                "distribution_semantics": "single_device_fast_path",
-                "scalability_claim_allowed": False,
-            },
-        )
+        return replace(result, runtime={**result.runtime, **runtime})
+    targets = {
+        "auto": "full_state",
+        "state": "full_state",
+        "expectation": "expectation",
+        "samples": "samples",
+        "amplitudes": "few_amplitudes",
+    }
+    selected_config = RuntimeConfig(
+        backend=str(decision["backend"]),
+        device=str(decision["device"]),
+        complex_dtype=precision,
+        real_dtype="float64" if precision == "complex128" else "float32",
+        jax_enable_x64=precision == "complex128",
+    )
     executor = _admitted_executor(str(decision["backend"]))
     if executor is not None:
         if noise_model is not None:

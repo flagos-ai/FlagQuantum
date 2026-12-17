@@ -31,8 +31,6 @@ def run(
 ) -> ExecutionResult:
     """Plan and execute a program, or execute one validated plan exactly."""
 
-    from .options import ExecutionOptions
-
     if inputs is not None and initial_state is not None:
         raise CapabilityError("inputs and initial_state cannot be combined yet")
     if isinstance(program_or_plan, ExecutionPlan):
@@ -49,6 +47,8 @@ def run(
         raise CapabilityError("runtime inputs do not support noise models")
     if initial_state is not None and noise_model is not None:
         raise CapabilityError("external initial_state does not support noise models")
+
+    from .options import ExecutionOptions
 
     worker = None
     if (

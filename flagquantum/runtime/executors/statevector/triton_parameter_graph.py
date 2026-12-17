@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from threading import Lock
+from functools import lru_cache
 
 import torch
 
@@ -15,7 +15,11 @@ from flagquantum.simulation.statevector.triton_binding import (
     matrix_binder,
     parameter_slots,
 )
-from flagquantum.simulation.statevector.triton_cost import cuda_wide_matrix_costs
+from flagquantum.simulation.statevector.triton_cost import (
+    CudaLaunchCosts,
+    cuda_ampere_factor_costs,
+    cuda_wide_matrix_costs,
+)
 
 
 class CaptureDeclinedError(RuntimeError):
@@ -23,7 +27,7 @@ class CaptureDeclinedError(RuntimeError):
 
 
 class ParameterGraph:
-    """Serialize writes and graph launches on a private stream, returning owned outputs."""
+    """Keep captured operands alive while the compute adapter orders graph launches."""
 
     def __init__(
         self,
@@ -37,7 +41,14 @@ class ParameterGraph:
         self._capture = capture
         # Captured kernels hold raw addresses of constants owned by the closure.
         self._execute = execute
-        self._lock = Lock()
+
+    def replay_scalars(self, values: tuple[float, ...]) -> torch.Tensor:
+        """Upload a fresh CPU vector directly into the graph's fixed input."""
+        if len(values) != len(self.slots):
+            raise ValueError("Expected one value per captured parameter slot")
+        # The automatic policy already excluded nested stream capture.
+        host = torch.tensor(values, device="cpu", dtype=torch.float32)
+        return self._capture.replay(upload=(self._buffer, host))
 
     @torch.no_grad()
     def replay(self, values: torch.Tensor) -> torch.Tensor:
@@ -53,29 +64,70 @@ class ParameterGraph:
                 "Expected a non-gradient float32 vector matching the captured slots and device"
             )
         with torch.cuda.device(buf.device):
-            caller = torch.cuda.current_stream(buf.device)
             if torch.cuda.is_current_stream_capturing():
                 raise RuntimeError("Parameter replay cannot run inside another capture")
-            stream = self._capture.stream
-            with self._lock:
-                stream.wait_stream(caller)
-                with torch.cuda.stream(stream):
-                    buf.copy_(values)
-                    values.record_stream(stream)
-                return self._capture.replay()
+            return self._capture.replay(upload=(buf, values))
+
+
+def parameter_graph_profile(device: torch.device, width: int) -> CudaLaunchCosts | None:
+    """Use only measured factor schedules, preserving the Hopper width guard."""
+    if not 22 <= width <= 27:
+        return None
+    profile = cuda_wide_matrix_costs(device, width) if width >= 25 else None
+    if profile is None:
+        profile = cuda_ampere_factor_costs(device, width)
+    return profile if profile is not None and profile.full_factors else None
+
+
+@lru_cache(maxsize=16)
+def _warmup_stream(device: torch.device) -> torch.Stream:
+    # The caching allocator reuses blocks on the originating stream. A new
+    # warmup stream per circuit strands full-state buffers between captures.
+    # Graph capture and replay still use their own private streams.
+    return torch.cuda.Stream(device=device)
+
+
+def short_matrix_program(program: CircuitIR) -> bool:
+    return 1 <= program.n_wires <= 16 and 1 <= len(program.instructions) < 12
+
+
+def _matrix_evolution(
+    program: CircuitIR, target: torch.device
+) -> Callable[[list[torch.Tensor]], torch.Tensor]:
+    from flagquantum.simulation.statevector.triton_program import (
+        evolve_matrix_program,
+        prepare_small_matrix_aot,
+    )
+
+    wires = tuple(i.wires for i in program.instructions)
+    names = tuple(i.name for i in program.instructions)
+    apply = prepare_small_matrix_aot(wires, names, program.n_wires, target)
+    if apply is None:
+        raise ValueError("Short graph requires a complete precompiled matrix schedule")
+
+    def evolve(matrices: list[torch.Tensor]) -> torch.Tensor:
+        return evolve_matrix_program(
+            tuple(matrices),
+            qubits=wires,
+            n_qubits=program.n_wires,
+            device=str(target),
+            gate_names=names,
+            capturing=True,
+            offline_matrices=apply,
+        )
+
+    return evolve
 
 
 def prepare_parameter_graph(program: CircuitIR, device: str = "cuda") -> ParameterGraph:
-    """Capture one compiled H800 scalar circuit for repeated GPU parameter binding."""
+    """Capture one compiled CUDA scalar circuit for repeated GPU parameter binding."""
     target = torch.device(device)
-    if (
-        target.type != "cuda"
-        or not 25 <= program.n_wires <= 27
-        or not 32 <= len(program.instructions) <= 1200
+    short = short_matrix_program(program)
+    if target.type != "cuda" or not (
+        short
+        or (22 <= program.n_wires <= 27 and 32 <= len(program.instructions) <= 1200)
     ):
-        raise ValueError(
-            "Requires a 25–27 qubit CUDA program with 32–1200 instructions"
-        )
+        raise ValueError("Requires a short matrix or calibrated factor CUDA program")
     slots = parameter_slots(program)
     if target.index is None:
         target = torch.device("cuda", torch.cuda.current_device())
@@ -84,31 +136,33 @@ def prepare_parameter_graph(program: CircuitIR, device: str = "cuda") -> Paramet
             raise RuntimeError(
                 "Cannot prepare a parameter graph inside another capture"
             )
-        profile = cuda_wide_matrix_costs(target, program.n_wires)
         if (
-            profile is None
-            or not profile.full_factors
-            or torch.get_float32_matmul_precision() != "highest"
-        ):
+            not short and parameter_graph_profile(target, program.n_wires) is None
+        ) or torch.get_float32_matmul_precision() != "highest":
             raise ValueError(
-                "Requires the H800 factor profile and highest matmul precision"
+                "Requires a calibrated factor profile and highest matmul precision"
             )
-        from flagquantum.simulation.statevector.triton_bound_layers import (
-            layer_evolution,
-        )
-
         buf = torch.tensor(
             [program.instructions[i].params[k] for i, k in slots],
             device=target,
             dtype=torch.float32,
         )
         bind = matrix_binder(program, slots, target)
-        evolve = layer_evolution(program, target) or factor_evolution(program, target)
+        if short:
+            evolve = _matrix_evolution(program, target)
+        else:
+            from flagquantum.simulation.statevector.triton_bound_layers import (
+                layer_evolution,
+            )
+
+            evolve = layer_evolution(program, target) or factor_evolution(
+                program, target
+            )
 
         def execute() -> torch.Tensor:
             return evolve(bind(buf))
 
-        warm = torch.cuda.Stream(device=target)
+        warm = _warmup_stream(target)
         warm.wait_stream(torch.cuda.current_stream(target))
         with torch.cuda.stream(warm):
             execute()

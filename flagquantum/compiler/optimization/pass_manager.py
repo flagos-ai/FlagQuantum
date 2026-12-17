@@ -640,6 +640,7 @@ class PassManager:
         max_rounds: int | None = None,
         before_round: PassFunction | None = None,
         equivalent: Callable[[CircuitIR, CircuitIR], bool] = eq,
+        reuse_unchanged: bool = False,
     ) -> CircuitIR:
         resolved = self.registry.resolve_sequence(sequence)
         ir = ensure_circuit_ir(program)
@@ -650,12 +651,25 @@ class PassManager:
         # it preserves is computed once rather than once per round. Everything else
         # is recomputed from the program the round actually produced.
         run = _AnalysisRun(self.registry)
+        # Only the static built-in pipeline opts in. A pass returning its input
+        # has already proved it cannot change this exact IR. Keep that evidence
+        # across the round boundary, but discard it on *any* replacement.
+        unchanged: set[str] = set()
         for _ in range(limit):
             previous = ir
             if before_round is not None:
+                unchanged.clear()
                 ir = before_round(ir)
             for name, spec in resolved:
-                ir = self._applied(name, spec, ir, run)
+                if name in unchanged:
+                    continue
+                source = ir
+                ir = self._applied(name, spec, source, run)
+                if reuse_unchanged:
+                    if ir is source:
+                        unchanged.add(name)
+                    else:
+                        unchanged.clear()
             if equivalent(ir, previous):
                 return ir
         raise CompilationError(

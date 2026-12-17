@@ -413,20 +413,20 @@ def prepare_small_matrix_aot(
     device: torch.device,
 ) -> _MatrixApplication | None:
     """Resolve a complete short matrix schedule before bypassing the JIT launcher."""
-    if not (
-        device.type == "cuda"
-        and 0 < n_qubits < _MIN_CUDA_QUBITS_FOR_MATRIX_FUSION
-        and 0 < len(qubits) < _MIN_AUTO_TILE_GATES
-    ):
+    # Interleaved complex64 offsets must fit the kernel's signed 32-bit index.
+    if device.type != "cuda" or not 0 < n_qubits <= 30:
+        return None
+    if not 0 < len(qubits) < _MIN_AUTO_TILE_GATES:
         return None
     widths = {len(wires) for wires in qubits}
-    if not widths <= {1, 2} or any(
-        kind != "matrix"
-        for kind, _, _ in _matrix_program_steps(
-            qubits, gate_names, n_qubits=n_qubits, cuda=True, gradients=False
-        )
-    ):
+    if not widths <= {1, 2}:
         return None
+    schedule = _matrix_schedule(
+        qubits, gate_names, n_qubits=n_qubits, cuda=True, gradients=False
+    )
+    for kind, start, end in schedule.steps:
+        if end != start + 1 or kind not in ("matrix", "single_qubit_region"):
+            return None
 
     from ..kernels.triton.statevector.runtime_tile_aot import (
         launch_small_matrix_aot,

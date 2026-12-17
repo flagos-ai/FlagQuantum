@@ -643,9 +643,17 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
 
 @pytest.mark.parametrize(
     ("n_qubits", "gates", "eligible"),
-    [(13, 2, True), (21, 11, True), (22, 2, False), (21, 12, False)],
+    [
+        (13, 2, True),
+        (21, 11, True),
+        (22, 2, True),
+        (22, 3, False),
+        (30, 2, True),
+        (31, 2, False),
+        (21, 12, False),
+    ],
 )
-def test_short_matrix_aot_stops_before_fusion_search(
+def test_short_matrix_aot_requires_unfused_schedule(
     monkeypatch, n_qubits, gates, eligible
 ) -> None:
     from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot

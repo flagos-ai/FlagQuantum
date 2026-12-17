@@ -121,8 +121,9 @@ def test_the_round_is_the_default_level_and_has_no_second_declaration() -> None:
     level = optimization_levels.DEFAULT_OPTIMIZATION_LEVEL
 
     assert (
-        optimization_levels.OPTIMIZATION_LEVEL_STAGES[level]
-    ) == pass_manager.OPTIMIZATION_PIPELINE
+        (optimization_levels.OPTIMIZATION_LEVEL_STAGES[level])
+        == pass_manager.OPTIMIZATION_PIPELINE
+    )
     # The order is the declaration's, so it is pinned where it is declared; what
     # this assertion holds is the two ends and the round-tripped pair, which is what
     # a sequence that silently lost a slot would break.
@@ -978,3 +979,166 @@ def test_a_same_length_rewrite_earns_another_round() -> None:
     assert result.instructions[0].params["theta"] == 2.0
     # Two rounds that moved the angle, and one that found it where it left it.
     assert counted.calls == 3
+
+
+def test_unchanged_builtin_tail_survives_the_round_boundary(monkeypatch):
+    from flagquantum.compiler.optimization import pipeline as stages
+
+    source = fq.Circuit(2).h(0).rz(0, 0.21).h(0).ry(0, 0.37).cx(0, 1).to_ir()
+    seen = []
+    apply = pass_manager.PassManager._applied
+
+    def record(self, name, spec, program, run):
+        seen.append(name)
+        return apply(self, name, spec, program, run)
+
+    monkeypatch.setattr(pass_manager.PassManager, "_applied", record)
+    optimized = stages._optimize_to_fixed_point(source)
+    assert len(optimized) < len(source)
+    assert seen.count("collapse_one_qubit_runs") >= 2
+    assert seen.count("collapse_two_qubit_blocks") == 1
+    seen.clear()
+    admitted = stages._optimize_to_fixed_point(
+        source, passes={"extension.test.watch": _noop}
+    )
+    assert (
+        seen.count("collapse_two_qubit_blocks")
+        == seen.count("extension.test.watch")
+        >= 2
+    )
+    assert admitted.instructions == optimized.instructions
+
+
+def test_fold_edits_skip_spectators_after_interleaved_deletions(monkeypatch):
+    from flagquantum.compiler.optimization import one_qubit_optimization as folds
+    from flagquantum.compiler.optimization import one_qubit_synthesis as synthesis
+
+    source = (
+        fq.Circuit(3)
+        .h(0)
+        .h(1)
+        .h(2)
+        .rz(0, 0.21)
+        .rz(1, 0.34)
+        .h(0)
+        .h(1)
+        .ry(0, 0.37)
+        .ry(1, 0.8)
+        .cx(1, 0)
+        .to_ir()
+    )
+    identity = _stage_canonicalization.remove_identity_gates
+    fold = folds.collapse_one_qubit_runs
+    expected = fold(source)
+    assert len(expected) < len(source)
+    reference = fold(identity(expected))
+    visited = []
+    checked = []
+    foldable = folds._is_foldable
+    is_identity = synthesis.is_identity_one_qubit
+
+    def observe_fold(gate):
+        visited.append(gate)
+        return foldable(gate)
+
+    def observe_identity(gate):
+        checked.append(gate)
+        return is_identity(gate)
+
+    with _stage_canonicalization._track_run_edits():
+        first = fold(identity(source))
+        assert first == expected
+        monkeypatch.setattr(folds, "_is_foldable", observe_fold)
+        monkeypatch.setattr(synthesis, "is_identity_one_qubit", observe_identity)
+        assert fold(identity(first)) == reference
+    emitted = [g for g in first if g.wires in ((0,), (1,))]
+    assert checked and sorted(map(id, checked)) == sorted(map(id, emitted))
+    assert all(g.wires in ((0,), (1,)) for g in visited)
+
+
+def test_fold_edits_expire_on_unrelated_replacement():
+    from flagquantum.compiler.optimization import one_qubit_optimization as folds
+
+    source = fq.Circuit(2).h(0).rz(0, 0.21).h(0).ry(0, 0.37).to_ir()
+    identity = _stage_canonicalization.remove_identity_gates
+    fold = folds.collapse_one_qubit_runs
+    with _stage_canonicalization._track_run_edits():
+        first = fold(identity(source))
+        assert len(first) < len(source)
+        changed = _ir(
+            *first.instructions,
+            Instruction("i", (1,)),
+            Instruction("h", (1,)),
+            Instruction("h", (1,)),
+        )
+        checked = identity(changed)
+        assert len(checked) == len(changed) - 1
+        assert fold(checked).instructions == first.instructions
+    assert _stage_canonicalization._RUN_EDITS.get() is None
+
+
+def test_pair_misses_follow_compaction_and_expire_on_replacement(monkeypatch):
+    from flagquantum.compiler.optimization import two_qubit_optimization as pairs
+
+    cx = Instruction("cx", (0, 1))
+    other = (Instruction("cx", (2, 3)), Instruction("h", (2,)))
+    source = CircuitIR(4, (cx, cx, *other))
+    calls = []
+    key = pairs._block_key
+
+    def record(instructions, pair):
+        calls.append(pair)
+        return key(instructions, pair)
+
+    monkeypatch.setattr(pairs, "_block_key", record)
+    with _stage_canonicalization._track_run_edits(), pairs._reuse_block_misses():
+        first = pairs.collapse_two_qubit_blocks(source)
+        assert first.instructions == other
+        calls.clear()
+        assert pairs.collapse_two_qubit_blocks(first) is first
+        assert not calls
+        copy = CircuitIR(4, other)
+        assert pairs.collapse_two_qubit_blocks(copy) is copy
+        assert calls == [(2, 3)]
+
+
+def test_pair_misses_cannot_hide_new_leading_members():
+    from flagquantum.compiler.optimization import two_qubit_optimization as pairs
+
+    cx = Instruction("cx", (0, 1))
+    h = Instruction("h", (3,))
+    source = CircuitIR(4, (h, cx, cx, Instruction("cz", (2, 3)), h))
+    fold = pairs.collapse_two_qubit_blocks
+    expected = fold(fold(source))
+    with _stage_canonicalization._track_run_edits(), pairs._reuse_block_misses():
+        first = fold(source)
+        assert len(first) == 3
+        assert fold(first) == expected
+    assert expected.instructions == (Instruction("cx", (2, 3)),)
+
+
+def test_flat_pair_keys_preserve_operand_order_and_scalar_spelling() -> None:
+    from flagquantum.compiler.optimization.two_qubit_optimization import _block_key
+
+    def key(wire: int, theta: float, pair: tuple[int, int]):
+        return _block_key(
+            (Instruction("rz", (wire,), {"theta": theta}), Instruction("cx", pair)),
+            pair,
+        )
+
+    positive = key(0, 0.0, (0, 1))
+    assert positive is not None
+    assert all(isinstance(part, (str, int)) for part in positive)
+    assert positive == key(9, 0.0, (9, 4))
+    assert positive != key(1, 0.0, (0, 1))
+    assert positive != key(0, -0.0, (0, 1))
+    assert positive != key(0, 0, (0, 1))
+    mutated = Instruction("rz", (0,), {"theta": 0.25})
+    assert isinstance(mutated.params, dict)
+    mutated.params["theta"] = float("inf")
+    assert _block_key([mutated], (0, 1)) is None
+    angles = {"theta": 0.2, "phi": 0.3, "lbd": 0.4}
+    reverse = dict(reversed(list(angles.items())))
+    assert _block_key([Instruction("u3", (0,), angles)], (0, 1)) == _block_key(
+        [Instruction("u3", (0,), reverse)], (0, 1)
+    )

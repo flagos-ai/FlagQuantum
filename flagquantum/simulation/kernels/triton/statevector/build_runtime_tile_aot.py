@@ -371,6 +371,24 @@ def _write_artifact(
     (directory / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
+def _write_index(directory: Path) -> None:
+    """Bundle the exact manifests produced by the two-target wheel build."""
+    entries = {}
+    for arch in (80, 90):
+        for kind in _ARTIFACTS:
+            if arch == 80 and kind in _HOPPER_ONLY:
+                continue
+            name = _artifact_name(kind, arch)
+            manifest = json.loads((directory / f"{name}.json").read_bytes())
+            binary = (directory / f"{name}.cubin").read_bytes()
+            if manifest["sha256"] != hashlib.sha256(binary).hexdigest():
+                raise ValueError(f"Invalid binary digest for {name}")
+            entries[name] = manifest
+    temporary = directory / "index-v1.json.tmp"
+    temporary.write_text(json.dumps(entries, sort_keys=True, separators=(",", ":")))
+    temporary.replace(directory / "index-v1.json")
+
+
 def build(
     directory: Path,
     *,
@@ -391,9 +409,12 @@ def build(
         or triton.knobs.runtime.add_stages_inspection_hook is not None
     ):
         raise RuntimeError("build on SM80 with standard Triton 3.7.1 settings")
+    (directory / "index-v1.json").unlink(missing_ok=True)
     if all_kernels:
         for kind in _ARTIFACTS:
             _build_artifact(directory, kind, cross_compile=include_sm90)
+        if include_sm90:
+            _write_index(directory)
     elif wide_matrices:
         _build_artifact(directory, "wide-product-prefix")
         _build_artifact(directory, "factor-quad")

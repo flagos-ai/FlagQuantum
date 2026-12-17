@@ -90,11 +90,13 @@ from typing import Any, Protocol, cast
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
-    canonical_opcode,
     get_operator_schema,
 )
 
 from ..synthesis.rotations._static_angle import static_real_angle
+from .canonicalization import _RUN_EDITS
+from .one_qubit_optimization import _EULER_ANGLES, _has_scalar_parameters
+from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 
 #: A 4x4 matrix of Python complex numbers, rows first.
 Matrix = list[list[complex]]
@@ -435,8 +437,8 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     # silent result change, not a simplification.
     if any(_scalar_angle(value) is None for value in instruction.params.values()):
         return None
-    opcode = canonical_opcode(instruction.name)
-    schema = get_operator_schema(opcode)
+    opcode = instruction.name
+    schema = OPERATOR_SCHEMAS.get(opcode)
     if schema is None or opcode not in _FAMILIES:
         return None
     if not schema.parameters:
@@ -490,7 +492,6 @@ def _lifted_matrix(instruction: Instruction, pair: tuple[int, ...]) -> Matrix | 
         return _instruction_matrix(instruction)
     if len(instruction.wires) != 1 or instruction.wires[0] not in pair:
         return None
-    from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 
     factor = _one_qubit_matrix(instruction)
     if factor is None:
@@ -536,11 +537,11 @@ def _is_foldable(instruction: Instruction) -> bool:
         return False
     if len(instruction.wires) != 2:
         return False
-    if (
-        instruction.matrix is None
-        and canonical_opcode(instruction.name) not in _FAMILIES
-    ):
-        return False
+    if instruction.matrix is None:
+        if instruction.name not in _DECLARED_TWO_QUBIT:
+            return False
+        if _has_scalar_parameters(instruction):
+            return True
     return _instruction_matrix(instruction) is not None
 
 
@@ -559,11 +560,10 @@ def _draws_in_as_leading_member(
 
     if len(instruction.wires) != 1 or instruction.wires[0] not in pair:
         return False
-    from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 
-    # Membership only needs a readable factor. Build its Kronecker product
-    # when composing the admitted block, using the pair's operand order.
-    return _one_qubit_matrix(instruction) is not None
+    return (
+        instruction.name in _EULER_ANGLES and _has_scalar_parameters(instruction)
+    ) or _one_qubit_matrix(instruction) is not None
 
 
 def _joins_pair(instruction: Instruction, pair: tuple[int, ...]) -> bool:
@@ -604,12 +604,12 @@ def _declines_vocabulary(instructions: Sequence[Instruction], opcode: str) -> bo
     larger than it found it.
     """
 
-    schema = get_operator_schema(opcode)
+    schema = OPERATOR_SCHEMAS.get(opcode)
     if schema is None:  # pragma: no cover - guarded by the caller
         return True
     if not schema.parameters:
         return False
-    return any(canonical_opcode(item.name) != opcode for item in instructions)
+    return any(item.name != opcode for item in instructions)
 
 
 # Preserve the declared preference order. These matrices are private comparison
@@ -715,12 +715,14 @@ def _two_qubit_sub_runs(
     return runs
 
 
-_BlockKey = tuple[tuple[str, tuple[int, ...], tuple[tuple[str, str], ...]], ...]
+_BlockKey = tuple[str | int, ...]
 
 
 @dataclass
 class _BlockMisses:
     previous: set[_BlockKey] | None
+    folded: CircuitIR | None = None
+    stable: set[tuple[int, ...]] | None = None
 
 
 _BLOCK_MISSES: ContextVar[_BlockMisses | None] = ContextVar(
@@ -730,7 +732,7 @@ _BLOCK_MISSES: ContextVar[_BlockMisses | None] = ContextVar(
 
 @contextmanager
 def _reuse_block_misses() -> Iterator[None]:
-    """Keep only the previous traversal's immutable negative keys."""
+    """Keep one traversal of misses and static membership proofs."""
     memo = _BlockMisses(set())
     token = _BLOCK_MISSES.set(memo)
     try:
@@ -738,6 +740,8 @@ def _reuse_block_misses() -> Iterator[None]:
     finally:
         # A copied context must not retain or repopulate the set.
         memo.previous = None
+        memo.folded = None
+        memo.stable = None
         _BLOCK_MISSES.reset(token)
 
 
@@ -750,23 +754,24 @@ def _block_key(
     Exact numeric spellings retain signed zero and avoid tolerance-based keys.
     Metadata is attached separately when a verified replacement is instantiated.
     """
-    members = []
+    # Length prefixes keep the flat key unambiguous without retaining a
+    # tuple per operand, parameter and gate for the lifetime of the pass.
+    members: list[str | int] = []
     for instruction in instructions:
-        if instruction.matrix is not None or any(
-            type(value) not in (int, float) or not math.isfinite(value)
-            for value in instruction.params.values()
-        ):
+        if instruction.matrix is not None:
             return None
-        members.append(
-            (
-                canonical_opcode(instruction.name),
-                tuple(pair.index(wire) for wire in instruction.wires),
-                tuple(
-                    (name, repr(value))
-                    for name, value in sorted(instruction.params.items())
-                ),
-            )
-        )
+        members.append(instruction.name)
+        members.append(len(instruction.wires))
+        for wire in instruction.wires:
+            members.append(pair.index(wire))
+        params = instruction.params
+        members.append(len(params))
+        for name in sorted(params) if len(params) > 1 else params:
+            value = params[name]
+            if type(value) not in (int, float) or not math.isfinite(value):
+                return None
+            members.append(name)
+            members.append(repr(value))
     return tuple(members)
 
 
@@ -801,7 +806,7 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     two-qubit runs alone.
     """
 
-    output: list[Instruction] = []
+    output = ir.instructions
     open_blocks: dict[tuple[int, ...], list[int]] = {}
     owner: dict[int, tuple[int, ...]] = {}
     closed_blocks: list[tuple[tuple[int, ...], list[int]]] = []
@@ -826,7 +831,7 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
                 for member in pair:
                     owner.pop(member, None)
 
-    for instruction in ir:
+    for position, instruction in enumerate(output):
         # Open pairs are disjoint. Any legal join must own the first wire,
         # including for an ordered two-wire gate.
         wires = instruction.wires
@@ -835,28 +840,27 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
             joining = None
         close_interfering(instruction.wires, joining)
         if joining is not None:
-            open_blocks[joining].append(len(output))
-            claimed.add(len(output))
+            open_blocks[joining].append(position)
+            claimed.add(position)
         elif len(instruction.wires) == 2 and _is_foldable(instruction):
             pair = tuple(instruction.wires)
             members: list[int] = []
-            back = len(output) - 1
+            back = position - 1
             while back >= 0 and back not in claimed:
                 if not _draws_in_as_leading_member(output[back], pair):
                     break
                 members.append(back)
                 back -= 1
             members.reverse()
-            members.append(len(output))
+            members.append(position)
             open_blocks[pair] = members
             for wire in pair:
                 owner[wire] = pair
             claimed.update(members)
-        output.append(instruction)
     for pair, members in open_blocks.items():
         closed_blocks.append((pair, members))
 
-    replaced: list[Instruction | None] = list(output)
+    replaced: list[Instruction | None] | None = None
     # A phase/arithmetic lowering repeats the same local blocks on many pairs.
     # Reuse the exact solver result only within this pass; no program, mutable
     # parameter or matrix survives into a later compilation through this cache.
@@ -864,10 +868,18 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
 
     memo = _BLOCK_MISSES.get()
     previous = memo.previous if memo is not None else None
+    stable = memo.stable if memo is not None and memo.folded is ir else None
+    changed: set[int] = set()
 
     def solve(
         positions: Sequence[int], pair: tuple[int, ...]
     ) -> tuple[Instruction, ...] | None:
+        # Every fixed two-wire opcode is nonidentity. Only parameterized
+        # gates and explicit matrices need an identity test as singletons.
+        if len(positions) == 1:
+            gate = output[positions[0]]
+            if gate.matrix is None and not OPERATOR_SCHEMAS[gate.name].parameters:
+                return None
         instructions = [output[position] for position in positions]
         metadata = instructions[0].metadata
         key = _block_key(instructions, pair)
@@ -886,28 +898,52 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
             replacements[key] = result
         return result
 
-    for pair, members in closed_blocks:
-        # Program order: the assembly appends members in the order the program puts
-        # them in and the sub-run splitter reads that order, so an out-of-order member
-        # list would split a block into the wrong sub-runs rather than fail.
-        positions = sorted(members)
+    for pair, positions in closed_blocks:
+        # Leading members are reversed once on admission and later members
+        # arrive in program order. Reassemble even spectator blocks: a deletion
+        # on another wire may expose a new contiguous leading member.
+        if stable and tuple(positions) in stable:
+            continue
         block = solve(positions, pair)
         if block is not None:
+            if replaced is None:
+                replaced = list(output)
+            changed.add(positions[0])
             _write_replacement(replaced, positions, block)
             continue
+        if len(positions) == 1:
+            continue
         for run in _two_qubit_sub_runs(positions, output):
-            # An all-two-qubit block is its own fallback and already declined.
             if run == positions:
                 continue
             narrower = solve(run, pair)
             if narrower is not None:
+                if replaced is None:
+                    replaced = list(output)
+                changed.add(positions[0])
                 _write_replacement(replaced, run, narrower)
     if memo is not None and memo.previous is not None:
         memo.previous = {key for key, value in replacements.items() if value is None}
-    return replace(
-        ir,
-        instructions=tuple(item for item in replaced if item is not None),
+    if replaced is None:
+        return ir
+    folded = replace(
+        ir, instructions=tuple(item for item in replaced if item is not None)
     )
+    if memo is not None and memo.previous is not None and _RUN_EDITS.get() is not None:
+        # Only exact output identity permits positional reuse. The ordered
+        # members include the entangler, so the same positions prove the
+        # same pair, orientation, angles and unsuccessful sub-runs.
+        remap = {}
+        for i, item in enumerate(replaced):
+            if item is not None:
+                remap[i] = len(remap)
+        memo.stable = {
+            tuple(remap[i] for i in members)
+            for _, members in closed_blocks
+            if members[0] not in changed
+        }
+        memo.folded = folded
+    return folded
 
 
 def _product_factors(matrix: Matrix) -> tuple[Matrix, Matrix] | None:
@@ -991,7 +1027,7 @@ def _split_instruction(
     # what it computes, `collapse_two_qubit_blocks` is the pass that re-spells those,
     # and two one-qubit instructions carrying the same opcode would contradict the
     # arity the schema declares.
-    if get_operator_schema(canonical_opcode(instruction.name)) is not None:
+    if get_operator_schema(instruction.name) is not None:
         return None
     matrix = _instruction_matrix(instruction)
     if matrix is None:

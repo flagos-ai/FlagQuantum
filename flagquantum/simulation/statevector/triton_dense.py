@@ -18,13 +18,17 @@ _PREPARED_DENSE_MATRIX_CACHE_SIZE = 512
 
 
 def _can_precompose(item: Instruction) -> bool:
-    return (
-        len(item.wires) in (1, 2)
-        and item.matrix is None
-        and not item.metadata.get("is_channel")
-        and not item.metadata.get("is_dynamic")
-        and all(type(value) in (int, float) for value in item.params.values())
-    )
+    if len(item.wires) not in (1, 2) or item.matrix is not None:
+        return False
+    # Avoid repeated missing-key lookups on read-only scalar snapshots.
+    if item.metadata and (
+        item.metadata.get("is_channel") or item.metadata.get("is_dynamic")
+    ):
+        return False
+    for value in item.params.values():
+        if type(value) not in (int, float):
+            return False
+    return True
 
 
 PRECOMPOSED_GATE = "_triton_dense_region"

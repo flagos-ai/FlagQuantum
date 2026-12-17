@@ -128,8 +128,13 @@ def test_jax_executor_can_be_replaced_without_changing_public_consumer(monkeypat
     assert calls == [(1, "cpu", "complex64")]
 
 
-@pytest.mark.parametrize("restore", [None, "json", "dict"])
-def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restore):
+@pytest.mark.parametrize(
+    ("restore", "nested_metadata"),
+    [(None, False), ("json", False), ("dict", False), (None, True)],
+)
+def test_triton_cuda_executor_replay_does_not_require_flagos(
+    monkeypatch, restore, nested_metadata
+):
     import sys
 
     from flagquantum.runtime import backend_registry, simulation_routes
@@ -172,12 +177,17 @@ def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restor
         "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
     )
     monkeypatch.setattr(triton_local, "execute_local_triton", substitute)
+    monkeypatch.setattr(CircuitIR, "from_dict", staticmethod(count_decode))
+    source = fq.Circuit(1).rx(0, 0.41)
+    if nested_metadata:
+        source = replace(source.to_ir(), metadata={"nested": {"values": [1, 2]}})
     plan = fq.plan(
-        fq.Circuit(1).rx(0, 0.41),
+        source,
         options=fq.ExecutionOptions(backend="triton", device="cuda:0"),
     )
+    assert decodes == 0
     payload = plan.to_dict()
-    monkeypatch.setattr(CircuitIR, "from_dict", staticmethod(count_decode))
+    decodes = 0
     monkeypatch.setattr(
         simulation_routes, "_validate_triton_instructions", count_gate_checks
     )
@@ -191,14 +201,14 @@ def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restor
     expected = torch.tensor([[0, 1]], dtype=torch.complex64)
     params = plan.layers[0].instructions[0].params
     assert isinstance(params, dict)
-    if restore:
-        params["theta"] = 0.87
-    first = fq.run(plan)
-    assert decodes == 1
-    assert gate_checks == 1
     params["theta"] = 0.87
+    first = fq.run(plan)
+    expected_decodes = int(restore is not None or nested_metadata)
+    assert decodes == expected_decodes
+    assert gate_checks == 1
+    params["theta"] = 0.93
     replay = fq.run(plan)
-    assert decodes == 1
+    assert decodes == expected_decodes
     assert gate_checks == 1
     assert device_checks == ["cuda:0"] * 2
     assert calls == [(1, "cuda:0", "complex64")] * 2
@@ -569,3 +579,96 @@ def test_jax_cuda_does_not_silently_select_cpu(fallback, monkeypatch):
             ),
         )
     assert requested_platforms == ["gpu"]
+
+
+def test_scalar_snapshot_shares_only_immutable_gate_data(monkeypatch):
+    from copy import deepcopy
+
+    from flagquantum.runtime import simulation_routes
+    from flagquantum.runtime.execution_plan_contract import local_statevector_execution
+
+    monkeypatch.setattr(simulation_routes, "_require_triton_cuda", lambda device: None)
+    monkeypatch.setattr(
+        "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
+    )
+    source = fq.Circuit(2).rx(0, 0.41).cx(0, 1).to_ir()
+    plan = fq.plan(
+        source, options=fq.ExecutionOptions(backend="triton", device="cuda:0")
+    )
+    prepared = local_statevector_execution(plan)
+    assert prepared is not None
+    private = prepared.program.instructions
+    public = tuple(gate for layer in plan.layers for gate in layer.instructions)
+    assert len(private) == len(public) == 2
+    for gate, original in zip(private, public, strict=True):
+        assert gate is not original
+        assert gate.wires is original.wires
+        assert gate.params == original.params
+        for mapping in (gate.params, gate.metadata):
+            with pytest.raises(TypeError):
+                mapping["changed"] = True
+    assert private[1].params is private[0].metadata
+    snapshot = prepared.program.to_json()
+    source.instructions[0].params["theta"] = 0.7
+    public[0].params.clear()
+    public[1].params["extra"] = True
+    public[1].metadata["is_dynamic"] = True
+    exported = plan.to_dict()
+    exported["program"]["instructions"][0]["params"].clear()
+    assert prepared.program.to_json() == snapshot
+    assert deepcopy(prepared.program).to_json() == snapshot
+    assert plan.to_dict()["program"] == json.loads(snapshot)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_streamed_snapshot_matches_standard_plan_bytes(monkeypatch, empty):
+    from flagquantum.runtime import execution_plan_contract as contract
+    from flagquantum.runtime import simulation_routes
+
+    monkeypatch.setattr(simulation_routes, "_require_triton_cuda", lambda device: None)
+    monkeypatch.setattr(
+        "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
+    )
+    circuit = fq.Circuit(2)
+    if not empty:
+        circuit.rx(0, 0.41).cx(0, 1).rz(1, -0.37)
+    source = replace(
+        circuit.to_ir(),
+        metadata={"note": '\u91cf\u5b50 "program":{},\\\n', "low": -0.0},
+    )
+    options = fq.ExecutionOptions(
+        backend="triton", device="cuda:0", require_gradients=False
+    )
+    plan = fq.plan(source, options=options)
+    prepared = contract.local_statevector_execution(plan)
+    assert prepared is not None
+    assert prepared.program.metadata["note"] == source.metadata["note"]
+    assert plan._contract_payload_json == plan.to_json()
+    assert prepared.program.content_hash == plan.to_dict()["fingerprints"]["program"]
+    monkeypatch.setattr(contract, "_encode_triton_snapshot", lambda *args: None)
+    reference = fq.plan(source, options=options)
+    assert plan._contract_payload_json == reference._contract_payload_json
+
+
+def test_streamed_snapshot_declines_live_and_tagged_operands():
+    from flagquantum.runtime._triton_plan_snapshot import _encode_triton_snapshot
+
+    decision = dict(
+        backend="triton",
+        device="cuda:0",
+        method="statevector",
+        world_size=1,
+        require_gradients=False,
+    )
+    raw = fq.Circuit(1).rx(0, 0.25).to_ir()
+    source = replace(raw, metadata={})
+    assert _encode_triton_snapshot(decision, source) is not None
+    assert (
+        _encode_triton_snapshot({**decision, "require_gradients": True}, source) is None
+    )
+    assert (
+        _encode_triton_snapshot(decision, replace(source, metadata={"$tensor": 1}))
+        is None
+    )
+    source.instructions[0].params["theta"] = torch.tensor(0.25)
+    assert _encode_triton_snapshot(decision, source) is None

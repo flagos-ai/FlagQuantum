@@ -6,6 +6,7 @@ import os
 import warnings
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import cached_property
 from typing import Any
 
 import torch
@@ -57,7 +58,7 @@ from ...distributed.flagos_runtime import current_flagos_device
 from ...distributed.identity import build_distributed_identity
 from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
 from .forward_rzz_segment import apply_native_rzz_segment
-from .kernel_dispatch import KernelDispatchEvidence
+from .kernel_dispatch import KernelDecision, KernelDispatchEvidence
 from .layout import (
     distributed_swap_rank_local_bits,
     plan_persistent_statevector_layout,
@@ -66,6 +67,9 @@ from .layout import (
 from .local_execution import initialize_statevector_shard, use_compact_global_indices
 from .local_gate_dispatch import (
     _flat_local_address_supported,
+    _prefer_separate_local_gates,
+    _streaming_shard,
+    _triton_local_1q_decision,
     _triton_local_cx_decision,
 )
 from .planning import plan_distributed_statevector
@@ -603,6 +607,33 @@ class _ShardedForwardSweep:
         )
         return cursor
 
+    def _local_decision(self, *, cx: bool) -> KernelDecision:
+        state = self.shard_state.amplitudes
+        select = _triton_local_cx_decision if cx else _triton_local_1q_decision
+        return select(
+            runtime_supported=state.is_contiguous(),
+            device_type=state.device.type,
+            dtype=str(state.dtype).removeprefix("torch."),
+            addressable=_flat_local_address_supported(state),
+            shape=(int(state.shape[0]), int(state.shape[1])),
+            sharded_forward=(
+                self.world_size > 1
+                and self.local_output_in_place
+                and state.device.type == "cuda"
+                and state.dtype == torch.complex64
+            ),
+        )
+
+    # Device, dtype and shard shape are invariant within this forward sweep.
+    # Resolve the live overrides again for each new execution.
+    @cached_property
+    def _local_1q(self) -> KernelDecision:
+        return self._local_decision(cx=False)
+
+    @cached_property
+    def _local_cx(self) -> KernelDecision:
+        return self._local_decision(cx=True)
+
     def _same_wire_fusion(
         self,
         index: int,
@@ -643,6 +674,7 @@ class _ShardedForwardSweep:
             plan=self.plan,
             chunk_amplitudes=self.chunk_amplitudes,
             output=self.shard_state.amplitudes,
+            local_1q=self._local_1q,
             kernel_dispatch_evidence=self.kernel_dispatch_evidence,
         )
         self.peak_scratch = max(self.peak_scratch, scratch)
@@ -693,6 +725,18 @@ class _ShardedForwardSweep:
                 block_wires.append(candidate_wire)
                 block_cursor += 1
             if len(block_instructions) > 1:
+                if (
+                    self.world_size > 1
+                    and self.local_output_in_place
+                    and _streaming_shard(tuple(self.shard_state.amplitudes.shape))
+                    and _prefer_separate_local_gates(
+                        len(block_matrices), self._local_1q
+                    )
+                    and not any(
+                        _is_diagonal_instruction(item) for item in block_instructions
+                    )
+                ):
+                    return None
                 combined = _tensor_product_matrices(block_matrices)
                 self.shard_state, scratch = _vectorized_local_gate(
                     self.shard_state,
@@ -819,19 +863,10 @@ class _ShardedForwardSweep:
             local_output = (
                 self.shard_state.amplitudes if self.local_output_in_place else None
             )
-            cx_decision = _triton_local_cx_decision(
-                runtime_supported=instruction.name == "cx",
-                device_type=self.shard_state.amplitudes.device.type,
-                dtype=str(self.shard_state.amplitudes.dtype).removeprefix("torch."),
-                addressable=_flat_local_address_supported(self.shard_state.amplitudes),
-                shape=(
-                    int(self.shard_state.amplitudes.shape[0]),
-                    int(self.shard_state.amplitudes.shape[1]),
-                ),
-            )
-            if instruction.name == "cx":
+            cx_decision = self._local_cx if instruction.name == "cx" else None
+            if cx_decision is not None:
                 self.kernel_dispatch_evidence.record(cx_decision)
-            if cx_decision.accelerated:
+            if cx_decision is not None and cx_decision.accelerated:
                 self.shard_state, scratch = _vectorized_local_cx_gate(
                     self.shard_state,
                     instruction.wires,
@@ -847,6 +882,7 @@ class _ShardedForwardSweep:
                     plan=self.plan,
                     chunk_amplitudes=self.chunk_amplitudes,
                     output=local_output,
+                    local_1q=self._local_1q if len(instruction.wires) == 1 else None,
                     kernel_dispatch_evidence=self.kernel_dispatch_evidence,
                 )
             self.peak_scratch = max(self.peak_scratch, scratch)

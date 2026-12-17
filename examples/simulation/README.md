@@ -36,8 +36,50 @@ their stated credentials and resources; local tests do not submit paid jobs.
 | [superoperator_channel_algebra.py](superoperator_channel_algebra.py) | `python -m examples.simulation.superoperator_channel_algebra` |
 | [terminal_instrument_reference.py](terminal_instrument_reference.py) | `python -m examples.simulation.terminal_instrument_reference` |
 | [terminal_instrument_sampling.py](terminal_instrument_sampling.py) | `python -m examples.simulation.terminal_instrument_sampling` |
+| [triton_cuda_sweep.py](triton_cuda_sweep.py) | `python -m examples.simulation.triton_cuda_sweep` |
 | [triton_statevector_local_1q.py](triton_statevector_local_1q.py) | `python -m examples.simulation.triton_statevector_local_1q` |
 | [visualize_rydberg_transport.py](visualize_rydberg_transport.py) | `python -m examples.simulation.visualize_rydberg_transport` |
 
 For a change, keep the example on public FlagQuantum entry points and run its
 existing integration test. Preserve the original numerical and gradient checks.
+
+## Stream parameter sweeps on one CUDA GPU
+
+Keep one Python process open to reuse PyTorch, the CUDA context and a symbolic
+execution plan. This forward-only example requires CUDA PyTorch and upstream
+Triton. Run the following command and enter one JSON object per line.
+
+```bash
+python -m examples.simulation.triton_cuda_sweep
+```
+
+For example, enter `{"theta":0}` and then `{"theta":3.14159265}`. The demo
+applies RY and CX and returns the probability of 11, approximately 0 and 1
+respectively. Each response is flushed immediately. The first valid request
+creates the plan. Subsequent requests use `fq.run(plan, inputs=...)`.
+End the input stream to release the process and its GPU resources.
+
+To run a different circuit, save a trusted symbolic plan in the same environment
+with `Path("plan.json").write_text(json.dumps(result.plan.to_dict()))` after
+calling `result = fq.run(circuit, options=options, inputs=inputs)`. Use an
+unbatched single-GPU Triton CUDA statevector circuit with named scalar
+parameters, statevector output and `require_gradients=False`. Start the
+example with `--plan plan.json --index 0` to query the all-zero probability.
+The index selects one entry of the flattened statevector. Plan creation is a
+separate one-time cost for this workflow.
+
+Send every parameter on each line as a finite JSON number. Malformed JSON,
+invalid values and missing or extra parameter names return an error for that
+line. Plan and execution failures stop the process. The stream carries scalar
+probabilities only. For differentiable training, keep the optimizer and tensors
+in the same process as in the [training example](routes/triton_cuda_statevector.py).
+
+For long sweeps on A100-SXM4-40GB, the runtime also considers CUDA Graph
+replay for eligible complex64 plans with 1–16 qubits and fewer than 12 gates.
+This path requires direct named angles, disabled gradient tracking, compatible
+precompiled matrix kernels and sufficient free memory. The admission policy
+waits for at least 400 parameter changes to the same execution structure.
+The request that captures the graph can take tens of milliseconds. The runtime
+compares eager and replay samples and can retire a slow graph. Short sweeps
+keep using ordinary execution. The separate policy for larger factorized
+circuits is unchanged.

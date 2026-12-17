@@ -442,7 +442,7 @@ def try_layers(
         return None
     control = None
     pairs = [i for i in instructions if len(i.wires) == 2]
-    if len(pairs) < 16 or not all(_can_precompose(i) for i in instructions):
+    if len(pairs) < 16:
         return None
     if n < 28 and all(i.name in ("cx", "cz", "cphase") for i in pairs):
         common = set(pairs[0].wires)
@@ -452,12 +452,17 @@ def try_layers(
             )
         if len(common) == 1 and len({w for item in pairs for w in item.wires}) >= 9:
             control = next(iter(common))
+    if control is None and (
+        sum(i.name != "swap" for i in pairs) < 16
+        or any(i.name not in ("rzz", "cphase", "cz", "swap") for i in pairs)
+    ):
+        return None
+    # Non-layered circuits proceed to the factor planner. Only scan scalar
+    # operands here when the interaction pattern admits a layer schedule.
+    if not all(map(_can_precompose, instructions)):
+        return None
     cut = 0
     if control is None:
-        if sum(i.name != "swap" for i in pairs) < 16 or any(
-            i.name not in ("rzz", "cphase", "cz", "swap") for i in pairs
-        ):
-            return None
         cut = next(k for k, i in enumerate(instructions) if len(i.wires) == 2)
         if len({i.wires[0] for i in instructions[:cut]}) < 8:
             return None

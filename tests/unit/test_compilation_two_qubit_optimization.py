@@ -733,3 +733,24 @@ def test_cross_pair_gate_closes_both_owners_and_keeps_disjoint_pair() -> None:
         left,
         right,
     )
+
+
+def test_fixed_singletons_skip_solver_but_rotations_still_test_identity():
+    fixed = tuple(
+        _instruction(name)
+        for name in _FAMILIES
+        if not OPERATOR_SCHEMAS[name].parameters
+    )
+    with patch(
+        "flagquantum.compiler.optimization.two_qubit_optimization._replacement",
+        wraps=_replacement,
+    ) as solve:
+        for gate in fixed:
+            assert not _same(_instruction_matrix(gate), _IDENTITY)
+            assert collapse_two_qubit_blocks(CircuitIR(2, (gate,))).instructions == (
+                gate,
+            )
+        solve.assert_not_called()
+        rotation = _instruction("rzz", angle=0.0)
+        assert collapse_two_qubit_blocks(CircuitIR(2, (rotation,))).instructions == ()
+        solve.assert_called_once()

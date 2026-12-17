@@ -82,15 +82,17 @@ from __future__ import annotations
 
 import cmath
 import math
-from collections.abc import Callable, Iterable, Mapping
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from importlib import import_module
 from typing import Any, cast
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.core.operators.schema import canonical_opcode
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 
 from ..synthesis.rotations._static_angle import static_real_angle
+from .canonicalization import _RUN_EDITS
 from .one_qubit_synthesis import (
     _FIXED_EULER_ANGLES,
     _PARAMETERIZED_EULER_ANGLES,
@@ -192,6 +194,17 @@ def _scalar_angle(value: Any) -> float | None:
     return static_real_angle(value)
 
 
+def _has_scalar_parameters(instruction: Instruction) -> bool:
+    """Recognize readable named gates without forming a matrix during admission."""
+    if instruction.matrix is not None:
+        return False
+    params = instruction.params
+    required = OPERATOR_SCHEMAS[instruction.name].parameters
+    return len(params) == len(required) and all(
+        type(params.get(name)) in (float, int) for name in required
+    )
+
+
 def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     """One single-qubit instruction's exact matrix, or None.
 
@@ -212,7 +225,7 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     # every batch entry -- a silent result change, not a simplification.
     if any(_scalar_angle(value) is None for value in instruction.params.values()):
         return None
-    opcode = canonical_opcode(instruction.name)
+    opcode = instruction.name
     angles = _FIXED_EULER_ANGLES.get(opcode)
     if angles is None:
         source = _PARAMETERIZED_EULER_ANGLES.get(opcode)
@@ -363,7 +376,7 @@ def _is_foldable(instruction: Instruction) -> bool:
     if instruction.matrix is not None:
         matrix = _instruction_matrix(instruction)
         return matrix is not None and _is_unitary(matrix)
-    return canonical_opcode(instruction.name) in _EULER_ANGLES
+    return instruction.name in _EULER_ANGLES
 
 
 def _single_basis_pair(instructions: list[Instruction]) -> tuple[str, str] | None:
@@ -381,7 +394,7 @@ def _single_basis_pair(instructions: list[Instruction]) -> tuple[str, str] | Non
     consults.
     """
 
-    opcodes = [canonical_opcode(item.name) for item in instructions]
+    opcodes = [item.name for item in instructions]
     if any(item.matrix is not None for item in instructions):
         return None
     if any(
@@ -491,12 +504,24 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
     """
 
     preserve_u3 = all(instruction.name in {"u3", "cx"} for instruction in ir)
-    output: list[Instruction | None] = []
+    edits = _RUN_EDITS.get()
+    # A maximal run cannot absorb a neighbour when folded: its boundaries
+    # are nonmembers on that wire and are never rewritten by this pass.
+    # Changing the global U3 vocabulary can affect unedited runs too.
+    local = (
+        edits.runs
+        if edits is not None and edits.folded is ir and edits.preserve_u3 == preserve_u3
+        else None
+    )
+    output: list[Instruction | None] | None = None
+    written: list[list[int]] = []
+    deleted: list[int] = []
     # Only open runs retain a product. Completed runs are written back at their
     # original positions, so spectator qubits and entanglers keep their order.
     open_runs: dict[int, tuple[list[int], list[Matrix]]] = {}
 
     def close(qubits: Iterable[int]) -> None:
+        nonlocal output
         for touched in qubits:
             pending = open_runs.pop(touched, None)
             if pending is None:
@@ -520,47 +545,66 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
             )
             if replacement is None:
                 continue
+            if output is None:
+                output = list(ir.instructions)
+            if edits is not None:
+                if replacement:
+                    written.append(positions[: len(replacement)])
+                deleted.extend(positions[len(replacement) :])
             for offset, instruction in enumerate(replacement):
                 output[positions[offset]] = instruction
             for position in positions[len(replacement) :]:
                 output[position] = None
 
-    for instruction in ir:
-        if not _is_foldable(instruction):
-            close(instruction.wires)
-            output.append(instruction)
+    # The first sweep has one region in program order. Later regions
+    # contain only replacements and never cross a surviving boundary.
+    regions: Iterable[Sequence[int]] = (range(len(ir)),) if local is None else local
+    instructions = ir.instructions
+    for region in regions:
+        if local is not None and len(region) < 2:
             continue
-        wire = instruction.wires[0]
-        pending = open_runs.get(wire)
-        if (
-            pending is None
-            and instruction.matrix is None
-            and not instruction.params
-            and canonical_opcode(instruction.name) in _FIXED_EULER_ANGLES
-        ):
-            # A fixed singleton cannot shorten. Parameterized and supplied-matrix
-            # inputs still take their existing numerical validation path.
-            open_runs[wire] = [len(output)], []
-            output.append(instruction)
-            continue
-        matrix = _instruction_matrix(instruction)
-        if matrix is None:
-            close(instruction.wires)
-            output.append(instruction)
-            continue
-        if pending is None:
-            open_runs[wire] = [len(output)], [matrix]
-        else:
-            positions, matrices = pending
-            if not matrices:
-                first = _instruction_matrix(ir.instructions[positions[0]])
-                assert first is not None
-                matrices.append(first)
-            positions.append(len(output))
-            matrices.append(matrix)
-        output.append(instruction)
-    close(tuple(open_runs))
-    return replace(
-        ir,
-        instructions=tuple(item for item in output if item is not None),
+        for position in region:
+            instruction = instructions[position]
+            if not _is_foldable(instruction):
+                close(instruction.wires)
+                continue
+            wire = instruction.wires[0]
+            pending = open_runs.get(wire)
+            if pending is None and _has_scalar_parameters(instruction):
+                # Singletons never reach _fold_run. Materialize the first factor
+                # only when another readable gate joins this run.
+                open_runs[wire] = [position], []
+                continue
+            matrix = _instruction_matrix(instruction)
+            if matrix is None:
+                close(instruction.wires)
+                continue
+            if pending is None:
+                open_runs[wire] = [position], [matrix]
+            else:
+                positions, matrices = pending
+                if not matrices:
+                    first = _instruction_matrix(ir.instructions[positions[0]])
+                    assert first is not None
+                    matrices.append(first)
+                positions.append(position)
+                matrices.append(matrix)
+
+        close(tuple(open_runs))
+    if output is None:
+        return ir
+    folded = replace(
+        ir, instructions=tuple(item for item in output if item is not None)
     )
+    if edits is not None:
+        # Runs can interleave across wires. Count holes before each emitted
+        # gate, independent of the order in which the runs closed.
+        deleted.sort()
+        edits.runs = tuple(
+            tuple(i - bisect_left(deleted, i) for i in run) for run in written
+        )
+        edits.preserve_u3 = preserve_u3
+        edits.folded = folded
+        edits.spectators_checked = edits.identity_checked is ir
+        edits.identity_checked = None
+    return folded

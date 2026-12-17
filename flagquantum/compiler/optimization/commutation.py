@@ -49,14 +49,14 @@ reading, and for a `measure` it is also the only correct one.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 
 from ...core.ir import CircuitIR, Instruction
 
@@ -188,7 +188,7 @@ def _parameters(opcode: str) -> tuple[str, ...] | None:
     make an unknown instruction look like a fixed gate.
     """
 
-    schema = get_operator_schema(opcode)
+    schema = OPERATOR_SCHEMAS.get(opcode)
     return None if schema is None else schema.parameters
 
 
@@ -201,10 +201,7 @@ def _is_declared(instruction: Instruction) -> bool:
     reason.
     """
 
-    return (
-        instruction.matrix is None
-        and _parameters(canonical_opcode(instruction.name)) is not None
-    )
+    return instruction.matrix is None and _parameters(instruction.name) is not None
 
 
 def _is_same_operator_family(left: Instruction, right: Instruction) -> bool:
@@ -218,8 +215,8 @@ def _is_same_operator_family(left: Instruction, right: Instruction) -> bool:
     `_SINGLE_GENERATOR` and a pair of them is a barrier.
     """
 
-    opcode = canonical_opcode(left.name)
-    if opcode != canonical_opcode(right.name) or left.wires != right.wires:
+    opcode = left.name
+    if opcode != right.name or left.wires != right.wires:
         return False
     if opcode in _SINGLE_GENERATOR:
         return True
@@ -242,8 +239,8 @@ def _one_against_controlled(single: Instruction, controlled: Instruction) -> boo
     if single.wires[0] not in controlled.wires:
         return False
 
-    single_opcode = canonical_opcode(single.name)
-    controlled_opcode = canonical_opcode(controlled.name)
+    single_opcode = single.name
+    controlled_opcode = controlled.name
     position = controlled.wires.index(single.wires[0])
 
     if single_opcode in _DIAGONAL_ONE_QUBIT:
@@ -271,8 +268,8 @@ def commute(left: Instruction, right: Instruction) -> bool:
     if _is_same_operator_family(left, right):
         return True
 
-    left_opcode = canonical_opcode(left.name)
-    right_opcode = canonical_opcode(right.name)
+    left_opcode = left.name
+    right_opcode = right.name
 
     # A pair no rule can answer "yes" for is answered here, which keeps the reach
     # of the rule source the readable fact `_RULE_OPCODES` states rather than
@@ -380,11 +377,52 @@ class CommutationAnalysis:
         }
 
 
-_CommutationKey = tuple[tuple[str, tuple[int, ...], bool, bool], ...]
+@dataclass(frozen=True, slots=True, eq=False)
+class _BlockIndex(Mapping[tuple[int, int], int]):
+    """Expose (position, wire) keys without storing a tuple for every touch."""
+
+    by_wire: Mapping[int, Mapping[int, int]]
+
+    def __getitem__(self, key: tuple[int, int]) -> int:
+        if not isinstance(key, tuple) or len(key) != 2:
+            raise KeyError(key)
+        position, wire = key
+        try:
+            return self.by_wire[wire][position]
+        except KeyError:
+            raise KeyError(key) from None
+
+    def __iter__(self) -> Iterator[tuple[int, int]]:
+        for wire, indices in self.by_wire.items():
+            for position in indices:
+                yield position, wire
+
+    def __len__(self) -> int:
+        return sum(map(len, self.by_wire.values()))
+
+
+_GateKey = tuple[str, tuple[int, ...], bool, bool]
+_CommutationKey = tuple[_GateKey, ...]
 _COMMUTATION_PAIR_CACHE_LIMIT = 512
 
 
-def _sweep_commutation(ir: CircuitIR) -> CommutationAnalysis:
+@dataclass(frozen=True, slots=True)
+class _WirePartition:
+    gates: _CommutationKey
+    lengths: tuple[int, ...]
+    repeats: tuple[int, ...]
+    queried: int
+    commuting: int
+
+
+def _sweep_commutation(
+    ir: CircuitIR,
+    *,
+    keys: _CommutationKey | None = None,
+    previous: Mapping[int, _WirePartition] | None = None,
+    current: dict[int, _WirePartition] | None = None,
+    candidates: list[int] | None = None,
+) -> CommutationAnalysis:
     """Partition ``ir`` into commuting blocks, one ordered partition per qubit.
 
     The sweep is the one Qiskit's `CommutationAnalysis` performs: walk a qubit's
@@ -403,30 +441,46 @@ def _sweep_commutation(ir: CircuitIR) -> CommutationAnalysis:
         for qubit in instruction.wires:
             positions_by_qubit.setdefault(qubit, []).append(position)
 
-    instructions = tuple(ir)
-    keys = tuple(
-        (
-            canonical_opcode(gate.name),
-            gate.wires,
-            gate.matrix is not None,
-            bool(gate.params),
-        )
-        for gate in instructions
-    )
+    instructions = ir.instructions
+    if keys is None:
+        keys = _structure(ir)
     # The structural predicate reads no angle values or matrix contents. Retain
     # only bounded boolean facts during this sweep, never caller-owned operands.
     verdicts: dict[_CommutationKey, bool] = {}
     blocks_by_qubit: dict[int, tuple[tuple[int, ...], ...]] = {}
-    block_index: dict[tuple[int, int], int] = {}
+    by_wire: dict[int, Mapping[int, int]] = {}
     queried = 0
     commuting = 0
     for qubit, positions in positions_by_qubit.items():
+        indices: dict[int, int] = {}
+        by_wire[qubit] = MappingProxyType(indices)
         blocks: list[tuple[int, ...]] = []
+        # Global positions can shift when a different wire is rewritten.
+        # Reuse only local boundaries and logical counters, never positions.
+        local = tuple(map(keys.__getitem__, positions)) if current is not None else ()
+        saved = previous.get(qubit) if previous else None
+        if saved is not None and current is not None and saved.gates == local:
+            start = 0
+            for index, length in enumerate(saved.lengths):
+                block = tuple(positions[start : start + length])
+                blocks.append(block)
+                for position in block:
+                    indices[position] = index
+                start += length
+            blocks_by_qubit[qubit] = tuple(blocks)
+            queried += saved.queried
+            commuting += saved.commuting
+            if candidates is not None and saved.repeats:
+                candidates.extend(positions[i] for i in saved.repeats)
+            current[qubit] = saved
+            continue
+        repeats: set[int] = set()
+        start_queries, start_commuting = queried, commuting
         open_block: list[int] = []
         representatives: dict[
             tuple[str, tuple[int, ...], bool, bool], tuple[int, Instruction]
         ] = {}
-        for position in positions:
+        for offset_on_wire, position in enumerate(positions):
             candidate = instructions[position]
             accepted = True
             compared = len(open_block)
@@ -450,15 +504,34 @@ def _sweep_commutation(ir: CircuitIR) -> CommutationAnalysis:
                 blocks.append(tuple(open_block))
                 open_block = []
                 representatives.clear()
-            representatives.setdefault(key, (len(open_block), candidate))
+            first, _ = representatives.setdefault(key, (len(open_block), candidate))
+            # A pair must repeat the same structural key in a single block
+            # on its first operand. Other operands are checked by signature.
+            if (
+                first != len(open_block)
+                and candidates is not None
+                and candidate.wires[0] == qubit
+            ):
+                repeats.add(offset_on_wire - len(open_block) + first)
+                repeats.add(offset_on_wire)
             open_block.append(position)
-            block_index[(position, qubit)] = len(blocks)
+            indices[position] = len(blocks)
         blocks.append(tuple(open_block))
         blocks_by_qubit[qubit] = tuple(blocks)
+        if current is not None:
+            if candidates is not None and repeats:
+                candidates.extend(positions[i] for i in repeats)
+            current[qubit] = _WirePartition(
+                local,
+                tuple(map(len, blocks)),
+                tuple(repeats),
+                queried - start_queries,
+                commuting - start_commuting,
+            )
 
     return CommutationAnalysis(
         blocks_by_qubit=MappingProxyType(blocks_by_qubit),
-        block_index=MappingProxyType(block_index),
+        block_index=_BlockIndex(MappingProxyType(by_wire)),
         queried_pairs=queried,
         commuting_pairs=commuting,
     )
@@ -472,6 +545,8 @@ class _CommutationMemo:
             Callable[[Instruction, Instruction], bool],
             _CommutationKey,
             CommutationAnalysis,
+            dict[int, _WirePartition],
+            tuple[int, ...],
         ]
         | None
     ) = None
@@ -496,12 +571,23 @@ def _reuse_commutation_analysis() -> Iterator[None]:
         _COMMUTATION_MEMO.reset(token)
 
 
+def _structure(ir: CircuitIR) -> _CommutationKey:
+    # Share repeated descriptors within this sweep only. The parameter
+    # dictionary can change between calls, so always read its current shape.
+    shared: dict[_GateKey, _GateKey] = {}
+    keys = []
+    for gate in ir.instructions:
+        key = (gate.name, gate.wires, gate.matrix is not None, bool(gate.params))
+        keys.append(shared.setdefault(key, key))
+    return tuple(keys)
+
+
 def analyze_commutation(ir: CircuitIR) -> CommutationAnalysis:
     """Partition ``ir`` into commuting blocks, one ordered partition per qubit.
 
     The structural sweep and logical pair counters are unchanged. Standalone
-    calls compute independently; the compiler may reuse one identical structural
-    result within its own fixed-point optimization call.
+    calls compute independently. During fixed-point optimization the compiler
+    reuses unchanged wire partitions from the preceding structural sweep.
     """
     memo = _COMMUTATION_MEMO.get()
     if memo is None or not memo.active:
@@ -509,21 +595,31 @@ def analyze_commutation(ir: CircuitIR) -> CommutationAnalysis:
 
     # The predicate reads no parameter values, matrix contents or metadata.
     # Rebuild this key because Instruction parameter dictionaries are mutable.
-    key = tuple(
-        (gate.name, gate.wires, gate.matrix is not None, bool(gate.params))
-        for gate in ir.instructions
-    )
+    key = _structure(ir)
     predicate = commute
     previous = memo.entry
     if previous is not None and previous[0] is predicate and previous[1] == key:
         return previous[2]
     # Release the old result before allocating another analysis.
+    wires = previous[3] if previous is not None and previous[0] is predicate else None
     memo.entry = None
     del previous
-    result = _sweep_commutation(ir)
+    current: dict[int, _WirePartition] = {}
+    candidates: list[int] = []
+    result = _sweep_commutation(
+        ir, keys=key, previous=wires, current=current, candidates=candidates
+    )
     if memo.active and commute is predicate:
-        memo.entry = (predicate, key, result)
+        memo.entry = (predicate, key, result, current, tuple(sorted(candidates)))
     return result
+
+
+def _repeat_positions(analysis: CommutationAnalysis, size: int) -> Sequence[int]:
+    """Return a conservative worklist for pair rewrites, in program order."""
+    memo = _COMMUTATION_MEMO.get()
+    if memo is not None and memo.entry is not None and memo.entry[2] is analysis:
+        return memo.entry[4]
+    return range(size)
 
 
 __all__ = ["CommutationAnalysis", "analyze_commutation", "commute"]

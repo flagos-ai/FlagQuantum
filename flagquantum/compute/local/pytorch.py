@@ -404,21 +404,68 @@ def cuda_stream_is_capturing(device: torch.device) -> bool:
         return torch.cuda.is_current_stream_capturing()
 
 
-@dataclass(frozen=True)
+@dataclass
 class CUDAGraphReplay:
     graph: torch.cuda.CUDAGraph
     stream: torch.cuda.Stream
     output: torch.Tensor
-    _lock: LockType = field(default_factory=Lock, repr=False, compare=False)
+    _origin: torch.cuda.Stream | None = field(default=None, repr=False, compare=False)
+    _lock: LockType = field(default_factory=Lock, init=False, repr=False, compare=False)
+    _pending_private: bool = field(default=False, init=False, repr=False, compare=False)
+    _completion: torch.cuda.Event | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
-    def replay(self) -> torch.Tensor:
+    def replay(
+        self, *, upload: tuple[torch.Tensor, torch.Tensor] | None = None
+    ) -> torch.Tensor:
+        """Serialize input writes, launch and clone without exposing graph storage."""
         caller = torch.cuda.current_stream(self.output.device)
-        with self._lock, torch.cuda.stream(self.stream):
-            self.graph.replay()
-            result = self.output.clone()
-        caller.wait_stream(self.stream)
-        result.record_stream(caller)
-        return result
+        with self._lock:
+            if (
+                upload is not None
+                and self._origin is not None
+                and caller == self._origin
+                and torch.cuda.current_device() == self.output.device.index
+            ):
+                if self._completion is None:
+                    self._completion = torch.cuda.Event()
+                if self._pending_private:
+                    caller.wait_stream(self.stream)
+                    self._pending_private = False
+                if upload[1].is_cuda:
+                    upload[1].record_stream(caller)
+                try:
+                    return self._launch(upload)
+                finally:
+                    # Order reuse of the capture pool and any later private
+                    # launch after the clone, including on an exceptional exit.
+                    self._completion.record(caller)
+                    self.stream.wait_event(self._completion)
+
+            self._pending_private = True
+            if upload is not None and upload[1].is_cuda:
+                self.stream.wait_stream(caller)
+                upload[1].record_stream(self.stream)
+            if torch.cuda.current_device() == self.output.device.index:
+                torch.cuda.set_stream(self.stream)
+                try:
+                    result = self._launch(upload)
+                finally:
+                    torch.cuda.set_stream(caller)
+            else:
+                with torch.cuda.stream(self.stream):
+                    result = self._launch(upload)
+            caller.wait_stream(self.stream)
+            result.record_stream(caller)
+            return result
+
+    def _launch(self, upload: tuple[torch.Tensor, torch.Tensor] | None) -> torch.Tensor:
+        if upload is not None:
+            destination, source = upload
+            destination.copy_(source, non_blocking=True)
+        self.graph.replay()
+        return self.output.clone()
 
 
 @contextmanager
@@ -442,7 +489,8 @@ def capture_cuda_graph(
     with torch.cuda.device(device):
         create_stream: _CUDAStreamFactory = torch.cuda.Stream
         stream = create_stream(device=device, priority=0)
-        stream.wait_stream(cuda_current_stream(device))
+        origin = cuda_current_stream(device)
+        stream.wait_stream(origin)
         for tensor in inputs:
             tensor.record_stream(stream)
         graph = torch.cuda.CUDAGraph()
@@ -481,4 +529,4 @@ def capture_cuda_graph(
                 failure.__traceback__ = None
                 return None
     assert output is not None
-    return CUDAGraphReplay(graph, stream, output)
+    return CUDAGraphReplay(graph, stream, output, _origin=origin if warmed else None)

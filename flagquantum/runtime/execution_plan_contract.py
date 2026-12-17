@@ -27,6 +27,13 @@ from ..core.contracts import (
 )
 from ..errors import PlanningError
 from ..version import __version__
+from ._triton_plan_snapshot import (
+    _IMMUTABLE_GATE_PARAMETERS,
+    _encode_triton_snapshot,
+    _named_snapshot,
+    _static_cuda_route,
+    _uses_triton_cuda_execution,
+)
 
 if TYPE_CHECKING:
     from ..core.ir.program.model import ProgramRecord
@@ -44,7 +51,6 @@ NOISE_EXTENSION_KIND = "noise_model"
 NOISE_EXTENSION_VERSION = "1.0"
 _COMPILER_PIPELINE = "flagquantum.compiler.stable.v1"
 _FINGERPRINT_NAMES = ("program", "options", "environment", "compiler")
-_IMMUTABLE_GATE_PARAMETERS = (int, float, complex, bool, str, type(None))
 _DECISION_FIELDS = {
     "method",
     "backend",
@@ -217,9 +223,19 @@ def attach_execution_contract(
     }
     environment = _environment_requirements(decision)
     compiler = _compiler_identity()
-    program_payload = executable_program.to_dict()
+    snapshot = binding = None
+    if backend == "triton" and noise_model is None:
+        if input_extension is None:
+            snapshot = _encode_triton_snapshot(decision, executable_program)
+        elif not preserve_program_instructions:
+            snapshot, binding = _named_snapshot(
+                executable_program, decision, resolved, input_extension
+            )
+    program_payload = executable_program.to_dict() if snapshot is None else None
     fingerprints = {
-        "program": canonical_hash(program_payload),
+        "program": snapshot.fingerprint
+        if snapshot
+        else canonical_hash(program_payload),
         "options": canonical_hash(resolved),
         "environment": canonical_hash(environment),
         "compiler": canonical_hash(compiler),
@@ -240,8 +256,18 @@ def attach_execution_contract(
         "extensions": extensions,
     }
     payload["identity"] = _identity(payload, compiler=compiler)
+    if snapshot is not None:
+        sealed = replace(
+            plan, _contract_payload_json=snapshot.seal(payload, canonical_json)
+        )
+        _attach_triton_cuda_execution(
+            sealed, payload, snapshot.program, binding=binding
+        )
+        return sealed
     sealed = replace(plan, _contract_payload_json=canonical_json(payload))
-    if _uses_local_statevector_execution(payload, executable_program):
+    if program_payload is not None and _uses_local_statevector_execution(
+        payload, executable_program
+    ):
         requests = tuple(
             _measurement_from_dict(item) for item in program_payload["measurements"]
         )
@@ -459,11 +485,7 @@ def remember_triton_inputs(
 ) -> _LocalStatevectorExecution | None:
     """Reuse the decoded template only after payload and route validation."""
     decision = payload["decision"]
-    if (
-        decision["backend"] != "triton"
-        or str(decision["device"]).partition(":")[0] != "cuda"
-        or decision["require_gradients"]
-    ):
+    if not _static_cuda_route(decision, program):
         return None
     from ._runtime_inputs import prepare_binding_template
 
@@ -476,19 +498,9 @@ def remember_triton_inputs(
     binding = prepare_binding_template(live)
     if binding is None:
         return None
-    prepared = _LocalStatevectorExecution(
-        plan._contract_payload_json,
-        plan.layers,
-        _compiler_identity(),
-        {k: v for k, v in payload.items() if k != "program"},
-        program.measurements,
-        program,
-        None,
-        triton_route_admitted=True,
-        binding=binding,
+    return _attach_triton_cuda_execution(
+        plan, payload, program, route_admitted=True, binding=binding
     )
-    object.__setattr__(plan, "_local_statevector_execution", prepared)
-    return prepared
 
 
 def remember_triton_cuda_execution(
@@ -501,35 +513,13 @@ def remember_triton_cuda_execution(
     return _attach_triton_cuda_execution(plan, payload, program, route_admitted=True)
 
 
-def _uses_triton_cuda_execution(payload: Mapping[str, Any], program: CircuitIR) -> bool:
-    decision = payload["decision"]
-    return (
-        decision["backend"] == "triton"
-        and str(decision["device"]).partition(":")[0] == "cuda"
-        and decision["method"] == "statevector"
-        and decision["world_size"] == 1
-        and not decision["require_gradients"]
-        and not payload["extensions"]
-        and not any(request.metadata for request in program.measurements)
-        and not any(
-            instruction.matrix is not None
-            or instruction.metadata
-            or is_classical_control_instruction(instruction)
-            or any(
-                type(value) not in _IMMUTABLE_GATE_PARAMETERS
-                for value in instruction.params.values()
-            )
-            for instruction in program.instructions
-        )
-    )
-
-
 def _attach_triton_cuda_execution(
     plan: ExecutionPlan,
     payload: Mapping[str, Any],
     program: CircuitIR,
     *,
     route_admitted: bool = False,
+    binding: _BindingTemplate | None = None,
 ) -> _LocalStatevectorExecution:
     # The sealed program is already in executable order. Its instructions
     # belong to the decoded snapshot, independent of the public plan layers.
@@ -541,8 +531,9 @@ def _attach_triton_cuda_execution(
         program.measurements,
         program,
         None,
-        triton_replay={},
+        triton_replay={} if binding is None else None,
         triton_route_admitted=route_admitted,
+        binding=binding,
     )
     object.__setattr__(plan, "_local_statevector_execution", prepared)
     return prepared
@@ -864,11 +855,9 @@ def _validate_plan_environment_payload(
             "environment_incompatible",
             f"backend {backend!r} does not support precision {decision['precision']!r}",
         )
-    from .distributed.backend_policy import (
-        resolve_distributed_backend_policy,
-    )
+    from .distributed.backend_policy import _replay_world_size
 
-    actual_world_size = resolve_distributed_backend_policy().effective_world_size
+    actual_world_size = _replay_world_size(admitted_cuda=admitted_cuda)
     if actual_world_size != int(decision["world_size"]):
         raise ExecutionPlanContractError(
             "world_size_mismatch",
@@ -888,7 +877,11 @@ def validate_plan_replay_environment(
     _validate_plan_environment_payload(
         payload, program=program, triton_cuda_admitted=admitted
     )
-    if prepared is not None and prepared.triton_replay is not None and not admitted:
+    if (
+        prepared is not None
+        and not admitted
+        and (prepared.triton_replay is not None or prepared.binding is not None)
+    ):
         prepared = replace(prepared, triton_route_admitted=True)
         object.__setattr__(plan, "_local_statevector_execution", prepared)
     return prepared

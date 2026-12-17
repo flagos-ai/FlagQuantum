@@ -213,6 +213,9 @@ deferred = {
     "flagquantum.compiler.formats.qcis",
     "flagquantum.compiler.formats.qir",
     "flagquantum.runtime.target_capability_matching",
+    "flagquantum.runtime._plan_targets",
+    "flagquantum.compute.local.cpu_target_capabilities",
+    "flagquantum.compiler.registers.lookup.unary_iteration",
     "flagquantum.simulation.statevector.triton_bound_layers",
 }
 assert not deferred.intersection(sys.modules), deferred.intersection(sys.modules)
@@ -220,6 +223,31 @@ assert "OPENQASM" in translate(circuit)
 assert "flagquantum.compiler.formats.openqasm" in sys.modules
 assert "flagquantum.compiler.formats.qcis" not in sys.modules
 assert "flagquantum.compiler.formats.qir" not in sys.modules
+""",
+        ],
+        check=True,
+        timeout=60,
+    )
+
+
+def test_circuit_construction_defers_compiler_services():
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+import flagquantum as fq
+circuit = fq.Circuit(2).h(0).cx(0, 1)
+import flagquantum.compiler as compiler
+assert "flagquantum.compiler.pipeline" not in sys.modules
+assert "flagquantum.compiler.topology.layout_planning" not in sys.modules
+assert "flagquantum.runtime.planner" not in sys.modules
+assert set(compiler.__all__) <= set(dir(compiler))
+from flagquantum.compiler.pipeline import compile
+assert compiler.compile is compile
+assert callable(compiler.translate)
+assert all(getattr(compiler, name) is not None for name in compiler.__all__)
 """,
         ],
         check=True,

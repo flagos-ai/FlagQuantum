@@ -16,7 +16,9 @@ from flagquantum.runtime.executors.statevector.kernel_dispatch import (
 )
 from flagquantum.runtime.executors.statevector.local_gate_dispatch import (
     _flat_local_address_supported,
+    _prefer_separate_local_gates,
     _triton_local_1q_decision,
+    _triton_local_1q_requested,
     _triton_local_cx_decision,
     _triton_local_cx_requested,
 )
@@ -493,3 +495,55 @@ def test_dispatch_records_flagtree_substitution_without_importing_flagtree(monke
         "identity_status": "resolved",
     }
     assert summary["kernel_route"]["integration_path"] == "flagtree"
+
+
+@pytest.mark.parametrize(
+    ("request_kernel", "flag"),
+    [
+        (_triton_local_1q_requested, "FQ_STATEVECTOR_TRITON_LOCAL_1Q"),
+        (_triton_local_cx_requested, "FQ_STATEVECTOR_TRITON_LOCAL_CX"),
+    ],
+)
+def test_sharded_forward_local_kernel_window(monkeypatch, request_kernel, flag):
+    monkeypatch.delenv(flag, raising=False)
+    for bits in range(21, 31):
+        shape = (1, 1 << bits)
+        assert request_kernel(shape, sharded_forward=True)
+        assert request_kernel(shape) == (bits == 24)
+    for shape in ((1, 1 << 19), (2, 1 << 22), (1, (1 << 23) + 1), (1, 1 << 31)):
+        assert not request_kernel(shape, sharded_forward=True)
+    monkeypatch.setenv(flag, "0")
+    assert not request_kernel((1, 1 << 26), sharded_forward=True)
+
+
+@pytest.mark.parametrize("width", [2, 3, 4])
+def test_shard_block_cost_requires_selected_local_kernel(monkeypatch, width):
+    monkeypatch.setenv("FQ_SV_RUNTIME_MODE", "auto")
+    monkeypatch.delenv("FQ_STATEVECTOR_LOCAL_BLOCK_FUSION", raising=False)
+    selected = select_triton_kernel("local_1q", requested=True, available=True)
+    missing = select_triton_kernel("local_1q", requested=True, available=False)
+    assert _prefer_separate_local_gates(width, selected)
+    assert not _prefer_separate_local_gates(width, missing)
+    assert not _prefer_separate_local_gates(5, selected)
+    monkeypatch.setenv("FQ_STATEVECTOR_LOCAL_BLOCK_FUSION", "1")
+    assert not _prefer_separate_local_gates(width, selected)
+
+
+@pytest.mark.parametrize(
+    "choose", [_triton_local_1q_decision, _triton_local_cx_decision]
+)
+def test_sharded_forward_keeps_catalog_guards(monkeypatch, choose):
+    monkeypatch.delenv("FQ_STATEVECTOR_TRITON_LOCAL_1Q", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_TRITON_LOCAL_CX", raising=False)
+    monkeypatch.setenv("FQ_SV_RUNTIME_MODE", "auto")
+    options = {
+        "shape": (1, 1 << 26),
+        "device_type": "cuda",
+        "dtype": "complex64",
+        "sharded_forward": True,
+    }
+    assert choose(**options, addressable=False).reason == "input_not_supported"
+    assert choose(**options, runtime_supported=False).reason == "input_not_supported"
+    assert not choose(**{**options, "dtype": "complex128"}).accelerated
+    monkeypatch.setenv("FQ_SV_RUNTIME_MODE", "portable")
+    assert choose(**options).reason == "portable_mode"

@@ -208,6 +208,12 @@ def test_ampere_public_run_with_empty_cache(tmp_path):
             c.cz(q,q+1)
         options = fq.ExecutionOptions(backend="triton", device="cuda:0",
                                       method="statevector", require_gradients=False)
+        bell = fq.Circuit(22, dtype=torch.complex64).h(0).cx(0, 21)
+        pair = fq.run(bell, options=options).statevector().flatten()
+        reference = torch.zeros_like(pair)
+        reference[0] = reference[(1 << 21) | 1] = 2**-0.5
+        torch.testing.assert_close(pair, reference)
+        assert "triton" not in sys.modules
         state = fq.run(c,options=options).statevector().flatten()
         # CNOT preserves the uniform superposition. Each CZ adds a sign.
         indices = torch.arange(1 << 22, device=state.device)
@@ -227,3 +233,74 @@ def test_ampere_public_run_with_empty_cache(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert not list(tmp_path.rglob("*.cubin"))
+
+
+@pytest.mark.parametrize(
+    "damage", ["none", "binary", "abi", "source", "index", "missing"]
+)
+def test_bundled_index_checks_each_kernel(tmp_path, monkeypatch, damage):
+    monkeypatch.setattr(aot, "_artifact_directory", lambda _: tmp_path)
+    kind = "matrix1"
+    _write(tmp_path, kind)
+    name = aot._artifact_name(kind, 90)
+    sidecar = tmp_path / f"{name}.json"
+    row = json.loads(sidecar.read_text())
+    if damage == "binary":
+        (tmp_path / f"{name}.cubin").write_bytes(b"modified")
+    if damage == "abi":
+        row["abi"] += 1
+    if damage == "source":
+        row["source_sha256"] = "bad"
+    index = {} if damage == "missing" else {name: row}
+    (tmp_path / "index-v1.json").write_text(
+        "{" if damage == "index" else json.dumps(index)
+    )
+    if damage == "none":
+        sidecar.unlink()
+        assert aot._artifact_present(tmp_path, name)
+        assert aot._source_binary(tmp_path, kind, 90) == kind.encode()
+    else:
+        assert aot._source_binary(tmp_path, kind, 90) is None
+
+
+def test_external_artifacts_keep_sidecar_checks(tmp_path):
+    _write(tmp_path, "matrix1")
+    (tmp_path / "index-v1.json").write_text("{}")
+    assert aot._source_binary(tmp_path, "matrix1", 90) == b"matrix1"
+
+
+def test_matrix_cache_keeps_launch_conditions_live(offline, monkeypatch):
+    for kind in ("matrix1", "matrix2"):
+        _write(offline, kind)
+    widths = (1, 2)
+    assert aot.small_matrix_aot_functions(DEVICE, widths) is not None
+    with monkeypatch.context() as changed:
+        changed.setenv("TRITON_DEBUG", "1")
+        assert aot.small_matrix_aot_functions(DEVICE, widths) is None
+    with monkeypatch.context() as changed:
+        changed.setenv("FQ_TRITON_AOT_DIRECTORY", str(offline / "missing"))
+        assert aot.small_matrix_aot_functions(DEVICE, widths) is None
+    with monkeypatch.context() as changed:
+        changed.setattr(aot, "_can_skip_triton_import", lambda: False)
+        changed.setattr(aot, "_triton_allows_aot", lambda: False)
+        assert aot.small_matrix_aot_functions(DEVICE, widths) is None
+    with monkeypatch.context() as changed:
+        changed.setattr(aot, "_load_on_device", lambda *_: None)
+        assert aot.small_matrix_aot_functions(DEVICE, widths) is None
+    assert aot.small_matrix_aot_functions(DEVICE, widths) is not None
+
+
+def test_captured_matrix_rechecks_live_launch_controls(offline, monkeypatch):
+    monkeypatch.setattr(aot, "matrix_context", lambda _: 7)
+    assert aot.matrix_replay_allowed(DEVICE, 7)
+    assert not aot.matrix_replay_allowed(DEVICE, 8)
+    for name in aot._TRITON_JIT_ENV:
+        monkeypatch.setenv(name, "")
+        assert not aot.matrix_replay_allowed(DEVICE, 7)
+        monkeypatch.delenv(name)
+    with monkeypatch.context() as changed:
+        changed.setattr(os, "environ", {"TRITON_DEBUG": "1"})
+        assert not aot.matrix_replay_allowed(DEVICE, 7)
+    monkeypatch.setattr(aot, "_can_skip_triton_import", lambda: False)
+    monkeypatch.setattr(aot, "_triton_allows_aot", lambda: False)
+    assert not aot.matrix_replay_allowed(DEVICE, 7)

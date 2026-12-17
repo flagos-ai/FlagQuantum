@@ -67,41 +67,54 @@ def _balanced_masks(
     n: int, edges: tuple[tuple[int, int], ...]
 ) -> Iterator[tuple[int, int]]:
     """Yield the crossing count and left-wire mask of each promising cut."""
-    widths = range(max(10, n - 16), min(n - 10, 16) + 1)
-    # Repeated gates count separately because each crossing doubles the terms.
-    pairs = np.asarray(edges, dtype=np.intp).reshape(-1, 2)
-    directed = np.bincount(pairs[:, 0] * n + pairs[:, 1], minlength=n * n).reshape(n, n)
-    adjacency = directed + directed.T
-    degree = adjacency.sum(axis=1)
-    # Keep the original order as a candidate. The Fiedler vector places
-    # strongly coupled vertices close together even under arbitrary labeling.
-    _, vectors = np.linalg.eigh(np.diag(degree) - adjacency)
-    orders = np.empty((n + 2, 16), dtype=np.intp)
-    orders[0] = np.arange(16)
-    orders[1] = np.argsort(vectors[:, 1])[:16]
-    # Grow one cluster per seed by minimizing the increase in cut weight.
-    # Grow all seeds together to avoid a Python loop per seed and wire.
-    seeds = np.arange(n)
-    clusters = orders[2:]
-    clusters[:, 0] = seeds
-    delta = np.broadcast_to(degree, (n, n)).copy()
-    for col in range(1, 16):
-        last = clusters[:, col - 1]
-        delta -= 2 * adjacency[last]
-        delta[seeds, last] = 4 * len(edges)
-        clusters[:, col] = delta.argmin(axis=1)
-    # A new vertex contributes its degree minus twice the weight of
-    # edges to earlier vertices. Evaluate all prefix cuts in seed order.
-    weights = adjacency[orders[:, :, None], orders[:, None, :]]
-    delta = degree[orders] - 2 * np.tril(weights, -1).sum(axis=2)
-    columns = slice(widths.start - 1, widths.stop - 1)
-    cuts = delta.cumsum(axis=1)[:, columns]
-    rows, cols = np.nonzero(cuts <= 11)
-    if not rows.size:
+    yield from _window_masks(n, edges, (len(edges),))
+
+
+def _window_masks(
+    n: int, edges: tuple[tuple[int, int], ...], windows: tuple[int, ...]
+) -> Iterator[tuple[int, int]]:
+    """Grow all prefix graphs together, retaining window, seed and width order."""
+    if not windows:
         return
-    masks = (1 << orders).cumsum(axis=1)[:, columns][rows, cols]
+    widths = range(max(10, n - 16), min(n - 10, 16) + 1)
+    pairs = np.asarray(edges[: max(windows)], dtype=np.intp).reshape(-1, 2)
+    indices = pairs[:, 0] * n + pairs[:, 1]
+    directed = np.stack(
+        [np.bincount(indices[:end], minlength=n * n).reshape(n, n) for end in windows]
+    )
+    adjacency = directed + directed.swapaxes(1, 2)
+    degree = adjacency.sum(axis=2)
+    # Keep natural and spectral orders alongside one cluster per seed.
+    laplacian = -adjacency
+    seeds = np.arange(n)
+    laplacian[:, seeds, seeds] += degree
+    _, vectors = np.linalg.eigh(laplacian)
+    orders = np.empty((len(windows), n + 2, 16), dtype=np.intp)
+    orders[:, 0] = np.arange(16)
+    orders[:, 1] = np.argsort(vectors[:, :, 1], axis=1)[:, :16]
+    clusters = orders[:, 2:]
+    clusters[:, :, 0] = seeds
+    batch = np.arange(len(windows))[:, None]
+    delta = np.broadcast_to(degree[:, None, :], adjacency.shape).copy()
+    sentinel = 4 * np.asarray(windows)[:, None]
+    for col in range(1, 16):
+        last = clusters[:, :, col - 1]
+        delta -= 2 * adjacency[batch, last]
+        delta[batch, seeds, last] = sentinel
+        clusters[:, :, col] = delta.argmin(axis=2)
+    # Each new vertex adds its degree minus twice its edges to earlier vertices.
+    weights = adjacency[
+        batch[:, :, None, None], orders[:, :, :, None], orders[:, :, None, :]
+    ]
+    delta = degree[batch[:, :, None], orders] - 2 * np.tril(weights, -1).sum(axis=3)
+    columns = slice(widths.start - 1, widths.stop - 1)
+    cuts = delta.cumsum(axis=2)[:, :, columns]
+    valid = cuts <= 11
+    if not valid.any():
+        return
+    masks = (1 << orders).cumsum(axis=2)[:, :, columns][valid]
     masks = np.where(masks & (1 << (n - 1)), masks ^ ((1 << n) - 1), masks)
-    yield from zip(cuts[rows, cols].tolist(), masks.tolist(), strict=True)
+    yield from zip(cuts[valid].tolist(), masks.tolist(), strict=True)
 
 
 @lru_cache(maxsize=64)
@@ -171,28 +184,25 @@ def _score_windows(
     best = None
     maximum = float(minimum)
     candidates = set()
-    for end in windows:
-        # At each window boundary, consider all balanced spectral and
-        # region-growing candidates before selecting by temporal savings.
-        for _, left in _balanced_masks(n, edges[:end]):
-            if left in candidates:
-                continue
-            candidates.add(left)
-            pending = crossings(left)
-            permutation = left != (1 << left.bit_count()) - 1
-            # Allow one four-gate pass for permutation and one per 64 terms.
-            base = len(edges) - 4 * permutation
-            count = pending.bit_count()
-            for _ in range(4):
-                pending &= pending - 1
-            for limit in range(4, _MAX_CROSSINGS + 1):
-                saved = base - blocked_count(pending) - (1 << min(count, limit)) / 16
-                if saved > maximum:
-                    maximum = saved
-                    best = (left, limit)
-                if not pending:
-                    break
-                pending &= pending - 1
+    for _, left in _window_masks(n, edges, windows):
+        if left in candidates:
+            continue
+        candidates.add(left)
+        pending = crossings(left)
+        permutation = left != (1 << left.bit_count()) - 1
+        # Allow one four-gate pass for permutation and one per 64 terms.
+        base = len(edges) - 4 * permutation
+        count = pending.bit_count()
+        for _ in range(4):
+            pending &= pending - 1
+        for limit in range(4, _MAX_CROSSINGS + 1):
+            saved = base - blocked_count(pending) - (1 << min(count, limit)) / 16
+            if saved > maximum:
+                maximum = saved
+                best = (left, limit)
+            if not pending:
+                break
+            pending &= pending - 1
     if best is None:
         return None
     left, limit = best

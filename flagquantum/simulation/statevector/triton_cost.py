@@ -174,13 +174,22 @@ _A100_SXM4_40GB: dict[int, CudaLaunchCosts] = {
 }
 
 
+def matches_cuda_model(device: torch.device | None, model: str) -> bool:
+    """Match hardware independently of the version checks on kernel artifacts."""
+    return (
+        device is not None
+        and device.type == "cuda"
+        and torch.cuda.is_available()
+        and torch.cuda.get_device_name(device) == model
+    )
+
+
 def _matches_profile(device: torch.device | None, model: str) -> bool:
     if (
         device is None
         or device.type != "cuda"
         or torch.__version__ != "2.13.0+cu126"
-        or not torch.cuda.is_available()
-        or torch.cuda.get_device_name(device) != model
+        or not matches_cuda_model(device, model)
     ):
         return False
     try:

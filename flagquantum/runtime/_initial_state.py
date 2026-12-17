@@ -50,6 +50,13 @@ def validate_input_decision(
 ) -> None:
     """Reject even rehashed plans whose marker contradicts the admitted scope."""
     validate_input_program(program)
+    validate_input_options(program, decision, resolved)
+
+
+def validate_input_options(
+    program: CircuitIR, decision: Mapping[str, object], resolved: Mapping[str, object]
+) -> None:
+    """Check execution settings after the unitary program has been validated."""
     if (
         decision["method"] != "statevector"
         or decision["backend"] != "pytorch"

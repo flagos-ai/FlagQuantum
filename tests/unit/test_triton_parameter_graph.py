@@ -131,14 +131,16 @@ def test_parameter_graph_replay_across_streams():
     from flagquantum.runtime.executors.statevector.triton_local import (
         execute_local_triton,
     )
-    from flagquantum.simulation.statevector.triton_cost import cuda_wide_matrix_costs
+    from flagquantum.runtime.executors.statevector.triton_parameter_graph import (
+        parameter_graph_profile,
+    )
 
     if not torch.cuda.is_available():
         pytest.skip("CUDA required")
     device = torch.device("cuda", torch.cuda.current_device())
-    profile = cuda_wide_matrix_costs(device, 25)
+    profile = parameter_graph_profile(device, 25)
     if profile is None or not profile.full_factors:
-        pytest.skip("H800 profile required")
+        pytest.skip("Calibrated parameter graph profile required")
 
     def program(angle):
         return CircuitIR(
@@ -153,16 +155,23 @@ def test_parameter_graph_replay_across_streams():
         runner.replay(values[:-1])
     with pytest.raises(ValueError):
         runner.replay(values.clone().requires_grad_())
+    with pytest.raises(ValueError, match="slot"):
+        runner.replay_scalars((0.0,))
     first = runner.replay(values)
     stream = torch.cuda.Stream(device=device)
     with torch.cuda.stream(stream):
+        host_result = runner.replay_scalars((0.35,) * len(runner.slots))
         second = runner.replay(torch.full_like(values, 0.35))
     torch.cuda.current_stream(device).wait_stream(stream)
     expected = execute_local_triton(
         program(0.35), device=str(device), precision="complex64"
     )
     assert torch.linalg.vector_norm(second - expected).item() < 1e-4
-    assert first.data_ptr() != second.data_ptr()
+    torch.testing.assert_close(host_result, second)
+    retained = runner.replay_scalars((0.0,) * len(runner.slots))
+    assert len({t.data_ptr() for t in (first, host_result, second, retained)}) == 4
+    torch.testing.assert_close(retained, first)
+    torch.testing.assert_close(host_result, expected, atol=1e-6, rtol=1e-5)
     assert first[0, 0].item() == 1 and torch.count_nonzero(first).item() == 1
 
 
@@ -222,14 +231,16 @@ def test_phase_prefix_and_suffix_rebind():
     from flagquantum.runtime.executors.statevector.triton_local import (
         execute_local_triton,
     )
-    from flagquantum.simulation.statevector.triton_cost import cuda_wide_matrix_costs
+    from flagquantum.runtime.executors.statevector.triton_parameter_graph import (
+        parameter_graph_profile,
+    )
 
     if not torch.cuda.is_available():
         pytest.skip("CUDA required")
     device = torch.device("cuda", torch.cuda.current_device())
-    profile = cuda_wide_matrix_costs(device, 25)
+    profile = parameter_graph_profile(device, 25)
     if profile is None or not profile.full_factors:
-        pytest.skip("H800 profile required")
+        pytest.skip("Calibrated parameter graph profile required")
     runner = prepare_parameter_graph(_ring(6), str(device))
     for shift in (0.12, -0.21):
         program = _ring(6, shift)
@@ -242,3 +253,25 @@ def test_phase_prefix_and_suffix_rebind():
             program, device=str(device), precision="complex64"
         )
         assert torch.linalg.vector_norm(runner.replay(values) - expected).item() < 1e-4
+
+
+@pytest.mark.gpu
+def test_graph_failure_restores_nondefault_caller_stream(monkeypatch):
+    from flagquantum.compute.local.pytorch import CUDAGraphReplay
+
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    caller = torch.cuda.Stream()
+    private = torch.cuda.Stream()
+    graph = torch.cuda.CUDAGraph()
+    capture = CUDAGraphReplay(graph, private, torch.empty(1, device="cuda"))
+
+    def fail(_graph):
+        assert torch.cuda.current_stream() == private
+        raise RuntimeError("test launch failed")
+
+    monkeypatch.setattr(torch.cuda.CUDAGraph, "replay", fail)
+    with torch.cuda.stream(caller):
+        with pytest.raises(RuntimeError, match="test launch failed"):
+            capture.replay()
+        assert torch.cuda.current_stream() == caller

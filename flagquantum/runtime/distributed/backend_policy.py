@@ -162,11 +162,24 @@ def _normalize_profile(value: str | None) -> str:
     return profile
 
 
-def _auto_profile(env: Mapping[str, str] | None = None) -> str:
-    world_size = int(_env("WORLD_SIZE", env) or "1")
+def _auto_profile(world_size_text: str | None) -> str:
+    world_size = int(world_size_text or "1")
     if world_size > 1 or (dist.is_available() and dist.is_initialized()):
         return "production"
     return "development"
+
+
+def _replay_world_size(*, admitted_cuda: bool) -> int:
+    """Avoid building the policy and its diagnostics for an unconfigured process."""
+    if (
+        admitted_cuda
+        and "WORLD_SIZE" not in os.environ
+        and _LOCAL_WORLD_SIZE_ENV not in os.environ
+        and _PROFILE_ENV not in os.environ
+        and not (dist.is_available() and dist.is_initialized())
+    ):
+        return 1
+    return resolve_distributed_backend_policy().effective_world_size
 
 
 def resolve_distributed_backend_policy(
@@ -176,11 +189,13 @@ def resolve_distributed_backend_policy(
 ) -> DistributedBackendPolicy:
     """Resolve development/production distributed backend policy from env."""
 
-    requested = _normalize_profile(profile or _env(_PROFILE_ENV, env))
-    resolved_profile = _auto_profile(env) if requested == "auto" else requested
-    local_world_size = max(
-        1, int(_env(_LOCAL_WORLD_SIZE_ENV, env) or _env("WORLD_SIZE", env) or "1")
-    )
+    # Keep one consistent snapshot per call, including the evidence fields.
+    profile_text = profile or _env(_PROFILE_ENV, env)
+    requested = _normalize_profile(profile_text)
+    world = _env("WORLD_SIZE", env)
+    local = _env(_LOCAL_WORLD_SIZE_ENV, env)
+    resolved_profile = _auto_profile(world) if requested == "auto" else requested
+    local_world_size = max(1, int(local or world or "1"))
 
     jax_override = _env(_JAX_BACKEND_ENV, env)
     torch_override = _env(_TORCH_BACKEND_ENV, env)
@@ -203,11 +218,11 @@ def resolve_distributed_backend_policy(
         requires_torchrun=requires_torchrun,
         requires_gpu=requires_gpu,
         source={
-            _PROFILE_ENV: profile or _env(_PROFILE_ENV, env),
+            _PROFILE_ENV: profile_text,
             _JAX_BACKEND_ENV: jax_override,
             _TORCH_BACKEND_ENV: torch_override,
-            _LOCAL_WORLD_SIZE_ENV: _env(_LOCAL_WORLD_SIZE_ENV, env),
-            "WORLD_SIZE": _env("WORLD_SIZE", env),
+            _LOCAL_WORLD_SIZE_ENV: local,
+            "WORLD_SIZE": world,
         },
     )
 

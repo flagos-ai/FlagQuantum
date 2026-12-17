@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import replace
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from math import isclose
 from types import MappingProxyType
 from typing import Any, cast
@@ -87,6 +89,33 @@ def _replace_param(instruction: Instruction, key: str, value: Any) -> Instructio
     )
 
 
+@dataclass(slots=True)
+class _RunEdits:
+    """One generation of post-compaction positions, scoped to a static compile."""
+
+    identity_checked: CircuitIR | None = None
+    spectators_checked: bool = False
+    folded: CircuitIR | None = None
+    runs: tuple[tuple[int, ...], ...] = ()
+    preserve_u3: bool = False
+
+
+_RUN_EDITS: ContextVar[_RunEdits | None] = ContextVar("run_edits", default=None)
+
+
+@contextmanager
+def _track_run_edits() -> Iterator[None]:
+    edits = _RunEdits()
+    token = _RUN_EDITS.set(edits)
+    try:
+        yield
+    finally:
+        # A copied context must not retain a circuit after compilation.
+        edits.folded = edits.identity_checked = None
+        edits.runs = ()
+        _RUN_EDITS.reset(token)
+
+
 def remove_identity_gates(
     ir: CircuitIR, analyses: Mapping[str, object] | None = None
 ) -> CircuitIR:
@@ -121,16 +150,30 @@ def remove_identity_gates(
     from .one_qubit_synthesis import is_identity_one_qubit
 
     rotations = _rotation_table(analyses)
-    instructions = []
-    for instruction in ir:
+    edits = _RUN_EDITS.get()
+    # Only a fold of an already checked program can certify its spectators.
+    positions = (
+        (index for run in edits.runs for index in run)
+        if edits is not None and edits.folded is ir and edits.spectators_checked
+        else range(len(ir))
+    )
+    removed: set[int] = set()
+    gates = ir.instructions
+    for index in positions:
+        instruction = gates[index]
         if is_identity_one_qubit(instruction):
-            continue
-        if instruction.matrix is None:
+            removed.add(index)
+        elif instruction.matrix is None:
             param_name = rotations.get(instruction.name)
             if param_name is not None and _is_zero(instruction.params.get(param_name)):
-                continue
-        instructions.append(instruction)
-    return replace(ir, instructions=tuple(instructions))
+                removed.add(index)
+    if removed:
+        ir = replace(
+            ir, instructions=tuple(g for i, g in enumerate(ir) if i not in removed)
+        )
+    if edits is not None:
+        edits.identity_checked = ir
+    return ir
 
 
 class _WireLocalProgram:
@@ -193,6 +236,9 @@ class _WireLocalProgram:
     def __getitem__(self, position: int) -> Instruction:
         return self._instructions[position]
 
+    def __len__(self) -> int:
+        return len(self._instructions)
+
     def __iter__(self) -> Iterator[Instruction]:
         return iter(self._instructions.values())
 
@@ -228,6 +274,8 @@ def merge_self_inverse(
             program.pop(position)
         else:
             program.append(instruction)
+    if len(program) == len(ir):
+        return ir
     return replace(ir, instructions=tuple(program))
 
 
@@ -265,4 +313,6 @@ def merge_adjacent_rotations(
                 )
         else:
             program.append(instruction)
+    if len(program) == len(ir):
+        return ir
     return replace(ir, instructions=tuple(program))

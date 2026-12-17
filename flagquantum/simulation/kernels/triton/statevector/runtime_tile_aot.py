@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sys
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
@@ -20,6 +21,7 @@ from flagquantum.simulation.kernels.provenance import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from typing import Any
 
 ARTIFACT_NAME = "runtime_tile_sm80_w3"
@@ -166,8 +168,41 @@ _TRITON_JIT_ENV = (
 )
 
 
+_JIT_KEYS = frozenset(key.encode("ascii") for key in _TRITON_JIT_ENV)
+
+
+def _jit_requested() -> bool:
+    # CPython on POSIX shares one live bytes dictionary between both views.
+    # Check it in place, avoiding 16 encodings and KeyErrors per admission.
+    data = getattr(os.environ, "_data", None)
+    if (
+        sys.implementation.name == "cpython"
+        and type(data) is dict
+        and data is getattr(getattr(os, "environb", None), "_data", None)
+    ):
+        return not data.keys().isdisjoint(_JIT_KEYS)
+    return any(key in os.environ for key in _TRITON_JIT_ENV)
+
+
+@lru_cache(maxsize=2)
+def _bundled_index(directory: Path) -> dict[str, object] | None:
+    """Use the wheel index only for packaged artifacts. Older wheels have sidecars."""
+    if directory != _artifact_directory(None):
+        return None
+    try:
+        entries = json.loads((directory / "index-v1.json").read_bytes())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
+    return entries if isinstance(entries, dict) else {}
+
+
 @lru_cache(maxsize=8)
 def _artifact_present(directory: Path, name: str) -> bool:
+    index = _bundled_index(directory)
+    if index is not None:
+        return name in index
     return (directory / f"{name}.json").is_file()
 
 
@@ -225,7 +260,14 @@ def _read_binary(
 ) -> bytes | None:
     name = _artifact_name(kind, arch)
     try:
-        manifest = json.loads((directory / f"{name}.json").read_text())
+        index = _bundled_index(directory)
+        manifest = (
+            index.get(name)
+            if index is not None
+            else json.loads((directory / f"{name}.json").read_text())
+        )
+        if not isinstance(manifest, dict):
+            return None
         binary = (directory / f"{name}.cubin").read_bytes()
     except (OSError, ValueError):
         return None
@@ -400,68 +442,101 @@ def _triton_allows_aot() -> bool:
 
 
 @lru_cache(maxsize=8)
-def _source_verified_matrices(
-    directory: Path, kinds: tuple[ArtifactKind, ...], arch: int
-) -> tuple[bytes | None, ...]:
+def _small_matrix_artifacts(
+    directory: Path, widths: tuple[int, ...], arch: int, fallback_key: str | None = None
+) -> tuple[tuple[bytes, str], ...] | None:
+    """Return None for absent files and an empty tuple when verification needs JIT."""
+    kinds: tuple[ArtifactKind, ...] = tuple(
+        "matrix1" if width == 1 else "matrix2" for width in widths
+    )
+    if not all(
+        _artifact_present(directory, _artifact_name(kind, arch)) for kind in kinds
+    ):
+        return None
     digest = _small_matrix_source_digest()
-    return tuple(
-        None
-        if digest is None
-        else _read_binary(directory, digest, kind=kind, source_file=True, arch=arch)
-        for kind in kinds
+    binaries = []
+    for kind in kinds:
+        binary = (
+            None
+            if digest is None
+            else _read_binary(directory, digest, kind=kind, source_file=True, arch=arch)
+        )
+        if binary is None and fallback_key is not None:
+            binary = _read_binary(directory, fallback_key, kind=kind, arch=arch)
+        if binary is None:
+            return ()
+        binaries.append((binary, _ARTIFACTS[kind][1]))
+    return tuple(binaries)
+
+
+def _matrix_hooks_allow_aot() -> bool:
+    if not _triton_allows_aot():
+        return False
+    from .program import _apply_matrix
+    from .small_matrix import _apply_small_matrix
+
+    return not (_apply_matrix.pre_run_hooks or _apply_small_matrix.pre_run_hooks)
+
+
+@contextmanager
+def _active_context(device: torch.device, *, initialize: bool) -> Iterator[int | None]:
+    """Keep the selected CUDA context current for the entire module operation."""
+    with torch.cuda.device(device):
+        driver = _driver()
+        context = ct.c_void_p()
+        status = driver.cuCtxGetCurrent(ct.byref(context))
+        if not status and context.value is None and initialize:
+            torch.empty(1, dtype=torch.uint8, device=device)
+            status = driver.cuCtxGetCurrent(ct.byref(context))
+        yield None if status else context.value
+
+
+def matrix_context(device: torch.device) -> int | None:
+    """Identify the owning context without loading modules or allocating memory."""
+    try:
+        with _active_context(device, initialize=False) as context:
+            return context
+    except (AttributeError, OSError):
+        return None
+
+
+def matrix_replay_allowed(device: torch.device, context: int) -> bool:
+    """The graph owns the launches. Device and artifact path are in its key."""
+    return (
+        not _jit_requested()
+        and matrix_context(device) == context
+        and (_can_skip_triton_import() or _matrix_hooks_allow_aot())
     )
 
 
 def small_matrix_aot_functions(
     device: torch.device, widths: tuple[int, ...]
 ) -> dict[int, ct.c_void_p] | None:
-    """Resolve all required widths under one live set of launch conditions."""
+    """Cache verified binaries but check launch permissions and context every time."""
     if (
         device.type != "cuda"
         or not widths
         or any(width not in (1, 2) for width in widths)
     ):
         return None
-    kinds: tuple[ArtifactKind, ...] = tuple(
-        "matrix1" if width == 1 else "matrix2" for width in widths
-    )
     arch = _device_arch(device)
-    if arch is None:
+    if arch is None or _jit_requested():
         return None
     directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
-    if not all(
-        _artifact_present(directory, _artifact_name(kind, arch)) for kind in kinds
-    ) or any(key in os.environ for key in _TRITON_JIT_ENV):
+    binaries = _small_matrix_artifacts(directory, widths, arch)
+    if binaries is None:
         return None
-
-    candidates = _source_verified_matrices(directory, kinds, arch)
-    if not (
-        all(binary is not None for binary in candidates) and _can_skip_triton_import()
-    ):
-        if not _triton_allows_aot():
+    if not (binaries and _can_skip_triton_import()):
+        if not _matrix_hooks_allow_aot():
             return None
+        if not binaries:
+            from .small_matrix import _apply_small_matrix
 
-        from .program import _apply_matrix
-        from .small_matrix import _apply_small_matrix
-
-        if _apply_matrix.pre_run_hooks or _apply_small_matrix.pre_run_hooks:
-            return None
-        candidates = tuple(
-            binary
-            if binary is not None
-            else _read_binary(
-                directory, _apply_small_matrix.cache_key, kind=kind, arch=arch
+            binaries = _small_matrix_artifacts(
+                directory, widths, arch, _apply_small_matrix.cache_key
             )
-            for kind, binary in zip(kinds, candidates, strict=True)
-        )
-
-    binaries = tuple(
-        (binary, _ARTIFACTS[kind][1])
-        for kind, binary in zip(kinds, candidates, strict=True)
-        if binary is not None
-    )
-    if len(binaries) != len(widths):
-        return None
+            if not binaries:
+                return None
     functions = _load_on_device(device, binaries)
     if functions is None:
         return None
@@ -525,19 +600,13 @@ def _load_on_device(
     device: torch.device, binaries: tuple[tuple[bytes, str], ...]
 ) -> tuple[ct.c_void_p, ...] | None:
     try:
-        with torch.cuda.device(device):
-            driver = _driver()
-            context = ct.c_void_p()
-            if driver.cuCtxGetCurrent(ct.byref(context)):
+        with _active_context(device, initialize=True) as context:
+            if context is None:
                 return None
-            if context.value is None:
-                torch.empty(1, dtype=torch.uint8, device=device)
-                if driver.cuCtxGetCurrent(ct.byref(context)) or context.value is None:
-                    return None
             functions = []
             with _module_lock:
                 for binary, symbol in binaries:
-                    module = _load_function(context.value, binary, symbol)
+                    module = _load_function(context, binary, symbol)
                     if module is None:
                         return None
                     functions.append(module[1])
@@ -559,7 +628,7 @@ def wide_matrix_aot_functions(
         or not all(
             _artifact_present(directory, _artifact_name(kind, arch)) for kind in kinds
         )
-        or any(key in os.environ for key in _TRITON_JIT_ENV)
+        or _jit_requested()
     ):
         return None
 
@@ -822,7 +891,7 @@ def _product_aot_function(
     if (
         device.type != "cuda"
         or not _artifact_present(directory, _artifact_name(kind, arch))
-        or any(key in os.environ for key in _TRITON_JIT_ENV)
+        or _jit_requested()
     ):
         return None
 

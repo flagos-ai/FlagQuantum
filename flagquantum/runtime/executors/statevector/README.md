@@ -20,6 +20,31 @@ public use stays centered on `fq.Circuit`, `fq.plan`, and `fq.run`.
 | Gradient reduction | [gradient_reduction.py](gradient_reduction.py) |
 | Owner-sharded optimizer and recovery | [training.py](training.py) |
 
+## Distributed CUDA forward policy
+
+The rank-local forward executor requests Triton for local one-qubit matrices
+and CX gates on contiguous, batch-one complex64 shards with 2^21 through
+2^30 amplitudes when the sweep can update the state in place. The upper
+bound keeps the interleaved real and imaginary offsets within signed 32-bit
+range. The kernel catalog, compiler availability and portable mode still
+apply. Each sweep resolves its own decisions. The smaller calibrated shapes
+and separate adjoint policies retain their existing defaults.
+
+For persistent layouts, composing gates on the same wire still saves a pass.
+For independent non-diagonal gates, the executor compares logical traffic
+before constructing a dense block. A local Triton pass transfers 16 bytes
+per amplitude. The indexed dense implementation needs at least 72 bytes
+for gathering, matrix multiplication, scattering and index traffic. This
+estimate is specific to the current implementation and excludes cache effects
+and launch latency. It should be revisited for a fused register kernel.
+
+Use `FQ_STATEVECTOR_TRITON_LOCAL_1Q` or `FQ_STATEVECTOR_TRITON_LOCAL_CX`
+to request (1) or disable (0) each local kernel. An explicit
+`FQ_STATEVECTOR_LOCAL_BLOCK_FUSION=1` opts into the previous block policy
+and 0 disables local block fusion including same-wire composition.
+These switches select execution within a layout. They do not enable
+persistent layout or change the unified single-device Triton route.
+
 ## Verify a change
 
 From the repository root:
@@ -67,3 +92,9 @@ This checks full amplitudes through the existing zero-initialized, one-process
 internal executor with Simulation composition replaced. The internal executor
 does not load a Circuit's external initial amplitudes. Local conformance is not
 evidence of distributed capacity or accelerator performance.
+
+Check the distributed forward kernel window on two CUDA devices with
+
+```bash
+torchrun --standalone --nproc-per-node=2 tests/distributed/statevector_sharded_gate_policy.py
+```

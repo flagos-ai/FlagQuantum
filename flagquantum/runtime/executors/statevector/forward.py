@@ -541,6 +541,7 @@ def _vectorized_local_gate(
     plan: DistributedStatevectorPlan,
     chunk_amplitudes: int,
     output: torch.Tensor | None = None,
+    local_1q: KernelDecision | None = None,
     kernel_dispatch_evidence: KernelDispatchEvidence | None = None,
 ) -> tuple[StatevectorShardState, int]:
     """Apply owned outputs in tensor chunks without amplitude Python loops."""
@@ -552,7 +553,7 @@ def _vectorized_local_gate(
     triton_runtime_supported = bool(
         gate_dim == 2 and shard_state.amplitudes.is_contiguous()
     )
-    triton_decision = _triton_local_1q_decision(
+    triton_decision = local_1q or _triton_local_1q_decision(
         runtime_supported=triton_runtime_supported,
         device_type=shard_state.amplitudes.device.type,
         dtype=str(shard_state.amplitudes.dtype).removeprefix("torch."),
@@ -579,7 +580,7 @@ def _vectorized_local_gate(
             replace(shard_state, amplitudes=amplitudes),
             amplitudes.numel() * amplitudes.element_size(),
         )
-    if triton_decision.accelerated:
+    if gate_dim == 2 and triton_decision.accelerated:
         apply_local_1q = _load_cataloged_tensor_kernel(
             triton_decision.require_implementation()
         )

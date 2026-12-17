@@ -61,7 +61,9 @@ def matrix_binder(
     for offset, (i, _) in enumerate(slots):
         indices.setdefault(program.instructions[i].name, []).append(offset)
     batches = {
-        name: torch.tensor(offsets, device=device, dtype=torch.long)
+        name: None
+        if len(offsets) == len(slots)
+        else torch.tensor(offsets, device=device, dtype=torch.long)
         for name, offsets in indices.items()
     }
     fixed = {}
@@ -77,7 +79,7 @@ def matrix_binder(
     def bind(values: torch.Tensor) -> list[torch.Tensor]:
         groups = {}
         for name, index in batches.items():
-            angles = values.index_select(0, index)
+            angles = values if index is None else values.index_select(0, index)
             angles = angles.view(-1, 3 if name == "u3" else 1)
             groups[name] = iter(_BUILDERS[name](angles).unbind())
         return [next(groups[name]) if name in groups else fixed[name] for name in names]

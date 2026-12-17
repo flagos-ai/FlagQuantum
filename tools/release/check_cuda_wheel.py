@@ -50,7 +50,7 @@ def main() -> None:
         raise RuntimeError("Expected bundled kernels and an empty Triton cache")
     device = torch.device("cuda:0")
     options = fq.ExecutionOptions(backend="triton", device=str(device))
-    for n in (2, 21):
+    for n in (2, 21, 22):
         circuit = fq.Circuit(n, dtype="complex64").h(0).cx(0, n - 1)
         start = perf_counter()
         plan = fq.plan(circuit, options=options)
@@ -72,7 +72,14 @@ def main() -> None:
     # Cross-compiled binaries cannot execute on the build host. Verify that
     # both targets package the same kernel sources and the expected ABI.
     directory = Path(aot.__file__).with_name("_cuda_aot")
+    index = aot._bundled_index(directory)
+    if not index:
+        raise RuntimeError("Missing packaged CUDA manifest index")
     for kind in aot._ARTIFACTS:
+        for target in (90,) if kind in aot._HOPPER_ONLY else (80, 90):
+            name = aot._artifact_name(kind, target)
+            if index.get(name) != json.loads((directory / f"{name}.json").read_bytes()):
+                raise RuntimeError(f"Stale packaged CUDA manifest for {name}")
         if kind in aot._HOPPER_ONLY:
             if not aot._source_binary(directory, kind, 90):
                 raise RuntimeError(f"Missing or invalid SM90 artifact for {kind}")

@@ -237,6 +237,22 @@ No local build or kernel directory setting is needed. Other devices, unsupported
 schedules and source installations can still use Triton JIT. CUDA initialization
 and circuit planning still contribute to the first call.
 
+For short jobs on shared filesystems, measure PyTorch import in a fresh
+process before tuning kernels. On Linux, run the following in the same
+environment as the job.
+
+```bash
+time python -c 'import torch; print(torch.__file__)'
+python -c 'import cProfile, pstats; p = cProfile.Profile(); p.runcall(__import__, "torch"); pstats.Stats(p).sort_stats("tottime").print_stats(12)'
+```
+
+If `posix.lstat`, `posix.stat` or `_io.open_code` dominate the profile,
+compare with the same packages installed in a node-local virtual environment
+or container image. Prepare it once per node and reuse it across jobs.
+Moving only the Triton cache leaves Python package lookups on shared storage.
+Measure environment setup separately and include it in the total for one-off
+jobs.
+
 Building a static circuit and compiling it for local simulation do not
 require hardware target legalization or text exporters. These modules load
 when a caller requests the corresponding feature. The standard planner,
@@ -438,12 +454,19 @@ second = runner.replay(angles)
 The slots refer to compiled instructions. Compilation may merge, reorder
 or remove source gates. Rebuild the runner if the compiled structure
 changes. Replays start in the zero state and return independent complex64
-outputs. Each runner serializes submissions on a private stream and retains
-device memory until released.
+outputs. The runner captures on a private stream. Calls on the stream
+that prepared the runner can replay directly there. Other streams use the
+private stream with ordered handoffs. The runner serializes access to its
+buffers and clones the output before the next update, so earlier results
+remain valid. It retains device memory until released.
 
-Both graph paths require 25–27 qubits, 32–1,200 instructions,
-the H800 profile and compatible precompiled kernels described above, and
-the highest float32 matmul precision. It accepts H, CX, CZ and scalar RX,
+The H800 factorized path described above requires 25–27 qubits and
+32–1,200 instructions. A100-SXM4-40GB also supports calibrated factor
+schedules at 22–27 qubits. For short programs with 1–16 qubits and fewer
+than 12 instructions, explicit replay requires a compatible precompiled
+matrix kernel for every step. See the [parameter sweep example](examples/simulation/README.md#stream-parameter-sweeps-on-one-cuda-gpu)
+for automatic admission on A100. All paths require the highest float32
+matmul precision. The runner accepts H, CX, CZ and scalar RX,
 RY, RZ, U3, RXX, RZZ and controlled phase gates. At least one angle must
 be present. Preparation includes a warmup and graph capture. Unsupported
 inputs raise an error. Use the ordinary executor for one-off runs and

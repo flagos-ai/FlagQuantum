@@ -950,3 +950,37 @@ def test_temporal_bitsets_match_forward_dependency_scan(n):
     assert plan is not None
     positions = plan.positions or tuple(range(n))
     assert ({w for w, p in enumerate(positions) if p < plan.split}, plan.limit) == best
+
+
+def test_layer_scan_checks_structure_before_scalar_operands(monkeypatch):
+    from flagquantum.core.ir.circuit import Instruction
+
+    pairs = tuple(Instruction("cx", (i, i + 1)) for i in range(16))
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            layers, "_can_precompose", lambda _: pytest.fail("unexpected scan")
+        )
+        assert layers.try_layers(pairs * 2, 22, None) is None
+
+    prefix = tuple(Instruction("h", (i,)) for i in range(16))
+    diagonal = tuple(Instruction("cz", gate.wires) for gate in pairs)
+    for gate in (
+        Instruction("rx", (0,), params={"theta": np.array([0.1])}),
+        Instruction("h", (0,), metadata={"is_dynamic": True}),
+    ):
+        assert layers.try_layers((gate,) + prefix + diagonal, 22, None) is None
+
+
+@pytest.mark.parametrize("n", [22, 23, 27, 30])
+def test_batched_windows_preserve_order_and_multiplicity(n):
+    from flagquantum.simulation.statevector import triton_cut as cut
+
+    rng = np.random.default_rng(143 + n)
+    edges = tuple(
+        tuple(map(int, rng.choice(n, 2, replace=False))) for _ in range(3 * n)
+    )
+    windows = (n, n + n // 2, 2 * n, 3 * n)
+    expected = [pair for end in windows for pair in cut._balanced_masks(n, edges[:end])]
+    assert expected
+    assert list(cut._window_masks(n, edges, windows)) == expected
+    assert not list(cut._window_masks(n, edges, ()))
