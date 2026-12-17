@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 
 from flagquantum.simulation.kernels.catalog import (
@@ -14,6 +16,9 @@ from flagquantum.simulation.kernels.dispatch import (
     _load_cataloged_tensor_kernel,
     _require_cataloged_kernel,
 )
+
+if TYPE_CHECKING:
+    from ._plan_cache import _CXSequenceMasks
 
 _IMPLEMENTATION_ID = "FQKI-TRITON-SV-003-B"
 
@@ -44,6 +49,26 @@ def _require_cx_sequence_kernel(
         implementation_id=_IMPLEMENTATION_ID,
         description="fused CNOT sequence kernel",
     )
+
+
+def _build_cx_sequence_masks(
+    controls: tuple[int, ...],
+    targets: tuple[int, ...],
+    *,
+    n_qubits: int,
+    device: torch.device,
+    non_blocking: bool = False,
+) -> _CXSequenceMasks:
+    """Transfer the forward and inverse CNOT masks together."""
+
+    control_masks = [1 << (n_qubits - 1 - qubit) for qubit in controls]
+    target_masks = [1 << (n_qubits - 1 - qubit) for qubit in targets]
+    masks = torch.tensor(
+        (control_masks, target_masks, control_masks[::-1], target_masks[::-1]),
+        dtype=torch.int64,
+        pin_memory=non_blocking,
+    ).to(device, non_blocking=non_blocking)
+    return masks[0], masks[1], masks[2], masks[3]
 
 
 def _apply_cataloged_cx_sequence(

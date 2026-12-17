@@ -30,11 +30,28 @@ For example, set `JAX_NUM_CPU_DEVICES=2` before JAX initializes to expose
 `jax_device_id`. Returned Torch tensors use the host `cpu` device.
 
 Unified JAX and Triton reject shots, noise, classical control and other
-representations. Named runtime angle tensors are CPU scalars. External initial
+representations. Triton CUDA accepts constant explicit `unitary` instructions
+on one or two ordered qubits in static circuits, including matrices emitted
+by the Rust optimizer. Named runtime angle inputs use the ordinary gate
+vocabulary and remain CPU scalars. External initial
 states and higher derivatives are outside the scope of these routes.
 The authoritative admission behavior lives in
 `flagquantum/runtime/simulation_routes.py` and the existing input admission
 modules. Do not introduce a second capability registry to maintain this table.
+
+For static Triton CUDA plans, the automatic compiler policy uses the ordinary
+optimizer and evaluates a native Rust candidate for long single-qubit runs when
+the extension is installed. Candidate costs use the executor's gate grouping
+rules, including CNOT fusion. The existing compiler environment override retains
+its behavior. First execution prepares a bounded cache of small, constant scalar
+gate matrices, while bound tensors are evaluated on every execution.
+
+For eligible forward-only CUDA diagonal circuits, the executor compares the
+32-gate greedy window with three bounded variants. It chooses a variant only
+when estimated statevector traffic falls by at least two scans and three
+percent. The process-local cache shares recent schedules across planning
+estimates and replay. Measure the search against the greedy schedule with
+`python benchmarks/statevector_triton_diagonal_regions.py --qubits 24 --depth 12 --layout grid --compare-search`.
 
 ## Ownership and change path
 

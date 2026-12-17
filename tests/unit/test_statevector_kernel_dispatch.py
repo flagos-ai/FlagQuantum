@@ -354,9 +354,9 @@ def test_triton_compiler_provenance_resolves_module_owner(
     monkeypatch, owner, version, integration_path
 ):
     monkeypatch.setattr(
-        kernel_provenance.metadata,
-        "packages_distributions",
-        lambda: {"triton": [owner]},
+        kernel_provenance,
+        "_triton_module_owners",
+        lambda: iter([owner]),
     )
     monkeypatch.setattr(
         kernel_provenance.metadata,
@@ -374,9 +374,9 @@ def test_triton_compiler_provenance_resolves_module_owner(
 
 def test_triton_compiler_provenance_does_not_guess_without_metadata(monkeypatch):
     monkeypatch.setattr(
-        kernel_provenance.metadata,
-        "packages_distributions",
-        lambda: {},
+        kernel_provenance,
+        "_triton_module_owners",
+        lambda: iter([]),
     )
 
     assert triton_compiler_provenance() == (None, None, "unknown", "missing")
@@ -384,9 +384,9 @@ def test_triton_compiler_provenance_does_not_guess_without_metadata(monkeypatch)
 
 def test_triton_compiler_provenance_rejects_ambiguous_owners(monkeypatch):
     monkeypatch.setattr(
-        kernel_provenance.metadata,
-        "packages_distributions",
-        lambda: {"triton": ["triton", "flagtree"]},
+        kernel_provenance,
+        "_triton_module_owners",
+        lambda: iter(["triton", "flagtree"]),
     )
 
     assert triton_compiler_provenance() == (
@@ -399,9 +399,9 @@ def test_triton_compiler_provenance_rejects_ambiguous_owners(monkeypatch):
 
 def test_triton_compiler_provenance_requires_owner_version_metadata(monkeypatch):
     monkeypatch.setattr(
-        kernel_provenance.metadata,
-        "packages_distributions",
-        lambda: {"triton": ["flagtree"]},
+        kernel_provenance,
+        "_triton_module_owners",
+        lambda: iter(["flagtree"]),
     )
 
     def missing_version(distribution):
@@ -419,9 +419,9 @@ def test_triton_compiler_provenance_requires_owner_version_metadata(monkeypatch)
 
 def test_triton_compiler_provenance_reports_unknown_distribution(monkeypatch):
     monkeypatch.setattr(
-        kernel_provenance.metadata,
-        "packages_distributions",
-        lambda: {"triton": ["vendor_triton"]},
+        kernel_provenance,
+        "_triton_module_owners",
+        lambda: iter(["vendor_triton"]),
     )
     monkeypatch.setattr(
         kernel_provenance.metadata,
@@ -435,6 +435,34 @@ def test_triton_compiler_provenance_reports_unknown_distribution(monkeypatch):
         "unknown",
         "unsupported_distribution",
     )
+
+
+def test_triton_owner_discovery_checks_only_matching_wheel_files(tmp_path, monkeypatch):
+    def wheel(name, top_level=None, record=None):
+        info = tmp_path / f"{name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Name: {name}\nVersion: 1.0\n")
+        if top_level is not None:
+            (info / "top_level.txt").write_text(top_level)
+        if record is not None:
+            (info / "RECORD").write_text(record)
+        return kernel_provenance.metadata.PathDistribution(info)
+
+    (tmp_path / "triton").mkdir()
+    (tmp_path / "triton" / "__init__.py").touch()
+    monkeypatch.setattr(
+        kernel_provenance.metadata,
+        "distributions",
+        lambda: (
+            wheel("Triton", record="triton/__init__.py,,\nunrelated/missing.py,,\n"),
+            wheel("FlagTree", top_level="triton\n"),
+            wheel("Orphan", record="triton/missing.py,,\n"),
+            wheel(
+                "Unrelated", top_level="unrelated\n", record="triton/__init__.py,,\n"
+            ),
+        ),
+    )
+    assert list(kernel_provenance._triton_module_owners()) == ["Triton", "FlagTree"]
 
 
 def test_dispatch_records_flagtree_substitution_without_importing_flagtree(monkeypatch):

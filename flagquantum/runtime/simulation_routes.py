@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from flagquantum.core.ir.circuit import CircuitIR
+from importlib.util import find_spec
+
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.errors import CapabilityError, ValidationError
 
 from .options_resolver import ResolvedExecutionOptions
@@ -91,16 +93,7 @@ def _validate_triton(
         )
     if any(item.metadata.get("is_channel") for item in program.instructions):
         raise CapabilityError(f"{route} statevector does not support noise channels")
-    from flagquantum.core.operators.schema import get_operator_schema
-
-    for item in program.instructions:
-        schema = get_operator_schema(item.name)
-        if schema is None or not schema.unitary:
-            raise CapabilityError(
-                f"{route} has no unified CUDA kernel for gate {item.name!r}"
-                if cuda
-                else f"Triton-TLE has no unified FlagOS kernel for gate {item.name!r}"
-            )
+    _validate_triton_instructions(program, cuda=cuda)
 
     from flagquantum.core.classical.control import is_classical_control_instruction
 
@@ -120,14 +113,64 @@ def _validate_triton(
     require_flagos_tle(device)
 
 
+def _validate_triton_instructions(program: CircuitIR, *, cuda: bool) -> None:
+    """Check gate admission on source and finalized CUDA programs."""
+
+    from flagquantum.core.operators.schema import get_operator_schema
+
+    for instruction in program.instructions:
+        if cuda and instruction.name == "unitary":
+            _validate_triton_cuda_unitary(instruction)
+            continue
+        schema = get_operator_schema(instruction.name)
+        if schema is None or not schema.unitary:
+            raise CapabilityError(
+                f"Triton CUDA has no unified CUDA kernel for gate {instruction.name!r}"
+                if cuda
+                else f"Triton-TLE has no unified FlagOS kernel for gate {instruction.name!r}"
+            )
+
+
+def _validate_triton_cuda_unitary(instruction: Instruction) -> None:
+    import torch
+
+    arity = len(instruction.wires)
+    if arity not in (1, 2):
+        raise CapabilityError("Triton CUDA explicit unitary requires one or two qubits")
+    if instruction.matrix is None or instruction.params:
+        raise CapabilityError("Triton CUDA explicit unitary requires a constant matrix")
+    carried = getattr(instruction.matrix, "tensor", instruction.matrix)
+    if getattr(carried, "requires_grad", False):
+        raise CapabilityError("Triton CUDA explicit unitary requires a constant matrix")
+    dimension = 2**arity
+    try:
+        matrix = torch.as_tensor(carried, dtype=torch.complex128, device="cpu")
+    except (TypeError, ValueError, RuntimeError) as error:
+        raise ValidationError(
+            "Triton CUDA explicit unitary requires a dense matrix"
+        ) from error
+    if matrix.layout != torch.strided or matrix.numel() != dimension**2:
+        raise ValidationError(
+            f"Triton CUDA explicit unitary requires a {dimension}x{dimension} matrix"
+        )
+    matrix = matrix.reshape(dimension, dimension)
+    identity = torch.eye(dimension, dtype=matrix.dtype, device=matrix.device)
+    if not torch.allclose(matrix.mH @ matrix, identity, atol=1e-6, rtol=1e-5):
+        raise ValidationError("Triton CUDA explicit unitary must satisfy U†U = I")
+
+
 def _require_triton_cuda(device: str) -> None:
+    import torch
+
     from flagquantum.compute.local import resolve_platform_device
-    from flagquantum.simulation.kernels.provenance import require_nvidia_triton_target
 
     try:
         resolve_platform_device(device)
-        require_nvidia_triton_target()
-    except (ImportError, OSError, RuntimeError) as error:
+        if torch.version.cuda is None:
+            raise RuntimeError("PyTorch does not provide NVIDIA CUDA")
+        if find_spec("triton") is None:
+            raise ImportError("the Triton module is not installed")
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
         raise CapabilityError(
             f"Triton CUDA kernels are unavailable: {error}"
         ) from error

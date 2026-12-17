@@ -472,3 +472,47 @@ def test_permutation_preserves_raw_words(storage, operation, bits):
     else:
         assert launcher(state, *bits) is state
     torch.testing.assert_close(raw, reference, rtol=0, atol=0)
+
+
+def test_diagonal_order_keeps_noncommuting_dependencies() -> None:
+    from flagquantum.simulation.statevector.triton_program import _diagonal_gate_order
+
+    qubits = ((0, 1), (2,), (2, 3), (3, 4), (4, 5), (1, 6))
+    names = ("rzz", "rx", "cz", "rzz", "cz", "rzz")
+    # The last RZZ can cross the deferred chain but the middle three cannot.
+    assert _diagonal_gate_order(qubits, names) == [0, 5, 1, 2, 3, 4]
+
+
+def test_bounded_diagonal_search_preserves_greedy_or_reduces_scans() -> None:
+    from flagquantum.compiler import compile as compile_program
+    from flagquantum.compiler import schedule_layers
+    from flagquantum.simulation.statevector import triton_program
+
+    circuit = fq.Circuit(24)
+    for qubit in range(24):
+        circuit.h(qubit)
+    for layer in range(12):
+        for stride in (1, 5):
+            for qubit in range(24 - stride):
+                circuit.rzz(qubit, qubit + stride, 0.18 + layer * 0.013)
+        for qubit in range(24):
+            circuit.rx(qubit, 0.47 + layer * 0.011)
+    gates = tuple(
+        item for layer in schedule_layers(compile_program(circuit)) for item in layer
+    )
+    names = triton_program.matrix_program_gate_names(gates)
+    qubits = tuple(gate.wires for gate in gates)
+
+    greedy = triton_program._select_matrix_schedule(
+        qubits, names, n_qubits=24, cuda=True, gradients=False, search=False
+    )
+    searched = triton_program._select_matrix_schedule(
+        qubits, names, n_qubits=24, cuda=True, gradients=False
+    )
+    assert searched.scans < greedy.scans
+    assert sorted(searched.order) == list(range(len(gates)))
+    training = triton_program._select_matrix_schedule(
+        qubits, names, n_qubits=24, cuda=True, gradients=True
+    )
+    assert training.order == ()
+    assert all(kind != "diagonal_region" for kind, _, _ in training.steps)

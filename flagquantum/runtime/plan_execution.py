@@ -40,7 +40,9 @@ from .execution_plan_contract import (
     _validate_plan_environment_payload,
     has_initial_state_extension,
     has_runtime_inputs_extension,
+    inspect_plan_for_execution,
     local_statevector_execution,
+    remember_triton_cuda_execution,
 )
 from .measurements import validate_measurements
 from .target_capability_matching import (
@@ -284,8 +286,11 @@ def execute_plan(
     from .execution import _normalize_execution_output, run_native
 
     prepared = local_statevector_execution(execution_plan)
-    payload = prepared.payload if prepared is not None else execution_plan.to_dict()
-    _validate_plan_environment_payload(payload)
+    if prepared is None:
+        payload, source_ir = inspect_plan_for_execution(execution_plan)
+    else:
+        payload, source_ir = prepared.payload, prepared.program
+    _validate_plan_environment_payload(payload, program=source_ir)
     bound_program = None
     named_inputs_required = has_runtime_inputs_extension(payload)
     if inputs is not None and not named_inputs_required:
@@ -341,13 +346,7 @@ def execute_plan(
         raise ExecutionPlanContractError(
             "identity_mismatch", "decision batch_size must be a positive integer"
         )
-    source_ir = (
-        prepared.program
-        if prepared is not None
-        else CircuitIR.from_dict(
-            _require_mapping("ExecutionPlan.program", payload["program"])
-        )
-    )
+    assert source_ir is not None
     if prepared is None and any(
         is_classical_control_instruction(instruction)
         for instruction in source_ir.instructions
@@ -432,6 +431,8 @@ def execute_plan(
             str(decision["backend"]),
             str(decision["precision"]),
         )
+    if prepared is None:
+        prepared = remember_triton_cuda_execution(execution_plan, payload, source_ir)
     if bound_program is not None:
         execution_ir = bound_program
     elif prepared is not None:
@@ -485,12 +486,15 @@ def execute_plan(
             raise CapabilityError(
                 "unified JAX/TLE execution does not accept external states or noise"
             )
-        from .executors.jax.statevector.local import execute_local_jax
-        from .executors.statevector.triton_local import execute_local_triton
+        if decision["backend"] == "jax":
+            from .executors.jax.statevector.local import (
+                execute_local_jax as execute_local,
+            )
+        else:
+            from .executors.statevector.triton_local import (
+                execute_local_triton as execute_local,
+            )
 
-        execute_local = (
-            execute_local_jax if decision["backend"] == "jax" else execute_local_triton
-        )
         state = execute_local(
             execution_ir,
             device=str(decision["device"]),
@@ -584,7 +588,11 @@ def execute_plan(
             }
         if owned_input is not None:
             execution_options["_initial_state"] = owned_input
-        if prepared is not None and bound_program is None:
+        if (
+            prepared is not None
+            and prepared.cache is not None
+            and bound_program is None
+        ):
             execution_options["_statevector_cache"] = prepared.cache
         output, returned_plan = run_native(
             execution_ir,

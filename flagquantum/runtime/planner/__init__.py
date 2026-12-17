@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from os import getenv
 from typing import TYPE_CHECKING, Any
 
 from flagquantum.compiler.lowering.select_lowering import (
@@ -17,6 +18,7 @@ from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from ...compiler import compile as compile_program
 from ...compiler import lower_noise_model as lower_noise_model
 from ...compiler import schedule_layers as schedule_layers
+from ...compiler.pipeline import _compile_python_targetless, _use_native_pipeline
 from ...core.classical.control import (
     is_classical_control_instruction,
     validate_classical_control,
@@ -40,7 +42,6 @@ from ..execution_plan import (
     StateRepresentation,
     TrajectoryPlan,
 )
-from ..execution_plan_contract import build_layer_plans
 from .backend_selection import (
     BackendCost,
     BackendSelection,
@@ -83,6 +84,7 @@ from .noise_selection import (
     carries_noise_channels,
     plan_noise_execution_selection,
 )
+from .plan_assembly import build_execution_plan, select_triton_cuda_program
 from .providers import (
     add_distributed_candidates,
     add_local_state_candidates,
@@ -140,42 +142,6 @@ def analyze(ir: CircuitIR) -> CircuitAnalysis:
         multi_qubit_gates=multi_qubit_gates,
         channel_count=channel_count,
         has_noise=channel_count > 0,
-    )
-
-
-def build_execution_plan(
-    *,
-    ir: CircuitIR,
-    analysis: CircuitAnalysis,
-    state_bytes: int,
-    recommended_mode: str,
-    world_size: int,
-    state_mode: str,
-    runtime_config: Mapping[str, Any],
-) -> ExecutionPlan:
-    """Assemble the stable plan product from resolved Runtime policy."""
-
-    distributed = world_size > 1
-    routing_plan = dict(ir.metadata.get("routing", {}) or {})
-    strategy_selection = ir.metadata.get("routing_strategy_selection")
-    if strategy_selection:
-        routing_plan["strategy_selection"] = strategy_selection
-    return ExecutionPlan(
-        analysis=analysis,
-        layers=build_layer_plans(ir),
-        state_bytes=state_bytes,
-        recommended_mode=recommended_mode,
-        world_size=int(world_size),
-        shardable_wires=tuple(range(max(0, ir.n_wires - 1))),
-        state_mode=state_mode,
-        user_tier=("production_distributed" if distributed else "single_device"),
-        usability_contract=(
-            "single_api_distributed_scale_out"
-            if distributed
-            else "single_api_fast_path"
-        ),
-        runtime_config=runtime_config,
-        routing_plan=routing_plan,
     )
 
 
@@ -543,13 +509,30 @@ def plan_advanced(
     from ...core.runtime_config import get_runtime_config
 
     selected_config = config or get_runtime_config()
-    ir = compile_program(
-        ir,
-        coupling_map=coupling_map,
-        routing_strategy=routing_strategy,
-        optimize=optimize,
-        config=selected_config,
-    )
+    if (
+        optimize
+        and coupling_map is None
+        and selected_config.backend == "triton"
+        and selected_config.device.partition(":")[0] == "cuda"
+        and getenv("FQ_RUST_STATIC_PIPELINE") is None
+        and _use_native_pipeline()
+    ):
+        ir = select_triton_cuda_program(
+            ir,
+            compile_python=lambda source: _compile_python_targetless(
+                source, config=selected_config
+            ),
+            compile_rust=lambda source: compile_program(source, config=selected_config),
+            gradients=require_gradients,
+        )
+    else:
+        ir = compile_program(
+            ir,
+            coupling_map=coupling_map,
+            routing_strategy=routing_strategy,
+            optimize=optimize,
+            config=selected_config,
+        )
     if noise_model is not None:
         ir = lower_noise_model(ir, noise_model)
     analysis = analyze(ir)

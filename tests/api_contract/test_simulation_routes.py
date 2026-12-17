@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import torch
 
 import flagquantum as fq
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.errors import CapabilityError, ValidationError
+from flagquantum.runtime.execution_plan_contract import ExecutionPlanContractError
 
 pytestmark = pytest.mark.integration
 
@@ -122,19 +126,29 @@ def test_jax_executor_can_be_replaced_without_changing_public_consumer(monkeypat
     assert calls == [(1, "cpu", "complex64")]
 
 
-def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch):
+@pytest.mark.parametrize("restore", [None, "json", "dict"])
+def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restore):
     import sys
 
     from flagquantum.runtime import simulation_routes
     from flagquantum.runtime.executors.statevector import triton_local
 
     calls = []
+    device_checks = []
+    decodes = 0
+    decode = CircuitIR.from_dict
 
     def require_cuda(device):
-        assert device == "cuda:0"
+        device_checks.append(device)
+
+    def count_decode(payload):
+        nonlocal decodes
+        decodes += 1
+        return decode(payload)
 
     def substitute(program, *, device, precision):
         calls.append((program.n_wires, device, precision))
+        assert program.instructions[0].params == {"theta": 0.41}
         return torch.tensor([[0, 1]], dtype=torch.complex64)
 
     monkeypatch.setitem(sys.modules, "torch_fl", None)
@@ -145,15 +159,208 @@ def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch):
     )
     monkeypatch.setattr(triton_local, "execute_local_triton", substitute)
     plan = fq.plan(
-        fq.Circuit(1).x(0),
+        fq.Circuit(1).rx(0, 0.41),
         options=fq.ExecutionOptions(backend="triton", device="cuda:0"),
     )
-    result = fq.run(fq.ExecutionPlan.from_dict(plan.to_dict()))
-    torch.testing.assert_close(
-        result.statevector(), torch.tensor([[0, 1]], dtype=torch.complex64)
+    payload = plan.to_dict()
+    monkeypatch.setattr(CircuitIR, "from_dict", staticmethod(count_decode))
+    device_checks.clear()
+    if restore == "json":
+        plan = fq.ExecutionPlan.from_json(json.dumps(payload))
+    elif restore == "dict":
+        plan = fq.ExecutionPlan.from_dict(payload)
+    assert decodes == int(restore is not None)
+    assert not device_checks
+    expected = torch.tensor([[0, 1]], dtype=torch.complex64)
+    params = plan.layers[0].instructions[0].params
+    assert isinstance(params, dict)
+    if restore:
+        params["theta"] = 0.87
+    first = fq.run(plan)
+    assert decodes == 1
+    params["theta"] = 0.87
+    replay = fq.run(plan)
+    assert decodes == 1
+    assert device_checks == ["cuda:0"] * 2
+    assert calls == [(1, "cuda:0", "complex64")] * 2
+    for result in (first, replay):
+        torch.testing.assert_close(result.statevector(), expected)
+        assert result.plan is plan
+        assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
+
+    payload = plan.to_dict()
+    payload["program"]["instructions"][0]["params"]["theta"] = 0.99
+    object.__setattr__(plan, "_contract_payload_json", json.dumps(payload))
+    with pytest.raises(
+        ExecutionPlanContractError, match="program_fingerprint_mismatch"
+    ):
+        fq.run(plan)
+    assert calls == [(1, "cuda:0", "complex64")] * 2
+
+
+@pytest.mark.parametrize(
+    ("qubits", "matrix", "error_type", "message"),
+    [
+        ((0, 1, 2), torch.eye(8), CapabilityError, "one or two qubits"),
+        ((1,), [[1, 0, 0]], ValidationError, "2x2 matrix"),
+        ((1,), [[1, 0], [0, 2]], ValidationError, "must satisfy"),
+    ],
+)
+def test_triton_cuda_rejects_invalid_explicit_unitary_before_device_discovery(
+    qubits: tuple[int, ...],
+    matrix: torch.Tensor | list[list[int]],
+    error_type: type[Exception],
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_discovery(device: str) -> None:
+        pytest.fail(f"Invalid unitary reached device discovery on {device}")
+
+    monkeypatch.setattr(
+        "flagquantum.runtime.simulation_routes._require_triton_cuda",
+        unexpected_discovery,
     )
-    assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
-    assert calls == [(1, "cuda:0", "complex64")]
+    program = fq.CircuitIR(3, (fq.Instruction("unitary", qubits, matrix=matrix),))
+    with pytest.raises(error_type, match=message):
+        fq.plan(program, options=fq.ExecutionOptions(backend="triton", device="cuda"))
+
+
+def test_triton_cuda_rejects_unsupported_explicit_unitary_from_compiler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from flagquantum.runtime import planner, simulation_routes
+
+    def substitute(program: fq.CircuitIR, **kwargs: object) -> fq.CircuitIR:
+        return replace(
+            program,
+            instructions=(fq.Instruction("unitary", (0, 1, 2), matrix=torch.eye(8)),),
+        )
+
+    monkeypatch.setattr(simulation_routes, "_require_triton_cuda", lambda device: None)
+    monkeypatch.setattr(
+        "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
+    )
+    monkeypatch.setattr(planner, "compile_program", substitute)
+    with pytest.raises(CapabilityError, match="one or two qubits"):
+        fq.plan(
+            fq.Circuit(3).h(0),
+            options=fq.ExecutionOptions(backend="triton", device="cuda:0"),
+        )
+
+
+def test_triton_cuda_defers_target_discovery_until_kernel_execution(monkeypatch):
+    from flagquantum.runtime import simulation_routes
+    from flagquantum.runtime.execution_plan_contract import validate_plan_environment
+    from flagquantum.runtime.executors.statevector import triton_local
+    from flagquantum.simulation.kernels import provenance
+    from flagquantum.simulation.statevector.triton_program import _DenseExecution
+
+    checked = []
+    evolved = []
+
+    def require_target(device):
+        checked.append(device)
+        raise CapabilityError("test device has no NVIDIA Triton target")
+
+    def evolve(*args, **kwargs):
+        evolved.append(kwargs["dense_matmul"])
+        return torch.tensor([[1, 0, 0, 0]], dtype=torch.complex64)
+
+    monkeypatch.setattr(torch.version, "cuda", "12.6")
+    monkeypatch.setattr(
+        "flagquantum.compute.local.resolve_platform_device", torch.device
+    )
+    monkeypatch.setattr(
+        "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
+    )
+    monkeypatch.setattr(simulation_routes, "find_spec", lambda _: object())
+    monkeypatch.setattr(triton_local, "require_nvidia_triton_target", require_target)
+    monkeypatch.setattr(provenance, "require_nvidia_triton_target", require_target)
+    monkeypatch.setattr(triton_local, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(triton_local, "cuda_launch_costs", lambda *_: None)
+    monkeypatch.setattr(triton_local, "evolve_matrix_program", evolve)
+
+    plan = fq.plan(
+        fq.Circuit(2).h(0).cx(0, 1),
+        options=fq.ExecutionOptions(backend="triton", device="cuda:0"),
+    )
+    assert checked == []
+    with pytest.raises(CapabilityError, match="no NVIDIA Triton target"):
+        validate_plan_environment(plan)
+    assert checked == ["cuda:0"]
+    checked.clear()
+    with pytest.raises(CapabilityError, match="no NVIDIA Triton target"):
+        fq.run(plan)
+    assert checked == [torch.device("cuda:0")]
+    assert evolved == []
+
+    monkeypatch.setattr(
+        triton_local,
+        "select_precomposed_regions",
+        lambda *_: _DenseExecution(((0, 2, (0, 1)),), matmul=True),
+    )
+
+    def lower(instructions, regions, device):
+        gate = fq.Instruction("unitary", (0, 1), matrix=torch.eye(4))
+        return (gate,), frozenset({0})
+
+    monkeypatch.setattr(triton_local, "prepare_dense_instructions", lower)
+    monkeypatch.setattr(
+        triton_local, "gate_matrix", lambda *_args, **_kwargs: torch.eye(4)
+    )
+    fq.run(plan)
+    assert checked == [torch.device("cuda:0")]
+    assert evolved == [True]
+
+
+@pytest.mark.parametrize("candidate_qubits", [(0, 1), (0, 1, 2)])
+def test_triton_compiler_compares_only_executable_candidates(
+    candidate_qubits: tuple[int, ...],
+) -> None:
+    from flagquantum.runtime.planner.plan_assembly import select_triton_cuda_program
+
+    circuit = fq.Circuit(3)
+    for _ in range(150):
+        circuit.rx(0, 0.49)
+    source = circuit.to_ir()
+    candidate = fq.CircuitIR(
+        3,
+        (
+            fq.Instruction(
+                "unitary",
+                candidate_qubits,
+                matrix=torch.eye(2 ** len(candidate_qubits)),
+            ),
+        ),
+    )
+    selected = select_triton_cuda_program(
+        source,
+        compile_python=lambda _: source,
+        compile_rust=lambda _: candidate,
+        gradients=False,
+    )
+    assert selected is (candidate if len(candidate_qubits) == 2 else source)
+
+
+def test_triton_compiler_skips_rust_on_short_program() -> None:
+    from flagquantum.runtime.planner.plan_assembly import select_triton_cuda_program
+
+    source = fq.Circuit(2).h(0).cx(0, 1).to_ir()
+
+    def unexpected_candidate(program: fq.CircuitIR) -> fq.CircuitIR:
+        pytest.fail("a short program reached the second compiler")
+
+    assert (
+        select_triton_cuda_program(
+            source,
+            compile_python=lambda _: source,
+            compile_rust=unexpected_candidate,
+            gradients=False,
+        )
+        is source
+    )
 
 
 def test_jax_rejects_unified_mps_instead_of_changing_representation():
