@@ -467,6 +467,12 @@ replay cost decrease without increasing payload. The physical output
 mapping can change. No extra exchange buffer is needed. The option is
 off by default and does not affect explicit rank cost profiles.
 
+For a rank-count policy, set `FQ_STATEVECTOR_JOINT_SLOTS=auto` on all
+workers. This tries joint placement on four and eight workers and also
+tries wider sectors on eight. Explicit `FQ_STATEVECTOR_WIDE_SECTORS`
+settings take precedence. The policy is opt-in. An unset joint slot
+switch keeps the original placement.
+
 For the same automatic layouts, `FQ_STATEVECTOR_WIDE_SECTORS=1` tries
 to keep the five lowest address bits out of exchanges. It moves those
 axes only to unused local slots outside the direct prefix, after any

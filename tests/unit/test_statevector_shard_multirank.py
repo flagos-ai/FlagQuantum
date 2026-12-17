@@ -541,3 +541,17 @@ def test_wider_sectors_preserve_exchanges_and_cache(monkeypatch, bits):
         monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "0")
         assert old == _check(ir, 1 << bits)
     assert moved
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_joint_slot_auto_respects_explicit_sector_policy(monkeypatch, bits):
+    from flagquantum.runtime.executors.statevector.shard_multirank import _slot_policy
+
+    monkeypatch.delenv("FQ_STATEVECTOR_JOINT_SLOTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_WIDE_SECTORS", raising=False)
+    assert _slot_policy(bits) == (False, False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "auto")
+    assert _slot_policy(bits) == (True, bits == 3)
+    for value in (False, True):
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", str(int(value)))
+        assert _slot_policy(bits) == (True, value)

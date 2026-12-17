@@ -342,6 +342,15 @@ def _traffic(
 _placements = thread_local()
 
 
+def _slot_policy(bits: int) -> tuple[bool, bool]:
+    """Use the same rank-count policy for cache lookup and placement."""
+    auto = os.getenv("FQ_STATEVECTOR_JOINT_SLOTS", "").strip().lower() == "auto"
+    return (
+        auto or get_bool("FQ_STATEVECTOR_JOINT_SLOTS", False),
+        get_bool("FQ_STATEVECTOR_WIDE_SECTORS", auto and bits == 3),
+    )
+
+
 def _placement_key(ir: CircuitIR, bits: int):
     """Cache only dependency schedules. Never retain parameters or states."""
     from .shard_cuts import _enabled, choose, reduce_traffic, retime
@@ -359,8 +368,7 @@ def _placement_key(ir: CircuitIR, bits: int):
         choose,
         retime,
         reduce_traffic,
-        get_bool("FQ_STATEVECTOR_JOINT_SLOTS", False),
-        get_bool("FQ_STATEVECTOR_WIDE_SECTORS", False),
+        _slot_policy(bits),
         joint_mode(),
         get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True),
         tuple((g.name, tuple(g.wires)) for g in ir.instructions),
@@ -457,7 +465,8 @@ def multi_layout(
         path, prior = choose(ir, graph, path, prior, model)
         path, prior = retime(ir, path, prior, model)
         path, prior = reduce_traffic(ir, graph, path, prior, model, len(original.swaps))
-        if key is not None and get_bool("FQ_STATEVECTOR_JOINT_SLOTS", False):
+        joint, wide = _slot_policy(bits)
+        if key is not None and joint:
             from .shard_residency import joint_slots
 
             placed = joint_slots(*prior)
@@ -472,7 +481,7 @@ def multi_layout(
                         cost + _local_cost(ir, path, prior, replay)
                     ):
                         prior = placed
-        if key is not None and get_bool("FQ_STATEVECTOR_WIDE_SECTORS", False):
+        if key is not None and wide:
             from .shard_residency import widen_runs
 
             wider = widen_runs(*prior)
