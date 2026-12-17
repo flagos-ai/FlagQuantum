@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from numbers import Real
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import torch
 
@@ -178,6 +178,7 @@ def _circuit_body(program: object) -> str:
 def draw_latex(
     program: object,
     *,
+    level: Literal["component", "register", "primitive"] | None = None,
     layout: RegisterLayout | None = None,
     comparison: tuple[object, RegisterLayout] | None = None,
     row_spacing: float = 4.5,
@@ -193,6 +194,8 @@ def draw_latex(
 
     Args:
         program: A native circuit, IR, or serialized IR mapping.
+        level: Show recorded roots, their direct calls or the stored instructions.
+            Omit to retain the original drawing behavior.
         layout: Register geometry and symbols for named operations.
         comparison: Optional second circuit and layout, drawn to the right.
         row_spacing: Distance between register rows in millimetres.
@@ -220,6 +223,13 @@ def draw_latex(
         True
     """
     ir = _as_ir(program)
+    if level not in (None, "component", "register", "primitive"):
+        raise ValueError("level must be component, register or primitive")
+    collapsed = level in ("component", "register")
+    if collapsed and (
+        layout is not None or comparison is not None or outputs is not None
+    ):
+        raise ValueError("Recorded views own their layout and output registers")
     if gates_per_panel is not None:
         gates_per_panel = _positive_count(gates_per_panel, "gates_per_panel")
         if layout is not None:
@@ -227,7 +237,8 @@ def draw_latex(
     if comparison is not None and layout is None:
         raise ValueError("A comparison requires a layout for the first circuit.")
     if (
-        layout is not None
+        collapsed
+        or layout is not None
         or inputs is not None
         or outputs is not None
         or any(
@@ -243,7 +254,16 @@ def draw_latex(
             raise ValueError(
                 "Paper layout requires readout to be represented as circuit instructions."
             )
-        if layout is None:
+        if collapsed:
+            from flagquantum.drawer.registers.component_tex import component_tex
+
+            body = component_tex(
+                ir,
+                register=level == "register",
+                spacing=row_spacing,
+                inputs=inputs or {},
+            )
+        elif layout is None:
             body = paper_circuit_tex(
                 ir, inputs or {}, outputs or {}, gates_per_panel=gates_per_panel
             )
