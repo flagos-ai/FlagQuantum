@@ -827,3 +827,61 @@ the host kept checking during the wait. It does not measure NIC arrival
 time or identify a particular network hop. Compare counts at equal sample
 sizes and report individual task quantiles or their ranges. Averaging
 task percentiles cannot recover the pooled percentile.
+
+### Testing CPU placement without changing system settings
+
+On the Linux client, run the sampler under the same NIC-local CPU mask
+as the native peer. It reads procfs and sysfs outside the RPC loop.
+Use the local topology to choose the mask. Each row shows the logical
+CPU, fraction of non-idle ticks, maximum non-idle fraction across SMT
+siblings, numbered interrupt count and softirq count during the sample.
+Counts include other workloads. Check the interval again during the run.
+An empty or unreadable interrupt table cannot establish a quiet CPU.
+
+```bash
+python -S -m benchmarks.fqlink.cpu --seconds 5
+```
+
+Choose two lightly loaded physical cores with contrasting interrupt
+counts. Rebuild both peers. To alternate the launch mask and two pinned
+CPUs on one connection, use the session command above with
+`--tasks 2000000 2000000 2000000 --client-cpus -1 23 13`, replacing
+the example CPU IDs with allowed local choices. The Python equivalent
+is `session.run(2000000, client_cpu=23)`. Omit the CPU option to skip
+placement instrumentation. Use `-1` for an instrumented control with
+the original mask. Keep adaptive routing off for a fixed QP.
+
+Only the client owner thread changes affinity. The peer rejects CPUs
+outside its launch mask and verifies restoration before reporting success.
+A failed task terminates the peer. Affinity cannot reserve a core or
+prevent interrupts. The `client_cpu` record covers the native exchange,
+including allocation and warm-ups through verification, before sorting.
+It gives start and end CPU IDs, elapsed and thread CPU nanoseconds,
+and voluntary and involuntary context switch counts. These totals cannot
+identify the cause of an individual spike. No IRQ routing, scheduling
+priority, kernel settings or other processes are changed.
+
+### Sustained GPU-initiated measurement
+
+On two eligible SM90 peers with the mlx5 build, select the local GPU
+and NIC on each host. For example, use the following command with the
+appropriate aliases, binaries, GPU indices and RoCE GID indices.
+
+```bash
+python -S -m benchmarks.fqlink.bench_rdma \
+    --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+    --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+    --memory vram --benchmark bf_rpc --samples 10000000
+```
+
+Only the two-GPU `vram` / `bf_rpc` one-shot path accepts 100,001 through
+10,000,000 samples. Its process timeout is 300 seconds. Per-operation
+timeouts are unchanged. Each GPU runs one kernel for the entire exchange.
+The client timestamps each RTT on the device. Each peer verifies slot
+and completion counts, including the final partial batch. After the
+exchange the client copies eight bytes per sample to the host and sorts
+there. The long-run report contains exact nearest-rank task and
+100,000-sample window percentiles and counts above 10 and 50 µs.
+It omits per-handler medians and standard deviation. Smaller runs retain
+their existing raw sample protocol. Coordinator timing includes setup,
+transfer, reporting and shutdown. Compare separate routes with care.

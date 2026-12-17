@@ -68,7 +68,7 @@ class Peer:
         remote = shlex.join(
             [
                 "timeout",
-                "90" if pool_mode is None else "0",
+                ("300" if samples > 100000 else "90") if pool_mode is None else "0",
                 "env",
                 "CUDA_DEVICE_ORDER=PCI_BUS_ID",
                 "MLX5_SCATTER_TO_CQE=0",
@@ -207,16 +207,46 @@ def _profile(
     return times, stages
 
 
-def _report(
-    memory: str, samples: int, times: list[int], benchmark: str = "rpc"
-) -> dict[str, object]:
-    if len(times) != samples or not times or min(times) <= 0:
-        raise ValueError("incomplete or invalid RTT data")
-    handlers = {
-        name: statistics.median(times[i::2])
-        for i, name in enumerate(("echo", "majority_vote"))
-        if i < samples
-    }
+def _latency(stream: IO[str], count: int) -> dict[str, int]:
+    n, p50, p99, p999, p9999, maximum, misses, severe = map(
+        int, stream.readline(192).split()
+    )
+    if (
+        n != count
+        or not 0 < p50 <= p99 <= p999 <= p9999 <= maximum
+        or not 0 <= severe <= misses <= n
+        or (maximum > 50000) != bool(severe)
+        or (maximum > 10000) != bool(misses)
+    ):
+        raise ValueError("invalid latency summary")
+    return dict(
+        samples=n,
+        p50=p50,
+        p99=p99,
+        **{"p99.9": p999, "p99.99": p9999},
+        p100=maximum,
+        above_10us=misses,
+        above_50us=severe,
+    )
+
+
+def _windows(
+    stream: IO[str], count: int
+) -> tuple[list[dict[str, int]], dict[str, int]]:
+    windows = [
+        _latency(stream, min(100000, count - i)) for i in range(0, count, 100000)
+    ]
+    total = _latency(stream, count)
+    if (
+        sum(w["above_10us"] for w in windows) != total["above_10us"]
+        or sum(w["above_50us"] for w in windows) != total["above_50us"]
+        or max(w["p100"] for w in windows) != total["p100"]
+    ):
+        raise ValueError("window totals disagree")
+    return windows, total
+
+
+def _metadata(memory: str, samples: int, benchmark: str) -> dict[str, object]:
     tagged = benchmark in ("host_write", "bf_loopback")
     raw = tagged or benchmark in ("loopback", "write")
     transport = "verbs_rc_send_recv"
@@ -251,13 +281,10 @@ def _report(
         "host_posts_and_polls": memory not in DEVICE_MODES,
         "hardware_feedback": False,
         "slot_bytes": 64,
-        "handler_median_ns": {} if raw else handlers,
         "clock": "gpu_globaltimer" if memory in DEVICE_MODES else "client_steady_clock",
         "payload_bytes": 32 if tagged else (64 if raw else 1),
         "samples": samples,
         "warmup": 64,
-        "jitter_stddev_ns": statistics.pstdev(times),
-        "latency_ns": _percentiles(times),
     }
     if memory == MIXED:
         report.update(
@@ -268,6 +295,25 @@ def _report(
             gpu_peer="server",
             client_benchmark="host_rpc" if benchmark == "bf_rpc" else "host_write",
         )
+    return report
+
+
+def _report(
+    memory: str, samples: int, times: list[int], benchmark: str = "rpc"
+) -> dict[str, object]:
+    if len(times) != samples or not times or min(times) <= 0:
+        raise ValueError("incomplete or invalid RTT data")
+    handlers = {
+        name: statistics.median(times[i::2])
+        for i, name in enumerate(("echo", "majority_vote"))
+        if i < samples
+    }
+    report = _metadata(memory, samples, benchmark)
+    report.update(
+        handler_median_ns={} if report["scope"] == "two_peer_loopback" else handlers,
+        jitter_stddev_ns=statistics.pstdev(times),
+        latency_ns=_percentiles(times),
+    )
     return report
 
 
@@ -332,6 +378,7 @@ def measure(
     """Exchange only QP setup, barriers and final timing data over SSH."""
     started = perf_counter_ns()
     mixed = memory == MIXED
+    limit = 10000000 if memory == "vram" and benchmark == "bf_rpc" else 100000
     if qp_candidates is not None:
         if not mixed or benchmark != "bf_rpc" or not 1 <= qp_candidates <= 8:
             raise ValueError(
@@ -352,10 +399,10 @@ def measure(
     if (
         client.host == server.host
         or memory not in ("host", "gpu", MIXED, *DEVICE_MODES)
-        or not 1 <= samples <= 100000
+        or not 1 <= samples <= limit
     ):
         raise ValueError(
-            "require distinct hosts, valid memory mode and 1..100000 samples"
+            f"require distinct hosts, valid memory mode and 1..{limit} samples"
         )
     endpoints_modes = ((memory, benchmark), (memory, benchmark))
     if mixed:
@@ -412,13 +459,22 @@ def measure(
                 )
                 if mode in BATCHED_MODES
             }
-        if benchmark in PROFILE:
-            times, stages = _profile(outputs, samples, benchmark)
+        if samples > 100000:
+            windows, total = _windows(outputs[0], samples)
+            report = _metadata(memory, samples, benchmark)
+            report.update(
+                latency_ns=total,
+                windows_ns=windows,
+                deadline_miss_rate=total["above_10us"] / samples,
+            )
         else:
-            times = [int(outputs[0].readline()) for _ in range(samples)]
+            if benchmark in PROFILE:
+                times, stages = _profile(outputs, samples, benchmark)
+            else:
+                times = [int(outputs[0].readline()) for _ in range(samples)]
+            report = _report(memory, samples, times, benchmark)
         if any(worker.wait(timeout=10) for worker in workers):
             raise RuntimeError("peer exited unsuccessfully")
-        report = _report(memory, samples, times, benchmark)
         if benchmark in PROFILE:
             report["stages_ns"] = stages
         if benchmark in BATCHED_MODES:
@@ -449,6 +505,11 @@ def measure(
             counts = _completion_counts(benchmark, samples)
             report["verified_client_host_completions"] = counts
             report["verified_server_device_completions"] = counts
+        if samples > 100000:
+            wall = perf_counter_ns() - started
+            report.update(
+                coordinator_wall_ns=wall, coordinator_amortized_ns=wall / samples
+            )
         if qp_candidates is not None:
             wall = perf_counter_ns() - started
             selection.update(

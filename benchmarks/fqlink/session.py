@@ -17,46 +17,15 @@ from .bench_rdma import (
     _inbox,
     _selection,
     _verify_completion,
+    _windows,
 )
-
-
-def _latency(stream: IO[str], count: int) -> dict[str, int]:
-    n, p50, p99, p999, p9999, maximum, misses, severe = map(
-        int, stream.readline(192).split()
-    )
-    if (
-        n != count
-        or not 0 < p50 <= p99 <= p999 <= p9999 <= maximum
-        or not 0 <= severe <= misses <= n
-        or (maximum > 50000) != bool(severe)
-        or (maximum > 10000) != bool(misses)
-    ):
-        raise ValueError("invalid latency summary")
-    return dict(
-        samples=n,
-        p50=p50,
-        p99=p99,
-        **{"p99.9": p999, "p99.99": p9999},
-        p100=maximum,
-        above_10us=misses,
-        above_50us=severe,
-    )
 
 
 def _read_task(stream: IO[str], count: int) -> dict[str, object]:
     label, warm, elapsed = stream.readline(128).split()
     if label != "elapsed" or min(int(warm), int(elapsed)) <= 0:
         raise ValueError("invalid task timing")
-    windows = [
-        _latency(stream, min(100000, count - i)) for i in range(0, count, 100000)
-    ]
-    total = _latency(stream, count)
-    if (
-        sum(w["above_10us"] for w in windows) != total["above_10us"]
-        or sum(w["above_50us"] for w in windows) != total["above_50us"]
-        or max(w["p100"] for w in windows) != total["p100"]
-    ):
-        raise ValueError("window totals disagree")
+    windows, total = _windows(stream, count)
     return dict(
         samples=count,
         warmup=64,
@@ -147,6 +116,28 @@ def _correlate(control: IO[str], server: IO[str], trace: dict[str, object]) -> N
         )
 
 
+def _cpu_trial(stream: IO[str], requested: int) -> dict[str, int]:
+    label, *fields = stream.readline(192).split()
+    cpu, start, end, wall, active, voluntary, forced = map(int, fields)
+    if (
+        label != "cpu"
+        or cpu != requested
+        or min(start, end, voluntary, forced) < 0
+        or min(wall, active) <= 0
+        or (cpu != -1 and (start != cpu or end != cpu))
+    ):
+        raise ValueError("invalid client CPU trial")
+    return dict(
+        requested=cpu,
+        start_cpu=start,
+        end_cpu=end,
+        wall_ns=wall,
+        thread_cpu_ns=active,
+        voluntary_switches=voluntary,
+        involuntary_switches=forced,
+    )
+
+
 class Session:
     """One sequential owner. Failed commands invalidate this session."""
 
@@ -175,7 +166,12 @@ class Session:
         self._ready = True
 
     def run(
-        self, samples: int, *, test_delay_us: int = 0, hint_poll: bool = False
+        self,
+        samples: int,
+        *,
+        test_delay_us: int = 0,
+        hint_poll: bool = False,
+        client_cpu: int | None = None,
     ) -> dict[str, object]:
         if not self._ready:
             raise RuntimeError("session unavailable")
@@ -183,6 +179,10 @@ class Session:
             raise ValueError("expected 16..10000000 samples in complete batches of 16")
         if type(test_delay_us) is not int or not 0 <= test_delay_us <= 100:
             raise ValueError("invalid test delay")
+        if client_cpu is not None and (
+            type(client_cpu) is not int or not -1 <= client_cpu < 1024
+        ):
+            raise ValueError("invalid client CPU")
         first = self._offsets[self._index]
         ids = self._queues[self._index]
         end = first + samples + 64
@@ -191,6 +191,8 @@ class Session:
         self._ready = False
         start = perf_counter_ns()
         for stream in reversed(self._inputs):
+            if client_cpu is not None and stream is self._inputs[0]:
+                print("cpu", client_cpu, end=" ", file=stream)
             if hint_poll or self._routes or self._trace or test_delay_us:
                 print(
                     "hint" if hint_poll else "route",
@@ -206,6 +208,8 @@ class Session:
                 print("run", samples, file=stream, flush=True)
         client, server = self._outputs
         result = _read_task(client, samples)
+        if client_cpu is not None:
+            result["client_cpu"] = _cpu_trial(client, client_cpu)
         if self._trace:
             summary = cast(dict[str, int], result["latency_ns"])
             result["trace"] = _trace(client, first + 64, samples, summary["above_10us"])
@@ -368,7 +372,18 @@ def main() -> None:
     parser.add_argument("--adaptive", action="store_true")
     parser.add_argument("--trace", action="store_true")
     parser.add_argument("--hint-poll", action="store_true")
+    parser.add_argument(
+        "--client-cpus",
+        nargs="+",
+        type=int,
+        help="one CPU per task, -1 keeps launch affinity",
+    )
     args = parser.parse_args()
+    if args.client_cpus is not None and (
+        len(args.client_cpus) != len(args.tasks)
+        or any(not -1 <= cpu < 1024 for cpu in args.client_cpus)
+    ):
+        parser.error("provide one client CPU in -1..1023 per task")
 
     def peer(v: list[str]) -> Peer:
         return Peer(v[0], v[1], v[2], int(v[3]), int(v[4]))
@@ -383,7 +398,14 @@ def main() -> None:
         adaptive=args.adaptive,
         trace=args.trace,
     ) as (session, info):
-        tasks = [session.run(n, hint_poll=args.hint_poll) for n in args.tasks]
+        tasks = [
+            session.run(
+                n,
+                hint_poll=args.hint_poll,
+                client_cpu=None if args.client_cpus is None else args.client_cpus[i],
+            )
+            for i, n in enumerate(args.tasks)
+        ]
     wall = perf_counter_ns() - start
     print(
         json.dumps(

@@ -719,6 +719,10 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
         }
         return;
     }
+    if (client && bench == "bf_rpc" && count > 100000) {
+        report_latency(times);
+        return;
+    }
     for (size_t i = 0; i < times.size(); ++i)
         std::cout << times[i] << ((i + 1) % columns ? ' ' : '\n');
 }

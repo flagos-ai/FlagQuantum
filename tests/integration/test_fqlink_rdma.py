@@ -353,3 +353,35 @@ def test_hint_poll_wrap_and_late_arrival_accounting() -> None:
                 <= event["max_poll_gap_ns"]
                 <= event["receive_ns"] - event["send_return_ns"]
             )
+
+
+@pytest.mark.skipif(
+    any(os.getenv("FQLINK_TEST_" + key) != "1" for key in ("WRITE", "PUSH", "VRAM")),
+    reason="requires trusted mlx5 and SM90 peers",
+)
+def test_pin_client_for_one_task_and_restore_launch_mask() -> None:
+    with open_session(_peer("CLIENT"), _peer("SERVER"), 1) as (session, _):
+        trial = session.run(1024, client_cpu=-1)
+        cpu = trial["client_cpu"]["end_cpu"]
+        pinned = session.run(1024, client_cpu=cpu)
+        resumed = session.run(1024)
+        assert (
+            pinned["client_cpu"]["start_cpu"] == pinned["client_cpu"]["end_cpu"] == cpu
+        )
+        assert resumed["first_sequence"] == pinned["next_sequence"]
+        assert trial["qp_numbers"] == pinned["qp_numbers"] == resumed["qp_numbers"]
+        assert "client_cpu" not in resumed
+
+
+@pytest.mark.skipif(
+    any(os.getenv("FQLINK_TEST_" + key) != "1" for key in ("WRITE", "PUSH", "VRAM")),
+    reason="requires trusted mlx5 and SM90 peers",
+)
+def test_gpu_initiated_long_windows_and_partial_batch() -> None:
+    report = measure(_peer("CLIENT"), _peer("SERVER"), "vram", 100017, "bf_rpc")
+    assert report["host_posts_and_polls"] is False
+    assert report["verified_inbox_updates_per_peer"] == 100081
+    assert report["verified_device_completions_per_peer"]["send"] == 6256
+    assert [w["samples"] for w in report["windows_ns"]] == [100000, 17]
+    assert report["latency_ns"]["samples"] == 100017
+    assert report["coordinator_wall_ns"] > 0

@@ -50,3 +50,54 @@ struct SpikeTrace {
                       << ' ' << e.voluntary << ' ' << e.involuntary << ' ' << e.gap_ns << '\n';
     }
 };
+
+// Limit the session owner to a subset of its launch mask for one task.
+// Native failures terminate the peer. A successful task restores the mask
+// before publishing results or accepting the next command.
+struct CpuTrial {
+    cpu_set_t original{};
+    int requested{}, start_cpu{}, end_cpu{};
+    rusage before{}, after{};
+    Clock::time_point started{};
+    long long wall_ns{}, active_ns{};
+
+    static long long thread_ns() {
+        timespec value{};
+        check(!clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value), "thread clock unavailable");
+        return value.tv_sec * 1000000000LL + value.tv_nsec;
+    }
+
+    explicit CpuTrial(int cpu) : requested(cpu) {
+        check(!sched_getaffinity(0, sizeof(original), &original), "cannot read CPU mask");
+        if (cpu != -1) {
+            check(cpu >= 0 && cpu < CPU_SETSIZE && CPU_ISSET(cpu, &original),
+                  "CPU outside launch mask");
+            cpu_set_t target{};
+            CPU_ZERO(&target);
+            CPU_SET(cpu, &target);
+            check(!sched_setaffinity(0, sizeof(target), &target), "cannot pin client");
+        }
+        start_cpu = sched_getcpu();
+        before = SpikeTrace::usage();
+        started = Clock::now();
+        active_ns = thread_ns();
+    }
+
+    void finish() {
+        active_ns = thread_ns() - active_ns;
+        wall_ns = SpikeTrace::ns(Clock::now()) - SpikeTrace::ns(started);
+        after = SpikeTrace::usage();
+        end_cpu = sched_getcpu();
+        if (requested != -1)
+            check(!sched_setaffinity(0, sizeof(original), &original), "cannot restore CPU mask");
+        cpu_set_t current{};
+        check(!sched_getaffinity(0, sizeof(current), &current) && CPU_EQUAL(&current, &original),
+              "client CPU mask changed");
+    }
+
+    void report() const {
+        std::cout << "cpu " << requested << ' ' << start_cpu << ' ' << end_cpu << ' '
+                  << wall_ns << ' ' << active_ns << ' ' << after.ru_nvcsw - before.ru_nvcsw
+                  << ' ' << after.ru_nivcsw - before.ru_nivcsw << '\n';
+    }
+};

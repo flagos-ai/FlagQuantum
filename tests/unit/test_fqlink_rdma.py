@@ -17,9 +17,11 @@ from benchmarks.fqlink.bench_rdma import (
     measure,
 )
 from benchmarks.fqlink.bench_topology import paths, read_costs
+from benchmarks.fqlink.cpu import interrupts
 from benchmarks.fqlink.session import (
     Session,
     _correlate,
+    _cpu_trial,
     _read_task,
     _Routes,
     _trace,
@@ -521,3 +523,49 @@ def test_adaptive_rejects_bad_standby_counter_without_retry() -> None:
             "route 0 480 0 0 16",
             "route 1 320 0 0 16",
         ]
+
+
+def test_interrupt_counts_follow_sparse_cpu_headers() -> None:
+    table = (
+        "CPU0 CPU3\n 2: 3 4 controller 9\n 11: 2 1 device\n LOC: 20 21 timer\n ERR: 0"
+    )
+    assert interrupts(table, devices=True) == {0: 5, 3: 5}
+    assert interrupts("CPU1 CPU4\n NET_RX: 77 22\n TIMER: 3 4", devices=False) == {
+        1: 80,
+        4: 26,
+    }
+    for malformed in ("", "CPU0 CPU0", "CPU0 CPU1\n 2: 5"):
+        with pytest.raises(ValueError):
+            interrupts(malformed, devices=True)
+
+
+def test_cpu_trial_validates_pin_and_switch_counters() -> None:
+    row = "cpu 3 3 3 2000 1900 0 1"
+    assert _cpu_trial(StringIO(row), 3)["involuntary_switches"] == 1
+    assert _cpu_trial(StringIO("cpu -1 4 2 900 800 0 1"), -1)["end_cpu"] == 2
+    for bad in (
+        row.replace("3 3 3", "3 3 4"),
+        row.replace("0 1", "0 -1"),
+        row.replace("cpu 3", "cpu 4"),
+    ):
+        with pytest.raises(ValueError):
+            _cpu_trial(StringIO(bad), 3)
+    session = Session([], [], 0, [1, 2], 80)
+    for cpu in (-2, 1024, True):
+        with pytest.raises(ValueError, match="CPU"):
+            session.run(16, client_cpu=cpu)
+
+
+def test_long_gpu_run_is_limited_to_vram_blueflame() -> None:
+    a, b = Peer("a", "/peer", "nic", 0, 3), Peer("b", "/peer", "nic", 0, 3)
+    for memory, mode, n in (
+        ("host_to_vram", "bf_rpc", 100001),
+        ("vram", "bf_profile", 100001),
+        ("vram", "bf_rpc", 10000001),
+    ):
+        with pytest.raises(ValueError):
+            measure(a, b, memory, n, mode)
+    assert shlex.split(a.command("client", "vram", 100001, "bf_rpc")[-1])[:2] == [
+        "timeout",
+        "300",
+    ]

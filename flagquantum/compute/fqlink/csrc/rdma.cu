@@ -264,6 +264,26 @@ static bool polling_rpc(const std::string &bench) {
 }
 
 #ifdef FQLINK_MLX5
+template<class T>
+void report_latency(std::vector<T> &times) {
+    constexpr size_t window = 100000;
+    auto emit = [&](size_t begin, size_t n) {
+        auto data = times.data() + begin;
+        std::sort(data, data + n);
+        auto quantile = [&](size_t rank) { return data[(n * rank - 1) / 10000]; };
+        const auto late = data + n - std::upper_bound(data, data + n, T(10000));
+        std::cout << n << ' ' << quantile(5000) << ' ' << quantile(9900) << ' '
+                  << quantile(9990) << ' ' << quantile(9999) << ' ' << data[n-1]
+                  << ' ' << late << ' ' << (data + n - std::upper_bound(data, data + n, T(50000)))
+                  << '\n';
+    };
+    // Sort only after the final checked reply. Window boundaries keep
+    // their original order until all per-window statistics are emitted.
+    for (size_t i = 0; i < times.size(); i += window)
+        emit(i, std::min(window, times.size() - i));
+    emit(0, times.size());
+}
+
 #include "mlx5_device.cuh"
 #include "mlx5_vram.cuh"
 #endif
@@ -313,7 +333,8 @@ int main(int argc, char **argv) try {
     if (device) gpu(cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync));
 #endif
     check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
-          && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
+          && index >= 0 && index <= 255 && count >= 1 && count <=
+          ((argc == 9 && vram && bench == "bf_rpc") ? 10000000 : 100000), "bad arguments");
     Endpoint ep;
     ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
     if (argc >= 11) {
