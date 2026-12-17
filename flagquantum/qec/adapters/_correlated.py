@@ -61,7 +61,9 @@ class CorrelatedMatcher:
         if not len(shots):
             return np.empty(shape, dtype=bool)
         try:
-            y = self._graph.decode_batch(shots, enable_correlations=self._correlated)
+            y: NDArray[np.uint8] = self._graph.decode_batch(
+                shots, enable_correlations=self._correlated
+            )
         except (TypeError, ValueError, RuntimeError) as exc:
             raise CapabilityError(f"matching failed: {exc}") from exc
         if y.shape != shape or y.dtype != np.uint8 or np.any(y > 1):

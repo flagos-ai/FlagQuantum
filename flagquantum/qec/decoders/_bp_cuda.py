@@ -24,12 +24,12 @@ _jit = cast(Callable[[Callable[..., Any]], _Kernel], triton.jit)
 
 @_jit
 def _exclude(
-    tangent: Any,
-    signs: Any,
-    logs: Any,
-    offsets: Any,
-    output: Any,
-    sums: Any,
+    tangent: tl.tensor,
+    signs: tl.tensor,
+    logs: tl.tensor,
+    offsets: tl.tensor,
+    output: tl.tensor,
+    sums: tl.tensor,
     width: int,
     checks: int,
     syndrome: tl.constexpr,
