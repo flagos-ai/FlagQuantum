@@ -16,7 +16,8 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
-BENCHMARKS = ("rpc", "loopback", "write", "doorbell", "breakdown")
+INLINE_MODES = ("inline_rpc", "write_rpc")
+BENCHMARKS = ("rpc", *INLINE_MODES, "loopback", "write", "doorbell", "breakdown")
 PROFILE = ("doorbell", "breakdown")
 DEVICE_MODES = ("device", "vram")
 
@@ -91,6 +92,14 @@ def _inbox(stream: IO[str]) -> str:
     raise ValueError("invalid remote inbox")
 
 
+def _completion_counts(benchmark: str, samples: int) -> dict[str, int]:
+    total = samples + 64
+    return {
+        "send": (total + 15) // 16 if benchmark in INLINE_MODES else total,
+        "receive": 0 if benchmark == "write" else total,
+    }
+
+
 def _verify_completion(
     line: str, memory: str, samples: int, benchmark: str = "rpc"
 ) -> None:
@@ -98,8 +107,8 @@ def _verify_completion(
     if benchmark != "rpc":
         expected += " " + benchmark
     if memory in DEVICE_MODES:
-        receives = 0 if benchmark == "write" else samples + 64
-        expected += f" {samples + 64} {receives}"
+        counts = _completion_counts(benchmark, samples)
+        expected += f" {counts['send']} {counts['receive']}"
     if line.strip() != expected:
         raise RuntimeError("peer failed RPC verification or completion")
 
@@ -162,7 +171,11 @@ def _report(
         "scalability_claim_allowed": False,
         "blockers": ["single outstanding request", "no quantum controller"],
         "scope": "two_peer_loopback" if raw else "two_peer_rpc",
-        "transport": "rc_rdma_write" if benchmark == "write" else "verbs_rc_send_recv",
+        "transport": {"write": "rc_rdma_write", "write_rpc": "rc_rdma_write_imm"}.get(
+            benchmark, "verbs_rc_send_recv"
+        ),
+        "inline_payload": benchmark in INLINE_MODES,
+        "send_signal_interval": 16 if benchmark in INLINE_MODES else 1,
         "communication": "64-byte request and reply",
         "memory": "gpu" if memory in DEVICE_MODES else memory,
         "mode": memory,
@@ -216,7 +229,7 @@ def measure(
         endpoints = [_endpoint(stream) for stream in outputs]
         for worker, endpoint in zip(workers, reversed(endpoints), strict=True):
             print(endpoint, file=worker.stdin, flush=True)
-        if benchmark == "write":
+        if benchmark in ("write", "write_rpc"):
             slots = [_inbox(stream) for stream in outputs]
             for worker, slot in zip(workers, reversed(slots), strict=True):
                 print(slot, file=worker.stdin, flush=True)
@@ -238,10 +251,9 @@ def measure(
         if benchmark == "write":
             report["verified_inbox_updates_per_peer"] = samples + 64
         if memory in DEVICE_MODES:
-            report["verified_device_completions_per_peer"] = {
-                "send": samples + 64,
-                "receive": 0 if benchmark == "write" else samples + 64,
-            }
+            report["verified_device_completions_per_peer"] = _completion_counts(
+                benchmark, samples
+            )
         return report
 
 

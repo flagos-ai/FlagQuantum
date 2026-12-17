@@ -136,11 +136,66 @@ __device__ void post_send(const DeviceQueue &q, Buffers *buf, Word i, Trace *tra
     if constexpr (Profile) trace->after_mmio = device_time();
 }
 
+// Two WQEBBs hold the control, optional remote address and a 64-byte
+// inline frame. Keep a full batch within the SQ and retire its last write
+// before reusing any of its entries, including the final partial batch.
+constexpr Word signal_interval = 16;
+
+__host__ __device__ Word signals(Word posted, Word total) {
+    return posted / signal_interval + (posted == total && posted % signal_interval != 0);
+}
+
+__global__ void prime_ring(DeviceQueue q, Buffers *buf) {
+    // One outstanding RPC. All receives can share a slot. WRITE_IMM consumes
+    // an RQ credit as well, although the remote address selects the buffer.
+    for (Word i = 0; i < q.rq_count; ++i)
+        segment(reinterpret_cast<volatile Word *>(q.rq + i * 16), q.key, buf->rx);
+    publish(q.db, q.rq_count);
+}
+
+template<bool Immediate>
+__device__ void inline_send(const DeviceQueue &q, Buffers *buf, Word i, Word total,
+                            Word received) {
+    // Return eight credits at once, before the next peer can exhaust the RQ.
+    if (received && !(received % 8)) q.db[0] = network((received + q.rq_count) & 0xffff);
+    const Word producer = 2 * i;
+    auto wqe = reinterpret_cast<volatile Word *>(q.sq + (producer % q.sq_count) * 64);
+    const Word opcode = Immediate ? MLX5_OPCODE_RDMA_WRITE_IMM : MLX5_OPCODE_SEND;
+    const Word op = network(((producer & 0xffff) << 8) | opcode);
+    const Word qp = network((q.number << 8) | (Immediate ? 7 : 6));
+    const bool signal = !((i + 1) % signal_interval) || i + 1 == total;
+    wqe[0] = op;
+    wqe[1] = qp;
+    wqe[2] = signal ? network(MLX5_WQE_CTRL_CQ_UPDATE) : 0;
+    wqe[3] = Immediate ? network(i) : 0;
+    if constexpr (Immediate) {
+        wqe[4] = network(Word(q.remote >> 32));
+        wqe[5] = network(Word(q.remote));
+        wqe[6] = network(q.rkey);
+        wqe[7] = 0;
+    }
+    constexpr Word offset = Immediate ? 8 : 4;
+    wqe[offset] = network(MLX5_INLINE_SEG | width);
+    #pragma unroll
+    for (Word j = 0; j < width / 4; ++j)
+        wqe[offset + 1 + j] = load(buf->tx + 4 * j);
+
+    // Preserve WQE -> producer -> NC doorbell ordering. Acquire/release
+    // system fences order MMIO without a sequentially consistent total order.
+    publish(q.db + 1, (producer + 2) & 0xffff);
+    Tick notification = (Tick(qp) << 32) | op;
+    asm volatile("fence.acq_rel.sys;\n"
+                 "st.mmio.relaxed.sys.global.u64 [%0], %1;\n"
+                 "fence.acq_rel.sys;" :: "l"(q.doorbell), "l"(notification) : "memory");
+}
+
 struct Progress {
     Word sent, received, error;
 };
 
-__device__ bool drain(const DeviceQueue &q, Progress &p, Word sends, Word receives) {
+template<bool Inline = false, bool Immediate = false>
+__device__ bool drain(const DeviceQueue &q, Progress &p, Word sends, Word receives,
+                      Word total = 0) {
     Tick deadline = device_time() + 5000000000ULL;
     while (p.sent < sends || p.received < receives) {
         Word index = p.sent + p.received;
@@ -161,10 +216,17 @@ __device__ bool drain(const DeviceQueue &q, Progress &p, Word sends, Word receiv
             continue;
         }
         Word counter = network(tail) >> 16;
+        Word expected = p.sent;
+        if constexpr (Inline) {
+            Word end = (p.sent + 1) * signal_interval;
+            expected = 2 * ((end < total ? end : total) - 1);
+        }
+        constexpr Word reply = Immediate ? MLX5_CQE_RESP_WR_IMM : MLX5_CQE_RESP_SEND;
         if (!(status & 0x0e) && (status >> 4) == MLX5_CQE_REQ &&
-            p.sent < sends && counter == (p.sent & 0xffff)) {
+            p.sent < sends && counter == (expected & 0xffff)) {
             ++p.sent;
-        } else if (!(status & 0x0e) && (status >> 4) == MLX5_CQE_RESP_SEND &&
+        } else if (!(status & 0x0e) && (status >> 4) == reply &&
+                   (!Immediate || network(cqe.imm_inval_pkey) == p.received) &&
                    p.received < receives && counter == (p.received & 0xffff) &&
                    network(cqe.byte_cnt) == width) {
             ++p.received;
@@ -173,7 +235,8 @@ __device__ bool drain(const DeviceQueue &q, Progress &p, Word sends, Word receiv
             return false;
         }
     }
-    publish(q.consumer, (p.sent + p.received) & 0xffffff);
+    if (!Inline || (p.sent + p.received) % 32 < 2 || p.received == total)
+        publish(q.consumer, (p.sent + p.received) & 0xffffff);
     return true;
 }
 
@@ -232,6 +295,30 @@ __global__ void loopback(DeviceQueue q, Buffers *buf, Word total, bool client,
         }
     }
     if (!Write && !client && !p.error) drain(q, p, total, total);
+    *out = p;
+}
+
+template<bool Immediate>
+__global__ void inline_rpc(DeviceQueue q, Buffers *buf, Table table, Word total,
+                           bool client, Tick *times, Progress *out) {
+    Progress p{};
+    for (Word i = 0; i < total; ++i) {
+        if (client) {
+            process(buf, Step::prepare, i, table);
+            Tick start = device_time();
+            inline_send<Immediate>(q, buf, i, total, p.received);
+            if (!drain<true, Immediate>(q, p, signals(i + 1, total), i + 1, total)) break;
+            Tick end = device_time();
+            if (i >= warmup) times[i - warmup] = end - start;
+            process(buf, Step::verify, i, table);
+        } else {
+            if (!drain<true, Immediate>(q, p, signals(i, total), i + 1, total)) break;
+            process(buf, Step::respond, i, table);
+            inline_send<Immediate>(q, buf, i, total, p.received);
+        }
+    }
+    if (!client && !p.error)
+        drain<true, Immediate>(q, p, signals(total, total), total, total);
     *out = p;
 }
 
@@ -294,7 +381,11 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
     Tick *values{};
     gpu(cudaMalloc(&state, sizeof(Progress)));
     if (columns) gpu(cudaMalloc(&values, times.size() * sizeof(Tick)));
-    if (bench == "write")
+    if (bench == "write_rpc")
+        inline_rpc<true><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+    else if (bench == "inline_rpc")
+        inline_rpc<false><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+    else if (bench == "write")
         loopback<true><<<1, 1>>>(queue, ep.buf, total, client, values, state);
     else if (bench == "loopback")
         loopback<false><<<1, 1>>>(queue, ep.buf, total, client, values, state);
@@ -313,7 +404,9 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
         gpu(cudaMemcpy(times.data(), values, times.size() * sizeof(Tick), cudaMemcpyDeviceToHost));
         gpu(cudaFree(values));
     }
-    if (p.error || errors || p.sent != total || p.received != (ep.inbox ? 0 : total)) {
+    const bool fast = bench == "inline_rpc" || bench == "write_rpc";
+    const Word expected = fast ? signals(total, total) : total;
+    if (p.error || errors || p.sent != expected || p.received != (bench == "write" ? 0 : total)) {
         std::cerr << "device error=" << p.error << " mismatches=" << errors
                   << " sends=" << p.sent << " receives=" << p.received << std::endl;
         throw std::runtime_error("GPU queue verification failed");

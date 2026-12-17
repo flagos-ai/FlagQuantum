@@ -1,5 +1,5 @@
 // One outstanding RPC or tagged loopback on a RoCE reliable connection.
-// Only the explicit write benchmark shares a remote key for its RX slot.
+// Only explicit write benchmarks share a remote key for its RX slot.
 #include "dispatch.h"
 #include <arpa/inet.h>
 #include <cuda.h>
@@ -240,7 +240,8 @@ int main(int argc, char **argv) try {
 #endif
     check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
-    check(bench == "rpc" || (vram && (bench == "loopback" || bench == "write" ||
+    const bool fast = bench == "inline_rpc" || bench == "write_rpc";
+    check(bench == "rpc" || (vram && (fast || bench == "loopback" || bench == "write" ||
           bench == "breakdown" || bench == "doorbell")), "unsupported benchmark");
     Endpoint ep;
     ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
@@ -253,7 +254,7 @@ int main(int argc, char **argv) try {
     if (device) {
         maps.validate();
         if (vram) {
-            if (bench == "write") {
+            if (bench == "write" || bench == "write_rpc") {
                 ep.inbox = ibv_reg_mr(ep.pd, ep.buf->rx, width,
                     IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE);
                 check(ep.inbox, "cannot register write inbox");
@@ -269,7 +270,14 @@ int main(int argc, char **argv) try {
         } else {
             queue = maps.bind(ep);
         }
-        if (role == "server" && !ep.inbox) {
+        if (fast) {
+            check(queue.sq_count >= 2 * signal_interval && queue.sq_count % 2 == 0 &&
+                  queue.rq_count == 16 && queue.cq_count >= 64 && !queue.bf_size,
+                  "unsupported inline queue geometry");
+            prime_ring<<<1, 1>>>(queue, ep.buf);
+            gpu(cudaGetLastError());
+            gpu(cudaDeviceSynchronize());
+        } else if (role == "server" && !ep.inbox) {
             prime<<<1, 1>>>(queue, ep.buf);
             gpu(cudaGetLastError());
             gpu(cudaDeviceSynchronize());

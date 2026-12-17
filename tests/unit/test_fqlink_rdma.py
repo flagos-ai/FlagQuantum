@@ -144,3 +144,27 @@ def test_profile_separates_peer_clocks() -> None:
     for bad in ("31 4 3 23", "30 4 3", "30 -1 1 30", ""):
         with pytest.raises(ValueError):
             _profile([StringIO(bad), StringIO("")], 1, "breakdown")
+
+
+@pytest.mark.parametrize("mode", ["inline_rpc", "write_rpc"])
+@pytest.mark.parametrize("samples,signaled", [(1, 5), (16, 5), (17, 6), (70001, 4380)])
+def test_inline_rpc_requires_final_send_and_every_reply(
+    mode: str, samples: int, signaled: int
+) -> None:
+    prefix = f"ok vram {samples} {mode}"
+    total = samples + 64
+    _verify_completion(f"{prefix} {signaled} {total}", "vram", samples, mode)
+    for sent, received in [
+        (signaled - 1, total),
+        (signaled, total - 1),
+        (total, total),
+    ]:
+        with pytest.raises(RuntimeError, match="completion"):
+            _verify_completion(f"{prefix} {sent} {received}", "vram", samples, mode)
+    result = _report("vram", 2, [29, 31], mode)
+    assert result["inline_payload"] is True
+    assert result["send_signal_interval"] == 16
+    assert result["handler_median_ns"] == {"echo": 29, "majority_vote": 31}
+    assert result["transport"] == (
+        "rc_rdma_write_imm" if mode == "write_rpc" else "verbs_rc_send_recv"
+    )

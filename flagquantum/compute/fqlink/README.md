@@ -285,8 +285,8 @@ The wrap test checks 70,064 sends and receives on each peer, covering the
 16-bit WQE counter rollover. Both peers must report the exact expected
 completion counts before the coordinator emits any latency results.
 
-The client GPU reads the GPU global timer before publishing the send and
-after both completions. Timings exclude client generation and validation.
+In the default RPC benchmark the client reads the GPU global timer
+before publishing the send and after both completions. Timings exclude client generation and validation.
 The report identifies the queue owner, storage, clock and verified counts including
 warm-up. Host-controlled measurements use a different clock and software
 boundary. Results characterize these implementations on the selected route,
@@ -303,7 +303,7 @@ The coordinator sets CUDA device order to PCI bus order.
 ```bash
 python -S -m benchmarks.fqlink.bench_topology \
     --client node-a 0 mlx5_0 --server node-b 0 mlx5_0
-for benchmark in rpc loopback doorbell breakdown; do
+for benchmark in rpc inline_rpc loopback doorbell breakdown; do
     python -S -m benchmarks.fqlink.bench_rdma \
         --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
         --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
@@ -314,22 +314,43 @@ done
 | Benchmark | What the client measures |
 | --- | --- |
 | `rpc` (default) | Uninstrumented alternating echo and vote RPC RTT |
+| `inline_rpc` | Full RPC via inline SEND/RECV and selective send completions |
+| `write_rpc` | Full RPC via inline RDMA Write with Immediate and selective send completions |
 | `loopback` | SEND/RECV with a 64-byte tagged echo, no RPC dispatch. Full client validation follows the timed interval. |
 | `write` | One-sided 64-byte tagged echo. Both GPUs poll the destination slot. Timing includes detection of all reply words and local send completion. |
 | `doorbell` | Instrumented RPC with local GPU MMIO store and trailing system fence intervals on both peers |
 | `breakdown` | Same instrumented RPC with all client and server intervals |
 
-Only `--benchmark write` grants remote write access. Use it on an isolated,
+The two inline RPC modes preserve the alternating handlers, sequence
+checks, fixed 64-byte frames and one outstanding call. Each WQE occupies
+two consecutive 64-byte SQ blocks and embeds the entire frame. Both paths
+use a release store for the producer record and system acquire/release
+fences around the non-cached MMIO write. The GPU arms 16 receives before
+startup, restores eight credits at a time and batches CQ consumer updates.
+All receives share one slot, so this requires strictly serialized requests.
+
+The client times from WQE construction through the reply CQE and any
+required local send CQE. Each peer requests a send completion every 16
+frames and on the last frame, including partial batches. Every reply is
+still checked. The rollover test includes 64 warm-ups and 70,001 measured
+RPCs, with 4,380 send CQEs and 70,065 receive CQEs per peer. A send CQE
+covers the preceding unsignaled sends on the same RC queue. These modes
+change several variables together, including the completion boundary.
+
+Only `write` and `write_rpc` grant remote write access. Use an isolated,
 trusted fabric. Each process registers exactly its 64-byte receive slot for
 remote write, exchanges its address and temporary key over SSH, and releases
 the registration at teardown. No remote reads or atomics are granted. To run
-this case, repeat the command above with `--benchmark write`. Integration
-tests require the additional opt-in `FQLINK_TEST_WRITE=1` alongside
-`FQLINK_TEST_RDMA=1 FQLINK_TEST_VRAM=1`. A write has a local send completion
-and no receive CQE. All sixteen words must match the current round before
+either case, repeat the command with `--benchmark write` or
+`--benchmark write_rpc`. Integration tests require the additional opt-in `FQLINK_TEST_WRITE=1` alongside
+`FQLINK_TEST_RDMA=1 FQLINK_TEST_VRAM=1`. The raw `write` test has a local
+send completion and no receive CQE. All sixteen words must match the current round before
 a peer proceeds. This test cannot carry arbitrary RPC data.
+The `write_rpc` mode uses the original RPC frame and a receive CQE with
+the round number in the immediate field. It checks the opcode, byte count,
+receive counter and round before consuming the frame.
 
-The `stages_ns` percentiles use the local GPU clock on each side. Client
+For `breakdown` and `doorbell`, the `stages_ns` percentiles use the local GPU clock on each side. Client
 RTT spans send preparation (including the first system fence), doorbell
 store with trailing fence, and waiting for both completions. The last
 interval overlaps server work. Server measurements start after accepting
