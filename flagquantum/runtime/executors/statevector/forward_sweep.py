@@ -57,6 +57,9 @@ from ....simulation.statevector.operations import (
 from ...distributed.flagos_runtime import current_flagos_device
 from ...distributed.identity import build_distributed_identity
 from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
+from .environment import get_bool
+from .forward_cache import PreparedForward, preparation_key, recent
+from .forward_policy import select_forward_layout
 from .forward_rzz_segment import apply_native_rzz_segment
 from .kernel_dispatch import KernelDecision, KernelDispatchEvidence
 from .layout import (
@@ -74,6 +77,14 @@ from .local_gate_dispatch import (
 )
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
+from .shard_layers import (
+    LayerCache,
+    following_rotations,
+    layer_options,
+    try_shard_layers,
+)
+from .shard_partition import partition_width, try_partition
+from .shard_replay import exchange_buffers, literal_matrices, reuse_segment, run_steps
 from .transpose_dispatch import _triton_transpose_1q_tensor_decision
 
 
@@ -94,7 +105,7 @@ class _ShardedForwardSweep:
         pipeline_pair_exchange: bool = True,
         wire_layout: str = "canonical",
         preferred_local_wires: Sequence[int] = (),
-        persistent_wire_layout: bool = False,
+        persistent_wire_layout: bool | None = None,
     ) -> None:
         """Resolve the plan, the layout, and every buffer the sweep needs."""
 
@@ -107,7 +118,7 @@ class _ShardedForwardSweep:
         self.pipeline_pair_exchange = pipeline_pair_exchange
         self.wire_layout = wire_layout
         self.preferred_local_wires = preferred_local_wires
-        self.persistent_wire_layout = persistent_wire_layout
+        self.persistent_wire_layout = bool(persistent_wire_layout)
 
         self.ir = ensure_circuit_ir(circuit_or_ir)
         self.world_size = (
@@ -139,33 +150,6 @@ class _ShardedForwardSweep:
         self.local_world_size = local_world_size
         if self.wire_layout not in {"canonical", "communication_aware"}:
             raise ValueError("wire_layout must be 'canonical' or 'communication_aware'")
-        self.logical_to_physical = tuple(range(self.ir.n_wires))
-        if self.wire_layout == "communication_aware":
-            self.ir, self.logical_to_physical = communication_aware_qubit_layout(
-                self.ir,
-                world_size=self.world_size,
-                local_world_size=self.local_world_size,
-                preferred_local_qubits=self.preferred_local_wires,
-            )
-        if self.persistent_wire_layout and self.world_size > 1:
-            self.ir = schedule_statevector_dependency_dag(
-                self.ir, world_size=self.world_size
-            )
-        self.persistent_plan = (
-            plan_persistent_statevector_layout(self.ir, world_size=self.world_size)
-            if self.persistent_wire_layout and self.world_size > 1
-            else None
-        )
-        self.persistent_mapping = list(range(self.ir.n_wires))
-        self.local_compilation = (
-            self.persistent_plan is not None or self.world_size == 1
-        )
-        self.swaps_before: dict[int, list[Any]] = {}
-        if self.persistent_plan is not None:
-            for swap in self.persistent_plan.swaps:
-                self.swaps_before.setdefault(swap.before_instruction, []).append(swap)
-            # Cross-shard fusion groups are expressed in the initial layout.
-            self.fuse_cross_shard_gates = False
         if self.device is None:
             if self.backend == "nccl":
                 self.device = resolve_platform_device("cuda")
@@ -178,45 +162,81 @@ class _ShardedForwardSweep:
             raise ValueError("NCCL execution requires a CUDA device")
         if self.backend == "flagos" and self.resolved_device.type != "flagos":
             raise ValueError("FlagOS execution requires a flagos device")
-        self.plan = plan_distributed_statevector(
+        self.auto_layout = (
+            persistent_wire_layout is None
+            and self.world_size == self.local_world_size == 2
+            and self.backend == "nccl"
+            and self.dtype == torch.complex64
+            and self.wire_layout == "canonical"
+            and not self.preferred_local_wires
+            and 22 <= self.ir.n_wires <= 31
+            and not torch.is_grad_enabled()
+            and self.fuse_cross_shard_gates
+            and get_bool("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", True)
+            and get_bool("FQ_STATEVECTOR_AUTO_LAYOUT", True)
+        )
+        self.merge_layout = self.auto_layout and get_bool(
+            "FQ_STATEVECTOR_MERGE_EXCHANGES", True
+        )
+        key = preparation_key(
             self.ir,
-            world_size=self.world_size,
-            local_world_size=self.local_world_size,
-            bsz=1,
-            complex_bytes=torch.empty((), dtype=self.dtype).element_size(),
+            self.resolved_device,
+            self.dtype,
+            self.world_size,
+            self.local_world_size,
+            self.persistent_wire_layout,
+            self.wire_layout,
         )
-        self.validation = self.plan.validate()
-        if not self.validation.valid:
-            raise ValueError(
-                "invalid distributed statevector plan: "
-                + "; ".join(self.validation.errors)
-            )
-        if (
-            self.plan.world_size > 1
-            and self.plan.distribution != "qubit_address_sharded"
+        if key is not None:
+            cost_enabled = get_bool("FQ_STATEVECTOR_SHARD_COST", True)
+            fusion = get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
+            key += (self.auto_layout, self.merge_layout, cost_enabled, fusion)
+        cached = recent.entry if key is not None else None
+        if cached is not None and cached[0] == key:
+            prepared = cached[1]
+            self.ir = prepared.ir
+            self.logical_to_physical = prepared.mapping
+            self.persistent_plan = prepared.layout
+            self.plan = prepared.plan
+            self.validation = prepared.validation
+            self.matrices = prepared.matrices
+            self.layers = prepared.layers
+        else:
+            if key is not None:
+                # Isolate the cached instruction dictionaries from source edits.
+                self.ir = replace(
+                    self.ir,
+                    instructions=tuple(replace(item) for item in self.ir.instructions),
+                )
+            self._prepare()
+            self.layers = LayerCache()
+            if key is not None:
+                recent.entry = (
+                    key,
+                    PreparedForward(
+                        self.ir,
+                        self.logical_to_physical,
+                        self.persistent_plan,
+                        self.plan,
+                        self.validation,
+                        self.matrices,
+                        self.layers,
+                    ),
+                )
+        if self.auto_layout and self.logical_to_physical != tuple(
+            range(self.ir.n_wires)
         ):
-            # The planner describes an arbitrary shard count as
-            # `contiguous_amplitude_range` and plans an `indexed_all_to_all` for
-            # every gate, but this sweep implements qubit-address sharding only:
-            # with no sharded qubits every gate resolves to a local kernel, no
-            # exchange is issued, and each rank would return its own contiguous
-            # slice of a gate it never applied -- wrong amplitudes reported as a
-            # successful distributed run. Refuse instead, and name the shape.
-            raise NotImplementedError(
-                "the PyTorch-native distributed statevector executor requires a "
-                f"power-of-two world_size (received {self.plan.world_size}); the "
-                f"planned {self.plan.distribution!r} distribution with "
-                "'indexed_all_to_all' gate exchange is available through "
-                "simulate_distributed_statevector_local, not on multiple devices"
-            )
-        self.precision = get_runtime_config().with_overrides(
-            complex_dtype=str(self.dtype).removeprefix("torch.")
+            self.wire_layout = "communication_aware"
+        self.persistent_mapping = list(range(self.ir.n_wires))
+        self.local_compilation = (
+            self.persistent_plan is not None or self.world_size == 1
         )
-        with runtime_config(self.precision):
-            self.matrices = tuple(
-                _instruction_matrix(item, device=self.resolved_device, dtype=self.dtype)
-                for item in self.ir.instructions
-            )
+        self.swaps_before: dict[int, list[Any]] = {}
+        if self.persistent_plan is not None:
+            for swap in self.persistent_plan.swaps:
+                self.swaps_before.setdefault(swap.before_instruction, []).append(swap)
+            # Cross-shard fusion groups are expressed in the initial layout.
+            self.fuse_cross_shard_gates = False
         self.exchange_workspace = (
             StatevectorExchangeWorkspace(
                 local_world_size=self.local_world_size, rank=self.rank
@@ -253,34 +273,48 @@ class _ShardedForwardSweep:
                 local_amplitude_threshold=self.compact_index_threshold,
             ),
         )
-        self.layout_send_buffer = self.layout_receive_buffer = None
+        self.layout_send_buffer = self.layout_receive_buffer = self.layout_slots = None
         if self.persistent_plan is not None and self.persistent_plan.swaps:
-            self.half_shape = (
-                self.shard_state.amplitudes.shape[0],
-                self.shard_state.amplitudes.shape[1] // 2,
+            self.layout_send_buffer, self.layout_receive_buffer, self.layout_slots = (
+                exchange_buffers(self)
             )
-            self.layout_send_buffer = torch.empty(
-                self.half_shape, dtype=self.dtype, device=self.resolved_device
-            )
-            self.layout_receive_buffer = torch.empty_like(self.layout_send_buffer)
+        state = self.shard_state.amplitudes
+        self.shard_fusion = (
+            self.world_size > 1
+            and self.local_output_in_place
+            and state.device.type == "cuda"
+            and state.dtype == torch.complex64
+            and _streaming_shard(tuple(state.shape))
+            and get_bool("FQ_STATEVECTOR_SHARD_FUSION", True)
+        )
+        self.layer_options = layer_options(self)
+        self.partition_width = partition_width(self)
+        self.partition_end = 0
+        self.shard_functions = {}
+        # Bound the second shard required for an out-of-place permutation.
+        self.auto_cx_segment = (
+            self.shard_fusion
+            and not os.getenv("FQ_STATEVECTOR_TRITON_CX_SEGMENT")
+            and state.numel() * state.element_size()
+            <= min(self.exchange_buffer_bytes, 512 << 20)
+            and self._local_cx.accelerated
+        )
         self.cx_segment_decision = _triton_local_cx_segment_tensor_decision(
             self.ir,
             self.shard_state.amplitudes,
-            runtime_supported=self.local_compilation,
+            runtime_supported=self.local_compilation or self.auto_cx_segment,
+            sharded_forward=self.auto_cx_segment,
         )
         self.cx_segment_scratch = (
             torch.empty_like(self.shard_state.amplitudes)
-            if self.cx_segment_decision.accelerated
+            if self.cx_segment_decision.accelerated and not self.auto_cx_segment
             else None
         )
-        self.local_count = self.distributed_count = self.communication_count = (
-            self.communication_bytes
-        ) = 0
+        self.local_count = self.distributed_count = self.communication_count = 0
+        self.communication_bytes = 0
         self.kernel_dispatch_evidence = KernelDispatchEvidence()
-        self.local_diagonal_count = 0
-        self.executed_distributed_segments = 0
-        self.fused_cross_shard_regions = 0
-        self.fused_cross_shard_gate_count = 0
+        self.local_diagonal_count = self.executed_distributed_segments = 0
+        self.fused_cross_shard_regions = self.fused_cross_shard_gate_count = 0
         self.peak_scratch = 0
         self.persistent_inter_node_ket_checkpoints: list[
             tuple[int, int, torch.Tensor]
@@ -288,16 +322,80 @@ class _ShardedForwardSweep:
         self.local_rank_bits = int(self.local_world_size).bit_length() - 1
         self.index = 0
 
+    def _prepare(self) -> None:
+        self.logical_to_physical = tuple(range(self.ir.n_wires))
+        if self.wire_layout == "communication_aware":
+            self.ir, self.logical_to_physical = communication_aware_qubit_layout(
+                self.ir,
+                world_size=self.world_size,
+                local_world_size=self.local_world_size,
+                preferred_local_qubits=self.preferred_local_wires,
+            )
+        if self.persistent_wire_layout and self.world_size > 1:
+            self.ir = schedule_statevector_dependency_dag(
+                self.ir, world_size=self.world_size
+            )
+        self.persistent_plan = (
+            plan_persistent_statevector_layout(self.ir, world_size=self.world_size)
+            if self.persistent_wire_layout and self.world_size > 1
+            else None
+        )
+        if self.auto_layout:
+            self.ir, self.logical_to_physical, self.persistent_plan = (
+                select_forward_layout(self.ir, merge=self.merge_layout)
+            )
+        self.plan = plan_distributed_statevector(
+            self.ir,
+            world_size=self.world_size,
+            local_world_size=self.local_world_size,
+            bsz=1,
+            complex_bytes=torch.empty((), dtype=self.dtype).element_size(),
+        )
+        self.validation = self.plan.validate()
+        if not self.validation.valid:
+            raise ValueError(
+                "invalid distributed statevector plan: "
+                + "; ".join(self.validation.errors)
+            )
+        if (
+            self.plan.world_size > 1
+            and self.plan.distribution != "qubit_address_sharded"
+        ):
+            # The planner describes an arbitrary shard count as
+            # `contiguous_amplitude_range` and plans an `indexed_all_to_all` for
+            # every gate, but this sweep implements qubit-address sharding only:
+            # with no sharded qubits every gate resolves to a local kernel, no
+            # exchange is issued, and each rank would return its own contiguous
+            # slice of a gate it never applied -- wrong amplitudes reported as a
+            # successful distributed run. Refuse instead, and name the shape.
+            raise NotImplementedError(
+                "the PyTorch-native distributed statevector executor requires a "
+                f"power-of-two world_size (received {self.plan.world_size}); the "
+                f"planned {self.plan.distribution!r} distribution with "
+                "'indexed_all_to_all' gate exchange is available through "
+                "simulate_distributed_statevector_local, not on multiple devices"
+            )
+        precision = get_runtime_config().with_overrides(
+            complex_dtype=str(self.dtype).removeprefix("torch.")
+        )
+        with runtime_config(precision):
+            batched = (
+                literal_matrices(self.ir.instructions, self.resolved_device)
+                if self.auto_layout
+                else ()
+            )
+            self.matrices = batched or tuple(
+                _instruction_matrix(item, device=self.resolved_device, dtype=self.dtype)
+                for item in self.ir.instructions
+            )
+
     def run(self) -> TorchDistributedStatevectorResult:
         """Execute the instruction stream and build the result."""
 
-        while self.index < len(self.ir.instructions):
-            self.index = self.step(self.index)
+        run_steps(self)
         return self._result()
 
-    def step(self, index: int) -> int:
-        """Run one instruction's dispatch step and return the index to resume at."""
-
+    def _apply_swaps(self, index: int) -> bool:
         instruction_swaps = self.swaps_before.get(index, ())
         instruction = self.ir.instructions[index]
         matrix = self.matrices[index]
@@ -343,16 +441,26 @@ class _ShardedForwardSweep:
                 output=self.shard_state.amplitudes,
                 send_buffer=self.layout_send_buffer,
                 receive_buffer=self.layout_receive_buffer,
+                collective_slots=self.layout_slots,
                 fused_gate=(
                     (matrix, transpose_decision.require_implementation())
                     if fused_swap_gate
                     else None
                 ),
                 tag=index * max(1, self.plan.rank_address_bits) + swap_index,
+                pipeline=(
+                    self.pipeline_pair_exchange
+                    and self.backend == "nccl"
+                    and self.world_size == self.local_world_size == 2
+                    and get_bool("FQ_STATEVECTOR_OVERLAP_TRANSPOSE", False)
+                ),
             )
             self.shard_state = replace(self.shard_state, amplitudes=swapped)
             self.communication_count += count
             self.communication_bytes += byte_count
+            if count > 1 and self.exchange_workspace is not None:
+                self.exchange_workspace.pipeline_prefetch_count += count - 1
+                self.exchange_workspace.pipelined_gate_count += 1
             if fused_swap_gate:
                 self.kernel_dispatch_evidence.record(transpose_decision)
             (
@@ -366,14 +474,24 @@ class _ShardedForwardSweep:
                 self.peak_scratch,
                 swapped.numel() * swapped.element_size() + 2 * byte_count,
             )
-        if fused_swap_gate:
+        return fused_swap_gate
+
+    def step(self, index: int) -> int:
+        """Run one instruction's dispatch step and return the index to resume at."""
+
+        if index in self.swaps_before and self._apply_swaps(index):
             self.local_count += 1
             return index + 1
+        matrix = self.matrices[index]
         original_instruction = self.ir.instructions[index]
         instruction = remap_instruction_qubits(
             original_instruction, self.persistent_mapping
         )
         touched = any(wire in self.plan.sharded_qubits for wire in instruction.wires)
+        if not touched and self.partition_width and index >= self.partition_end:
+            cursor = try_partition(self, index)
+            if cursor is not None:
+                return cursor
         cursor = self._cx_segment(index, instruction, touched)
         if cursor is not None:
             return cursor
@@ -389,9 +507,17 @@ class _ShardedForwardSweep:
         cursor = self._native_rotation_block(index, instruction, touched)
         if cursor is not None:
             return cursor
+        if not touched and len(instruction.wires) == 1 and self.shard_fusion:
+            cursor = try_shard_layers(self, index)
+            if cursor is not None:
+                return cursor
         cursor = self._same_wire_fusion(index, instruction, matrix, touched)
         if cursor is not None:
             return cursor
+        if not touched and len(instruction.wires) == 1:
+            cursor = self._shard_rotations(index, instruction)
+            if cursor is not None:
+                return cursor
         cursor = self._local_block_fusion(index, instruction, matrix, touched)
         if cursor is not None:
             return cursor
@@ -425,9 +551,15 @@ class _ShardedForwardSweep:
             and self.resolved_device.type == "cpu"
             and _single_process_cpu_direct_enabled()
         )
-        if (self.cx_segment_scratch is not None or cpu_gather) and (
-            instruction.name == "cx" and not touched
-        ):
+        if (
+            self.cx_segment_scratch is not None
+            or cpu_gather
+            or (
+                self.resolved_device.type == "cuda"
+                and self.auto_cx_segment
+                and self.cx_segment_decision.accelerated
+            )
+        ) and (instruction.name == "cx" and not touched):
             segment_wires = [instruction.wires]
             segment_cursor = index + 1
             while segment_cursor < len(self.ir.instructions):
@@ -443,6 +575,19 @@ class _ShardedForwardSweep:
                     break
                 segment_wires.append(mapped)
                 segment_cursor += 1
+            if self.auto_cx_segment:
+                if len(segment_wires) < 4 and not reuse_segment(
+                    self, len(segment_wires)
+                ):
+                    return None
+                if self.cx_segment_scratch is None:
+                    try:
+                        self.cx_segment_scratch = torch.empty_like(
+                            self.shard_state.amplitudes
+                        )
+                    except torch.OutOfMemoryError:
+                        self.auto_cx_segment = False
+                        return None
             if len(segment_wires) > 1:
                 if self.resolved_device.type == "cpu":
                     previous = self.shard_state.amplitudes
@@ -513,13 +658,24 @@ class _ShardedForwardSweep:
                 previous = self.shard_state.amplitudes
                 assert self.cx_segment_scratch is not None
                 cx_segment_scratch = self.cx_segment_scratch
+                rotations = (
+                    following_rotations(self, segment_cursor)
+                    if self.shard_fusion
+                    else ()
+                )
                 apply_local_cx_segment(
                     previous,
                     control_bit_positions=controls,
                     target_bit_positions=targets,
                     output=cx_segment_scratch,
+                    **({"rotations": rotations} if rotations else {}),
                 )
-                self.kernel_dispatch_evidence.record(self.cx_segment_decision)
+                decision = self.cx_segment_decision
+                if rotations:
+                    segment_cursor += len(rotations)
+                    self.local_count += len(rotations)
+                    decision = replace(decision, feature="local_cx_rotation")
+                self.kernel_dispatch_evidence.record(decision)
                 self.shard_state = replace(
                     self.shard_state, amplitudes=cx_segment_scratch
                 )
@@ -680,6 +836,57 @@ class _ShardedForwardSweep:
         self.peak_scratch = max(self.peak_scratch, scratch)
         self.local_count += len(matrices)
         return cursor
+
+    def _shard_rotations(self, index: int, instruction: Instruction) -> int | None:
+        """Fuse a local run without crossing a layout swap or rank bit."""
+        state = self.shard_state.amplitudes
+        if (
+            not self.shard_fusion
+            or not self._local_1q.accelerated
+            or _is_diagonal_instruction(instruction)
+            or "FQ_STATEVECTOR_LOCAL_BLOCK_FUSION" in os.environ
+        ):
+            return None
+        wires = [instruction.wires[0]]
+        for cursor in range(index + 1, min(index + 4, len(self.ir.instructions))):
+            item = self.ir.instructions[cursor]
+            if (
+                cursor in self.swaps_before
+                or len(item.wires) != 1
+                or _is_diagonal_instruction(item)
+            ):
+                break
+            wire = self.persistent_mapping[item.wires[0]]
+            if wire in wires or wire in self.plan.sharded_qubits:
+                break
+            wires.append(wire)
+        if len(wires) < 2:
+            return None
+        width = 4 if len(wires) == 4 else 2
+        local_bits = self.ir.n_wires - len(self.plan.sharded_qubits)
+        following = tuple(
+            (local_bits - 1 - wires[j], self.matrices[index + j])
+            for j in range(1, width)
+        )
+        if any(
+            not m.is_contiguous() or m.shape != (2, 2)
+            for m in self.matrices[index : index + width]
+        ):
+            return None
+        apply = _load_cataloged_tensor_kernel(self._local_1q.require_implementation())
+        apply(
+            state,
+            self.matrices[index],
+            bit_position=local_bits - 1 - wires[0],
+            following=following,
+            output=state,
+        )
+        self.kernel_dispatch_evidence.record(
+            replace(self._local_1q, feature=f"local_1q_block_{width}")
+        )
+        self.local_count += width
+        self.peak_scratch = max(self.peak_scratch, state.numel() * state.element_size())
+        return index + width
 
     def _local_block_fusion(
         self,

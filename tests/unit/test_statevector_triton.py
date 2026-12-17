@@ -516,3 +516,34 @@ def test_bounded_diagonal_search_preserves_greedy_or_reduces_scans() -> None:
     )
     assert training.order == ()
     assert all(kind != "diagonal_region" for kind, _, _ in training.steps)
+
+
+@pytest.mark.parametrize(
+    "bits", [(0, 1), (10, 2), (11, 8, 0, 2), (3, 2, 1, 0), (7, 11, 6, 8)]
+)
+def test_fused_shard_rotations_use_disjoint_complex_pairs(bits):
+    gen = torch.Generator(device="cuda").manual_seed(2802)
+    state = torch.randn(1, 1 << 12, device="cuda", dtype=torch.complex64, generator=gen)
+    expected = state.clone()
+    gates = []
+    for bit in bits:
+        matrix = torch.randn(2, 2, device="cuda", dtype=torch.complex64, generator=gen)
+        gates.append((bit, matrix))
+        expected = _reference_apply(expected, matrix, bit)
+    result = apply_complex64_local_1q(
+        state,
+        gates[0][1],
+        bit_position=bits[0],
+        following=tuple(gates[1:]),
+        output=state,
+    )
+    assert result is state
+    torch.testing.assert_close(result, expected, atol=3e-5, rtol=3e-5)
+    with pytest.raises(ValueError, match="distinct"):
+        apply_complex64_local_1q(
+            state,
+            gates[0][1],
+            bit_position=bits[0],
+            following=(gates[0],),
+            output=state,
+        )

@@ -26,6 +26,7 @@ from .runtime_tile_aot import (
     FACTOR_QUAD_BLOCK,
     FACTOR_TRIPLE_BLOCK,
     PRODUCT_BLOCK,
+    SHARD_ABI,
     TRITON_VERSION,
     WIDE_MATRIX_BLOCK,
     ArtifactKind,
@@ -37,6 +38,26 @@ from .runtime_tile_aot import (
 )
 
 
+def _shard_kernel(kind: str):
+    from . import shard_precompiled as pre
+    from .shard_jit import _tile
+
+    symbol, width, block, _, pointers, scalars = SHARD_ABI[kind]
+    if symbol == "_tile":
+        matrices = tuple(torch.empty(16, device="cuda") for _ in range(pointers - 1))
+        return _tile, (torch.uint64, matrices, 3, 3, 3, 3, width, block)
+    if symbol == "_rotations":
+        return pre._rotations, (
+            *([torch.float32] * 6 + [torch.int32] * 2 + [3] * 9),
+            width,
+            "gather" in kind,
+        )
+    if symbol == "_network":
+        return pre._network, (torch.uint64, torch.uint64, torch.int32, torch.int32, 3)
+    pointer = torch.uint64 if symbol == "_dense_word" else torch.float32
+    return getattr(pre, symbol), tuple([pointer] * pointers + [3] * scalars)
+
+
 def _build_artifact(
     directory: Path, kind: ArtifactKind, *, cross_compile: bool = False
 ) -> None:
@@ -45,7 +66,12 @@ def _build_artifact(
     if hopper_only and not cross_compile:
         return
     _, _, threads, width = _ARTIFACTS[kind]
-    if kind == "phase-rotation":
+    if kind in SHARD_ABI:
+        kernel, args = _shard_kernel(kind)
+        compiled = kernel.warmup(*args, grid=(1,), num_warps=threads // 32)
+        pointers, scalars = SHARD_ABI[kind][-2:]
+        expected = ["u64"] * pointers + ["u32"] * scalars + ["u64"] * 2
+    elif kind == "phase-rotation":
         from .layers import _phase_rotation
 
         kernel = _phase_rotation
@@ -399,6 +425,7 @@ def build(
     product_expansion: bool = False,
     wide_matrices: bool = False,
     all_kernels: bool = False,
+    shard: bool = False,
     include_sm90: bool = False,
 ) -> None:
     if (
@@ -415,6 +442,9 @@ def build(
             _build_artifact(directory, kind, cross_compile=include_sm90)
         if include_sm90:
             _write_index(directory)
+    elif shard:
+        for kind in (*SHARD_ABI, "factor-bridge"):
+            _build_artifact(directory, kind, cross_compile=include_sm90)
     elif wide_matrices:
         _build_artifact(directory, "wide-product-prefix")
         _build_artifact(directory, "factor-quad")
@@ -451,6 +481,7 @@ def main() -> None:
         "--kind",
         choices=(
             "all",
+            "shard",
             "runtime",
             "dense",
             "small-matrices",
@@ -463,12 +494,13 @@ def main() -> None:
     )
     parser.add_argument("--include-sm90", action="store_true")
     args = parser.parse_args()
-    if args.include_sm90 and args.kind != "all":
-        parser.error("--include-sm90 requires --kind all")
+    if args.include_sm90 and args.kind not in ("all", "shard"):
+        parser.error("--include-sm90 requires --kind all or shard")
     build(
         args.directory,
         include_sm90=args.include_sm90,
         all_kernels=args.kind == "all",
+        shard=args.kind == "shard",
         dense=args.kind == "dense",
         small_matrices=args.kind == "small-matrices",
         inplace=args.kind == "inplace",

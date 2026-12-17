@@ -78,8 +78,10 @@ def distributed_swap_rank_local_bits(
     output: torch.Tensor | None = None,
     send_buffer: torch.Tensor | None = None,
     receive_buffer: torch.Tensor | None = None,
+    collective_slots: torch.Tensor | None = None,
     fused_gate: tuple[torch.Tensor, KernelImplementation] | None = None,
     tag: int = 0,
+    pipeline: bool = False,
 ) -> tuple[torch.Tensor, int, int]:
     """Persistently transpose one rank-address bit with one local index bit.
 
@@ -123,7 +125,6 @@ def distributed_swap_rank_local_bits(
         ):
             raise ValueError("send_buffer must match the packed half-shard")
         send = send_buffer.reshape_as(send_view)
-        send.copy_(send_view)
     received = torch.empty_like(send) if receive_buffer is None else receive_buffer
     if (
         received.numel() != send.numel()
@@ -134,30 +135,75 @@ def distributed_swap_rank_local_bits(
             "receive_buffer must match and not alias the packed half-shard"
         )
     received = received.reshape_as(send)
-    operations = [
-        dist.P2POp(dist.isend, send, global_peer, process_group, tag),
-        dist.P2POp(dist.irecv, received, global_peer, process_group, tag),
-    ]
-    for request in dist.batch_isend_irecv(operations):
-        request.wait()
-
-    result = amplitudes.clone() if output is None else output
-    if fused_gate is not None:
-        apply_transpose(
-            result,
-            received,
-            fused_matrix,
-            bit_position=local_bit_position,
-            exchanged_bit_value=send_value,
-        )
-    else:
-        if result.data_ptr() != amplitudes.data_ptr():
-            result.copy_(amplitudes)
-        _local_bit_view(
-            result, bit_position=local_bit_position, bit_value=send_value
-        ).copy_(received)
     transferred_bytes = send.numel() * send.element_size()
-    return result, 1, transferred_bytes
+    parts = 1
+    if (
+        pipeline
+        and send_buffer is not None
+        and receive_buffer is not None
+        and amplitudes.shape[0] == 1
+        and amplitudes.is_contiguous()
+        and send.is_contiguous()
+        and received.is_contiguous()
+        and fused_gate is not None
+        and transferred_bytes >= 128 << 20
+    ):
+        # A block must contain both members of every local butterfly.
+        outer = send_view.shape[1]
+        parts = 2 if outer % 2 == 0 else 1
+    result = amplitudes.clone() if output is None else output
+    sources = send.chunk(parts, 1) if parts > 1 else (send,)
+    targets = received.chunk(parts, 1) if parts > 1 else (received,)
+    blocks = result.chunk(parts, 1) if parts > 1 else (result,)
+    pending = []
+    # NCCL enqueues on its communication stream. Post disjoint slices before
+    # adding any compute-stream wait so the next receive can run during Triton.
+    views = send_view.chunk(parts, 1) if parts > 1 else (send_view,)
+    for source, target, view in zip(sources, targets, views, strict=True):
+        if send_buffer is not None:
+            source.copy_(view)
+        if collective_slots is not None:
+            # NCCL in-place AllGather reads rank r from output slot r.
+            # Both ranks participate in the same layout swap. The opposite
+            # slot is the existing receive buffer, with no third allocation.
+            if (
+                rank_bits != 1
+                or parts != 1
+                or rank not in (0, 1)
+                or collective_slots.shape != (2, source.numel())
+                or not collective_slots.is_contiguous()
+                or collective_slots.dtype != source.dtype
+                or collective_slots[rank].data_ptr() != source.data_ptr()
+                or collective_slots[1 - rank].data_ptr() != target.data_ptr()
+            ):
+                raise ValueError("invalid two-rank layout slots")
+            packed = torch.view_as_real(collective_slots).flatten()
+            dist.all_gather_single(packed, packed.chunk(2)[rank], group=process_group)
+            pending.append([])
+            continue
+        operations = [
+            dist.P2POp(dist.isend, source, global_peer, process_group, tag),
+            dist.P2POp(dist.irecv, target, global_peer, process_group, tag),
+        ]
+        pending.append(dist.batch_isend_irecv(operations))
+    for block, incoming, requests in zip(blocks, targets, pending, strict=True):
+        for request in requests:
+            request.wait()
+        if fused_gate is not None:
+            apply_transpose(
+                block,
+                incoming,
+                fused_matrix,
+                bit_position=local_bit_position,
+                exchanged_bit_value=send_value,
+            )
+        else:
+            if result.data_ptr() != amplitudes.data_ptr():
+                result.copy_(amplitudes)
+            _local_bit_view(
+                result, bit_position=local_bit_position, bit_value=send_value
+            ).copy_(received)
+    return result, parts, transferred_bytes
 
 
 def _next_use(

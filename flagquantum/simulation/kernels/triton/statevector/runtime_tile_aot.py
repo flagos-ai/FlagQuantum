@@ -51,6 +51,22 @@ _FACTOR_SHARED = {
 TRITON_VERSION = "3.7.1"
 _module_lock = Lock()
 ArtifactKind = Literal[
+    "shard-tile2",
+    "shard-tile3",
+    "shard-tile4",
+    "shard-tile5",
+    "shard-tile6",
+    "shard-tile7",
+    "shard-tile8",
+    "shard-single",
+    "shard-transpose",
+    "shard-cx",
+    "shard-network",
+    "shard-word",
+    "shard-rotate2",
+    "shard-rotate4",
+    "shard-gather2",
+    "shard-gather4",
     "runtime",
     "dense",
     "strided",
@@ -147,6 +163,34 @@ _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
     "wide-matrix1": ("wide_matrix_sm80_w1", "_apply_wide_small_matrix", THREADS, 1),
     "wide-matrix2": ("wide_matrix_sm80_w2", "_apply_wide_small_matrix", THREADS, 2),
 }
+# Symbol, logical width, block size, dynamic shared bytes, pointer and scalar counts.
+SHARD_ABI: dict[str, tuple[str, int, int, int, int, int]] = {
+    **{
+        f"shard-tile{w}": (
+            "_tile",
+            w,
+            64 if w == 2 else 1 << max(3, 10 - w),
+            shared,
+            1 + (w + 1) // 2,
+            4,
+        )
+        for w, shared in enumerate((1024, 0, 4096, 4096, 4096, 4096, 8192), 2)
+    },
+    "shard-single": ("_single", 1, 256, 0, 2, 2),
+    "shard-cx": ("_cx", 2, 256, 0, 1, 3),
+    "shard-transpose": ("_transpose", 1, 256, 0, 3, 3),
+    "shard-network": ("_network", 0, 256, 2048, 4, 1),
+    "shard-word": ("_dense_word", 4, 64, 10240, 2, 2),
+    **{
+        f"shard-{op}{w}": ("_rotations", w, 128, 0, 8, 9)
+        for w in (2, 4)
+        for op in ("rotate", "gather")
+    },
+}
+for _kind, (_symbol, _width, _block, _shared, _, _) in SHARD_ABI.items():
+    _ARTIFACTS[_kind] = (_kind.replace("-", "_") + "_sm80", _symbol, THREADS, _width)
+    _FACTOR_SHARED[_kind] = _shared
+
 # Debug, instrumentation, and custom cache settings for the pinned Triton release.
 _TRITON_JIT_ENV = (
     "TRITON_ALWAYS_COMPILE",
@@ -221,7 +265,9 @@ def _identity(
     return {
         "abi": 1,
         "target": f"sm{arch}",
-        "block": {
+        "block": SHARD_ABI[kind][2]
+        if kind in SHARD_ABI
+        else {
             "product-prefix": PRODUCT_BLOCK,
             "wide-product-prefix": PRODUCT_BLOCK,
             "product-expansion": EXPANSION_BLOCK,
@@ -292,6 +338,21 @@ def _small_matrix_source_digest() -> str | None:
 # Include local JIT helpers as well as the entry points. A missing file
 # disables the fast path, and older cache-key manifests still use Triton.
 _SOURCE_FILES = {
+    **{
+        k: (
+            ("shard_jit", "factor_quad", "program", "inplace_matrix")
+            if k.startswith("shard-tile")
+            else (
+                "shard_precompiled",
+                "gate_jit",
+                "shard_jit",
+                "factor_quad",
+                "program",
+                "inplace_matrix",
+            )
+        )
+        for k in SHARD_ABI
+    },
     "product-prefix": ("product_prefix",),
     "wide-product-prefix": ("product_prefix",),
     "product-expansion": ("product_prefix",),
@@ -1047,22 +1108,33 @@ def _launch(
     device = tensors[0].device
     with torch.cuda.device(device):
         stream = torch.cuda.current_stream(device)
-        status = _driver().cuLaunchKernel(
-            function,
-            grid,
-            1,
-            1,
-            threads,
-            1,
-            1,
-            shared_bytes,
-            stream.cuda_stream,
-            params,
-            None,
-        )
-        if status:
-            raise RuntimeError(
-                f"offline Triton CUDA tile launch failed with status {status}"
-            )
+        _submit(function, grid, threads, shared_bytes, stream.cuda_stream, params)
         for tensor in tensors:
             tensor.record_stream(stream)
+
+
+def _submit(
+    function: ct.c_void_p,
+    grid: int,
+    threads: int,
+    shared_bytes: int,
+    stream: int,
+    params: ct.Array[ct.c_void_p],
+) -> None:
+    status = _driver().cuLaunchKernel(
+        function,
+        grid,
+        1,
+        1,
+        threads,
+        1,
+        1,
+        shared_bytes,
+        stream,
+        params,
+        None,
+    )
+    if status:
+        raise RuntimeError(
+            f"offline Triton CUDA tile launch failed with status {status}"
+        )
