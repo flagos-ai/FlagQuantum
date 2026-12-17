@@ -66,7 +66,7 @@ def select_mps_crossover_decision(
             "measured": False,
         }
     points = surface.get("planner_crossover_surface", ())
-    matches = [
+    matches: list[Mapping[str, Any]] = [
         point
         for point in points
         if point.get("family") == family

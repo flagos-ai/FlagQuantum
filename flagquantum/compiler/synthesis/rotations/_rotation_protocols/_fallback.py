@@ -201,7 +201,7 @@ class Fallback(ApproxProblem):
             if self.offset_angle:
                 options.append(self.theta + config.pi)
             for t in options:
-                if 2 * abs(config.sin(abs(arg_u - t))) <= self.eps:
+                if 2 * mc.magnitude(config.sin(mc.magnitude(arg_u - t))) <= self.eps:
                     return True
             return False
 

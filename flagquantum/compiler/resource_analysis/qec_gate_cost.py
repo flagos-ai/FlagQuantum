@@ -125,11 +125,19 @@ def query_qec_gate_cost(
             gates = gates.plus(child(call), count)
         return gates
 
+    # Specialize the generic composer for the ResourceCall union.
+    compose = cast(
+        Callable[
+            [Generalizer[ResourceCall] | Sequence[Generalizer[ResourceCall]] | None],
+            Callable[[ResourceCall | None], ResourceCall | None],
+        ],
+        compose_cost_generalizer,
+    )
     return _query_cost(
         root,
         compute,
         QECGateCost(),
-        compose_cost_generalizer(generalizer),  # type: ignore[misc]
+        compose(generalizer),
         cache,
         static_costs,
         validate_static=_validate_static_gate_cost,

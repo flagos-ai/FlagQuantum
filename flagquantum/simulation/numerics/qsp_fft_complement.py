@@ -54,7 +54,8 @@ def fft_complementary_polynomial(
     def get_log(
         x: NDArray[_Scalar],
     ) -> NDArray[np.float64]:
-        return np.log(1 - (np.abs(p_eval(x))) ** 2)
+        result: NDArray[np.float64] = np.log(1 - (np.abs(p_eval(x))) ** 2)
+        return result
 
     def fourier_multiplier(
         the_log: NDArray[np.float64],
