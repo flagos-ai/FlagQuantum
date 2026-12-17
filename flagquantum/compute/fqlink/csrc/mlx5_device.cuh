@@ -39,7 +39,7 @@ struct Mappings {
         return static_cast<T *>(device);
     }
 
-    DeviceQueue bind(Endpoint &ep) {
+    void validate() {
         cudaDeviceProp props{};
         gpu(cudaGetDeviceProperties(&props, 0));
         int watchdog = 0;
@@ -47,6 +47,9 @@ struct Mappings {
         check(props.major >= 8 && !watchdog &&
               props.gpuDirectRDMAWritesOrdering >= cudaGPUDirectRDMAWritesOrderingOwner,
               "requires SM80+, native peer-write ordering and no watchdog");
+    }
+
+    DeviceQueue bind(Endpoint &ep) {
         mlx5dv_qp q{};
         mlx5dv_cq c{};
         mlx5dv_obj obj{};
@@ -213,7 +216,9 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count) {
                   << " sends=" << p.sent << " receives=" << p.received << std::endl;
         throw std::runtime_error("GPU queue verification failed");
     }
-    std::cout << "ok device " << count << ' ' << p.sent << ' ' << p.received << std::endl;
+    // Provider queues require a nonzero BF stride. DevX uses one NC register.
+    std::cout << (queue.bf_size ? "ok device " : "ok vram ") << count
+              << ' ' << p.sent << ' ' << p.received << std::endl;
     for (auto ns : times) std::cout << ns << '\n';
 }
 } // namespace

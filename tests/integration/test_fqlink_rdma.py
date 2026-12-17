@@ -33,8 +33,22 @@ def test_two_peer_echo_and_vote(memory: str) -> None:
 @pytest.mark.skipif(
     os.getenv("FQLINK_TEST_MLX5") != "1", reason="requires mlx5 device peers"
 )
-def test_device_owned_queues_wrap() -> None:
-    result = measure(_peer("CLIENT"), _peer("SERVER"), "device", 70000)
+@pytest.mark.parametrize(
+    "mode,storage",
+    [
+        ("device", "mapped_host"),
+        pytest.param(
+            "vram",
+            "gpu",
+            marks=pytest.mark.skipif(
+                os.getenv("FQLINK_TEST_VRAM") != "1", reason="requires DevX GPU UMEM"
+            ),
+        ),
+    ],
+)
+def test_device_owned_queues_wrap(mode: str, storage: str) -> None:
+    result = measure(_peer("CLIENT"), _peer("SERVER"), mode, 70000)
+    assert result["queue_storage"] == storage
     assert result["verified_device_completions_per_peer"] == {
         "send": 70064,
         "receive": 70064,

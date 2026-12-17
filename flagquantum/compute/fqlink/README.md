@@ -232,10 +232,22 @@ the run. The peers expose no remote address or key.
 
 ### Optional GPU-initiated mlx5 path
 
-Use `--memory device` for device-owned queues and `--memory gpu` for the
-host-driven GPU buffer baseline. Both modes register GPU payload memory.
-Only the device-owned mode removes CPU posting, polling and per-call kernel
-launches. This experiment requires Linux, CUDA with SM80+ support, native
+Both GPU-initiated modes use GPU payload buffers and remove CPU posting,
+polling and per-call kernel launches. Use `--memory gpu` for the CPU-driven
+GPU payload baseline.
+
+| Option | Queue storage and doorbell records | Setup |
+| --- | --- | --- |
+| `--memory device` | CUDA-mapped host memory | [mlx5dv_init_obj](https://man7.org/linux/man-pages/man3/mlx5dv_init_obj.3.html) on provider queues |
+| `--memory vram` | GPU memory | DevX CQ and QP with GPU UMEM and a non-cached UAR |
+
+The VRAM mode requires DevX access and a driver that can register GPU
+allocations with `mlx5dv_devx_umem_reg`. It uses three 64 KiB aligned
+regions for the combined receive and send rings, the completion ring and
+the doorbell records. Only the NIC doorbell register uses a CUDA MMIO
+mapping. DevX setup errors stop the run without changing modes.
+
+This experiment requires Linux, CUDA with SM80+ support, native
 GPUDirect write ordering for the owning device, an mlx5 direct-verbs provider
 and permission to map the process's own user access region into CUDA. Select
 a compute GPU without a kernel watchdog. No DOCA or NVSHMEM install is needed.
@@ -249,17 +261,15 @@ nvcc -std=c++17 -O2 -arch=sm_90 -DFQLINK_MLX5 \
 ```
 
 Use the same coordinator arguments as above, changing the memory option to
-`device`. With both peer environment variables set, run the hardware tests:
+`device` or `vram`. With both peer environment variables set, run the hardware
+tests below. Omit `FQLINK_TEST_VRAM` on systems without GPU UMEM support.
 
 ```bash
-FQLINK_TEST_RDMA=1 FQLINK_TEST_MLX5=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
+FQLINK_TEST_RDMA=1 FQLINK_TEST_MLX5=1 FQLINK_TEST_VRAM=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
 ```
 
-The CPU establishes a single RC queue pair per peer. The optional build
-uses [mlx5dv_init_obj](https://man7.org/linux/man-pages/man3/mlx5dv_init_obj.3.html)
-to take ownership of that process's send, receive and completion queues.
-Queue storage and doorbell records remain in CUDA-mapped host memory.
-Payload buffers reside on the GPU. The server GPU posts the first receive
+The CPU establishes a single RC queue pair per peer. In both GPU-initiated
+modes the server GPU posts the first receive
 before the startup barrier. Each peer launches a single-lane persistent
 kernel for the complete exchange, with the host waiting in blocking sync.
 The GPU publishes descriptors, rings the NIC doorbell, checks completion
@@ -277,7 +287,7 @@ completion counts before the coordinator emits any latency results.
 
 The client GPU reads the GPU global timer before publishing the send and
 after both completions. Timings exclude client generation and validation.
-The report identifies the queue owner, clock and verified counts including
+The report identifies the queue owner, storage, clock and verified counts including
 warm-up. Host-controlled measurements use a different clock and software
 boundary. Results characterize these implementations on the selected route,
 without an FPGA or a QPU. GPU initiation alone does not guarantee lower RTT.

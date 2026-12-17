@@ -16,6 +16,8 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
+DEVICE_MODES = ("device", "vram")
+
 
 @dataclass(frozen=True)
 class Peer:
@@ -76,7 +78,7 @@ def _endpoint(stream: IO[str]) -> str:
 
 def _verify_completion(line: str, memory: str, samples: int) -> None:
     expected = f"ok {memory} {samples}"
-    if memory == "device":
+    if memory in DEVICE_MODES:
         expected += f" {samples + 64} {samples + 64}"
     if line.strip() != expected:
         raise RuntimeError("peer failed RPC verification or completion")
@@ -94,15 +96,16 @@ def _report(memory: str, samples: int, times: list[int]) -> dict[str, object]:
     return {
         "scope": "two_peer_rpc",
         "transport": "verbs_rc_send_recv",
-        "memory": "gpu" if memory == "device" else memory,
+        "memory": "gpu" if memory in DEVICE_MODES else memory,
         "mode": memory,
-        "queue_owner": "gpu" if memory == "device" else "cpu",
-        "gpu_memory_registered": memory in ("gpu", "device"),
-        "host_posts_and_polls": memory != "device",
+        "queue_storage": {"vram": "gpu", "device": "mapped_host"}.get(memory, "host"),
+        "queue_owner": "gpu" if memory in DEVICE_MODES else "cpu",
+        "gpu_memory_registered": memory in ("gpu", *DEVICE_MODES),
+        "host_posts_and_polls": memory not in DEVICE_MODES,
         "hardware_feedback": False,
         "slot_bytes": 64,
         "handler_median_ns": handlers,
-        "clock": "gpu_globaltimer" if memory == "device" else "client_steady_clock",
+        "clock": "gpu_globaltimer" if memory in DEVICE_MODES else "client_steady_clock",
         "payload_bytes": 1,
         "samples": samples,
         "warmup": 64,
@@ -118,11 +121,11 @@ def measure(client: Peer, server: Peer, memory: str, samples: int) -> dict[str, 
     """Exchange only QP setup, barriers and final timing data over SSH."""
     if (
         client.host == server.host
-        or memory not in ("host", "gpu", "device")
+        or memory not in ("host", "gpu", *DEVICE_MODES)
         or not 1 <= samples <= 100000
     ):
         raise ValueError(
-            "require distinct hosts, host/gpu/device mode and 1..100000 samples"
+            "require distinct hosts, host/gpu/device/vram mode and 1..100000 samples"
         )
     with ExitStack() as stack:
         workers = []
@@ -154,7 +157,7 @@ def measure(client: Peer, server: Peer, memory: str, samples: int) -> dict[str, 
         if any(worker.wait(timeout=10) for worker in workers):
             raise RuntimeError("peer exited unsuccessfully")
         report = _report(memory, samples, times)
-        if memory == "device":
+        if memory in DEVICE_MODES:
             report["verified_device_completions_per_peer"] = {
                 "send": samples + 64,
                 "receive": samples + 64,
@@ -171,7 +174,9 @@ def main() -> None:
             nargs=5,
             metavar=("SSH", "BINARY", "NIC", "GPU", "GID"),
         )
-    parser.add_argument("--memory", choices=("host", "gpu", "device"), required=True)
+    parser.add_argument(
+        "--memory", choices=("host", "gpu", *DEVICE_MODES), required=True
+    )
     parser.add_argument("--samples", type=int, default=1000)
     args = parser.parse_args()
 

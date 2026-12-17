@@ -5,6 +5,9 @@
 #include <cuda.h>
 #include <cuda_runtime.h>
 #include <infiniband/verbs.h>
+#ifdef FQLINK_MLX5
+#include <infiniband/mlx5dv.h>
+#endif
 #include <chrono>
 #include <cstring>
 #include <iostream>
@@ -80,13 +83,24 @@ struct Endpoint {
         if (context) ibv_close_device(context);
     }
 
-    void open(const char *device, bool direct) {
+    void open(const char *device, bool direct, bool vram) {
         int n = 0;
         auto devices = ibv_get_device_list(&n);
         check(devices, "cannot list verbs devices");
         for (int i = 0; i < n; ++i)
             if (std::strcmp(ibv_get_device_name(devices[i]), device) == 0)
+            {
+#ifdef FQLINK_MLX5
+                if (vram) {
+                    mlx5dv_context_attr attr{};
+                    attr.flags = MLX5DV_CONTEXT_FLAGS_DEVX;
+                    context = mlx5dv_open_device(devices[i], &attr);
+                    break;
+                }
+#endif
                 context = ibv_open_device(devices[i]);
+                break;
+            }
         ibv_free_device_list(devices);
         check(context, "cannot open requested verbs device");
         pd = ibv_alloc_pd(context);
@@ -105,6 +119,7 @@ struct Endpoint {
         mr = ibv_reg_mr(pd, buf, sizeof(Buffers), IBV_ACCESS_LOCAL_WRITE);
         check(mr, direct ? "GPU MR registration failed; check peer memory support"
                          : "host MR registration failed");
+        if (vram) return;
         cq = ibv_create_cq(context, 8, nullptr, nullptr, 0);
         check(cq, "cannot create completion queue");
         ibv_qp_init_attr init{};
@@ -116,18 +131,14 @@ struct Endpoint {
         check(qp, "cannot create RC queue pair");
     }
 
-    void connect(int index) {
+    ibv_qp_attr exchange(int index, Word number) {
         ibv_qp_attr a{};
-        a.qp_state = IBV_QPS_INIT;
-        a.port_num = 1;
-        check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX |
-              IBV_QP_PORT | IBV_QP_ACCESS_FLAGS), "QP INIT failed");
         ibv_gid_entry gid{};
         char address[INET6_ADDRSTRLEN]{};
         check(!ibv_query_gid_ex(context, 1, index, &gid, 0) &&
               gid.gid_type == IBV_GID_TYPE_ROCE_V2 &&
               inet_ntop(AF_INET6, gid.gid.raw, address, sizeof(address)), "expected RoCE v2 GID");
-        std::cout << address << ' ' << qp->qp_num << std::endl;
+        std::cout << address << ' ' << number << std::endl;
         std::string peer;
         std::cin >> peer >> a.dest_qp_num;
         a.qp_state = IBV_QPS_RTR;
@@ -140,6 +151,16 @@ struct Endpoint {
         check(std::cin.good() && a.dest_qp_num && a.dest_qp_num <= 0xffffff &&
               inet_pton(AF_INET6, peer.c_str(), a.ah_attr.grh.dgid.raw) == 1,
               "invalid peer endpoint");
+        return a;
+    }
+
+    void connect(int index) {
+        ibv_qp_attr a{};
+        a.qp_state = IBV_QPS_INIT;
+        a.port_num = 1;
+        check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX |
+              IBV_QP_PORT | IBV_QP_ACCESS_FLAGS), "QP INIT failed");
+        a = exchange(index, qp->qp_num);
         check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_AV | IBV_QP_PATH_MTU |
               IBV_QP_DEST_QPN | IBV_QP_RQ_PSN | IBV_QP_MAX_DEST_RD_ATOMIC |
               IBV_QP_MIN_RNR_TIMER), "QP RTR failed; check RoCE routing");
@@ -201,28 +222,37 @@ struct Endpoint {
 
 #ifdef FQLINK_MLX5
 #include "mlx5_device.cuh"
+#include "mlx5_vram.cuh"
 #endif
 
 int main(int argc, char **argv) try {
     if (argc != 8) return 2;
     const std::string role(argv[1]), memory(argv[2]);
     const int index = std::stoi(argv[4]), count = std::stoi(argv[5]);
-    bool device = false;
+    bool device = false, vram = false;
 #ifdef FQLINK_MLX5
-    device = memory == "device";
+    vram = memory == "vram";
+    device = vram || memory == "device";
     if (device) gpu(cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync));
 #endif
     check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
     Endpoint ep;
     ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
-    ep.open(argv[3], memory != "host");
-    ep.connect(index);
+    ep.open(argv[3], memory != "host", vram);
+    if (!vram) ep.connect(index);
 #ifdef FQLINK_MLX5
+    VramQueues queues;
     Mappings maps;
     DeviceQueue queue{};
     if (device) {
-        queue = maps.bind(ep);
+        maps.validate();
+        if (vram) {
+            queue = queues.create(ep, maps);
+            queues.connect(ep, index);
+        } else {
+            queue = maps.bind(ep);
+        }
         if (role == "server") {
             prime<<<1, 1>>>(queue, ep.buf);
             gpu(cudaGetLastError());

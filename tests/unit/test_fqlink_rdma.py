@@ -73,17 +73,24 @@ def test_report_preserves_alternating_handlers() -> None:
             _report("host", 1, values)
 
 
-def test_device_path_requires_both_completion_counts() -> None:
-    _verify_completion("ok device 70000 70064 70064", "device", 70000)
+@pytest.mark.parametrize(
+    "mode,storage,other", [("device", "mapped_host", "vram"), ("vram", "gpu", "device")]
+)
+def test_device_path_requires_both_completion_counts(
+    mode: str, storage: str, other: str
+) -> None:
+    _verify_completion(f"ok {mode} 70000 70064 70064", mode, 70000)
     for line in (
         "ok gpu 70000",
-        "ok device 70000",
-        "ok device 70000 70064 70063",
-        "ok device 70000 4528 4528",
+        f"ok {other} 70000 70064 70064",
+        f"ok {mode} 70000",
+        f"ok {mode} 70000 70064 70063",
+        f"ok {mode} 70000 4528 4528",
     ):
         with pytest.raises(RuntimeError, match="completion"):
-            _verify_completion(line, "device", 70000)
-    result = _report("device", 2, [200, 210])
+            _verify_completion(line, mode, 70000)
+    result = _report(mode, 2, [200, 210])
+    assert result["queue_storage"] == storage
     assert result["queue_owner"] == "gpu"
     assert result["memory"] == "gpu"
     assert result["host_posts_and_polls"] is False
