@@ -44,6 +44,51 @@ class CudaLaunchCosts:
     factor_bridge: tuple[float, ...] = ()
     # Ordered paths, worst median across low-bit subsets of each size.
     factor_chain: tuple[float, ...] = ()
+    factor_ring: tuple[float, ...] = ()
+    factor_mixed: tuple[float, ...] = ()
+    factor_star: tuple[float, ...] = ()
+
+    def factor_counts(
+        self,
+        masks: list[int],
+        quads: bool,
+        starts: list[int] | None = None,
+    ) -> list[int]:
+        """Choose adjacent disjoint factors. A zero mask marks a barrier."""
+        widths = (self.factor_pair, self.factor_triple)
+        if quads and self.factor_quad:
+            widths += (self.factor_quad,)
+        single = [
+            self.matrix_2q[(mask & 7).bit_count()] if mask else 0 for mask in masks
+        ]
+        saving = [0.0] * (len(masks) + 1)
+        counts = [1] * len(masks)
+        for i in reversed(range(len(masks))):
+            saving[i] = saving[i + 1]
+            active = masks[i]
+            if active.bit_count() != 2:
+                continue
+            separate = single[i]
+            for j, timings in enumerate(widths, i + 1):
+                if j == len(masks) or masks[j].bit_count() != 2 or active & masks[j]:
+                    break
+                if starts is not None and starts[j] != starts[i] + j - i:
+                    break
+                active |= masks[j]
+                separate += single[j]
+                # Pair/triple costs use trailing ones. Quads count low wires.
+                low = (
+                    (active & 7).bit_count()
+                    if j == i + 3
+                    else (active ^ (active + 1)).bit_length() - 1
+                )
+                if low >= len(timings):
+                    continue
+                gain = separate - timings[low]
+                if gain >= 0.05 * separate and gain + saving[j + 1] > saving[i]:
+                    saving[i] = gain + saving[j + 1]
+                    counts[i] = j - i + 1
+        return counts
 
     def runtime_tile_us(
         self, width: int, low_bits: int, length: int, dense_two_qubit_gates: int
@@ -211,6 +256,113 @@ _A100_WIDE_MATRICES = {
 }
 
 
+# SM80 scalar factor schedules share the cut planner with Hopper. Keep these
+# timings separate from the general matrix and CUDA Graph admission profiles.
+# Reproduce with benchmarks.statevector_triton_factor_calibration, widths 22-27.
+_A100_FACTORS = {
+    22: CudaLaunchCosts(
+        matrix_1q=(81, 81),
+        matrix_2q=(68, 81, 81),
+        two_local=(77, 106, 141),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(73, 80, 125),
+        factor_triple=(86, 93, 95, 111),
+        factor_quad=(97, 97),
+        phase_layers=True,
+        full_factors=True,
+        independent_tables=False,
+    ),
+    23: CudaLaunchCosts(
+        matrix_1q=(143, 143),
+        matrix_2q=(116, 144, 143),
+        two_local=(126, 169, 242),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(120, 121, 183),
+        factor_triple=(121, 133, 137, 174),
+        factor_quad=(136, 146),
+        phase_layers=True,
+        full_factors=True,
+        independent_tables=True,
+    ),
+    24: CudaLaunchCosts(
+        matrix_1q=(215, 214),
+        matrix_2q=(212, 218, 218),
+        two_local=(223, 263, 357),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(217, 239, 308),
+        factor_triple=(219, 222, 239, 296),
+        factor_quad=(245, 249),
+        phase_layers=True,
+        full_factors=True,
+        independent_tables=True,
+    ),
+    25: CudaLaunchCosts(
+        matrix_1q=(411, 409),
+        matrix_2q=(408, 420, 418),
+        two_local=(418, 483, 677),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(410, 428, 630),
+        factor_triple=(412, 438, 451, 629),
+        factor_quad=(457, 456),
+        phase_layers=True,
+        full_factors=True,
+        independent_tables=True,
+    ),
+    26: CudaLaunchCosts(
+        matrix_1q=(805, 800),
+        matrix_2q=(793, 824, 820),
+        two_local=(811, 930, 1316),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(800, 897, 1177),
+        factor_triple=(808, 864, 874, 1102),
+        factor_quad=(897, 909),
+        phase_layers=True,
+        full_factors=True,
+        independent_tables=True,
+    ),
+    27: CudaLaunchCosts(
+        matrix_1q=(1590, 1582),
+        matrix_2q=(1572, 1632, 1623),
+        two_local=(1597, 1819, 2597),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(1573, 1745, 2220),
+        factor_triple=(1600, 1633, 1834, 2184),
+        factor_quad=(1808, 1721),
+        phase_layers=True,
+        full_factors=True,
+        independent_tables=True,
+    ),
+}
+
+
+@lru_cache(maxsize=16)
+def cuda_ampere_factor_costs(
+    device: torch.device, n_qubits: int
+) -> CudaLaunchCosts | None:
+    """Return the static A100 schedule only for its measured runtime."""
+    if n_qubits in _A100_FACTORS and _matches_profile(device, "NVIDIA A100-SXM4-40GB"):
+        return _A100_FACTORS[n_qubits]
+    return None
+
+
 # Run python -m benchmarks.statevector_triton_factor_calibration N on H800.
 # Each entry is the median across three layouts in the same address-bit bucket.
 _H800_WIDE_MATRICES = {
@@ -259,6 +411,9 @@ _H800_WIDE_MATRICES = {
         factor_quad=(120, 133),
     ),
     25: CudaLaunchCosts(
+        factor_star=(278, 299, 308),
+        factor_mixed=(274, 294, 302),
+        factor_ring=(291, 323, 337),
         factor_chain=(236, 266, 277),
         factor_bridge=(269, 292, 335),
         full_factors=True,
@@ -276,6 +431,9 @@ _H800_WIDE_MATRICES = {
         factor_quad=(221, 215),
     ),
     26: CudaLaunchCosts(
+        factor_star=(544, 615, 683),
+        factor_mixed=(535, 601, 671),
+        factor_ring=(568, 662, 757),
         factor_chain=(464, 547, 641),
         factor_bridge=(516, 554, 586),
         full_factors=True,
@@ -293,6 +451,9 @@ _H800_WIDE_MATRICES = {
         factor_quad=(417, 468),
     ),
     27: CudaLaunchCosts(
+        factor_star=(1074, 1098, 1327),
+        factor_mixed=(1056, 1081, 1310),
+        factor_ring=(1131, 1174, 1425),
         factor_chain=(911, 939, 1185),
         factor_bridge=(1013, 1088, 1288),
         full_factors=True,

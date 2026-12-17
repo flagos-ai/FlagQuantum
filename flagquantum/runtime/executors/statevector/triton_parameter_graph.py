@@ -15,7 +15,6 @@ from flagquantum.simulation.statevector.triton_binding import (
     matrix_binder,
     parameter_slots,
 )
-from flagquantum.simulation.statevector.triton_bound_layers import layer_evolution
 from flagquantum.simulation.statevector.triton_cost import cuda_wide_matrix_costs
 
 
@@ -94,6 +93,10 @@ def prepare_parameter_graph(program: CircuitIR, device: str = "cuda") -> Paramet
             raise ValueError(
                 "Requires the H800 factor profile and highest matmul precision"
             )
+        from flagquantum.simulation.statevector.triton_bound_layers import (
+            layer_evolution,
+        )
+
         buf = torch.tensor(
             [program.instructions[i].params[k] for i, k in slots],
             device=target,

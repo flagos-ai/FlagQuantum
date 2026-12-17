@@ -19,6 +19,7 @@ from .amplitude_tile import (
 from .runtime_tile_aot import (
     _ARTIFACTS,
     _FACTOR_SHARED,
+    _HOPPER_ONLY,
     _SOURCE_FILES,
     BLOCK,
     EXPANSION_BLOCK,
@@ -39,6 +40,10 @@ from .runtime_tile_aot import (
 def _build_artifact(
     directory: Path, kind: ArtifactKind, *, cross_compile: bool = False
 ) -> None:
+    # These paths only have H800 launch profiles. Avoid shipping unused SM80 binaries.
+    hopper_only = kind in _HOPPER_ONLY
+    if hopper_only and not cross_compile:
+        return
     _, _, threads, width = _ARTIFACTS[kind]
     if kind == "phase-rotation":
         from .layers import _phase_rotation
@@ -78,23 +83,39 @@ def _build_artifact(
             num_warps=4,
         )
         expected = ["u64"] * 3 + ["u32"] + ["u64"] * 2
-    elif kind in ("factor-bridge", "factor-chain"):
+    elif kind in (
+        "factor-bridge",
+        "factor-chain",
+        "factor-star",
+        "factor-mixed",
+        "factor-ring",
+    ):
         from .factor_bridge import _apply_factor_bridge
+        from .factor_paths import (
+            _apply_factor_mixed,
+            _apply_factor_ring,
+            _apply_factor_star,
+        )
         from .factor_tile import _apply_factor_chain
 
-        kernel = (
-            _apply_factor_bridge if kind == "factor-bridge" else _apply_factor_chain
-        )
+        kernel = {
+            "factor-bridge": _apply_factor_bridge,
+            "factor-chain": _apply_factor_chain,
+            "factor-star": _apply_factor_star,
+            "factor-mixed": _apply_factor_mixed,
+            "factor-ring": _apply_factor_ring,
+        }[kind]
+        count = 8 if kind == "factor-ring" else 6
         compiled = kernel.warmup(
             torch.uint64,
-            *([torch.float32] * 6),
+            *([torch.float32] * count),
             torch.uint64,
             *pack_quad_bits((23, 7, 19, 11, 5, 3, 24, 13)),
             block=FACTOR_QUAD_BLOCK,
             grid=(1,),
             num_warps=threads // 32,
         )
-        expected = ["u64"] * 8 + ["u32"] * 4 + ["u64"] * 2
+        expected = ["u64"] * (count + 2) + ["u32"] * 4 + ["u64"] * 2
     elif kind == "factor-quad":
         from .factor_quad import _apply_factor_quad
 
@@ -286,7 +307,8 @@ def _build_artifact(
             grid=(1,),
         )
         expected = ["u64"] * 4 + ["u32"] * 4 + ["u64"] * 2
-    _write_artifact(directory, kind, kernel.cache_key, compiled, expected, 80)
+    if not hopper_only:
+        _write_artifact(directory, kind, kernel.cache_key, compiled, expected, 80)
     if cross_compile:
         from triton.backends.compiler import GPUTarget
 

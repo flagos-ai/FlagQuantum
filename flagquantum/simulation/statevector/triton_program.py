@@ -536,35 +536,18 @@ def _factor_steps(
     factor_quads: bool = False,
 ) -> Iterator[tuple[_MatrixStep, int, int]]:
     """Choose adjacent, disjoint two-wire regions with the highest total savings."""
-    widths = ((2, costs.factor_pair), (3, costs.factor_triple))
-    if factor_quads and costs.factor_quad:
-        widths += ((4, costs.factor_quad),)
     kinds: tuple[_MatrixStep, ...] = ("factor_pair", "factor_triple", "factor_quad")
     sequence = tuple(steps)
-    saving = [0.0] * (len(sequence) + 1)
-    counts = [1] * len(sequence)
-    for i in range(len(sequence) - 1, -1, -1):
-        saving[i] = saving[i + 1]
-        for count, timings in widths:
-            window = sequence[i : i + count]
-            if len(window) != count or any(
-                kind != "dense_region" for kind, _, _ in window
-            ):
-                continue
-            start = window[0][1]
-            if window[-1][2] != start + count:
-                continue
-            operands = qubits[start : start + count]
-            factor = _factor_layout_us(operands, n_qubits, timings)
-            if factor is None:
-                continue
-            separate = sum(
-                _factor_single_us(wires, n_qubits, costs) for wires in operands
-            )
-            gain = separate - factor
-            if gain >= 0.05 * separate and gain + saving[i + count] > saving[i]:
-                saving[i] = gain + saving[i + count]
-                counts[i] = count
+    masks = []
+    for kind, start, stop in sequence:
+        if kind == "dense_region" and stop == start + 1 and len(qubits[start]) == 2:
+            a, b = qubits[start]
+            masks.append((1 << (n_qubits - 1 - a)) | (1 << (n_qubits - 1 - b)))
+        else:
+            masks.append(0)
+    counts = costs.factor_counts(
+        masks, factor_quads, [start for _, start, _ in sequence]
+    )
     i = 0
     while i < len(sequence):
         count = counts[i]

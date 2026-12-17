@@ -86,6 +86,12 @@ def test_eight_wire_factors_match_separate_updates(wires) -> None:
         ("factor-pair", ((0, 4), (3, 7))),
         ("factor-triple", ((0, 4), (3, 7), (6, 10))),
         ("factor-quad", ((7, 0), (1, 3), (4, 5), (11, 9))),
+        ("factor-star", ((0, 7), (7, 3), (1, 7), (4, 5), (11, 4), (4, 9))),
+        ("factor-mixed", ((7, 0), (3, 7), (7, 1), (5, 4), (5, 11), (9, 11))),
+        (
+            "factor-ring",
+            ((7, 0), (3, 0), (1, 3), (1, 7), (4, 5), (11, 5), (11, 9), (4, 9)),
+        ),
         ("factor-chain", ((7, 0), (0, 3), (3, 1), (4, 5), (5, 11), (11, 9))),
         ("factor-chain", ((0, 7), (3, 0), (1, 3), (4, 5), (11, 5), (11, 9))),
         ("factor-bridge", ((7, 0), (1, 3), (4, 5), (11, 9), (7, 3), (5, 11))),
@@ -124,8 +130,14 @@ def test_wide_matrix_aot_matches_cuda_runtime(kind, wires) -> None:
         return actual, expected
 
     actual, expected = compare(matrices)
-    if kind in ("factor-bridge", "factor-chain"):
-        # Six unconstrained random matrices amplify the state norm.
+    if kind in (
+        "factor-bridge",
+        "factor-chain",
+        "factor-star",
+        "factor-mixed",
+        "factor-ring",
+    ):
+        # Several unconstrained random matrices amplify the state norm.
         # Check relative error before testing unitary inputs elementwise.
         norm = torch.linalg.vector_norm
         assert norm(actual - expected) < 1e-6 * norm(expected)

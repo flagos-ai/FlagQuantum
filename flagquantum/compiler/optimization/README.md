@@ -72,3 +72,9 @@ The [bounded commutation pair experiment](../../../docs/development/COMPILER_BOU
 was withdrawn after its first complete-workflow resource control failed the
 prospective improvement threshold. The retained regressions protect partition
 semantics without requiring a cache.
+
+During built-in fixed-point optimization, the two-qubit fold indexes open
+pairs by wire and remembers blocks that could not be shortened in the previous
+round. Keys preserve gate order, operand positions and exact scalar spellings.
+Matrices and tensor parameters bypass reuse. No result survives the optimization
+call, and admitted passes disable reuse across rounds.

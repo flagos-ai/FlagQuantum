@@ -80,8 +80,10 @@ from __future__ import annotations
 
 import cmath
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from importlib import import_module
 from typing import Any, Protocol, cast
 
@@ -610,6 +612,20 @@ def _declines_vocabulary(instructions: Sequence[Instruction], opcode: str) -> bo
     return any(canonical_opcode(item.name) != opcode for item in instructions)
 
 
+# Preserve the declared preference order. These matrices are private comparison
+# targets only, never returned to callers or handed to a product implementation.
+_FIXED_TARGETS = tuple(
+    (name, _fixed_matrix(name))
+    for name in _FAMILIES
+    if not OPERATOR_SCHEMAS[name].parameters
+)
+_ROTATION_TARGETS = tuple(
+    (name, OPERATOR_SCHEMAS[name].parameters[0])
+    for name in _FAMILIES
+    if OPERATOR_SCHEMAS[name].parameters
+)
+
+
 def _replacement(
     instructions: Sequence[Instruction],
     *,
@@ -641,15 +657,11 @@ def _replacement(
         return ()
     if len(instructions) == 1:
         return None
-    for opcode in _FAMILIES:
+    for opcode, target in _FIXED_TARGETS:
+        if abs(product[0][0] - target[0][0]) <= _MATCH_EPS and _same(product, target):
+            return (Instruction(opcode, pair, metadata=metadata),)
+    for opcode, parameter in _ROTATION_TARGETS:
         if _declines_vocabulary(instructions, opcode):
-            continue
-        schema = get_operator_schema(opcode)
-        if schema is None:  # pragma: no cover - the assertion above guards this
-            continue
-        if not schema.parameters:
-            if _same(product, _fixed_matrix(opcode)):
-                return (Instruction(opcode, pair, metadata=metadata),)
             continue
         for theta in (
             _principal_angle(opcode, product) + step * 2.0 * math.pi
@@ -660,7 +672,7 @@ def _replacement(
                     Instruction(
                         opcode,
                         pair,
-                        params={schema.parameters[0]: theta},
+                        params={parameter: theta},
                         metadata=metadata,
                     ),
                 )
@@ -704,6 +716,29 @@ def _two_qubit_sub_runs(
 
 
 _BlockKey = tuple[tuple[str, tuple[int, ...], tuple[tuple[str, str], ...]], ...]
+
+
+@dataclass
+class _BlockMisses:
+    previous: set[_BlockKey] | None
+
+
+_BLOCK_MISSES: ContextVar[_BlockMisses | None] = ContextVar(
+    "flagquantum_two_qubit_misses", default=None
+)
+
+
+@contextmanager
+def _reuse_block_misses() -> Iterator[None]:
+    """Keep only the previous traversal's immutable negative keys."""
+    memo = _BlockMisses(set())
+    token = _BLOCK_MISSES.set(memo)
+    try:
+        yield
+    finally:
+        # A copied context must not retain or repopulate the set.
+        memo.previous = None
+        _BLOCK_MISSES.reset(token)
 
 
 def _block_key(
@@ -768,6 +803,7 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
 
     output: list[Instruction] = []
     open_blocks: dict[tuple[int, ...], list[int]] = {}
+    owner: dict[int, tuple[int, ...]] = {}
     closed_blocks: list[tuple[tuple[int, ...], list[int]]] = []
     #: Output indices already owned by a block, open or closed. Membership is
     #: exclusive because two blocks that both fold through one instruction would each
@@ -783,16 +819,20 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
         own arrival.
         """
 
-        arriving = set(touched)
-        for pair in [p for p in open_blocks if p != keep and arriving & set(p)]:
-            closed_blocks.append((pair, open_blocks.pop(pair)))
+        for wire in touched:
+            pair = owner.get(wire)
+            if pair is not None and pair != keep:
+                closed_blocks.append((pair, open_blocks.pop(pair)))
+                for member in pair:
+                    owner.pop(member, None)
 
     for instruction in ir:
-        joining: tuple[int, ...] | None = None
-        for pair in open_blocks:
-            if _joins_pair(instruction, pair):
-                joining = pair
-                break
+        # Open pairs are disjoint. Any legal join must own the first wire,
+        # including for an ordered two-wire gate.
+        wires = instruction.wires
+        joining = owner.get(wires[0]) if wires else None
+        if joining is not None and not _joins_pair(instruction, joining):
+            joining = None
         close_interfering(instruction.wires, joining)
         if joining is not None:
             open_blocks[joining].append(len(output))
@@ -809,6 +849,8 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
             members.reverse()
             members.append(len(output))
             open_blocks[pair] = members
+            for wire in pair:
+                owner[wire] = pair
             claimed.update(members)
         output.append(instruction)
     for pair, members in open_blocks.items():
@@ -819,6 +861,9 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     # Reuse the exact solver result only within this pass; no program, mutable
     # parameter or matrix survives into a later compilation through this cache.
     replacements: dict[_BlockKey, tuple[Instruction, ...] | None] = {}
+
+    memo = _BLOCK_MISSES.get()
+    previous = memo.previous if memo is not None else None
 
     def solve(
         positions: Sequence[int], pair: tuple[int, ...]
@@ -833,6 +878,9 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
             return tuple(
                 replace(item, wires=pair, metadata=metadata) for item in cached
             )
+        if previous and key is not None and key in previous:
+            replacements[key] = None
+            return None
         result = _replacement(instructions, pair=pair, metadata=metadata)
         if key is not None:
             replacements[key] = result
@@ -854,6 +902,8 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
             narrower = solve(run, pair)
             if narrower is not None:
                 _write_replacement(replaced, run, narrower)
+    if memo is not None and memo.previous is not None:
+        memo.previous = {key for key, value in replacements.items() if value is None}
     return replace(
         ir,
         instructions=tuple(item for item in replaced if item is not None),

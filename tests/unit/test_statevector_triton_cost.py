@@ -527,3 +527,19 @@ def test_offline_cost_lookup_skips_device_properties_without_a_driver(monkeypatc
     device = torch.device("cuda:0")
     assert triton_cost.cuda_launch_costs.__wrapped__(device, 26) is None
     assert triton_cost.cuda_wide_matrix_costs.__wrapped__(device, 28) is None
+
+
+def test_factor_masks_preserve_gaps_and_barriers() -> None:
+    costs = triton_cost._H800_WIDE_MATRICES[27]
+    wires = ((0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11))
+    steps = (
+        ("dense_region", 0, 1),
+        ("dense_region", 2, 3),
+        ("matrix", 3, 4),
+        ("dense_region", 4, 5),
+        ("dense_region", 5, 6),
+    )
+    packed = triton_program._factor_steps(
+        iter(steps), wires, 27, costs, factor_quads=True
+    )
+    assert tuple(packed) == steps[:3] + (("factor_pair", 4, 6),)

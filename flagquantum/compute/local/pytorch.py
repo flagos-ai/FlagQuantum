@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from time import perf_counter
 from typing import Protocol
 
@@ -346,6 +346,53 @@ _CUDA_GRAPH_PAGEABLE_COPY = (
     "Cannot copy between CPU and CUDA tensors during CUDA graph capture "
     "unless the CPU tensor is pinned."
 )
+
+
+def _can_prepare_cuda(index: int) -> bool:
+    return (
+        not torch.cuda.memory_reserved(index)
+        and not torch.cuda.is_current_stream_capturing()
+    )
+
+
+def start_cuda_context(device: str) -> Thread | None:
+    """Overlap first context creation with planning on an explicit CUDA route."""
+    try:
+        target = torch.device(device)
+        if target.type != "cuda":
+            return None
+        cold = not torch.cuda.is_initialized()
+        if cold:
+            # The caller's implicit device cannot be inferred by another thread.
+            if target.index is None or torch.version.cuda is None:
+                return None
+            current = target.index
+        else:
+            current = torch.cuda.current_device()
+            if target.index not in (None, current) or not _can_prepare_cuda(current):
+                return None
+    except (ValueError, RuntimeError, AssertionError):
+        return None
+
+    def prepare() -> None:
+        try:
+            if cold and (
+                not torch.cuda.is_available()
+                or torch.cuda.current_device() != current
+                or not _can_prepare_cuda(current)
+            ):
+                return
+            torch.empty(1, dtype=torch.uint8, device=torch.device("cuda", current))
+        except (RuntimeError, AssertionError):
+            # The normal execution path owns device and memory diagnostics.
+            return
+
+    worker = Thread(target=prepare, name="FlagQuantum-CUDA")
+    try:
+        worker.start()
+    except RuntimeError:
+        return None
+    return worker
 
 
 def cuda_current_stream(device: torch.device) -> torch.cuda.Stream:

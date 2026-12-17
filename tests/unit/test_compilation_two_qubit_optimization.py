@@ -694,3 +694,42 @@ def test_the_whole_pipeline_agrees_with_the_pass_alone_on_the_declared_group() -
         if len(shipped.instructions) < len(source.instructions):
             fired += 1
     assert fired > 0
+
+
+def test_block_misses_track_scalar_changes_and_expire_after_optimization() -> None:
+    from flagquantum.compiler.optimization.two_qubit_optimization import (
+        _reuse_block_misses,
+    )
+
+    def circuit(angle: float) -> CircuitIR:
+        return CircuitIR(2, (_instruction("cry", angle=angle),))
+
+    with patch(
+        "flagquantum.compiler.optimization.two_qubit_optimization._replacement",
+        wraps=_replacement,
+    ) as solver:
+        with _reuse_block_misses():
+            for _ in range(2):
+                source = circuit(0.7)
+                assert collapse_two_qubit_blocks(source) == source
+            assert solver.call_count == 1
+            assert not collapse_two_qubit_blocks(circuit(0.0)).instructions
+            collapse_two_qubit_blocks(circuit(0.7))
+            assert solver.call_count == 3
+        collapse_two_qubit_blocks(circuit(0.7))
+        assert solver.call_count == 4
+
+
+def test_cross_pair_gate_closes_both_owners_and_keeps_disjoint_pair() -> None:
+    left = _instruction("cx", (0, 1))
+    right = _instruction("cx", (2, 3))
+    untouched = _instruction("cx", (5, 4))
+    bridge = _instruction("cx", (1, 2))
+    source = CircuitIR(6, (left, right, untouched, bridge, left, right, untouched))
+    assert collapse_two_qubit_blocks(source).instructions == (
+        left,
+        right,
+        bridge,
+        left,
+        right,
+    )

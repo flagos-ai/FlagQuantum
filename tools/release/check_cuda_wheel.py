@@ -7,7 +7,6 @@ import os
 import sys
 from pathlib import Path
 from time import perf_counter
-from typing import get_args
 from unittest.mock import patch
 
 import torch
@@ -74,6 +73,10 @@ def main() -> None:
     # both targets package the same kernel sources and the expected ABI.
     directory = Path(aot.__file__).with_name("_cuda_aot")
     for kind in aot._ARTIFACTS:
+        if kind in aot._HOPPER_ONLY:
+            if not aot._source_binary(directory, kind, 90):
+                raise RuntimeError(f"Missing or invalid SM90 artifact for {kind}")
+            continue
         manifest = json.loads(
             (directory / f"{aot._artifact_name(kind, 80)}.json").read_text()
         )
@@ -85,11 +88,14 @@ def main() -> None:
             raise RuntimeError(f"Missing or invalid SM90 artifact for {kind}")
 
     # Exercise the runtime's source, ABI, digest and driver checks for every family.
-    wide = get_args(aot.WideArtifactKind)
+    arch = aot._device_arch(device)
+    if arch is None:
+        raise RuntimeError("Unsupported CUDA wheel test device")
+    wide = aot.wide_artifact_kinds(arch)
     if aot.wide_matrix_aot_functions(device, wide) is None:
         raise RuntimeError("Cannot load packaged matrix and factor kernels")
     for kind, (_, _, _, width) in aot._ARTIFACTS.items():
-        if kind in wide:
+        if kind in wide or kind in aot._HOPPER_ONLY:
             continue
         if kind in ("product-prefix", "wide-product-prefix"):
             function = aot.indexed_product_aot_function(

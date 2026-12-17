@@ -97,16 +97,16 @@ def test_packaged_wide_launch_without_triton_import():
     root = aot._artifact_directory(os.environ["FQ_TRITON_AOT_DIRECTORY"])
     if arch is None or any(
         aot._source_binary(root, k, arch) is None
-        for k in (*get_args(aot.WideArtifactKind), "product-expansion")
+        for k in (*aot.wide_artifact_kinds(arch), "product-expansion")
     ):
         pytest.skip("requires source-verified offline kernels")
     script = dedent("""
         import sys
         import torch
-        from typing import get_args
         from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
         device=torch.device("cuda:0")
-        funcs=aot.wide_matrix_aot_functions(device,get_args(aot.WideArtifactKind))
+        kinds=aot.wide_artifact_kinds(aot._device_arch(device))
+        funcs=aot.wide_matrix_aot_functions(device,kinds)
         assert funcs and aot.product_expansion_aot_function(device)
         state=torch.ones((1,1<<16),device=device,dtype=torch.complex64)
         identity=torch.eye(4,device=device,dtype=torch.complex64)
@@ -119,3 +119,111 @@ def test_packaged_wide_launch_without_triton_import():
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=90
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_hopper_only_tiles_are_packaged_for_sm90() -> None:
+    hopper = set(aot.wide_artifact_kinds(90))
+    assert hopper == set(get_args(aot.WideArtifactKind))
+    assert hopper - set(aot.wide_artifact_kinds(80)) == {
+        "factor-star",
+        "factor-mixed",
+        "factor-ring",
+    }
+
+
+def test_ampere_factor_costs_do_not_enable_hopper_replay(monkeypatch):
+    from flagquantum.simulation.statevector import triton_cost as cost
+
+    monkeypatch.setattr(
+        cost, "_matches_profile", lambda _, model: model == "NVIDIA A100-SXM4-40GB"
+    )
+    # Exercise uncached selectors so a synthetic profile never escapes the test.
+    factors = cost.cuda_ampere_factor_costs.__wrapped__
+    wide = cost.cuda_wide_matrix_costs.__wrapped__
+    assert factors(DEVICE, 21) is None
+    assert factors(DEVICE, 28) is None
+    for n in range(22, 28):
+        profile = factors(DEVICE, n)
+        assert profile.phase_layers and profile.full_factors
+        assert profile.independent_tables == (n >= 23)
+        assert not (profile.factor_star or profile.factor_mixed or profile.factor_ring)
+        assert profile.factor_counts([24, 96, 384, 1536], True)[0] == 4
+        assert wide(DEVICE, n) is None
+    monkeypatch.setattr(cost, "_matches_profile", lambda *_: False)
+    assert factors(DEVICE, 25) is None
+
+
+def test_compact_product_precedes_ampere_factors(monkeypatch):
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction
+    from flagquantum.runtime.executors.statevector import triton_local as local
+
+    prefix = tuple(Instruction("h", (q,)) for q in range(24))
+    tail = (Instruction("cx", (0, 1)), Instruction("cz", (1, 2))) * 8
+    expected = torch.ones(1)
+    monkeypatch.setattr(local, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(local, "cuda_launch_costs", lambda *_: object())
+    monkeypatch.setattr(
+        local, "cuda_ampere_factor_costs", lambda *_: pytest.fail("factor search")
+    )
+    monkeypatch.setattr(local, "cuda_wide_matrix_costs", lambda *_: None)
+
+    def compact(word, remaining, n, target):
+        assert len(word) == 24 and remaining == tail
+        return object()
+
+    monkeypatch.setattr(local, "prepare_product_subsystem", compact)
+    monkeypatch.setattr(local, "materialize_product_subsystem", lambda *_: expected)
+    assert (
+        local.execute_local_triton(
+            CircuitIR(24, prefix + tail), device="cuda:0", precision="complex64"
+        )
+        is expected
+    )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_ampere_public_run_with_empty_cache(tmp_path):
+    from flagquantum.simulation.statevector.triton_cost import cuda_ampere_factor_costs
+
+    if not torch.cuda.is_available() or cuda_ampere_factor_costs(DEVICE, 22) is None:
+        pytest.skip("requires the A100-SXM4-40GB profile")
+    root = aot._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
+    if any(
+        aot._source_binary(root, kind, 80) is None
+        for kind in aot.wide_artifact_kinds(80)
+    ):
+        pytest.skip("requires the source-verified SM80 bundle")
+    script = dedent("""
+        import sys
+        import flagquantum as fq
+        import torch
+
+        c = fq.Circuit(22, dtype=torch.complex64)
+        for q in range(22):
+            c.h(q)
+        for q in range(0,22,2):
+            c.cx(q,q+1)
+        for q in range(1,21,2):
+            c.cz(q,q+1)
+        options = fq.ExecutionOptions(backend="triton", device="cuda:0",
+                                      method="statevector", require_gradients=False)
+        state = fq.run(c,options=options).statevector().flatten()
+        # CNOT preserves the uniform superposition. Each CZ adds a sign.
+        indices = torch.arange(1 << 22, device=state.device)
+        parity = torch.zeros_like(indices)
+        for q in range(1,21,2):
+            parity ^= ((indices >> (20-q)) & 3) == 3
+        expected = ((1-2*parity) / 2048).to(state.dtype)
+        torch.testing.assert_close(state,expected,atol=1e-8,rtol=1e-5)
+        assert "triton" not in sys.modules
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, "TRITON_CACHE_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not list(tmp_path.rglob("*.cubin"))

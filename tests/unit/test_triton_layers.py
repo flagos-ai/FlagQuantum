@@ -186,6 +186,10 @@ def test_cut_bounds_and_fallback():
     from flagquantum.simulation.statevector.triton_cut import _choose_split, _Partition
 
     line = tuple(Instruction("cx", (i, i + 1)) for i in range(27))
+    assert _choose_split(line[:23] * 4, 24) == _Partition(12)
+    assert _choose_split(line[:22] * 4, 23) == _Partition(11)
+    assert _choose_split(line[:21] * 4, 22) is None
+    assert _choose_split(line[:23] * 53, 24) is None
     assert _choose_split(line * 9, 28) == _Partition(14)
     assert _choose_split(line * 12, 28) is None
     assert _choose_split(line[:-1] * 8, 28) is None
@@ -568,6 +572,14 @@ def test_parity_index_rebinds_more_than_eight_local_edges():
         )
 
 
+def _policy_groups(steps, policy):
+    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+
+    _, plan = cut._fusion_plans(steps, _H800_WIDE_MATRICES[27], (policy,))[policy]
+    return [tuple(steps[i] for i in indices) for _, indices, _ in plan]
+
+
 @pytest.mark.parametrize("reserve", [False, True])
 def test_bridge_frontier_respects_each_wire_and_single_qubit_barriers(reserve):
     from flagquantum.simulation.statevector import triton_cut as cut
@@ -581,7 +593,7 @@ def test_bridge_frontier_respects_each_wire_and_single_qubit_barriers(reserve):
             for i in range(125)
         )
         steps = tuple(cut._Step(2, bits, i, False) for i, bits in enumerate(pairs))
-        groups = list(cut._bridge_order(steps, cut._frontier(steps), reserve=reserve))
+        groups = _policy_groups(steps, "reserve" if reserve else "greedy")
         flat = [s for group in groups for s in group]
         assert sorted(s.offset for s in flat) == list(range(len(steps)))
         assert any(len(g) == 6 for g in groups)
@@ -612,14 +624,13 @@ def test_bridge_can_wait_for_a_disjoint_path_in_the_next_layer():
         (7, 9),
     ]
     steps = tuple(cut._Step(2, bits, i, False) for i, bits in enumerate(pairs))
-    frontier = cut._frontier(steps)
-    greedy = list(cut._bridge_order(steps, frontier))
+    greedy = _policy_groups(steps, "greedy")
     assert all(len(group) < 6 for group in greedy)
-    first, second = cut._bridge_order(steps, frontier, reserve=True)
+    first, second = _policy_groups(steps, "reserve")
     assert {s.offset for s in first} == {2, 3, 4, 5}
     assert {s.offset for s in second[:4]} == {0, 1, 7, 8}
     assert {s.offset for s in second[4:]} == {6, 9}
-    assert list(cut._bridge_order(steps, frontier)) == greedy
+    assert _policy_groups(steps, "greedy") == greedy
 
 
 def test_bridge_uses_live_artifacts_and_costs(monkeypatch):
@@ -640,17 +651,17 @@ def test_bridge_uses_live_artifacts_and_costs(monkeypatch):
     monkeypatch.setattr(cut, "cuda_wide_matrix_costs", lambda *_: costs)
     monkeypatch.setattr(aot, "wide_matrix_aot_functions", lambda *_: {})
     attempts = []
-    planner = cut._bridge_plan
+    planner = cut._fusion_plans
 
-    def trace(steps, costs, frontier, *, reserve, chains=False):
-        attempts.append(reserve)
-        return planner(steps, costs, frontier, reserve=reserve, chains=chains)
+    def trace(steps, costs, policies, limit):
+        attempts.append(policies)
+        return planner(steps, costs, policies, limit)
 
-    monkeypatch.setattr(cut, "_bridge_plan", trace)
+    monkeypatch.setattr(cut, "_fusion_plans", trace)
     cut._suffix_choices.cache_clear()
     try:
         fast = cut._suffix(steps, 27, target)
-        assert attempts == [False]
+        assert attempts == [("greedy", "reserve", "chain", "extended")]
         assert all(k == "factor-bridge" for k, _, _ in fast)
         monkeypatch.setattr(aot, "wide_matrix_aot_functions", lambda *_: None)
         fallback = cut._suffix(steps, 27, target)
@@ -659,7 +670,7 @@ def test_bridge_uses_live_artifacts_and_costs(monkeypatch):
         cut._suffix_choices.cache_clear()
         monkeypatch.setattr(aot, "wide_matrix_aot_functions", lambda *_: {})
         assert cut._suffix(steps, 27, target) == fallback
-        assert attempts == [False, False, True, False]
+        assert attempts == [("greedy", "reserve", "chain", "extended")] * 2
     finally:
         cut._suffix_choices.cache_clear()
 
@@ -688,7 +699,7 @@ def test_ordered_chain_respects_pending_dependencies() -> None:
 
     def schedule(pairs):
         steps = tuple(cut._Step(2, b, i, False) for i, b in enumerate(pairs))
-        groups = list(cut._bridge_order(steps, cut._frontier(steps), chains=True))
+        groups = _policy_groups(steps, "chain")
         for wire in range(12):
             assert [s for g in groups for s in g if wire in s.bits] == [
                 s for s in steps if wire in s.bits
@@ -738,3 +749,204 @@ def test_chain_schedule_requires_live_artifact(monkeypatch) -> None:
         assert fallback and all(kind != "factor-chain" for kind, _, _ in fallback)
     finally:
         cut._suffix_choices.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "kind"),
+    [
+        ([(4, 3), (3, 5), (6, 3)], [(7, 8), (9, 8), (8, 10)], "factor-star"),
+        ([(4, 3), (5, 4), (6, 5)], [(7, 8), (9, 8), (8, 10)], "factor-mixed"),
+        (
+            [(4, 3), (5, 4), (6, 5), (3, 6)],
+            [(7, 8), (9, 8), (9, 10), (7, 10)],
+            "factor-ring",
+        ),
+    ],
+)
+def test_extended_tile_order_and_orientation(left, right, kind) -> None:
+    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+
+    steps = tuple(cut._Step(2, pair, i, False) for i, pair in enumerate(left + right))
+    costs = _H800_WIDE_MATRICES[27]
+    price, plan = cut._fusion_plans(steps, costs, ("extended",))["extended"]
+    assert len(plan) == 1
+    name, offsets, _ = plan[0]
+    assert name == kind
+    assert price == getattr(costs, kind.replace("-", "_"))[0]
+    assert sorted(offsets) == list(range(len(steps)))
+    for bit in range(3, 11):
+        assert [i for i in offsets if bit in steps[i].bits] == [
+            s.offset for s in steps if bit in s.bits
+        ]
+
+
+def test_ring_cannot_cross_an_intervening_gate() -> None:
+    from flagquantum.simulation.statevector import triton_cut as cut
+
+    pairs = [(3, 4), (4, 5), (5, 6), (3,), (6, 3), (7, 8), (8, 9), (9, 10), (10, 7)]
+    steps = tuple(cut._Step(2, pair, i, False) for i, pair in enumerate(pairs))
+    groups = _policy_groups(steps, "extended")
+    assert len(groups[0]) == 6
+    assert [s.offset for group in groups for s in group if 3 in s.bits] == [0, 3, 4]
+
+
+def test_ring_keeps_previous_schedule_for_older_packages(monkeypatch) -> None:
+    import torch
+
+    from flagquantum.simulation.kernels.triton.statevector import (
+        runtime_tile_aot as aot,
+    )
+    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+
+    pairs = [(3, 4), (4, 5), (5, 6), (6, 3), (7, 8), (8, 9), (9, 10), (10, 7)] * 5
+    steps = tuple(cut._Step(2, pair, i, False) for i, pair in enumerate(pairs))
+    device = torch.device("cuda:0")
+    monkeypatch.setattr(
+        cut, "cuda_wide_matrix_costs", lambda *_: _H800_WIDE_MATRICES[27]
+    )
+    monkeypatch.setattr(aot, "wide_matrix_aot_functions", lambda *_: {})
+    cut._suffix_choices.cache_clear()
+    try:
+        fast = cut._suffix(steps, 27, device)
+        assert fast and all(k == "factor-ring" for k, _, _ in fast)
+        monkeypatch.setattr(
+            aot,
+            "wide_matrix_aot_functions",
+            lambda _, kinds: None if "factor-ring" in kinds else {},
+        )
+        fallback = cut._suffix(steps, 27, device)
+        assert fallback and any(k == "factor-chain" for k, _, _ in fallback)
+    finally:
+        cut._suffix_choices.cache_clear()
+
+
+def test_fusion_search_prices_shared_prefix_once(monkeypatch) -> None:
+    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+
+    costs = _H800_WIDE_MATRICES[27]
+    steps = tuple(cut._Step(2, (4, 5), i, False) for i in range(40))
+    calls = []
+    price = cut._priced_pass
+
+    def record(group, costs):
+        calls.append(group)
+        return price(group, costs)
+
+    monkeypatch.setattr(cut, "_priced_pass", record)
+    plans = cut._fusion_plans(steps, costs, tuple(cut._REQUIRED))
+    assert len(calls) == len(steps)
+    assert len(plans) == 4 and len(set(plans.values())) == 1
+
+
+def test_shared_search_matches_isolated_policies() -> None:
+    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+
+    costs = _H800_WIDE_MATRICES[27]
+    rng = np.random.default_rng(312)
+    for _ in range(16):
+        pairs = [(3, 4), (4, 5), (5, 6), (6, 3), (7, 8), (8, 9), (9, 10), (10, 7)]
+        pairs.extend(
+            tuple(map(int, rng.choice(27, 1 if i % 13 == 0 else 2, replace=False)))
+            for i in range(140)
+        )
+        steps = tuple(cut._Step(2, bits, i, False) for i, bits in enumerate(pairs))
+        plans = cut._fusion_plans(steps, costs, tuple(cut._REQUIRED))
+        for policy, result in plans.items():
+            assert result == cut._fusion_plans(steps, costs, (policy,))[policy]
+
+
+@pytest.mark.parametrize("length", [1200, 1201, 2401, 6001])
+def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
+    import torch
+
+    from flagquantum.core.ir.circuit import Instruction
+    from flagquantum.simulation.kernels.triton.statevector import (
+        runtime_tile_aot as aot,
+    )
+    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton_cost import _A100_FACTORS
+
+    # Use the real lowering with repeated CX pairs and a noncommuting final X.
+    device = torch.device("cpu")
+    gates = (
+        (Instruction("x", (1,)),)
+        + (Instruction("cx", (0, 1)),) * (length - 2)
+        + (Instruction("x", (0,)),)
+    )
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _: (1 << 32, 1 << 32))
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _: 0)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _: 0)
+    monkeypatch.setattr(cut, "cuda_ampere_factor_costs", lambda *_: _A100_FACTORS[22])
+    monkeypatch.setattr(cut, "cuda_wide_matrix_costs", lambda *_: None)
+    monkeypatch.setattr(
+        aot, "wide_matrix_aot_functions", lambda _, kinds: dict.fromkeys(kinds)
+    )
+    calls = []
+
+    def launch(fn, kind, state, matrices, bits):
+        calls.append(kind)
+        dim = 1 << len(bits)
+        return (
+            matrices[0][: dim * dim]
+            .reshape(dim, dim)
+            .matmul(state.reshape(dim, -1))
+            .reshape(1, -1)
+        )
+
+    monkeypatch.setattr(aot, "launch_wide_matrix_aot", launch)
+    result = cut.try_full_factors(gates, 22, device)
+    assert calls == ["grouped-matrix"] * (length // 1200) + ["matrix1"] * (
+        length % 1200
+    )
+    assert result[0, 3 << 20] == 1
+    assert torch.count_nonzero(result) == 1
+    if length == 1201:
+        monkeypatch.setattr(
+            aot,
+            "wide_matrix_aot_functions",
+            lambda _, kinds: None if "matrix1" in kinds else dict.fromkeys(kinds),
+        )
+        assert cut.try_full_factors(gates, 22, device) is None
+
+
+@pytest.mark.parametrize("n", [23, 24, 27, 30])
+def test_temporal_bitsets_match_forward_dependency_scan(n):
+    from flagquantum.simulation.statevector import triton_cut as cut
+
+    rng = np.random.default_rng(314 + n)
+    edges = tuple(
+        tuple(map(int, pair))
+        for _ in range(9)
+        for pair in rng.permutation(n)[: n - n % 2].reshape(-1, 2)
+    )
+    windows = (n, 2 * n, 3 * n)
+    best = None
+    maximum = n // 2
+    for end in windows:
+        for weight, mask in cut._balanced_masks(n, edges[:end]):
+            left = {w for w in range(n) if mask & (1 << w)}
+            assert n - 1 not in left
+            assert weight == sum((a in left) != (b in left) for a, b in edges[:end])
+            for limit in range(4, 9):
+                blocked = set()
+                branches = compact = 0
+                for a, b in edges:
+                    crossing = (a in left) != (b in left)
+                    if a in blocked or b in blocked or (crossing and branches == limit):
+                        blocked.update((a, b))
+                    else:
+                        compact += 1
+                        branches += crossing
+                permuted = left != set(range(len(left)))
+                saved = compact - 4 * permuted - (1 << branches) / 16
+                if saved > maximum:
+                    maximum = saved
+                    best = left, limit
+    plan = cut._score_windows(n, edges, windows, n // 2)
+    assert plan is not None
+    positions = plan.positions or tuple(range(n))
+    assert ({w for w, p in enumerate(positions) if p < plan.split}, plan.limit) == best

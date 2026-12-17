@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import fields, replace
 from typing import Any
 
@@ -111,7 +112,11 @@ def _optimize_to_fixed_point(
     sequence = (*stages, *admitted)
     if not sequence:
         return _with_recorded_level(ir, optimization_level)
-    with _reuse_commutation_analysis():
+    with _reuse_commutation_analysis(), ExitStack() as scope:
+        if "collapse_two_qubit_blocks" in stages and not admitted:
+            from .two_qubit_optimization import _reuse_block_misses
+
+            scope.enter_context(_reuse_block_misses())
         optimized = PassManager(
             _registry_admitting(passes, registry_factory=registry_factory)
         ).to_fixed_point(ir, sequence)

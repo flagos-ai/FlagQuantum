@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from functools import lru_cache
 from math import isqrt
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 
@@ -46,13 +46,13 @@ from .execution_plan_contract import (
     validate_plan_replay_environment,
 )
 from .measurements import validate_measurements
-from .target_capability_matching import (
-    CandidateProvenance,
-    RouteIntent,
-    TargetCapabilityCandidate,
-    TargetCapabilityDecision,
-    match_target_capability_candidates,
-)
+
+if TYPE_CHECKING:
+    from .target_capability_matching import (
+        RouteIntent,
+        TargetCapabilityCandidate,
+        TargetCapabilityDecision,
+    )
 
 _LOCAL_CPU_REQUIREMENTS = RequirementSet(
     requirements=(
@@ -124,6 +124,8 @@ def match_execution_plan_target_candidates(
 ) -> TargetCapabilityDecision:
     """Match candidates after adding the plan's mandatory effective precision."""
 
+    from .target_capability_matching import match_target_capability_candidates
+
     if route_intent is not None and route_intent.effective_precision != plan.precision:
         raise ValueError(
             "route_intent.effective_precision must match ExecutionPlan.precision"
@@ -145,6 +147,13 @@ def _require_local_cpu_capabilities(
     precision: str,
 ) -> None:
     """Validate each process-stable local CPU route once."""
+
+    from .target_capability_matching import (
+        CandidateProvenance,
+        RouteIntent,
+        TargetCapabilityCandidate,
+        match_target_capability_candidates,
+    )
 
     snapshot = probe_local_cpu_target_capabilities(precision)
     requirements = _effective_precision_requirements(precision, _LOCAL_CPU_REQUIREMENTS)

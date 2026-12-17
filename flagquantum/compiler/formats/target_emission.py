@@ -6,16 +6,16 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ...errors import CompilationError
 from ..lowering.schedule_legalization import (
     ScheduleLegalizationError,
     schedule_circuit_dependencies,
 )
-from ..lowering.target_legalization import TargetLegalizationResult
-from .openqasm import emit_openqasm
-from .qcis import emit_qcis
-from .qir import emit_qir
+
+if TYPE_CHECKING:
+    from ..lowering.target_legalization import TargetLegalizationResult
 
 
 class TargetEmissionError(CompilationError):
@@ -48,6 +48,8 @@ class TargetEmissionResult:
 
 
 def _emit_openqasm2(program: object) -> str:
+    from .openqasm import emit_openqasm
+
     return emit_openqasm(
         program,
         version=2.0,
@@ -56,6 +58,8 @@ def _emit_openqasm2(program: object) -> str:
 
 
 def _emit_openqasm3(program: object) -> str:
+    from .openqasm import emit_openqasm
+
     return emit_openqasm(
         program,
         version=3.0,
@@ -63,7 +67,15 @@ def _emit_openqasm3(program: object) -> str:
     )
 
 
+def _emit_qcis(program: object) -> str:
+    from .qcis import emit_qcis
+
+    return emit_qcis(program)
+
+
 def _emit_qir(program: object) -> str:
+    from .qir import emit_qir
+
     return emit_qir(program, result_qubits=_allocated_result_wires(program))
 
 
@@ -96,7 +108,7 @@ EMISSION_PROFILES = {
         name="qcis-1.0",
         backend="qcis",
         media_type="text/x-qcis;version=1.0;charset=utf-8",
-        emitter=emit_qcis,
+        emitter=_emit_qcis,
     ),
     "qir-2.0": TargetEmissionProfile(
         name="qir-2.0",
@@ -181,6 +193,8 @@ def _emit_target(
     profile: str,
     fresh_circuit_hash: str | None = None,
 ) -> TargetEmissionResult:
+
+    from ..lowering.target_legalization import TargetLegalizationResult
 
     if not isinstance(result, TargetLegalizationResult):
         raise TypeError("target emission requires a TargetLegalizationResult")

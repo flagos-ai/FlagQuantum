@@ -272,6 +272,37 @@ the two supported tile widths using one set of schedule estimates. It reads
 the disk cache for a width only when changing that width's cache state can
 change the selected execution.
 
+#### Static factor schedules on A100
+
+The A100-SXM4-40GB profile uses measured SM80 costs for 22–27 qubits.
+At 23–27 qubits the planner checks for an initial partition with bounded
+crossing rank on 64–1,200 instructions. An eligible compact product
+subsystem takes precedence. The factor profile does not enable Hopper-only
+kernels or CUDA Graph capture.
+
+The partition search computes prefix cut weights for all candidate wire
+orders in one batch. For temporal cuts, it scans the two-wire operations
+backwards once to record which later operations depend on each edge.
+After the crossing budget is exhausted, the union of those dependencies
+gives the exact set of operations requiring full-state execution. This
+preserves the forward scan's scoring and tie order within the 1,200
+instruction search bound.
+
+When no cut or phase layer schedule applies, the full-state path can
+precompose scalar one- and two-wire gates for circuits with at least 32
+instructions and eight two-wire gates. It plans at most 1,200 instructions
+at a time. Each window consumes the previous output in logical wire order,
+including a final window with just one gate. Only the first window starts
+from the zero state. Disjoint factors can share a pass within a window.
+If a required kernel is unavailable, execution restarts from the original
+program. The four-entry matrix cache can evict earlier windows during replay.
+
+Reproduce the cost table with
+`python -m benchmarks.statevector_triton_factor_calibration N` for each
+width on an idle A100 with the release bundle. Times are in microseconds.
+The executor verifies the required binaries before using a schedule and
+can fall back to the existing matrix path when artifacts are missing.
+
 #### Optional offline SM80 kernels
 
 The three-wire runtime tile can also load a supplied CUBIN through the

@@ -273,7 +273,7 @@ def register_backend(
 ) -> BackendCapabilities:
     """Register a backend capability record."""
 
-    updated = dict(_BACKENDS.get())
+    updated = list_backends()
     updated[capabilities.name.lower()] = capabilities
     for alias in aliases:
         updated[alias.lower()] = capabilities
@@ -286,7 +286,7 @@ def unregister_backend(name: str) -> bool:
 
     if name.lower() in BUILTIN_BACKEND_NAMES:
         raise ValueError(f"backend {name!r} is built in and cannot be withdrawn")
-    updated = dict(_BACKENDS.get())
+    updated = list_backends()
     removed = updated.pop(name.lower(), None) is not None
     for alias, capabilities in tuple(updated.items()):
         if capabilities.name.lower() == name.lower():
@@ -481,9 +481,8 @@ def capability_summary(
     }
 
 
-refresh_backend_registry()
-
-
+# Discovery initializes accelerator drivers. Only materialize the registry
+# on first use so importing execution services leaves devices untouched.
 __all__ = [
     "BUILTIN_BACKEND_NAMES",
     "DISTRIBUTION_SEMANTICS",

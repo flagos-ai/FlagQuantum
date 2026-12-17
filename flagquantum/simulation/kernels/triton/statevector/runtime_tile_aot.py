@@ -10,7 +10,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 import torch
 
@@ -42,6 +42,9 @@ _FACTOR_SHARED = {
     "factor-quad": 8192,
     "factor-bridge": 8192,
     "factor-chain": 8192,
+    "factor-star": 8192,
+    "factor-mixed": 8192,
+    "factor-ring": 8192,
 }
 TRITON_VERSION = "3.7.1"
 _module_lock = Lock()
@@ -64,6 +67,9 @@ ArtifactKind = Literal[
     "factor-quad",
     "factor-bridge",
     "factor-chain",
+    "factor-star",
+    "factor-mixed",
+    "factor-ring",
     "grouped-matrix",
     "wide-matrix1",
     "wide-matrix2",
@@ -77,12 +83,27 @@ WideArtifactKind = Literal[
     "factor-quad",
     "factor-bridge",
     "factor-chain",
+    "factor-star",
+    "factor-mixed",
+    "factor-ring",
     "grouped-matrix",
     "wide-matrix1",
     "wide-matrix2",
     "matrix1",
     "matrix2",
 ]
+_HOPPER_ONLY = frozenset({"factor-star", "factor-mixed", "factor-ring"})
+
+
+def wide_artifact_kinds(arch: int) -> tuple[WideArtifactKind, ...]:
+    """Return the wide kernels packaged for a supported CUDA architecture."""
+    return tuple(
+        kind
+        for kind in get_args(WideArtifactKind)
+        if arch == 90 or kind not in _HOPPER_ONLY
+    )
+
+
 _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
     "runtime": (ARTIFACT_NAME, KERNEL_NAME, THREADS, 3),
     "dense": (DENSE_ARTIFACT_NAME, DENSE_KERNEL_NAME, THREADS, 3),
@@ -117,6 +138,9 @@ _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
     "factor-quad": ("factor_quad_sm80", "_apply_factor_quad", THREADS, 8),
     "factor-bridge": ("factor_bridge_sm80", "_apply_factor_bridge", THREADS, 8),
     "factor-chain": ("factor_chain_sm80", "_apply_factor_chain", THREADS, 8),
+    "factor-star": ("factor_star_sm80", "_apply_factor_star", THREADS, 8),
+    "factor-mixed": ("factor_mixed_sm80", "_apply_factor_mixed", THREADS, 8),
+    "factor-ring": ("factor_ring_sm80", "_apply_factor_ring", THREADS, 8),
     "grouped-matrix": ("grouped_matrix_sm80", "apply_grouped_matrix", THREADS, 2),
     "wide-matrix1": ("wide_matrix_sm80_w1", "_apply_wide_small_matrix", THREADS, 1),
     "wide-matrix2": ("wide_matrix_sm80_w2", "_apply_wide_small_matrix", THREADS, 2),
@@ -174,6 +198,9 @@ def _identity(
             "factor-quad": FACTOR_QUAD_BLOCK,
             "factor-bridge": FACTOR_QUAD_BLOCK,
             "factor-chain": FACTOR_QUAD_BLOCK,
+            "factor-star": FACTOR_QUAD_BLOCK,
+            "factor-mixed": FACTOR_QUAD_BLOCK,
+            "factor-ring": FACTOR_QUAD_BLOCK,
             "grouped-matrix": WIDE_MATRIX_BLOCK,
             "wide-matrix1": WIDE_MATRIX_BLOCK,
             "wide-matrix2": WIDE_MATRIX_BLOCK,
@@ -233,6 +260,9 @@ _SOURCE_FILES = {
     "factor-quad": ("factor_quad", "inplace_matrix"),
     "factor-bridge": ("factor_bridge", "factor_quad", "inplace_matrix"),
     "factor-chain": ("factor_tile", "factor_quad", "inplace_matrix"),
+    "factor-star": ("factor_paths", "factor_tile", "factor_quad", "inplace_matrix"),
+    "factor-mixed": ("factor_paths", "factor_tile", "factor_quad", "inplace_matrix"),
+    "factor-ring": ("factor_paths", "factor_tile", "factor_quad", "inplace_matrix"),
     "grouped-matrix": ("grouped_matrix", "inplace_matrix"),
     "phase-rotation": ("layers", "factor_quad", "inplace_matrix"),
     "parity-phases": ("layers", "factor_quad", "inplace_matrix"),
@@ -547,6 +577,11 @@ def wide_matrix_aot_functions(
 
     from .factor_bridge import _apply_factor_bridge
     from .factor_pair import _apply_factor_pair
+    from .factor_paths import (
+        _apply_factor_mixed,
+        _apply_factor_ring,
+        _apply_factor_star,
+    )
     from .factor_quad import _apply_factor_quad
     from .factor_tile import _apply_factor_chain
     from .factor_triple import _apply_factor_triple
@@ -566,6 +601,9 @@ def wide_matrix_aot_functions(
         "factor-quad": _apply_factor_quad,
         "factor-bridge": _apply_factor_bridge,
         "factor-chain": _apply_factor_chain,
+        "factor-star": _apply_factor_star,
+        "factor-mixed": _apply_factor_mixed,
+        "factor-ring": _apply_factor_ring,
         "grouped-matrix": apply_grouped_matrix,
         "wide-matrix1": _apply_wide_small_matrix,
         "wide-matrix2": _apply_wide_small_matrix,
@@ -601,32 +639,49 @@ def pack_factor_bits(bits: tuple[int, ...]) -> tuple[int, int]:
     return factor_bits, ordered_bits
 
 
-def _chain_operands(
-    matrices: tuple[torch.Tensor, ...], bits: tuple[int, ...], size: int
+def _path_operands(
+    kind: WideArtifactKind,
+    matrices: tuple[torch.Tensor, ...],
+    bits: tuple[int, ...],
+    size: int,
 ) -> tuple[tuple[torch.Tensor, ...], tuple[int, ...]]:
-    """Orient each path as AB, BC, CD without changing the order of its gates."""
+    """Map two ordered four-wire groups to the canonical tile axes."""
+    width = 4 if kind == "factor-ring" else 3
     if (
-        len(bits) != 12
-        or len(matrices) != 6
+        len(bits) != 4 * width
+        or len(matrices) != 2 * width
         or len(set(bits)) != 8
         or min(bits) < 0
         or max(bits) >= size.bit_length() - 1
         or size % (256 * FACTOR_QUAD_BLOCK)
     ):
-        raise ValueError("Invalid eight-wire chain layout")
+        raise ValueError("Invalid eight-wire tile layout")
     operands = list(matrices)
     paths = []
-    for start in (0, 6):
-        first, middle, last = (bits[i : i + 2] for i in range(start, start + 6, 2))
+    for start in (0, width):
+        pairs = [bits[2 * i : 2 * i + 2] for i in range(start, start + width)]
+        first, middle, last = pairs[:3]
         b, c = middle if middle[0] in first else middle[::-1]
-        if b not in first or c not in last or len(set(first + last)) != 4:
-            raise ValueError("Invalid four-wire path")
-        path = (first[1 - first.index(b)], b, c, last[1 - last.index(c)])
+        if b not in first:
+            raise ValueError("Disconnected path")
+        a = first[1 - first.index(b)]
+        if kind == "factor-star" or (kind == "factor-mixed" and start == 0):
+            d = last[1] if last[0] == b else last[0]
+            path = (b, a, c, d)
+            edges = ((b, a), (b, c), (b, d))
+        else:
+            d = last[1] if last[0] == c else last[0]
+            path = (a, b, c, d)
+            edges = ((a, b), (b, c), (c, d))
+            if width == 4:
+                edges += ((d, a),)
         paths.append(path)
-        for j, pair in enumerate((first, middle, last)):
-            if pair != path[j : j + 2]:
-                i = start // 2 + j
-                operands[i] = _reverse_pair(matrices[i])
+        for i, (pair, edge) in enumerate(zip(pairs, edges, strict=True), start):
+            if pair == edge:
+                continue
+            if pair != edge[::-1]:
+                raise ValueError("Unexpected edge in four-wire tile")
+            operands[i] = _reverse_pair(matrices[i])
     return tuple(operands), paths[1] + paths[0]
 
 
@@ -687,9 +742,17 @@ def launch_wide_matrix_aot(
         )
     elif kind in {"matrix1", "matrix2"}:
         launch_small_matrix_aot(function, state, matrices[0], output, bits)
-    elif kind in ("factor-bridge", "factor-chain"):
-        orient = _bridge_operands if kind == "factor-bridge" else _chain_operands
-        operands, order = orient(matrices, bits, size)
+    elif kind in (
+        "factor-bridge",
+        "factor-chain",
+        "factor-star",
+        "factor-mixed",
+        "factor-ring",
+    ):
+        if kind == "factor-bridge":
+            operands, order = _bridge_operands(matrices, bits, size)
+        else:
+            operands, order = _path_operands(kind, matrices, bits, size)
         _launch(
             function,
             (state, *operands, output),

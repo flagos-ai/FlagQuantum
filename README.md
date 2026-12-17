@@ -222,6 +222,12 @@ The Linux x86_64 release wheel includes precompiled statevector kernels for
 NVIDIA A100-SXM4-40GB (SM80), H800 and H100 80GB HBM3 (SM90) with upstream
 Triton 3.7.1. The CUDA route loads compatible kernels automatically, including
 fused kernels when the planner selects them.
+On A100-SXM4-40GB with PyTorch 2.13.0+cu126 and Triton 3.7.1, eligible
+22–27 qubit scalar circuits can use precompiled factor schedules. The
+planner also considers graph cuts at 23–27 qubits. Deep circuits can
+reuse the same full state across windows of up to 1,200 instructions.
+Tensor parameters and unsupported schedules retain the existing execution paths.
+
 With an unmodified upstream installation, eligible matrix, phase and
 product kernels can launch before Python imports Triton. The loader checks
 the packaged source and binary digests, target and launch ABI. Older
@@ -229,7 +235,27 @@ artifacts still use Triton cache keys where needed. If Triton is already
 loaded, the runtime also checks its active hooks and compiler settings.
 No local build or kernel directory setting is needed. Other devices, unsupported
 schedules and source installations can still use Triton JIT. CUDA initialization
-and circuit planning still contribute to the first call. The planner uses
+and circuit planning still contribute to the first call.
+
+Building a static circuit and compiling it for local simulation do not
+require hardware target legalization or text exporters. These modules load
+when a caller requests the corresponding feature. The standard planner,
+execution checks and public API still apply to the first run.
+
+For a direct `fq.run(circuit, options=...)` request with explicit Triton
+and CUDA options, the runtime can overlap CUDA context creation with
+CPU planning. Importing the backend registry no longer enumerates devices.
+With an indexed device such as `cuda:0`, a temporary thread can start
+PyTorch CUDA discovery while the main thread prepares the plan. If PyTorch
+has already initialized CUDA, the runtime also accepts an implicit current
+device (`cuda`) for this optimization. The thread only requests a one-byte
+allocation on the current device when no memory is reserved and the stream
+is outside graph capture. PyTorch may reserve a larger allocator block.
+The thread finishes before execution, including when planning fails.
+Planning alone and replay of an existing plan do not start this thread.
+This optimization does not overlap importing PyTorch with compilation.
+
+The planner uses
 launch timings measured at 28–31 qubits on A100-SXM4-40GB and at
 22–31 qubits on H800 with PyTorch
 2.13.0+cu126 and Triton 3.7.1. It considers the physical bit positions and
@@ -255,24 +281,28 @@ controlled phase gates into a diagonal pass with local basis changes.
 At 25–27 qubits it can also expand the initial shared-control operations
 into at most 128 product terms. Targets share a branch until the control
 is updated. The planner sums all terms before continuing on the full state.
-For other scalar circuits with 32–1,200 instructions and at least eight
+For other scalar circuits with at least 32 instructions and at least eight
 two-qubit gates, it can apply precomposed matrices directly to the full
 state when no partition or layer schedule is selected. Both paths require
 compatible precompiled kernels and sufficient device memory.
 
-For deep circuits at 25–27 qubits on H800, the full-state scheduler can
-apply six two-qubit matrices in one pass over the state. It first looks
-for two independent four-wire groups where AB and CD feed BC. It can
-defer a group while independent gates make a second group ready. If both
-schedules miss the savings threshold, it also tries two ordered chains
-(AB → BC → CD on each group). The physical wire positions and operand
-directions can differ between groups. Each wire retains its gate order.
+For deep circuits at 25–27 qubits on H800, the scheduler can apply six
+or eight two-qubit matrices in one pass over the full state. It looks for
+two independent four-wire groups and preserves the gate order on each
+wire. Supported combinations include two bridges (AB and CD feed BC),
+two ordered chains (AB → BC → CD), two stars (AB → AC → AD), a star
+paired with a chain, and two rings (AB → BC → CD → DA). Each group can
+use different wire positions and operand directions.
 
-The chain kernel uses a precompiled sequence of local axis permutations
-on an eight-wire tile. The scheduler requires compatible artifacts and
-more than 5% estimated savings across the full schedule. It falls back to
-the existing schedule if the artifact is missing. Ordinary execution and
-parameter graph capture both use this selection.
+The planner builds one wire dependency graph and uses bit masks to check
+which gates can run together. When scheduling strategies choose the same
+tile, they share the resulting schedule and cost until their choices
+diverge. The planner retains the existing priority for bridges and chains.
+A schedule using stars, mixed pairs or rings must reduce the estimated
+cost of the full schedule by more than 5%. The three new kernels
+are bundled for SM90 only. When an artifact is unavailable, the runtime
+tries the previous schedule. Ordinary execution and parameter graph capture
+share this selection.
 
 For scalar circuits at 25–30 qubits on H800, two-qubit CX,
 CZ and RXX gates may connect arbitrary pairs of wires. The planner weights each

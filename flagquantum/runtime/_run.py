@@ -31,11 +31,13 @@ def run(
 ) -> ExecutionResult:
     """Plan and execute a program, or execute one validated plan exactly."""
 
-    from .plan_execution import execute_plan
+    from .options import ExecutionOptions
 
     if inputs is not None and initial_state is not None:
         raise CapabilityError("inputs and initial_state cannot be combined yet")
     if isinstance(program_or_plan, ExecutionPlan):
+        from .plan_execution import execute_plan
+
         if options is not None:
             raise TypeError("options must be None when executing an ExecutionPlan")
         if measurements is not None:
@@ -43,40 +45,52 @@ def run(
         if noise_model is not None:
             raise TypeError("noise_model must be None when executing an ExecutionPlan")
         return execute_plan(program_or_plan, initial_state=initial_state, inputs=inputs)
-    if inputs is not None:
-        if noise_model is not None:
-            raise CapabilityError("runtime inputs do not support noise models")
-        from ._runtime_inputs import plan_runtime_inputs
+    if inputs is not None and noise_model is not None:
+        raise CapabilityError("runtime inputs do not support noise models")
+    if initial_state is not None and noise_model is not None:
+        raise CapabilityError("external initial_state does not support noise models")
 
-        return execute_plan(
-            plan_runtime_inputs(
+    worker = None
+    if (
+        isinstance(options, ExecutionOptions)
+        and options.backend == "triton"
+        and options.device is not None
+        and options.device.partition(":")[0] == "cuda"
+        and options.method in (None, "auto", "statevector")
+        and noise_model is None
+        and initial_state is None
+    ):
+        from flagquantum.compute.local.pytorch import start_cuda_context
+
+        worker = start_cuda_context(options.device)
+    try:
+        from .plan_execution import execute_plan
+
+        if inputs is not None:
+            from ._runtime_inputs import plan_runtime_inputs
+
+            prepared = plan_runtime_inputs(
                 program_or_plan, inputs, options=options, measurements=measurements
-            ),
-            inputs=inputs,
-        )
-    if initial_state is not None:
-        if noise_model is not None:
-            raise CapabilityError(
-                "external initial_state does not support noise models"
             )
-        from ._initial_state import plan_initial_state
+        elif initial_state is not None:
+            from ._initial_state import plan_initial_state
 
-        return execute_plan(
-            plan_initial_state(
+            prepared = plan_initial_state(
                 program_or_plan,
                 initial_state,
                 options=options,
                 measurements=measurements,
-            ),
-            initial_state=initial_state,
-        )
-    from .planner import plan
+            )
+        else:
+            from .planner import plan
 
-    return execute_plan(
-        plan(
-            program_or_plan,
-            options=options,
-            measurements=measurements,
-            noise_model=noise_model,
-        )
-    )
+            prepared = plan(
+                program_or_plan,
+                options=options,
+                measurements=measurements,
+                noise_model=noise_model,
+            )
+    finally:
+        if worker is not None:
+            worker.join()
+    return execute_plan(prepared, initial_state=initial_state, inputs=inputs)

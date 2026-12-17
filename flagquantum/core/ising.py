@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import torch
 
 from flagquantum.core.ir.circuit import IRValidationError
 
-from .ir.program.model import BlockRecord, FunctionRecord, Operation, ProgramRecord
-from .ir.program.physical import IsingContext, IsingExchange, check_ising_exchange
-from .ir.program.verifier import verify_program_record
+if TYPE_CHECKING:
+    from .ir.program.model import Operation, ProgramRecord
 
 
 def _channel(value: str) -> Literal["1", "psi"]:
@@ -36,6 +35,9 @@ class IsingBraidProgram:
     """
 
     def __init__(self, *, initial_channel: Literal["1", "psi"] = "1") -> None:
+        from .ir.program.model import BlockRecord, FunctionRecord, ProgramRecord
+        from .ir.program.physical import IsingContext
+
         context = IsingContext(
             ("a", "b", "c", "d"),
             "1",
@@ -59,6 +61,9 @@ class IsingBraidProgram:
             TypeError: The index is not an int or direction is not a bool.
             ValueError: The index is outside the three adjacent pairs.
         """
+        from .ir.program.model import Operation
+        from .ir.program.physical import IsingExchange, check_ising_exchange
+
         data = IsingExchange(left, clockwise)
         check_ising_exchange(data)
         return self._append(Operation("ising.exchange", physical_data=data))
@@ -100,6 +105,8 @@ class IsingBraidProgram:
     def _append_pair_observation(
         self, opcode: Literal["ising.dephase_pair", "ising.measure_pair"]
     ) -> IsingBraidProgram:
+        from .ir.program.model import Operation
+
         if any(
             operation.opcode in ("ising.dephase_pair", "ising.measure_pair")
             for operation in self._record.functions[0].blocks[0].operations
@@ -146,6 +153,8 @@ class IsingBraidProgram:
 
     def to_ir(self) -> ProgramRecord:
         """Return the immutable, verified source snapshot without circuit lowering."""
+        from .ir.program.verifier import verify_program_record
+
         diagnostics = verify_program_record(self._record)
         if diagnostics:
             raise IRValidationError(

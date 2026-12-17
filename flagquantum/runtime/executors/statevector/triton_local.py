@@ -12,6 +12,7 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.provenance import require_nvidia_triton_target
 from flagquantum.simulation.statevector.triton_cost import (
+    cuda_ampere_factor_costs,
     cuda_launch_costs,
     cuda_wide_matrix_costs,
 )
@@ -127,13 +128,41 @@ def execute_local_triton(
     # Replay is supplied only for a sealed scalar program. Cached operands are
     # immutable, and every execution materializes its own output on its stream.
     instructions = program.instructions
+    # A compact product can avoid every full-state pass. Check it before
+    # considering factor schedules, which need the original unary prefix.
+    initial_product = None
+    prefix: ProductWord = ()
+    if (
+        product_prefix
+        and dtype == torch.complex64
+        and target.type == "cuda"
+        and not capturing
+        and cuda_launch_costs(target, program.n_wires) is not None
+    ):
+        prefix = product_prefix_word(instructions)
+        if prefix and dense_fusion:
+            subsystem = prepare_product_subsystem(
+                prefix, instructions[len(prefix) :], program.n_wires, target
+            )
+            if subsystem is not None:
+                result = materialize_product_subsystem(
+                    subsystem, program.n_wires, str(target)
+                )
+                if replay is not None:
+                    replay[target] = _PreparedTritonReplay(subsystem)
+                return result
     if (
         dense_fusion
         and product_prefix
         and not capturing
         and dtype == torch.complex64
         and target.type == "cuda"
-        and (profile := cuda_wide_matrix_costs(target, program.n_wires)) is not None
+        and len(instructions) >= 32
+        and (
+            profile := cuda_wide_matrix_costs(target, program.n_wires)
+            or cuda_ampere_factor_costs(target, program.n_wires)
+        )
+        is not None
         and profile.phase_layers
     ):
         from flagquantum.simulation.statevector.triton_cut import (
@@ -153,29 +182,8 @@ def execute_local_triton(
             fused = try_full_factors(instructions, program.n_wires, target)
             if fused is not None:
                 return fused
-    initial_product = None
-    prefix: ProductWord = ()
-    if (
-        product_prefix
-        and dtype == torch.complex64
-        and target.type == "cuda"
-        and not capturing
-        and cuda_launch_costs(target, program.n_wires) is not None
-    ):
-        prefix = product_prefix_word(instructions)
-        if prefix:
-            instructions = instructions[len(prefix) :]
-            if dense_fusion:
-                subsystem = prepare_product_subsystem(
-                    prefix, instructions, program.n_wires, target
-                )
-                if subsystem is not None:
-                    result = materialize_product_subsystem(
-                        subsystem, program.n_wires, str(target)
-                    )
-                    if replay is not None:
-                        replay[target] = _PreparedTritonReplay(subsystem)
-                    return result
+    if prefix:
+        instructions = instructions[len(prefix) :]
     basis_matrices = None
     wide_profile = False
     positions: frozenset[int] = frozenset()
