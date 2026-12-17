@@ -6,7 +6,7 @@ from multiprocessing.connection import Connection
 import pytest
 
 from flagquantum.compute import realtime as rt
-from flagquantum.compute.local.fqlink import Controller, Server
+from flagquantum.compute.fqlink import Controller, Server
 
 pytestmark = pytest.mark.integration
 

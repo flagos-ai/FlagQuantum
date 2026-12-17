@@ -5,7 +5,7 @@ import json
 import math
 from time import perf_counter_ns
 
-from flagquantum.compute.local.fqlink import Controller, Server
+from flagquantum.compute.fqlink import Controller, Server
 
 
 def main() -> None:

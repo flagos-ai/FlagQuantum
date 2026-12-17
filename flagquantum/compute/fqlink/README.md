@@ -3,14 +3,16 @@
 Run a native service from a source checkout on macOS or Linux. This
 single-device experiment owns worker lifecycle, shared-memory slot exchange
 and compiled handlers. The standard-library wire contract stays in
-[compute.realtime](../../realtime/README.md). No root API, quantum execution
+[compute.realtime](../realtime/README.md). No root API, quantum execution
 mode or device capability is registered.
 
 ## Run locally
 
-Use the normal FlagQuantum development environment (including Torch for the
-parent local package), Python 3.10–3.12 and a C++17 compiler named `c++`.
-Run from the repository root. The CPU path needs no GPU toolkit or CUDA-Q.
+Use Python 3.10–3.12 and a C++17 compiler named `c++`. Both backends use
+the standard library and the sibling realtime protocol package. Neither
+requires Torch or CUDA-Q. The CPU path also works without a GPU toolkit.
+Run from the repository root. To verify isolation, use
+`python -S -m examples.fqlink.echo` with site packages disabled.
 
 ```bash
 python -m examples.fqlink.echo
@@ -28,7 +30,7 @@ The internal entry points are `Server` and `Controller`. Put service startup
 under a main guard because the worker uses multiprocessing spawn.
 
 ```python
-from flagquantum.compute.local.fqlink import Controller, Server
+from flagquantum.compute.fqlink import Controller, Server
 
 if __name__ == "__main__":
     server = Server(slot_count=4, slot_size=64)

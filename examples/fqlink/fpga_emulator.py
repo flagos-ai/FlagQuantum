@@ -1,7 +1,7 @@
 """Submit two batches across a three-slot ring and verify all four replies."""
 
 from flagquantum.compute import realtime as rt
-from flagquantum.compute.local.fqlink import Controller, Server
+from flagquantum.compute.fqlink import Controller, Server
 
 
 def main() -> None:

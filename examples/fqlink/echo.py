@@ -2,7 +2,7 @@
 
 import argparse
 
-from flagquantum.compute.local.fqlink import Controller, Server
+from flagquantum.compute.fqlink import Controller, Server
 
 
 def main() -> None:

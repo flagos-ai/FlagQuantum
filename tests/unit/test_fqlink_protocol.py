@@ -1,9 +1,13 @@
 """Packed headers emitted by CUDA-Q 41ad9d18815e212204330a03545199ed40098a29."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from flagquantum.compute import realtime as rt
-from flagquantum.compute.local.fqlink import Controller, Server
+from flagquantum.compute.fqlink import Controller, Server
 
 pytestmark = pytest.mark.unit
 
@@ -56,3 +60,30 @@ def test_controller_rejects_stale_results(request_id: int, timestamp: int) -> No
 
     with pytest.raises(rt.RealtimeProtocolError, match="does not match"):
         Controller(Stale()).call("echo", b"", request_id=1, timestamp=9)
+
+
+def test_fqlink_import_without_optional_packages() -> None:
+    """Exercise the real package initializers without site packages or PYTHONPATH."""
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            """
+import sys
+sys.path.insert(0, sys.argv[1])
+from flagquantum.compute.fqlink import Controller, Server
+
+server = Server()
+server.register("echo", "echo")
+Controller(server)
+for package in ("torch", "cudaq", "flagquantum.compute.local", "flagquantum.simulation"):
+    if package in sys.modules:
+        raise RuntimeError(f"FQLink unexpectedly imported {package}")
+""",
+            str(Path(__file__).resolve().parents[2]),
+        ],
+        check=True,
+        timeout=30,
+    )
