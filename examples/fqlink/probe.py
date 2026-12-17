@@ -11,7 +11,7 @@ if __name__ == "__main__":
             {
                 "ports": [asdict(port) for port in rdma_ports()],
                 "peer_dma_verified": False,
-                "rdma_backend_implemented": False,
+                "scope": "local_inventory",
             }
         )
     )

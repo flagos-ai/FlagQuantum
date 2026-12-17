@@ -169,6 +169,67 @@ describes future adapter lifecycle only. It does not register memory or
 transmit traffic. A real adapter must translate the device-only experiment's
 interleaved slots and device-scoped flags to its own DMA visibility protocol.
 
+## Two-host RoCEv2 experiment
+
+This separate, opt-in native benchmark sends FQLink frames over a reliable
+connected verbs queue pair. It does not change `Server` or implement the
+FPGA-specific `RdmaBridge`. Use two trusted Linux hosts with a working RoCEv2
+route, compatible CUDA toolkits, libibverbs development headers with
+`ibv_query_gid_ex`, GNU timeout and noninteractive SSH. For the GPU run,
+select idle GPUs with supported GPUDirect RDMA peer registration. Match the
+NIC to each GPU using the local topology. This version uses NIC port 1.
+
+Build on **each** peer from the same source revision. Adjust the GPU target
+for the selected hardware and use a private deployment directory.
+
+```bash
+mkdir -p "$HOME/fqlink-bin"
+nvcc -std=c++17 -O2 -arch=sm_90 flagquantum/compute/fqlink/csrc/rdma.cu \
+    -libverbs -lcuda -o "$HOME/fqlink-bin/peer"
+```
+
+On the coordinator, substitute the SSH aliases, absolute binary paths,
+verbs device names, physical GPU indices and RoCEv2 GID indices for each
+peer. The coordinator needs only Python and SSH for the benchmark.
+
+```bash
+for memory in host gpu; do
+    python -S -m benchmarks.fqlink.bench_rdma \
+        --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --memory "$memory" --samples 10000
+done
+```
+
+To run the opt-in integration test, supply the same five fields per peer.
+
+```bash
+export FQLINK_RDMA_CLIENT="node-a /home/user/fqlink-bin/peer mlx5_0 0 3"
+export FQLINK_RDMA_SERVER="node-b /home/user/fqlink-bin/peer mlx5_0 0 3"
+FQLINK_TEST_RDMA=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
+```
+
+SSH carries endpoint setup, barriers and measurements. The NIC carries the
+64-byte SEND/RECV frames. Each operation alternates between one-byte echo
+and five-bit majority vote, with one outstanding request. The client checks
+the correlation fields, status and expected payload for every reply. Failed
+registration, an invalid completion, a timeout or a mismatch invalidates
+the run. The peers expose no remote address or key.
+
+- Host mode registers CPU memory and dispatches on the CPU.
+- GPU mode registers a CUDA allocation on each peer with local write access,
+  disables mlx5 scatter-to-CQE and never falls back to host payload buffers.
+  Device kernels generate requests, dispatch and check replies. The CPU
+  polls completions and submits CUDA work after a receive, then waits for
+  the kernel before posting the send. Only an error count returns from
+  device to host. This path uses host control on every request.
+- The client steady clock measures from posting the send through local
+  send and reply completions. Exclude 64 warm-up RPCs, connection setup,
+  client request generation and response validation. Report nearest-rank
+  percentiles and population standard deviation in nanoseconds. The modes
+  change compute placement as well as buffer placement. Their difference
+  cannot isolate the cost of DMA. No FPGA or physical feedback is involved.
+
 ## Partner integration checklist
 
 1. Pin controller firmware, transport SDK, CUDA-Q revision and handler names.

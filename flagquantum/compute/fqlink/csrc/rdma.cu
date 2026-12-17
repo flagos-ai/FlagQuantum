@@ -1,0 +1,249 @@
+// One outstanding FQLink call on a two-sided RoCE reliable connection.
+// Only local write access is granted. No address or rkey is sent to a peer.
+#include "dispatch.h"
+#include <arpa/inet.h>
+#include <cuda.h>
+#include <cuda_runtime.h>
+#include <infiniband/verbs.h>
+#include <chrono>
+#include <cstring>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace fqlink;
+using Clock = std::chrono::steady_clock;
+namespace {
+constexpr Word width = 64, warmup = 64;
+struct Buffers {
+    Byte tx[width], rx[width];
+    Word errors;
+};
+enum class Step { prepare, respond, verify };
+
+FQ_DEVICE void process(Buffers *b, Step step, Word i, Table table) {
+    Byte *tx = b->tx;
+    const Byte *rx = b->rx;
+    if (step == Step::prepare) {
+        store(tx, request);
+        store(tx + 4, (i & 1) ? table.vote_id : table.echo_id);
+        store(tx + 8, 1);
+        store(tx + 12, i);
+        store(tx + 16, ~i);
+        store(tx + 20, 0x01020304);
+        tx[header] = Byte((i / 2) & 31);
+    } else if (step == Step::respond) {
+        if (!dispatch(rx, tx, width, table))
+            ++b->errors;
+    } else {
+        unsigned value = (i / 2) & 31;
+        if (i & 1) {
+            unsigned ones = 0;
+            for (unsigned v = value; v; v &= v - 1) ++ones;
+            value = ones >= 3;
+        }
+        if (load(rx) != response || load(rx + 4) != 0 || load(rx + 8) != 1 ||
+            load(rx + 12) != i || load(rx + 16) != ~i ||
+            load(rx + 20) != 0x01020304 || rx[header] != value)
+            ++b->errors;
+    }
+}
+
+__global__ void execute(Buffers *b, Step step, Word i, Table table) {
+    process(b, step, i, table);
+}
+
+void check(bool ok, const char *what) {
+    if (!ok) throw std::runtime_error(what);
+}
+void gpu(cudaError_t result) {
+    if (result != cudaSuccess) throw std::runtime_error(cudaGetErrorString(result));
+}
+
+struct Endpoint {
+    ibv_context *context{};
+    ibv_pd *pd{};
+    ibv_cq *cq{};
+    ibv_qp *qp{};
+    ibv_mr *mr{};
+    Buffers host{};
+    Buffers *buf = &host;
+    Table table{};
+
+    ~Endpoint() {
+        if (qp) ibv_destroy_qp(qp);
+        if (cq) ibv_destroy_cq(cq);
+        if (mr) ibv_dereg_mr(mr);
+        if (buf != &host) cudaFree(buf);
+        if (pd) ibv_dealloc_pd(pd);
+        if (context) ibv_close_device(context);
+    }
+
+    void open(const char *device, bool direct) {
+        int n = 0;
+        auto devices = ibv_get_device_list(&n);
+        check(devices, "cannot list verbs devices");
+        for (int i = 0; i < n; ++i)
+            if (std::strcmp(ibv_get_device_name(devices[i]), device) == 0)
+                context = ibv_open_device(devices[i]);
+        ibv_free_device_list(devices);
+        check(context, "cannot open requested verbs device");
+        pd = ibv_alloc_pd(context);
+        check(pd, "cannot allocate protection domain");
+        if (direct) {
+            gpu(cudaSetDevice(0));
+            Buffers *ptr = nullptr;
+            gpu(cudaMalloc(&ptr, sizeof(Buffers)));
+            buf = ptr;
+            unsigned one = 1;
+            check(cuPointerSetAttribute(&one, CU_POINTER_ATTRIBUTE_SYNC_MEMOPS,
+                  reinterpret_cast<CUdeviceptr>(buf)) == CUDA_SUCCESS, "SYNC_MEMOPS failed");
+            gpu(cudaMemset(buf, 0, sizeof(Buffers)));
+            gpu(cudaDeviceSynchronize());
+        }
+        mr = ibv_reg_mr(pd, buf, sizeof(Buffers), IBV_ACCESS_LOCAL_WRITE);
+        check(mr, direct ? "GPU MR registration failed; check peer memory support"
+                         : "host MR registration failed");
+        cq = ibv_create_cq(context, 8, nullptr, nullptr, 0);
+        check(cq, "cannot create completion queue");
+        ibv_qp_init_attr init{};
+        init.send_cq = init.recv_cq = cq;
+        init.qp_type = IBV_QPT_RC;
+        init.cap.max_send_wr = init.cap.max_recv_wr = 2;
+        init.cap.max_send_sge = init.cap.max_recv_sge = 1;
+        qp = ibv_create_qp(pd, &init);
+        check(qp, "cannot create RC queue pair");
+    }
+
+    void connect(int index) {
+        ibv_qp_attr a{};
+        a.qp_state = IBV_QPS_INIT;
+        a.port_num = 1;
+        check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX |
+              IBV_QP_PORT | IBV_QP_ACCESS_FLAGS), "QP INIT failed");
+        ibv_gid_entry gid{};
+        char address[INET6_ADDRSTRLEN]{};
+        check(!ibv_query_gid_ex(context, 1, index, &gid, 0) &&
+              gid.gid_type == IBV_GID_TYPE_ROCE_V2 &&
+              inet_ntop(AF_INET6, gid.gid.raw, address, sizeof(address)), "expected RoCE v2 GID");
+        std::cout << address << ' ' << qp->qp_num << std::endl;
+        std::string peer;
+        std::cin >> peer >> a.dest_qp_num;
+        a.qp_state = IBV_QPS_RTR;
+        a.path_mtu = IBV_MTU_256;
+        a.min_rnr_timer = 12;
+        a.ah_attr.is_global = 1;
+        a.ah_attr.port_num = 1;
+        a.ah_attr.grh.sgid_index = index;
+        a.ah_attr.grh.hop_limit = 32;
+        check(std::cin.good() && a.dest_qp_num && a.dest_qp_num <= 0xffffff &&
+              inet_pton(AF_INET6, peer.c_str(), a.ah_attr.grh.dgid.raw) == 1,
+              "invalid peer endpoint");
+        check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_AV | IBV_QP_PATH_MTU |
+              IBV_QP_DEST_QPN | IBV_QP_RQ_PSN | IBV_QP_MAX_DEST_RD_ATOMIC |
+              IBV_QP_MIN_RNR_TIMER), "QP RTR failed; check RoCE routing");
+        a.qp_state = IBV_QPS_RTS;
+        a.timeout = 14;
+        a.retry_cnt = a.rnr_retry = 5;
+        check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_TIMEOUT | IBV_QP_RETRY_CNT |
+              IBV_QP_RNR_RETRY | IBV_QP_SQ_PSN | IBV_QP_MAX_QP_RD_ATOMIC), "QP RTS failed");
+    }
+
+    void receive() {
+        ibv_sge s{reinterpret_cast<uintptr_t>(buf->rx), width, mr->lkey};
+        ibv_recv_wr wr{}, *bad{};
+        wr.wr_id = 1;
+        wr.sg_list = &s;
+        wr.num_sge = 1;
+        check(!ibv_post_recv(qp, &wr, &bad), "post receive failed");
+    }
+    void send() {
+        ibv_sge s{reinterpret_cast<uintptr_t>(buf->tx), width, mr->lkey};
+        ibv_send_wr wr{}, *bad{};
+        wr.wr_id = 2;
+        wr.opcode = IBV_WR_SEND;
+        wr.send_flags = IBV_SEND_SIGNALED;
+        wr.sg_list = &s;
+        wr.num_sge = 1;
+        check(!ibv_post_send(qp, &wr, &bad), "post send failed");
+    }
+    void wait(unsigned pending) {
+        auto deadline = Clock::now() + std::chrono::seconds(5);
+        while (pending) {
+            ibv_wc wc{};
+            int count = ibv_poll_cq(cq, 1, &wc);
+            check(count >= 0, "CQ poll failed");
+            if (!count) {
+                check(Clock::now() < deadline, "completion timeout");
+                continue;
+            }
+            check(wc.status == IBV_WC_SUCCESS, ibv_wc_status_str(wc.status));
+            check((pending & wc.wr_id) && ((wc.wr_id == 1 && wc.opcode == IBV_WC_RECV &&
+                  wc.byte_len == width) || (wc.wr_id == 2 && wc.opcode == IBV_WC_SEND)),
+                  "unexpected completion");
+            pending &= ~wc.wr_id;
+        }
+    }
+    void compute(Step step, Word i) {
+        if (buf == &host) {
+            process(buf, step, i, table);
+        } else {
+            // CUDA work is submitted after RX completion. Synchronize before
+            // posting TX or reusing the buffer. No payload copy on the host.
+            execute<<<1,1>>>(buf, step, i, table);
+            gpu(cudaGetLastError());
+            gpu(cudaDeviceSynchronize());
+        }
+    }
+};
+} // namespace
+
+int main(int argc, char **argv) try {
+    if (argc != 8) return 2;
+    const std::string role(argv[1]), memory(argv[2]);
+    const int index = std::stoi(argv[4]), count = std::stoi(argv[5]);
+    check((role == "client" || role == "server") && (memory == "host" || memory == "gpu")
+          && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
+    Endpoint ep;
+    ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
+    ep.open(argv[3], memory == "gpu");
+    ep.connect(index);
+    if (role == "server") ep.receive();
+    std::cout << "ready" << std::endl;
+    std::string go;
+    check(bool(std::cin >> go) && go == "go", "missing start barrier");
+    std::vector<long long> times;
+    times.reserve(count);
+    for (Word i = 0; i < warmup + count; ++i) {
+        if (role == "client") {
+            ep.compute(Step::prepare, i);
+            ep.receive();
+            auto start = Clock::now();
+            ep.send();
+            ep.wait(3);
+            auto end = Clock::now();
+            ep.compute(Step::verify, i);
+            if (i >= warmup)
+                times.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
+        } else {
+            // Post the next receive before replying. Its completion can
+            // overtake our send completion, so drain both in either order.
+            ep.wait(i ? 3 : 1);
+            ep.compute(Step::respond, i);
+            if (i + 1 < warmup + count) ep.receive();
+            ep.send();
+            if (i + 1 == warmup + count) ep.wait(2);
+        }
+    }
+    Word errors = ep.host.errors;
+    if (memory == "gpu")
+        gpu(cudaMemcpy(&errors, &ep.buf->errors, sizeof(errors), cudaMemcpyDeviceToHost));
+    check(errors == 0, "RPC validation failed");
+    std::cout << "ok " << (ep.buf == &ep.host ? "host" : "gpu") << ' ' << count << std::endl;
+    for (auto ns : times) std::cout << ns << '\n';
+    return 0;
+} catch (const std::exception &error) {
+    std::cerr << error.what() << std::endl;
+    return 1;
+}
