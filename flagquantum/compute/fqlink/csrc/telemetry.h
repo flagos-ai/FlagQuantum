@@ -7,6 +7,7 @@ struct SpikeTrace {
         long long start, posted, received;
         int cpu_before, cpu_after;
         long voluntary, involuntary;
+        long long gap_ns;
     };
     static constexpr size_t limit = 4096;
     std::vector<Event> events;
@@ -29,14 +30,15 @@ struct SpikeTrace {
     }
 
     void record(Word i, Clock::time_point start, Clock::time_point posted,
-                Clock::time_point received, int cpu) {
+                Clock::time_point received, int cpu, Clock::duration gap) {
         ++missed;
         if (events.size() >= limit) return;
         int after = sched_getcpu();
         auto current = usage();
         events.push_back({i, ns(start), ns(posted), ns(received), cpu, after,
                           current.ru_nvcsw - previous.ru_nvcsw,
-                          current.ru_nivcsw - previous.ru_nivcsw});
+                          current.ru_nivcsw - previous.ru_nivcsw,
+                          std::chrono::duration_cast<std::chrono::nanoseconds>(gap).count()});
         previous = current;
     }
 
@@ -45,6 +47,6 @@ struct SpikeTrace {
         for (auto &e : events)
             std::cout << e.sequence << ' ' << e.start << ' ' << e.posted << ' '
                       << e.received << ' ' << e.cpu_before << ' ' << e.cpu_after
-                      << ' ' << e.voluntary << ' ' << e.involuntary << '\n';
+                      << ' ' << e.voluntary << ' ' << e.involuntary << ' ' << e.gap_ns << '\n';
     }
 };

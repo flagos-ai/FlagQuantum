@@ -796,3 +796,34 @@ measured request on both GPU and server host. Use untraced runs for
 performance comparisons. The integration test sets `test_delay_us` to
 hold off host polling after a send. Exclude injected tasks from latency
 results.
+
+### Comparing host receive polling on one QP
+
+Rebuild both session binaries and use the matching coordinator. The
+session output adds `above_50us` to every latency summary and
+`max_poll_gap_ns` to each spike. The default client scans all 16 words
+per attempt. Use `--hint-poll` to poll the first word and check the
+deadline every 64 misses. A matching tag triggers a fresh complete
+snapshot. All 16 tags and the RPC reply still have to match. An incomplete
+snapshot triggers a deadline check before retrying.
+
+For a paired comparison, keep adaptive routing off and alternate tasks
+on the same connection. Repeat with `trace=True` in a separate session
+for diagnostics. Both sessions pay the initial connection selection cost.
+
+```python
+with open_session(client, server, candidates=8) as (session, initialization):
+    tasks = [
+        session.run(2500000, hint_poll=hint)
+        for hint in [False, True, True, False] * 2
+    ]
+```
+
+`above_50us` counts RTTs strictly above 50,000 ns, including any spikes
+beyond the trace cap. The largest gap between host checkpoints spans
+send return, successive timeout checks and the final snapshot timestamp.
+A large gap may include time off CPU or injected delay. A small gap means
+the host kept checking during the wait. It does not measure NIC arrival
+time or identify a particular network hop. Compare counts at equal sample
+sizes and report individual task quantiles or their ranges. Averaging
+task percentiles cannot recover the pooled percentile.

@@ -21,11 +21,14 @@ from .bench_rdma import (
 
 
 def _latency(stream: IO[str], count: int) -> dict[str, int]:
-    n, p50, p99, p999, p9999, maximum, misses = map(int, stream.readline(192).split())
+    n, p50, p99, p999, p9999, maximum, misses, severe = map(
+        int, stream.readline(192).split()
+    )
     if (
         n != count
         or not 0 < p50 <= p99 <= p999 <= p9999 <= maximum
-        or not 0 <= misses <= n
+        or not 0 <= severe <= misses <= n
+        or (maximum > 50000) != bool(severe)
         or (maximum > 10000) != bool(misses)
     ):
         raise ValueError("invalid latency summary")
@@ -36,6 +39,7 @@ def _latency(stream: IO[str], count: int) -> dict[str, int]:
         **{"p99.9": p999, "p99.99": p9999},
         p100=maximum,
         above_10us=misses,
+        above_50us=severe,
     )
 
 
@@ -49,6 +53,7 @@ def _read_task(stream: IO[str], count: int) -> dict[str, object]:
     total = _latency(stream, count)
     if (
         sum(w["above_10us"] for w in windows) != total["above_10us"]
+        or sum(w["above_50us"] for w in windows) != total["above_50us"]
         or max(w["p100"] for w in windows) != total["p100"]
     ):
         raise ValueError("window totals disagree")
@@ -94,13 +99,14 @@ def _trace(stream: IO[str], first: int, count: int, misses: int) -> dict[str, ob
     events = []
     previous = first - 1
     for _ in range(int(size)):
-        seq, start, sent, end, before, after, voluntary, forced = map(
+        seq, start, sent, end, before, after, voluntary, forced, gap = map(
             int, stream.readline(256).split()
         )
         if not (
             previous < seq < first + count
             and 0 < start <= sent <= end
             and end - start > 10000
+            and 0 <= gap <= end - sent
             and min(voluntary, forced) >= 0
         ):
             raise ValueError("invalid spike trace")
@@ -114,6 +120,7 @@ def _trace(stream: IO[str], first: int, count: int, misses: int) -> dict[str, ob
                 cpu_after=after,
                 voluntary_delta=voluntary,
                 involuntary_delta=forced,
+                max_poll_gap_ns=gap,
             )
         )
         previous = seq
@@ -167,7 +174,9 @@ class Session:
         self._trace = trace
         self._ready = True
 
-    def run(self, samples: int, *, test_delay_us: int = 0) -> dict[str, object]:
+    def run(
+        self, samples: int, *, test_delay_us: int = 0, hint_poll: bool = False
+    ) -> dict[str, object]:
         if not self._ready:
             raise RuntimeError("session unavailable")
         if type(samples) is not int or not 16 <= samples <= 10000000 or samples % 16:
@@ -182,9 +191,9 @@ class Session:
         self._ready = False
         start = perf_counter_ns()
         for stream in reversed(self._inputs):
-            if self._routes or self._trace or test_delay_us:
+            if hint_poll or self._routes or self._trace or test_delay_us:
                 print(
-                    "route",
+                    "hint" if hint_poll else "route",
                     self._index,
                     first,
                     int(self._trace),
@@ -213,6 +222,7 @@ class Session:
             first_sequence=first,
             qp_numbers=ids.copy(),
             test_delay_us=test_delay_us,
+            hint_poll=hint_poll,
             next_sequence=end,
             selected_index=self._index,
             verified_arrivals_per_peer=samples + 64,
@@ -357,6 +367,7 @@ def main() -> None:
     parser.add_argument("--serial", action="store_true")
     parser.add_argument("--adaptive", action="store_true")
     parser.add_argument("--trace", action="store_true")
+    parser.add_argument("--hint-poll", action="store_true")
     args = parser.parse_args()
 
     def peer(v: list[str]) -> Peer:
@@ -372,7 +383,7 @@ def main() -> None:
         adaptive=args.adaptive,
         trace=args.trace,
     ) as (session, info):
-        tasks = [session.run(n) for n in args.tasks]
+        tasks = [session.run(n, hint_poll=args.hint_poll) for n in args.tasks]
     wall = perf_counter_ns() - start
     print(
         json.dumps(

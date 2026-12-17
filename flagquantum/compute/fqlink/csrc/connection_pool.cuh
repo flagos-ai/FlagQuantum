@@ -50,7 +50,8 @@ struct ConnectionPool {
         while (std::cin >> command) {
             if (command == "close") return;
             Word count{}, tracing{}, delay{};
-            if (command == "route") {
+            const bool hint = command == "hint";
+            if (hint || command == "route") {
                 Word expected{};
                 check(bool(std::cin >> best >> expected >> tracing >> delay) &&
                       best >= 0 && best < size && offsets[best] == expected &&
@@ -66,7 +67,7 @@ struct ConnectionPool {
             const auto start = Clock::now();
             if (client) {
                 auto run = write_rounds(c.ep, true, count, true, c.address, c.key, first,
-                                        trace.get(), delay);
+                                        trace.get(), delay, hint);
                 std::cout << "elapsed " << elapsed_ns(run.measured, start) << ' '
                           << elapsed_ns(run.done, run.measured) << '\n';
                 report_latency(run.times);
@@ -89,7 +90,8 @@ struct ConnectionPool {
             const auto late = data + n - std::upper_bound(data, data + n, 10000LL);
             std::cout << n << ' ' << quantile(5000) << ' ' << quantile(9900) << ' '
                       << quantile(9990) << ' ' << quantile(9999) << ' ' << data[n-1]
-                      << ' ' << late << '\n';
+                      << ' ' << late << ' ' << (data + n - std::upper_bound(data, data + n, 50000LL))
+                      << '\n';
         };
         // Sort only after the final checked reply. Window boundaries keep
         // their original order until all per-window statistics are emitted.

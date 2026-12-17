@@ -9,7 +9,8 @@ struct HostRun {
 
 HostRun write_rounds(Endpoint &ep, bool client, Word count, bool rpc,
                      uintptr_t address, Word key, Word first = 0,
-                     SpikeTrace *trace = nullptr, Word test_delay_us = 0) {
+                     SpikeTrace *trace = nullptr, Word test_delay_us = 0,
+                     bool hint_poll = false) {
     constexpr Word interval = 16;
     const Word total = first + warmup + count;
     HostRun run;
@@ -66,20 +67,41 @@ HostRun write_rounds(Endpoint &ep, bool client, Word count, bool rpc,
         // or assume that the NIC publishes a whole cache line atomically.
         const auto deadline = Clock::now() + std::chrono::seconds(5);
         Word snapshot[width / 4];
+        auto previous = posted;
+        Clock::duration gap{};
+        auto checkpoint = [&] {
+            const auto now = Clock::now();
+            if (trace) {
+                gap = std::max(gap, now - previous);
+                previous = now;
+            }
+            check(now < deadline, "host write arrival timeout");
+        };
         for (;;) {
+            if (hint_poll) {
+                // A matching first word only hints that a full scan may succeed.
+                // Bound clock amortization even if the peer never writes.
+                Word spins = 0;
+                while ((__atomic_load_n(&ep.raw_rx[0], __ATOMIC_RELAXED) >> 16) != (tag >> 16)) {
+                    if (++spins == 64) {
+                        checkpoint();
+                        spins = 0;
+                    }
+                }
+            }
             Word mismatch = 0;
             for (Word j = 0; j < width / 4; ++j) {
                 snapshot[j] = __atomic_load_n(ep.raw_rx + j, __ATOMIC_RELAXED);
                 mismatch |= (snapshot[j] ^ tag) & 0xffff0000u;
             }
             if (!mismatch) break;
-            check(Clock::now() < deadline, "host write arrival timeout");
+            checkpoint();
         }
         ++arrivals;
         if (client) {
             const auto end = Clock::now();
             if (trace && i >= first + warmup && end - start > std::chrono::microseconds(10))
-                trace->record(i, start, posted, end, cpu);
+                trace->record(i, start, posted, end, cpu, std::max(gap, end - previous));
             if (rpc) {
                 // Decode the validated snapshot after the same stop timestamp
                 // as host loopback. Never reload a mutable inbox for verification.

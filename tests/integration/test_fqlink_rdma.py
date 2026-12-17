@@ -326,3 +326,30 @@ def test_adaptive_returns_to_drained_qp_without_replaying() -> None:
             )
             offsets[index] += n + 64
             assert task["next_sequence"] == offsets[index]
+
+
+@pytest.mark.skipif(
+    any(os.getenv("FQLINK_TEST_" + key) != "1" for key in ("WRITE", "PUSH", "VRAM")),
+    reason="requires two trusted mlx5 peers and a BlueFlame server",
+)
+def test_hint_poll_wrap_and_late_arrival_accounting() -> None:
+    with open_session(_peer("CLIENT"), _peer("SERVER"), 2, 128, trace=True) as (
+        session,
+        _,
+    ):
+        baseline = session.run(16)
+        wrapped = session.run(100016, hint_poll=True)
+        delayed = session.run(32, hint_poll=True, test_delay_us=60)
+        final = session.run(16)
+        for left, right in ((baseline, wrapped), (wrapped, delayed), (delayed, final)):
+            assert left["qp_numbers"] == right["qp_numbers"]
+            assert left["next_sequence"] == right["first_sequence"]
+        assert wrapped["hint_poll"] and not final["hint_poll"]
+        assert delayed["latency_ns"]["above_50us"] == 32
+        assert len(delayed["trace"]["events"]) == 32
+        for event in delayed["trace"]["events"]:
+            assert (
+                0
+                <= event["max_poll_gap_ns"]
+                <= event["receive_ns"] - event["send_return_ns"]
+            )

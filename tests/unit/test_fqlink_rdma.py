@@ -404,7 +404,7 @@ def test_qp_limits_before_ssh(size: int | None, probes: int) -> None:
 
 
 def test_pool_validates_tails_and_windows() -> None:
-    rows = "elapsed 12 321\n100000 6000 7000 8000 10000 14000 3\n16 6000 7000 7000 7000 7000 0\n100016 6000 7000 8000 10000 14000 3\n"
+    rows = "elapsed 12 321\n100000 6000 7000 8000 10000 14000 3 0\n16 6000 7000 7000 7000 7000 0 0\n100016 6000 7000 8000 10000 14000 3 0\n"
     result = _read_task(StringIO(rows), 100016)
     assert result["deadline_miss_rate"] == 3 / 100016
     for bad in (
@@ -412,6 +412,9 @@ def test_pool_validates_tails_and_windows() -> None:
         rows.replace("14000 3", "9000 3"),
         rows.replace("100000 ", "99999 "),
         rows.replace("14000 3", "14000 0"),
+        rows.replace("14000 3 0", "50001 3 0"),
+        rows.replace("14000 3 0", "50001 3 4"),
+        rows.replace("14000 3 0", "50001 3 1").replace("50001 3 1", "50001 3 2", 1),
         rows[:-10],
     ):
         with pytest.raises(ValueError):
@@ -419,7 +422,7 @@ def test_pool_validates_tails_and_windows() -> None:
 
 
 def test_pool_rejects_changed_queue_and_invalidates_session() -> None:
-    times = "16 100 120 120 120 120 0\n"
+    times = "16 100 120 120 120 120 0 0\n"
     client = StringIO("elapsed 1 2000\n" + times * 2 + "done 1 91 480\n")
     server = StringIO("ok vram 16 bf_rpc 5 0\n200 100 80\ndone 1 93 480\n")
     session = Session([StringIO(), StringIO()], [client, server], 1, [91, 92], 400)
@@ -452,10 +455,11 @@ def test_adaptive_requires_sustained_slow_windows_and_holds_standby() -> None:
 
 
 def test_spike_trace_checks_misses_sequence_and_clock_order() -> None:
-    event = "64 100 200 10101 1 2 0 1\n"
+    event = "64 100 200 10101 1 2 0 1 9000\n"
     assert _trace(StringIO("trace 1 0\n" + event), 64, 16, 1)["dropped"] == 0
     for line in (
         "trace 0 1\n",
+        "trace 1 0\n" + event.replace("9000", "9902"),
         "trace 1 0\n" + event.replace("64", "80"),
         "trace 1 0\n" + event.replace("200", "20"),
         "trace 1 0\n" + event.replace("10101", "10100"),
@@ -485,7 +489,7 @@ def test_adaptive_rejects_bad_standby_counter_without_retry() -> None:
     # The standby starts at 320 and should retire at 400.
     client, server = StringIO(), StringIO()
     for index, end in [(0, 480), (0, 560), (1, 401)]:
-        times = "16 7050 7050 7050 7050 7050 0\n"
+        times = "16 7050 7050 7050 7050 7050 0 0\n"
         client.write(
             "elapsed 1 2000\n" + times * 2 + f"done {index} {91+index} {end}\n"
         )
