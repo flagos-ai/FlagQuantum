@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from flagquantum.simulation.statevector.triton_program import (
+from flagquantum.simulation.statevector.triton_tiles import (
     _dependency_tile_schedule,
     _dependent_tile_words,
     _matrix_program_steps,

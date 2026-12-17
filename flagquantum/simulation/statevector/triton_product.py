@@ -736,7 +736,9 @@ def try_finish_indexed_product(
         tuple(local[wire] for wire in product.right_wires),
     )
     # The compact buffer belongs to this call and cannot alias the matrix.
-    matrix.record_stream(torch.cuda.current_stream(matrix.device))
+    matrix.record_stream(
+        torch.get_device_module(matrix.device).current_stream(matrix.device)
+    )
     launch_inplace_tile_aot(
         function, compact, matrix, bits, compact.numel() // 512, kind=kind
     )

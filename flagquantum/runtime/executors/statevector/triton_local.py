@@ -33,11 +33,13 @@ from flagquantum.simulation.statevector.triton_product import (
 )
 from flagquantum.simulation.statevector.triton_program import (
     evolve_matrix_program,
+)
+from flagquantum.simulation.statevector.triton_schedule import (
     matrix_program_gate_names,
     prepare_small_matrix_aot,
     prepare_wide_factor_aot,
-    select_precomposed_regions,
 )
+from flagquantum.simulation.statevector.triton_tiles import select_precomposed_regions
 
 
 @dataclass(frozen=True)

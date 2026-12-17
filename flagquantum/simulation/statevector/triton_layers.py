@@ -11,6 +11,7 @@ import torch
 from flagquantum.core.ir.circuit import Instruction
 
 from ..matrices import cphase_mat, rx_mat, rxx_mat, ry_mat, rz_mat, rzz_mat, u3_mat
+from .triton_cost import available_state_bytes
 from .triton_dense import _can_precompose, _embedded_matrix, _GateKey
 from .triton_product import (
     _product_vector,
@@ -467,9 +468,7 @@ def try_layers(
         if len({i.wires[0] for i in instructions[:cut]}) < 8:
             return None
     # Reserve two state buffers and space for the bounded phase tables.
-    free, _ = torch.cuda.mem_get_info(device)
-    reusable = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
-    if free + reusable < 2 * (8 << n) + (40 << 20):
+    if available_state_bytes(device) < 2 * (8 << n) + (40 << 20):
         return None
     from ..kernels.triton.statevector import runtime_tile_aot as aot
 

@@ -4,7 +4,11 @@ import pytest
 import torch
 
 from flagquantum.core.ir.circuit import Instruction
-from flagquantum.simulation.statevector import triton_cost, triton_program
+from flagquantum.simulation.statevector import (
+    triton_cost,
+    triton_schedule,
+    triton_tiles,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -13,13 +17,13 @@ def test_six_wire_schedule_respects_dependencies_and_uses_measured_savings() -> 
     costs = triton_cost._A100_WIDE_MATRICES[30]
     qubits = ((0, 1), (2, 3), (4, 5), (4, 6), (4, 7), (8, 9))
     steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
-    assert tuple(triton_program._factor_steps(iter(steps), qubits, 30, costs)) == (
+    assert tuple(triton_schedule._factor_steps(iter(steps), qubits, 30, costs)) == (
         ("factor_triple", 0, 3),
         ("dense_region", 3, 4),
         ("factor_pair", 4, 6),
     )
     assert (
-        triton_program._factor_layout_us(
+        triton_schedule._factor_layout_us(
             ((26, 27), (28, 29), (24, 25)), 30, costs.factor_triple
         )
         is None
@@ -38,11 +42,11 @@ def test_six_wire_schedule_respects_dependencies_and_uses_measured_savings() -> 
 def test_eight_wire_schedule_checks_layout_and_dependencies(qubits, expected) -> None:
     costs = triton_cost._A100_WIDE_MATRICES[30]
     steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
-    selected = triton_program._factor_steps(
+    selected = triton_schedule._factor_steps(
         iter(steps), qubits, 30, costs, factor_quads=True
     )
     assert tuple(kind for kind, _, _ in selected) == expected
-    fallback = triton_program._factor_steps(iter(steps), qubits, 30, costs)
+    fallback = triton_schedule._factor_steps(iter(steps), qubits, 30, costs)
     assert all(kind != "factor_quad" for kind, _, _ in fallback)
 
 
@@ -50,9 +54,9 @@ def test_wide_aot_keeps_six_wire_schedule_without_eight_wire_artifact(monkeypatc
     from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
 
     qubits = tuple((i, i + 1) for i in range(0, 12, 2))
-    names = (triton_program.PRECOMPOSED_GATE,) * len(qubits)
+    names = (triton_schedule.PRECOMPOSED_GATE,) * len(qubits)
     monkeypatch.setattr(
-        triton_program,
+        triton_schedule,
         "cuda_wide_matrix_costs",
         lambda device, n_qubits: triton_cost._A100_WIDE_MATRICES[n_qubits],
     )
@@ -63,7 +67,7 @@ def test_wide_aot_keeps_six_wire_schedule_without_eight_wire_artifact(monkeypatc
         return None if "factor-quad" in kinds else dict.fromkeys(kinds, object())
 
     monkeypatch.setattr(runtime_tile_aot, "wide_matrix_aot_functions", load)
-    execute = triton_program.prepare_wide_factor_aot(
+    execute = triton_schedule.prepare_wide_factor_aot(
         qubits, names, 30, torch.device("cuda")
     )
     assert execute is not None
@@ -76,10 +80,10 @@ def test_wide_basis_prefix_stops_at_dependency_and_reschedules_suffix(monkeypatc
 
     qubits = (*((i, i + 1) for i in range(0, 16, 2)), (0, 5), (6, 7), (8, 9))
     steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
-    assert triton_program._wide_basis_prefix_length(steps, qubits) == 8
-    names = (triton_program.PRECOMPOSED_GATE,) * len(qubits)
+    assert triton_schedule._wide_basis_prefix_length(steps, qubits) == 8
+    names = (triton_schedule.PRECOMPOSED_GATE,) * len(qubits)
     monkeypatch.setattr(
-        triton_program,
+        triton_schedule,
         "cuda_wide_matrix_costs",
         lambda device, n_qubits: triton_cost._A100_WIDE_MATRICES[n_qubits],
     )
@@ -93,7 +97,7 @@ def test_wide_basis_prefix_stops_at_dependency_and_reschedules_suffix(monkeypatc
         return dict.fromkeys(kinds, object())
 
     monkeypatch.setattr(runtime_tile_aot, "wide_matrix_aot_functions", load)
-    assert triton_program.prepare_wide_factor_aot(
+    assert triton_schedule.prepare_wide_factor_aot(
         qubits, names, 30, torch.device("cuda"), basis_matrices=lambda length: ()
     )
     assert requested == [("factor-triple",)]
@@ -103,9 +107,9 @@ def test_wide_aot_accepts_two_final_single_wire_updates(monkeypatch):
     from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
 
     qubits = (*((i, i + 1) for i in range(0, 8, 2)), (0,), (27,))
-    names = (triton_program.PRECOMPOSED_GATE,) * 4 + ("rx", "ry")
+    names = (triton_schedule.PRECOMPOSED_GATE,) * 4 + ("rx", "ry")
     monkeypatch.setattr(
-        triton_program,
+        triton_schedule,
         "cuda_wide_matrix_costs",
         lambda device, n_qubits: triton_cost._A100_WIDE_MATRICES[n_qubits],
     )
@@ -116,7 +120,7 @@ def test_wide_aot_accepts_two_final_single_wire_updates(monkeypatch):
         return dict.fromkeys(kinds, object())
 
     monkeypatch.setattr(runtime_tile_aot, "wide_matrix_aot_functions", load)
-    assert triton_program.prepare_wide_factor_aot(
+    assert triton_schedule.prepare_wide_factor_aot(
         qubits, names, 28, torch.device("cuda")
     )
     assert requested == [("factor-quad", "matrix1")]
@@ -126,22 +130,24 @@ def test_four_wire_fusion_requires_disjoint_profitable_layouts() -> None:
     costs = triton_cost._A100_WIDE_MATRICES[30]
     qubits = ((2, 0), (1, 3), (4, 5), (5, 6), (26, 27), (28, 29))
     steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
-    assert tuple(triton_program._factor_pair_steps(iter(steps), qubits, 30, costs)) == (
+    assert tuple(
+        triton_schedule._factor_pair_steps(iter(steps), qubits, 30, costs)
+    ) == (
         ("factor_pair", 0, 2),
         ("dense_region", 2, 3),
         ("factor_pair", 3, 5),
         ("dense_region", 5, 6),
     )
-    assert triton_program._factor_pair_us((26, 27), (28, 29), 30, costs) is None
+    assert triton_schedule._factor_pair_us((26, 27), (28, 29), 30, costs) is None
 
 
 def test_replayed_pair_fusion_prices_jit_separately_from_state_scans() -> None:
-    baseline = triton_program._DenseCandidate("ordinary", 40_000)
-    execution = triton_program._DenseExecution(((0, 3, (0, 1)),))
-    fused = triton_program._DenseCandidate("precomposed", 20_000, execution=execution)
+    baseline = triton_tiles._DenseCandidate("ordinary", 40_000)
+    execution = triton_tiles._DenseExecution(((0, 3, (0, 1)),))
+    fused = triton_tiles._DenseCandidate("precomposed", 20_000, execution=execution)
     cold = frozenset({2})
-    _, first = triton_program._dense_cache_scenarios((baseline, fused), cold, 100)
-    _, replay = triton_program._dense_cache_scenarios(
+    _, first = triton_tiles._dense_cache_scenarios((baseline, fused), cold, 100)
+    _, replay = triton_tiles._dense_cache_scenarios(
         (baseline, fused), cold, 100, replaying=True
     )
     assert first[frozenset()].selected.execution is None
@@ -161,16 +167,15 @@ def test_wide_fusion_requires_room_for_two_buffers(monkeypatch, n_qubits: int) -
     )
     instructions = (unary + pairs) * 4
     budget = 2 * (8 << n_qubits)
-    monkeypatch.setattr(triton_program, "cuda_wide_matrix_costs", lambda *_: costs)
+    monkeypatch.setattr(triton_tiles, "cuda_wide_matrix_costs", lambda *_: costs)
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _: 0)
     monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _: 0)
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _: (budget - 1, budget))
     assert (
-        triton_program.select_precomposed_regions(instructions, n_qubits, device)
-        is None
+        triton_tiles.select_precomposed_regions(instructions, n_qubits, device) is None
     )
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _: (budget, budget))
-    selected = triton_program.select_precomposed_regions(instructions, n_qubits, device)
+    selected = triton_tiles.select_precomposed_regions(instructions, n_qubits, device)
     assert selected is not None and len(selected.regions) == 24
 
 
@@ -206,7 +211,7 @@ def test_profile_is_specific_to_measured_device_and_versions(
 
 def test_calibrated_schedule_cost_accounts_for_matrix_layout_and_products() -> None:
     costs = triton_cost._A100_SXM4_40GB[24]
-    schedule = triton_program._MatrixSchedule(
+    schedule = triton_schedule._MatrixSchedule(
         order=(),
         qubits=((0, 1), (0, 23), (0,), (0,), (1,), (22, 23), (21, 22)),
         steps=(
@@ -217,7 +222,7 @@ def test_calibrated_schedule_cost_accounts_for_matrix_layout_and_products() -> N
         ),
         scans=4.6,
     )
-    assert triton_program._calibrated_schedule_us(schedule, 24, costs) == (
+    assert triton_schedule._calibrated_schedule_us(schedule, 24, costs) == (
         costs.matrix_2q[0]
         + costs.matrix_2q[1]
         + costs.matrix_product
@@ -240,19 +245,19 @@ def test_calibration_only_replaces_weighted_choice_with_a_clear_gain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     schedules = tuple(
-        triton_program._MatrixSchedule((index,), (), (), scans)
+        triton_schedule._MatrixSchedule((index,), (), (), scans)
         for index, scans in enumerate((80, 77, 78, 79))
     )
     candidates = iter(schedules)
     monkeypatch.setattr(
-        triton_program, "_matrix_schedule", lambda *a, **k: next(candidates)
+        triton_schedule, "_matrix_schedule", lambda *a, **k: next(candidates)
     )
     monkeypatch.setattr(
-        triton_program,
+        triton_schedule,
         "_calibrated_schedule_us",
         lambda schedule, *_: predicted_us[schedule.order[0]],
     )
-    select = triton_program._search_diagonal_schedule.__wrapped__
+    select = triton_schedule._search_diagonal_schedule.__wrapped__
     assert (
         select((), (), 26, True, triton_cost._A100_SXM4_40GB[26])
         is schedules[expected_index]
@@ -271,27 +276,27 @@ def test_dense_regions_price_disk_load_separately_from_compilation() -> None:
     costs = triton_cost._A100_SXM4_40GB[26]
 
     def scenarios(qubits, names, warm):
-        regions = triton_program.dense_region_layout(qubits, names)
-        estimates = triton_program._estimate_dense_candidates(
+        regions = triton_tiles.dense_region_layout(qubits, names)
+        estimates = triton_tiles._estimate_dense_candidates(
             qubits, names, 26, torch.device("cuda:0"), regions, warm, costs
         )
         cold = (
             frozenset(width for candidate in estimates for width in candidate.widths)
             - warm
         )
-        return triton_program._dense_cache_scenarios(
+        return triton_tiles._dense_cache_scenarios(
             estimates, cold, 2 * costs.matrix_1q[0]
         )
 
     expected = ((0, len(qubits), (23, 24, 25)),)
-    matmul = triton_program._DenseExecution(expected, matmul=True)
-    triton = triton_program._DenseExecution(expected)
+    matmul = triton_tiles._DenseExecution(expected, matmul=True)
+    triton = triton_tiles._DenseExecution(expected)
     probe, decisions = scenarios(qubits, names, frozenset())
     assert probe == {3}
     assert decisions[frozenset()].selected.execution == matmul
     hit = decisions[frozenset({3})]
     assert hit.selected.execution == triton
-    assert hit.selected.startup_us == triton_program._DENSE_REGION_DISK_LOAD_US
+    assert hit.selected.startup_us == triton_tiles._DENSE_REGION_DISK_LOAD_US
     assert hit.selected.preparation_us > 0
     assert hit.reason == "estimated_gain"
 
@@ -307,20 +312,18 @@ def test_dense_regions_price_disk_load_separately_from_compilation() -> None:
 
 
 def test_dense_regions_probe_only_widths_that_change_the_execution() -> None:
-    dense = triton_program._DenseExecution(((0, 20, (0, 1)), (20, 50, (2, 3, 4))))
-    precomposed = triton_program._DenseCandidate(
-        "precomposed", 100_000, execution=dense
-    )
-    choose = triton_program._dense_cache_scenarios
+    dense = triton_tiles._DenseExecution(((0, 20, (0, 1)), (20, 50, (2, 3, 4))))
+    precomposed = triton_tiles._DenseCandidate("precomposed", 100_000, execution=dense)
+    choose = triton_tiles._dense_cache_scenarios
     widths = frozenset({2, 3})
 
-    ordinary = triton_program._DenseCandidate("ordinary", 700_000)
+    ordinary = triton_tiles._DenseCandidate("ordinary", 700_000)
     probe, decisions = choose((ordinary, precomposed), widths, 1500)
     assert probe == {3}
     assert decisions[frozenset({2})].selected.execution is None
     assert decisions[frozenset({3})].selected.execution == dense
 
-    expensive = triton_program._DenseCandidate("ordinary", 1_500_000)
+    expensive = triton_tiles._DenseCandidate("ordinary", 1_500_000)
     probe, decisions = choose((expensive, precomposed), widths, 1500)
     assert not probe
     assert all(decision.selected.execution == dense for decision in decisions.values())
@@ -328,13 +331,13 @@ def test_dense_regions_probe_only_widths_that_change_the_execution() -> None:
 
 def test_cached_runtime_tile_can_still_beat_precomposition() -> None:
     widths = frozenset({3})
-    dense = triton_program._DenseExecution(((0, 8, (0, 1, 2)),))
+    dense = triton_tiles._DenseExecution(((0, 8, (0, 1, 2)),))
     estimates = (
-        triton_program._DenseCandidate("ordinary", 20_000),
-        triton_program._DenseCandidate("tile", 4_000, tile_widths=widths),
-        triton_program._DenseCandidate("precomposed", 5_000, execution=dense),
+        triton_tiles._DenseCandidate("ordinary", 20_000),
+        triton_tiles._DenseCandidate("tile", 4_000, tile_widths=widths),
+        triton_tiles._DenseCandidate("precomposed", 5_000, execution=dense),
     )
-    probe, decisions = triton_program._dense_cache_scenarios(estimates, widths, 200)
+    probe, decisions = triton_tiles._dense_cache_scenarios(estimates, widths, 200)
     assert not probe
     assert decisions[frozenset()].selected.kind == "ordinary"
     assert decisions[widths].selected.kind == "tile"
@@ -342,13 +345,13 @@ def test_cached_runtime_tile_can_still_beat_precomposition() -> None:
 
 def test_dense_only_artifact_does_not_make_runtime_tiles_available() -> None:
     widths = frozenset({3})
-    dense = triton_program._DenseExecution(((0, 8, (0, 1, 2)),))
+    dense = triton_tiles._DenseExecution(((0, 8, (0, 1, 2)),))
     estimates = (
-        triton_program._DenseCandidate("ordinary", 20_000),
-        triton_program._DenseCandidate("tile", 4_000, tile_widths=widths),
-        triton_program._DenseCandidate("precomposed", 5_000, execution=dense),
+        triton_tiles._DenseCandidate("ordinary", 20_000),
+        triton_tiles._DenseCandidate("tile", 4_000, tile_widths=widths),
+        triton_tiles._DenseCandidate("precomposed", 5_000, execution=dense),
     )
-    _, decisions = triton_program._dense_cache_scenarios(estimates, widths, 200, widths)
+    _, decisions = triton_tiles._dense_cache_scenarios(estimates, widths, 200, widths)
     assert decisions[frozenset()].selected.execution == dense
     assert decisions[widths].selected.kind == "tile"
 
@@ -359,22 +362,20 @@ def test_automatic_tiles_account_for_each_cold_width(
     qubits = ((0,), (0, 1), (1,), (2,), (2, 3), (3, 4))
     names = ("ry", "cx", "rx", "ry", "cx", "cz")
     steps = tuple(
-        triton_program._matrix_program_steps(
+        triton_tiles._matrix_program_steps(
             qubits, names, n_qubits=24, cuda=True, gradients=False
         )
     )
-    candidate = triton_program._MatrixSchedule(
+    candidate = triton_tiles._MatrixSchedule(
         (), qubits, (("amplitude_tile", 0, 3), ("amplitude_tile", 3, 6)), 2
     )
+    monkeypatch.setattr(triton_tiles, "_dependency_tile_schedule", lambda *_: candidate)
     monkeypatch.setattr(
-        triton_program, "_dependency_tile_schedule", lambda *_: candidate
-    )
-    monkeypatch.setattr(
-        triton_program,
+        triton_tiles,
         "_calibrated_schedule_us",
         lambda schedule, *_: 1_000_000 if schedule is candidate else 2_000_000,
     )
-    select = triton_program._automatic_tile_schedule.__wrapped__
+    select = triton_tiles._automatic_tile_schedule.__wrapped__
     costs = triton_cost._A100_SXM4_40GB[24]
 
     assert select(steps, qubits, names, 24, costs, frozenset()) is None
@@ -391,18 +392,14 @@ def test_automatic_tiles_keep_baseline_when_gain_is_small(
         ("matrix", 1, 2),
         ("single_qubit_region", 2, 3),
     )
-    candidate = triton_program._MatrixSchedule(
-        (), qubits, (("amplitude_tile", 0, 3),), 1
-    )
+    candidate = triton_tiles._MatrixSchedule((), qubits, (("amplitude_tile", 0, 3),), 1)
+    monkeypatch.setattr(triton_tiles, "_dependency_tile_schedule", lambda *_: candidate)
     monkeypatch.setattr(
-        triton_program, "_dependency_tile_schedule", lambda *_: candidate
-    )
-    monkeypatch.setattr(
-        triton_program,
+        triton_tiles,
         "_calibrated_schedule_us",
         lambda schedule, *_: 19_500 if schedule is candidate else 20_000,
     )
-    select = triton_program._automatic_tile_schedule.__wrapped__
+    select = triton_tiles._automatic_tile_schedule.__wrapped__
     assert (
         select(
             steps, qubits, names, 24, triton_cost._A100_SXM4_40GB[24], frozenset({2})
@@ -418,19 +415,15 @@ def test_runtime_tiles_use_matching_disk_binary_before_any_tile_launch(
     qubits = ((0,), (0, 1), (2,))
     names = ("ry", "cx", "ry")
     steps = (("matrix", 0, 1), ("matrix", 1, 2), ("matrix", 2, 3))
-    candidate = triton_program._MatrixSchedule(
-        (), qubits, (("amplitude_tile", 0, 3),), 1
-    )
+    candidate = triton_tiles._MatrixSchedule((), qubits, (("amplitude_tile", 0, 3),), 1)
+    monkeypatch.setattr(triton_tiles, "_dependency_tile_schedule", lambda *_: candidate)
     monkeypatch.setattr(
-        triton_program, "_dependency_tile_schedule", lambda *_: candidate
-    )
-    monkeypatch.setattr(
-        triton_program,
+        triton_tiles,
         "_calibrated_schedule_us",
         lambda schedule, *_: 8_000 if schedule is candidate else 22_000,
     )
     device = torch.device("cuda:0")
-    monkeypatch.setattr(triton_program, "_launched_runtime_tiles", set())
+    monkeypatch.setattr(triton_tiles, "_launched_runtime_tiles", set())
     from flagquantum.simulation.kernels.triton.statevector import amplitude_tile
 
     monkeypatch.setattr(amplitude_tile, "runtime_tile_aot_function", lambda *_: None)
@@ -444,15 +437,15 @@ def test_runtime_tiles_use_matching_disk_binary_before_any_tile_launch(
     monkeypatch.setattr(amplitude_tile, "runtime_tile_has_disk_binary", probe)
     costs = triton_cost._A100_SXM4_40GB[26]
     args = steps, qubits, names, 26, device, costs
-    triton_program._automatic_tile_schedule.cache_clear()
+    triton_tiles._automatic_tile_schedule.cache_clear()
     try:
-        assert triton_program._select_runtime_tiles(*args) is None
+        assert triton_tiles._select_runtime_tiles(*args) is None
         assert checked == [3]
         available.add(3)
-        assert triton_program._select_runtime_tiles(*args) is candidate
+        assert triton_tiles._select_runtime_tiles(*args) is candidate
         assert checked == [3, 3]
     finally:
-        triton_program._automatic_tile_schedule.cache_clear()
+        triton_tiles._automatic_tile_schedule.cache_clear()
 
 
 @pytest.mark.parametrize("width", range(22, 32))
@@ -502,11 +495,11 @@ def test_wide_cold_selection_requires_a_complete_offline_schedule(monkeypatch, b
     probes = []
 
     def resolve(lowered, gates, width, device):
-        probes.append((len(lowered), gates.count(triton_program.PRECOMPOSED_GATE)))
+        probes.append((len(lowered), gates.count(triton_tiles.PRECOMPOSED_GATE)))
         return object() if bundled else None
 
-    monkeypatch.setattr(triton_program, "prepare_wide_factor_aot", resolve)
-    selected = triton_program._estimate_wide_pair_schedule(
+    monkeypatch.setattr(triton_tiles, "prepare_wide_factor_aot", resolve)
+    selected = triton_tiles._estimate_wide_pair_schedule(
         tuple(wires),
         tuple(names),
         n,
@@ -539,7 +532,7 @@ def test_factor_masks_preserve_gaps_and_barriers() -> None:
         ("dense_region", 4, 5),
         ("dense_region", 5, 6),
     )
-    packed = triton_program._factor_steps(
+    packed = triton_schedule._factor_steps(
         iter(steps), wires, 27, costs, factor_quads=True
     )
     assert tuple(packed) == steps[:3] + (("factor_pair", 4, 6),)

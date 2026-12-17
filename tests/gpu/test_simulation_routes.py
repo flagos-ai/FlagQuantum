@@ -93,7 +93,7 @@ def test_statevector_gate_fusion(route, monkeypatch, rz_qubit, control, target):
     if backend != "triton":
         pytest.skip("requires the Triton fusion path")
 
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_program, triton_schedule
 
     launches = []
     launch = triton_program._launch_rz_cx_ry_cx
@@ -103,7 +103,7 @@ def test_statevector_gate_fusion(route, monkeypatch, rz_qubit, control, target):
         return launch(state, rz, ry, phase_qubit, control_qubit, target_qubit)
 
     monkeypatch.setattr(triton_program, "_launch_rz_cx_ry_cx", record_launch)
-    monkeypatch.setattr(triton_program, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 5)
+    monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 5)
     circuit = (
         fq.Circuit(5, dtype=torch.complex64)
         .h(control)
@@ -159,9 +159,9 @@ def test_triton_cuda_fuses_same_qubit_matrices_with_gradients(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_program, triton_schedule
 
-    monkeypatch.setattr(triton_program, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 6)
+    monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 6)
     launched_qubits = []
     launch = triton_program._launch
 
@@ -218,9 +218,9 @@ def test_triton_cuda_fuses_local_amplitude_groups(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_program, triton_schedule
 
-    monkeypatch.setattr(triton_program, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 9)
+    monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 9)
     launched_pairs = []
     launch = triton_program._launch_two_local_matrices
 
@@ -261,9 +261,9 @@ def test_triton_cuda_cx_region_matches_cpu_state_and_gradient(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_program, triton_schedule
 
-    monkeypatch.setattr(triton_program, "_MIN_CUDA_QUBITS_FOR_CX_FUSION", 5)
+    monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_CX_FUSION", 5)
     launched_regions = []
     launch = triton_program._launch_cx_region
 
@@ -400,9 +400,9 @@ def test_triton_cuda_fuses_diagonals_on_overlapping_qubits(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_program, triton_schedule
 
-    monkeypatch.setattr(triton_program, "_MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION", 4)
+    monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION", 4)
     launch = triton_program._launch_diagonal_region
     regions = []
 
@@ -444,13 +444,13 @@ def test_triton_diagonal_search_preserves_deep_training_gradient(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_schedule
 
     def unexpected_search(*args: object, **kwargs: object) -> None:
         pytest.fail("the forward-only diagonal search ran in a differentiable circuit")
 
-    monkeypatch.setattr(triton_program, "_MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION", 4)
-    monkeypatch.setattr(triton_program, "_search_diagonal_schedule", unexpected_search)
+    monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION", 4)
+    monkeypatch.setattr(triton_schedule, "_search_diagonal_schedule", unexpected_search)
     circuit = fq.Circuit(4, dtype=torch.complex64).ry(0, fq.Parameter("theta")).h(2)
     for layer in range(8):
         circuit.rzz(3, 0, 0.31 + 0.07 * layer).cz(0, 2).rzz(2, 1, -0.41)

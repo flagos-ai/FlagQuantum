@@ -56,7 +56,9 @@ def select_triton_cuda_program(
     compile_rust: Callable[[CircuitIR], CircuitIR],
     gradients: bool,
 ) -> CircuitIR:
-    from ...simulation.statevector.triton_program import estimate_cuda_matrix_program_ms
+    from ...simulation.statevector.triton_schedule import (
+        estimate_cuda_matrix_program_ms,
+    )
     from ..simulation_routes import _validate_triton_instructions
 
     # Keep the extra compiler out of short or lightly optimizable programs.

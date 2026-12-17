@@ -20,7 +20,7 @@ import triton
 
 import flagquantum as fq
 from flagquantum.runtime.execution_plan_contract import plan_program
-from flagquantum.simulation.statevector import triton_program as scheduling
+from flagquantum.simulation.statevector import triton_schedule as scheduling
 from flagquantum.simulation.statevector.triton_cost import cuda_launch_costs
 
 

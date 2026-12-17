@@ -19,7 +19,7 @@ from flagquantum.simulation.statevector.triton_dense import (
     dense_regions,
     prepare_dense_instructions,
 )
-from flagquantum.simulation.statevector.triton_program import (
+from flagquantum.simulation.statevector.triton_tiles import (
     _dependency_dense_execution,
     _matrix_program_steps,
     _pair_local_dense_execution,
@@ -589,7 +589,7 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
         STRIDED_ARTIFACT_NAME,
         runtime_tile_aot_function,
     )
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_program, triton_tiles
 
     name = DENSE_ARTIFACT_NAME if dense else ARTIFACT_NAME
     if not (Path(directory) / f"{name}.json").exists():
@@ -612,7 +612,7 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
 
     monkeypatch.setattr(runtime_tile_aot, "launch_dense_tile_aot", launch)
     launches = []
-    monkeypatch.setattr(triton_program, "_launched_runtime_tiles", set())
+    monkeypatch.setattr(triton_tiles, "_launched_runtime_tiles", set())
     monkeypatch.setattr(
         triton.knobs.compilation, "listener", lambda **report: launches.append(report)
     )
@@ -636,7 +636,7 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
                 result, expected.reshape_as(state), rtol=4e-6, atol=4e-6
             )
     assert launches == []
-    assert ((device, 3) in triton_program._launched_runtime_tiles) is (not dense)
+    assert ((device, 3) in triton_tiles._launched_runtime_tiles) is (not dense)
     if dense and (Path(directory) / f"{STRIDED_ARTIFACT_NAME}.json").exists():
         assert dense_launches == [True, False, False]
 
@@ -657,7 +657,7 @@ def test_short_matrix_aot_requires_unfused_schedule(
     monkeypatch, n_qubits, gates, eligible
 ) -> None:
     from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
-    from flagquantum.simulation.statevector.triton_program import (
+    from flagquantum.simulation.statevector.triton_schedule import (
         prepare_small_matrix_aot,
     )
 

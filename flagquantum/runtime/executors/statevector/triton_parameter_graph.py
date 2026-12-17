@@ -7,7 +7,14 @@ from functools import lru_cache
 
 import torch
 
-from flagquantum.compute.local.pytorch import CUDAGraphReplay, capture_cuda_graph
+from flagquantum.compute.local.pytorch import (
+    CUDAGraphReplay,
+    CUDAPlatformRuntime,
+    capture_cuda_graph,
+    cuda_graph_device,
+    cuda_warmup_stream,
+    current_cuda_device,
+)
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.simulation.statevector.triton_binding import (
     Slots,
@@ -63,9 +70,9 @@ class ParameterGraph:
             raise ValueError(
                 "Expected a non-gradient float32 vector matching the captured slots and device"
             )
-        with torch.cuda.device(buf.device):
-            if torch.cuda.is_current_stream_capturing():
-                raise RuntimeError("Parameter replay cannot run inside another capture")
+        with cuda_graph_device(
+            buf.device, "Parameter replay cannot run inside another capture"
+        ):
             return self._capture.replay(upload=(buf, values))
 
 
@@ -84,7 +91,7 @@ def _warmup_stream(device: torch.device) -> torch.Stream:
     # The caching allocator reuses blocks on the originating stream. A new
     # warmup stream per circuit strands full-state buffers between captures.
     # Graph capture and replay still use their own private streams.
-    return torch.cuda.Stream(device=device)
+    return CUDAPlatformRuntime().stream(device)
 
 
 def short_matrix_program(program: CircuitIR) -> bool:
@@ -96,6 +103,8 @@ def _matrix_evolution(
 ) -> Callable[[list[torch.Tensor]], torch.Tensor]:
     from flagquantum.simulation.statevector.triton_program import (
         evolve_matrix_program,
+    )
+    from flagquantum.simulation.statevector.triton_schedule import (
         prepare_small_matrix_aot,
     )
 
@@ -130,12 +139,14 @@ def prepare_parameter_graph(program: CircuitIR, device: str = "cuda") -> Paramet
         raise ValueError("Requires a short matrix or calibrated factor CUDA program")
     slots = parameter_slots(program)
     if target.index is None:
-        target = torch.device("cuda", torch.cuda.current_device())
-    with torch.cuda.device(target), torch.no_grad(), torch.inference_mode(False):
-        if torch.cuda.is_current_stream_capturing():
-            raise RuntimeError(
-                "Cannot prepare a parameter graph inside another capture"
-            )
+        target = current_cuda_device()
+    with (
+        cuda_graph_device(
+            target, "Cannot prepare a parameter graph inside another capture"
+        ),
+        torch.no_grad(),
+        torch.inference_mode(False),
+    ):
         if (
             not short and parameter_graph_profile(target, program.n_wires) is None
         ) or torch.get_float32_matmul_precision() != "highest":
@@ -163,8 +174,7 @@ def prepare_parameter_graph(program: CircuitIR, device: str = "cuda") -> Paramet
             return evolve(bind(buf))
 
         warm = _warmup_stream(target)
-        warm.wait_stream(torch.cuda.current_stream(target))
-        with torch.cuda.stream(warm):
+        with cuda_warmup_stream(warm):
             execute()
         warm.synchronize()
         capture = capture_cuda_graph(target, (buf,), execute, warmed=True)

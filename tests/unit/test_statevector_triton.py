@@ -475,7 +475,7 @@ def test_permutation_preserves_raw_words(storage, operation, bits):
 
 
 def test_diagonal_order_keeps_noncommuting_dependencies() -> None:
-    from flagquantum.simulation.statevector.triton_program import _diagonal_gate_order
+    from flagquantum.simulation.statevector.triton_schedule import _diagonal_gate_order
 
     qubits = ((0, 1), (2,), (2, 3), (3, 4), (4, 5), (1, 6))
     names = ("rzz", "rx", "cz", "rzz", "cz", "rzz")
@@ -486,7 +486,7 @@ def test_diagonal_order_keeps_noncommuting_dependencies() -> None:
 def test_bounded_diagonal_search_preserves_greedy_or_reduces_scans() -> None:
     from flagquantum.compiler import compile as compile_program
     from flagquantum.compiler import schedule_layers
-    from flagquantum.simulation.statevector import triton_program
+    from flagquantum.simulation.statevector import triton_schedule
 
     circuit = fq.Circuit(24)
     for qubit in range(24):
@@ -500,18 +500,19 @@ def test_bounded_diagonal_search_preserves_greedy_or_reduces_scans() -> None:
     gates = tuple(
         item for layer in schedule_layers(compile_program(circuit)) for item in layer
     )
-    names = triton_program.matrix_program_gate_names(gates)
+
+    names = triton_schedule.matrix_program_gate_names(gates)
     qubits = tuple(gate.wires for gate in gates)
 
-    greedy = triton_program._select_matrix_schedule(
+    greedy = triton_schedule._select_matrix_schedule(
         qubits, names, n_qubits=24, cuda=True, gradients=False, search=False
     )
-    searched = triton_program._select_matrix_schedule(
+    searched = triton_schedule._select_matrix_schedule(
         qubits, names, n_qubits=24, cuda=True, gradients=False
     )
     assert searched.scans < greedy.scans
     assert sorted(searched.order) == list(range(len(gates)))
-    training = triton_program._select_matrix_schedule(
+    training = triton_schedule._select_matrix_schedule(
         qubits, names, n_qubits=24, cuda=True, gradients=True
     )
     assert training.order == ()

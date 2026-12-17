@@ -223,14 +223,9 @@ def test_triton_cuda_executor_replay_does_not_require_flagos(
         fq.run(plan)
     device_available = True
 
-    class ChangedWorld:
-        effective_world_size = 2
-
     with monkeypatch.context() as changed_environment:
-        changed_environment.setattr(
-            "flagquantum.runtime.distributed.backend_policy.resolve_distributed_backend_policy",
-            lambda: ChangedWorld(),
-        )
+        changed_environment.setenv("FQ_DISTRIBUTED_PROFILE", "development")
+        changed_environment.setenv("FQ_LOCAL_WORLD_SIZE", "2")
         with pytest.raises(ExecutionPlanContractError, match="world_size_mismatch"):
             fq.run(plan)
 
@@ -376,7 +371,7 @@ def test_triton_cuda_defers_target_discovery_until_kernel_execution(
     from flagquantum.runtime.execution_plan_contract import validate_plan_environment
     from flagquantum.runtime.executors.statevector import triton_local
     from flagquantum.simulation.kernels import provenance
-    from flagquantum.simulation.statevector.triton_program import _DenseExecution
+    from flagquantum.simulation.statevector.triton_tiles import _DenseExecution
 
     monkeypatch.setenv("FQ_TRITON_AOT_DIRECTORY", str(tmp_path))
     checked = []

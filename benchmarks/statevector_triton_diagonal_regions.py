@@ -16,7 +16,7 @@ import triton
 
 import flagquantum as fq
 from flagquantum.runtime.execution_plan_contract import plan_program
-from flagquantum.simulation.statevector import triton_program
+from flagquantum.simulation.statevector import triton_program, triton_schedule
 
 
 def main() -> None:
@@ -57,9 +57,9 @@ def main() -> None:
     )
     instructions = plan_program(plan).instructions
     qubits = tuple(instruction.wires for instruction in instructions)
-    names = triton_program.matrix_program_gate_names(instructions)
-    threshold = triton_program._MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION
-    select = triton_program._select_matrix_schedule
+    names = triton_schedule.matrix_program_gate_names(instructions)
+    threshold = triton_schedule._MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION
+    select = triton_schedule._select_matrix_schedule
     samples: dict[bool, list[float]] = {False: [], True: []}
 
     def replay(enabled: bool) -> torch.Tensor:
@@ -67,13 +67,13 @@ def main() -> None:
 
             def select_mode(
                 *args: Any, **kwargs: Any
-            ) -> triton_program._MatrixSchedule:
+            ) -> triton_schedule._MatrixSchedule:
                 return select(*args, **{**kwargs, "search": enabled})
 
-            with patch.object(triton_program, "_select_matrix_schedule", select_mode):
+            with patch.object(triton_schedule, "_select_matrix_schedule", select_mode):
                 return fq.run(plan).statevector()
         with patch.object(
-            triton_program,
+            triton_schedule,
             "_MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION",
             threshold if enabled else args.qubits + 1,
         ):
@@ -113,7 +113,7 @@ def main() -> None:
                     )
                 outputs.append(replay(enabled))
             if args.compare_search:
-                triton_program._search_diagonal_schedule.cache_clear()
+                triton_schedule._search_diagonal_schedule.cache_clear()
                 started = perf_counter()
                 select(
                     qubits,

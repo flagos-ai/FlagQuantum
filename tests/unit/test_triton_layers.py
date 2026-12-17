@@ -5,7 +5,7 @@ import pytest
 
 from flagquantum.simulation.statevector import triton_layers as layers
 from flagquantum.simulation.statevector import triton_product as product
-from flagquantum.simulation.statevector import triton_program as program
+from flagquantum.simulation.statevector import triton_schedule as program
 
 pytestmark = pytest.mark.unit
 
@@ -877,9 +877,7 @@ def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
         + (Instruction("cx", (0, 1)),) * (length - 2)
         + (Instruction("x", (0,)),)
     )
-    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _: (1 << 32, 1 << 32))
-    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _: 0)
-    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _: 0)
+    monkeypatch.setattr(cut, "available_state_bytes", lambda _: 1 << 32)
     monkeypatch.setattr(cut, "cuda_ampere_factor_costs", lambda *_: _A100_FACTORS[22])
     monkeypatch.setattr(cut, "cuda_wide_matrix_costs", lambda *_: None)
     monkeypatch.setattr(

@@ -174,13 +174,20 @@ _A100_SXM4_40GB: dict[int, CudaLaunchCosts] = {
 }
 
 
+def available_state_bytes(device: torch.device) -> int:
+    """Include cached allocator blocks that can be reused for state buffers."""
+    backend = torch.get_device_module(device)
+    free, _ = backend.mem_get_info(device)
+    return free + backend.memory_reserved(device) - backend.memory_allocated(device)
+
+
 def matches_cuda_model(device: torch.device | None, model: str) -> bool:
     """Match hardware independently of the version checks on kernel artifacts."""
     return (
         device is not None
         and device.type == "cuda"
-        and torch.cuda.is_available()
-        and torch.cuda.get_device_name(device) == model
+        and torch.get_device_module(device).is_available()
+        and torch.get_device_module(device).get_device_name(device) == model
     )
 
 

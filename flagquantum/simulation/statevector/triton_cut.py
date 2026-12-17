@@ -13,6 +13,7 @@ from flagquantum.core.ir.circuit import Instruction
 
 from .triton_cost import (
     CudaLaunchCosts,
+    available_state_bytes,
     cuda_ampere_factor_costs,
     cuda_wide_matrix_costs,
 )
@@ -898,9 +899,7 @@ def try_cut(
         return None
     # Reserve two full buffers for a possible suffix, compact factors,
     # transient branch buffers and GEMM workspace.
-    free, _ = torch.cuda.mem_get_info(device)
-    reusable = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
-    if free + reusable < (16 << n) + (1 << 30):
+    if available_state_bytes(device) < (16 << n) + (1 << 30):
         return None
     from ..kernels.triton.statevector import runtime_tile_aot as aot
 
@@ -960,10 +959,7 @@ def try_full_factors(
         return None
     from ..kernels.triton.statevector import runtime_tile_aot as aot
 
-    free, _ = torch.cuda.mem_get_info(device)
-    if free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(
-        device
-    ) < (16 << n):
+    if available_state_bytes(device) < (16 << n):
         return None
     # Each window starts with the previous output in logical qubit order.
     # A missing kernel discards the private state and retries the whole circuit.
