@@ -1,0 +1,120 @@
+# FQLink developer preview
+
+Run a native service from a source checkout on macOS or Linux. This
+single-device experiment owns worker lifecycle, shared-memory slot exchange
+and compiled handlers. The standard-library wire contract stays in
+[compute.realtime](../../realtime/README.md). No root API, quantum execution
+mode or device capability is registered.
+
+## Run locally
+
+Use the normal FlagQuantum development environment (including Torch for the
+parent local package), Python 3.10–3.12 and a C++17 compiler named `c++`.
+Run from the repository root. The CPU path needs no GPU toolkit or CUDA-Q.
+
+```bash
+python -m examples.fqlink.echo
+python -m examples.fqlink.fpga_emulator
+python -m examples.fqlink.feedback
+python -m benchmarks.fqlink.bench_dispatch --samples 1000
+python -m pytest -q tests/unit/test_fqlink_protocol.py tests/integration/test_fqlink_service.py
+```
+
+Expect `b'hello'`, four verified requests across three slots, and three
+rounds ending in state zero. The last example corrects a simulated classical
+bit from five observations. It does not run a quantum decoder.
+
+The internal entry points are `Server` and `Controller`. Put service startup
+under a main guard because the worker uses multiprocessing spawn.
+
+```python
+from flagquantum.compute.local.fqlink import Controller, Server
+
+if __name__ == "__main__":
+    server = Server(slot_count=4, slot_size=64)
+    server.register("readout", "majority_vote")
+    with server:
+        result = Controller(server).call("readout", b"\x07", request_id=1)
+        print(result[0])  # 1
+```
+
+## Ownership and failure behavior
+
+Each start compiles the selected backend into a private temporary directory
+and spawns a worker that loads it through ctypes. Use a trusted compiler and
+checkout. Native sources are required at runtime. The preview targets source
+checkouts only. Compilation and startup are outside the sample window.
+
+One producer publishes a batch of at most `slot_count` fixed-size slots.
+A pipe transfers ownership of the shared RX/TX range and signals completion.
+Only one batch is outstanding. Each ring is limited to 64 MiB. A malformed
+frame rejects the entire batch. There is no automatic retry or exactly-once
+guarantee. A lost completion invalidates the session. Restart with fresh
+rings before submitting more requests. The configurable timeout bounds the
+wait for completion, not startup, scheduling or shutdown.
+
+To change a handler, update the compiled table and dispatch in
+`csrc/dispatch.h`, mirror registration in `native.py` and `server.py`, and
+exercise both devices with the same frame tests. Echo accepts opaque bytes.
+Majority vote consumes one byte, counts its five low bits and returns one
+byte. Negative statuses follow the local protocol. Registration accepts one
+wire name per compiled entry point.
+
+## Protocol evidence
+
+The header vectors in the unit test were emitted on a little-endian host
+using the upstream [CUDA-Q dispatcher header](https://github.com/NVIDIA/cuda-quantum/blob/41ad9d18815e212204330a03545199ed40098a29/realtime/include/cudaq/realtime/daemon/dispatcher/dispatch_kernel_launch.h).
+To regenerate, compile the following with C++17 and that revision's
+`realtime/include` directory on the include path. Pipe stdout to
+`xxd -p -c 24`.
+
+```cpp
+#include <cudaq/realtime/daemon/dispatcher/dispatch_kernel_launch.h>
+#include <cstdio>
+#include <initializer_list>
+using namespace cudaq::realtime;
+int main() {
+    for (auto name : {"echo", "majority_decode"}) {
+        RPCHeader h{RPC_MAGIC_REQUEST, fnv1a_hash(name), 1, 0x12345678,
+                    0x0102030405060708ULL};
+        RPCResponse r{RPC_MAGIC_RESPONSE, 0, 1, h.request_id, h.ptp_timestamp};
+        std::fwrite(&h, 1, sizeof(h), stdout);
+        std::fwrite(&r, 1, sizeof(r), stdout);
+    }
+}
+```
+
+These samples cover the two hashes and packed headers. They do not establish
+runtime ABI, arbitrary payload, transport or firmware compatibility.
+
+## Optional CUDA experiment
+
+Use Linux with a recent nvcc supporting C++17 and `-arch=native`. Select one
+GPU with compute capability 7 or higher, concurrent managed access and no
+kernel watchdog. The persistent single-thread kernel polls a system-scope
+atomic in managed memory. The host worker stages each batch between process
+shared memory and managed rings. A missing toolkit or failed initialization
+is an error. There is no CPU fallback.
+
+```bash
+FQLINK_TEST_CUDA=1 python -m pytest -q tests/integration/test_fqlink_service.py
+python -m examples.fqlink.echo --device cuda
+python -m benchmarks.fqlink.bench_dispatch --device cuda
+```
+
+Benchmark percentiles cover simulated controller calls including Python,
+IPC, copies and validation. No FPGA, network, DMA, PTP timing or physical
+feedback is involved. Do not compare these times with hardware round trips.
+
+## Partner integration checklist
+
+1. Pin controller firmware, transport SDK, CUDA-Q revision and handler names.
+   Replay independently captured request and response pairs. Check lengths,
+   padding, status mapping, byte order and timestamps.
+2. Implement a controller-side replay adapter for `controller.Transport` if
+   needed. For FPGA-initiated calls, separately replace the worker's host
+   staging with native device RX/TX delivery. Document slot ownership,
+   visibility fences, completion signaling and recovery after timeout.
+3. Start with non-actuating echo. Compare identical traffic on both services
+   with controller-side timestamps, recording missing and late responses.
+   Verify firmware and deployed dependencies before claiming replacement.
