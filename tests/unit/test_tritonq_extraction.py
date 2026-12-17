@@ -33,7 +33,7 @@ assert not any(name.startswith('tritonq.extensions') for name in sys.modules)
 # Stub the compiler so this checks module wiring on every CPU runner.
 triton = types.ModuleType('triton')
 triton.language = types.ModuleType('triton.language')
-triton.language.constexpr = object
+triton.language.constexpr = lambda value: value
 triton.jit = lambda fn=None, **kwargs: fn if fn is not None else lambda f: f
 triton.autotune = lambda **kwargs: lambda f: f
 triton.Config = lambda *args, **kwargs: None

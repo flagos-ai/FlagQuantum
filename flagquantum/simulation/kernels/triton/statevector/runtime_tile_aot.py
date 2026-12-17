@@ -15,11 +15,6 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 import torch
 
-from flagquantum.simulation.kernels.provenance import (
-    triton_compiler_provenance,
-    triton_module_spec,
-)
-
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from typing import Any
@@ -469,6 +464,8 @@ def _source_binary(directory: Path, kind: ArtifactKind, arch: int) -> bytes | No
 def _is_direct_triton_installation(origin: str) -> bool:
     from importlib import metadata
 
+    from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
+
     if triton_compiler_provenance() != ("triton", TRITON_VERSION, "direct", "resolved"):
         return False
     try:
@@ -485,6 +482,11 @@ def _can_skip_triton_import() -> bool:
     # Once Triton is loaded, check its live hook and knob objects instead.
     if "triton" in sys.modules:
         return False
+    # The extracted tritonq package cannot verify FlagQuantum wheel provenance.
+    if not __package__ or not __package__.startswith("flagquantum."):
+        return False
+    from flagquantum.simulation.kernels.provenance import triton_module_spec
+
     spec = triton_module_spec()
     return bool(spec and spec.origin and _is_direct_triton_installation(spec.origin))
 
@@ -839,7 +841,7 @@ def _path_operands(
     bits: tuple[int, ...],
     size: int,
 ) -> tuple[tuple[torch.Tensor, ...], tuple[int, ...]]:
-    """Map two ordered four-wire groups to the canonical tile axes."""
+    """Map two ordered four-qubit groups to the canonical tile axes."""
     width = 4 if kind == "factor-ring" else 3
     if (
         len(bits) != 4 * width
