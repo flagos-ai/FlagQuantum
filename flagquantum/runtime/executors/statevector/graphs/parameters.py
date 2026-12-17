@@ -10,6 +10,7 @@ import torch
 from flagquantum.compute.local.pytorch import (
     CUDAGraphReplay,
     CUDAPlatformRuntime,
+    CUDAStream,
     capture_cuda_graph,
     cuda_graph_device,
     cuda_warmup_stream,
@@ -87,7 +88,7 @@ def parameter_graph_profile(device: torch.device, width: int) -> CudaLaunchCosts
 
 
 @lru_cache(maxsize=16)
-def _warmup_stream(device: torch.device) -> torch.Stream:
+def _warmup_stream(device: torch.device) -> CUDAStream:
     # The caching allocator reuses blocks on the originating stream. A new
     # warmup stream per circuit strands full-state buffers between captures.
     # Graph capture and replay still use their own private streams.

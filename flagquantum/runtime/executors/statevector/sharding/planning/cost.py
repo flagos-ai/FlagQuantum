@@ -57,7 +57,7 @@ class ShardCost:
         # Conservative CTA residency proxy. Don't add shared and register
         # penalties when the same limiting resource determines occupancy.
         resident = min(16, 65536 // (128 * registers), 163840 // max(1, shared))
-        pressure = max(1.0, (8 / max(1, resident)) ** 0.07)
+        pressure: float = max(1.0, (8 / max(1, resident)) ** 0.07)
         alignment = strided if 0 in bits else (1.12 if 1 in bits else 1.0)
         # Warm A100 shard probes at 256 MiB and 2 GiB. Low-bit
         # penalties shrink as streaming bandwidth saturates. Price a

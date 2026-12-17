@@ -39,8 +39,10 @@ def _flat_local_address_supported(amplitudes: torch.Tensor) -> bool:
     return amplitudes.numel() <= FLAT_LOCAL_MAX_AMPLITUDES
 
 
-def _streaming_shard(shape: tuple[int, int]) -> bool:
+def _streaming_shard(shape: tuple[int, ...]) -> bool:
     """Select batch-one shards with at least 16 MiB of complex64 amplitudes."""
+    if len(shape) != 2:
+        return False
     batch, count = shape
     # Both kernels use signed 32-bit offsets into interleaved real/imag parts.
     return batch == 1 and 1 << 21 <= count <= 1 << 30 and count.bit_count() == 1

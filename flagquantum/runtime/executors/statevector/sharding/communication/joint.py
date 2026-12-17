@@ -30,7 +30,12 @@ class _Fusion:
     flip: int
 
 
-def _consumer(sweep, swaps, sectors, local):
+def _consumer(
+    sweep: _ShardedForwardSweep,
+    swaps: tuple[StatevectorLayoutSwap, ...],
+    sectors: list[tuple[int, tuple[int | slice, ...]]],
+    local: int,
+) -> _Fusion | None:
     state = sweep.shard_state.amplitudes
     width = len(swaps)
     size = state.numel() >> width
@@ -42,6 +47,8 @@ def _consumer(sweep, swaps, sectors, local):
         or state.device.type != "cuda"
         or not sweep.local_compilation
         or torch.is_grad_enabled()
+        or sweep.layout_send_buffer is None
+        or sweep.layout_receive_buffer is None
         or not sweep._local_1q.accelerated
         or any(
             t.data_ptr() % 16
@@ -153,6 +160,10 @@ class JointExchange:
         # Each split sector occupies one power-of-two slot. The unsent
         # sector has no peer, so leave the last slot unused in both waves.
         slots_per_buffer = 1 << (capacity - 1).bit_length()
+        assert (
+            sweep.layout_send_buffer is not None
+            and sweep.layout_receive_buffer is not None
+        )
         send = sweep.layout_send_buffer.view(slots_per_buffer, -1)[:capacity]
         recv = sweep.layout_receive_buffer.view(slots_per_buffer, -1)[:capacity]
         # Contiguous sectors need no packing. Both half-shard buffers
@@ -161,7 +172,7 @@ class JointExchange:
         direct = self.direct
         slots = (*recv.unbind(), *send.unbind()) if direct else recv.unbind()
         for start in range(0, self.parts, len(slots)):
-            ops = []
+            ops: list[dist.P2POp] = []
             targets = []
             wave = self.sectors[start : start + len(slots)]
             packed = False
@@ -293,7 +304,7 @@ def bind_joint(
     )
     # Each selected qubit becomes an index axis. Adjacent unselected
     # dimensions stay collapsed, even for 30-bit shards.
-    dims = []
+    dims: list[int] = []
     prev = -1
     for wire, _ in axes:
         dims.extend((1 << (wire - prev - 1), 2))

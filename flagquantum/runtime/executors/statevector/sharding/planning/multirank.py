@@ -24,7 +24,11 @@ from ..communication.topology import joint_cost
 from .cost import ShardCost
 
 if TYPE_CHECKING:
-    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
+    from ..communication.topology import Candidate
+
+    Geometry = tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]
 
 
 @dataclass(frozen=True)
@@ -79,8 +83,8 @@ def _dependencies(ir: CircuitIR, bits: int) -> _Dependencies:
         sum(1 << w for w, use in enumerate(uses) if use & root) for root in roots
     ]
     active = [int(bool(root)) for root in roots]
-    serial = []
-    grouped = []
+    serial: list[tuple[int, int, int, tuple[int, ...], int]] = []
+    grouped: list[tuple[int, int, tuple[int, ...], int]] = []
     for ranks in combinations(range(n), bits):
         mask = live = required = 0
         for w in ranks:
@@ -209,62 +213,64 @@ def _search(
     for _ in range(64):
         if not beam or not beam[0].remaining:
             return beam[0] if beam else None
-        choices = {}
+        single_choices = {}
         for state in beam:
             todo = state.remaining
             heads = [blocked(w, todo) for w in range(n)]
             # Each minimal blocked gate can be released by bringing its
             # missing operands back. A two-rank-bit CX may need two swaps
             # before a single gate becomes ready.
-            for incoming in state.ranks:
-                cone = heads[incoming]
+            for single_incoming in state.ranks:
+                cone = heads[single_incoming]
                 if not cone:
                     continue
                 root = (cone & -cone).bit_length() - 1
                 gate = ir.instructions[root]
                 others = 0
                 for w in state.ranks:
-                    if w != incoming:
+                    if w != single_incoming:
                         others |= heads[w]
                 if others & (1 << root) and not all(
                     w in state.ranks for w in gate.wires
                 ):
                     continue
-                kept = tuple(w for w in state.ranks if w != incoming)
+                kept = tuple(w for w in state.ranks if w != single_incoming)
                 active = sum(bool(heads[w]) for w in kept)
-                for outgoing in range(n):
-                    if outgoing in state.ranks or outgoing in gate.wires:
+                for single_outgoing in range(n):
+                    if single_outgoing in state.ranks or single_outgoing in gate.wires:
                         continue
-                    remaining = others | heads[outgoing]
-                    ranks = tuple(sorted((*kept, outgoing)))
+                    remaining = others | heads[single_outgoing]
+                    ranks = tuple(sorted((*kept, single_outgoing)))
                     key = (remaining, ranks)
-                    if key in choices:
+                    if key in single_choices:
                         continue
                     # Every kept head is already included in the union.
-                    # Only the outgoing qubit changes the active count.
+                    # Only the single_outgoing qubit changes the active count.
                     repeat = (
                         reuse
                         and state.parent is not None
-                        and outgoing in state.parent.ranks
+                        and single_outgoing in state.parent.ranks
                     )
-                    priority = (
-                        active + bool(heads[outgoing]),
+                    single_priority = (
+                        active + bool(heads[single_outgoing]),
                         not repeat,
                         remaining.bit_count(),
                         -(remaining & -remaining).bit_length(),
                         ranks,
                     )
-                    choices[key] = (priority, remaining, state)
+                    single_choices[key] = (single_priority, remaining, state)
         beam = [
             _State(score[-1], mask, parent)
             for score, mask, parent in nsmallest(
-                width, choices.values(), key=lambda item: item[0]
+                width, single_choices.values(), key=lambda item: item[0]
             )
         ]
     return None
 
 
-def _rotate_controls(ir: CircuitIR, bits: int, limit: int):
+def _rotate_controls(
+    ir: CircuitIR, bits: int, limit: int
+) -> tuple[CircuitIR, list[_State]] | None:
     """Cycle several rank bits through the same contiguous local position."""
     from .residency import commuting_runs
 
@@ -285,7 +291,7 @@ def _rotate_controls(ir: CircuitIR, bits: int, limit: int):
         is not None
     )
     spares = pool[bits : 2 * bits] if joint else [pool[bits]]
-    gates = []
+    gates: list[Instruction] = []
     full = (1 << len(ir.instructions)) - 1
     path = []
     for rotations, fan in layers:
@@ -351,7 +357,7 @@ def _slot_policy(bits: int) -> tuple[bool, bool]:
     )
 
 
-def _placement_key(ir: CircuitIR, bits: int):
+def _placement_key(ir: CircuitIR, bits: int) -> tuple[object, ...] | None:
     """Cache only dependency schedules. Never retain parameters or states."""
     from ..communication.topology import joint_mode
     from .cuts import _enabled, choose, reduce_traffic, retime
@@ -415,7 +421,7 @@ def multi_layout(
                 return ir, identity, geometry[1]
             return _emit(ir, cached, geometry)
 
-    def remember(route, geometry):
+    def remember(route: list[_State] | None, geometry: Geometry) -> None:
         if key is not None:
             cache[key] = (route, geometry)
             if len(cache) > 32:
@@ -506,12 +512,12 @@ def multi_layout(
 
     # Keep the original dependency beam unless a new cut saves at least
     # one local streaming pass. Pack savings alone can be within model error.
-    prior = (ir, identity, original)
+    baseline_candidate = (ir, identity, original)
     if len(path) - 1 < len(original.swaps):
         combined = path.copy()
         _combine(graph.uses, combined)
-        prior = _materialize(ir, combined, bits)
-    baseline, placed = place(prior, model, links)
+        baseline_candidate = _materialize(ir, combined, bits)
+    baseline, baseline_placement = place(baseline_candidate, model, links)
     candidates = [(ir, identity, original)]
     alternate = _search(ir, graph, reuse=True) if len(path) > 2 else None
     for route in (path, _path(alternate)):
@@ -526,7 +532,7 @@ def multi_layout(
         (place(c, model, links) for c in candidates), key=lambda x: x[0]
     )
     margin = model.launch + 2 * model.shard_bytes / model.memory
-    return chosen if score + margin < baseline else placed
+    return chosen if score + margin < baseline else baseline_placement
 
 
 def _path(best: _State | None) -> list[_State]:
@@ -538,7 +544,7 @@ def _path(best: _State | None) -> list[_State]:
     return path
 
 
-def _materialize(ir: CircuitIR, path: list[_State], bits: int):
+def _materialize(ir: CircuitIR, path: list[_State], bits: int) -> Candidate:
     return _emit(ir, path, _geometry(ir, path, bits))
 
 
@@ -603,11 +609,11 @@ def _geometry(
 def _emit(
     ir: CircuitIR,
     path: list[_State],
-    geometry: tuple[tuple[int, ...], PersistentStatevectorLayoutPlan],
-):
+    geometry: Geometry,
+) -> Candidate:
     """Remap each instruction once, using the final composed permutation."""
     order, plan = geometry
-    gates = []
+    gates: list[Instruction] = []
     pending = (1 << len(ir.instructions)) - 1
     for stage in path:
         ready = pending ^ stage.remaining

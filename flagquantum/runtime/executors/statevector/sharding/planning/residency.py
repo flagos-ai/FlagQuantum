@@ -15,7 +15,9 @@ from ...layout import (
 from ...program_cache import remap_instruction_qubits
 
 if TYPE_CHECKING:
-    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
+    GateRun = tuple[Instruction, ...]
 
 
 def _path(ir: CircuitIR) -> list[tuple[int, int]]:
@@ -82,7 +84,9 @@ def partition(
     return _materialize(ir, path)
 
 
-def commuting_runs(ir: CircuitIR):
+def commuting_runs(
+    ir: CircuitIR,
+) -> tuple[list[tuple[GateRun, GateRun]], set[int]] | None:
     from itertools import groupby
 
     layers = []
@@ -126,7 +130,7 @@ def _paired(
     if not common or len(layers) > limit:
         return None
     pair = sorted(common, reverse=True)[:2]
-    gates = []
+    gates: list[Instruction] = []
     path = [(pair[0], 0)]
     for j, (rotations, fan) in enumerate(layers):
         wire = pair[j % 2]
@@ -151,7 +155,7 @@ def _materialize(
     mapping = list(range(ir.n_wires))
     swaps = []
     segments = []
-    gates = []
+    gates: list[Instruction] = []
     for i, (wire, mask) in enumerate(path):
         start = len(gates)
         if i:

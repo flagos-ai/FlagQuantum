@@ -17,7 +17,7 @@ Groups = tuple[tuple[int, ...], ...]
 
 
 @lru_cache(maxsize=64)
-def factor_frontier(bits: Groups):
+def factor_frontier(bits: Groups) -> _Frontier:
     """Share read-only edges across cut scoring and alternate tile widths.
 
     Each traversal copies the indegree vector before consuming its own edges.
@@ -224,7 +224,7 @@ def path_schedule(
     if model.local_bits < 11 or 9 in missing or len(prior) < 2:
         return prior, ()
     graph = factor_frontier(bits)
-    best = prior, ()
+    best: tuple[Groups, Groups] = prior, ()
     score = model.schedule(prior, bits, missing)
     for limit in (4, len(bits)):
         degree = graph.indegree.copy()
@@ -236,7 +236,7 @@ def path_schedule(
                 (i for i in ready if len(bits[i]) == 2),
                 key=lambda i: (-graph.height[i], i),
             )
-            group = ()
+            group: tuple[int, ...] = ()
             if pairs and len(pairs) <= limit:
                 group = _path_group(
                     bits,
@@ -327,12 +327,14 @@ def _path_group(
         rest = [i for i in pairs if occupied.isdisjoint(bits[i])][:2]
         for i in rest:
             occupied.update(bits[i])
-        paths.append((*(rest + [None] * (2 - len(rest))), None))
+        paths.append(
+            (rest[0] if rest else None, rest[1] if len(rest) == 2 else None, None)
+        )
 
     # Prefer aligned spectator axes and leave the split bit free for replay.
     free = (b for b in (*range(3, local - 1), 0, 1, 2, local - 1) if b not in occupied)
 
-    def pad(pair):
+    def pad(pair: tuple[int, int]) -> int:
         pads.append(pair)
         return len(bits) + len(pads) - 1
 
@@ -347,7 +349,7 @@ def _path_group(
             outer.append(parent)
         if c is None:
 
-            def axes(i):
+            def axes(i: int) -> tuple[int, ...]:
                 return bits[i] if i < len(bits) else pads[i - len(bits)]
 
             c = pad((axes(outer[-2])[1], axes(outer[-1])[0]))

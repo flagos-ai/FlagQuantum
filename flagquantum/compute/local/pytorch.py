@@ -365,7 +365,8 @@ def start_cuda_context(device: str) -> Thread | None:
         target = torch.device(device)
         if target.type != "cuda":
             return None
-        cold = not torch.cuda.is_initialized()
+        initialized: Callable[[], bool] = torch.cuda.is_initialized
+        cold = not initialized()
         if cold:
             # The caller's implicit device cannot be inferred by another thread.
             if target.index is None or torch.version.cuda is None:
@@ -408,8 +409,22 @@ def cuda_free_bytes(device: torch.device) -> int:
     return int(torch.cuda.mem_get_info(device)[0])
 
 
-def cuda_timing_event() -> torch.cuda.Event:
-    return torch.cuda.Event(enable_timing=True)
+CUDAEvent = torch.cuda.Event
+CUDAStream = torch.cuda.Stream
+
+
+class _EventFactory(Protocol):
+    def __call__(self, *, enable_timing: bool = False) -> CUDAEvent: ...
+
+
+def cuda_timing_event() -> CUDAEvent:
+    create_event: _EventFactory = torch.cuda.Event
+    return create_event(enable_timing=True)
+
+
+def record_cuda_event(event: CUDAEvent, stream: CUDAStream) -> None:
+    record: Callable[[CUDAStream], None] = event.record
+    record(stream)
 
 
 @contextmanager
@@ -422,7 +437,7 @@ def cuda_graph_device(device: torch.device, message: str) -> Iterator[None]:
 
 
 @contextmanager
-def cuda_warmup_stream(stream: torch.Stream) -> Iterator[None]:
+def cuda_warmup_stream(stream: CUDAStream) -> Iterator[None]:
     stream.wait_stream(torch.cuda.current_stream(stream.device))
     with torch.cuda.stream(stream):
         yield
@@ -462,7 +477,8 @@ class CUDAGraphReplay:
                 and torch.cuda.current_device() == self.output.device.index
             ):
                 if self._completion is None:
-                    self._completion = torch.cuda.Event()
+                    create_event: _EventFactory = torch.cuda.Event
+                    self._completion = create_event()
                 if self._pending_private:
                     caller.wait_stream(self.stream)
                     self._pending_private = False
@@ -473,7 +489,7 @@ class CUDAGraphReplay:
                 finally:
                     # Order reuse of the capture pool and any later private
                     # launch after the clone, including on an exceptional exit.
-                    self._completion.record(caller)
+                    record_cuda_event(self._completion, caller)
                     self.stream.wait_event(self._completion)
 
             self._pending_private = True

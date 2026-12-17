@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
     from ...forward_sweep import _ShardedForwardSweep
     from ...kernel_dispatch import KernelDecision
+    from .regions import Regions
     from .replay import Replay
 
 
@@ -116,7 +117,7 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
     plan = sweep.layers.replay
     if scope is not None and scope.owner is not plan:
         scope.release()
-    graph = None
+    graph: ShardGraph | Regions | None = None
     if not fresh and sweep.auto_layout and plan is not None and plan.rank == sweep.rank:
         if scope is not None and scope.owner is plan:
             graph = plan.graph
@@ -152,6 +153,9 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
 
         return try_regions(sweep, plan)
     group = sweep.process_group if sweep.process_group is not None else dist.group.WORLD
+    if group is None:
+        scope.release()
+        return False
     if scope.owner is not plan or (
         plan is not None and plan.graph is not None and plan.graph.group is not group
     ):
@@ -173,7 +177,7 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
         )
         and _ket_checkpoint_mode() != "all"
     )
-    graph = plan.graph if eligible else None
+    graph = plan.graph if eligible and plan is not None else None
     action = 2 if graph is not None and graph.group is group else int(eligible)
     if (
         action == 1
@@ -256,6 +260,10 @@ def _capture(
     # alive until graph reset, including across a preparation-cache miss.
     transport = None
     if sweep.world_size > 2 and sweep.swaps_before:
+        assert (
+            sweep.layout_send_buffer is not None
+            and sweep.layout_receive_buffer is not None
+        )
         transport = (sweep.layout_send_buffer, sweep.layout_receive_buffer)
     operands = (*sweep.matrices, *constants)
     runner = capture_cuda_graph(
@@ -273,12 +281,16 @@ def _capture(
         sweep.communication_count,
         sweep.communication_bytes,
         sweep.peak_scratch,
-        sweep.exchange_workspace.pipeline_prefetch_count
-        if sweep.exchange_workspace
-        else 0,
-        sweep.exchange_workspace.pipelined_gate_count
-        if sweep.exchange_workspace
-        else 0,
+        (
+            sweep.exchange_workspace.pipeline_prefetch_count
+            if sweep.exchange_workspace
+            else 0
+        ),
+        (
+            sweep.exchange_workspace.pipelined_gate_count
+            if sweep.exchange_workspace
+            else 0
+        ),
         transport,
         operands,
     )

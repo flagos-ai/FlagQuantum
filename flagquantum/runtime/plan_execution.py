@@ -227,6 +227,7 @@ def execute_plan(
 
     from .execution import _normalize_execution_output, run_native
 
+    payload: Mapping[str, Any]
     prepared = local_statevector_execution(execution_plan)
     if prepared is None:
         payload, source_ir = inspect_plan_for_execution(execution_plan)
@@ -502,6 +503,7 @@ def execute_plan(
                 )
             elif state is None:
                 state = eager_triton(execution_ir)
+        assert state is not None
         provider_metadata: dict[str, object] = {}
         if decision["backend"] == "triton":
             if str(decision["device"]).split(":", 1)[0] == "cuda":

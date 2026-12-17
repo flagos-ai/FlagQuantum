@@ -12,11 +12,13 @@ from threading import Lock
 import torch
 
 from flagquantum.compute.local.pytorch import (
+    CUDAEvent,
     cuda_current_stream,
     cuda_free_bytes,
     cuda_stream_is_capturing,
     cuda_timing_event,
     current_cuda_device,
+    record_cuda_event,
 )
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.parameters import Parameter
@@ -65,7 +67,7 @@ class _Stream:
     declined: bool = False
     eager_ms: list[float] = field(default_factory=list)
     replay_ms: list[float] = field(default_factory=list)
-    pending: tuple[torch.Event, torch.Event, bool] | None = None
+    pending: tuple[CUDAEvent, CUDAEvent, bool] | None = None
     last_seen: int = 0
     memory_poll: int = 0
     matrix_context: int | None = None
@@ -94,11 +96,13 @@ class _Stream:
         if self.pending is None:
             return
         start, end, replay = self.pending
-        if not end.query():
+        query: Callable[[], bool] = end.query
+        if not query():
             return
         self.pending = None
         samples = self.replay_ms if replay else self.eager_ms
-        samples.append(start.elapsed_time(end))
+        elapsed_time: Callable[[CUDAEvent], float] = start.elapsed_time
+        samples.append(elapsed_time(end))
         if (
             len(self.replay_ms) >= 3
             and len(self.eager_ms) >= 3
@@ -236,7 +240,7 @@ def _timed_run(
     if sample:
         stream = cuda_current_stream(device)
         start = cuda_timing_event()
-        start.record(stream)
+        record_cuda_event(start, stream)
     if graph is None:
         assert eager is not None
         output = eager(program)
@@ -244,7 +248,7 @@ def _timed_run(
         output = graph.replay_scalars(values)
     if sample:
         end = cuda_timing_event()
-        end.record(stream)
+        record_cuda_event(end, stream)
         entry.pending = (start, end, graph is not None)
     return output
 
@@ -282,10 +286,12 @@ def _key(
         target,
         program.n_wires,
         os.environ.get("FQ_TRITON_AOT_DIRECTORY"),
-        structure
-        if structure is not None
-        else tuple(
-            (i.name, i.wires, tuple(sorted(i.params))) for i in program.instructions
+        (
+            structure
+            if structure is not None
+            else tuple(
+                (i.name, i.wires, tuple(sorted(i.params))) for i in program.instructions
+            )
         ),
     )
 

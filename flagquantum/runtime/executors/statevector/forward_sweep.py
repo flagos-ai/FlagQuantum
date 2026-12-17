@@ -7,7 +7,7 @@ import warnings
 from collections.abc import Sequence
 from dataclasses import replace
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.distributed as dist
@@ -86,9 +86,24 @@ from .sharding.planning.partition import partition_width, try_partition
 from .sharding.planning.policy import select_forward_layout
 from .transpose_dispatch import _triton_transpose_1q_tensor_decision
 
+if TYPE_CHECKING:
+    from flagquantum.simulation.kernels.triton.statevector.sharding.aot import Functions
+
+    from .models import StatevectorShardState
+    from .sharding.communication.exchange import Exchange
+    from .sharding.communication.joint import JointExchange
+
 
 class _ShardedForwardSweep:
     """Execute a validated IR, keeping only this rank's shard."""
+
+    # prepare_storage binds these to fresh or graph-owned buffers.
+    shard_state: StatevectorShardState
+    borrowed_graph: bool
+    layout_send_buffer: torch.Tensor | None
+    layout_receive_buffer: torch.Tensor | None
+    layout_slots: torch.Tensor | None
+    last_exchange: Exchange | JointExchange | None
 
     def __init__(
         self,
@@ -281,7 +296,7 @@ class _ShardedForwardSweep:
         self.layer_options = layer_options(self)
         self.partition_width = partition_width(self)
         self.partition_end = 0
-        self.shard_functions = {}
+        self.shard_functions: Functions = {}
         self.auto_cx_segment = (
             self.shard_fusion
             and not os.getenv("FQ_STATEVECTOR_TRITON_CX_SEGMENT")

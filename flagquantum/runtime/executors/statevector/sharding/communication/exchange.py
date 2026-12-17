@@ -27,7 +27,7 @@ class Exchange:
     shape: tuple[int, int, int]
     sent: int
     parts: int
-    apply: Callable | None
+    apply: Callable[..., torch.Tensor | None] | None
     decision: KernelDecision
     fused_cx: bool = False
     rank_bit: int | None = None
@@ -51,8 +51,10 @@ class Exchange:
             view = state.view(self.shape)[:, other, :]
             source = view
             if self.shape[0] != 1:
+                assert sweep.layout_send_buffer is not None
                 source = sweep.layout_send_buffer.view_as(view)
                 source.copy_(view)
+            assert sweep.layout_receive_buffer is not None
             incoming = sweep.layout_receive_buffer
             pending = []
             for src, dst in zip(
@@ -91,6 +93,7 @@ class Exchange:
                         request.wait()
                 self.finish(sweep, state, incoming, view)
         elif self.parts == 1:
+            assert slots is not None
             block = state
             view = state.view(self.shape)[:, other, :]
             packed = torch.view_as_real(slots).view(-1)
@@ -101,27 +104,30 @@ class Exchange:
             else:
                 slots[rank].view_as(view).copy_(view)
                 source = packed.chunk(2)[rank]
-            dist.all_gather_single(packed, source, group=sweep.process_group)
+            all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
+            all_gather(packed, source, group=sweep.process_group)
             self.finish(sweep, block, slots[other], view)
         else:
             # A chunk owns whole butterflies. NCCL can transfer the second
             # chunk while the compute stream consumes the first.
-            pending = []
+            assert slots is not None
+            all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
+            gathers = []
             for block, pair in zip(
                 state.chunk(2, 1), slots.view(2, 2, -1), strict=True
             ):
                 view = block.view(-1, 2, self.shape[2])[:, other, :]
                 pair[rank].view_as(view).copy_(view)
                 packed = torch.view_as_real(pair).view(-1)
-                work = dist.all_gather_single(
+                work = all_gather(
                     packed,
                     packed.chunk(2)[rank],
                     group=sweep.process_group,
                     async_op=True,
                 )
-                pending.append((work, block, pair[other], view))
-            for work, block, incoming, view in pending:
-                work.wait()
+                gathers.append((work, block, pair[other], view))
+            for gather, block, incoming, view in gathers:
+                gather.wait()
                 self.finish(sweep, block, incoming, view)
             if sweep.exchange_workspace is not None:
                 sweep.exchange_workspace.pipeline_prefetch_count += 1
@@ -183,7 +189,7 @@ def bind(
         and sent >= 128 << 20
         and get_bool("FQ_STATEVECTOR_SHARD_PIPELINE", False)
     )
-    apply = (
+    apply: Callable[..., torch.Tensor | None] | None = (
         _load_cataloged_tensor_kernel(decision.require_implementation())
         if decision.accelerated
         else None
@@ -227,8 +233,13 @@ def bind(
                 target = local - 1 - sweep.persistent_mapping[gate.wires[1]]
 
                 def fused(
-                    state, incoming, matrix, *, bit_position, exchanged_bit_value
-                ):
+                    state: torch.Tensor,
+                    incoming: torch.Tensor,
+                    matrix: torch.Tensor,
+                    *,
+                    bit_position: int,
+                    exchanged_bit_value: int,
+                ) -> None:
                     receive_cx(
                         fn, state, incoming, matrix, 1 - exchanged_bit_value, target
                     )

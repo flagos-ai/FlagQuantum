@@ -933,7 +933,7 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
         # Only exact output identity permits positional reuse. The ordered
         # members include the entangler, so the same positions prove the
         # same pair, orientation, angles and unsuccessful sub-runs.
-        remap = {}
+        remap: dict[int, int] = {}
         for i, item in enumerate(replaced):
             if item is not None:
                 remap[i] = len(remap)

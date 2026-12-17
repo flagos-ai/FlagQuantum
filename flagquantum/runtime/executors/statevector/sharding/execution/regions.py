@@ -44,7 +44,7 @@ def _spans(plan: Replay, shard_bytes: int) -> dict[int, Region]:
     if exposed <= 0:
         return {}
     spans = {}
-    benefit = 0
+    benefit = 0.0
     previous = -1
     for start, step in plan.steps.items():
         if start < previous:
@@ -85,7 +85,7 @@ def try_regions(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
         if not spans:
             plan.skip_regions = True
             return False
-        buffers = (state,)
+        buffers: tuple[torch.Tensor, ...] = (state,)
         if any(
             step.batch.out_of_place
             for step in (*plan.steps.values(), *plan.tails.values())
@@ -129,6 +129,7 @@ def launch(sweep: _ShardedForwardSweep, region: Region) -> bool:
             for step in region.steps:
                 step.batch.submit(src, dst, stream)
                 if step.batch.out_of_place:
+                    assert dst is not None
                     src, dst = dst, src
             return src
 

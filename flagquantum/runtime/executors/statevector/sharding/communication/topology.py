@@ -6,6 +6,15 @@ import json
 import math
 import os
 from collections import Counter
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from flagquantum.core.ir.circuit import CircuitIR
+
+    from ...layout import PersistentStatevectorLayoutPlan, StatevectorLayoutSwap
+
+    Candidate = tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan]
 
 from ...environment import get_bool
 from ..planning.cost import ShardCost
@@ -86,7 +95,9 @@ def joint_cost(
     return joint if joint + model.launch < serial else None
 
 
-def joint_boundary(model: ShardCost, bits: int, swaps) -> float | None:
+def joint_boundary(
+    model: ShardCost, bits: int, swaps: Sequence[StatevectorLayoutSwap]
+) -> float | None:
     wires = {x.local_physical_qubit for x in swaps}
     if len(wires) != len(swaps):
         return None
@@ -94,7 +105,9 @@ def joint_boundary(model: ShardCost, bits: int, swaps) -> float | None:
     return joint_cost(model, bits, axes, direct=wires == set(range(len(wires))))
 
 
-def place(candidate, model: ShardCost, links: tuple[float, ...]):
+def place(
+    candidate: Candidate, model: ShardCost, links: tuple[float, ...]
+) -> tuple[float, Candidate]:
     """Assign the busiest address slots to the cheapest links, then price cuts."""
     ir, order, plan = candidate
     n = ir.n_wires

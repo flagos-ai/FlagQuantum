@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import replace
 from functools import lru_cache
 from heapq import nsmallest
@@ -18,6 +19,9 @@ if TYPE_CHECKING:
     from .cost import ShardCost
     from .multirank import _Dependencies
 
+    Ranks = tuple[int, ...]
+    RouteEntry = tuple[tuple[int, int, Ranks], _State, Ranks, Ranks, int]
+
 
 def _routes(
     graph: _Dependencies,
@@ -25,10 +29,10 @@ def _routes(
     incumbent: list[_State] | None = None,
     *,
     by_traffic: bool = False,
-):
+) -> Iterator[_State]:
     """Compare progress at equal swap count or equal eighths of a shard."""
     width = 4 if by_traffic else 6
-    buckets = [{} for _ in range(budget + 1)]
+    buckets: list[dict[Ranks, RouteEntry]] = [{} for _ in range(budget + 1)]
     starts = (
         graph.grouped if by_traffic else (*graph.serial[:width], *graph.grouped[:width])
     )
@@ -46,15 +50,15 @@ def _routes(
     if incumbent and not by_traffic:
         chain = incumbent[0]
         anchors[0] = (0, chain)
-        start = traffic = 0
+        boundary_start = traffic = 0
         for index, stage in enumerate(incumbent[1:], 1):
             # _combine can change masks without rebuilding parent links.
             chain = _State(stage.ranks, stage.remaining, chain)
-            if stage.remaining != incumbent[start].remaining:
-                size = index - start
+            if stage.remaining != incumbent[boundary_start].remaining:
+                size = index - boundary_start
                 traffic += 8 - (8 >> size) if size <= len(stage.ranks) else 4 * size
                 anchors[index] = (traffic, chain)
-                start = index
+                boundary_start = index
     for spent, bucket in enumerate(buckets):
         # Unit is one eighth of a shard. Joint cuts send 4, 6 or 7 units.
         beam = [
@@ -135,7 +139,7 @@ def _tile_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
 
     factors, _ = _factors(word)
     ready = [0] * model.local_bits
-    rounds = []
+    rounds: list[list[tuple[int, ...]]] = []
     first = 0
     for wires in factors:
         index = max(first, ready[wires[0]], ready[wires[-1]])
@@ -180,10 +184,13 @@ def _fusion_cost(
     return total
 
 
-def _reverse_routes(graph: _Dependencies, budget: int, *, by_traffic: bool = False):
+def _reverse_routes(
+    graph: _Dependencies, budget: int, *, by_traffic: bool = False
+) -> Iterator[list[_State]]:
     """Search from the output and restore the original per-qubit ordering."""
     count = len(graph.cones)
     full = (1 << count) - 1
+    state: _State | None
     for state in _routes(graph.backward, budget, by_traffic=by_traffic):
         route = []
         while state is not None:
@@ -242,7 +249,7 @@ def _local_cost(
         segment = next(segments)
         mapping = segment.logical_to_physical
         axes = tuple(model.local_bits - 1 - mapping[w] for w in order)
-        word = []
+        word: list[tuple[int, ...]] = []
         while ready:
             bit = ready & -ready
             gate = ir.instructions[bit.bit_length() - 1]

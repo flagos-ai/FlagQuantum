@@ -130,7 +130,7 @@ def execute_local_triton(
     instructions = program.instructions
     # A compact product can avoid every full-state pass. Check it before
     # considering factor schedules, which need the original unary prefix.
-    initial_product = None
+    initial_product: ProductPrefix | None = None
     prefix: ProductWord = ()
     if (
         product_prefix

@@ -155,7 +155,7 @@ def distributed_swap_rank_local_bits(
     sources = send.chunk(parts, 1) if parts > 1 else (send,)
     targets = received.chunk(parts, 1) if parts > 1 else (received,)
     blocks = result.chunk(parts, 1) if parts > 1 else (result,)
-    pending = []
+    pending: list[list[dist.Work]] = []
     # NCCL enqueues on its communication stream. Post disjoint slices before
     # adding any compute-stream wait so the next receive can run during Triton.
     views = send_view.chunk(parts, 1) if parts > 1 else (send_view,)
@@ -178,7 +178,8 @@ def distributed_swap_rank_local_bits(
             ):
                 raise ValueError("invalid two-rank layout slots")
             packed = torch.view_as_real(collective_slots).flatten()
-            dist.all_gather_single(packed, packed.chunk(2)[rank], group=process_group)
+            all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
+            all_gather(packed, packed.chunk(2)[rank], group=process_group)
             pending.append([])
             continue
         operations = [

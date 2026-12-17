@@ -56,7 +56,7 @@ def schedule(
             (i for i in ready if len(bits[i]) == 2), key=lambda i: (-graph.height[i], i)
         )
         singles = sorted(i for i in ready if len(bits[i]) == 1)
-        group = []
+        group: list[int] = []
         if bridges and width == 8:
             group, _ = _bridge_candidates(graph, ready, pairs)
         if not group:
@@ -77,7 +77,7 @@ def _factors(
     word: tuple[tuple[int, ...], ...],
 ) -> tuple[list[tuple[int, ...]], list[list[int]]]:
     """Each unary gate joins its previous pair or waits for its first pair."""
-    bits = []
+    bits: list[tuple[int, ...]] = []
     groups: list[list[int]] = []
     pending: dict[int, list[int]] = {}
     last: dict[int, int] = {}
@@ -134,7 +134,7 @@ def _tile(
         )
     # Two AB,CD -> BC paths. Reorient the parents to leave the connector
     # untouched, including its control/target order.
-    wires = []
+    wires: list[int] = []
     matrices = []
     for k, i in enumerate(group[:4]):
         connector = bits[group[4 + k // 2]][k % 2]
@@ -153,7 +153,9 @@ def _tile(
     return Tile(tuple(wires), (*matrices, factors[group[4]], factors[group[5]]))
 
 
-def _admit(word: tuple[tuple[int, ...], ...], width: int):
+def _admit(
+    word: tuple[tuple[int, ...], ...], width: int
+) -> tuple[list[tuple[int, ...]], list[list[int]], tuple[tuple[int, ...], ...]] | None:
     """Share the exact tile eligibility rules with rank placement."""
     if (
         len(word) < 9
@@ -256,10 +258,10 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
             or gate.name not in {"rx", "ry", "rz", "h", "x", "y", "z", "cx"}
         ):
             break
-        bits = tuple(local - 1 - sweep.persistent_mapping[w] for w in gate.wires)
-        if min(bits) < 0 or len(bits) != (2 if gate.name == "cx" else 1):
+        gate_bits = tuple(local - 1 - sweep.persistent_mapping[w] for w in gate.wires)
+        if min(gate_bits) < 0 or len(gate_bits) != (2 if gate.name == "cx" else 1):
             break
-        operands.append(bits)
+        operands.append(gate_bits)
     stop = index + len(operands)
     skip = Partition(max(index + 1, stop), ())
     word = tuple(operands)
@@ -267,7 +269,7 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     if admitted is None:
         return skip
     bits, groups, order = admitted
-    pads = ()
+    pads: tuple[tuple[int, ...], ...] = ()
     if sweep.partition_width == 8 and len(order) >= 2:
         alternate = schedule(tuple(bits), 8, bridges=True)
         if get_bool("FQ_STATEVECTOR_SHARD_COST", True):
@@ -322,12 +324,16 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
         # Only planner-created identity indices may be omitted. Repeated
         # user matrices are real operations even when their pointers alias.
         tiles = tuple(
-            replace(
-                tile,
-                omitted=sum(1 << i for i, j in enumerate(group) if j >= len(groups)),
+            (
+                replace(
+                    tile,
+                    omitted=sum(
+                        1 << i for i, j in enumerate(group) if j >= len(groups)
+                    ),
+                )
+                if len(group) == 6
+                else tile
             )
-            if len(group) == 6
-            else tile
             for tile, group in zip(tiles, order, strict=True)
         )
     if (
