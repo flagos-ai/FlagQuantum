@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR, Instruction
-    from flagquantum.simulation.statevector.triton_cut import _Frontier
+    from flagquantum.simulation.statevector.triton.cut import _Frontier
 
     from ...layout import PersistentStatevectorLayoutPlan
     from .cost import ShardCost
@@ -23,7 +23,7 @@ def factor_frontier(bits: Groups):
     Each traversal copies the indegree vector before consuming its own edges.
     Keys contain only qubit positions, never parameters or device tensors.
     """
-    from flagquantum.simulation.statevector.triton_cut import _frontier, _Step
+    from flagquantum.simulation.statevector.triton.cut import _frontier, _Step
 
     return _frontier(tuple(_Step(2, b, i, False) for i, b in enumerate(bits)))
 

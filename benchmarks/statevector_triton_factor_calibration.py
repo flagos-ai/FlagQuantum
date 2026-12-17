@@ -11,7 +11,7 @@ import triton
 
 from benchmarks.statevector_triton_cost_calibration import measure
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-from flagquantum.simulation.statevector import triton_program as program
+from flagquantum.simulation.statevector.triton import program
 
 
 def main() -> None:

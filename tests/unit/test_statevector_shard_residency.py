@@ -13,7 +13,7 @@ from flagquantum.runtime.executors.statevector.sharding.planning.residency impor
     contiguous,
     partition,
 )
-from flagquantum.simulation.kernels.triton.statevector import shard_aot
+from flagquantum.simulation.kernels.triton.statevector.sharding import aot as shard_aot
 
 pytestmark = pytest.mark.unit
 

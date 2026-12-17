@@ -12,7 +12,7 @@ from time import perf_counter
 import torch
 import triton
 
-from flagquantum.simulation.statevector import triton_program as program
+from flagquantum.simulation.statevector.triton import program
 
 
 def launches(state: torch.Tensor) -> Iterator[tuple[str, int, Callable[[], object]]]:
@@ -75,7 +75,7 @@ def launches(state: torch.Tensor) -> Iterator[tuple[str, int, Callable[[], objec
 def tile_launches(
     state: torch.Tensor,
 ) -> Iterator[tuple[str, int, Callable[[], object]]]:
-    from flagquantum.simulation.kernels.triton.statevector.amplitude_tile import (
+    from flagquantum.simulation.kernels.triton.statevector.tiles.amplitude import (
         launch_amplitude_tile,
     )
 
@@ -122,7 +122,7 @@ def tile_launches(
 def dense_launches(
     state: torch.Tensor,
 ) -> Iterator[tuple[str, int, Callable[[], object]]]:
-    from flagquantum.simulation.kernels.triton.statevector.amplitude_tile import (
+    from flagquantum.simulation.kernels.triton.statevector.tiles.amplitude import (
         launch_dense_region,
     )
 

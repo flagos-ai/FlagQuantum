@@ -10,7 +10,7 @@ import flagquantum as fq
 from flagquantum.runtime.executors.statevector import (
     execute_torch_distributed_statevector as execute,
 )
-from flagquantum.runtime.executors.statevector.forward_cache import recent
+from flagquantum.runtime.executors.statevector.sharding.execution.cache import recent
 from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
     distributed_graph_replay,
 )

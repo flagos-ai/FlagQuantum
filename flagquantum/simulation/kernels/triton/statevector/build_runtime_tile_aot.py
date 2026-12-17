@@ -11,12 +11,7 @@ from pathlib import Path
 import torch
 import triton
 
-from .amplitude_tile import (
-    _apply_precomposed_matrix3,
-    _apply_runtime_amplitude_tile,
-    _apply_strided_matrix3,
-)
-from .runtime_tile_aot import (
+from .aot.catalog import (
     _ARTIFACTS,
     _FACTOR_SHARED,
     _HOPPER_ONLY,
@@ -30,28 +25,35 @@ from .runtime_tile_aot import (
     TRITON_VERSION,
     WIDE_MATRIX_BLOCK,
     ArtifactKind,
+)
+from .runtime_tile_aot import (
     _artifact_name,
     _identity,
     _source_digest,
     pack_factor_bits,
     pack_quad_bits,
 )
+from .tiles.amplitude import (
+    _apply_precomposed_matrix3,
+    _apply_runtime_amplitude_tile,
+    _apply_strided_matrix3,
+)
 
 
 def _shard_kernel(kind: str):
-    from . import shard_precompiled as pre
-    from .shard_jit import _tile
+    from .sharding import precompiled as pre
+    from .sharding.jit import _tile
 
     symbol, width, block, _, pointers, scalars = SHARD_ABI[kind]
     if symbol in ("_joint2", "_joint3"):
-        from . import shard_joint_receive
+        from .sharding import joint_receive as shard_joint_receive
 
         return getattr(shard_joint_receive, symbol), (torch.float32,) * pointers + (
             3,
             3,
         )
     if symbol == "_move_sectors":
-        from .shard_sectors import _move_sectors
+        from .sharding.sectors import _move_sectors
 
         return _move_sectors, (
             torch.uint64,
@@ -65,11 +67,11 @@ def _shard_kernel(kind: str):
             kind.startswith("shard-sector-pack"),
         )
     if symbol == "_receive_cx":
-        from .shard_receive import _receive_cx
+        from .sharding.receive import _receive_cx
 
         return _receive_cx, (torch.float32, torch.float32, torch.float32, 3, 3, 3)
     if symbol == "_apply_factor_bridge":
-        from .factor_bridge import _apply_factor_bridge
+        from .factors.bridge import _apply_factor_bridge
 
         mask = int(kind.removeprefix("shard-bridge"))
         return _apply_factor_bridge, (
@@ -93,7 +95,7 @@ def _shard_kernel(kind: str):
             "gather" in kind,
         )
     if symbol in ("_parity", "_involution"):
-        from .shard_involution import _involution, _parity
+        from .sharding.involution import _involution, _parity
 
         if symbol == "_parity":
             return _parity, (torch.uint64, 3, 3)
@@ -118,7 +120,7 @@ def _build_artifact(
         pointers, scalars = SHARD_ABI[kind][-2:]
         expected = ["u64"] * pointers + ["u32"] * scalars + ["u64"] * 2
     elif kind == "phase-rotation":
-        from .layers import _phase_rotation
+        from .tiles.layers import _phase_rotation
 
         kernel = _phase_rotation
         compiled = kernel.warmup(
@@ -134,7 +136,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 4 + ["u32"] * 2 + ["u64"] * 2
     elif kind == "parity-phases":
-        from .layers import _parity_phases
+        from .tiles.layers import _parity_phases
 
         kernel = _parity_phases
         compiled = kernel.warmup(
@@ -142,7 +144,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 5
     elif kind == "staggered":
-        from .layers import _staggered_factors
+        from .tiles.layers import _staggered_factors
 
         kernel = _staggered_factors
         compiled = kernel.warmup(
@@ -162,13 +164,13 @@ def _build_artifact(
         "factor-mixed",
         "factor-ring",
     ):
-        from .factor_bridge import _apply_factor_bridge
-        from .factor_paths import (
+        from .factors.bridge import _apply_factor_bridge
+        from .factors.paths import (
             _apply_factor_mixed,
             _apply_factor_ring,
             _apply_factor_star,
         )
-        from .factor_tile import _apply_factor_chain
+        from .factors.tile import _apply_factor_chain
 
         kernel = {
             "factor-bridge": _apply_factor_bridge,
@@ -189,7 +191,7 @@ def _build_artifact(
         )
         expected = ["u64"] * (count + 2) + ["u32"] * 4 + ["u64"] * 2
     elif kind == "factor-quad":
-        from .factor_quad import _apply_factor_quad
+        from .factors.quad import _apply_factor_quad
 
         kernel = _apply_factor_quad
         quad_args = (
@@ -207,7 +209,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 6 + ["u32"] * 5 + ["u64"] * 2
     elif kind == "factor-triple":
-        from .factor_triple import _apply_factor_triple
+        from .factors.triple import _apply_factor_triple
 
         kernel = _apply_factor_triple
         factor_bits, ordered_bits = pack_factor_bits((23, 7, 19, 11, 5, 3))
@@ -226,7 +228,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 5 + ["u32"] * 3 + ["u64"] * 2
     elif kind == "factor-pair":
-        from .factor_pair import _apply_factor_pair
+        from .factors.pair import _apply_factor_pair
 
         kernel = _apply_factor_pair
         compiled = kernel.warmup(
@@ -245,7 +247,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 4 + ["u32"] * 5 + ["u64"] * 2
     elif kind == "grouped-matrix":
-        from .grouped_matrix import apply_grouped_matrix
+        from .tiles.grouped import apply_grouped_matrix
 
         kernel = apply_grouped_matrix
         compiled = kernel.warmup(
@@ -279,7 +281,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 4 + ["u32"] * 2 + ["u64"] * 2
     elif kind == "product-expansion":
-        from .product_prefix import _expand_indexed_state
+        from .tiles.product_prefix import _expand_indexed_state
 
         kernel = _expand_indexed_state
         compiled = kernel.warmup(
@@ -293,7 +295,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 3 + ["u32"] + ["u64"] * 2
     elif kind in {"product-prefix", "wide-product-prefix"}:
-        from .product_prefix import (
+        from .tiles.product_prefix import (
             _materialize_indexed_product,
             _materialize_wide_indexed_product,
         )
@@ -315,7 +317,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 4 + ["u32"] + ["u64"] * 2
     elif width < 3:
-        from .small_matrix import _apply_small_matrix
+        from .tiles.small import _apply_small_matrix
 
         kernel = _apply_small_matrix
         compiled = kernel.warmup(
@@ -332,7 +334,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 3 + ["u32"] * 3 + ["u64"] * 2
     elif kind in {"inplace", "inplace-strided"}:
-        from .inplace_matrix import _apply_inplace_matrix3
+        from .tiles.inplace import _apply_inplace_matrix3
 
         kernel = _apply_inplace_matrix3
         compiled = kernel.warmup(

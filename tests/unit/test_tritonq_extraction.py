@@ -41,9 +41,9 @@ sys.modules['triton'] = triton
 sys.modules['triton.language'] = triton.language
 
 for family in ('statevector', 'mps', 'numerics'):
-    for path in sorted((Path('tritonq') / family).glob('*.py')):
+    for path in sorted((Path('tritonq') / family).rglob('*.py')):
         if path.stem != '__init__':
-            importlib.import_module(f'tritonq.{family}.{path.stem}')
+            importlib.import_module('.'.join(path.with_suffix('').parts))
 for name in tritonq.__all__:
     value = getattr(tritonq, name)
     if callable(value):

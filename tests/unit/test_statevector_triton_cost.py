@@ -4,11 +4,9 @@ import pytest
 import torch
 
 from flagquantum.core.ir.circuit import Instruction
-from flagquantum.simulation.statevector import (
-    triton_cost,
-    triton_schedule,
-    triton_tiles,
-)
+from flagquantum.simulation.statevector.triton import cost as triton_cost
+from flagquantum.simulation.statevector.triton import schedule as triton_schedule
+from flagquantum.simulation.statevector.triton import tiles as triton_tiles
 
 pytestmark = pytest.mark.unit
 
@@ -424,7 +422,9 @@ def test_runtime_tiles_use_matching_disk_binary_before_any_tile_launch(
     )
     device = torch.device("cuda:0")
     monkeypatch.setattr(triton_tiles, "_launched_runtime_tiles", set())
-    from flagquantum.simulation.kernels.triton.statevector import amplitude_tile
+    from flagquantum.simulation.kernels.triton.statevector.tiles import (
+        amplitude as amplitude_tile,
+    )
 
     monkeypatch.setattr(amplitude_tile, "runtime_tile_aot_function", lambda *_: None)
     checked = []

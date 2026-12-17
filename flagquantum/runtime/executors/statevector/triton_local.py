@@ -11,17 +11,17 @@ from flagquantum.compute.local.pytorch import cuda_stream_is_capturing
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.provenance import require_nvidia_triton_target
-from flagquantum.simulation.statevector.triton_cost import (
+from flagquantum.simulation.statevector.triton.cost import (
     cuda_ampere_factor_costs,
     cuda_launch_costs,
     cuda_wide_matrix_costs,
 )
-from flagquantum.simulation.statevector.triton_dense import (
+from flagquantum.simulation.statevector.triton.dense import (
     PRECOMPOSED_GATE,
     dense_basis_matrices,
     prepare_dense_instructions,
 )
-from flagquantum.simulation.statevector.triton_product import (
+from flagquantum.simulation.statevector.triton.product import (
     ProductPrefix,
     ProductWord,
     _IndexedProduct,
@@ -31,15 +31,13 @@ from flagquantum.simulation.statevector.triton_product import (
     prepare_product_tables,
     product_prefix_word,
 )
-from flagquantum.simulation.statevector.triton_program import (
-    evolve_matrix_program,
-)
-from flagquantum.simulation.statevector.triton_schedule import (
+from flagquantum.simulation.statevector.triton.program import evolve_matrix_program
+from flagquantum.simulation.statevector.triton.schedule import (
     matrix_program_gate_names,
     prepare_small_matrix_aot,
     prepare_wide_factor_aot,
 )
-from flagquantum.simulation.statevector.triton_tiles import select_precomposed_regions
+from flagquantum.simulation.statevector.triton.tiles import select_precomposed_regions
 
 
 @dataclass(frozen=True)
@@ -167,11 +165,11 @@ def execute_local_triton(
         is not None
         and profile.phase_layers
     ):
-        from flagquantum.simulation.statevector.triton_cut import (
+        from flagquantum.simulation.statevector.triton.cut import (
             try_cut,
             try_full_factors,
         )
-        from flagquantum.simulation.statevector.triton_layers import try_layers
+        from flagquantum.simulation.statevector.triton.layers import try_layers
 
         if profile.independent_tables:
             cut = try_cut(instructions, program.n_wires, target)

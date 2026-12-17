@@ -17,7 +17,7 @@ from flagquantum.runtime.executors.statevector.sharding.execution.replay import 
     literal_matrices,
 )
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-from flagquantum.simulation.kernels.triton.statevector.shard_batch import Batch
+from flagquantum.simulation.kernels.triton.statevector.sharding.batch import Batch
 from flagquantum.simulation.statevector.operations import _instruction_matrix
 
 pytestmark = pytest.mark.unit
@@ -132,7 +132,9 @@ def test_short_network_requires_both_existing_scratch_and_artifact(monkeypatch):
     from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
         reuse_segment,
     )
-    from flagquantum.simulation.kernels.triton.statevector import shard_aot
+    from flagquantum.simulation.kernels.triton.statevector.sharding import (
+        aot as shard_aot,
+    )
 
     sweep = SimpleNamespace(
         auto_layout=True, cx_segment_scratch=None, shard_functions={}
@@ -155,7 +157,9 @@ def test_partial_launch_and_exchange_are_not_recorded():
         Replay,
         _record,
     )
-    from flagquantum.simulation.kernels.triton.statevector.shard_batch import recording
+    from flagquantum.simulation.kernels.triton.statevector.sharding.batch import (
+        recording,
+    )
 
     evidence = KernelDispatchEvidence()
     decision = KernelDecision("local_1q", "triton", "supported")
@@ -194,7 +198,9 @@ def test_record_scope_resets_on_exception():
         Replay,
         _record,
     )
-    from flagquantum.simulation.kernels.triton.statevector.shard_batch import recording
+    from flagquantum.simulation.kernels.triton.statevector.sharding.batch import (
+        recording,
+    )
 
     def fail(index):
         assert recording.get() is not None

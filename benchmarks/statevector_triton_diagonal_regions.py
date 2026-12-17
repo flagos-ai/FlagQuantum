@@ -16,7 +16,8 @@ import triton
 
 import flagquantum as fq
 from flagquantum.runtime.execution_plan_contract import plan_program
-from flagquantum.simulation.statevector import triton_program, triton_schedule
+from flagquantum.simulation.statevector.triton import program as triton_program
+from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
 
 def main() -> None:

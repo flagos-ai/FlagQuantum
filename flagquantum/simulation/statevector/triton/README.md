@@ -1,13 +1,17 @@
-# Statevector: triton
+# Triton statevector composition
 
-Reserved for method-level Triton program composition and numerical autograd. All
-Triton/TLE kernel definitions and launch implementations belong under
-flagquantum/simulation/kernels/triton/. Do not duplicate kernels here.
+Start in [program.py](program.py) for matrix evolution and its first-order
+autograd boundary. [schedule.py](schedule.py) preserves gate dependencies and
+selects execution order. [tiles.py](tiles.py) compares fusion candidates using
+the launch estimates in [cost.py](cost.py).
 
-Status: reserved layout only. This directory does not register a backend, enable
-a route, or certify hardware support. Existing implementations remain at their
-current paths until a separately tested migration moves them.
+For scalar circuits, [dense.py](dense.py) precomposes local matrices and
+[product.py](product.py) prepares independent prefixes. [cut.py](cut.py)
+partitions controlled interactions. [layers.py](layers.py) recognizes
+structured phase and rotation layers. [binding.py](binding.py) and
+[bound_layers.py](bound_layers.py) update parameters without rebuilding the plan.
 
-Consume Core semantics; keep device activation in Compute and execution
-lifecycle in Runtime. Do not add forwarding modules or public exports just to
-populate this directory. See the [layout policy](../../README.md#backend-implementation-locations) for ownership and verification requirements.
+Kernel definitions and launch code live in [the kernel package](../../kernels/triton/statevector/).
+Runtime owns graph lifetimes and device admission. Run the statevector Triton
+unit tests and `tests/unit/test_tle_matrix_program.py` when changing the
+composition or gradient path.

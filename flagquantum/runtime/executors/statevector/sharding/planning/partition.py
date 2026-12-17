@@ -43,9 +43,7 @@ def schedule(
     bits: tuple[tuple[int, ...], ...], width: int, *, bridges: bool = False
 ) -> tuple[tuple[int, ...], ...]:
     """Group ready factors and optionally include their immediate connectors."""
-    from flagquantum.simulation.statevector.triton_cut import (
-        _bridge_candidates,
-    )
+    from flagquantum.simulation.statevector.triton.cut import _bridge_candidates
 
     from .schedule import factor_frontier
 
@@ -273,7 +271,7 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     if sweep.partition_width == 8 and len(order) >= 2:
         alternate = schedule(tuple(bits), 8, bridges=True)
         if get_bool("FQ_STATEVECTOR_SHARD_COST", True):
-            from flagquantum.simulation.kernels.triton.statevector.shard_aot import (
+            from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
                 missing_variants,
             )
 

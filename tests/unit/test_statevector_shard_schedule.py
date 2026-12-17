@@ -5,12 +5,12 @@ from random import Random
 import pytest
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.forward_policy import (
-    select_forward_layout,
-)
 from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
 from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
     schedule,
+)
+from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
+    select_forward_layout,
 )
 from flagquantum.runtime.executors.statevector.sharding.planning.schedule import (
     _balance_cut,

@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
+from flagquantum.simulation.kernels.triton.statevector.aot import catalog
 
 pytestmark = pytest.mark.unit
 DEVICE = torch.device("cuda:0")
@@ -48,7 +49,7 @@ def offline(tmp_path, monkeypatch):
 
 
 def test_source_verified_families(offline, monkeypatch):
-    kinds = get_args(aot.WideArtifactKind)
+    kinds = get_args(catalog.WideArtifactKind)
     products = ("product-prefix", "wide-product-prefix", "product-expansion")
     for kind in (*kinds, *products):
         _write(offline, kind)
@@ -75,16 +76,23 @@ def test_live_hooks_and_invalid_binaries_do_not_take_shortcut(
     assert aot.product_expansion_aot_function(DEVICE) is None
 
 
+def test_catalog_sources_resolve_in_the_kernel_package() -> None:
+    """Every source-verified artifact must include its packaged JIT dependencies."""
+    for kind in (*catalog._SOURCE_FILES, "matrix1", "matrix2"):
+        assert aot._source_digest.__wrapped__(kind) is not None, kind
+
+
 def test_nested_phase_source_invalidation(tmp_path, monkeypatch):
     monkeypatch.setattr(aot, "__file__", str(tmp_path / "runtime_tile_aot.py"))
-    for name in ("layers", "factor_quad", "inplace_matrix"):
+    for name in ("tiles/layers", "factors/quad", "tiles/inplace"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / f"{name}.py").write_text(name)
     digest = aot._source_digest.__wrapped__
     before = digest("staggered")
     assert before is not None
-    (tmp_path / "inplace_matrix.py").write_text("changed")
+    (tmp_path / "tiles/inplace.py").write_text("changed")
     assert digest("staggered") != before
-    (tmp_path / "factor_quad.py").unlink()
+    (tmp_path / "factors/quad.py").unlink()
     assert digest("staggered") is None
 
 
@@ -97,15 +105,16 @@ def test_packaged_wide_launch_without_triton_import():
     root = aot._artifact_directory(os.environ["FQ_TRITON_AOT_DIRECTORY"])
     if arch is None or any(
         aot._source_binary(root, k, arch) is None
-        for k in (*aot.wide_artifact_kinds(arch), "product-expansion")
+        for k in (*catalog.wide_artifact_kinds(arch), "product-expansion")
     ):
         pytest.skip("requires source-verified offline kernels")
     script = dedent("""
         import sys
         import torch
         from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
+        from flagquantum.simulation.kernels.triton.statevector.aot import catalog
         device=torch.device("cuda:0")
-        kinds=aot.wide_artifact_kinds(aot._device_arch(device))
+        kinds=catalog.wide_artifact_kinds(aot._device_arch(device))
         funcs=aot.wide_matrix_aot_functions(device,kinds)
         assert funcs and aot.product_expansion_aot_function(device)
         state=torch.ones((1,1<<16),device=device,dtype=torch.complex64)
@@ -122,9 +131,9 @@ def test_packaged_wide_launch_without_triton_import():
 
 
 def test_hopper_only_tiles_are_packaged_for_sm90() -> None:
-    hopper = set(aot.wide_artifact_kinds(90))
-    assert hopper == set(get_args(aot.WideArtifactKind))
-    assert hopper - set(aot.wide_artifact_kinds(80)) == {
+    hopper = set(catalog.wide_artifact_kinds(90))
+    assert hopper == set(get_args(catalog.WideArtifactKind))
+    assert hopper - set(catalog.wide_artifact_kinds(80)) == {
         "factor-star",
         "factor-mixed",
         "factor-ring",
@@ -132,7 +141,7 @@ def test_hopper_only_tiles_are_packaged_for_sm90() -> None:
 
 
 def test_ampere_factor_costs_do_not_enable_hopper_replay(monkeypatch):
-    from flagquantum.simulation.statevector import triton_cost as cost
+    from flagquantum.simulation.statevector.triton import cost
 
     monkeypatch.setattr(
         cost, "_matches_profile", lambda _, model: model == "NVIDIA A100-SXM4-40GB"
@@ -184,14 +193,14 @@ def test_compact_product_precedes_ampere_factors(monkeypatch):
 @pytest.mark.gpu
 @pytest.mark.triton
 def test_ampere_public_run_with_empty_cache(tmp_path):
-    from flagquantum.simulation.statevector.triton_cost import cuda_ampere_factor_costs
+    from flagquantum.simulation.statevector.triton.cost import cuda_ampere_factor_costs
 
     if not torch.cuda.is_available() or cuda_ampere_factor_costs(DEVICE, 22) is None:
         pytest.skip("requires the A100-SXM4-40GB profile")
     root = aot._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
     if any(
         aot._source_binary(root, kind, 80) is None
-        for kind in aot.wide_artifact_kinds(80)
+        for kind in catalog.wide_artifact_kinds(80)
     ):
         pytest.skip("requires the source-verified SM80 bundle")
     script = dedent("""

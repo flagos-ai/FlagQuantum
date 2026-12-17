@@ -17,7 +17,7 @@ from .schedule import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from flagquantum.simulation.statevector.triton_cut import _Frontier
+    from flagquantum.simulation.statevector.triton.cut import _Frontier
 
     from .cost import ShardCost
 

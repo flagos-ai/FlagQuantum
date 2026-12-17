@@ -3,7 +3,7 @@
 import pytest
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.forward_policy import (
+from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
     select_forward_layout,
 )
 

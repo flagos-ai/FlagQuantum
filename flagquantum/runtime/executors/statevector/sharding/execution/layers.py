@@ -149,7 +149,7 @@ def _wide_rotations(sweep: _ShardedForwardSweep, index: int) -> LayerPlan | None
     """Pair independent single-qubit matrices for one existing eight-bit pass."""
     import torch
 
-    from flagquantum.simulation.kernels.triton.statevector.shard_aot import function
+    from flagquantum.simulation.kernels.triton.statevector.sharding.aot import function
 
     local = sweep.ir.n_wires - len(sweep.plan.sharded_qubits)
     bits = []
@@ -243,7 +243,7 @@ def _compile_layer(
 def try_shard_layers(sweep: _ShardedForwardSweep, index: int) -> int | None:
     if not any(sweep.layer_options):
         return None
-    from flagquantum.simulation.kernels.triton.statevector.shard_aot import function
+    from flagquantum.simulation.kernels.triton.statevector.sharding.aot import function
 
     offline = (
         function(

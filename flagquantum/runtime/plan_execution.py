@@ -492,7 +492,7 @@ def execute_plan(
                 if state is None:
                     execution_ir = prepared.binding.bind(execution_ir, direct_values)
             if state is None and adaptive:
-                from .executors.statevector.triton_auto_graph import run_adaptive
+                from .executors.statevector.graphs.adaptive import run_adaptive
 
                 state = run_adaptive(
                     execution_ir,

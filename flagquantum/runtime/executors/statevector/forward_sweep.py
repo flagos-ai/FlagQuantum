@@ -58,8 +58,6 @@ from ...distributed.flagos_runtime import current_flagos_device
 from ...distributed.identity import build_distributed_identity
 from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
 from .environment import get_bool
-from .forward_cache import PreparedForward, preparation_key, recent
-from .forward_policy import select_forward_layout
 from .forward_rzz_segment import apply_native_rzz_segment
 from .kernel_dispatch import KernelDecision, KernelDispatchEvidence
 from .layout import (
@@ -77,6 +75,7 @@ from .local_gate_dispatch import (
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
 from .sharding.communication.topology import joint_mode
+from .sharding.execution.cache import PreparedForward, preparation_key, recent
 from .sharding.execution.layers import (
     LayerCache,
     layer_options,
@@ -84,6 +83,7 @@ from .sharding.execution.layers import (
 )
 from .sharding.execution.replay import literal_matrices, run_steps
 from .sharding.planning.partition import partition_width, try_partition
+from .sharding.planning.policy import select_forward_layout
 from .transpose_dispatch import _triton_transpose_1q_tensor_decision
 
 

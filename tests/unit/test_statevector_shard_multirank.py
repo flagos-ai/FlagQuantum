@@ -6,9 +6,6 @@ from random import Random
 import pytest
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.forward_policy import (
-    select_forward_layout,
-)
 from flagquantum.runtime.executors.statevector.layout import (
     plan_persistent_statevector_layout,
 )
@@ -16,6 +13,9 @@ from flagquantum.runtime.executors.statevector.sharding.communication.topology i
     link_times,
 )
 from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
+from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
+    select_forward_layout,
+)
 
 pytestmark = pytest.mark.unit
 

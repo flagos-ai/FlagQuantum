@@ -43,7 +43,7 @@ def test_rank_boundary_separates_local_work(monkeypatch):
 def test_layout_keeps_a_lower_traffic_candidate(monkeypatch):
     import random
 
-    from flagquantum.runtime.executors.statevector.forward_policy import (
+    from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
         select_forward_layout,
     )
 

@@ -11,7 +11,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.core.ir.circuit import Instruction
-from flagquantum.simulation.statevector.triton_product import (
+from flagquantum.simulation.statevector.triton.product import (
     _product_partition,
     absorb_product_prefix_regions,
     materialize_product_prefix,
@@ -59,7 +59,7 @@ def test_wide_basis_prefix_preserves_pair_order_and_zero_spectators(connected) -
     from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
         indexed_product_aot_function,
     )
-    from flagquantum.simulation.statevector.triton_product import (
+    from flagquantum.simulation.statevector.triton.product import (
         materialize_wide_basis_prefix,
     )
 
@@ -181,11 +181,11 @@ def test_indexed_product_prefix_preserves_interleaved_wire_order(
     )
 
     from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
-    from flagquantum.simulation.statevector.triton_dense import (
+    from flagquantum.simulation.statevector.triton.dense import (
         PRECOMPOSED_GATE,
         prepare_dense_instructions,
     )
-    from flagquantum.simulation.statevector.triton_program import evolve_matrix_program
+    from flagquantum.simulation.statevector.triton.program import evolve_matrix_program
 
     if (
         runtime_tile_aot.runtime_tile_aot_function(device, 3, kind="inplace")

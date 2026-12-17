@@ -371,7 +371,7 @@ def test_triton_cuda_defers_target_discovery_until_kernel_execution(
     from flagquantum.runtime.execution_plan_contract import validate_plan_environment
     from flagquantum.runtime.executors.statevector import triton_local
     from flagquantum.simulation.kernels import provenance
-    from flagquantum.simulation.statevector.triton_tiles import _DenseExecution
+    from flagquantum.simulation.statevector.triton.tiles import _DenseExecution
 
     monkeypatch.setenv("FQ_TRITON_AOT_DIRECTORY", str(tmp_path))
     checked = []

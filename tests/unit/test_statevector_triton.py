@@ -475,7 +475,7 @@ def test_permutation_preserves_raw_words(storage, operation, bits):
 
 
 def test_diagonal_order_keeps_noncommuting_dependencies() -> None:
-    from flagquantum.simulation.statevector.triton_schedule import _diagonal_gate_order
+    from flagquantum.simulation.statevector.triton.schedule import _diagonal_gate_order
 
     qubits = ((0, 1), (2,), (2, 3), (3, 4), (4, 5), (1, 6))
     names = ("rzz", "rx", "cz", "rzz", "cz", "rzz")
@@ -486,7 +486,7 @@ def test_diagonal_order_keeps_noncommuting_dependencies() -> None:
 def test_bounded_diagonal_search_preserves_greedy_or_reduces_scans() -> None:
     from flagquantum.compiler import compile as compile_program
     from flagquantum.compiler import schedule_layers
-    from flagquantum.simulation.statevector import triton_schedule
+    from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
     circuit = fq.Circuit(24)
     for qubit in range(24):

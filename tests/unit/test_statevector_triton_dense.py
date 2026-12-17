@@ -15,11 +15,11 @@ import torch
 
 import flagquantum as fq
 from flagquantum.core.ir.circuit import Instruction
-from flagquantum.simulation.statevector.triton_dense import (
+from flagquantum.simulation.statevector.triton.dense import (
     dense_regions,
     prepare_dense_instructions,
 )
-from flagquantum.simulation.statevector.triton_tiles import (
+from flagquantum.simulation.statevector.triton.tiles import (
     _dependency_dense_execution,
     _matrix_program_steps,
     _pair_local_dense_execution,
@@ -35,7 +35,7 @@ def test_six_wire_factors_match_separate_updates(
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector.factor_triple import (
+    from flagquantum.simulation.kernels.triton.statevector.factors.triple import (
         launch_factor_triple,
     )
     from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
@@ -62,7 +62,7 @@ def test_eight_wire_factors_match_separate_updates(wires) -> None:
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector.factor_quad import (
+    from flagquantum.simulation.kernels.triton.statevector.factors.quad import (
         launch_factor_quad,
     )
     from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
@@ -158,7 +158,7 @@ def test_disjoint_cuda_factors_match_two_matrix_updates(
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector.factor_pair import (
+    from flagquantum.simulation.kernels.triton.statevector.factors.pair import (
         launch_factor_pair,
     )
     from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
@@ -338,10 +338,10 @@ def test_dense_region_kernel_matches_arbitrary_matrix_application(
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector.amplitude_tile import (
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+    from flagquantum.simulation.kernels.triton.statevector.tiles.amplitude import (
         launch_dense_region,
     )
-    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
 
     generator = torch.Generator(device="cuda").manual_seed(37623)
     state = torch.randn(
@@ -365,7 +365,7 @@ def test_contiguous_dense_matmul_matches_arbitrary_matrix_application(
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
-    from flagquantum.simulation.statevector.triton_program import _launch_dense_matmul
+    from flagquantum.simulation.statevector.triton.program import _launch_dense_matmul
 
     generator = torch.Generator(device="cuda").manual_seed(6411)
     state = torch.randn(
@@ -388,7 +388,9 @@ def test_precomposed_and_gate_word_share_runtime_binary(
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector import amplitude_tile
+    from flagquantum.simulation.kernels.triton.statevector.tiles import (
+        amplitude as amplitude_tile,
+    )
 
     monkeypatch.setenv("FQ_TRITON_AOT_DIRECTORY", str(tmp_path))
     kernel = amplitude_tile._apply_runtime_amplitude_tile
@@ -545,7 +547,7 @@ def test_inplace_precomposed_tile_preserves_matrix_and_matches_out_of_place(wire
     if not (Path(directory) / "inplace_tile_sm80_w3.json").exists():
         pytest.skip("requires the inplace bundle")
 
-    from flagquantum.simulation.kernels.triton.statevector.amplitude_tile import (
+    from flagquantum.simulation.kernels.triton.statevector.tiles.amplitude import (
         try_launch_dense_tile_aot,
     )
 
@@ -583,17 +585,18 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
     if not directory or not torch.cuda.is_available():
         pytest.skip("requires a built SM80 tile artifact")
     triton = pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector import (
-        amplitude_tile,
-        runtime_tile_aot,
-    )
+    from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
     from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
         ARTIFACT_NAME,
         DENSE_ARTIFACT_NAME,
         STRIDED_ARTIFACT_NAME,
         runtime_tile_aot_function,
     )
-    from flagquantum.simulation.statevector import triton_program, triton_tiles
+    from flagquantum.simulation.kernels.triton.statevector.tiles import (
+        amplitude as amplitude_tile,
+    )
+    from flagquantum.simulation.statevector.triton import program as triton_program
+    from flagquantum.simulation.statevector.triton import tiles as triton_tiles
 
     name = DENSE_ARTIFACT_NAME if dense else ARTIFACT_NAME
     if not (Path(directory) / f"{name}.json").exists():
@@ -661,7 +664,7 @@ def test_short_matrix_aot_requires_unfused_schedule(
     monkeypatch, n_qubits, gates, eligible
 ) -> None:
     from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
-    from flagquantum.simulation.statevector.triton_schedule import (
+    from flagquantum.simulation.statevector.triton.schedule import (
         prepare_small_matrix_aot,
     )
 
@@ -729,7 +732,7 @@ def test_programmable_tile_matches_ordered_matrices() -> None:
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector.factor_tile import (
+    from flagquantum.simulation.kernels.triton.statevector.factors.tile import (
         _apply_tile,
         _program,
     )

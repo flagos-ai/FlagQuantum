@@ -435,7 +435,7 @@ single-device Triton statevector plan with no noise or measurements.
 ```python
 import torch
 from flagquantum.runtime.execution_plan_contract import plan_execution_program
-from flagquantum.runtime.executors.statevector.triton_parameter_graph import (
+from flagquantum.runtime.executors.statevector.graphs.parameters import (
     prepare_parameter_graph,
 )
 

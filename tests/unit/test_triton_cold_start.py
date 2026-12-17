@@ -201,7 +201,7 @@ import flagquantum as fq
 circuit = fq.Circuit(2).h(0).cx(0, 1)
 from flagquantum.compiler import compile, estimate_resources, translate
 from flagquantum.runtime.plan_execution import execute_plan
-from flagquantum.runtime.executors.statevector.triton_auto_graph import run_adaptive
+from flagquantum.runtime.executors.statevector.graphs.adaptive import run_adaptive
 compile(circuit)
 estimate_resources(circuit)
 deferred = {
@@ -216,7 +216,7 @@ deferred = {
     "flagquantum.runtime._plan_targets",
     "flagquantum.compute.local.cpu_target_capabilities",
     "flagquantum.compiler.registers.lookup.unary_iteration",
-    "flagquantum.simulation.statevector.triton_bound_layers",
+    "flagquantum.simulation.statevector.triton.bound_layers",
 }
 assert not deferred.intersection(sys.modules), deferred.intersection(sys.modules)
 assert "OPENQASM" in translate(circuit)

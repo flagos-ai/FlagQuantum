@@ -1,0 +1,149 @@
+"""Deterministic two-rank placement for an initially zero state."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
+
+from ...environment import get_bool
+from ...layout import (
+    PersistentStatevectorLayoutPlan,
+    plan_persistent_statevector_layout,
+    schedule_statevector_dependency_dag,
+)
+from ...program_cache import remap_instruction_qubits
+from .cost import ShardCost
+
+
+def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
+    mapping = list(range(ir.n_wires))
+    mapping[rank_qubit], mapping[-1] = mapping[-1], mapping[rank_qubit]
+    order = tuple(mapping)
+    return replace(
+        ir,
+        instructions=tuple(remap_instruction_qubits(i, order) for i in ir.instructions),
+        metadata={**ir.metadata, "statevector_logical_to_physical_wires": order},
+    ), order
+
+
+def select_forward_layout(
+    ir: CircuitIR, *, merge: bool, world_size: int = 2
+) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan | None]:
+    """Compare estimated execution costs subject to a traffic reduction. Keep canonical order on ties."""
+    if world_size != 2:
+        from .multirank import multi_layout
+
+        return multi_layout(ir, world_size, merge=merge)
+    identity = tuple(range(ir.n_wires))
+    baseline = (ir, identity, None)
+    if ir.measurements or ir.observables or len(ir.instructions) > 4096:
+        return baseline
+    activity = [0] * ir.n_wires
+    cost = 0
+    previous: tuple[int, ...] = ()
+    for gate in ir.instructions:
+        if gate.metadata or gate.matrix is not None or len(gate.wires) not in (1, 2):
+            return baseline
+        for wire in gate.wires:
+            activity[wire] += 1
+        if ir.n_wires - 1 in gate.wires and not _is_diagonal_instruction(gate):
+            # Credit contiguous same-qubit composition in the canonical executor.
+            if gate.wires != previous:
+                if gate.name == "cx":
+                    cost += int(gate.wires[-1] == ir.n_wires - 1)
+                else:
+                    cost += 2
+            previous = gate.wires
+        else:
+            previous = ()
+    if not cost:
+        return baseline
+    cold = min(range(ir.n_wires), key=lambda w: (activity[w], -w))
+    if not activity[cold]:
+        placed, order = _place(ir, cold)
+        return placed, order, None
+
+    model = (
+        ShardCost(ir.n_wires - 1)
+        if get_bool("FQ_STATEVECTOR_SHARD_COST", True)
+        else None
+    )
+    baseline_cost = cost
+    baseline_score = model.layout(ir, cost) if model else float(cost)
+    score = baseline_score
+    # One residency interval combines every dependent gate before the next
+    # eviction. Try a second initial placement only if it could save a swap.
+    best: tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan | None] = (
+        baseline
+    )
+    for wire in (ir.n_wires - 1, cold):
+        if wire != ir.n_wires - 1:
+            if not merge or cost <= 1:
+                break
+            placed, order = _place(ir, wire)
+        else:
+            placed, order = ir, identity
+        scheduled = schedule_statevector_dependency_dag(placed, world_size=2)
+        plan = plan_persistent_statevector_layout(scheduled, world_size=2)
+        swaps = plan.layout_swap_count
+        candidate = model.layout(scheduled, swaps, plan) if model else float(swaps)
+        # A local-pass estimate is too coarse to justify extra traffic
+        # over an already accepted placement.
+        if (
+            swaps < baseline_cost
+            and candidate < baseline_score
+            and (swaps < cost or (swaps == cost and candidate < score))
+        ):
+            score = candidate
+            best = scheduled, order, plan
+            cost = plan.layout_swap_count
+        if cold == ir.n_wires - 1:
+            break
+    scheduled, order, layout = best
+    if (
+        merge
+        and model
+        and layout
+        and ir.n_wires >= 3
+        and len(layout.swaps) > 1
+        and all(
+            g.name in {"rx", "ry", "rz", "x", "y", "z", "h", "cx"}
+            for g in ir.instructions
+        )
+    ):
+        from .residency import _paired, partition
+
+        proposal = partition(ir, len(layout.swaps))
+        # Reorder commuting controls only if saving a streaming pass
+        # can cover an extra launch on a system without the fused cubin.
+        if proposal is None and 2 * model.shard_bytes / model.memory > model.launch:
+            proposal = _paired(ir, len(layout.swaps))
+        if proposal is not None:
+            alt, placement, candidate_plan = proposal
+            if (
+                len(candidate_plan.swaps) == len(layout.swaps)
+                or model.layout(alt, len(candidate_plan.swaps), candidate_plan) < score
+            ):
+                scheduled, layout = alt, candidate_plan
+                order = placement
+    if (
+        layout is not None
+        and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
+        and get_bool("FQ_STATEVECTOR_SHARD_PARTITION", True)
+        and get_bool("FQ_STATEVECTOR_SHARD_TILES", True)
+    ):
+        from .schedule import rebalance
+
+        scheduled, layout = rebalance(scheduled, layout)
+    if (
+        layout
+        and layout.swaps
+        and any(len(g.wires) == 2 for g in ir.instructions)
+        and merge
+    ):
+        from .residency import contiguous
+
+        return contiguous(scheduled, order, layout)
+    return scheduled, order, layout

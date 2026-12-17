@@ -8,10 +8,16 @@ This package owns layout, transport, replay, checkpoints, gradient reduction,
 and optimizer lifecycle. Gate and adjoint mathematics belong in Simulation;
 public use stays centered on `fq.Circuit`, `fq.plan`, and `fq.run`.
 
+## Local Triton execution
+
+[triton_local.py](triton_local.py) adapts a circuit to matrix evolution.
+[graphs/adaptive.py](graphs/adaptive.py) decides when capture pays off.
+[graphs/parameters.py](graphs/parameters.py) prepares replayable parameter buffers.
+
 ## Distributed forward code map
 
 - [Planning](sharding/planning/) selects rank placement, partitions the circuit,
-  and compares candidate schedules. Start with [multirank.py](sharding/planning/multirank.py).
+  and compares candidate schedules. Start with [policy.py](sharding/planning/policy.py) for two ranks or [multirank.py](sharding/planning/multirank.py) for four and eight.
 - [Communication](sharding/communication/) selects exchange partners and binds
   buffers. Start with [exchange.py](sharding/communication/exchange.py).
 - [Execution](sharding/execution/) prepares kernels and replays the chosen plan.

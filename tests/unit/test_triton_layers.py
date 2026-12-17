@@ -2,9 +2,8 @@
 
 import pytest
 
-from flagquantum.simulation.statevector import triton_layers as layers
-from flagquantum.simulation.statevector import triton_product as product
-from flagquantum.simulation.statevector import triton_schedule as program
+from flagquantum.simulation.statevector.triton import layers, product
+from flagquantum.simulation.statevector.triton import schedule as program
 
 pytestmark = pytest.mark.unit
 
@@ -188,7 +187,7 @@ def test_component_cache_tracks_gate_values_and_wire_order():
 def test_cut_bounds_and_fallback():
     np = pytest.importorskip("numpy")
     from flagquantum.core.ir.circuit import Instruction
-    from flagquantum.simulation.statevector.triton_cut import _choose_split, _Partition
+    from flagquantum.simulation.statevector.triton.cut import _choose_split, _Partition
 
     line = tuple(Instruction("cx", (i, i + 1)) for i in range(27))
     assert _choose_split(line[:23] * 4, 24) == _Partition(12)
@@ -213,8 +212,8 @@ def test_cut_bounds_and_fallback():
 @pytest.mark.parametrize("rotation", [None, "rxx", "rzz", "cphase"])
 def test_cut_matches_full_state_with_reversed_controls(split, limit, rotation):
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_cut import _lower
-    from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
+    from flagquantum.simulation.statevector.triton.cut import _lower
+    from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
     rng = np.random.default_rng(135)
     word = []
@@ -261,7 +260,7 @@ def test_graph_cut_separates_interleaved_clusters_and_rejects_dense_graph():
     pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     from itertools import combinations
 
-    from flagquantum.simulation.statevector.triton_cut import _graph_partition
+    from flagquantum.simulation.statevector.triton.cut import _graph_partition
 
     even = tuple(combinations(range(0, 28, 2), 2))
     odd = tuple(combinations(range(1, 28, 2), 2))
@@ -276,7 +275,7 @@ def test_graph_cut_separates_interleaved_clusters_and_rejects_dense_graph():
 @pytest.mark.parametrize("n", [28, 29, 30])
 def test_graph_cut_finds_relabelled_chain(n):
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_cut import _graph_partition
+    from flagquantum.simulation.statevector.triton.cut import _graph_partition
 
     nodes = np.random.default_rng(87).permutation(n).tolist()
     edges = tuple(zip(nodes[:-1], nodes[1:], strict=True)) * 9
@@ -290,8 +289,8 @@ def test_cut_restores_logical_order_after_packed_execution():
     np = pytest.importorskip("numpy")
     import torch
 
-    from flagquantum.simulation.statevector.triton_cut import _Partition, _prepare
-    from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
+    from flagquantum.simulation.statevector.triton.cut import _Partition, _prepare
+    from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
     # A non-self-inverse permutation across unequal factors catches a reversed mapping.
     plan = _Partition(2, (3, 0, 4, 2, 1))
@@ -330,7 +329,7 @@ def test_cut_restores_logical_order_after_packed_execution():
 
 def test_temporal_cut_for_dense_matching_preserves_branch_budget():
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_cut import (
+    from flagquantum.simulation.statevector.triton.cut import (
         _graph_partition,
         _lower,
         _temporal_partition,
@@ -355,7 +354,7 @@ def test_temporal_cut_for_dense_matching_preserves_branch_budget():
 
 def test_window_order_preserves_each_wire_including_single_qubit_barriers():
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_cut import _Step, _window_order
+    from flagquantum.simulation.statevector.triton.cut import _Step, _window_order
 
     rng = np.random.default_rng(781)
     pairs = [(0, 4), (1, 5), (6, 7), (8, 9), (10, 11), (7,)]
@@ -377,8 +376,8 @@ def test_window_order_preserves_each_wire_including_single_qubit_barriers():
 @pytest.mark.parametrize("intervening", [(0, 1), (0, 2), (3, 4)])
 def test_full_state_pair_composition_respects_intervening_operations(intervening):
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_cut import _lower
-    from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
+    from flagquantum.simulation.statevector.triton.cut import _lower
+    from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
     # Force the first crossing onto the full state. Only a disjoint operation
     # can be bypassed when the next pair has its control and target reversed.
@@ -413,8 +412,8 @@ def test_full_state_pair_composition_respects_intervening_operations(intervening
 
 def test_full_factors_without_cut_preserve_mixed_pairs():
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_cut import _FULL, _lower
-    from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
+    from flagquantum.simulation.statevector.triton.cut import _FULL, _lower
+    from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
     word = (
         ("h", (2,), ()),
@@ -439,7 +438,7 @@ def test_full_factors_without_cut_preserve_mixed_pairs():
 
 def test_fanout_flushes_repeated_targets_and_control_mixers():
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
+    from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
     word = (
         ("ry", (1,), (("theta", 0.2),)),
@@ -483,7 +482,7 @@ def test_fanout_flushes_repeated_targets_and_control_mixers():
 @pytest.mark.parametrize("limit", [1, 2, 7])
 def test_fanout_prefix_shares_projection_until_next_control_mixer(control, limit):
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
+    from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
     a, b, c, d = [i for i in range(5) if i != control]
     word = (
@@ -511,7 +510,7 @@ def test_fanout_prefix_shares_projection_until_next_control_mixer(control, limit
 def test_sparse_windows_keep_shared_control_and_diagonal_layers_separate():
     np = pytest.importorskip("numpy")
     from flagquantum.core.ir.circuit import Instruction
-    from flagquantum.simulation.statevector.triton_cut import _choose_split
+    from flagquantum.simulation.statevector.triton.cut import _choose_split
 
     rng = np.random.default_rng(379)
     edges = [tuple(map(int, rng.choice(26, 2, replace=False))) for _ in range(100)]
@@ -536,8 +535,8 @@ def test_sparse_windows_keep_shared_control_and_diagonal_layers_separate():
 
 def test_structure_reuse_rebinds_parameters_without_changing_prior_output():
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector.triton_cut import _lower
-    from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
+    from flagquantum.simulation.statevector.triton.cut import _lower
+    from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
     previous = None
     for angle in (0.37, -1.4, 0.0, 0.37):
@@ -591,8 +590,8 @@ def test_parity_index_rebinds_more_than_eight_local_edges():
 
 
 def _policy_groups(steps, policy):
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _H800_WIDE_MATRICES
 
     _, plan = cut._fusion_plans(steps, _H800_WIDE_MATRICES[27], (policy,))[policy]
     return [tuple(steps[i] for i in indices) for _, indices, _ in plan]
@@ -601,7 +600,7 @@ def _policy_groups(steps, policy):
 @pytest.mark.parametrize("reserve", [False, True])
 def test_bridge_frontier_respects_each_wire_and_single_qubit_barriers(reserve):
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton import cut
 
     rng = np.random.default_rng(719)
     start = [(4, 3), (6, 5), (8, 7), (10, 9), (4, 5), (7, 10)]
@@ -627,7 +626,7 @@ def test_bridge_frontier_respects_each_wire_and_single_qubit_barriers(reserve):
 
 
 def test_bridge_can_wait_for_a_disjoint_path_in_the_next_layer():
-    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton import cut
 
     # The second path needs two predecessor gates on wires 7 and 9.
     pairs = [
@@ -660,8 +659,8 @@ def test_bridge_uses_live_artifacts_and_costs(monkeypatch):
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
     )
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _H800_WIDE_MATRICES
 
     pairs = [(4, 3), (6, 5), (8, 7), (10, 9), (4, 5), (7, 10)] * 12
     steps = tuple(cut._Step(2, bits, i, False) for i, bits in enumerate(pairs))
@@ -712,7 +711,7 @@ def test_bridge_rejects_out_of_range_and_unrelated_bits():
 
 def test_ordered_chain_respects_pending_dependencies() -> None:
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton import cut
 
     left = [(4, 3), (5, 4), (6, 5)]
     right = [(7, 8), (9, 8), (9, 10)]
@@ -749,8 +748,8 @@ def test_chain_schedule_requires_live_artifact(monkeypatch) -> None:
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
     )
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _H800_WIDE_MATRICES
 
     pairs = [(3, 4), (4, 5), (5, 6), (7, 8), (8, 9), (9, 10)]
     pairs = (pairs + pairs[::-1]) * 4
@@ -784,8 +783,8 @@ def test_chain_schedule_requires_live_artifact(monkeypatch) -> None:
     ],
 )
 def test_extended_tile_order_and_orientation(left, right, kind) -> None:
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _H800_WIDE_MATRICES
 
     steps = tuple(cut._Step(2, pair, i, False) for i, pair in enumerate(left + right))
     costs = _H800_WIDE_MATRICES[27]
@@ -802,7 +801,7 @@ def test_extended_tile_order_and_orientation(left, right, kind) -> None:
 
 
 def test_ring_cannot_cross_an_intervening_gate() -> None:
-    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton import cut
 
     pairs = [(3, 4), (4, 5), (5, 6), (3,), (6, 3), (7, 8), (8, 9), (9, 10), (10, 7)]
     steps = tuple(cut._Step(2, pair, i, False) for i, pair in enumerate(pairs))
@@ -817,8 +816,8 @@ def test_ring_keeps_previous_schedule_for_older_packages(monkeypatch) -> None:
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
     )
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _H800_WIDE_MATRICES
 
     pairs = [(3, 4), (4, 5), (5, 6), (6, 3), (7, 8), (8, 9), (9, 10), (10, 7)] * 5
     steps = tuple(cut._Step(2, pair, i, False) for i, pair in enumerate(pairs))
@@ -843,8 +842,8 @@ def test_ring_keeps_previous_schedule_for_older_packages(monkeypatch) -> None:
 
 
 def test_fusion_search_prices_shared_prefix_once(monkeypatch) -> None:
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _H800_WIDE_MATRICES
 
     costs = _H800_WIDE_MATRICES[27]
     steps = tuple(cut._Step(2, (4, 5), i, False) for i in range(40))
@@ -863,8 +862,8 @@ def test_fusion_search_prices_shared_prefix_once(monkeypatch) -> None:
 
 def test_shared_search_matches_isolated_policies() -> None:
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _H800_WIDE_MATRICES
 
     costs = _H800_WIDE_MATRICES[27]
     rng = np.random.default_rng(312)
@@ -889,8 +888,8 @@ def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
     )
-    from flagquantum.simulation.statevector import triton_cut as cut
-    from flagquantum.simulation.statevector.triton_cost import _A100_FACTORS
+    from flagquantum.simulation.statevector.triton import cut
+    from flagquantum.simulation.statevector.triton.cost import _A100_FACTORS
 
     # Use the real lowering with repeated CX pairs and a noncommuting final X.
     device = torch.device("cpu")
@@ -936,7 +935,7 @@ def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
 @pytest.mark.parametrize("n", [23, 24, 27, 30])
 def test_temporal_bitsets_match_forward_dependency_scan(n):
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton import cut
 
     rng = np.random.default_rng(314 + n)
     edges = tuple(
@@ -996,7 +995,7 @@ def test_layer_scan_checks_structure_before_scalar_operands(monkeypatch):
 @pytest.mark.parametrize("n", [22, 23, 27, 30])
 def test_batched_windows_preserve_order_and_multiplicity(n):
     np = pytest.importorskip("numpy")
-    from flagquantum.simulation.statevector import triton_cut as cut
+    from flagquantum.simulation.statevector.triton import cut
 
     rng = np.random.default_rng(143 + n)
     edges = tuple(

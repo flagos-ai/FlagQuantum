@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from flagquantum.simulation.statevector import triton_program
+from flagquantum.simulation.statevector.triton import program as triton_program
 
 pytestmark = pytest.mark.unit
 

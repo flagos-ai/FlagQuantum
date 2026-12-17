@@ -10,7 +10,8 @@ from flagquantum.runtime.executors.statevector.sharding.execution.layers import 
     dense_word,
 )
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-from flagquantum.simulation.kernels.triton.statevector import shard_aot
+from flagquantum.simulation.kernels.triton.statevector.aot import catalog
+from flagquantum.simulation.kernels.triton.statevector.sharding import aot as shard_aot
 
 pytestmark = pytest.mark.unit
 
@@ -43,7 +44,7 @@ def test_dense_order_and_spectators(word):
     torch.testing.assert_close(actual, expected)
 
 
-@pytest.mark.parametrize("kind", tuple(aot.SHARD_ABI))
+@pytest.mark.parametrize("kind", tuple(catalog.SHARD_ABI))
 def test_manifest_and_binary_must_match(tmp_path, kind):
     name = aot._artifact_name(kind, 80)
     digest = aot._source_digest(kind)
@@ -133,9 +134,11 @@ def test_joint_sector_pack_and_unpack(positions):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
-@pytest.mark.parametrize("mask", aot.BRIDGE_MASKS)
+@pytest.mark.parametrize("mask", catalog.BRIDGE_MASKS)
 def test_partial_bridge_matches_unpadded_product(mask):
-    from flagquantum.simulation.kernels.triton.statevector.shard_tile import launch_tile
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
 
     device = torch.device("cuda:0")
     gen = torch.Generator(device=device).manual_seed(240 + mask)

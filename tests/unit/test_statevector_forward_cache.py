@@ -6,7 +6,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector import forward_cache as cache
+from flagquantum.runtime.executors.statevector.sharding.execution import cache
 
 pytestmark = pytest.mark.unit
 

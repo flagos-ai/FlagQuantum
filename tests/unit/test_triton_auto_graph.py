@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.runtime.executors.statevector import triton_auto_graph as auto
+from flagquantum.runtime.executors.statevector.graphs import adaptive as auto
 
 pytestmark = pytest.mark.unit
 DEVICE = torch.device("cuda:0")
@@ -210,9 +210,7 @@ def test_ampere_capture_requires_observed_changes(width):
 
 
 def test_graph_profile_preserves_hopper_limits(monkeypatch):
-    from flagquantum.runtime.executors.statevector import (
-        triton_parameter_graph as graph,
-    )
+    from flagquantum.runtime.executors.statevector.graphs import parameters as graph
 
     profile = SimpleNamespace(full_factors=True)
     monkeypatch.setattr(graph, "cuda_wide_matrix_costs", lambda *_: profile)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from flagquantum.simulation.statevector.triton_tiles import (
+from flagquantum.simulation.statevector.triton.tiles import (
     _dependency_tile_schedule,
     _dependent_tile_words,
     _matrix_program_steps,
@@ -56,10 +56,10 @@ def test_register_tile_matches_ordered_dense_gates(
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector.amplitude_tile import (
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+    from flagquantum.simulation.kernels.triton.statevector.tiles.amplitude import (
         launch_amplitude_tile,
     )
-    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
 
     generator = torch.Generator(device="cuda").manual_seed(68421)
     state = torch.randn(

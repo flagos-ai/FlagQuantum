@@ -13,6 +13,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
+from flagquantum.simulation.kernels.triton.statevector.aot import catalog
 
 
 def check_fusion(options: fq.ExecutionOptions) -> None:
@@ -75,12 +76,12 @@ def main() -> None:
     index = aot._bundled_index(directory)
     if not index:
         raise RuntimeError("Missing packaged CUDA manifest index")
-    for kind in aot._ARTIFACTS:
-        for target in (90,) if kind in aot._HOPPER_ONLY else (80, 90):
+    for kind in catalog._ARTIFACTS:
+        for target in (90,) if kind in catalog._HOPPER_ONLY else (80, 90):
             name = aot._artifact_name(kind, target)
             if index.get(name) != json.loads((directory / f"{name}.json").read_bytes()):
                 raise RuntimeError(f"Stale packaged CUDA manifest for {name}")
-        if kind in aot._HOPPER_ONLY:
+        if kind in catalog._HOPPER_ONLY:
             if not aot._source_binary(directory, kind, 90):
                 raise RuntimeError(f"Missing or invalid SM90 artifact for {kind}")
             continue
@@ -98,11 +99,11 @@ def main() -> None:
     arch = aot._device_arch(device)
     if arch is None:
         raise RuntimeError("Unsupported CUDA wheel test device")
-    wide = aot.wide_artifact_kinds(arch)
+    wide = catalog.wide_artifact_kinds(arch)
     if aot.wide_matrix_aot_functions(device, wide) is None:
         raise RuntimeError("Cannot load packaged matrix and factor kernels")
-    for kind, (_, _, _, width) in aot._ARTIFACTS.items():
-        if kind in wide or kind in aot._HOPPER_ONLY:
+    for kind, (_, _, _, width) in catalog._ARTIFACTS.items():
+        if kind in wide or kind in catalog._HOPPER_ONLY:
             continue
         if kind in ("product-prefix", "wide-product-prefix"):
             function = aot.indexed_product_aot_function(

@@ -204,7 +204,9 @@ def test_fan_joint_layout(bits, monkeypatch):
 @pytest.mark.parametrize("rank", [0, 1])
 @pytest.mark.parametrize("cx", [False, True])
 def test_sliced_high_plane(rank, cx):
-    from flagquantum.simulation.kernels.triton.statevector import shard_aot
+    from flagquantum.simulation.kernels.triton.statevector.sharding import (
+        aot as shard_aot,
+    )
 
     state = torch.randn((2, 4096), device="cuda", dtype=torch.complex64)
     received = torch.randn((1, 4096), device="cuda", dtype=state.dtype)
@@ -279,7 +281,9 @@ def test_nested_output_ownership():
 @pytest.mark.parametrize("width", [2, 3])
 @pytest.mark.parametrize("flip", [0, 1, 128])
 def test_joint_butterfly(width, flip):
-    from flagquantum.simulation.kernels.triton.statevector import shard_aot
+    from flagquantum.simulation.kernels.triton.statevector.sharding import (
+        aot as shard_aot,
+    )
 
     state = torch.randn(1 << width, 256, dtype=torch.complex64, device="cuda")
     fn = shard_aot.function(
@@ -307,7 +311,9 @@ def test_joint_butterfly(width, flip):
 @torch.no_grad()
 def test_joint_consumer_order_and_barriers(monkeypatch, width):
     import flagquantum as fq
-    from flagquantum.simulation.kernels.triton.statevector import shard_aot
+    from flagquantum.simulation.kernels.triton.statevector.sharding import (
+        aot as shard_aot,
+    )
 
     local = 10
     n = local + width

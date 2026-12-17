@@ -93,7 +93,8 @@ def test_statevector_gate_fusion(route, monkeypatch, rz_qubit, control, target):
     if backend != "triton":
         pytest.skip("requires the Triton fusion path")
 
-    from flagquantum.simulation.statevector import triton_program, triton_schedule
+    from flagquantum.simulation.statevector.triton import program as triton_program
+    from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
     launches = []
     launch = triton_program._launch_rz_cx_ry_cx
@@ -159,7 +160,8 @@ def test_triton_cuda_fuses_same_qubit_matrices_with_gradients(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program, triton_schedule
+    from flagquantum.simulation.statevector.triton import program as triton_program
+    from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
     monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 6)
     launched_qubits = []
@@ -218,7 +220,8 @@ def test_triton_cuda_fuses_local_amplitude_groups(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program, triton_schedule
+    from flagquantum.simulation.statevector.triton import program as triton_program
+    from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
     monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_MATRIX_FUSION", 9)
     launched_pairs = []
@@ -261,7 +264,8 @@ def test_triton_cuda_cx_region_matches_cpu_state_and_gradient(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program, triton_schedule
+    from flagquantum.simulation.statevector.triton import program as triton_program
+    from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
     monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_CX_FUSION", 5)
     launched_regions = []
@@ -340,7 +344,7 @@ def test_triton_cuda_dense_unitary_preserves_upstream_rotation_gradient(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector.triton_program import evolve_matrix_program
+    from flagquantum.simulation.statevector.triton.program import evolve_matrix_program
 
     angle = torch.tensor(0.74, requires_grad=True)
     half_angle = angle / 2
@@ -400,7 +404,8 @@ def test_triton_cuda_fuses_diagonals_on_overlapping_qubits(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_program, triton_schedule
+    from flagquantum.simulation.statevector.triton import program as triton_program
+    from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
     monkeypatch.setattr(triton_schedule, "_MIN_CUDA_QUBITS_FOR_DIAGONAL_FUSION", 4)
     launch = triton_program._launch_diagonal_region
@@ -444,7 +449,7 @@ def test_triton_diagonal_search_preserves_deep_training_gradient(
     if backend != "triton" or physical_device.type != "cuda":
         pytest.skip("requires native CUDA Triton")
 
-    from flagquantum.simulation.statevector import triton_schedule
+    from flagquantum.simulation.statevector.triton import schedule as triton_schedule
 
     def unexpected_search(*args: object, **kwargs: object) -> None:
         pytest.fail("the forward-only diagonal search ran in a differentiable circuit")

@@ -11,7 +11,7 @@ import torch
 from . import FLAT_LOCAL_MAX_AMPLITUDES
 
 if TYPE_CHECKING:
-    from .shard_aot import Functions
+    from .sharding.aot import Functions
 
 
 def _cdiv(n: int, block: int) -> int:
@@ -75,7 +75,7 @@ def apply_complex64_local_1q(
             or bit_position != tile_bits[0]
         ):
             raise ValueError("factor tiles require in-place local output")
-        from .shard_tile import launch_tile
+        from .sharding.tile import launch_tile
 
         launch_tile(
             state,
@@ -95,17 +95,17 @@ def apply_complex64_local_1q(
                 "layer word requires in-place output and matching first bit"
             )
         if layer_dense is not None:
-            from .shard_aot import launch_word
+            from .sharding.aot import launch_word
 
             if launch_word(state, *layer_dense, shard_functions):
                 return state
-        from .shard_rotation import apply_layer_word
+        from .sharding.rotation import apply_layer_word
 
         return apply_layer_word(state, layer_word, (matrix, *layer_matrices))
     if following:
         if output is not state:
             raise ValueError("fused local rotations require in-place output")
-        from .shard_rotation import rotate_shard
+        from .sharding.rotation import rotate_shard
 
         return rotate_shard(state, ((bit_position, matrix), *following))
     matrix = matrix.to(device=state.device, dtype=state.dtype).contiguous()
@@ -121,7 +121,7 @@ def apply_complex64_local_1q(
     pair_count = state.shape[1] // 2
     block_pairs = 256
     grid = (_cdiv(pair_count * state.shape[0], block_pairs),)
-    from .shard_aot import launch
+    from .sharding.aot import launch
 
     if output is state and launch(
         "shard-single", (state, matrix), (state.numel(), int(bit_position)), grid[0]
@@ -239,7 +239,7 @@ def apply_complex64_transpose_1q_inplace(
     matrix = matrix.to(device=state.device, dtype=state.dtype).contiguous()
     pair_count = state.shape[1] // 2
     block_pairs = 256
-    from .shard_aot import launch
+    from .sharding.aot import launch
 
     if launch(
         "shard-transpose",
@@ -378,7 +378,7 @@ def apply_complex64_local_cx_inplace(
     pair_count = state.shape[1] // 2
     block_pairs = 256
     grid = (_cdiv(pair_count * state.shape[0], block_pairs),)
-    from .shard_aot import launch
+    from .sharding.aot import launch
 
     if launch(
         "shard-cx",
@@ -462,7 +462,7 @@ def apply_complex64_local_cx_segment(
         raise ValueError("compiled CX segment requires an indexed CUDA device")
     if inplace:
         from .cx_linear import involution
-        from .shard_aot import launch
+        from .sharding.aot import launch
 
         proof = involution(control_bit_positions, target_bit_positions)
         if (
@@ -481,7 +481,7 @@ def apply_complex64_local_cx_segment(
         if flip:
             grid = state.numel() // 512
             if not launch("shard-parity", (state,), (parity, flip), grid):
-                from .shard_involution import _parity
+                from .sharding.involution import _parity
 
                 _parity[(grid,)](state.view(torch.uint64), parity, flip)
         else:
@@ -493,7 +493,7 @@ def apply_complex64_local_cx_segment(
             if not launch(
                 "shard-involution", (state, controls, targets), (length,), grid
             ):
-                from .shard_involution import _involution
+                from .sharding.involution import _involution
 
                 _involution[(grid,)](
                     state.view(torch.uint64), controls, targets, length
@@ -507,7 +507,7 @@ def apply_complex64_local_cx_segment(
     total_count = state.numel()
     block = 256
     if rotations:
-        from .shard_rotation import rotate_shard
+        from .sharding.rotation import rotate_shard
 
         return rotate_shard(
             state,
@@ -520,7 +520,7 @@ def apply_complex64_local_cx_segment(
                 output,
             ),
         )
-    from .shard_aot import launch
+    from .sharding.aot import launch
 
     if launch(
         "shard-network",

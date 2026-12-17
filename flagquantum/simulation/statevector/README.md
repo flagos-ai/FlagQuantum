@@ -8,10 +8,10 @@ evidence.
   dense observables, and sampling.
 - Start in `instruction.py` for gate application, layout, matrix composition,
   fusion, and rank-local tensor operations.
-- For Triton matrix evolution, follow the dependency order. `triton_schedule.py`
-  orders gates and selects factor schedules. `triton_tiles.py` compares candidate
-  tiles and dense regions using the cost tables in `triton_cost.py`.
-  `triton_program.py` executes the selected steps, handles gradients, and records
+- For Triton matrix evolution, follow the dependency order. `triton/schedule.py`
+  orders gates and selects factor schedules. `triton/tiles.py` compares candidate
+  tiles and dense regions using the cost tables in `triton/cost.py`.
+  `triton/program.py` executes the selected steps, handles gradients, and records
   successful launches for future cost estimates. Keep scheduling independent of
   the execution loop.
 - Start in `batching.py` for parameter windows and rotation-region angle packing.

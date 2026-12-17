@@ -13,11 +13,11 @@ from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW, gate_mat
 from flagquantum.simulation.statevector.operations import _instruction_matrix
 
 from ...environment import get_bool
-from ...forward_cache import recent
+from .cache import recent
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import Instruction
-    from flagquantum.simulation.kernels.triton.statevector.shard_batch import Batch
+    from flagquantum.simulation.kernels.triton.statevector.sharding.batch import Batch
 
     from ...forward_sweep import _ShardedForwardSweep
     from ...kernel_dispatch import KernelDecision
@@ -126,7 +126,7 @@ def reuse_segment(sweep: _ShardedForwardSweep, length: int) -> bool:
     """A short CX network may reuse a buffer and a generic precompiled kernel."""
     if length < 2 or not sweep.auto_layout or sweep.cx_segment_scratch is None:
         return False
-    from flagquantum.simulation.kernels.triton.statevector.shard_aot import function
+    from flagquantum.simulation.kernels.triton.statevector.sharding.aot import function
 
     return (
         function(
@@ -192,7 +192,9 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
     )
-    from flagquantum.simulation.kernels.triton.statevector import shard_aot
+    from flagquantum.simulation.kernels.triton.statevector.sharding import (
+        aot as shard_aot,
+    )
 
     from ..communication.topology import joint_mode
 
@@ -235,7 +237,7 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
 
 def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
     """Admit only complete local steps. Partial AOT hits run normally."""
-    from flagquantum.simulation.kernels.triton.statevector.shard_batch import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.batch import (
         Batch,
         recording,
     )

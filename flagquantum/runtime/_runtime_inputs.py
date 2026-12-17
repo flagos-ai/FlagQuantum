@@ -29,7 +29,7 @@ from .options_resolver import circuit_execution_constraints, resolve_execution_o
 if TYPE_CHECKING:
     from .execution_plan import ExecutionPlan
     from .execution_plan_contract import _LocalStatevectorExecution
-    from .executors.statevector.triton_auto_graph import NamedReplay
+    from .executors.statevector.graphs.adaptive import NamedReplay
 
 
 def parameter_names(program: CircuitIR) -> tuple[str, ...]:
@@ -227,7 +227,7 @@ class _BindingTemplate:
 
     @cached_property
     def named_replay(self) -> NamedReplay:
-        from .executors.statevector.triton_auto_graph import NamedReplay
+        from .executors.statevector.graphs.adaptive import NamedReplay
 
         return NamedReplay(self.graph_structure)
 

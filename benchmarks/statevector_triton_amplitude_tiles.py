@@ -21,8 +21,10 @@ import triton
 import flagquantum as fq
 from flagquantum.runtime.execution_plan_contract import plan_program
 from flagquantum.runtime.executors.statevector import triton_local
-from flagquantum.simulation.kernels.triton.statevector import amplitude_tile
-from flagquantum.simulation.statevector import triton_program
+from flagquantum.simulation.kernels.triton.statevector.tiles import (
+    amplitude as amplitude_tile,
+)
+from flagquantum.simulation.statevector.triton import program as triton_program
 
 
 @dataclass(frozen=True)

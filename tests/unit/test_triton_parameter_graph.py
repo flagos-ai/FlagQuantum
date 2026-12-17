@@ -4,17 +4,16 @@ import pytest
 import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.runtime.executors.statevector.triton_parameter_graph import (
+from flagquantum.runtime.executors.statevector.graphs.parameters import (
     prepare_parameter_graph,
 )
-from flagquantum.simulation.statevector import triton_cut as cut
-from flagquantum.simulation.statevector import triton_layers as layers
-from flagquantum.simulation.statevector.triton_binding import (
+from flagquantum.simulation.statevector.triton import cut, layers
+from flagquantum.simulation.statevector.triton.binding import (
     bind_factors,
     matrix_binder,
     parameter_slots,
 )
-from flagquantum.simulation.statevector.triton_bound_layers import _phase_layer, _prefix
+from flagquantum.simulation.statevector.triton.bound_layers import _phase_layer, _prefix
 
 pytestmark = pytest.mark.unit
 CPU = torch.device("cpu")
@@ -130,11 +129,11 @@ def test_invalid_graph_inputs():
 
 @pytest.mark.gpu
 def test_parameter_graph_replay_across_streams():
+    from flagquantum.runtime.executors.statevector.graphs.parameters import (
+        parameter_graph_profile,
+    )
     from flagquantum.runtime.executors.statevector.triton_local import (
         execute_local_triton,
-    )
-    from flagquantum.runtime.executors.statevector.triton_parameter_graph import (
-        parameter_graph_profile,
     )
 
     if not torch.cuda.is_available():
@@ -194,7 +193,7 @@ def _ring(depth, shift=0.0):
 @pytest.mark.parametrize("depth", [3, 6])
 def test_phase_cut_budget(monkeypatch, depth):
     pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
-    from flagquantum.simulation.statevector import triton_bound_layers as bound
+    from flagquantum.simulation.statevector.triton import bound_layers as bound
 
     program = _ring(depth)
     groups = layers._parity_groups(
@@ -231,11 +230,11 @@ def test_phase_cut_budget(monkeypatch, depth):
 
 @pytest.mark.gpu
 def test_phase_prefix_and_suffix_rebind():
+    from flagquantum.runtime.executors.statevector.graphs.parameters import (
+        parameter_graph_profile,
+    )
     from flagquantum.runtime.executors.statevector.triton_local import (
         execute_local_triton,
-    )
-    from flagquantum.runtime.executors.statevector.triton_parameter_graph import (
-        parameter_graph_profile,
     )
 
     if not torch.cuda.is_available():

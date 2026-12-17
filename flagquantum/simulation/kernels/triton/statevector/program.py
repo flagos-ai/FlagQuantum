@@ -278,11 +278,11 @@ def launch_matrix(
         and len(qubits) in (1, 2)
         and not _apply_matrix.pre_run_hooks
     ):
-        from .small_matrix import _apply_small_matrix
+        from .tiles.small import _apply_small_matrix
 
         bits = tuple(n_qubits - wire - 1 for wire in qubits)
         if len(bits) == 2 and min(bits) >= 3:
-            from .grouped_matrix import apply_grouped_matrix
+            from .tiles.grouped import apply_grouped_matrix
 
             groups = state.numel() // 4
             apply_grouped_matrix[(triton.cdiv(groups, 128),)](

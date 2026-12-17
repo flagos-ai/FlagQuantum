@@ -217,7 +217,7 @@ def bind(
             and gate.wires[1] != swap.local_logical_qubit
             and sweep.persistent_mapping[gate.wires[1]] < local
         ):
-            from flagquantum.simulation.kernels.triton.statevector.shard_aot import (
+            from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
                 function,
                 receive_cx,
             )
@@ -254,7 +254,7 @@ def bind(
     ):
         from functools import partial
 
-        from flagquantum.simulation.kernels.triton.statevector.shard_aot import (
+        from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
             function,
             receive_slice,
         )
