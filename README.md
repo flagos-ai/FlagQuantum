@@ -222,17 +222,23 @@ The Linux x86_64 release wheel includes precompiled statevector kernels for
 NVIDIA A100-SXM4-40GB (SM80), H800 and H100 80GB HBM3 (SM90) with upstream
 Triton 3.7.1. The CUDA route loads compatible kernels automatically, including
 fused kernels when the planner selects them.
+With an unmodified upstream installation, eligible matrix, phase and
+product kernels can launch before Python imports Triton. The loader checks
+the packaged source and binary digests, target and launch ABI. Older
+artifacts still use Triton cache keys where needed. If Triton is already
+loaded, the runtime also checks its active hooks and compiler settings.
 No local build or kernel directory setting is needed. Other devices, unsupported
 schedules and source installations can still use Triton JIT. CUDA initialization
-and circuit planning still contribute to the first call. For 28–31 qubits, the planner
-uses separate launch timings for A100-SXM4-40GB and H800 with PyTorch
+and circuit planning still contribute to the first call. The planner uses
+launch timings measured at 28–31 qubits on A100-SXM4-40GB and at
+22–31 qubits on H800 with PyTorch
 2.13.0+cu126 and Triton 3.7.1. It considers the physical bit positions and
 available memory before grouping disjoint two-qubit operations. H100 does
 not reuse the H800 cost model.
 
 On H800, the CUDA route can fuse scalar controlled phases with a subsequent
 one-qubit operation and combine RZZ layers with independent rotation groups
-at 28–30 qubits. At 28 qubits it also compares staggered layers of adjacent
+at 22–30 qubits. At 28 qubits it also compares staggered layers of adjacent
 pairs against the cost of separate launches.
 
 For 28–30 qubits initialized to zero on H800, the planner also looks for
@@ -244,24 +250,64 @@ gates. Repeated runs can reuse the small vectors when the gates and their
 parameters match. These optimizations are automatic with matching precompiled
 kernels. Unsupported layouts use the existing schedule.
 
-For scalar circuits on the same 28–30 qubit H800 profile, two-qubit CX,
+At 22–27 qubits on H800, the planner can fuse shared-control CX, CZ and
+controlled phase gates into a diagonal pass with local basis changes.
+At 25–27 qubits it can also expand the initial shared-control operations
+into at most 128 product terms. Targets share a branch until the control
+is updated. The planner sums all terms before continuing on the full state.
+For other scalar circuits with 32–1,200 instructions and at least eight
+two-qubit gates, it can apply precomposed matrices directly to the full
+state when no partition or layer schedule is selected. Both paths require
+compatible precompiled kernels and sufficient device memory.
+
+For deep circuits at 25–27 qubits on H800, the full-state scheduler can
+apply six two-qubit matrices in one pass over the state. It first looks
+for two independent four-wire groups where AB and CD feed BC. It can
+defer a group while independent gates make a second group ready. If both
+schedules miss the savings threshold, it also tries two ordered chains
+(AB → BC → CD on each group). The physical wire positions and operand
+directions can differ between groups. Each wire retains its gate order.
+
+The chain kernel uses a precompiled sequence of local axis permutations
+on an eight-wire tile. The scheduler requires compatible artifacts and
+more than 5% estimated savings across the full schedule. It falls back to
+the existing schedule if the artifact is missing. Ordinary execution and
+parameter graph capture both use this selection.
+
+For scalar circuits at 25–30 qubits on H800, two-qubit CX,
 CZ and RXX gates may connect arbitrary pairs of wires. The planner weights each
-edge by gate count and searches for a split with up to 16 wires per side.
+edge by gate count and searches for a split with 10–16 wires per side.
 It checks the original order, a spectral ordering and clusters grown from
 each wire. Nearest-neighbor chains retain a direct scan. This bounded search
 can miss a useful partition.
 
-The planner considers 128–1,200 instructions. For n qubits it first tries
+At 25–27 qubits the search also supports RZZ and controlled phase gates
+mixed with CX or RXX. It considers 64–1,200 instructions at these widths
+and 128–1,200 at 28–30 qubits. For n qubits it first tries
 a whole-circuit split with at least 3n two-qubit gates, at most 11 crossings
 and at most 24 full-state operations before fusion. If the graph has no
 eligible cut or there are fewer than 3n two-qubit gates, a second search
-can handle dense matching layers with at least 2n two-qubit gates in total.
+can handle dense matching layers. It requires at least n two-qubit gates
+at 25–27 qubits and 2n at 28–30 qubits.
 
 For these layers the planner compares partitions of the first two through
-five complete matchings. It follows dependencies beyond each window to
+five complete matchings. At 25–27 qubits, irregular interactions can
+instead use windows of n to 3n edges spaced half a circuit width apart.
+The planner follows dependencies beyond each window to
 estimate how many operations can run on compact states. The savings estimate
 charges for restoring wire order and contracting the product terms. This
-heuristic can reject all candidates.
+heuristic can reject all candidates. For repeated execution at 25–27
+qubits, a two-entry cache can retain compact factor pairs of up to 64 MiB
+each. Each call constructs a fresh output state.
+
+When scalar gate parameters change, compatible Triton schedules reuse
+the dependency order, matrix slots and wire permutation. The executor
+batches the new rotation matrices and recomputes parameter-dependent
+factors. For RZZ layers it can reuse the edge parity indices and transfer
+the updated tables and rotation matrices together. These caches are
+process-local. Circuit construction and front-end compilation can still
+add time to each call. Differentiable tensor parameters follow the
+existing training path.
 
 Precompiled Triton kernels evolve the two factors on the GPU, expanding up
 to eight crossing gates into at most 256 product terms without truncation.
@@ -275,6 +321,103 @@ launch costs. The SM90 precompiled four-gate kernel processes two factors
 at a time and transposes the tile between pairs. A final permutation
 restores logical wire order when needed. Missing kernels, insufficient
 memory or reduced matrix multiplication precision retain the existing path.
+
+#### Automatic CUDA Graph replay for changing angles
+
+On an H800, repeated Triton statevector calls can capture a CUDA Graph
+automatically. Use a symbolic plan to vary the angles without rebuilding
+your circuit.
+
+```python
+import flagquantum as fq
+import torch
+
+circuit = fq.Circuit(25, dtype=torch.complex64)
+theta = fq.Parameter("theta")
+for _ in range(4):
+    for wire in range(25):
+        circuit.ry(wire, theta)
+    for wire in range(0, 24, 2):
+        circuit.cx(wire, wire + 1)
+
+options = fq.ExecutionOptions(
+    backend="triton", device="cuda:0", require_gradients=False
+)
+plan = fq.run(circuit, options=options, inputs={"theta": 0.1}).plan
+for step in range(1, 65):
+    state = fq.run(plan, inputs={"theta": 0.1 + 0.01 * step}).statevector()
+```
+
+Reusing the same plan lets Triton CUDA keep a validated symbolic template
+for eligible gradient-free circuits. Each call still checks the input names,
+precision and finite values. Once a graph is active, plain parameters can
+fill its angle slots directly, including when many gates share one value.
+Expressions are evaluated on every call. The template holds no input
+tensors and is rebuilt after loading a serialized plan.
+
+The first call uses ordinary execution. The runtime counts changes to
+scalar angles for the same compiled gate order, wires and parameter names
+on the same device. Compatible numerical plans can share this history.
+Unchanged values do not advance the counter. The runtime estimates whether
+another sequence of the same length would cover capture cost, using H800
+timings and completed CUDA events. Capture adds latency to one call.
+Short sequences may end before this cost is recovered.
+
+For circuits starting with a Hadamard on every wire followed by RZZ
+layers and single-qubit gates, the planner searches for a balanced cut.
+Each crossing doubles the number of product terms. When the rank and
+estimated memory traffic allow it, the two sides evolve separately
+before a matrix product assembles the state. Ordinary execution can use
+a cut covering the whole circuit. Graph replay can also use a compact
+prefix and finish the remaining layers on the full state.
+
+The process retains up to 16 histories and two graphs. Admission checks
+the plan memory limit and free memory against four complex64 state buffers
+plus 1 GiB of headroom. The runtime drops a graph under memory pressure or
+when the first three completed replay samples have a median time at least
+as high as the ordinary execution samples. This optimization is limited
+to eligible single-device, unbatched, gradient-free plans with the widths,
+precision and gate set below. Other plans continue on their usual path.
+Public named inputs still use Python floats or scalar CPU tensors.
+
+#### Explicit replay with GPU angles
+
+The experimental local executor can capture a fixed circuit once on an H800
+and run it with a different CUDA float32 vector each time. Use an existing
+single-device Triton statevector plan with no noise or measurements.
+
+```python
+import torch
+from flagquantum.runtime.execution_plan_contract import plan_execution_program
+from flagquantum.runtime.executors.statevector.triton_parameter_graph import (
+    prepare_parameter_graph,
+)
+
+program = plan_execution_program(plan)
+runner = prepare_parameter_graph(program, "cuda:0")
+angles = torch.tensor(
+    [program.instructions[i].params[key] for i, key in runner.slots],
+    device="cuda:0",
+    dtype=torch.float32,
+)
+first = runner.replay(angles)
+angles[0].add_(0.01)
+second = runner.replay(angles)
+```
+
+The slots refer to compiled instructions. Compilation may merge, reorder
+or remove source gates. Rebuild the runner if the compiled structure
+changes. Replays start in the zero state and return independent complex64
+outputs. Each runner serializes submissions on a private stream and retains
+device memory until released.
+
+Both graph paths require 25–27 qubits, 32–1,200 instructions,
+the H800 profile and compatible precompiled kernels described above, and
+the highest float32 matmul precision. It accepts H, CX, CZ and scalar RX,
+RY, RZ, U3, RXX, RZZ and controlled phase gates. At least one angle must
+be present. Preparation includes a warmup and graph capture. Unsupported
+inputs raise an error. Use the ordinary executor for one-off runs and
+the existing training path for gradients.
 
 For a single-GPU process on a multi-GPU host, use the scheduler's device mask
 or set `CUDA_VISIBLE_DEVICES` before starting Python if you control the device

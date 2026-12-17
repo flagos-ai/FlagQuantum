@@ -19,6 +19,7 @@ from .amplitude_tile import (
 from .runtime_tile_aot import (
     _ARTIFACTS,
     _FACTOR_SHARED,
+    _SOURCE_FILES,
     BLOCK,
     EXPANSION_BLOCK,
     FACTOR_QUAD_BLOCK,
@@ -29,7 +30,9 @@ from .runtime_tile_aot import (
     ArtifactKind,
     _artifact_name,
     _identity,
-    _small_matrix_source_digest,
+    _source_digest,
+    pack_factor_bits,
+    pack_quad_bits,
 )
 
 
@@ -75,8 +78,25 @@ def _build_artifact(
             num_warps=4,
         )
         expected = ["u64"] * 3 + ["u32"] + ["u64"] * 2
+    elif kind in ("factor-bridge", "factor-chain"):
+        from .factor_bridge import _apply_factor_bridge
+        from .factor_tile import _apply_factor_chain
+
+        kernel = (
+            _apply_factor_bridge if kind == "factor-bridge" else _apply_factor_chain
+        )
+        compiled = kernel.warmup(
+            torch.uint64,
+            *([torch.float32] * 6),
+            torch.uint64,
+            *pack_quad_bits((23, 7, 19, 11, 5, 3, 24, 13)),
+            block=FACTOR_QUAD_BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 8 + ["u32"] * 4 + ["u64"] * 2
     elif kind == "factor-quad":
-        from .factor_quad import _apply_factor_quad, pack_quad_bits
+        from .factor_quad import _apply_factor_quad
 
         kernel = _apply_factor_quad
         quad_args = (
@@ -94,7 +114,7 @@ def _build_artifact(
         )
         expected = ["u64"] * 6 + ["u32"] * 5 + ["u64"] * 2
     elif kind == "factor-triple":
-        from .factor_triple import _apply_factor_triple, pack_factor_bits
+        from .factor_triple import _apply_factor_triple
 
         kernel = _apply_factor_triple
         factor_bits, ordered_bits = pack_factor_bits((23, 7, 19, 11, 5, 3))
@@ -318,8 +338,8 @@ def _write_artifact(
     binary = compiled.asm["cubin"]
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{name}.cubin").write_bytes(binary)
-    source_file = kind in {"matrix1", "matrix2"}
-    source = _small_matrix_source_digest() if source_file else source_key
+    source_file = kind in {"matrix1", "matrix2"} or kind in _SOURCE_FILES
+    source = _source_digest(kind) if source_file else source_key
     if source is None:
         raise RuntimeError("offline Triton matrix kernel source is unavailable")
     manifest = {
@@ -355,6 +375,8 @@ def build(
     elif wide_matrices:
         _build_artifact(directory, "wide-product-prefix")
         _build_artifact(directory, "factor-quad")
+        _build_artifact(directory, "factor-bridge")
+        _build_artifact(directory, "factor-chain")
         _build_artifact(directory, "factor-triple")
         _build_artifact(directory, "factor-pair")
         _build_artifact(directory, "grouped-matrix")

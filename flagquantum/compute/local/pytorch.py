@@ -6,8 +6,8 @@ import ctypes
 import os
 import sys
 from _thread import LockType
-from collections.abc import Callable, Iterable
-from contextlib import nullcontext
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
@@ -374,10 +374,22 @@ class CUDAGraphReplay:
         return result
 
 
+@contextmanager
+def _capture_warmed_graph(graph: torch.cuda.CUDAGraph) -> Iterator[None]:
+    """Use the current private stream without flushing unrelated allocator caches."""
+    graph.capture_begin(capture_error_mode="thread_local")
+    try:
+        yield
+    finally:
+        graph.capture_end()
+
+
 def capture_cuda_graph(
     device: torch.device,
     inputs: Iterable[torch.Tensor],
     execute: Callable[[], torch.Tensor],
+    *,
+    warmed: bool = False,
 ) -> CUDAGraphReplay | None:
     """Capture execution or return None after a verified recoverable refusal."""
     with torch.cuda.device(device):
@@ -392,9 +404,14 @@ def capture_cuda_graph(
         # Restore the caller stream even if capture_end raises.
         with torch.cuda.stream(stream):
             try:
-                with torch.cuda.graph(
-                    graph, stream=stream, capture_error_mode="thread_local"
-                ):
+                context = (
+                    _capture_warmed_graph(graph)
+                    if warmed
+                    else torch.cuda.graph(
+                        graph, stream=stream, capture_error_mode="thread_local"
+                    )
+                )
+                with context:
                     try:
                         output = execute()
                     except RuntimeError as error:

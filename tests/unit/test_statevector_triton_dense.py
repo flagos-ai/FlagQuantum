@@ -86,6 +86,10 @@ def test_eight_wire_factors_match_separate_updates(wires) -> None:
         ("factor-pair", ((0, 4), (3, 7))),
         ("factor-triple", ((0, 4), (3, 7), (6, 10))),
         ("factor-quad", ((7, 0), (1, 3), (4, 5), (11, 9))),
+        ("factor-chain", ((7, 0), (0, 3), (3, 1), (4, 5), (5, 11), (11, 9))),
+        ("factor-chain", ((0, 7), (3, 0), (1, 3), (4, 5), (11, 5), (11, 9))),
+        ("factor-bridge", ((7, 0), (1, 3), (4, 5), (11, 9), (7, 3), (5, 11))),
+        ("factor-bridge", ((7, 0), (1, 3), (4, 5), (11, 9), (0, 1), (4, 9))),
         ("grouped-matrix", ((7, 0),)),
         ("wide-matrix1", ((11,),)),
         ("wide-matrix2", ((0, 11),)),
@@ -110,11 +114,24 @@ def test_wide_matrix_aot_matches_cuda_runtime(kind, wires) -> None:
         torch.randn((1 << len(pair),) * 2, dtype=torch.complex64, device=device)
         for pair in wires
     )
-    expected = state
-    for matrix, pair in zip(matrices, wires, strict=True):
-        expected = launch_matrix(expected, matrix, pair)
     bits = tuple(11 - wire for pair in wires for wire in pair)
-    actual = launch_wide_matrix_aot(functions[kind], kind, state, matrices, bits)
+
+    def compare(ops):
+        expected = state
+        for matrix, pair in zip(ops, wires, strict=True):
+            expected = launch_matrix(expected, matrix, pair)
+        actual = launch_wide_matrix_aot(functions[kind], kind, state, ops, bits)
+        return actual, expected
+
+    actual, expected = compare(matrices)
+    if kind in ("factor-bridge", "factor-chain"):
+        # Six unconstrained random matrices amplify the state norm.
+        # Check relative error before testing unitary inputs elementwise.
+        norm = torch.linalg.vector_norm
+        assert norm(actual - expected) < 1e-6 * norm(expected)
+        actual, expected = compare(
+            tuple(torch.linalg.qr(m).Q.contiguous() for m in matrices)
+        )
     torch.testing.assert_close(actual, expected)
 
 
@@ -680,3 +697,42 @@ def test_cuda_aot_rejects_cross_architecture_manifest(tmp_path):
         (tmp_path / f"{name}.cubin").write_bytes(binary)
     assert aot._read_binary(tmp_path, "source", kind="matrix1", arch=80) == binary
     assert aot._read_binary(tmp_path, "source", kind="matrix1", arch=90) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_programmable_tile_matches_ordered_matrices() -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.factor_tile import (
+        _apply_tile,
+        _program,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+        pack_quad_bits,
+    )
+
+    # A star, a ring and a cross-group gate. The final gate repeats an edge.
+    pairs = ((4, 5), (4, 6), (4, 7), (0, 1), (1, 2), (2, 3), (3, 0), (7, 1), (4, 5))
+    bits = (10, 4, 7, 1, 6, 0, 11, 9)
+    x = torch.randn(4096, device="cuda", dtype=torch.complex64)
+    y = torch.empty_like(x)
+    matrices = torch.linalg.qr(
+        torch.randn(len(pairs), 4, 4, device="cuda", dtype=torch.complex64)
+    ).Q.contiguous()
+    expected = x.reshape((2,) * 12)
+    for pair, matrix in zip(pairs, matrices, strict=True):
+        axes = tuple(11 - bits[i] for i in pair)
+        columns = expected.movedim(axes, (0, 1)).reshape(4, -1)
+        expected = (matrix @ columns).reshape((2,) * 12).movedim((0, 1), axes)
+    _apply_tile[(2,)](
+        x.view(torch.uint64),
+        tuple(m.view(torch.float32) for m in matrices),
+        y.view(torch.uint64),
+        *pack_quad_bits(bits),
+        _program(pairs),
+        8,
+        num_warps=4,
+    )
+    torch.testing.assert_close(y, expected.flatten())

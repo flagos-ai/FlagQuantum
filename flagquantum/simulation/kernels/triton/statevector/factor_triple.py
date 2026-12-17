@@ -7,6 +7,7 @@ import triton
 import triton.language as tl
 
 from .inplace_matrix import _pack_complex, _unpack_complex
+from .runtime_tile_aot import pack_factor_bits
 
 
 @triton.jit
@@ -82,10 +83,3 @@ def launch_factor_triple(
         block=block,
     )
     return output
-
-
-def pack_factor_bits(bits: tuple[int, ...]) -> tuple[int, int]:
-    """Pack six five-bit positions into each of two runtime scalars."""
-    factor_bits = sum(bit << (5 * index) for index, bit in enumerate(bits))
-    ordered_bits = sum(bit << (5 * index) for index, bit in enumerate(sorted(bits)))
-    return factor_bits, ordered_bits

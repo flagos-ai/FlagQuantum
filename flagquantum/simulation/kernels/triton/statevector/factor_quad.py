@@ -7,7 +7,7 @@ import triton
 import triton.language as tl
 
 from .inplace_matrix import _pack_complex, _unpack_complex
-from .runtime_tile_aot import FACTOR_QUAD_BLOCK
+from .runtime_tile_aot import FACTOR_QUAD_BLOCK, pack_quad_bits
 
 
 @triton.jit
@@ -131,14 +131,6 @@ def _apply_factor_quad(
         real, imag = _mix_quad_factor(real, imag, third, 2, block)
         real, imag = _mix_quad_factor(real, imag, fourth, 0, block)
         tl.store(output + address, _pack_complex(real, imag), valid[None, :])
-
-
-def pack_quad_bits(bits: tuple[int, ...]) -> tuple[int, ...]:
-    ordered = tuple(sorted(bits))
-    return tuple(
-        sum(bit << (5 * index) for index, bit in enumerate(block))
-        for block in (bits[:4], bits[4:], ordered[:4], ordered[4:])
-    )
 
 
 def launch_factor_quad(

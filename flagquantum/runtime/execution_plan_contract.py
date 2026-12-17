@@ -31,6 +31,7 @@ from ..version import __version__
 if TYPE_CHECKING:
     from ..core.ir.program.model import ProgramRecord
     from ..simulation.statevector._plan_cache import _StatevectorPlanCache
+    from ._runtime_inputs import _BindingTemplate
     from .execution_plan import ExecutionPlan, LayerPlan
     from .executors.statevector.triton_local import _PreparedTritonReplay
     from .options import ExecutionOptions
@@ -92,6 +93,7 @@ class _LocalStatevectorExecution:
     cache: _StatevectorPlanCache | None
     triton_replay: dict[torch.device, _PreparedTritonReplay | None] | None = None
     triton_route_admitted: bool = False
+    binding: _BindingTemplate | None = None
 
 
 def canonical_json(payload: object, *, indent: int | None = None) -> str:
@@ -446,9 +448,47 @@ def local_statevector_execution(
         and prepared.seal is plan._contract_payload_json
         and prepared.layers is plan.layers
         and prepared.compiler == _compiler_identity()
+        and (prepared.binding is None or prepared.binding.unchanged())
     ):
         return prepared
     return None
+
+
+def remember_triton_inputs(
+    plan: ExecutionPlan, payload: Mapping[str, Any], program: CircuitIR
+) -> _LocalStatevectorExecution | None:
+    """Reuse the decoded template only after payload and route validation."""
+    decision = payload["decision"]
+    if (
+        decision["backend"] != "triton"
+        or str(decision["device"]).partition(":")[0] != "cuda"
+        or decision["require_gradients"]
+    ):
+        return None
+    from ._runtime_inputs import prepare_binding_template
+
+    live = _canonical_program(program, plan)
+    if live.content_hash != payload["fingerprints"]["program"]:
+        raise ExecutionPlanContractError(
+            "program_fingerprint_mismatch",
+            "live layers differ from the sealed symbolic template",
+        )
+    binding = prepare_binding_template(live)
+    if binding is None:
+        return None
+    prepared = _LocalStatevectorExecution(
+        plan._contract_payload_json,
+        plan.layers,
+        _compiler_identity(),
+        {k: v for k, v in payload.items() if k != "program"},
+        program.measurements,
+        program,
+        None,
+        triton_route_admitted=True,
+        binding=binding,
+    )
+    object.__setattr__(plan, "_local_statevector_execution", prepared)
+    return prepared
 
 
 def remember_triton_cuda_execution(

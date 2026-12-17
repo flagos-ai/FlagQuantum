@@ -40,6 +40,10 @@ class CudaLaunchCosts:
     staggered_us: float = 0
     independent_tables: bool = False
     full_factors: bool = False
+    # Two four-wire paths. Index by count of active bits among bits 0..2.
+    factor_bridge: tuple[float, ...] = ()
+    # Ordered paths, worst median across low-bit subsets of each size.
+    factor_chain: tuple[float, ...] = ()
 
     def runtime_tile_us(
         self, width: int, low_bits: int, length: int, dense_two_qubit_gates: int
@@ -255,6 +259,8 @@ _H800_WIDE_MATRICES = {
         factor_quad=(120, 133),
     ),
     25: CudaLaunchCosts(
+        factor_chain=(236, 266, 277),
+        factor_bridge=(269, 292, 335),
         full_factors=True,
         independent_tables=True,
         phase_layers=True,
@@ -270,6 +276,8 @@ _H800_WIDE_MATRICES = {
         factor_quad=(221, 215),
     ),
     26: CudaLaunchCosts(
+        factor_chain=(464, 547, 641),
+        factor_bridge=(516, 554, 586),
         full_factors=True,
         independent_tables=True,
         phase_layers=True,
@@ -285,6 +293,8 @@ _H800_WIDE_MATRICES = {
         factor_quad=(417, 468),
     ),
     27: CudaLaunchCosts(
+        factor_chain=(911, 939, 1185),
+        factor_bridge=(1013, 1088, 1288),
         full_factors=True,
         independent_tables=True,
         phase_layers=True,

@@ -150,10 +150,8 @@ def _ensure_batch_dim(params: torch.Tensor, n_params: int) -> torch.Tensor:
 
     logger = logging.getLogger(__name__)
 
-    # Log input information
-    logger.debug(
-        f"_ensure_batch_dim input: params={params}, type={type(params)}, n_params={n_params}"
-    )
+    # Reading CUDA tensor values here would synchronize during graph capture.
+    logger.debug("Parameter type %s, expected width %d", type(params), n_params)
 
     # Handle scalar or Python numeric input
     if not isinstance(params, torch.Tensor):

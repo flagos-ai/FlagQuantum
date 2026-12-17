@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from math import isfinite
 from numbers import Real
 from typing import TYPE_CHECKING
 
 import torch
 
-from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, MeasurementNode
 from flagquantum.core.operators.schema import get_operator_schema
 
 from ..core.parameters import (
@@ -131,10 +131,17 @@ def _input_mapping(inputs: object) -> Mapping[str, object]:
 
 
 def _checked_inputs(
-    program: CircuitIR, inputs: object, *, precision: str, gradients: bool
+    program: CircuitIR,
+    inputs: object,
+    *,
+    precision: str,
+    gradients: bool,
+    names: frozenset[str] | None = None,
 ) -> dict[str, torch.Tensor]:
     values = _input_mapping(inputs)
-    if set(values) != set(parameter_names(program)):
+    if set(values) != (
+        names if names is not None else frozenset(parameter_names(program))
+    ):
         raise ValidationError("inputs must exactly cover the symbolic parameter names")
     dtype = torch.float64 if precision == "complex128" else torch.float32
     checked: dict[str, torch.Tensor] = {}
@@ -162,6 +169,74 @@ def _checked_inputs(
             raise CapabilityError("gradient inputs require a gradient-capable plan")
         checked[name] = tensor
     return checked
+
+
+@dataclass(frozen=True)
+class _BindingTemplate:
+    """Plan-owned symbolic structure. Input tensors belong to one call only."""
+
+    names: frozenset[str]
+    direct: bool
+    dynamic: tuple[int, ...]
+    guards: tuple[tuple[Instruction, tuple[tuple[str, object], ...]], ...]
+
+    def unchanged(self) -> bool:
+        # Layer and instruction objects are frozen, their mappings are not.
+        # Values are immutable scalar literals or frozen symbolic expressions.
+        for item, params in self.guards:
+            if item.metadata or len(item.params) != len(params):
+                return False
+            for name, value in params:
+                if item.params.get(name) is not value:
+                    return False
+        return True
+
+    def bind(self, program: CircuitIR, values: Mapping[str, torch.Tensor]) -> CircuitIR:
+        instructions = list(program.instructions)
+        bound = _bind_named_instructions(
+            (instructions[i] for i in self.dynamic), values
+        )
+        for index, instruction in zip(self.dynamic, bound, strict=True):
+            instructions[index] = instruction
+        return replace(program, instructions=tuple(instructions))
+
+
+def _immutable_input(value: object) -> bool:
+    if type(value) is ParameterExpression:
+        return type(value.args) is tuple and all(
+            _immutable_input(arg) for arg in value.args
+        )
+    return type(value) in (int, float, Parameter)
+
+
+def prepare_binding_template(live: CircuitIR) -> _BindingTemplate | None:
+    """Track edits without serializing a full immutable program per attempt."""
+    guards = []
+    dynamic = []
+    for i, item in enumerate(live.instructions):
+        if (
+            type(item.params) is not dict
+            or item.metadata
+            or item.matrix is not None
+            or not all(_immutable_input(v) for v in item.params.values())
+        ):
+            return None
+        guards.append((item, tuple(item.params.items())))
+        if any(
+            isinstance(v, (Parameter, ParameterExpression))
+            for v in item.params.values()
+        ):
+            dynamic.append(i)
+    return _BindingTemplate(
+        frozenset(parameter_names(live)),
+        all(
+            type(v) is not ParameterExpression
+            for i in dynamic
+            for v in live.instructions[i].params.values()
+        ),
+        tuple(dynamic),
+        tuple(guards),
+    )
 
 
 def _bind_program(program: CircuitIR, values: Mapping[str, torch.Tensor]) -> CircuitIR:
@@ -294,11 +369,28 @@ def bind_runtime_inputs(
     fingerprints = _require_mapping(
         "ExecutionPlan.fingerprints", payload["fingerprints"]
     )
-    if program.content_hash != fingerprints["program"]:
+    template = prepared.binding if prepared is not None else None
+    if template is None and program.content_hash != fingerprints["program"]:
         raise ExecutionPlanContractError(
             "program_fingerprint_mismatch",
             "live layers differ from the sealed symbolic template",
         )
+    checked = checked_runtime_values(
+        plan, program, payload, inputs, template.names if template is not None else None
+    )
+    if template is not None:
+        return template.bind(program, checked)
+    return _bind_program(program, checked)
+
+
+def checked_runtime_values(
+    plan: ExecutionPlan,
+    program: CircuitIR,
+    payload: Mapping[str, object],
+    inputs: object,
+    names: frozenset[str] | None,
+) -> dict[str, torch.Tensor]:
+    """Validate each attempt before either graph replay or numeric binding."""
     decision = payload["decision"]
     if not isinstance(decision, Mapping):  # validated by the plan codec
         raise ValidationError("runtime input plan decision must be a mapping")
@@ -306,10 +398,10 @@ def bind_runtime_inputs(
         raise ValidationError(
             "runtime input plan state_bytes differs from its sealed decision"
         )
-    checked = _checked_inputs(
+    return _checked_inputs(
         program,
         inputs,
         precision=str(decision["precision"]),
         gradients=bool(decision["require_gradients"]),
+        names=names,
     )
-    return _bind_program(program, checked)

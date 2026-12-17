@@ -40,6 +40,8 @@ _FACTOR_SHARED = {
     "staggered": 8192,
     "factor-triple": FACTOR_TRIPLE_SHARED,
     "factor-quad": 8192,
+    "factor-bridge": 8192,
+    "factor-chain": 8192,
 }
 TRITON_VERSION = "3.7.1"
 _module_lock = Lock()
@@ -60,6 +62,8 @@ ArtifactKind = Literal[
     "factor-pair",
     "factor-triple",
     "factor-quad",
+    "factor-bridge",
+    "factor-chain",
     "grouped-matrix",
     "wide-matrix1",
     "wide-matrix2",
@@ -71,6 +75,8 @@ WideArtifactKind = Literal[
     "factor-pair",
     "factor-triple",
     "factor-quad",
+    "factor-bridge",
+    "factor-chain",
     "grouped-matrix",
     "wide-matrix1",
     "wide-matrix2",
@@ -109,6 +115,8 @@ _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
     "factor-pair": ("factor_pair_sm80", "_apply_factor_pair", THREADS, 4),
     "factor-triple": ("factor_triple_sm80", "_apply_factor_triple", THREADS, 6),
     "factor-quad": ("factor_quad_sm80", "_apply_factor_quad", THREADS, 8),
+    "factor-bridge": ("factor_bridge_sm80", "_apply_factor_bridge", THREADS, 8),
+    "factor-chain": ("factor_chain_sm80", "_apply_factor_chain", THREADS, 8),
     "grouped-matrix": ("grouped_matrix_sm80", "apply_grouped_matrix", THREADS, 2),
     "wide-matrix1": ("wide_matrix_sm80_w1", "_apply_wide_small_matrix", THREADS, 1),
     "wide-matrix2": ("wide_matrix_sm80_w2", "_apply_wide_small_matrix", THREADS, 2),
@@ -164,6 +172,8 @@ def _identity(
             "factor-pair": WIDE_MATRIX_BLOCK,
             "factor-triple": FACTOR_TRIPLE_BLOCK,
             "factor-quad": FACTOR_QUAD_BLOCK,
+            "factor-bridge": FACTOR_QUAD_BLOCK,
+            "factor-chain": FACTOR_QUAD_BLOCK,
             "grouped-matrix": WIDE_MATRIX_BLOCK,
             "wide-matrix1": WIDE_MATRIX_BLOCK,
             "wide-matrix2": WIDE_MATRIX_BLOCK,
@@ -177,7 +187,7 @@ def _identity(
     }
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=48)
 def _read_binary(
     directory: Path,
     source_key: str,
@@ -208,6 +218,54 @@ def _small_matrix_source_digest() -> str | None:
         ).hexdigest()
     except OSError:
         return None
+
+
+# Include local JIT helpers as well as the entry points. A missing file
+# disables the fast path, and older cache-key manifests still use Triton.
+_SOURCE_FILES = {
+    "product-prefix": ("product_prefix",),
+    "wide-product-prefix": ("product_prefix",),
+    "product-expansion": ("product_prefix",),
+    "wide-matrix1": ("program",),
+    "wide-matrix2": ("program",),
+    "factor-pair": ("factor_pair", "inplace_matrix"),
+    "factor-triple": ("factor_triple", "inplace_matrix"),
+    "factor-quad": ("factor_quad", "inplace_matrix"),
+    "factor-bridge": ("factor_bridge", "factor_quad", "inplace_matrix"),
+    "factor-chain": ("factor_tile", "factor_quad", "inplace_matrix"),
+    "grouped-matrix": ("grouped_matrix", "inplace_matrix"),
+    "phase-rotation": ("layers", "factor_quad", "inplace_matrix"),
+    "parity-phases": ("layers", "factor_quad", "inplace_matrix"),
+    "staggered": ("layers", "factor_quad", "inplace_matrix"),
+}
+
+
+@lru_cache(maxsize=32)
+def _source_digest(kind: ArtifactKind) -> str | None:
+    if kind in ("matrix1", "matrix2"):
+        return _small_matrix_source_digest()
+    files = _SOURCE_FILES.get(kind)
+    if not files:
+        return None
+    digest = hashlib.sha256()
+    try:
+        for name in files:
+            digest.update(name.encode("ascii"))
+            digest.update(
+                hashlib.sha256(
+                    Path(__file__).with_name(name + ".py").read_bytes()
+                ).digest()
+            )
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _source_binary(directory: Path, kind: ArtifactKind, arch: int) -> bytes | None:
+    digest = _source_digest(kind)
+    if digest is None:
+        return None
+    return _read_binary(directory, digest, kind=kind, source_file=True, arch=arch)
 
 
 @lru_cache(maxsize=4)
@@ -472,12 +530,25 @@ def wide_matrix_aot_functions(
             _artifact_present(directory, _artifact_name(kind, arch)) for kind in kinds
         )
         or any(key in os.environ for key in _TRITON_JIT_ENV)
-        or not _triton_allows_aot()
     ):
         return None
 
+    verified = tuple(_source_binary(directory, kind, arch) for kind in kinds)
+    if all(binary is not None for binary in verified) and _can_skip_triton_import():
+        binaries = tuple(
+            (binary, _ARTIFACTS[kind][1])
+            for kind, binary in zip(kinds, verified, strict=True)
+            if binary is not None
+        )
+        functions = _load_on_device(device, binaries)
+        return None if functions is None else dict(zip(kinds, functions, strict=True))
+    if not _triton_allows_aot():
+        return None
+
+    from .factor_bridge import _apply_factor_bridge
     from .factor_pair import _apply_factor_pair
     from .factor_quad import _apply_factor_quad
+    from .factor_tile import _apply_factor_chain
     from .factor_triple import _apply_factor_triple
     from .grouped_matrix import apply_grouped_matrix
     from .layers import _parity_phases, _phase_rotation, _staggered_factors
@@ -493,29 +564,99 @@ def wide_matrix_aot_functions(
         "factor-pair": _apply_factor_pair,
         "factor-triple": _apply_factor_triple,
         "factor-quad": _apply_factor_quad,
+        "factor-bridge": _apply_factor_bridge,
+        "factor-chain": _apply_factor_chain,
         "grouped-matrix": apply_grouped_matrix,
         "wide-matrix1": _apply_wide_small_matrix,
         "wide-matrix2": _apply_wide_small_matrix,
         "matrix1": _apply_small_matrix,
         "matrix2": _apply_small_matrix,
     }
-    binaries = []
-    for kind in kinds:
+    resolved = []
+    for kind, binary in zip(kinds, verified, strict=True):
         kernel = kernels[kind]
         if kernel.pre_run_hooks:
             return None
-        source_file = kind in {"matrix1", "matrix2"}
-        source = _small_matrix_source_digest() if source_file else kernel.cache_key
-        if source is None:
-            return None
-        binary = _read_binary(
-            directory, source, kind=kind, source_file=source_file, arch=arch
-        )
+        if binary is None and kind not in ("matrix1", "matrix2"):
+            binary = _read_binary(directory, kernel.cache_key, kind=kind, arch=arch)
         if binary is None:
             return None
-        binaries.append((binary, _ARTIFACTS[kind][1]))
-    functions = _load_on_device(device, tuple(binaries))
+        resolved.append((binary, _ARTIFACTS[kind][1]))
+    functions = _load_on_device(device, tuple(resolved))
     return None if functions is None else dict(zip(kinds, functions, strict=True))
+
+
+def pack_quad_bits(bits: tuple[int, ...]) -> tuple[int, ...]:
+    ordered = tuple(sorted(bits))
+    return tuple(
+        sum(bit << (5 * index) for index, bit in enumerate(block))
+        for block in (bits[:4], bits[4:], ordered[:4], ordered[4:])
+    )
+
+
+def pack_factor_bits(bits: tuple[int, ...]) -> tuple[int, int]:
+    """Pack six five-bit positions into each of two runtime scalars."""
+    factor_bits = sum(bit << (5 * index) for index, bit in enumerate(bits))
+    ordered_bits = sum(bit << (5 * index) for index, bit in enumerate(sorted(bits)))
+    return factor_bits, ordered_bits
+
+
+def _chain_operands(
+    matrices: tuple[torch.Tensor, ...], bits: tuple[int, ...], size: int
+) -> tuple[tuple[torch.Tensor, ...], tuple[int, ...]]:
+    """Orient each path as AB, BC, CD without changing the order of its gates."""
+    if (
+        len(bits) != 12
+        or len(matrices) != 6
+        or len(set(bits)) != 8
+        or min(bits) < 0
+        or max(bits) >= size.bit_length() - 1
+        or size % (256 * FACTOR_QUAD_BLOCK)
+    ):
+        raise ValueError("Invalid eight-wire chain layout")
+    operands = list(matrices)
+    paths = []
+    for start in (0, 6):
+        first, middle, last = (bits[i : i + 2] for i in range(start, start + 6, 2))
+        b, c = middle if middle[0] in first else middle[::-1]
+        if b not in first or c not in last or len(set(first + last)) != 4:
+            raise ValueError("Invalid four-wire path")
+        path = (first[1 - first.index(b)], b, c, last[1 - last.index(c)])
+        paths.append(path)
+        for j, pair in enumerate((first, middle, last)):
+            if pair != path[j : j + 2]:
+                i = start // 2 + j
+                operands[i] = _reverse_pair(matrices[i])
+    return tuple(operands), paths[1] + paths[0]
+
+
+def _reverse_pair(matrix: torch.Tensor) -> torch.Tensor:
+    return matrix.reshape(2, 2, 2, 2).permute(1, 0, 3, 2).contiguous().view(4, 4)
+
+
+def _bridge_operands(
+    matrices: tuple[torch.Tensor, ...], bits: tuple[int, ...], size: int
+) -> tuple[tuple[torch.Tensor, ...], tuple[int, ...]]:
+    """Place the connecting gates on the middle two bits of each nibble."""
+    if (
+        len(bits) != 12
+        or len(matrices) != 6
+        or len(set(bits[:8])) != 8
+        or min(bits) < 0
+        or max(bits) >= size.bit_length() - 1
+        or size % (256 * FACTOR_QUAD_BLOCK)
+    ):
+        raise ValueError("Invalid eight-wire bridge layout")
+    order = list(bits[:8])
+    operands = list(matrices)
+    for i, wire in enumerate(bits[8:]):
+        start = 2 * i
+        if wire not in bits[start : start + 2]:
+            raise ValueError("Bridge gate must connect the two preceding pairs")
+        if order[start + 1 - i % 2] != wire:
+            order[start], order[start + 1] = order[start + 1], order[start]
+            operands[i] = _reverse_pair(matrices[i])
+    return tuple(operands), tuple(order)
 
 
 def launch_wide_matrix_aot(
@@ -546,9 +687,18 @@ def launch_wide_matrix_aot(
         )
     elif kind in {"matrix1", "matrix2"}:
         launch_small_matrix_aot(function, state, matrices[0], output, bits)
+    elif kind in ("factor-bridge", "factor-chain"):
+        orient = _bridge_operands if kind == "factor-bridge" else _chain_operands
+        operands, order = orient(matrices, bits, size)
+        _launch(
+            function,
+            (state, *operands, output),
+            pack_quad_bits(order),
+            size // (256 * FACTOR_QUAD_BLOCK),
+            THREADS,
+            shared_bytes=_FACTOR_SHARED[kind],
+        )
     elif kind == "factor-quad":
-        from .factor_quad import pack_quad_bits
-
         groups = size // 256
         _launch(
             function,
@@ -559,8 +709,6 @@ def launch_wide_matrix_aot(
             shared_bytes=_FACTOR_SHARED[kind],
         )
     elif kind == "factor-triple":
-        from .factor_triple import pack_factor_bits
-
         groups = size // 64
         _launch(
             function,
@@ -612,8 +760,14 @@ def _product_aot_function(
         device.type != "cuda"
         or not _artifact_present(directory, _artifact_name(kind, arch))
         or any(key in os.environ for key in _TRITON_JIT_ENV)
-        or not _triton_allows_aot()
     ):
+        return None
+
+    binary = _source_binary(directory, kind, arch)
+    if binary is not None and _can_skip_triton_import():
+        functions = _load_on_device(device, ((binary, symbol),))
+        return None if functions is None else functions[0].value
+    if not _triton_allows_aot():
         return None
 
     from .product_prefix import (
@@ -629,7 +783,8 @@ def _product_aot_function(
     }[kind]
     if kernel.pre_run_hooks:
         return None
-    binary = _read_binary(directory, kernel.cache_key, kind=kind, arch=arch)
+    if binary is None:
+        binary = _read_binary(directory, kernel.cache_key, kind=kind, arch=arch)
     if binary is None:
         return None
     functions = _load_on_device(device, ((binary, symbol),))

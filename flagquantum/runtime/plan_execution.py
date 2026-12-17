@@ -42,6 +42,7 @@ from .execution_plan_contract import (
     inspect_plan_for_execution,
     local_statevector_execution,
     remember_triton_cuda_execution,
+    remember_triton_inputs,
     validate_plan_replay_environment,
 )
 from .measurements import validate_measurements
@@ -294,6 +295,7 @@ def execute_plan(
         execution_plan, payload, source_ir, prepared
     )
     bound_program = None
+    direct_values = None
     named_inputs_required = has_runtime_inputs_extension(payload)
     if inputs is not None and not named_inputs_required:
         raise CapabilityError(
@@ -302,9 +304,26 @@ def execute_plan(
     if named_inputs_required:
         if initial_state is not None:
             raise CapabilityError("inputs and initial_state cannot be combined yet")
-        from ._runtime_inputs import bind_runtime_inputs
+        from ._runtime_inputs import bind_runtime_inputs, checked_runtime_values
 
-        bound_program = bind_runtime_inputs(execution_plan, inputs, prepared=prepared)
+        if prepared is None and source_ir is not None:
+            prepared = remember_triton_inputs(execution_plan, payload, source_ir)
+        if (
+            prepared is not None
+            and prepared.binding is not None
+            and prepared.binding.direct
+        ):
+            direct_values = checked_runtime_values(
+                execution_plan,
+                prepared.program,
+                payload,
+                inputs,
+                prepared.binding.names,
+            )
+        else:
+            bound_program = bind_runtime_inputs(
+                execution_plan, inputs, prepared=prepared
+            )
     input_required = has_initial_state_extension(payload)
     if initial_state is not None and not input_required:
         raise CapabilityError(
@@ -499,16 +518,55 @@ def execute_plan(
         else:
             from .executors.statevector.triton_local import execute_local_triton
 
-            state = execute_local_triton(
-                execution_ir,
-                device=str(decision["device"]),
-                precision=precision,
-                replay=(
-                    prepared.triton_replay
-                    if prepared is not None and bound_program is None
-                    else None
-                ),
+            def eager_triton(program: CircuitIR) -> torch.Tensor:
+                return execute_local_triton(
+                    program,
+                    device=str(decision["device"]),
+                    precision=precision,
+                    replay=(
+                        prepared.triton_replay
+                        if prepared is not None and not named_inputs_required
+                        else None
+                    ),
+                )
+
+            adaptive = (
+                (prepared is not None or bound_program is not None)
+                and mode == "statevector"
+                and str(decision["device"]).partition(":")[0] == "cuda"
+                and precision == "complex64"
+                and decision["batch_size"] == 1
+                and not decision["require_gradients"]
+                and 25 <= execution_ir.n_wires <= 27
+                and 32 <= len(execution_ir.instructions) <= 1200
             )
+            state = None
+            if direct_values is not None:
+                assert prepared is not None and prepared.binding is not None
+                if adaptive:
+                    from .executors.statevector.triton_auto_graph import (
+                        try_named_replay,
+                    )
+
+                    state = try_named_replay(
+                        execution_ir,
+                        str(decision["device"]),
+                        cast(int | None, decision["memory_limit_bytes"]),
+                        direct_values,
+                    )
+                if state is None:
+                    execution_ir = prepared.binding.bind(execution_ir, direct_values)
+            if state is None and adaptive:
+                from .executors.statevector.triton_auto_graph import run_adaptive
+
+                state = run_adaptive(
+                    execution_ir,
+                    str(decision["device"]),
+                    cast(int | None, decision["memory_limit_bytes"]),
+                    eager_triton,
+                )
+            elif state is None:
+                state = eager_triton(execution_ir)
         provider_metadata: dict[str, object] = {}
         if decision["backend"] == "triton":
             if str(decision["device"]).split(":", 1)[0] == "cuda":

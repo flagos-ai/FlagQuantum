@@ -11,10 +11,9 @@ import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..matrices import u3_mat
-from .triton_cost import cuda_wide_matrix_costs
+from .triton_cost import CudaLaunchCosts, cuda_wide_matrix_costs
 from .triton_dense import _can_precompose, _GateKey
-from .triton_layers import _matrix, _permutation_map
+from .triton_layers import _operators, _parity_groups, _permutation_map
 
 _MAX_CROSSINGS = 8
 _FULL = 2
@@ -77,14 +76,17 @@ def _balanced_masks(
     natural = tuple(range(n))
     orders = [natural, tuple(map(int, np.argsort(vectors[:, 1])))]
     # Grow one cluster per seed by minimizing the increase in cut weight.
-    for seed in natural:
-        order = [seed]
-        delta = degree.copy()
-        while len(order) < 16:
-            delta -= 2 * adjacency[order[-1]]
-            delta[order[-1]] = 4 * len(edges)
-            order.append(int(delta.argmin()))
-        orders.append(tuple(order))
+    # Grow all seeds together to avoid a Python loop per seed and wire.
+    seeds = np.arange(n)
+    clusters = np.empty((n, 16), dtype=np.intp)
+    clusters[:, 0] = seeds
+    delta = np.broadcast_to(degree, (n, n)).copy()
+    for col in range(1, 16):
+        last = clusters[:, col - 1]
+        delta -= 2 * adjacency[last]
+        delta[seeds, last] = 4 * len(edges)
+        clusters[:, col] = delta.argmin(axis=1)
+    orders.extend(map(tuple, clusters.tolist()))
 
     for order in orders:
         left: set[int] = set()
@@ -113,7 +115,12 @@ def _temporal_partition(
         mask = (1 << a) | (1 << b)
         if seen & mask:
             if seen.bit_count() < n - 4:
-                return None
+                if n > 27 or len({w for pair in edges for w in pair}) < n - 3:
+                    return None
+                # Sparse circuits have no layer boundary. Sample windows at
+                # half-width intervals and score the full dependency cone.
+                windows = range(n, min(len(edges), 3 * n) + 1, n // 2)
+                return _score_windows(n, edges, tuple(windows), n // 2)
             ends.append(i)
             if len(ends) == 5:
                 break
@@ -121,6 +128,13 @@ def _temporal_partition(
         seen |= mask
     if len(ends) < 3:
         return None
+    return _score_windows(n, edges, tuple(ends[1:]), n)
+
+
+def _score_windows(
+    n: int, edges: tuple[tuple[int, int], ...], windows: tuple[int, ...], minimum: int
+) -> _Partition | None:
+    """Price candidate cuts by the operations removed from full-state execution."""
     masks = tuple((1 << a) | (1 << b) for a, b in edges)
     all_wires = (1 << n) - 1
 
@@ -144,10 +158,10 @@ def _temporal_partition(
         return compact - 4 * permutation - (1 << branches) / 16
 
     best = None
-    maximum = n
+    maximum = float(minimum)
     candidates = set()
-    for end in ends[1:]:
-        # At each matching boundary, consider all balanced spectral and
+    for end in windows:
+        # At each window boundary, consider all balanced spectral and
         # region-growing candidates before selecting by temporal savings.
         for _, left in _balanced_masks(n, edges[:end]):
             if left in candidates:
@@ -168,18 +182,85 @@ def _temporal_partition(
     return _Partition(left.bit_count(), positions, limit, True)
 
 
+@lru_cache(maxsize=32)
+def _phase_prefix(
+    n: int,
+    wires: tuple[tuple[int, ...], ...],
+    groups: tuple[tuple[bool, tuple[int, ...]], ...],
+) -> tuple[_Partition, int, tuple[int, ...]] | None:
+    """Choose complete phase and mixer levels for compact evolution."""
+    edges = tuple(w for w in wires if len(w) == 2)
+    partition = _graph_partition(n, edges)
+    if partition is None:
+        # A deep circuit can exceed the whole-program crossing budget
+        # even when its first phase has a narrow cut.
+        first = next(indices for phase, indices in groups if phase)
+        partition = _graph_partition(n, tuple(wires[i] for i in first))
+        if partition is None:
+            return None
+    positions = partition.positions or tuple(range(n))
+    split = partition.split
+    # Every crossing doubles the number of product terms. Bound both
+    # contraction rank and local traffic relative to full-state passes.
+    crossings = passes = stop = 0
+    selected = list(range(n))
+    length = 0
+    for j, (phase, indices) in enumerate(groups):
+        if phase:
+            for index in indices:
+                a, b = wires[index]
+                crossings += (positions[a] < split) != (positions[b] < split)
+            if crossings > partition.limit:
+                break
+            passes += 1
+        else:
+            passes += (len({wires[i][0] for i in indices}) + 7) // 8
+        selected.extend(n + i for i in indices)
+        saved = passes - 1 - bool(partition.positions)
+        if len(selected) * (1 << crossings) <= saved * (1 << min(split, n - split)):
+            stop, length = j + 1, len(selected)
+    if not stop:
+        return None
+    selected = selected[:length]
+    return partition, stop, tuple(selected)
+
+
 def _choose_split(instructions: tuple[Instruction, ...], n: int) -> _Partition | None:
     """Bound the number of product terms and the size of both local states."""
-    if not 25 <= n <= 30 or not 128 <= len(instructions) <= 1200:
+    minimum = 64 if n <= 27 else 128
+    if not 25 <= n <= 30 or not minimum <= len(instructions) <= 1200:
         return None
+    supported = ("cx", "cz", "rxx", "rzz", "cphase") if n <= 27 else ("cx", "cz", "rxx")
     edges = []
+    needs_pair_evolution = False
     for item in instructions:
         if len(item.wires) == 2:
-            if item.name not in ("cx", "cz", "rxx"):
+            if item.name not in supported:
                 return None
+            needs_pair_evolution |= item.name in ("cx", "rxx")
             a, b = item.wires
             edges.append((a, b))
-    if len(edges) < 2 * n or not all(_can_precompose(i) for i in instructions):
+    if n <= 27 and not needs_pair_evolution:
+        if (
+            len(edges) < n
+            or {i.wires[0] for i in instructions[:n] if i.name == "h"} != set(range(n))
+            or any(
+                (len(i.wires) == 2 and i.name != "rzz") or not _can_precompose(i)
+                for i in instructions
+            )
+        ):
+            return None
+        wires = tuple(i.wires for i in instructions[n:])
+        groups = _parity_groups(n, wires)
+        choice = _phase_prefix(n, wires, groups)
+        # The ordinary executor uses the original order only when all
+        # groups fit. Partial cuts need the graph's fused phase suffix.
+        return choice[0] if choice is not None and choice[1] == len(groups) else None
+    if n <= 27 and set(edges[0]).intersection(*edges[1:]):
+        return None
+    if len(edges) < (n if n <= 27 else 2 * n) or not all(
+        _can_precompose(i) for i in instructions
+    ):
         return None
     pairs = tuple(edges)
     if len(edges) >= 3 * n:
@@ -189,105 +270,143 @@ def _choose_split(instructions: tuple[Instruction, ...], n: int) -> _Partition |
     return _temporal_partition(n, pairs)
 
 
-def _operators(word: tuple[_GateKey, ...]) -> list[np.ndarray]:
-    # Compiled single-qubit rotations dominate cold preparation. Evaluate the
-    # same U3 implementation as gate_matrix in a single CPU batch.
-    rows = []
-    for name, _, params in word:
-        if name == "u3":
-            values = dict(params)
-            rows.append((values["theta"], values["phi"], values["lbd"]))
-    rotations = (
-        iter(u3_mat(torch.tensor(rows, device="cpu", dtype=torch.float32)).numpy())
-        if rows
-        else iter(())
-    )
-    return [next(rotations) if gate[0] == "u3" else _matrix(gate) for gate in word]
+class _Layout(NamedTuple):
+    steps: tuple[_Step, ...]
+    size: int
+    # Matrix references are gate indices. The final entry is the identity.
+    unary: tuple[tuple[int, int], ...]
+    pairs: tuple[tuple[int, int, int, int], ...]
+    branches: tuple[tuple[int, int, int, int], ...]
+    singles: tuple[tuple[int, int], ...]
+    products: tuple[tuple[int, int, bool, bool], ...]
 
 
-def _lower(
-    n: int, word: tuple[_GateKey, ...], split: int, limit: int = _MAX_CROSSINGS
-) -> tuple[tuple[_Step, ...], np.ndarray]:
-    """Delay rank doubling until independent local work is done.
-
-    With split zero all operations use the full-state schedule directly.
-    """
+@lru_cache(maxsize=32)
+def _layout(
+    n: int, structure: tuple[tuple[str, tuple[int, ...]], ...], split: int, limit: int
+) -> _Layout:
+    """Compile dependency order and matrix destinations without parameter values."""
     levels = [0] * n
     buckets: list[list[_Step]] = [[]]
-    matrices: list[np.ndarray] = []
-    identity = np.eye(2, dtype=np.complex128)
+    identity = len(structure)
     pending = [identity] * n
     last_full: dict[int, _Step] = {}
+    unary, pairs, branches, singles, products = [], [], [], [], []
+    size = 0
 
-    def emit(wires: tuple[int, ...], *blocks: np.ndarray) -> None:
+    def emit(wires: tuple[int, ...], branch: bool = False) -> int:
+        nonlocal size
         level = max(levels[w] for w in wires)
         side = _FULL if not split or level > limit else int(wires[0] >= split)
         bits = tuple((n if side else split) - 1 - w for w in wires)
         for w in wires:
             levels[w] = level
             pending[w] = identity
-
-        step = _Step(side, bits, len(matrices), len(blocks) == 2)
+        step = _Step(side, bits, size, branch)
+        size += 2 if branch else 1
         if side == _FULL:
-            # Two updates can be multiplied when the previous pair is still
-            # the last operation on every affected wire. A trailing unary
-            # update only needs its own wire to be free.
             prior = last_full.get(bits[0])
             if prior is not None and all(last_full.get(bit) is prior for bit in bits):
-                update = blocks[0]
-                if len(bits) == 1:
-                    update = (
-                        np.kron(update, identity)
-                        if bits[0] == prior.bits[0]
-                        else np.kron(identity, update)
+                products.append(
+                    (
+                        prior.offset,
+                        step.offset,
+                        len(bits) == 1,
+                        bits[0] != prior.bits[0],
                     )
-                elif bits != prior.bits:
-                    update = (
-                        update.reshape(2, 2, 2, 2).transpose(1, 0, 3, 2).reshape(4, 4)
-                    )
-                matrices[prior.offset] = update @ matrices[prior.offset]
-                return
+                )
+                return step.offset
             if len(bits) == 2:
                 for bit in bits:
                     last_full[bit] = step
         buckets[level].append(step)
-        matrices.extend(blocks)
+        return step.offset
 
-    for (name, wires, _), op in zip(word, _operators(word), strict=True):
+    for i, (_, wires) in enumerate(structure):
         if len(wires) == 1:
             wire = wires[0]
-            pending[wire] = op @ pending[wire]
+            if pending[wire] != identity:
+                unary.append((i, pending[wire]))
+            pending[wire] = i
             continue
         a, b = wires
+        left, right = pending[a], pending[b]
         crossing = (a < split) != (b < split)
-        # Once the term budget is spent, only the forward dependency cone
-        # of later crossings needs to run on the materialized state.
         if crossing and len(buckets) > limit:
             if len(buckets) == limit + 1:
                 buckets.append([])
             levels[a] = levels[b] = limit + 1
             crossing = False
         if not crossing:
-            emit(wires, op @ np.kron(pending[a], pending[b]))
+            pairs.append((i, left, right, emit(wires)))
             continue
-        # CX and CZ have the exact decomposition P0 x I + P1 x U.
-        # Stack both sides in the same branch order, even for reversed controls.
         levels[a] = levels[b] = len(buckets)
         buckets.append([])
-        if name == "rxx":
-            # RXX = I x (cos(theta/2) I) + X x (-i sin(theta/2) X).
-            emit((a,), pending[a], pending[a][::-1])
-            emit((b,), op[:2, :2] @ pending[b], op[:2, 2:] @ pending[b])
-            continue
-        emit((a,), np.diag([1, 0]) @ pending[a], np.diag([0, 1]) @ pending[a])
-        emit((b,), op[:2, :2] @ pending[b], op[2:, 2:] @ pending[b])
-    for w, matrix in enumerate(pending):
-        if matrix is not identity:
-            emit((w,), matrix)
-    packed = np.zeros((len(matrices), 16), dtype=np.complex64)
-    for row, matrix in zip(packed, matrices, strict=True):
-        row[: matrix.size] = matrix.reshape(-1)
-    return tuple(step for bucket in buckets for step in bucket), packed
+        offset = emit((a,), True)
+        emit((b,), True)
+        branches.append((i, left, right, offset))
+    for w, index in enumerate(pending):
+        if index != identity:
+            singles.append((index, emit((w,))))
+    return _Layout(
+        tuple(step for bucket in buckets for step in bucket),
+        size,
+        tuple(unary),
+        tuple(pairs),
+        tuple(branches),
+        tuple(singles),
+        tuple(products),
+    )
+
+
+def _lower(
+    n: int, word: tuple[_GateKey, ...], split: int, limit: int = _MAX_CROSSINGS
+) -> tuple[tuple[_Step, ...], np.ndarray]:
+    """Bind fresh matrices to the cached schedule, including the no-cut case."""
+    plan = _layout(n, tuple((g[0], g[1]) for g in word), split, limit)
+    ops = _operators(word)
+    identity = np.eye(2, dtype=np.complex128)
+    ops.append(identity)
+    for i, prev in plan.unary:
+        ops[i] = ops[i] @ ops[prev]
+    packed = np.zeros((plan.size, 16), dtype=np.complex128)
+    matrices = packed.reshape(-1, 4, 4)
+    if plan.pairs:
+        gates, left, right, dest = zip(*plan.pairs, strict=True)
+        a = np.asarray([ops[i] for i in left], dtype=np.complex128)
+        b = np.asarray([ops[i] for i in right], dtype=np.complex128)
+        # Batched Kronecker products preserve the original operand order.
+        local = a[:, :, None, :, None] * b[:, None, :, None, :]
+        matrices[list(dest)] = np.asarray([ops[i] for i in gates]) @ local.reshape(
+            -1, 4, 4
+        )
+    small = packed[:, :4].reshape(-1, 2, 2)
+    for i, left, right, dest in plan.branches:
+        op = ops[i]
+        if word[i][0] == "rxx":
+            small[dest] = ops[left]
+            small[dest + 1] = ops[left][::-1]
+            small[dest + 3] = op[:2, 2:] @ ops[right]
+        else:
+            small[dest, 0] = ops[left][0]
+            small[dest + 1, 1] = ops[left][1]
+            small[dest + 3] = op[2:, 2:] @ ops[right]
+        small[dest + 2] = op[:2, :2] @ ops[right]
+    for i, dest in plan.singles:
+        small[dest] = ops[i]
+    for dest, index, single, reverse in plan.products:
+        update = matrices[index]
+        if single:
+            update = np.kron(small[index], identity)
+        if reverse:
+            update = update.reshape(2, 2, 2, 2).transpose(1, 0, 3, 2).reshape(4, 4)
+        matrices[dest] = update @ matrices[dest]
+    return plan.steps, packed.astype(np.complex64)
+
+
+@lru_cache(maxsize=16)
+def _permutation(positions: tuple[int, ...], device: torch.device) -> torch.Tensor:
+    return torch.from_numpy(_permutation_map(positions)).to(device)
 
 
 @lru_cache(maxsize=4)
@@ -302,7 +421,7 @@ def _prepare(
                 (name, tuple(positions[w] for w in wires), params)
                 for name, wires, params in word
             )
-            permutation = torch.from_numpy(_permutation_map(positions)).to(device)
+            permutation = _permutation(positions, device)
         steps, packed = _lower(n, word, partition.split, partition.limit)
         return steps, torch.from_numpy(packed).to(device).unbind(), permutation
 
@@ -338,16 +457,207 @@ def _window_order(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     return tuple(result)
 
 
-@lru_cache(maxsize=32)
+_Pass = tuple[str, tuple[int, ...], tuple[int, ...]]
+
+
+class _Frontier(NamedTuple):
+    parents: list[set[int]]
+    successors: list[list[int]]
+    height: list[int]
+    low: list[int]
+
+
+def _frontier(steps: tuple[_Step, ...]) -> _Frontier:
+    """Share wire dependencies and critical paths across scheduling policies."""
+    # Reverse critical path priority
+    parents = []
+    last = {}
+    successors = [[] for s in steps]
+    for i, s in enumerate(steps):
+        pred = {last[b] for b in s.bits if b in last}
+        parents.append(pred)
+        for b in s.bits:
+            last[b] = i
+        for p in pred:
+            successors[p].append(i)
+    height = [0] * len(steps)
+    for i in reversed(range(len(steps))):
+        height[i] = 1 + max((height[j] for j in successors[i]), default=0)
+    low = [sum(b < 3 for b in s.bits) for s in steps]
+    return _Frontier(parents, successors, height, low)
+
+
+def _chain_pair(
+    steps: tuple[_Step, ...],
+    pairs: list[int],
+    successors: list[list[int]],
+    remaining: list[int],
+) -> list[int]:
+    """Find two independent ordered paths AB -> BC -> CD."""
+    paths: list[tuple[int, int, int, set[int]]] = []
+    for i in pairs:
+        for j in successors[i]:
+            if remaining[j] != 1 or len(steps[j].bits) != 2:
+                continue
+            for k in successors[j]:
+                if remaining[k] != 1 or len(steps[k].bits) != 2:
+                    continue
+                # The ends must be disjoint. This excludes a star or
+                # triangle, including a third gate waiting on both i and j.
+                wires = set(steps[i].bits + steps[k].bits)
+                if len(wires) != 4:
+                    continue
+                for a, b, c, previous in paths:
+                    if (
+                        previous.isdisjoint(wires)
+                        and sum(bit < 3 for bit in previous | wires) <= 2
+                    ):
+                        return [a, b, c, i, j, k]
+                paths.append((i, j, k, wires))
+    return []
+
+
+def _bridge_order(
+    steps: tuple[_Step, ...],
+    frontier: _Frontier,
+    *,
+    reserve: bool = False,
+    chains: bool = False,
+) -> Iterator[tuple[_Step, ...]]:
+    """Pack disjoint bridges or ordered chains from the dependency frontier."""
+    parents, successors, height, low = frontier
+    ready = {i for i, p in enumerate(parents) if not p}
+    remaining = list(map(len, parents))
+
+    while ready:
+        pairs = sorted(
+            (i for i in ready if len(steps[i].bits) == 2), key=lambda i: (-height[i], i)
+        )
+        selected = (
+            _chain_pair(steps, pairs, successors, remaining)
+            if chains and len(pairs) >= 2
+            else []
+        )
+        bridges = []
+        if not selected and len(pairs) >= 4:
+            # Each connector must be the immediate successor on both
+            # wires. Order its two predecessors by the connector operands.
+            for i in pairs:
+                for j in successors[i]:
+                    if (
+                        len(parents[j]) == 2
+                        and i == min(parents[j])
+                        and parents[j] <= ready
+                    ):
+                        x, y = sorted(parents[j])
+                        if len(steps[y].bits) != 2:
+                            continue
+                        if steps[j].bits[0] not in steps[x].bits:
+                            x, y = y, x
+                        bridges.append((x, y, j))
+            for a, b, c in bridges:
+                for d, e, f in bridges:
+                    if a in (d, e) or b in (d, e):
+                        continue
+                    if low[a] + low[b] + low[d] + low[e] <= 2:
+                        selected = [a, b, d, e, c, f]
+                        break
+                if selected:
+                    break
+        if not selected:
+            if reserve and pairs:
+                # A lone path can pair with another path in a later layer.
+                # Prefer advancing other critical wires. Break ties by
+                # consuming low bits here, where they cost less than in bridges.
+                keep = bridges[0][:2] if bridges else ()
+                pairs.sort(key=lambda i: (i in keep, -height[i], -low[i]))
+            nlow = 0
+            for i in pairs:
+                if low[i] + nlow <= 1:
+                    selected.append(i)
+                    nlow += low[i]
+                    if len(selected) == 4:
+                        break
+            if len(selected) < 4:
+                selected = pairs[:3] or [min(ready)]
+        yield tuple(steps[i] for i in selected)
+        for i in selected:
+            ready.remove(i)
+            for j in successors[i]:
+                remaining[j] -= 1
+                if not remaining[j]:
+                    ready.add(j)
+
+
+def _bridge_plan(
+    steps: tuple[_Step, ...],
+    costs: CudaLaunchCosts,
+    frontier: _Frontier,
+    *,
+    reserve: bool,
+    chains: bool = False,
+) -> tuple[float, tuple[_Pass, ...]]:
+    plan = []
+    price = 0.0
+    for group in _bridge_order(steps, frontier, reserve=reserve, chains=chains):
+        bits = tuple(b for step in group for b in step.bits)
+        size = len(group)
+        low = sum(b < 3 for b in bits[:8])
+        if size == 6 and len(set(bits[:8])) < 8:
+            kind = "factor-chain"
+            price += costs.factor_chain[sum(b < 3 for b in set(bits))]
+        elif size == 6:
+            kind = "factor-bridge"
+            price += costs.factor_bridge[low]
+        elif size == 4:
+            kind = "factor-quad"
+            price += costs.factor_quad[low]
+        elif size in (2, 3):
+            kind = "factor-pair" if size == 2 else "factor-triple"
+            consecutive = 0
+            while consecutive in bits:
+                consecutive += 1
+            timings = costs.factor_pair if size == 2 else costs.factor_triple
+            if consecutive >= len(timings):
+                return float("inf"), ()
+            price += timings[consecutive]
+        elif len(bits) == 2:
+            kind = "matrix2" if low else "grouped-matrix"
+            price += costs.matrix_2q[low]
+        else:
+            kind = "matrix1"
+            price += costs.matrix_1q[low]
+        plan.append((kind, tuple(s.offset for s in group), bits))
+    return price, tuple(plan)
+
+
 def _suffix(
     steps: tuple[_Step, ...], n: int, device: torch.device
-) -> tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...] | None:
+) -> tuple[_Pass, ...] | None:
+    from ..kernels.triton.statevector import runtime_tile_aot as aot
+
+    baseline, alternate = _suffix_choices(steps, n, device)
+    if (
+        alternate
+        and aot.wide_matrix_aot_functions(
+            device, tuple(dict.fromkeys(k for k, _, _ in alternate))
+        )
+        is not None
+    ):
+        return alternate
+    return baseline
+
+
+@lru_cache(maxsize=32)
+def _suffix_choices(
+    steps: tuple[_Step, ...], n: int, device: torch.device
+) -> tuple[tuple[_Pass, ...] | None, tuple[_Pass, ...]]:
     """Reuse the calibrated factor planner for the full-state dependency cone."""
     from .triton_program import _calibrated_schedule_us, _factor_steps, _MatrixSchedule
 
     costs = cuda_wide_matrix_costs(device, n)
     if costs is None:
-        return None
+        return None, ()
 
     def schedule(order):
         wires = tuple(tuple(n - 1 - b for b in step.bits) for step in order)
@@ -359,13 +669,14 @@ def _suffix(
         price = _calibrated_schedule_us(_MatrixSchedule((), wires, packed, 0), n, costs)
         return price, packed
 
+    original = steps
     price, packed = schedule(steps)
     if len(steps) > 24:
         candidate = _window_order(steps)
         if candidate != steps:
             estimate, alternate = schedule(candidate)
             if estimate < price:
-                steps, packed = candidate, alternate
+                steps, packed, price = candidate, alternate, estimate
     plan = []
     for kind, start, stop in packed:
         group = steps[start:stop]
@@ -377,7 +688,68 @@ def _suffix(
         else:
             kernel = kind.replace("_", "-")
         plan.append((kernel, tuple(s.offset for s in group), bits))
-    return tuple(plan)
+    if costs.factor_bridge and len(original) > 24:
+        frontier = _frontier(original)
+        # Retry only when greedy packing misses the savings threshold.
+        limit = 0.95 * price
+        for reserve in (False, True):
+            estimate, bridge = _bridge_plan(original, costs, frontier, reserve=reserve)
+            if estimate < limit and any(k == "factor-bridge" for k, _, _ in bridge):
+                return tuple(plan), bridge
+        if costs.factor_chain:
+            estimate, chain = _bridge_plan(
+                original, costs, frontier, reserve=False, chains=True
+            )
+            if estimate < limit and any(k == "factor-chain" for k, _, _ in chain):
+                return tuple(plan), chain
+    return tuple(plan), ()
+
+
+def _evolve_factors(
+    n: int,
+    split: int,
+    prefix: tuple[_Step, ...],
+    matrices: tuple[torch.Tensor, ...],
+    functions,
+    device: torch.device,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    from ..kernels.triton.statevector import runtime_tile_aot as aot
+
+    states = [
+        torch.zeros((1, 1 << w), device=device, dtype=torch.complex64)
+        for w in (split, n - split)
+    ]
+    for state in states:
+        state[0, :1].fill_(1)
+    for side, bits, i, branch in prefix:
+        kind = "matrix1" if len(bits) == 1 else "matrix2"
+        state = states[side]
+        first = aot.launch_wide_matrix_aot(
+            functions[kind], kind, state, (matrices[i],), bits
+        )
+        if branch:
+            second = aot.launch_wide_matrix_aot(
+                functions[kind], kind, state, (matrices[i + 1],), bits
+            )
+            first = torch.cat((first, second))
+        states[side] = first
+    return states[0], states[1]
+
+
+@lru_cache(maxsize=2)
+def _compact_states(
+    n: int, word: tuple[_GateKey, ...], partition: _Partition, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Cache only the immutable factors, never the returned full state."""
+    from ..kernels.triton.statevector import runtime_tile_aot as aot
+
+    steps, matrices, _ = _prepare(n, word, partition, device)
+    prefix = tuple(step for step in steps if step.side != _FULL)
+    functions = aot.wide_matrix_aot_functions(device, ("matrix1", "matrix2"))
+    if functions is None:
+        return None
+    with torch.inference_mode(False), torch.no_grad():
+        return _evolve_factors(n, partition.split, prefix, matrices, functions, device)
 
 
 def try_cut(
@@ -414,24 +786,14 @@ def try_cut(
     functions = aot.wide_matrix_aot_functions(device, kinds)
     if functions is None:
         return None
-    states = [
-        torch.zeros((1, 1 << w), device=device, dtype=torch.complex64)
-        for w in (split, n - split)
-    ]
-    for state in states:
-        state[0, :1].fill_(1)
-    for side, bits, i, branch in steps[:start]:
-        kind = "matrix1" if len(bits) == 1 else "matrix2"
-        state = states[side]
-        first = aot.launch_wide_matrix_aot(
-            functions[kind], kind, state, (matrices[i],), bits
-        )
-        if branch:
-            second = aot.launch_wide_matrix_aot(
-                functions[kind], kind, state, (matrices[i + 1],), bits
-            )
-            first = torch.cat((first, second))
-        states[side] = first
+    # Bound each cache entry to 64 MiB of complex64 amplitudes.
+    elements = (1 << partition.limit) * ((1 << split) + (1 << (n - split)))
+    if n <= 27 and elements <= 8 << 20:
+        states = _compact_states(n, word, partition, device)
+        if states is None:
+            return None
+    else:
+        states = _evolve_factors(n, split, steps[:start], matrices, functions, device)
     # Sum outer products without complex conjugation, then finish in packed order.
     result = (states[0].T @ states[1]).reshape(1, -1)
     for kernel, offsets, bits in suffix:
