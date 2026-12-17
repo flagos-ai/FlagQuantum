@@ -19,7 +19,7 @@ def _factory_state(
     ir = factory.to_ir(physical_error=p, error_rate_scaler=scaler)
     density = density_matrix_from_ir(ir, device="cpu", dtype=torch.complex128)[0]
     # The four check bits occupy the low-order positions. Each plus bra
-    # contributes 1/4 for the four-wire register, on both sides of rho.
+    # contributes 1/4 for the four-qubit register, on both sides of rho.
     kept = density.reshape(2, 16, 2, 16).sum(dim=(1, 3)) / 16
     acceptance = kept.trace().real.item()
     if acceptance <= 0:

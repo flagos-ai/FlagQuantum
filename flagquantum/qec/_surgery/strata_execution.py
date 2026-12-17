@@ -312,7 +312,7 @@ def _directed_count(
     mismatch: int,
     reference: float,
 ) -> Callable[[], int]:
-    # Directed strata have one deterministic wire and one final lane.
+    # Directed strata have one deterministic qubit and one final lane.
     # The exact no-fault rate includes any scheduled Pauli frame changes.
     host = layout.route is not None and layout.route.bypass(len(bits))
     if host and isinstance(bits, torch.Tensor):

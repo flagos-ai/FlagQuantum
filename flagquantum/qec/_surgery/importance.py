@@ -360,7 +360,7 @@ class _WeightedVM(_DecodingVM):
         if self.path_log is None:
             events, actual, ratio = law.draw(self.tilted[rows], self.sampler_rng)
         else:
-            # Uniform wire-cycle selection is independent of the realized guards.
+            # Uniform qubit-cycle selection is independent of the realized guards.
             # Marginalize over all lanes, even for globally tilted trajectories.
             first, last = local[0]["start"], local[-1]["end"]
             chosen = (
