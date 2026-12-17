@@ -298,3 +298,35 @@ def test_tagged_loopback_requires_matching_transport(memory: str, mode: str) -> 
     for bad in (" 5 0" + suffix, " 6 1" + suffix, " 6 0 80", ""):
         with pytest.raises(RuntimeError, match="completion"):
             _verify_completion(prefix + bad, memory, 17, mode)
+
+
+@pytest.mark.parametrize(
+    "mode,native", [("bf_loopback", "host_write"), ("bf_rpc", "host_rpc")]
+)
+def test_host_to_vram_preserves_peer_roles(mode: str, native: str) -> None:
+    result = _report("host_to_vram", 2, [11, 13], mode)
+    assert result["client_benchmark"] == native
+    assert result["clock"] == "client_steady_clock"
+    assert result["queue_owner"] == {"client": "cpu", "server": "gpu"}
+    assert result["memory"] == {"client": "host", "server": "gpu"}
+    assert result["host_posts_and_polls"] is True
+    assert result["gpu_memory_registered"] is True
+    assert result["hardware_feedback"] is False
+    assert bool(result["handler_median_ns"]) == (mode == "bf_rpc")
+    _verify_completion(f"ok host 17 {native} 6 0 81", "host", 17, native)
+    with pytest.raises(RuntimeError, match="completion"):
+        _verify_completion(f"ok host 17 {native} 6 0 80", "host", 17, native)
+
+
+def test_host_rpc_cannot_accept_an_echoed_request() -> None:
+    with pytest.raises(RuntimeError, match="completion"):
+        _verify_completion("ok host 17 host_write 6 0 81", "host", 17, "host_rpc")
+    for mode in ("rpc", "host_write", "bf_profile", "doca_rpc"):
+        with pytest.raises(ValueError, match="host_to_vram"):
+            measure(
+                Peer("a", "/peer", "nic", 0, 3),
+                Peer("b", "/peer", "nic", 0, 3),
+                "host_to_vram",
+                17,
+                mode,
+            )

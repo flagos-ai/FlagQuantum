@@ -276,6 +276,45 @@ The GPU loopback copies the whole decoded frame instead of constructing
 a handler response. Differences between modes cannot isolate fabric,
 PCIe or handler latency. None establishes a physical lower bound.
 
+### Host requests to a BlueFlame GPU server
+
+Use `--memory host_to_vram` for a CPU initiator and a persistent GPU
+responder on separate hosts. Both peers must trust each other and grant
+temporary remote write access to one 64-byte receive slot each. The client
+uses the basic verbs path with inline sends. The server needs the SM90
+BlueFlame build and hardware described below. The client GPU index is a
+required CLI field but the host path does not initialize a CUDA device.
+
+```bash
+for mode in bf_loopback bf_rpc; do
+    python -S -m benchmarks.fqlink.bench_rdma \
+        --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --memory host_to_vram --benchmark "$mode" --samples 100000
+done
+FQLINK_TEST_RDMA=1 FQLINK_TEST_VRAM=1 FQLINK_TEST_WRITE=1 FQLINK_TEST_PUSH=1 \
+    python -m pytest -q tests/integration/test_fqlink_rdma.py -k host_to_vram
+```
+
+The client steady clock measures full RTT from inline submission through
+arrival of a reply with all sixteen tags matching, including any required
+send completion. After the stop timestamp the client verifies the full
+echoed frame for `bf_loopback`. For `bf_rpc` it decodes that same snapshot
+and checks response type, status, correlation fields and the alternating
+echo or majority result. The host never runs the server handler. The JSON
+reports per-role memory and queue ownership. BlueFlame, submission fences,
+collapsed completions and SM clocks refer to the server only. This setup
+contains no FPGA, quantum feedback or real-time deadline guarantee.
+
+For a network comparison keep the server, GID index, CPU affinity policy
+and frame size fixed. Compare `host_write` with host memory on both ends
+and both mixed modes. Record the LLDP chassis IDs for **each physical
+member** of the selected bond, for example using `networkctl lldp` where
+available. A shared pair of adjacent switches does not identify the member
+or exact route taken by a particular flow. Changing clients can also change
+CPU load, NIC behavior and scheduling. Rotate the order and report the
+range across runs, including tail percentiles.
+
 ### Optional GPU-initiated mlx5 path
 
 Both GPU-initiated modes use GPU payload buffers and remove CPU posting,

@@ -300,13 +300,14 @@ int main(int argc, char **argv) try {
     const bool staged = bench == "staged_rpc";
     const bool poll = staged || polling_rpc(bench);
     const bool fast = poll || bench == "inline_rpc" || bench == "write_rpc";
-    const bool raw = memory == "host" && bench == "host_write";
+    const bool host_rpc = role == "client" && bench == "host_rpc";
+    const bool raw = memory == "host" && (bench == "host_write" || host_rpc);
     check(raw || bench == "rpc" || (vram && (fast || bench == "loopback" || bench == "write" ||
           bench == "breakdown" || bench == "doorbell")), "unsupported benchmark");
     ep.open(argv[3], memory != "host", vram, raw);
     if (!vram) ep.connect(index, raw);
     if (raw) {
-        host_write(ep, role == "client", count);
+        host_write(ep, role == "client", count, host_rpc);
         return 0;
     }
 #ifdef FQLINK_MLX5

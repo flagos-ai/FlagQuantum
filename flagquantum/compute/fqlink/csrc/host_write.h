@@ -2,7 +2,7 @@
 // Only the aligned receive slot is exposed to the trusted remote peer.
 #pragma once
 
-void host_write(Endpoint &ep, bool client, Word count) {
+void host_write(Endpoint &ep, bool client, Word count, bool rpc) {
     constexpr Word interval = 16;
     const Word total = warmup + count;
     ep.inbox = ibv_reg_mr(ep.pd, ep.raw_rx, width, IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE);
@@ -66,7 +66,16 @@ void host_write(Endpoint &ep, bool client, Word count) {
         ++arrivals;
         if (client) {
             const auto end = Clock::now();
-            check(!std::memcmp(tx, snapshot, width), "incorrect write reply");
+            if (rpc) {
+                // Decode the validated snapshot after the same stop timestamp
+                // as host loopback. Never reload a mutable inbox for verification.
+                for (Word j = 0; j < width / 4; ++j) {
+                    ep.host.rx[2*j] = Byte(snapshot[j]);
+                    ep.host.rx[2*j+1] = Byte(snapshot[j] >> 8);
+                }
+                process(&ep.host, Step::verify, i, ep.table);
+                check(!ep.host.errors, "incorrect GPU RPC reply");
+            } else check(!std::memcmp(tx, snapshot, width), "incorrect write reply");
             if (i >= warmup)
                 times.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
         } else {
@@ -75,6 +84,7 @@ void host_write(Endpoint &ep, bool client, Word count) {
         }
     }
     check(arrivals == total && sends == (total + interval - 1) / interval, "incomplete host writes");
-    std::cout << "ok host " << count << " host_write " << sends << " 0 " << arrivals << std::endl;
+    std::cout << "ok host " << count << (rpc ? " host_rpc " : " host_write ")
+              << sends << " 0 " << arrivals << std::endl;
     for (auto ns : times) std::cout << ns << '\n';
 }

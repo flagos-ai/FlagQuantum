@@ -213,3 +213,22 @@ def test_tagged_write_loopback(memory: str, mode: str) -> None:
     assert report["gpu_memory_registered"] == (memory == "vram")
     if memory == "vram":
         assert report["blueflame"] is True
+
+
+@pytest.mark.skipif(
+    any(os.getenv("FQLINK_TEST_" + key) != "1" for key in ("WRITE", "PUSH", "VRAM")),
+    reason="requires trusted write peers and a BlueFlame GPU server",
+)
+@pytest.mark.parametrize("mode", ["bf_loopback", "bf_rpc"])
+def test_host_to_vram(mode: str) -> None:
+    report = measure(_peer("CLIENT"), _peer("SERVER"), "host_to_vram", 70001, mode)
+    assert report["clock"] == "client_steady_clock"
+    assert report["verified_inbox_updates_per_peer"] == 70065
+    for role in ("client_host", "server_device"):
+        assert report[f"verified_{role}_completions"] == {"send": 4380, "receive": 0}
+    clocks = report["effective_sm_mhz"]
+    assert (
+        isinstance(clocks, dict) and set(clocks) == {"server"} and clocks["server"] > 0
+    )
+    assert report["blueflame"] is True
+    assert bool(report["handler_median_ns"]) == (mode == "bf_rpc")

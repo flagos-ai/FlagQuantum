@@ -34,6 +34,7 @@ BENCHMARKS = (
     "breakdown",
 )
 PROFILE = ("doorbell", "breakdown", "bf_profile")
+MIXED = "host_to_vram"
 DEVICE_MODES = ("device", "vram")
 
 
@@ -111,9 +112,11 @@ def _completion_counts(benchmark: str, samples: int) -> dict[str, int]:
     total = samples + 64
     return {
         "send": (
-            (total + 15) // 16 if benchmark in ("host_write", *BATCHED_MODES) else total
+            (total + 15) // 16
+            if benchmark in ("host_write", "host_rpc", *BATCHED_MODES)
+            else total
         ),
-        "receive": 0 if benchmark in WRITE_MODES else total,
+        "receive": 0 if benchmark in ("host_rpc", *WRITE_MODES) else total,
     }
 
 
@@ -126,7 +129,7 @@ def _verify_completion(
     if memory in DEVICE_MODES:
         counts = _completion_counts(benchmark, samples)
         expected += f" {counts['send']} {counts['receive']}"
-    if benchmark == "host_write":
+    if benchmark in ("host_write", "host_rpc"):
         counts = _completion_counts(benchmark, samples)
         expected += f" {counts['send']} 0 {samples + 64}"
     if line.strip() != expected:
@@ -207,7 +210,7 @@ def _report(
         transport = "rc_rdma_write"
     elif benchmark == "write_rpc":
         transport = "rc_rdma_write_imm"
-    return {
+    report: dict[str, object] = {
         "benchmark": benchmark,
         "implementation": (
             "nvidia_doca_gpunetio" if benchmark == "doca_rpc" else "fqlink"
@@ -223,7 +226,7 @@ def _report(
         "transport": transport,
         "inline_payload": benchmark in ("host_write", *INLINE_MODES),
         "send_signal_interval": (
-            16 if benchmark in ("host_write", *BATCHED_MODES) else 1
+            16 if benchmark in ("host_write", "host_rpc", *BATCHED_MODES) else 1
         ),
         "communication": "64-byte request and reply",
         "memory": "gpu" if memory in DEVICE_MODES else memory,
@@ -242,32 +245,52 @@ def _report(
         "jitter_stddev_ns": statistics.pstdev(times),
         "latency_ns": _percentiles(times),
     }
+    if memory == MIXED:
+        report.update(
+            memory={"client": "host", "server": "gpu"},
+            queue_storage={"client": "host", "server": "gpu"},
+            queue_owner={"client": "cpu", "server": "gpu"},
+            gpu_memory_registered=True,
+            gpu_peer="server",
+            client_benchmark="host_rpc" if benchmark == "bf_rpc" else "host_write",
+        )
+    return report
 
 
 def measure(
     client: Peer, server: Peer, memory: str, samples: int, benchmark: str = "rpc"
 ) -> dict[str, object]:
     """Exchange only QP setup, barriers and final timing data over SSH."""
-    if benchmark == "host_write":
+    mixed = memory == MIXED
+    if mixed:
+        if benchmark not in ("bf_loopback", "bf_rpc"):
+            raise ValueError("host_to_vram requires bf_loopback or bf_rpc")
+    elif benchmark == "host_write":
         if memory != "host":
             raise ValueError("host_write requires host memory")
     elif benchmark not in BENCHMARKS or (benchmark != "rpc" and memory != "vram"):
         raise ValueError("diagnostic benchmarks require vram")
     if (
         client.host == server.host
-        or memory not in ("host", "gpu", *DEVICE_MODES)
+        or memory not in ("host", "gpu", MIXED, *DEVICE_MODES)
         or not 1 <= samples <= 100000
     ):
         raise ValueError(
-            "require distinct hosts, host/gpu/device/vram mode and 1..100000 samples"
+            "require distinct hosts, valid memory mode and 1..100000 samples"
         )
+    endpoints_modes = ((memory, benchmark), (memory, benchmark))
+    if mixed:
+        client_mode = "host_rpc" if benchmark == "bf_rpc" else "host_write"
+        endpoints_modes = (("host", client_mode), ("vram", benchmark))
     with ExitStack() as stack:
         workers = []
         outputs: list[IO[str]] = []
-        for role, peer in (("client", client), ("server", server)):
+        for (role, peer), (storage, mode) in zip(
+            (("client", client), ("server", server)), endpoints_modes, strict=True
+        ):
             proc = stack.enter_context(
                 subprocess.Popen(
-                    peer.command(role, memory, samples, benchmark),
+                    peer.command(role, storage, samples, mode),
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     text=True,
@@ -289,12 +312,15 @@ def measure(
             raise RuntimeError("peer setup failed")
         for worker in reversed(workers):
             print("go", file=worker.stdin, flush=True)
-        for stream in outputs:
-            _verify_completion(stream.readline(), memory, samples, benchmark)
+        for stream, (storage, mode) in zip(outputs, endpoints_modes, strict=True):
+            _verify_completion(stream.readline(), storage, samples, mode)
         if benchmark in BATCHED_MODES:
             clocks = {
-                role: _clock_mhz(stream, benchmark, samples)
-                for role, stream in zip(("client", "server"), outputs, strict=True)
+                role: _clock_mhz(stream, mode, samples)
+                for role, stream, (_, mode) in zip(
+                    ("client", "server"), outputs, endpoints_modes, strict=True
+                )
+                if mode in BATCHED_MODES
             }
         if benchmark in PROFILE:
             times, stages = _profile(outputs, samples, benchmark)
@@ -329,6 +355,10 @@ def measure(
             report["verified_device_completions_per_peer"] = _completion_counts(
                 benchmark, samples
             )
+        if mixed:
+            counts = _completion_counts(benchmark, samples)
+            report["verified_client_host_completions"] = counts
+            report["verified_server_device_completions"] = counts
         return report
 
 
@@ -342,7 +372,7 @@ def main() -> None:
             metavar=("SSH", "BINARY", "NIC", "GPU", "GID"),
         )
     parser.add_argument(
-        "--memory", choices=("host", "gpu", *DEVICE_MODES), required=True
+        "--memory", choices=("host", "gpu", MIXED, *DEVICE_MODES), required=True
     )
     parser.add_argument("--benchmark", choices=BENCHMARKS, default="rpc")
     parser.add_argument("--samples", type=int, default=1000)
