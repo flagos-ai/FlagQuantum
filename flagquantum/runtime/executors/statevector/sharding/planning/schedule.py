@@ -134,16 +134,14 @@ def rebalance(
         return ir, plan
     from .cost import ShardCost
     from .partition import _factors, schedule
+    from .policy import is_matrix_gate
 
     swap = plan.swaps[0]
     before, after = plan.segments
     cut = swap.before_instruction
     entry = ir.instructions[cut]
     if entry.wires != (swap.sharded_logical_qubit,) or any(
-        g.name not in {"rx", "ry", "rz", "x", "y", "z", "h", "cx"}
-        or g.metadata
-        or g.matrix is not None
-        for g in ir.instructions
+        not is_matrix_gate(g) for g in ir.instructions
     ):
         return ir, plan
     left = ir.instructions[:cut]

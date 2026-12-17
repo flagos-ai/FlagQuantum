@@ -66,9 +66,9 @@ def test_partition_stops_at_barrier(reason):
     c = fq.Circuit(9)
     for i in range(8):
         c.ry(i, 0.5)
-    c.cx(0, 1).cx(2, 3).cx(4, 5).cx(6, 7)
+    c.cphase(0, 1, 0.1).cz(2, 3).cx(4, 5).rzz(6, 7, 0.2)
     if reason == "unsupported":
-        c.cz(0, 1)
+        c.ccx(0, 1, 2)
     else:
         c.h(8 if reason == "rank" else 0)
     ir = c.to_ir()
@@ -109,3 +109,22 @@ def test_two_bridges_preserve_control_order():
     for m, i in zip(tile.matrices, (0, 2, 4, 6, 1, 5), strict=True):
         state = _apply(state, m, tile.bits[i : i + 2])
     torch.testing.assert_close(state, expected)
+
+
+def test_serial_controlled_phases_keep_their_matrices():
+    ir = fq.Circuit(9).cphase(0, 1, 0.2).cphase(0, 2, 0.4).to_ir()
+    matrices = tuple(
+        torch.diag(torch.exp(1j * torch.tensor([0, 0, 0, t]))) for t in (0.2, 0.4)
+    )
+    sweep = SimpleNamespace(
+        ir=ir,
+        plan=SimpleNamespace(sharded_qubits=(8,)),
+        persistent_mapping=list(range(9)),
+        swaps_before={},
+        partition_width=4,
+        matrices=matrices,
+    )
+    plan = _compile(sweep, 0)
+    assert [tile.bits for tile in plan.tiles] == [(7, 6), (7, 5)]
+    for tile, expected in zip(plan.tiles, matrices, strict=True):
+        torch.testing.assert_close(tile.matrices[0], expected)

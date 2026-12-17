@@ -104,7 +104,8 @@ def _store_cx_sequence_index(
 
 
 _DIAGONAL_STATEVECTOR_GATES = frozenset(
-    {"z", "s", "sdg", "t", "tdg", "rz", "p", "phase", "u1", "cz", "cphase", "rzz"}
+    {"i", "z", "s", "sdg", "t", "tdg", "rz", "phase", "u1"}
+    | {"cz", "crz", "cphase", "rzz"}
 )
 
 

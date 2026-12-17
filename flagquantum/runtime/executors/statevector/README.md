@@ -123,12 +123,16 @@ products can change complex64 rounding.
 On eligible no-grad CUDA shards the forward sweep considers up to 512
 local instructions without crossing a layout swap, a rank bit, an explicit
 gate matrix, gate metadata or an unsupported gate. Supported operations
-are RX, RY, RZ, H, X, Y, Z and CX. Gates on a single wire are composed
-with the preceding two-wire factor on that wire or its first following
-factor. This preserves order on each wire while allowing unrelated gates
+are registered one- and two-qubit unitaries with matching arity. The
+partitioner composes their actual matrices. The separate mixed rotation
+and CX kernel still accepts only CX as a two-qubit operation.
+A single-qubit gate joins the preceding two-qubit factor on that
+qubit, or the first following factor if none precedes it.
+This preserves gate order on each qubit while allowing unrelated gates
 to move. A dependency graph schedules ready factors by remaining path
-length. Serial regions, short intervals and long CX permutations with
-too few rotations keep the earlier execution paths.
+length. When every pair is CX, short or serial intervals and long CX
+permutations with too few rotations keep the earlier execution paths.
+Other pairs use their full matrices even in serial intervals.
 
 The wide schedule groups up to four disjoint pairs. A final independent
 one-wire factor can occupy an odd lane dimension. When it reduces the
@@ -243,8 +247,15 @@ outbound payload per rank. Set the same policy on every rank.
 
 #### Four and eight workers
 
-[Multi-rank placement](sharding/planning/multirank.py) handles literal H, X, Y, Z,
-RX, RY, RZ and CX gates. The planner starts with two or three rank
+[Multi-rank placement](sharding/planning/multirank.py) accepts registered
+unitaries with literal scalar parameters that fit the local shard,
+including phase and controlled phase. CCX and CSWAP participate in
+dependency search but stay outside two-qubit partitions and their
+cost model. Custom matrices, metadata and channels stay outside this
+search. A diagonal gate alone never requires an exchange. Only CX can
+use the rank-control rule with a local target.
+
+The planner starts with two or three rank
 address bits and tracks the union of the dependency cones blocked by
 those bits. Each search round releases one wire and evicts a local wire.
 A beam of eight candidates and a 64-round budget bound the search.

@@ -12,6 +12,8 @@ from itertools import combinations, groupby
 from threading import local as thread_local
 from typing import TYPE_CHECKING
 
+from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
+
 from ...environment import get_bool
 from ...layout import (
     PersistentStatevectorLayoutPlan,
@@ -22,6 +24,7 @@ from ...layout import (
 from ...program_cache import remap_instruction_qubits
 from ..communication.topology import joint_cost
 from .cost import ShardCost
+from .policy import is_matrix_gate
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR, Instruction
@@ -395,11 +398,8 @@ def multi_layout(
         or ir.observables
         or not 1 <= len(ir.instructions) <= 4096
         or any(
-            g.metadata
-            or g.matrix is not None
+            not is_matrix_gate(g, capacity=n - bits)
             or any(type(value) not in (int, float) for value in g.params.values())
-            or len(g.wires) not in (1, 2)
-            or g.name not in {"h", "x", "y", "z", "rx", "ry", "rz", "cx"}
             for g in ir.instructions
         )
     ):
@@ -407,7 +407,11 @@ def multi_layout(
     local = n - bits
     # A diagonal operation or rank control with a local target already
     # runs without traffic in canonical order.
-    if all(g.name in {"rz", "z"} or g.wires[-1] < local for g in ir.instructions):
+    if all(
+        _is_diagonal_instruction(g)
+        or (g.wires[-1] < local if g.name == "cx" else max(g.wires) < local)
+        for g in ir.instructions
+    ):
         return ir, identity, None
     key = _placement_key(ir, bits) if merge else None
     if key is not None:
@@ -437,11 +441,13 @@ def multi_layout(
         return ir, identity, original
     path = _path(best)
     rotated = _rotate_controls(ir, bits, min(len(path) - 1, len(original.swaps)))
-    # Explicit profiles use their own link placement and interval scoring.
+    # Wider gates can participate in dependency search, but the tile cost
+    # model and link profiles only score one- and two-qubit factors.
+    pairwise = all(len(g.wires) <= 2 for g in ir.instructions)
     enabled = "FQ_STATEVECTOR_RANK_COSTS" in os.environ and get_bool(
         "FQ_STATEVECTOR_SHARD_COST", True
     )
-    if not enabled:
+    if not enabled or not pairwise:
         if rotated is not None:
             return _materialize(*rotated, bits)
         if len(path) - 1 >= len(original.swaps):
@@ -451,7 +457,8 @@ def multi_layout(
         prior = _geometry(ir, path, bits)
         model = ShardCost(local)
         if (
-            "FQ_STATEVECTOR_RANK_COSTS" in os.environ
+            not pairwise
+            or "FQ_STATEVECTOR_RANK_COSTS" in os.environ
             or not get_bool("FQ_STATEVECTOR_SHARD_COST", True)
             or joint_cost(model, bits, tuple(range(bits)), direct=True) is None
             or len(path) - 1 < bits

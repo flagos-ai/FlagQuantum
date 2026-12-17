@@ -157,7 +157,10 @@ def _tile_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
 
 @lru_cache(maxsize=128)
 def _fusion_cost(
-    model: ShardCost, word: tuple[tuple[int, ...], ...], pipeline: bool
+    model: ShardCost,
+    word: tuple[tuple[int, ...], ...],
+    pipeline: bool,
+    names: tuple[str, ...] = (),
 ) -> float:
     """Rank candidates using only shared IR and device-independent schedules."""
     from .partition import _admit, interval_cost
@@ -166,7 +169,7 @@ def _fusion_cost(
     total = 0.0
     for start in range(0, len(word), 512):
         chunk = word[start : start + 512]
-        admitted = _admit(chunk, 8)
+        admitted = _admit(chunk, 8, names[start : start + 512])
         if admitted is None:
             total += interval_cost(model, chunk)
             continue
@@ -250,9 +253,11 @@ def _local_cost(
         mapping = segment.logical_to_physical
         axes = tuple(model.local_bits - 1 - mapping[w] for w in order)
         word: list[tuple[int, ...]] = []
+        names = []
         while ready:
             bit = ready & -ready
             gate = ir.instructions[bit.bit_length() - 1]
+            names.append(gate.name)
             wires = gate.wires
             if len(wires) == 1:
                 word.append((axes[wires[0]],))
@@ -263,7 +268,7 @@ def _local_cost(
             ready ^= bit
         if model.local_replay:
             cost += _fusion_cost(
-                model, tuple(word), segment.start_instruction in packed
+                model, tuple(word), segment.start_instruction in packed, tuple(names)
             )
         else:
             cost += _tile_cost(model, tuple(word))

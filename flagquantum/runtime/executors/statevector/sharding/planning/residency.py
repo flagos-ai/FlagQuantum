@@ -97,7 +97,9 @@ def commuting_runs(
             return None
         rotations = tuple(singles)
         fan = tuple(next(runs, (False, ()))[1])
-        if len(fan) < 4:
+        # Moving a two-qubit operation as if it were a rotation can violate
+        # the order on its second qubit.
+        if len(fan) < 4 or any(len(g.wires) != 1 for g in rotations):
             return None
         target = fan[0].wires[1]
         if any(g.wires[1] != target for g in fan):

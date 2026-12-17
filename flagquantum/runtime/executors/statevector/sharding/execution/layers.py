@@ -11,6 +11,7 @@ from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kerne
 from flagquantum.simulation.statevector.operations import _compose_gate_matrices
 
 from ...environment import get_bool
+from ..planning.policy import is_matrix_gate
 
 if TYPE_CHECKING:
     import torch
@@ -78,7 +79,7 @@ def layer_word(
         if cursor != index and cursor in swaps:
             break
         gate = instructions[cursor]
-        if gate.matrix is not None or gate.metadata:
+        if not is_matrix_gate(gate):
             break
         # An offline matrix product has fixed kernel complexity regardless
         # of depth. Keep the unrolled JIT word bounded independently.
@@ -93,15 +94,7 @@ def layer_word(
                 and all(g.name == "cx" for g in instructions[cursor + 1 : cursor + 4])
             ):
                 break
-        elif len(gate.wires) != 1 or gate.name not in {
-            "rx",
-            "ry",
-            "rz",
-            "h",
-            "x",
-            "y",
-            "z",
-        }:
+        elif len(gate.wires) != 1:
             break
         wires = tuple(local_bits - 1 - mapping[w] for w in gate.wires)
         if min(wires) < 0 or len(active.union(wires)) > 4:
@@ -157,9 +150,7 @@ def _wide_rotations(sweep: _ShardedForwardSweep, index: int) -> LayerPlan | None
         item = sweep.ir.instructions[j]
         if (
             (j != index and j in sweep.swaps_before)
-            or item.name not in {"rx", "ry", "rz", "x", "y", "z", "h"}
-            or item.metadata
-            or item.matrix is not None
+            or not is_matrix_gate(item)
             or len(item.wires) != 1
         ):
             return None
@@ -312,13 +303,7 @@ def following_rotations(
     gates = {}
     for j in range(index, min(index + 4, len(sweep.ir.instructions))):
         item = sweep.ir.instructions[j]
-        if (
-            j in sweep.swaps_before
-            or item.name not in {"ry", "rx", "rz", "h"}
-            or item.matrix is not None
-            or item.metadata
-            or len(item.wires) != 1
-        ):
+        if j in sweep.swaps_before or not is_matrix_gate(item) or len(item.wires) != 1:
             break
         bit = local_bits - 1 - sweep.persistent_mapping[item.wires[0]]
         matrix = sweep.matrices[j]

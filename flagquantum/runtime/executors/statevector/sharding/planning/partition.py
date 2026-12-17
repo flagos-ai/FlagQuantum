@@ -11,6 +11,7 @@ from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kerne
 
 from ...environment import get_bool
 from .cost import ShardCost
+from .policy import is_matrix_gate
 
 if TYPE_CHECKING:
     from ...forward_sweep import _ShardedForwardSweep
@@ -153,10 +154,15 @@ def _tile(
 
 
 def _admit(
-    word: Groups, width: int
+    word: Groups, width: int, names: tuple[str, ...]
 ) -> tuple[list[tuple[int, ...]], list[list[int]], Groups] | None:
     """Share the exact tile eligibility rules with rank placement."""
-    if (
+    # Only CX pairs have a cheaper permutation path. Other pairs need
+    # their actual 4x4 matrices even in short or serial intervals.
+    cx_only = not names or all(
+        len(bits) == 1 or name == "cx" for bits, name in zip(word, names, strict=True)
+    )
+    if cx_only and (
         len(word) < 9
         or len({b for g in word for b in g}) < 6
         or sum(len(g) == 2 for g in word) < 3
@@ -166,7 +172,7 @@ def _admit(
     order = schedule(tuple(bits), width)
     # A long linear CX network already has a one-pass permutation.
     # Require enough rotations to amortize building the dense factors.
-    if (
+    if cx_only and (
         len(order) * 3 > len(word)
         or max(len(g) for g in order) < 2
         or sum(len(g) == 1 for g in word) < 2 * len(order)
@@ -180,15 +186,16 @@ def _candidate_orders(axes: Groups, order: Groups) -> tuple[Groups, ...]:
     return order, schedule(axes, 8, bridges=True), schedule(axes, 6), schedule(axes, 4)
 
 
-def interval_cost(model: ShardCost, word: Groups) -> float:
+def interval_cost(model: ShardCost, word: Groups, names: tuple[str, ...] = ()) -> float:
     """Estimate local passes after a cut. Never inspect rank-local artifacts."""
     from ..execution.cx import inplace_length
 
     if len(word) > 512:
         return sum(
-            interval_cost(model, word[i : i + 512]) for i in range(0, len(word), 512)
+            interval_cost(model, word[i : i + 512], names[i : i + 512])
+            for i in range(0, len(word), 512)
         )
-    admitted = _admit(word, 8)
+    admitted = _admit(word, 8, names)
     if admitted is not None:
         bits, _, order = admitted
         axes = tuple(bits)
@@ -247,21 +254,18 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     operands = []
     for j in range(index, min(index + 512, len(instructions))):
         gate = instructions[j]
-        if (
-            (j != index and j in sweep.swaps_before)
-            or gate.metadata
-            or gate.matrix is not None
-            or gate.name not in {"rx", "ry", "rz", "h", "x", "y", "z", "cx"}
-        ):
+        if (j != index and j in sweep.swaps_before) or not is_matrix_gate(gate):
             break
         gate_bits = tuple(local - 1 - sweep.persistent_mapping[w] for w in gate.wires)
-        if min(gate_bits) < 0 or len(gate_bits) != (2 if gate.name == "cx" else 1):
+        if min(gate_bits) < 0:
             break
         operands.append(gate_bits)
     stop = index + len(operands)
     skip = Partition(max(index + 1, stop), ())
     word = tuple(operands)
-    admitted = _admit(word, sweep.partition_width)
+    admitted = _admit(
+        word, sweep.partition_width, tuple(g.name for g in instructions[index:stop])
+    )
     if admitted is None:
         return skip
     overlap = (

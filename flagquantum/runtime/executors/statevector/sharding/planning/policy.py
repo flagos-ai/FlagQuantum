@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.core.ir.circuit import CircuitIR, Instruction
+from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ...environment import get_bool
@@ -15,6 +16,14 @@ from ...layout import (
 )
 from ...program_cache import remap_instruction_qubits
 from .cost import ShardCost
+
+
+def is_matrix_gate(gate: Instruction, *, capacity: int = 2) -> bool:
+    """A gate must fit the local shard or the smaller two-qubit factor kernel."""
+    if gate.metadata or gate.matrix is not None or len(gate.wires) > capacity:
+        return False
+    schema = get_operator_schema(gate.name)
+    return schema is not None and schema.unitary and schema.arity == len(gate.wires)
 
 
 def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
@@ -49,7 +58,7 @@ def select_forward_layout(
     cost = 0
     previous: tuple[int, ...] = ()
     for gate in ir.instructions:
-        if gate.metadata or gate.matrix is not None or len(gate.wires) not in (1, 2):
+        if not is_matrix_gate(gate, capacity=ir.n_wires - 1):
             return baseline
         for wire in gate.wires:
             activity[wire] += 1
@@ -107,17 +116,7 @@ def select_forward_layout(
         if cold == ir.n_wires - 1:
             break
     scheduled, order, layout = best
-    if (
-        merge
-        and model
-        and layout
-        and ir.n_wires >= 3
-        and len(layout.swaps) > 1
-        and all(
-            g.name in {"rx", "ry", "rz", "x", "y", "z", "h", "cx"}
-            for g in ir.instructions
-        )
-    ):
+    if merge and model and layout and ir.n_wires >= 3 and len(layout.swaps) > 1:
         from .residency import _paired, partition
 
         proposal = partition(ir, len(layout.swaps))

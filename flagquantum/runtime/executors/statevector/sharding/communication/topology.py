@@ -130,13 +130,12 @@ def place(
     cost = 0.0
     for segment in plan.segments:
         mapping = segment.logical_to_physical
+        gates = ir.instructions[segment.start_instruction : segment.stop_instruction]
         word = tuple(
             tuple(model.local_bits - 1 - mapping[q] for q in gate.wires)
-            for gate in ir.instructions[
-                segment.start_instruction : segment.stop_instruction
-            ]
+            for gate in gates
         )
-        cost += interval_cost(model, word)
+        cost += interval_cost(model, word, tuple(g.name for g in gates))
     from itertools import groupby
 
     for _, group in groupby(plan.swaps, key=lambda x: x.before_instruction):

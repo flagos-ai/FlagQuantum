@@ -6,6 +6,7 @@ from random import Random
 import pytest
 
 import flagquantum as fq
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 from flagquantum.runtime.executors.statevector.layout import (
     plan_persistent_statevector_layout,
 )
@@ -99,12 +100,66 @@ def test_empty_rank_wires_and_unsupported_gate(size):
     assert select_forward_layout(local, merge=True, world_size=size)[2] is None
     c = fq.Circuit(24).h(23).cx(23, 22)
     assert not _check(c.to_ir(), size).swaps
-    ir = c.cz(20, 23).to_ir()
+    ir = c.bit_flip(23, 0.1).to_ir()
     assert select_forward_layout(ir, merge=True, world_size=size) == (
         ir,
         tuple(range(24)),
         None,
     )
+
+
+@pytest.mark.parametrize("size", [4, 8])
+def test_registered_one_and_two_qubit_unitaries_keep_their_dependencies(size):
+    c = fq.Circuit(12)
+    for i, gate in enumerate(OPERATOR_SCHEMAS.values()):
+        if gate.unitary and gate.arity in (1, 2):
+            wires = (11, i % 11)[: gate.arity]
+            getattr(c, gate.opcode)(*wires, *[0.2] * len(gate.parameters))
+    _check(c.to_ir(), size)
+
+
+@pytest.mark.parametrize("size", [2, 4, 8])
+def test_three_qubit_gates_fit_only_when_three_local_qubits_are_available(size):
+    c = fq.Circuit(12).h(11).ccx(11, 1, 2).cswap(10, 11, 0)
+    assert select_forward_layout(c.to_ir(), merge=True, world_size=size)[1] != tuple(
+        range(12)
+    )
+    width = size.bit_length() + 1
+    ir = fq.Circuit(width).ccx(0, 1, width - 1).to_ir()
+    assert select_forward_layout(ir, merge=True, world_size=size) == (
+        ir,
+        tuple(range(width)),
+        None,
+    )
+
+
+@pytest.mark.parametrize("size", [2, 4, 8])
+def test_diagonal_rank_gates_require_no_exchange(size):
+    c = fq.Circuit(24).phase(23, 0.2).p(23, 0.3).u1(23, 0.4)
+    c.cz(0, 23).cphase(23, 22, 0.1).crz(0, 23, 0.3).rzz(22, 23, 0.7)
+    ir = c.to_ir()
+    assert select_forward_layout(ir, merge=True, world_size=size) == (
+        ir,
+        tuple(range(24)),
+        None,
+    )
+
+
+@pytest.mark.parametrize("size", [4, 8])
+def test_non_cx_pairs_cannot_use_the_rank_control_shortcut(size):
+    ir = fq.Circuit(24).swap(23, 0).to_ir()
+    assert not _check(ir, size).swaps
+
+
+def test_two_qubit_operations_are_not_independent_control_rotations():
+    from flagquantum.runtime.executors.statevector.sharding.planning.residency import (
+        commuting_runs,
+    )
+
+    c = fq.Circuit(6).cphase(0, 1, 0.2).ry(1, 0.3).h(2).x(3)
+    for w in range(4):
+        c.cx(w, 5)
+    assert commuting_runs(c.to_ir()) is None
 
 
 @pytest.mark.parametrize(
