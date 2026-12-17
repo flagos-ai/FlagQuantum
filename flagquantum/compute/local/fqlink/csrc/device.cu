@@ -11,7 +11,7 @@ enum Phase : int { starting, idle, published, malformed, stop };
 using Signal = cuda::atomic_ref<int, cuda::thread_scope_system>;
 
 struct Context {
-    alignas(Signal::required_alignment) int phase;
+    alignas(8) int phase; // CUDA 12.2 atomic_ref lacks required_alignment.
     Word size, count, first, batch;
     Table table;
     Byte *rx, *tx;
