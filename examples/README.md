@@ -539,6 +539,9 @@ The workshop support scripts use their lesson-specific interfaces: `cloud_lesson
 - [`qec/circuit_noise_dem.py`](qec/circuit_noise_dem.py) builds and samples a
   distance-five circuit-location surface-code DEM without a dense statevector
   or optional SDK; the physical circuit has 49 qubits.
+- [`qec/decoder_fifo.py`](qec/decoder_fifo.py) checks ordered CPU matching
+  with Stim and PyMatching or four-slot CUDA BP with the optional kernels.
+  Use `--cuda --paced` to measure one minute of scheduled arrivals.
 - [`qec/decoder_scorecard.py`](qec/decoder_scorecard.py) generates paired Stim
   and PyMatching cases, then replays them through the BP decoder on CPU, CUDA,
   or Apple GPU. It reports logical errors, retries and single-request latency;
