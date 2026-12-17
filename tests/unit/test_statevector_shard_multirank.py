@@ -296,6 +296,12 @@ def test_variable_width_sparse_cuts(bits, monkeypatch):
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    # Isolate the swap-count search from the subsequent byte-budget pass.
+    monkeypatch.setattr(
+        shard_cuts,
+        "reduce_traffic",
+        lambda ir, graph, path, prior, model, swap_limit: (path, prior),
+    )
     model = ShardCost(28 - bits)
     changed = False
     for seed in range(8):
@@ -349,7 +355,12 @@ def test_reverse_and_delayed_routes(seed, monkeypatch):
     ir = c.to_ir()
     graph = _dependencies(ir, 3)
     forward = _path(_search(ir, graph))
-    reverse = list(_reverse_routes(ir, 3, 20))
+    assert "backward" not in vars(graph)
+    reverse = list(_reverse_routes(graph, 20))
+    backward = graph.backward
+    list(_reverse_routes(graph, 28, by_traffic=True))
+    assert graph.backward is backward
+    assert backward.ir.instructions == ir.instructions[::-1]
     assert reverse
     for path in [forward, *reverse]:
         for route in (path, _shift(ir, path, False), _shift(ir, path, True)):
@@ -414,3 +425,119 @@ def test_cached_schedule_rebinds_angles_and_respects_traffic(monkeypatch, seed):
     key = multi._placement_key(circuit(0.2), 3)
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "0")
     assert multi._placement_key(circuit(0.2), 3) != key
+
+
+@pytest.mark.parametrize("seed", [9300, 9301, 9302, 9303])
+def test_traffic_budget_keeps_wire_order_and_reduces_bytes(seed, monkeypatch):
+    from flagquantum.runtime.executors.statevector import shard_cuts, shard_multirank
+
+    rng = Random(seed)
+    c = fq.Circuit(28)
+    for _ in range(21):
+        for w in rng.sample(range(28), 28):
+            c.ry(w, rng.random())
+        for _ in range(17):
+            c.cx(*rng.sample(range(28), 2))
+    ir = c.to_ir()
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    with monkeypatch.context() as scope:
+        scope.setattr(
+            shard_cuts,
+            "reduce_traffic",
+            lambda ir, graph, path, prior, model, swap_limit: (path, prior),
+        )
+        before = _check(ir, 8)
+    after = _check(ir, 8)
+    model = ShardCost(25)
+    a, b = shard_multirank._traffic(before, model)
+    x, y = shard_multirank._traffic(after, model)
+    assert after == before or (x < a and y < b)
+    if seed == 9301:
+        assert len(after.swaps) > len(before.swaps)
+        assert x < a
+    assert after == _check(ir, 8)
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_joint_slot_placement_preserves_direct_boundaries(bits, monkeypatch):
+    from itertools import groupby
+
+    from flagquantum.runtime.executors.statevector import shard_multirank as multi
+
+    def direct(plan):
+        return {
+            index
+            for index, group in groupby(plan.swaps, key=lambda x: x.before_instruction)
+            if (axes := sorted(x.local_physical_qubit for x in group))
+            == list(range(len(axes)))
+        }
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    model = ShardCost(28 - bits)
+    improved = False
+    for seed in range(8):
+        rng = Random(59300 + seed)
+        circuit = fq.Circuit(28)
+        for _ in range(21):
+            for w in rng.sample(range(28), 28):
+                circuit.ry(w, rng.random())
+            for _ in range(17):
+                circuit.cx(*rng.sample(range(28), 2))
+        ir = circuit.to_ir()
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "0")
+        before = _check(ir, 1 << bits)
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "1")
+        after = _check(ir, 1 << bits)
+        assert direct(before) <= direct(after)
+        assert [x.before_instruction for x in before.swaps] == [
+            x.before_instruction for x in after.swaps
+        ]
+        if before != after:
+            sent, cost = multi._traffic(before, model)
+            payload, estimate = multi._traffic(after, model)
+            assert payload <= sent and estimate < cost
+            assert direct(before) < direct(after)
+            improved = True
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "0")
+        assert before == _check(ir, 1 << bits)
+    assert improved
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_wider_sectors_preserve_exchanges_and_cache(monkeypatch, bits):
+    from flagquantum.runtime.executors.statevector import shard_multirank as multi
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    model = ShardCost(28 - bits)
+    moved = False
+    for seed in range(6):
+        rng = Random(60600 + seed)
+        c = fq.Circuit(28)
+        for _ in range(21):
+            for w in rng.sample(range(28), 28):
+                c.ry(w, rng.random())
+            for _ in range(17):
+                c.cx(*rng.sample(range(28), 2))
+        ir = c.to_ir()
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "0")
+        old = _check(ir, 1 << bits)
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "1")
+        new = _check(ir, 1 << bits)
+        assert multi._traffic(old, model) == multi._traffic(new, model)
+        for a, b in zip(old.swaps, new.swaps, strict=True):
+            assert a.before_instruction == b.before_instruction
+            assert a.sharded_physical_qubit == b.sharded_physical_qubit
+            if a.local_physical_qubit != b.local_physical_qubit:
+                moved = True
+                assert bits <= b.local_physical_qubit < 28 - bits - 5
+                assert a.local_physical_qubit >= 28 - bits - 5
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "0")
+        assert old == _check(ir, 1 << bits)
+    assert moved

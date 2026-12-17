@@ -299,9 +299,9 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
 
                 order = fused_schedule(tuple(bits), order, model, missing)
                 if paths:
-                    from .shard_schedule import path_schedule
+                    from .shard_search import local_schedule
 
-                    order, pads = path_schedule(tuple(bits), order, model, missing)
+                    order, pads = local_schedule(tuple(bits), order, model, missing)
         elif len(alternate) < len(order):
             order = alternate
     matrices = sweep.matrices[index:stop]

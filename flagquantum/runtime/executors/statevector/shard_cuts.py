@@ -19,11 +19,20 @@ if TYPE_CHECKING:
     from .shard_multirank import _Dependencies
 
 
-def _routes(graph: _Dependencies, budget: int, incumbent: list[_State] | None = None):
-    """Compare progress at equal swap count, irrespective of cut width."""
-    width = 6
+def _routes(
+    graph: _Dependencies,
+    budget: int,
+    incumbent: list[_State] | None = None,
+    *,
+    by_traffic: bool = False,
+):
+    """Compare progress at equal swap count or equal eighths of a shard."""
+    width = 4 if by_traffic else 6
     buckets = [{} for _ in range(budget + 1)]
-    for start in (*graph.serial[:width], *graph.grouped[:width]):
+    starts = (
+        graph.grouped if by_traffic else (*graph.serial[:width], *graph.grouped[:width])
+    )
+    for start in starts:
         buckets[0][start.ranks] = (
             (start.remaining.bit_count(), 0, start.ranks),
             start,
@@ -34,7 +43,7 @@ def _routes(graph: _Dependencies, budget: int, incumbent: list[_State] | None = 
     # Seed complete boundaries of the incumbent. A mixed suffix can
     # improve a good prefix even when the beam discards its initial ranks.
     anchors = {}
-    if incumbent:
+    if incumbent and not by_traffic:
         chain = incumbent[0]
         anchors[0] = (0, chain)
         start = traffic = 0
@@ -66,11 +75,20 @@ def _routes(graph: _Dependencies, budget: int, incumbent: list[_State] | None = 
             todo = state.remaining
             if not todo:
                 yield state
+                if by_traffic:
+                    return
                 break
             heads = [graph.blocked(w, todo) for w in range(len(graph.uses))]
             active = tuple(w for w in state.ranks if heads[w])
             local = [w for w in range(len(heads)) if w not in state.ranks]
-            for size in range(1, min(len(active), budget - spent) + 1):
+            # The second search favors joint exchanges. Permit a single
+            # swap to release the final active rank wire.
+            minimum = 2 if by_traffic and len(active) > 1 else 1
+            for size in range(minimum, min(len(active), budget - spent) + 1):
+                traffic = sent + 8 - (8 >> size)
+                index = traffic if by_traffic else spent + size
+                if index > budget:
+                    break
                 for incoming in combinations(active, size):
                     kept = tuple(w for w in state.ranks if w not in incoming)
                     blocked = 0
@@ -81,23 +99,23 @@ def _routes(graph: _Dependencies, budget: int, incumbent: list[_State] | None = 
                     # Only bits not already blocked by retained ranks cost
                     # progress. Prefer the smallest additional dependency cones.
                     free = todo ^ blocked
-                    pool = nsmallest(
-                        5, local, key=lambda w: (heads[w] & free).bit_count()
-                    )
+                    pool = sorted(local, key=lambda w: (heads[w] & free).bit_count())[:5]
+                    live = len(active) - size
+                    table = buckets[index]
                     for outgoing in combinations(pool, size):
                         remaining = blocked
+                        required = live
                         for w in outgoing:
-                            remaining |= heads[w]
+                            head = heads[w]
+                            remaining |= head
+                            required += bool(head)
                         if remaining == todo:
                             continue
-                        required = (
-                            len(active) - size + sum(bool(heads[w]) for w in outgoing)
-                        )
-                        if spent + size + required > budget:
+                        # All still-live rank wires must return at least once.
+                        reserve = 8 - (8 >> required) if by_traffic else required
+                        if index + reserve > budget:
                             continue
                         ranks = tuple(sorted((*kept, *outgoing)))
-                        traffic = sent + 8 - (8 >> size)
-                        table = buckets[spent + size]
                         old = table.get(ranks)
                         score = (remaining.bit_count(), traffic, ranks)
                         if old is None or score < old[0]:
@@ -160,15 +178,11 @@ def _fusion_cost(
     return total
 
 
-def _reverse_routes(ir: CircuitIR, bits: int, budget: int):
+def _reverse_routes(graph: _Dependencies, budget: int, *, by_traffic: bool = False):
     """Search from the output and restore the original per-wire ordering."""
-    from .shard_multirank import _dependencies
-
-    backward = replace(ir, instructions=ir.instructions[::-1])
-    graph = _dependencies(backward, bits)
-    count = len(ir.instructions)
+    count = len(graph.cones)
     full = (1 << count) - 1
-    for state in _routes(graph, budget):
+    for state in _routes(graph.backward, budget, by_traffic=by_traffic):
         route = []
         while state is not None:
             # The work already done before this reverse stage is exactly
@@ -230,7 +244,13 @@ def _local_cost(
         while ready:
             bit = ready & -ready
             gate = ir.instructions[bit.bit_length() - 1]
-            word.append(tuple(axes[w] for w in gate.wires))
+            wires = gate.wires
+            if len(wires) == 1:
+                word.append((axes[wires[0]],))
+            elif len(wires) == 2:
+                word.append((axes[wires[0]], axes[wires[1]]))
+            else:
+                word.append(tuple(axes[w] for w in wires))
             ready ^= bit
         if model.local_replay:
             cost += _fusion_cost(
@@ -352,7 +372,7 @@ def choose(
         return path, prior
     sent, communication = _traffic(prior[1], model)
     candidate = None
-    for route in _reverse_routes(ir, bits, min(budget, len(path) - 1)):
+    for route in _reverse_routes(graph, min(budget, len(path) - 1)):
         geometry = _geometry(ir, route, bits)
         payload, time = _traffic(geometry[1], model)
         if (
@@ -367,4 +387,45 @@ def choose(
         best = communication + _local_cost(ir, path, prior, replay)
         if time + _local_cost(ir, route, geometry, replay) + margin < best:
             return route, geometry
+    return path, prior
+
+
+def reduce_traffic(
+    ir: CircuitIR,
+    graph: _Dependencies,
+    path: list[_State],
+    prior: tuple[tuple[int, ...], PersistentStatevectorLayoutPlan],
+    model: ShardCost,
+    swap_limit: int,
+) -> tuple[list[_State], tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]]:
+    """Allow additional swaps only when they reduce actual joint traffic."""
+    if prior[1].rank_bits != 3 or not _enabled(model, len(ir.instructions)):
+        return path, prior
+    sent, communication = _traffic(prior[1], model)
+    units = sent // (model.shard_bytes // 8)
+    # Cap search work at eight full boundaries, even for a much more
+    # expensive incumbent. Short schedules already fit the grouped search.
+    budget = min(units - 1, 8 * 7)
+    if units <= 2 * 7:
+        return path, prior
+    replay = replace(model, local_replay=True)
+    best = None
+    routes = [_path(state) for state in _routes(graph, budget, by_traffic=True)]
+    routes.extend(_reverse_routes(graph, budget, by_traffic=True))
+    for route in routes:
+        if len(route) - 1 > swap_limit:
+            continue
+        geometry = _geometry(ir, route, 3)
+        payload, cost = _traffic(geometry[1], model)
+        if payload >= sent or cost >= communication:
+            continue
+        if best is None:
+            best = (
+                communication
+                + _local_cost(ir, path, prior, replay)
+                - model.tile((3, 4))
+            )
+        score = cost + _local_cost(ir, route, geometry, replay)
+        if score < best:
+            path, prior, best = route, geometry, score
     return path, prior

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
+from itertools import groupby
 from typing import TYPE_CHECKING
 
 from .layout import (
@@ -226,7 +227,75 @@ def place_slots(
     if wire == 0 and perm == list(range(plan.n_qubits)):
         return tuple(perm), order, plan
     perm[0], perm[wire] = wire, 0
-    p = tuple(perm)
+    return _rename(order, plan, tuple(perm))
+
+
+def joint_slots(
+    order: tuple[int, ...], plan: PersistentStatevectorLayoutPlan
+) -> tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]:
+    """Promote a repeated joint boundary without displacing any direct cuts."""
+    groups = Counter(
+        tuple(sorted(x.local_physical_qubit for x in boundary))
+        for _, boundary in groupby(plan.swaps, key=lambda x: x.before_instruction)
+    )
+    # Keep axis zero fixed for single exchanges and half-shard pipelines.
+    fixed = max((len(g) for g in groups if g == tuple(range(len(g)))), default=1)
+    prefix = tuple(range(fixed))
+    choices = [
+        g
+        for g in groups
+        if fixed < len(g) <= plan.rank_bits
+        and g[:fixed] == prefix
+        and len(set(g)) == len(g)
+    ]
+    if not choices:
+        return order, plan
+    # Prefer frequently reused cuts and eliminate the shortest contiguous
+    # runs first. Moving a low address bit can otherwise slow sector copies.
+    best = max(choices, key=lambda g: (groups[g], g[-1], len(g)))
+    perm = list(range(plan.n_qubits))
+    # Keep displaced exchange axes out of the low address bits whenever
+    # a spare middle axis can complete the permutation instead.
+    used = {w for group in groups for w in group}
+    local = plan.n_qubits - plan.rank_bits
+    unused = iter(w for w in range(len(best), local - 5) if w not in used)
+    displaced = (w for w in range(len(best)) if w not in best)
+    for axis in best:
+        if axis < len(best):
+            continue
+        slot = next(displaced)
+        middle = next(unused, axis) if slot in used and axis >= local - 5 else axis
+        perm[axis] = slot
+        perm[slot] = middle
+        if middle != axis:
+            perm[middle] = axis
+    _, placed, mapped = _rename(order, plan, tuple(perm))
+    return placed, mapped
+
+
+def widen_runs(
+    order: tuple[int, ...], plan: PersistentStatevectorLayoutPlan
+) -> tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]:
+    """Keep the lowest five address bits free of strided sector copies."""
+    local = plan.n_qubits - plan.rank_bits
+    used = {x.local_physical_qubit for x in plan.swaps}
+    # Reserve the full direct prefix. Only use slots absent from every
+    # exchange, so a displaced axis cannot shorten another sector run.
+    free = [w for w in range(plan.rank_bits, local - 5) if w not in used]
+    perm = list(range(plan.n_qubits))
+    for axis in reversed(range(local - 5, local)):
+        if axis in used and free:
+            slot = free.pop()
+            perm[slot], perm[axis] = axis, slot
+    if perm == list(range(plan.n_qubits)):
+        return order, plan
+    _, placed, mapped = _rename(order, plan, tuple(perm))
+    return placed, mapped
+
+
+def _rename(
+    order: tuple[int, ...], plan: PersistentStatevectorLayoutPlan, p: tuple[int, ...]
+) -> tuple[tuple[int, ...], tuple[int, ...], PersistentStatevectorLayoutPlan]:
     inverse = tuple(p.index(i) for i in range(len(p)))
 
     def conjugate(mapping: tuple[int, ...]) -> tuple[int, ...]:

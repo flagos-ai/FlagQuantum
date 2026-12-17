@@ -141,13 +141,29 @@ penalty and leaves rank placement unchanged. A missing bridge manifest
 disables partial bridges. Set `FQ_STATEVECTOR_SHARD_PATHS=0` before
 preparing a new plan to restore the previous local schedule and scoring.
 
+Within a fixed local interval the replay planner can retain up to four
+partial schedules, comparing independent tiles with connected paths.
+Candidate orders for the same ready gates share connector checks. Each
+order still chooses its own disjoint paths and padding wires.
+It keeps the existing schedule unless the estimated total cost falls.
+This search can add first-call planning time. It caches only factor indices
+and padding axes, never gate values or live amplitudes. The same
+`FQ_STATEVECTOR_SHARD_PATHS=0` control disables this search.
+
 For automatic four- and eight-rank placement, long programs with 512 to
 2048 gates and at least 25 local bits can also move gates within a
 continuous window of local residency. The planner compares middle and
 latest legal positions without changing the exchange groups. It prices
 partial bridges and credits at most half a pass for a split-safe leading
 tile after a packed joint exchange. Eight ranks can also search backwards
-for lower-traffic cuts. These estimates assume available variants on
+for lower-traffic cuts. A second eight-rank search compares routes at
+equal byte budgets. Joint swaps of two or three bits send six or seven
+eighths of each shard. This can justify more swaps than the first search
+when both transmitted bytes and estimated total cost decrease. The
+original fixed-order plan still bounds the swap count. Both searches
+share a lazily built reverse dependency graph during a single placement.
+The placement cache retains no reference to that graph or its input circuit.
+These estimates assume available variants on
 every rank and never query a local artifact cache. Extra candidate
 scoring can increase cold planning latency. To restore the previous
 placement, set `FQ_STATEVECTOR_FUSION_CUTS=0` on all workers before
@@ -441,6 +457,22 @@ kernel to the arrived slice. A CX target spanning the cut prevents the
 split. If a contiguous consumer lacks the required cubin it can wait for
 both transfers without changing peer order. A prefetch count records
 scheduled overlap opportunities, not measured GPU concurrency.
+
+For automatic four- and eight-rank placement, set
+`FQ_STATEVECTOR_JOINT_SLOTS=1` consistently on every worker to try a
+local wire permutation after the dependency search. This keeps existing
+direct boundaries and the high local bit fixed. It promotes a joint
+group to contiguous slots only when estimated communication and total
+replay cost decrease without increasing payload. The physical output
+mapping can change. No extra exchange buffer is needed. The option is
+off by default and does not affect explicit rank cost profiles.
+
+For the same automatic layouts, `FQ_STATEVECTOR_WIDE_SECTORS=1` tries
+to keep the five lowest address bits out of exchanges. It moves those
+axes only to unused local slots outside the direct prefix, after any
+joint slot placement. It rejects a higher estimated local replay cost.
+All workers must use the same setting. This optional permutation changes
+the output mapping without changing the peer sequence or payload.
 
 For packed joint transposes of at least 2^25 amplitudes, two NCCL waves
 complete one half of the shard at a time. When the high local bit moves,

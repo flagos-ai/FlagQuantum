@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR, Instruction
+    from flagquantum.simulation.statevector.triton_cut import _Frontier
 
     from .layout import PersistentStatevectorLayoutPlan
     from .shard_cost import ShardCost
@@ -237,7 +238,13 @@ def path_schedule(
             )
             group = ()
             if pairs and len(pairs) <= limit:
-                group = _path_group(bits, graph, degree, pairs, pads, model.local_bits)
+                group = _path_group(
+                    bits,
+                    _connectors(bits, graph, degree, pairs),
+                    pairs,
+                    pads,
+                    model.local_bits,
+                )
             if not group:
                 group = tuple(pairs[:4])
                 if len(group) < 4:
@@ -262,22 +269,25 @@ def path_schedule(
     return best
 
 
-def _path_group(bits, graph, degree, pairs, pads, local):
-    """A sole remaining parent may use an idle wire as its partner."""
+_Path = tuple[int | None, int | None, int]
+_Choices = dict[int, list[tuple[_Path, set[int]]]]
+
+
+def _connectors(
+    bits: Groups, graph: _Frontier, degree: list[int], pairs: list[int]
+) -> _Choices:
+    """Resolve ready parents once across all priority orders of this frontier."""
     owners = {b: i for i in pairs for b in bits[i]}
-    paths = []
-    occupied = set()
+    choices: _Choices = {}
     for i in pairs:
-        if occupied.intersection(bits[i]):
-            continue
+        options = []
         for child in sorted(graph.successors[i], key=lambda j: -graph.height[j]):
             if len(bits[child]) != 2:
                 continue
             x, y = bits[child]
             a, b = owners.get(x), owners.get(y)
+            # An intervening gate can separate a ready owner from this child.
             parents = [j for j in (a, b) if j is not None]
-            # A ready owner can be separated from the connector by
-            # another pending gate on the same wire.
             if (
                 a == b
                 or len(parents) != degree[child]
@@ -287,8 +297,26 @@ def _path_group(bits, graph, degree, pairs, pads, local):
             wires = {x, y}
             for j in parents:
                 wires.update(bits[j])
+            options.append(((a, b, child), wires))
+        if options:
+            choices[i] = options
+    return choices
+
+
+def _path_group(
+    bits: Groups,
+    choices: _Choices,
+    pairs: list[int],
+    pads: list[tuple[int, ...]],
+    local: int,
+) -> tuple[int, ...]:
+    """A sole remaining parent may use an idle wire as its partner."""
+    paths: list[tuple[int | None, int | None, int | None]] = []
+    occupied: set[int] = set()
+    for i in pairs:
+        for path, wires in choices.get(i, ()):
             if occupied.isdisjoint(wires):
-                paths.append((a, b, child))
+                paths.append(path)
                 occupied.update(wires)
                 break
         if len(paths) == 2:
@@ -302,9 +330,7 @@ def _path_group(bits, graph, degree, pairs, pads, local):
         paths.append((*(rest + [None] * (2 - len(rest))), None))
 
     # Prefer aligned spectator axes and leave the split bit free for replay.
-    free = iter(
-        sorted(set(range(local)) - occupied, key=lambda b: (b == local - 1, b < 3, b))
-    )
+    free = (b for b in (*range(3, local - 1), 0, 1, 2, local - 1) if b not in occupied)
 
     def pad(pair):
         pads.append(pair)

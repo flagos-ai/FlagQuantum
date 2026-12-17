@@ -6,6 +6,7 @@ import os
 from bisect import insort
 from collections import OrderedDict
 from dataclasses import dataclass, replace
+from functools import cached_property
 from heapq import nsmallest
 from itertools import combinations, groupby
 from threading import local as thread_local
@@ -42,6 +43,15 @@ class _Dependencies:
     cones: list[int]
     serial: list[_State]
     grouped: list[_State]
+    ir: CircuitIR
+    bits: int
+
+    @cached_property
+    def backward(self) -> _Dependencies:
+        """Share reverse cones only for the lifetime of this placement search."""
+        return _dependencies(
+            replace(self.ir, instructions=self.ir.instructions[::-1]), self.bits
+        )
 
     def blocked(self, w: int, remaining: int) -> int:
         pending = remaining & self.uses[w]
@@ -95,6 +105,8 @@ def _dependencies(ir: CircuitIR, bits: int) -> _Dependencies:
         cones,
         [_State(r, m) for _, _, _, r, m in serial],
         [_State(r, m) for _, _, r, m in grouped],
+        ir,
+        bits,
     )
 
 
@@ -332,7 +344,7 @@ _placements = thread_local()
 
 def _placement_key(ir: CircuitIR, bits: int):
     """Cache only dependency schedules. Never retain parameters or states."""
-    from .shard_cuts import _enabled, choose, retime
+    from .shard_cuts import _enabled, choose, reduce_traffic, retime
     from .shard_topology import joint_mode
 
     if (
@@ -346,6 +358,9 @@ def _placement_key(ir: CircuitIR, bits: int):
         bits,
         choose,
         retime,
+        reduce_traffic,
+        get_bool("FQ_STATEVECTOR_JOINT_SLOTS", False),
+        get_bool("FQ_STATEVECTOR_WIDE_SECTORS", False),
         joint_mode(),
         get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True),
         tuple((g.name, tuple(g.wires)) for g in ir.instructions),
@@ -437,10 +452,38 @@ def multi_layout(
             new_bytes, new_cost = _traffic(candidate[1], model)
             if new_bytes < old_bytes and new_cost + model.launch < old_cost:
                 path, prior = route, candidate
-        from .shard_cuts import choose, retime
+        from .shard_cuts import choose, reduce_traffic, retime
 
         path, prior = choose(ir, graph, path, prior, model)
         path, prior = retime(ir, path, prior, model)
+        path, prior = reduce_traffic(ir, graph, path, prior, model, len(original.swaps))
+        if key is not None and get_bool("FQ_STATEVECTOR_JOINT_SLOTS", False):
+            from .shard_residency import joint_slots
+
+            placed = joint_slots(*prior)
+            if placed[1] is not prior[1]:
+                sent, cost = _traffic(prior[1], model)
+                payload, estimate = _traffic(placed[1], model)
+                if payload <= sent and estimate < cost:
+                    from .shard_cuts import _local_cost
+
+                    replay = replace(model, local_replay=True)
+                    if estimate + _local_cost(ir, path, placed, replay) < (
+                        cost + _local_cost(ir, path, prior, replay)
+                    ):
+                        prior = placed
+        if key is not None and get_bool("FQ_STATEVECTOR_WIDE_SECTORS", False):
+            from .shard_residency import widen_runs
+
+            wider = widen_runs(*prior)
+            if wider[1] is not prior[1]:
+                from .shard_cuts import _local_cost
+
+                replay = replace(model, local_replay=True)
+                if _local_cost(ir, path, wider, replay) <= _local_cost(
+                    ir, path, prior, replay
+                ):
+                    prior = wider
         remember(path, prior)
         return _emit(ir, path, prior)
 

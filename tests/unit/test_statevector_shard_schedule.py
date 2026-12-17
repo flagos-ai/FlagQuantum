@@ -125,3 +125,62 @@ def test_shared_frontier_preserves_indegrees():
         schedule(bits, width, bridges=True)
     assert factor_frontier(bits) is graph
     assert graph.indegree == original
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_local_search_preserves_dependencies_and_bridge_orientation(seed: int) -> None:
+    from flagquantum.runtime.executors.statevector.shard_search import local_schedule
+
+    rng = Random(seed)
+    bits = tuple(
+        tuple(rng.sample(range(25), rng.choice((1, 2, 2, 2, 2)))) for _ in range(96)
+    )
+    model = ShardCost(25, local_replay=True)
+    prior = schedule(bits, 8, bridges=True)
+    old, padding = path_schedule(bits, prior, model, frozenset())
+    groups, pads = local_schedule(bits, prior, model, frozenset())
+    assert local_schedule(bits, prior, model, frozenset({9})) == (prior, ())
+    axes = bits + pads
+    assert model.schedule(groups, axes) <= model.schedule(old, bits + padding)
+    order = [i for group in groups for i in group if i < len(bits)]
+    assert sorted(order) == list(range(len(bits)))
+    for w in range(25):
+        assert [i for i in order if w in bits[i]] == [
+            i for i, pair in enumerate(bits) if w in pair
+        ]
+    for group in groups:
+        active = [w for i in group[:4] for w in axes[i]]
+        assert len(active) == len(set(active)) <= 8
+        if len(group) == 6:
+            for j in range(2):
+                x, y = axes[group[4 + j]]
+                assert x in axes[group[2 * j]]
+                assert y in axes[group[2 * j + 1]]
+
+
+def test_local_search_combines_two_paths_without_a_tail_pass() -> None:
+    from flagquantum.runtime.executors.statevector.shard_search import local_schedule
+
+    bits = ((9, 4), (11, 5), (11, 10), (8, 0), (7, 3), (10, 0), (2, 1), (5, 7), (3, 6))
+    model = ShardCost(25, local_replay=True)
+    prior = schedule(bits, 8, bridges=True)
+    groups, pads = local_schedule(bits, prior, model, frozenset())
+    assert len(groups) == 2
+    assert model.schedule(groups, bits + pads) < model.schedule(prior, bits)
+
+
+def test_ready_connectors_are_independent_of_pair_priority() -> None:
+    from flagquantum.runtime.executors.statevector.shard_schedule import (
+        _connectors,
+        _path_group,
+        factor_frontier,
+    )
+
+    bits = ((0, 1), (2, 3), (4, 5), (6, 7), (1, 2), (5, 6))
+    graph = factor_frontier(bits)
+    choices = _connectors(bits, graph, graph.indegree, [0, 1, 2, 3])
+    for order, expected in (
+        ([0, 1, 2, 3], (0, 1, 2, 3, 4, 5)),
+        ([3, 2, 1, 0], (2, 3, 0, 1, 5, 4)),
+    ):
+        assert _path_group(bits, choices, order, [], 12) == expected
