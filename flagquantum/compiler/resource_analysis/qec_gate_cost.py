@@ -129,7 +129,7 @@ def query_qec_gate_cost(
         root,
         compute,
         QECGateCost(),
-        compose_cost_generalizer(generalizer),  # type: ignore[misc]
+        compose_cost_generalizer(generalizer),
         cache,
         static_costs,
         validate_static=_validate_static_gate_cost,
