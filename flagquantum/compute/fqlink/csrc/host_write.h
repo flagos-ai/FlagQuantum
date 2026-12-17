@@ -8,7 +8,8 @@ struct HostRun {
 };
 
 HostRun write_rounds(Endpoint &ep, bool client, Word count, bool rpc,
-                     uintptr_t address, Word key, Word first = 0) {
+                     uintptr_t address, Word key, Word first = 0,
+                     SpikeTrace *trace = nullptr, Word test_delay_us = 0) {
     constexpr Word interval = 16;
     const Word total = first + warmup + count;
     HostRun run;
@@ -46,13 +47,20 @@ HostRun write_rounds(Endpoint &ep, bool client, Word count, bool rpc,
     for (Word i = first; i < total; ++i) {
         if (i == first + warmup) run.measured = Clock::now();
         const Word tag = ((i % 65535) + 1) << 16;
-        Clock::time_point start{};
+        Clock::time_point start{}, posted{};
+        int cpu = -1;
         if (client) {
             process(&ep.host, Step::prepare, i, ep.table);
             for (Word j = 0; j < width / 4; ++j)
                 tx[j] = tag | Word(ep.host.tx[2*j]) | (Word(ep.host.tx[2*j+1]) << 8);
+            if (trace) cpu = sched_getcpu();
             start = Clock::now();
             send(i);
+            if (trace) posted = Clock::now();
+            if (test_delay_us && i >= first + warmup) {
+                const auto until = start + std::chrono::microseconds(test_delay_us);
+                while (Clock::now() < until) {}
+            }
         }
         // Check each word of one snapshot. Never use a separate ready flag
         // or assume that the NIC publishes a whole cache line atomically.
@@ -70,6 +78,8 @@ HostRun write_rounds(Endpoint &ep, bool client, Word count, bool rpc,
         ++arrivals;
         if (client) {
             const auto end = Clock::now();
+            if (trace && i >= first + warmup && end - start > std::chrono::microseconds(10))
+                trace->record(i, start, posted, end, cpu);
             if (rpc) {
                 // Decode the validated snapshot after the same stop timestamp
                 // as host loopback. Never reload a mutable inbox for verification.

@@ -8,7 +8,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from time import perf_counter_ns
-from typing import IO
+from typing import IO, cast
 
 from .bench_rdma import (
     Peer,
@@ -63,6 +63,83 @@ def _read_task(stream: IO[str], count: int) -> dict[str, object]:
     )
 
 
+class _Routes:
+    """Use two trailing windows and hold a replacement for three tasks."""
+
+    def __init__(self, order: list[int]):
+        self.order = order.copy()
+        self.slow = 0
+        self.cooldown = 0
+
+    def observe(self, windows: list[dict[str, int]]) -> int:
+        for window in windows:
+            self.slow = min(2, self.slow + 1) if window["p99"] > 7000 else 0
+        if self.cooldown:
+            self.cooldown -= 1
+        elif self.slow == 2 and len(self.order) > 1:
+            self.order.append(self.order.pop(0))
+            self.cooldown = 3
+            self.slow = 0
+        return self.order[0]
+
+
+def _trace(stream: IO[str], first: int, count: int, misses: int) -> dict[str, object]:
+    label, size, dropped = stream.readline(64).split()
+    if (
+        label != "trace"
+        or int(size) != min(misses, 4096)
+        or int(dropped) != misses - int(size)
+    ):
+        raise ValueError("invalid trace counts")
+    events = []
+    previous = first - 1
+    for _ in range(int(size)):
+        seq, start, sent, end, before, after, voluntary, forced = map(
+            int, stream.readline(256).split()
+        )
+        if not (
+            previous < seq < first + count
+            and 0 < start <= sent <= end
+            and end - start > 10000
+            and min(voluntary, forced) >= 0
+        ):
+            raise ValueError("invalid spike trace")
+        events.append(
+            dict(
+                sequence=seq,
+                start_ns=start,
+                send_return_ns=sent,
+                receive_ns=end,
+                cpu_before=before,
+                cpu_after=after,
+                voluntary_delta=voluntary,
+                involuntary_delta=forced,
+            )
+        )
+        previous = seq
+    return dict(events=events, dropped=int(dropped))
+
+
+def _correlate(control: IO[str], server: IO[str], trace: dict[str, object]) -> None:
+    events = cast(list[dict[str, int]], trace["events"])
+    print(
+        len(events), *(event["sequence"] for event in events), file=control, flush=True
+    )
+    for event in events:
+        seq, service, interval, cycles = map(int, server.readline(128).split())
+        if (
+            seq != event["sequence"]
+            or not 0 <= service <= interval
+            or min(interval, cycles) <= 0
+        ):
+            raise ValueError("invalid GPU trace")
+        event.update(
+            gpu_service_ns=service,
+            gpu_reply_interval_ns=interval,
+            gpu_interval_cycles=cycles,
+        )
+
+
 class Session:
     """One sequential owner. Failed commands invalidate this session."""
 
@@ -73,43 +150,85 @@ class Session:
         index: int,
         ids: list[int],
         first: int,
+        *,
+        queues: list[list[int]] | None = None,
+        routes: _Routes | None = None,
+        trace: bool = False,
     ):
         self._inputs = inputs
         self._outputs = outputs
         self._index = index
-        self._ids = ids
-        self._first = first
+        if routes and (queues is None or routes.order[0] != index):
+            raise ValueError("adaptive routing requires a ranked queue pool")
+        self._queues = queues or [ids] * (index + 1)
+        self._offsets = [first - 80] * len(self._queues)
+        self._offsets[index] = first
+        self._routes = routes
+        self._trace = trace
         self._ready = True
 
-    def run(self, samples: int) -> dict[str, object]:
+    def run(self, samples: int, *, test_delay_us: int = 0) -> dict[str, object]:
         if not self._ready:
             raise RuntimeError("session unavailable")
-        if not 16 <= samples <= 10000000 or samples % 16:
+        if type(samples) is not int or not 16 <= samples <= 10000000 or samples % 16:
             raise ValueError("expected 16..10000000 samples in complete batches of 16")
-        end = self._first + samples + 64
+        if type(test_delay_us) is not int or not 0 <= test_delay_us <= 100:
+            raise ValueError("invalid test delay")
+        first = self._offsets[self._index]
+        ids = self._queues[self._index]
+        end = first + samples + 64
         if end > 0x7FFFFFFF:
             raise ValueError("session counter limit reached")
         self._ready = False
         start = perf_counter_ns()
         for stream in reversed(self._inputs):
-            print("run", samples, file=stream, flush=True)
+            if self._routes or self._trace or test_delay_us:
+                print(
+                    "route",
+                    self._index,
+                    first,
+                    int(self._trace),
+                    test_delay_us,
+                    samples,
+                    file=stream,
+                    flush=True,
+                )
+            else:
+                print("run", samples, file=stream, flush=True)
         client, server = self._outputs
         result = _read_task(client, samples)
+        if self._trace:
+            summary = cast(dict[str, int], result["latency_ns"])
+            result["trace"] = _trace(client, first + 64, samples, summary["above_10us"])
         _verify_completion(server.readline(128), "vram", samples, "bf_rpc")
         mhz = _clock_mhz(server, "bf_rpc", samples)
-        for output, number in zip(self._outputs, self._ids, strict=True):
+        if self._trace:
+            _correlate(
+                self._inputs[1], server, cast(dict[str, object], result["trace"])
+            )
+        for output, number in zip(self._outputs, ids, strict=True):
             if output.readline(128).strip() != f"done {self._index} {number} {end}":
                 raise RuntimeError("queue identity or sequence changed")
         result.update(
-            first_sequence=self._first,
+            first_sequence=first,
+            qp_numbers=ids.copy(),
+            test_delay_us=test_delay_us,
             next_sequence=end,
             selected_index=self._index,
             verified_arrivals_per_peer=samples + 64,
             send_completions_per_peer=(samples + 64) // 16,
             server_sm_mhz=mhz,
-            coordinator_task_ns=perf_counter_ns() - start,
         )
-        self._first = end
+        self._offsets[self._index] = end
+        if self._routes:
+            windows = cast(list[dict[str, int]], result["windows_ns"])
+            self._index = self._routes.observe(windows)
+            result.update(
+                next_index=self._index,
+                cooldown_tasks=self._routes.cooldown,
+                slow_windows=self._routes.slow,
+            )
+        result["coordinator_task_ns"] = perf_counter_ns() - start
         self._ready = True
         return result
 
@@ -122,6 +241,8 @@ def open_session(
     probes: int = 256,
     *,
     parallel: bool = True,
+    adaptive: bool = False,
+    trace: bool = False,
 ) -> Iterator[tuple[Session, dict[str, object]]]:
     """Create the pool once and validate a short continuation before handing it out."""
     if (
@@ -189,7 +310,28 @@ def open_session(
             info[role + "_create_ns"] = int(create)
             info[role + "_connect_ns"] = int(connect)
         info.update(mode=mode, coordinator_open_ns=perf_counter_ns() - started)
-        session = Session(inputs, outputs, chosen, ids, first)
+        queues = [
+            [int(lines[2 * i].split()[1]) for lines in descriptors]
+            for i in range(candidates)
+        ]
+        if any(len(set(side)) != candidates for side in zip(*queues, strict=True)):
+            raise RuntimeError("duplicate queue identity")
+        scores = cast(list[dict[str, int]], info["scores"])
+        order = [
+            item["index"]
+            for item in sorted(scores, key=lambda x: (x["p50_ns"], x["p99_ns"]))
+        ] or [chosen]
+        info.update(adaptive=adaptive, trace=trace, qp_numbers=queues)
+        session = Session(
+            inputs,
+            outputs,
+            chosen,
+            ids,
+            first,
+            queues=queues,
+            routes=_Routes(order) if adaptive else None,
+            trace=trace,
+        )
         try:
             yield session, info
             for stream in inputs:
@@ -213,6 +355,8 @@ def main() -> None:
     parser.add_argument("--qp-candidates", type=int, default=8)
     parser.add_argument("--probe-samples", type=int, default=256)
     parser.add_argument("--serial", action="store_true")
+    parser.add_argument("--adaptive", action="store_true")
+    parser.add_argument("--trace", action="store_true")
     args = parser.parse_args()
 
     def peer(v: list[str]) -> Peer:
@@ -225,6 +369,8 @@ def main() -> None:
         args.qp_candidates,
         args.probe_samples,
         parallel=not args.serial,
+        adaptive=args.adaptive,
+        trace=args.trace,
     ) as (session, info):
         tasks = [session.run(n) for n in args.tasks]
     wall = perf_counter_ns() - start

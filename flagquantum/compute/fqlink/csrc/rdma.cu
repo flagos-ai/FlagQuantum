@@ -10,6 +10,8 @@
 #endif
 #include <type_traits>
 #include <chrono>
+#include <sched.h>
+#include <sys/resource.h>
 #include <algorithm>
 #include <memory>
 #include <future>
@@ -272,6 +274,7 @@ static void start_barrier() {
     check(bool(std::cin >> go) && go == "go", "missing start barrier");
 }
 
+#include "telemetry.h"
 #include "host_write.h"
 #ifdef FQLINK_MLX5
 static void require_gpu_scope(Endpoint &ep, const std::string &bench) {

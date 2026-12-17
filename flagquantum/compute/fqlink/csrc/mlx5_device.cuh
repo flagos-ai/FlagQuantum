@@ -496,7 +496,8 @@ namespace {
 template<bool Immediate, bool Poll = false, bool Packed = false, bool Blue = false,
          bool Profile = false, bool Loopback = false, class Queue>
 __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
-                           bool client, Tick *times, Progress *out, Word first = 0) {
+                           bool client, Tick *times, Progress *out, Word first = 0,
+                           bool correlate = false) {
     Progress p{};
     p.sent = first / signal_interval;
     static_assert(!Loopback || (Blue && !Profile));
@@ -507,6 +508,7 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
     Buffers *local = Packed ? &scratch : buf;
     Byte frame[width]{};
     Tick start_ns = 0, start_cycles = 0;
+    Tick previous_ns = 0, previous_cycles = 0;
     for (Word i = first; i < total; ++i) {
         if (i == first + warmup) {
             start_ns = device_time();
@@ -557,7 +559,17 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
             if constexpr (Packed) submit_packed<Blue, Profile>(q, local->tx, i, total, trace);
             else submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
             if constexpr (Profile) {
-                if (i >= first + warmup) {
+                if (correlate) {
+                    Tick cycles = clock64();
+                    if (i >= first + warmup) {
+                        Tick *row = times + (i - first - warmup) * 3;
+                        row[0] = trace.after_mmio - start;
+                        row[1] = trace.after_mmio - previous_ns;
+                        row[2] = cycles - previous_cycles;
+                    }
+                    previous_ns = trace.after_mmio;
+                    previous_cycles = cycles;
+                } else if (i >= first + warmup) {
                     Tick *row = times + (i - first - warmup) * 4;
                     row[0] = trace.after_mmio - start;
                     row[1] = handled - start;
@@ -626,12 +638,14 @@ __global__ void device_loop(DeviceQueue q, Buffers *buf, Table table, Word total
 
 template<class Queue>
 void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
-                const std::string &bench, Word first = 0, bool probe = false) {
+                const std::string &bench, Word first = 0, bool probe = false,
+                bool correlate = false) {
+    check(!correlate || (!probe && !client && bench == "bf_rpc"), "invalid trace mode");
     check(!first || (!client && bench == "bf_rpc" && first % signal_interval == 0),
           "invalid continuation");
     const Word total = first + count + warmup;
     const bool profile = bench == "breakdown" || bench == "doorbell" || bench == "bf_profile";
-    const Word columns = profile ? 4 : (client ? 1 : 0);
+    const Word columns = correlate ? 3 : (profile ? 4 : (client ? 1 : 0));
     std::vector<Tick> times(count * columns);
     Progress *state{};
     Tick *values{};
@@ -643,8 +657,8 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
         batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "bf_loopback")
         batched_rpc<false, true, true, true, false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
-    else if (bench == "bf_profile")
-        batched_rpc<false, true, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
+    else if (bench == "bf_profile" || correlate)
+        batched_rpc<false, true, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state, first, correlate);
     else if (bench == "bf_rpc")
         batched_rpc<false, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state, first);
     else if (bench == "packed_rpc")
@@ -691,6 +705,20 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
               << (bench == "rpc" ? "" : " " + bench)
               << ' ' << p.sent << ' ' << p.received << std::endl;
     if (fast) std::cout << p.cycles << ' ' << p.elapsed << ' ' << p.updates << std::endl;
+    if (correlate) {
+        // Read the entire bounded query before writing to avoid pipe backpressure.
+        Word n{};
+        check(bool(std::cin >> n) && n <= 4096 && n <= count, "invalid trace count");
+        std::vector<Word> sequences(n);
+        for (auto &seq : sequences)
+            check(bool(std::cin >> seq) && seq >= first + warmup && seq < total,
+                  "trace sequence outside task");
+        for (auto seq : sequences) {
+            auto row = times.data() + (seq - first - warmup) * columns;
+            std::cout << seq << ' ' << row[0] << ' ' << row[1] << ' ' << row[2] << '\n';
+        }
+        return;
+    }
     for (size_t i = 0; i < times.size(); ++i)
         std::cout << times[i] << ((i + 1) % columns ? ' ' : '\n');
 }

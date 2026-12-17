@@ -291,3 +291,38 @@ def test_session_reuses_winner_across_tasks(parallel: bool) -> None:
             assert 0 <= task["deadline_miss_rate"] <= 1
     with pytest.raises(RuntimeError, match="unavailable"):
         session.run(16)
+
+
+@pytest.mark.skipif(
+    any(os.getenv("FQLINK_TEST_" + key) != "1" for key in ("WRITE", "PUSH", "VRAM")),
+    reason="requires two trusted mlx5 peers and a BlueFlame server",
+)
+def test_adaptive_returns_to_drained_qp_without_replaying() -> None:
+    with open_session(
+        _peer("CLIENT"), _peer("SERVER"), 2, 128, adaptive=True, trace=True
+    ) as (session, info):
+        a = info["selected_index"]
+        b = 1 - a
+        offsets = [192, 192]
+        offsets[a] += 80
+        for index, n in zip(
+            [a, a, b, b, b, b, a], [4112, 32, 16, 32, 16, 32, 16], strict=True
+        ):
+            task = session.run(n, test_delay_us=20)
+            assert task["selected_index"] == index
+            assert task["qp_numbers"] == info["qp_numbers"][index]
+            assert task["first_sequence"] == offsets[index]
+            assert task["verified_arrivals_per_peer"] == n + 64
+            assert task["send_completions_per_peer"] == (n + 64) // 16
+            assert task["latency_ns"]["above_10us"] == n
+            assert task["trace"]["dropped"] == max(0, n - 4096)
+            assert all(
+                e["gpu_reply_interval_ns"] >= e["gpu_service_ns"] >= 0
+                and e["gpu_interval_cycles"] > 0
+                for e in task["trace"]["events"]
+            )
+            assert [e["sequence"] for e in task["trace"]["events"]] == list(
+                range(offsets[index] + 64, offsets[index] + 64 + min(4096, n))
+            )
+            offsets[index] += n + 64
+            assert task["next_sequence"] == offsets[index]

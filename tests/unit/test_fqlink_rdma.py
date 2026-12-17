@@ -17,7 +17,14 @@ from benchmarks.fqlink.bench_rdma import (
     measure,
 )
 from benchmarks.fqlink.bench_topology import paths, read_costs
-from benchmarks.fqlink.session import Session, _read_task, open_session
+from benchmarks.fqlink.session import (
+    Session,
+    _correlate,
+    _read_task,
+    _Routes,
+    _trace,
+    open_session,
+)
 from flagquantum.compute import realtime as rt
 
 pytestmark = pytest.mark.unit
@@ -430,3 +437,83 @@ def test_pool_rejects_invalid_options_before_launch() -> None:
     for size, probes in ((0, 16), (9, 16), (4, 17)):
         with pytest.raises(ValueError), open_session(a, b, size, probes):
             pytest.fail("invalid pool opened")
+
+
+def test_adaptive_requires_sustained_slow_windows_and_holds_standby() -> None:
+    slow, good = {"p99": 7001}, {"p99": 7000}
+    routes = _Routes([2, 0, 1])
+    assert routes.observe([slow, good, slow]) == 2
+    assert routes.observe([slow]) == 0
+    for _ in range(3):
+        assert routes.observe([slow, slow]) == 0
+    assert routes.observe([good]) == 0
+    assert routes.observe([slow, slow]) == 1
+    assert _Routes([0]).observe([slow, slow]) == 0
+
+
+def test_spike_trace_checks_misses_sequence_and_clock_order() -> None:
+    event = "64 100 200 10101 1 2 0 1\n"
+    assert _trace(StringIO("trace 1 0\n" + event), 64, 16, 1)["dropped"] == 0
+    for line in (
+        "trace 0 1\n",
+        "trace 1 0\n" + event.replace("64", "80"),
+        "trace 1 0\n" + event.replace("200", "20"),
+        "trace 1 0\n" + event.replace("10101", "10100"),
+    ):
+        with pytest.raises(ValueError):
+            _trace(StringIO(line), 64, 16, 1)
+    with pytest.raises(ValueError):
+        _trace(StringIO("trace 2 0\n" + event * 2), 64, 16, 2)
+
+
+def test_gpu_trace_requires_matching_sequences_and_durations() -> None:
+    trace = {"events": [{"sequence": 77}]}
+    control = StringIO()
+    _correlate(control, StringIO("77 250 6500 12870\n"), trace)
+    assert control.getvalue() == "1 77\n"
+    assert trace["events"][0]["gpu_service_ns"] == 250
+    for line in ("78 250 6500 12870", "77 6501 6500 12870", "77 250 6500 0"):
+        with pytest.raises(ValueError):
+            _correlate(StringIO(), StringIO(line), trace)
+    empty = StringIO()
+    _correlate(empty, StringIO(), {"events": []})
+    assert empty.getvalue() == "0\n"
+
+
+def test_adaptive_rejects_bad_standby_counter_without_retry() -> None:
+    commands = [StringIO(), StringIO()]
+    # The standby starts at 320 and should retire at 400.
+    client, server = StringIO(), StringIO()
+    for index, end in [(0, 480), (0, 560), (1, 401)]:
+        times = "16 7050 7050 7050 7050 7050 0\n"
+        client.write(
+            "elapsed 1 2000\n" + times * 2 + f"done {index} {91+index} {end}\n"
+        )
+        server.write(
+            f"ok vram 16 bf_rpc 5 0\n200 100 80\ndone {index} {81+index} {end}\n"
+        )
+    client.seek(0)
+    server.seek(0)
+    session = Session(
+        commands,
+        [client, server],
+        0,
+        [91, 81],
+        400,
+        queues=[[91, 81], [92, 82]],
+        routes=_Routes([0, 1]),
+    )
+    with pytest.raises(ValueError):
+        session.run(16, test_delay_us=101)
+    assert session.run(16)["next_index"] == 0
+    assert session.run(16)["next_index"] == 1
+    with pytest.raises(RuntimeError, match="sequence"):
+        session.run(16)
+    with pytest.raises(RuntimeError, match="unavailable"):
+        session.run(16)
+    for stream in commands:
+        assert stream.getvalue().splitlines() == [
+            "route 0 400 0 0 16",
+            "route 0 480 0 0 16",
+            "route 1 320 0 0 16",
+        ]

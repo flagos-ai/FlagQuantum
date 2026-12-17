@@ -40,28 +40,42 @@ struct ConnectionPool {
 
     // A task boundary retires a whole signal interval. This keeps the SQ
     // producer and the collapsed completion counter continuous across tasks.
-    void serve(int best, Word first) {
-        Candidate &c = entries[best];
-        Word id = c.number(client);
+    void serve(int best, Word probed, Word first) {
+        std::vector<Word> offsets(size, probed);
+        offsets[best] = first;
+        Word id = entries[best].number(client);
         std::cout << "pool " << best << ' ' << id << ' ' << first << ' '
                   << create_ns << ' ' << connect_ns << std::endl;
         std::string command;
         while (std::cin >> command) {
             if (command == "close") return;
-            Word count{};
-            check(command == "run" && bool(std::cin >> count) && count >= 16 &&
+            Word count{}, tracing{}, delay{};
+            if (command == "route") {
+                Word expected{};
+                check(bool(std::cin >> best >> expected >> tracing >> delay) &&
+                      best >= 0 && best < size && offsets[best] == expected &&
+                      tracing <= 1 && delay <= 100, "invalid pool route");
+            } else check(command == "run", "invalid pool command");
+            auto &c = entries[best];
+            first = offsets[best];
+            check(bool(std::cin >> count) && count >= 16 &&
                   count <= 10000000 && count % signal_interval == 0 &&
                   first <= 0x7fffffffu - warmup - count, "invalid pool task");
+            std::unique_ptr<SpikeTrace> trace;
+            if (client && tracing) trace = std::make_unique<SpikeTrace>();
             const auto start = Clock::now();
             if (client) {
-                auto run = write_rounds(c.ep, true, count, true, c.address, c.key, first);
+                auto run = write_rounds(c.ep, true, count, true, c.address, c.key, first,
+                                        trace.get(), delay);
                 std::cout << "elapsed " << elapsed_ns(run.measured, start) << ' '
                           << elapsed_ns(run.done, run.measured) << '\n';
                 report_latency(run.times);
+                if (trace) trace->report();
             } else {
-                run_device(c.ep.buf, c.ep.table, c.q, false, count, "bf_rpc", first);
+                run_device(c.ep.buf, c.ep.table, c.q, false, count, "bf_rpc", first, false, tracing != 0);
             }
             first += count + warmup;
+            offsets[best] = first;
             std::cout << "done " << best << ' ' << c.number(client) << ' ' << first << std::endl;
         }
     }

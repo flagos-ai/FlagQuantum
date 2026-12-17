@@ -405,7 +405,7 @@ validation calls on the winner. The role-specific creation and connection
 timers omit descriptor exchange and overlap between peers. The coordinator
 open timer includes SSH and the startup validation.
 
-Each task launches a fresh GPU kernel on the same QP. There is no polling
+By default each task launches a fresh GPU kernel on the same QP. There is no polling
 kernel between tasks. The native peers wait for the next command on stdin
 until the context closes or the channel disconnects. Only this session
 mode disables the one-shot 90-second process timer. Per-operation completion
@@ -415,8 +415,8 @@ when finished. A failed command invalidates the session.
 Tasks take 16 through 10,000,000 measured requests in multiples of 16 to
 retire full completion batches. Each includes 64 additional warm-ups.
 Open a fresh session before the next sequence would exceed 2,147,483,647.
-The coordinator checks both original QP numbers, the selected index and
-the continuous request sequence at each boundary. Task warm-up, host loop
+The coordinator checks both registered QP numbers, the selected index and
+the continuous per-QP request sequence at each boundary. Task warm-up, host loop
 and coordinator timing are separate. The CLI wall time includes startup,
 tasks, reporting and shutdown. Its denominator excludes probes and warm-ups.
 
@@ -750,3 +750,49 @@ rollover case. A non-vendor peer rejects `doca_rpc`.
 3. Start with non-actuating echo. Compare identical traffic on both services
    with controller-side timestamps, recording missing and late responses.
    Verify firmware and deployed dependencies before claiming replacement.
+
+### Optional adaptive routing and spike traces
+
+Add `--adaptive` and/or `--trace` to the session command. The equivalent
+Python options are `open_session(..., adaptive=True, trace=True)`.
+Build both peers from the same revision. These options default to off.
+
+The coordinator ranks already connected standby QPs by startup median,
+then P99. After both peers have drained a task and confirmed its final
+sequence, the coordinator evaluates the last two consecutive latency
+windows across tasks. A shorter final window counts as one observation.
+If both P99 values exceed 7,000 ns, the next task uses the next QP in
+rank order and the old QP moves to the back. A change clears the history
+and prevents further changes for three complete tasks. One candidate
+keeps its route. Each task reports `selected_index`, `next_index`,
+`slow_windows` and `cooldown_tasks` in adaptive mode.
+
+The standby retains its own probe offset, producer and completion state.
+A request is identified by the QP pair and sequence together. Neither
+peer reconnects or repeats selection on a switch. The next task still
+pays the usual kernel launch and 64 warm-ups. There is no switch inside
+a task. Choose shorter tasks for earlier reaction and include command
+overhead in comparisons. A timeout, identity mismatch or bad reply stops
+the session without replay. This policy addresses sustained degradation
+on a working link. It cannot recover an outstanding request after failure
+or guarantee a faster path on a shared NIC.
+
+Tracing retains the first 4,096 measured RTTs above 10 µs per task and
+reports the excess in `trace.dropped`. Client timestamps use the steady
+clock in nanoseconds. Send return includes the completion poll on each
+16th request. CPU IDs bracket the exchange. Thread context switch deltas
+span the time since trace initialization or the preceding recorded spike,
+so a nonzero delta alone cannot locate a preemption inside an RPC.
+
+After verification, the coordinator requests GPU samples by sequence.
+`gpu_service_ns` runs from completion of the packed inbox read through
+reply submission. `gpu_reply_interval_ns` and `gpu_interval_cycles` span
+consecutive reply submissions. Their ratio times 1,000 estimates SM MHz
+over that interval. The first interval starts at the final warm-up.
+Host and GPU clocks are independent. Subtracting service duration from
+RTT leaves multiple possible sources of delay including polling and
+transport. Tracing adds clock reads, event accounting and 24 bytes per
+measured request on both GPU and server host. Use untraced runs for
+performance comparisons. The integration test sets `test_delay_us` to
+hold off host polling after a send. Exclude injected tasks from latency
+results.

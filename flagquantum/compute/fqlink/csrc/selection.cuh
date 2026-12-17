@@ -104,7 +104,7 @@ void select_qp(const char *nic, int index, Table table, bool client, Word count,
     if (!client) {
         std::cout << "selected " << best << std::endl;
         run_device(winner.ep.buf, table, winner.q, false, count, "bf_rpc", first);
-        if (mode != "once") connections.serve(best, first + warmup + count);
+        if (mode != "once") connections.serve(best, first, first + warmup + count);
         return;
     }
     const auto selected = size > 1 ? Clock::now() : ready;
@@ -117,6 +117,6 @@ void select_qp(const char *nic, int index, Table table, bool client, Word count,
         for (int k = 0; k < size; ++k)
             std::cout << pool[k].median << ' ' << pool[k].tail << ' ' << pool[k].sum << '\n';
     print_host(run, count, true);
-    if (mode != "once") connections.serve(best, first + warmup + count);
+    if (mode != "once") connections.serve(best, first, first + warmup + count);
 }
 } // namespace
