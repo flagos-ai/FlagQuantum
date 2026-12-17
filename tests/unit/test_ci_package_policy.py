@@ -429,7 +429,7 @@ def test_the_release_verifies_the_artifact_it_publishes() -> None:
     job = _publishing_job()
     steps = job["steps"]
     commands = [str(step.get("run", "")) for step in steps]
-    assert set(job["needs"]) == {"build-sdist", "build-wheels"}
+    assert set(job["needs"]) == {"build-sdist", "build-wheels", "check-cuda-wheel"}
 
     publication = next(
         index
@@ -447,6 +447,29 @@ def test_the_release_verifies_the_artifact_it_publishes() -> None:
         if "verify_distribution_artifacts.py --release-matrix dist" in command
     )
     assert download < verification < publication
+
+
+def test_only_linux_release_wheels_receive_cuda_kernels() -> None:
+    jobs = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    build = jobs["build-cuda-kernels"]
+    wheels = jobs["build-wheels"]
+    check = jobs["check-cuda-wheel"]
+    for job in (build, check):
+        assert "flagquantum-a100" in job["runs-on"]
+        assert job["permissions"] == {"contents": "read"}
+        assert job["steps"][0]["with"]["persist-credentials"] is False
+    assert build["needs"] == "validate"
+    assert "--kind all --include-sm90" in build["steps"][-2]["run"]
+    assert wheels["needs"] == "build-cuda-kernels"
+    download = next(
+        step for step in wheels["steps"] if "download-artifact" in step.get("uses", "")
+    )
+    assert download["if"] == "matrix.artifact == 'manylinux-x86_64'"
+    assert download["with"]["name"] == build["steps"][-1]["with"]["name"]
+    assert download["with"]["path"].endswith("/statevector/_cuda_aot")
+    assert check["needs"] == "build-wheels"
+    assert check["steps"][1]["with"]["name"] == "flagquantum-release-manylinux-x86_64"
+    assert "check_cuda_wheel.py" in check["steps"][-1]["run"]
 
 
 def test_release_builds_the_supported_platform_and_interpreter_matrix() -> None:

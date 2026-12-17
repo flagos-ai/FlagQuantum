@@ -26,8 +26,12 @@ from .triton_dense import (
 )
 from .triton_product import (
     ProductPrefix,
+    _WideBasisPartition,
+    independent_prefix,
     materialize_product_prefix,
+    materialize_wide_basis_prefix,
     try_finish_indexed_product,
+    wide_basis_partition,
 )
 
 _RZ_CX_RY_CX = ("rz", "cx", "ry", "cx")
@@ -63,8 +67,7 @@ _DENSE_REGION_DISK_LOAD_US = _RUNTIME_TILE_DISK_LOAD_US
 _DENSE_REGION_COLD_US = {2: 400_000, 3: 600_000}
 # Reserve time for CUDA BLAS initialization even on subsequent selections.
 _DENSE_MATMUL_FIRST_US = 50_000
-_MAX_SMALL_MATRIX_AOT_QUBITS = 12
-_MAX_SMALL_MATRIX_AOT_GATES = 11
+_MIN_AUTO_TILE_GATES = 12
 
 
 @dataclass(frozen=True)
@@ -247,6 +250,8 @@ _MatrixStep = Literal[
     "dense_region",
     "factor_pair",
     "factor_triple",
+    "factor_quad",
+    "staggered",
 ]
 _MatrixApplication = Callable[
     [torch.Tensor, torch.Tensor, tuple[int, ...]], torch.Tensor
@@ -410,8 +415,8 @@ def prepare_small_matrix_aot(
     """Resolve a complete short matrix schedule before bypassing the JIT launcher."""
     if not (
         device.type == "cuda"
-        and 0 < n_qubits <= _MAX_SMALL_MATRIX_AOT_QUBITS
-        and 0 < len(qubits) <= _MAX_SMALL_MATRIX_AOT_GATES
+        and 0 < n_qubits < _MIN_CUDA_QUBITS_FOR_MATRIX_FUSION
+        and 0 < len(qubits) < _MIN_AUTO_TILE_GATES
     ):
         return None
     widths = {len(wires) for wires in qubits}
@@ -472,7 +477,9 @@ def _factor_pair_us(
 
 
 def _factor_layout_us(
-    operands: tuple[tuple[int, ...], ...], n_qubits: int, timings: tuple[float, ...]
+    operands: tuple[tuple[int, ...], ...],
+    n_qubits: int,
+    timings: tuple[float, ...],
 ) -> float | None:
     wires = {wire for pair in operands for wire in pair}
     if any(len(pair) != 2 for pair in operands) or len(wires) != 2 * len(operands):
@@ -481,6 +488,8 @@ def _factor_layout_us(
     low = 0
     while n_qubits - 1 - low in wires:
         low += 1
+    if len(operands) == 4:
+        low = sum(wire >= n_qubits - 3 for wire in wires)
     return timings[low] if low < len(timings) else None
 
 
@@ -518,19 +527,25 @@ def _factor_pair_steps(
         yield pending
 
 
-def _factor_triple_steps(
+def _factor_steps(
     steps: Iterator[tuple[_MatrixStep, int, int]],
     qubits: tuple[tuple[int, ...], ...],
     n_qubits: int,
     costs: CudaLaunchCosts,
+    *,
+    factor_quads: bool = False,
 ) -> Iterator[tuple[_MatrixStep, int, int]]:
-    """Choose disjoint adjacent pairs and triples with the highest total savings."""
+    """Choose adjacent, disjoint two-wire regions with the highest total savings."""
+    widths = ((2, costs.factor_pair), (3, costs.factor_triple))
+    if factor_quads and costs.factor_quad:
+        widths += ((4, costs.factor_quad),)
+    kinds: tuple[_MatrixStep, ...] = ("factor_pair", "factor_triple", "factor_quad")
     sequence = tuple(steps)
     saving = [0.0] * (len(sequence) + 1)
     counts = [1] * len(sequence)
     for i in range(len(sequence) - 1, -1, -1):
         saving[i] = saving[i + 1]
-        for count, timings in ((2, costs.factor_pair), (3, costs.factor_triple)):
+        for count, timings in widths:
             window = sequence[i : i + count]
             if len(window) != count or any(
                 kind != "dense_region" for kind, _, _ in window
@@ -556,9 +571,144 @@ def _factor_triple_steps(
         if count == 1:
             yield sequence[i]
         else:
-            kind: _MatrixStep = "factor_triple" if count == 3 else "factor_pair"
-            yield kind, sequence[i][1], sequence[i + count - 1][2]
+            yield kinds[count - 2], sequence[i][1], sequence[i + count - 1][2]
         i += count
+
+
+def _wide_basis_prefix_length(
+    steps: tuple[tuple[_MatrixStep, int, int], ...],
+    qubits: tuple[tuple[int, ...], ...],
+    *,
+    disjoint: bool = True,
+) -> int:
+    active: set[int] = set()
+    length = 0
+    for kind, start, stop in steps:
+        wires = qubits[start]
+        if (
+            kind != "dense_region"
+            or stop != start + 1
+            or len(wires) != 2
+            or (disjoint and not active.isdisjoint(wires))
+        ):
+            break
+        active.update(wires)
+        length += 1
+    return length
+
+
+def _staggered_order(qubits, names, start, n_qubits, offset, limit, reverse):
+    """Group adjacent pairs and their interior successors across two layers."""
+
+    def run(i):
+        end = i
+        while end < len(names) and names[end] == PRECOMPOSED_GATE:
+            pair = qubits[end]
+            if (
+                len(pair) != 2
+                or pair[1] != pair[0] + 1
+                or (end > i and pair[0] != qubits[end - 1][1] + 1)
+            ):
+                break
+            end += 1
+        return end
+
+    order = list(range(start))
+    tiles = set()
+    while start < len(names):
+        mid = run(start)
+        if mid == start:
+            order.extend(range(start, len(names)))
+            break
+        end = run(mid)
+        if (
+            mid - start < 4
+            or end - mid < 3
+            or abs(qubits[start][0] - qubits[mid][0]) != 1
+        ):
+            order.extend(range(start, mid))
+            start = mid
+            continue
+        skip = int(qubits[start][0] > qubits[mid][0])
+        used = set()
+        for i in range(start + offset, min(mid - 3, start + offset + 4 * limit), 4):
+            j = mid + skip + i - start
+            if j + 3 > end or qubits[i + 3][1] >= n_qubits - 2:
+                break
+            tiles.add(len(order))
+            indices = (*range(i, i + 4), *range(j, j + 3))
+            order.extend(indices)
+            used.update(indices)
+        for begin, stop in ((start, mid), (mid, end)):
+            indices = range(begin, stop)
+            order.extend(
+                k for k in (reversed(indices) if reverse else indices) if k not in used
+            )
+        start = end
+    return tuple(order), frozenset(tiles)
+
+
+@lru_cache(maxsize=16)
+def _choose_staggered(qubits, names, prefix, n, costs, original):
+    """Compare cross-layer tiles and the remaining factor launches as a unit."""
+    # Warm H800 measurements for an aligned eight-wire window. Avoid the two
+    # lowest address bits where the extra memory transactions erase the gain.
+    tile_us = costs.staggered_us
+
+    def price(layout, steps):
+        other = tuple(step for step in steps if step[0] != "staggered")
+        return tile_us * (len(steps) - len(other)) + _calibrated_schedule_us(
+            _MatrixSchedule((), layout, other, 0), n, costs
+        )
+
+    best = (), original
+    if any(
+        k
+        not in {
+            "dense_region",
+            "factor_pair",
+            "factor_triple",
+            "factor_quad",
+            "single_qubit_region",
+        }
+        for k, _, _ in original
+    ):
+        return best
+    if any(len(q) not in (1, 2) for q in qubits[prefix:]) or any(
+        k == "single_qubit_region" and end - start > 2 for k, start, end in original
+    ):
+        return best
+    minimum = price(qubits, original)
+    # At most three non-overlapping eight-wire windows per layer at 28-30 wires.
+    for offset in (0, 1):
+        for limit in (1, 2, 3):
+            for reverse in (False, True):
+                order, tiles = _staggered_order(
+                    qubits, names, prefix, n, offset, limit, reverse
+                )
+                if not tiles:
+                    continue
+                layout = tuple(qubits[i] for i in order)
+                residual = []
+                i = prefix
+                while i < len(names):
+                    if i in tiles:
+                        residual.append(("staggered", i, i + 7))
+                        i += 7
+                    elif names[order[i]] == PRECOMPOSED_GATE:
+                        residual.append(("dense_region", i, i + 1))
+                        i += 1
+                    else:
+                        residual.append(("single_qubit_region", i, i + 1))
+                        i += 1
+                steps = tuple(
+                    _factor_steps(iter(residual), layout, n, costs, factor_quads=True)
+                )
+                estimate = price(layout, steps)
+                if estimate < minimum:
+                    best = order, steps
+                    minimum = estimate
+    return best
 
 
 def prepare_wide_factor_aot(
@@ -568,6 +718,7 @@ def prepare_wide_factor_aot(
     device: torch.device,
     *,
     factor_triples: bool = False,
+    basis_matrices: Callable[[int], tuple[torch.Tensor, ...]] | None = None,
 ) -> Callable[[tuple[torch.Tensor, ...]], torch.Tensor] | None:
     """Resolve all variants of a wide factor schedule before launch."""
     costs = cuda_wide_matrix_costs(device, n_qubits)
@@ -576,6 +727,7 @@ def prepare_wide_factor_aot(
 
     from ..kernels.triton.statevector.runtime_tile_aot import (
         WideArtifactKind,
+        indexed_product_aot_function,
         launch_wide_matrix_aot,
         wide_matrix_aot_functions,
     )
@@ -588,19 +740,50 @@ def prepare_wide_factor_aot(
 
     def resolve(
         schedule: Iterator[tuple[_MatrixStep, int, int]],
+        *,
+        prefix_length: int = 0,
+        prefix_function: int | None = None,
+        partition: _WideBasisPartition | None = None,
+        allow_staggered: bool = True,
+        table_order: tuple[int, ...] = (),
     ) -> Callable[[tuple[torch.Tensor, ...]], torch.Tensor] | None:
         ordered: list[tuple[WideArtifactKind, int, int, tuple[int, ...]]] = []
+        reordered: tuple[int, ...] = ()
+        original = ()
+        layout = qubits
+        # Only leading two-wire dense steps are permuted, so names and step
+        # offsets stay valid. Staggered tiles only reorder the remaining suffix.
+        if table_order:
+            layout = tuple(qubits[i] for i in table_order) + qubits[len(table_order) :]
+        if allow_staggered and prefix_length and costs.staggered_us > 0:
+            original = tuple(schedule)
+            reordered, planned = _choose_staggered(
+                layout, names, prefix_length, n_qubits, costs, original
+            )
+            if reordered:
+                layout = tuple(layout[index] for index in reordered)
+            schedule = iter(planned)
         for step, start, stop in schedule:
             bits = tuple(
-                n_qubits - 1 - wire for wires in qubits[start:stop] for wire in wires
+                n_qubits - 1 - wire for wires in layout[start:stop] for wire in wires
             )
             kind: WideArtifactKind
-            if step == "factor_pair":
+            if step == "staggered":
+                kind = "staggered"
+                bits = (bits[7],)
+            elif step == "factor_pair":
                 kind = "factor-pair"
             elif step == "factor_triple":
                 kind = "factor-triple"
-            elif step == "single_qubit_region" and stop == start + 1 and len(bits) == 1:
+            elif step == "factor_quad":
+                kind = "factor-quad"
+            elif step == "single_qubit_region" and stop - start <= 2:
                 kind = "wide-matrix1" if n_qubits > 30 else "matrix1"
+                ordered.extend(
+                    (kind, offset, offset + 1, (bit,))
+                    for offset, bit in enumerate(bits, start=start)
+                )
+                continue
             elif step != "dense_region" or len(bits) != 2:
                 return None
             elif min(bits) >= 3:
@@ -609,24 +792,112 @@ def prepare_wide_factor_aot(
                 kind = "wide-matrix2" if n_qubits > 30 else "matrix2"
             ordered.append((kind, start, stop, bits))
         kinds = tuple(dict.fromkeys(kind for kind, *_ in ordered))
-        functions = wide_matrix_aot_functions(device, kinds)
+        functions = wide_matrix_aot_functions(device, kinds) if kinds else {}
         if functions is None:
+            if reordered:
+                return resolve(
+                    iter(original),
+                    prefix_length=prefix_length,
+                    prefix_function=prefix_function,
+                    partition=partition,
+                    allow_staggered=False,
+                    table_order=table_order,
+                )
             return None
 
         def execute(matrices: tuple[torch.Tensor, ...]) -> torch.Tensor:
-            state = torch.zeros(
-                (1, 1 << n_qubits), dtype=torch.complex64, device=device
-            )
-            state[0, :1].fill_(1)
+            if prefix_function is None or basis_matrices is None:
+                state = torch.zeros(
+                    (1, 1 << n_qubits), dtype=torch.complex64, device=device
+                )
+                state[0, :1].fill_(1)
+            else:
+                if table_order:
+                    leading = basis_matrices(len(table_order))
+                    host = tuple(leading[i] for i in table_order[:prefix_length])
+                    matrices = (
+                        tuple(matrices[i] for i in table_order)
+                        + matrices[len(table_order) :]
+                    )
+                else:
+                    host = basis_matrices(prefix_length)
+                state = materialize_wide_basis_prefix(
+                    prefix_function,
+                    host,
+                    layout[:prefix_length],
+                    n_qubits,
+                    device,
+                    partition=partition,
+                )
+            if reordered:
+                matrices = tuple(matrices[i] for i in reordered)
             for kind, start, stop, bits in ordered:
+                operands = matrices[start:stop]
+                if kind == "staggered":
+                    operands = (torch.stack(operands),)
                 state = launch_wide_matrix_aot(
-                    functions[kind], kind, state, matrices[start:stop], bits
+                    functions[kind], kind, state, operands, bits
                 )
             return state
 
         return execute
 
-    optimized = resolve(_factor_triple_steps(iter(steps), qubits, n_qubits, costs))
+    # At least two factor passes are replaced by a single product materialization.
+    if basis_matrices is not None:
+        prefix_length = _wide_basis_prefix_length(steps, qubits)
+        partition = None
+        if prefix_length < 8:
+            dense_length = _wide_basis_prefix_length(steps, qubits, disjoint=False)
+            partition = wide_basis_partition(qubits[:dense_length], n_qubits)
+            if partition is not None:
+                prefix_length = partition.length
+        if prefix_length >= 8:
+            prefix_function = indexed_product_aot_function(device, wide=True)
+            if prefix_function is not None:
+                if costs.independent_tables:
+                    length = _wide_basis_prefix_length(steps, qubits, disjoint=False)
+                    cut = independent_prefix(qubits[:length], n_qubits, prefix_length)
+                    if cut is not None:
+                        order, tables = cut
+                        layout = tuple(qubits[i] for i in order) + qubits[length:]
+                        packed = _factor_steps(
+                            iter(steps[tables.length :]),
+                            layout,
+                            n_qubits,
+                            costs,
+                            factor_quads=True,
+                        )
+                        early = resolve(
+                            packed,
+                            prefix_length=tables.length,
+                            prefix_function=prefix_function,
+                            partition=tables,
+                            table_order=order,
+                        )
+                        if early is not None:
+                            return early
+                suffix = _factor_steps(
+                    iter(steps[prefix_length:]),
+                    qubits,
+                    n_qubits,
+                    costs,
+                    factor_quads=True,
+                )
+                combined = resolve(
+                    suffix,
+                    prefix_length=prefix_length,
+                    prefix_function=prefix_function,
+                    partition=partition,
+                )
+                if combined is not None:
+                    return combined
+
+    schedule = tuple(
+        _factor_steps(iter(steps), qubits, n_qubits, costs, factor_quads=True)
+    )
+    optimized = resolve(iter(schedule))
+    if optimized is None and any(kind == "factor_quad" for kind, _, _ in schedule):
+        optimized = resolve(_factor_steps(iter(steps), qubits, n_qubits, costs))
     if optimized is not None or factor_triples:
         return optimized
     # Preserve the four-wire AOT first execution for older bundles.
@@ -723,10 +994,11 @@ def _calibrated_schedule_us(
             )
             assert factor is not None
             total += factor
-        elif kind == "factor_triple":
-            factor = _factor_layout_us(
-                schedule.qubits[start:end], n_qubits, costs.factor_triple
+        elif kind in {"factor_triple", "factor_quad"}:
+            timings = (
+                costs.factor_quad if kind == "factor_quad" else costs.factor_triple
             )
+            factor = _factor_layout_us(schedule.qubits[start:end], n_qubits, timings)
             assert factor is not None
             total += factor
         elif kind == "amplitude_tile":
@@ -1169,19 +1441,12 @@ def _select_runtime_tiles(
     return _automatic_tile_schedule(*args, disk)
 
 
-def _estimate_precomposed_candidate(
+def _lower_dense_regions(
     qubits: tuple[tuple[int, ...], ...],
     gate_names: tuple[str, ...],
-    n_qubits: int,
-    device: torch.device,
     regions: tuple[_DenseRegion, ...],
-    costs: CudaLaunchCosts,
-    *,
-    dense_matmul: bool = False,
-    order: tuple[int, ...] = (),
-    baseline_two_wire_layouts: frozenset[bool] = frozenset(),
-    factor_triples: bool = False,
-) -> _DenseCandidate:
+    order: tuple[int, ...],
+) -> tuple[tuple[tuple[int, ...], ...], tuple[str, ...]]:
     if order:
         qubits = tuple(qubits[index] for index in order)
         gate_names = tuple(gate_names[index] for index in order)
@@ -1196,19 +1461,42 @@ def _estimate_precomposed_candidate(
         previous = end
     lowered_wires.extend(qubits[previous:])
     lowered_names.extend(gate_names[previous:])
+    return tuple(lowered_wires), tuple(lowered_names)
+
+
+def _estimate_precomposed_candidate(
+    qubits: tuple[tuple[int, ...], ...],
+    gate_names: tuple[str, ...],
+    n_qubits: int,
+    device: torch.device,
+    regions: tuple[_DenseRegion, ...],
+    costs: CudaLaunchCosts,
+    *,
+    dense_matmul: bool = False,
+    order: tuple[int, ...] = (),
+    baseline_two_wire_layouts: frozenset[bool] = frozenset(),
+    factor_triples: bool = False,
+) -> _DenseCandidate:
+    lowered_wires, lowered_names = _lower_dense_regions(
+        qubits, gate_names, regions, order
+    )
     schedule = _select_matrix_schedule(
-        tuple(lowered_wires),
-        tuple(lowered_names),
+        lowered_wires,
+        lowered_names,
         n_qubits=n_qubits,
         cuda=True,
         gradients=False,
         device=device,
     )
     if costs.factor_pair and not dense_matmul:
-        fuse = _factor_triple_steps if factor_triples else _factor_pair_steps
-        paired_steps = tuple(
-            fuse(iter(schedule.steps), schedule.qubits, n_qubits, costs)
-        )
+        steps = iter(schedule.steps)
+        if factor_triples:
+            steps = _factor_steps(
+                steps, schedule.qubits, n_qubits, costs, factor_quads=True
+            )
+        else:
+            steps = _factor_pair_steps(steps, schedule.qubits, n_qubits, costs)
+        paired_steps = tuple(steps)
         schedule = replace(
             schedule,
             steps=paired_steps,
@@ -1419,17 +1707,17 @@ def _two_wire_matrix_layouts(
 
 
 @lru_cache(maxsize=16)
-def _estimate_wide_pair_schedule(
+def _wide_pair_candidates(
     qubits: tuple[tuple[int, ...], ...],
     gate_names: tuple[str, ...],
     n_qubits: int,
     device: torch.device,
     costs: CudaLaunchCosts,
     replaying: bool,
-) -> _DenseExecution | None:
+) -> tuple[_DenseExecution | None, _DenseExecution | None]:
     paired = _pair_local_dense_execution(qubits)
     if paired is None:
-        return None
+        return None, None
     baseline = _select_matrix_schedule(
         qubits, gate_names, n_qubits=n_qubits, cuda=True, gradients=False, device=device
     )
@@ -1453,7 +1741,36 @@ def _estimate_wide_pair_schedule(
         2 * min(costs.matrix_1q),
         replaying=replaying,
     )
-    return decisions[frozenset()].selected.execution
+    return (
+        decisions[frozenset()].selected.execution,
+        decisions[frozenset({2})].selected.execution,
+    )
+
+
+def _estimate_wide_pair_schedule(
+    qubits: tuple[tuple[int, ...], ...],
+    gate_names: tuple[str, ...],
+    n_qubits: int,
+    device: torch.device,
+    costs: CudaLaunchCosts,
+    replaying: bool,
+) -> _DenseExecution | None:
+    # Cache only cost decisions. AOT availability depends on the live hooks
+    # and bundle directory, which can change between runs of the same plan.
+    cold, offline = _wide_pair_candidates(
+        qubits, gate_names, n_qubits, device, costs, replaying
+    )
+    if cold is not None or replaying:
+        return cold
+    # Charge the disk load instead of JIT only for a complete offline schedule.
+    if offline is None:
+        return None
+    wires, names = _lower_dense_regions(
+        qubits, gate_names, offline.regions, offline.order
+    )
+    if prepare_wide_factor_aot(wires, names, n_qubits, device) is None:
+        return None
+    return offline
 
 
 def select_precomposed_regions(
@@ -1636,7 +1953,7 @@ def evolve_matrix_program(
         cuda_launch_costs(state.device, n_qubits)
         if tile_fusion is None
         and can_tile
-        and 12 <= len(qubits) <= _MAX_GATES_FOR_DIAGONAL_SEARCH
+        and _MIN_AUTO_TILE_GATES <= len(qubits) <= _MAX_GATES_FOR_DIAGONAL_SEARCH
         else None
     )
     if not _TWO_QUBIT_DIAGONALS.isdisjoint(gate_names) and _can_fuse_diagonal(
@@ -1694,10 +2011,21 @@ def evolve_matrix_program(
     if allow_inplace and not dense_matmul:
         wide_costs = cuda_wide_matrix_costs(state.device, n_qubits)
         if wide_costs is not None and wide_costs.factor_pair:
-            fuse = _factor_triple_steps if factor_triples else _factor_pair_steps
-            steps = fuse(steps, qubits, n_qubits, wide_costs)
+            if factor_triples:
+                steps = _factor_steps(
+                    steps, qubits, n_qubits, wide_costs, factor_quads=True
+                )
+            else:
+                steps = _factor_pair_steps(steps, qubits, n_qubits, wide_costs)
     for kind, start, end in steps:
-        if kind == "factor_triple":
+        if kind == "factor_quad":
+            from ..kernels.triton.statevector.factor_quad import launch_factor_quad
+
+            with torch.accelerator.device_index(state.device.index):
+                state = launch_factor_quad(
+                    state, matrices[start:end], qubits[start:end]
+                )
+        elif kind == "factor_triple":
             from ..kernels.triton.statevector.factor_triple import launch_factor_triple
 
             with torch.accelerator.device_index(state.device.index):

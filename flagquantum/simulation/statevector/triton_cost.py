@@ -33,6 +33,13 @@ class CudaLaunchCosts:
     # Four-wire factor pair by the number of consecutive active low bits.
     factor_pair: tuple[float, ...] = ()
     factor_triple: tuple[float, ...] = ()
+    # Eight-wire factor costs for zero or one active bit among the lowest three.
+    factor_quad: tuple[float, ...] = ()
+    # Offline layer schedules require separately validated layout coverage.
+    phase_layers: bool = False
+    staggered_us: float = 0
+    independent_tables: bool = False
+    full_factors: bool = False
 
     def runtime_tile_us(
         self, width: int, low_bits: int, length: int, dense_two_qubit_gates: int
@@ -118,12 +125,13 @@ _A100_SXM4_40GB: dict[int, CudaLaunchCosts] = {
 }
 
 
-def _matches_a100_profile(device: torch.device | None) -> bool:
+def _matches_profile(device: torch.device | None, model: str) -> bool:
     if (
         device is None
         or device.type != "cuda"
         or torch.__version__ != "2.13.0+cu126"
-        or torch.cuda.get_device_name(device) != "NVIDIA A100-SXM4-40GB"
+        or not torch.cuda.is_available()
+        or torch.cuda.get_device_name(device) != model
     ):
         return False
     try:
@@ -137,7 +145,9 @@ def _matches_a100_profile(device: torch.device | None) -> bool:
 def cuda_launch_costs(
     device: torch.device | None, n_qubits: int
 ) -> CudaLaunchCosts | None:
-    if n_qubits not in _A100_SXM4_40GB or not _matches_a100_profile(device):
+    if n_qubits not in _A100_SXM4_40GB or not _matches_profile(
+        device, "NVIDIA A100-SXM4-40GB"
+    ):
         return None
     return _A100_SXM4_40GB[n_qubits]
 
@@ -146,6 +156,30 @@ def cuda_launch_costs(
 # are calibrated here. The wide selector prices other one-pass steps at the
 # measured lower bound for a matrix pass and does not search their schedules.
 _A100_WIDE_MATRICES = {
+    28: CudaLaunchCosts(
+        matrix_1q=(3200, 3150),
+        matrix_2q=(3125, 3250, 3230),
+        two_local=(3160, 3580, 5150),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(3140, 3450, 5450),
+        factor_triple=(3375, 3275, 3750, 4650),
+        factor_quad=(3500, 3500),
+    ),
+    29: CudaLaunchCosts(
+        matrix_1q=(6310, 6275),
+        matrix_2q=(6230, 6480, 6440),
+        two_local=(6310, 7150, 10260),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(6250, 7000, 9200),
+        factor_triple=(6340, 6900, 6850, 8800),
+        factor_quad=(7100, 7750),
+    ),
     30: CudaLaunchCosts(
         matrix_1q=(18469, 12377),
         matrix_2q=(12463, 18859, 12867),
@@ -156,6 +190,7 @@ _A100_WIDE_MATRICES = {
         matrix_product=11,
         factor_pair=(12650, 15100, 19100),
         factor_triple=(14250, 14500, 15100, 17800),
+        factor_quad=(15000, 16500),
     ),
     31: CudaLaunchCosts(
         matrix_1q=(37846, 24705),
@@ -167,14 +202,169 @@ _A100_WIDE_MATRICES = {
         matrix_product=11,
         factor_pair=(25300, 30200, 38200),
         factor_triple=(26900, 28500, 29800, 35300),
+        factor_quad=(30300, 33700),
     ),
 }
 
 
-@lru_cache(maxsize=8)
+# Run python -m benchmarks.statevector_triton_factor_calibration N on H800.
+# Each entry is the median across three layouts in the same address-bit bucket.
+_H800_WIDE_MATRICES = {
+    # At 22-24 wires compact branch launches can cost more than the
+    # full-state passes they replace. Enable graph cuts starting at 25.
+    22: CudaLaunchCosts(
+        full_factors=True,
+        phase_layers=True,
+        matrix_1q=(52, 51),
+        matrix_2q=(35, 52, 51),
+        two_local=(44, 53, 72),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(36, 46, 64),
+        factor_triple=(41, 44, 46, 52),
+        factor_quad=(46, 50),
+    ),
+    23: CudaLaunchCosts(
+        full_factors=True,
+        phase_layers=True,
+        matrix_1q=(91, 91),
+        matrix_2q=(58, 91, 91),
+        two_local=(63, 84, 124),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(59, 66, 109),
+        factor_triple=(67, 77, 80, 107),
+        factor_quad=(70, 78),
+    ),
+    24: CudaLaunchCosts(
+        full_factors=True,
+        phase_layers=True,
+        matrix_1q=(170, 169),
+        matrix_2q=(102, 170, 170),
+        two_local=(107, 150, 228),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(103, 140, 197),
+        factor_triple=(113, 119, 135, 165),
+        factor_quad=(120, 133),
+    ),
+    25: CudaLaunchCosts(
+        full_factors=True,
+        independent_tables=True,
+        phase_layers=True,
+        matrix_1q=(327, 327),
+        matrix_2q=(190, 327, 327),
+        two_local=(197, 281, 438),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(191, 232, 395),
+        factor_triple=(209, 244, 255, 396),
+        factor_quad=(221, 215),
+    ),
+    26: CudaLaunchCosts(
+        full_factors=True,
+        independent_tables=True,
+        phase_layers=True,
+        matrix_1q=(642, 642),
+        matrix_2q=(367, 642, 642),
+        two_local=(374, 542, 859),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(367, 526, 742),
+        factor_triple=(420, 471, 494, 604),
+        factor_quad=(417, 468),
+    ),
+    27: CudaLaunchCosts(
+        full_factors=True,
+        independent_tables=True,
+        phase_layers=True,
+        matrix_1q=(1272, 1272),
+        matrix_2q=(720, 1278, 1274),
+        two_local=(730, 1068, 1692),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(723, 925, 1423),
+        factor_triple=(794, 890, 1017, 1200),
+        factor_quad=(821, 791),
+    ),
+    28: CudaLaunchCosts(
+        independent_tables=True,
+        phase_layers=True,
+        staggered_us=3240,
+        matrix_1q=(2534, 2545),
+        matrix_2q=(1438, 2536, 2536),
+        two_local=(1457, 2116, 3364),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=13,
+        factor_pair=(1433, 1827, 3532),
+        factor_triple=(1640, 1699, 1851, 2812),
+        factor_quad=(1576, 1549),
+    ),
+    29: CudaLaunchCosts(
+        independent_tables=True,
+        phase_layers=True,
+        matrix_1q=(5055, 5056),
+        matrix_2q=(2859, 5058, 5058),
+        two_local=(2887, 4201, 6707),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(2859, 3760, 5665),
+        factor_triple=(3110, 3311, 3748, 4711),
+        factor_quad=(3142, 3587),
+    ),
+    30: CudaLaunchCosts(
+        independent_tables=True,
+        phase_layers=True,
+        matrix_1q=(10102, 10103),
+        matrix_2q=(5673, 10103, 10104),
+        two_local=(5705, 8381, 13390),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(5679, 7106, 11449),
+        factor_triple=(6389, 7244, 8122, 9413),
+        factor_quad=(6264, 6841),
+    ),
+    31: CudaLaunchCosts(
+        matrix_1q=(11940, 11628),
+        matrix_2q=(11334, 12325, 12306),
+        two_local=(11364, 17306, 26152),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=13,
+        factor_pair=(11400, 15740, 23264),
+        factor_triple=(12878, 13559, 14575, 22742),
+        factor_quad=(12726, 13565),
+    ),
+}
+
+
+@lru_cache(maxsize=16)
 def cuda_wide_matrix_costs(
     device: torch.device, n_qubits: int
 ) -> CudaLaunchCosts | None:
-    if n_qubits not in _A100_WIDE_MATRICES or not _matches_a100_profile(device):
-        return None
-    return _A100_WIDE_MATRICES[n_qubits]
+    if n_qubits in _A100_WIDE_MATRICES and _matches_profile(
+        device, "NVIDIA A100-SXM4-40GB"
+    ):
+        return _A100_WIDE_MATRICES[n_qubits]
+    if n_qubits in _H800_WIDE_MATRICES and _matches_profile(device, "NVIDIA H800"):
+        return _H800_WIDE_MATRICES[n_qubits]
+    return None

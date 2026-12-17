@@ -218,6 +218,69 @@ result = fq.run(circuit, options=options)
 assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
 ```
 
+The Linux x86_64 release wheel includes precompiled statevector kernels for
+NVIDIA A100-SXM4-40GB (SM80), H800 and H100 80GB HBM3 (SM90) with upstream
+Triton 3.7.1. The CUDA route loads compatible kernels automatically, including
+fused kernels when the planner selects them.
+No local build or kernel directory setting is needed. Other devices, unsupported
+schedules and source installations can still use Triton JIT. CUDA initialization
+and circuit planning still contribute to the first call. For 28–31 qubits, the planner
+uses separate launch timings for A100-SXM4-40GB and H800 with PyTorch
+2.13.0+cu126 and Triton 3.7.1. It considers the physical bit positions and
+available memory before grouping disjoint two-qubit operations. H100 does
+not reuse the H800 cost model.
+
+On H800, the CUDA route can fuse scalar controlled phases with a subsequent
+one-qubit operation and combine RZZ layers with independent rotation groups
+at 28–30 qubits. At 28 qubits it also compares staggered layers of adjacent
+pairs against the cost of separate launches.
+
+For 28–30 qubits initialized to zero on H800, the planner also looks for
+two independent groups of up to 16 qubits each. In circuits such as
+Brickwork, it can move local gates ahead of the first interaction between
+groups while preserving gate order on every qubit. It evolves each group
+on the CPU and combines the results on the GPU before applying the remaining
+gates. Repeated runs can reuse the small vectors when the gates and their
+parameters match. These optimizations are automatic with matching precompiled
+kernels. Unsupported layouts use the existing schedule.
+
+For scalar circuits on the same 28–30 qubit H800 profile, two-qubit CX,
+CZ and RXX gates may connect arbitrary pairs of wires. The planner weights each
+edge by gate count and searches for a split with up to 16 wires per side.
+It checks the original order, a spectral ordering and clusters grown from
+each wire. Nearest-neighbor chains retain a direct scan. This bounded search
+can miss a useful partition.
+
+The planner considers 128–1,200 instructions. For n qubits it first tries
+a whole-circuit split with at least 3n two-qubit gates, at most 11 crossings
+and at most 24 full-state operations before fusion. If the graph has no
+eligible cut or there are fewer than 3n two-qubit gates, a second search
+can handle dense matching layers with at least 2n two-qubit gates in total.
+
+For these layers the planner compares partitions of the first two through
+five complete matchings. It follows dependencies beyond each window to
+estimate how many operations can run on compact states. The savings estimate
+charges for restoring wire order and contracting the product terms. This
+heuristic can reject all candidates.
+
+Precompiled Triton kernels evolve the two factors on the GPU, expanding up
+to eight crossing gates into at most 256 product terms without truncation.
+A complex64 PyTorch matrix multiply sums the terms once. Subsequent gates
+operate on the entangled full state. The planner combines updates on the
+same pair when no intervening gate touches either wire. It can also fold
+a final single-qubit gate into the last pair touching that qubit.
+For long suffixes the planner looks ahead up to 16 operations and compares
+disjoint four-gate groups against the original schedule using calibrated
+launch costs. The SM90 precompiled four-gate kernel processes two factors
+at a time and transposes the tile between pairs. A final permutation
+restores logical wire order when needed. Missing kernels, insufficient
+memory or reduced matrix multiplication precision retain the existing path.
+
+For a single-GPU process on a multi-GPU host, use the scheduler's device mask
+or set `CUDA_VISIBLE_DEVICES` before starting Python if you control the device
+allocation. A single visible GPU is addressed as `cuda:0` inside the process.
+FlagQuantum leaves the process's device visibility unchanged.
+
 From a source checkout, run
 `python -m examples.simulation.routes.triton_cuda_statevector --device cuda:0`
 to verify the forward result, gradient, SGD update and serialized plan replay.

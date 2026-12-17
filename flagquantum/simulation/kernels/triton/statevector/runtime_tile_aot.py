@@ -1,4 +1,4 @@
-"""Load and launch optional offline SM80 Triton statevector kernels."""
+"""Load and launch optional offline Triton statevector kernels."""
 
 from __future__ import annotations
 
@@ -35,6 +35,12 @@ EXPANSION_BLOCK = 512
 WIDE_MATRIX_BLOCK = 128
 FACTOR_TRIPLE_BLOCK = 16
 FACTOR_TRIPLE_SHARED = 8192
+FACTOR_QUAD_BLOCK = 8
+_FACTOR_SHARED = {
+    "staggered": 8192,
+    "factor-triple": FACTOR_TRIPLE_SHARED,
+    "factor-quad": 8192,
+}
 TRITON_VERSION = "3.7.1"
 _module_lock = Lock()
 ArtifactKind = Literal[
@@ -46,16 +52,25 @@ ArtifactKind = Literal[
     "matrix1",
     "matrix2",
     "product-prefix",
+    "wide-product-prefix",
     "product-expansion",
+    "phase-rotation",
+    "parity-phases",
+    "staggered",
     "factor-pair",
     "factor-triple",
+    "factor-quad",
     "grouped-matrix",
     "wide-matrix1",
     "wide-matrix2",
 ]
 WideArtifactKind = Literal[
+    "phase-rotation",
+    "parity-phases",
+    "staggered",
     "factor-pair",
     "factor-triple",
+    "factor-quad",
     "grouped-matrix",
     "wide-matrix1",
     "wide-matrix2",
@@ -76,14 +91,24 @@ _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
         THREADS,
         0,
     ),
+    "wide-product-prefix": (
+        "wide_product_prefix_sm80",
+        "_materialize_wide_indexed_product",
+        THREADS,
+        0,
+    ),
     "product-expansion": (
         "product_expansion_sm80",
         "_expand_indexed_state",
         THREADS,
         0,
     ),
+    "phase-rotation": ("phase_rotation_sm80", "_phase_rotation", THREADS, 1),
+    "parity-phases": ("parity_phases_sm80", "_parity_phases", THREADS, 2),
+    "staggered": ("staggered_sm80", "_staggered_factors", THREADS, 8),
     "factor-pair": ("factor_pair_sm80", "_apply_factor_pair", THREADS, 4),
     "factor-triple": ("factor_triple_sm80", "_apply_factor_triple", THREADS, 6),
+    "factor-quad": ("factor_quad_sm80", "_apply_factor_quad", THREADS, 8),
     "grouped-matrix": ("grouped_matrix_sm80", "apply_grouped_matrix", THREADS, 2),
     "wide-matrix1": ("wide_matrix_sm80_w1", "_apply_wide_small_matrix", THREADS, 1),
     "wide-matrix2": ("wide_matrix_sm80_w2", "_apply_wide_small_matrix", THREADS, 2),
@@ -114,18 +139,31 @@ def _artifact_present(directory: Path, name: str) -> bool:
     return (directory / f"{name}.json").is_file()
 
 
+def _artifact_name(kind: ArtifactKind, arch: int) -> str:
+    return _ARTIFACTS[kind][0].replace("sm80", f"sm{arch}")
+
+
 def _identity(
-    source_key: str, *, kind: ArtifactKind = "runtime", source_file: bool = False
+    source_key: str,
+    *,
+    kind: ArtifactKind = "runtime",
+    source_file: bool = False,
+    arch: int = 80,
 ) -> dict[str, str | int]:
     _, kernel, threads, width = _ARTIFACTS[kind]
     return {
         "abi": 1,
-        "target": "sm80",
+        "target": f"sm{arch}",
         "block": {
             "product-prefix": PRODUCT_BLOCK,
+            "wide-product-prefix": PRODUCT_BLOCK,
             "product-expansion": EXPANSION_BLOCK,
+            "phase-rotation": 256,
+            "parity-phases": 256,
+            "staggered": FACTOR_QUAD_BLOCK,
             "factor-pair": WIDE_MATRIX_BLOCK,
             "factor-triple": FACTOR_TRIPLE_BLOCK,
+            "factor-quad": FACTOR_QUAD_BLOCK,
             "grouped-matrix": WIDE_MATRIX_BLOCK,
             "wide-matrix1": WIDE_MATRIX_BLOCK,
             "wide-matrix2": WIDE_MATRIX_BLOCK,
@@ -134,7 +172,7 @@ def _identity(
         "width": width,
         "kernel": kernel,
         "triton": TRITON_VERSION,
-        **({"shared_bytes": FACTOR_TRIPLE_SHARED} if kind == "factor-triple" else {}),
+        **({"shared_bytes": _FACTOR_SHARED[kind]} if kind in _FACTOR_SHARED else {}),
         ("source_sha256" if source_file else "source_key"): source_key,
     }
 
@@ -146,15 +184,16 @@ def _read_binary(
     *,
     kind: ArtifactKind = "runtime",
     source_file: bool = False,
+    arch: int = 80,
 ) -> bytes | None:
-    name = _ARTIFACTS[kind][0]
+    name = _artifact_name(kind, arch)
     try:
         manifest = json.loads((directory / f"{name}.json").read_text())
         binary = (directory / f"{name}.cubin").read_bytes()
     except (OSError, ValueError):
         return None
     if manifest != {
-        **_identity(source_key, kind=kind, source_file=source_file),
+        **_identity(source_key, arch=arch, kind=kind, source_file=source_file),
         "sha256": hashlib.sha256(binary).hexdigest(),
     }:
         return None
@@ -233,12 +272,19 @@ def _artifact_directory(override: str | None) -> Path:
     return Path(override) if override else Path(__file__).with_name("_cuda_aot")
 
 
-def _supports_sm80(device: torch.device) -> bool:
+def _device_arch(device: torch.device) -> int | None:
+    if device.type != "cuda":
+        return None
     properties = torch.cuda.get_device_properties(device)
-    return properties.name == "NVIDIA A100-SXM4-40GB" and (
-        properties.major,
-        properties.minor,
-    ) == (8, 0)
+    capability = (properties.major, properties.minor)
+    if capability == (8, 0) and properties.name == "NVIDIA A100-SXM4-40GB":
+        return 80
+    if capability == (9, 0) and properties.name in {
+        "NVIDIA H800",
+        "NVIDIA H100 80GB HBM3",
+    }:
+        return 90
+    return None
 
 
 def _triton_allows_aot() -> bool:
@@ -267,13 +313,13 @@ def _triton_allows_aot() -> bool:
 
 @lru_cache(maxsize=8)
 def _source_verified_matrices(
-    directory: Path, kinds: tuple[ArtifactKind, ...]
+    directory: Path, kinds: tuple[ArtifactKind, ...], arch: int
 ) -> tuple[bytes | None, ...]:
     digest = _small_matrix_source_digest()
     return tuple(
         None
         if digest is None
-        else _read_binary(directory, digest, kind=kind, source_file=True)
+        else _read_binary(directory, digest, kind=kind, source_file=True, arch=arch)
         for kind in kinds
     )
 
@@ -291,15 +337,16 @@ def small_matrix_aot_functions(
     kinds: tuple[ArtifactKind, ...] = tuple(
         "matrix1" if width == 1 else "matrix2" for width in widths
     )
+    arch = _device_arch(device)
+    if arch is None:
+        return None
     directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
-    if (
-        not all(_artifact_present(directory, _ARTIFACTS[kind][0]) for kind in kinds)
-        or not _supports_sm80(device)
-        or any(key in os.environ for key in _TRITON_JIT_ENV)
-    ):
+    if not all(
+        _artifact_present(directory, _artifact_name(kind, arch)) for kind in kinds
+    ) or any(key in os.environ for key in _TRITON_JIT_ENV):
         return None
 
-    candidates = _source_verified_matrices(directory, kinds)
+    candidates = _source_verified_matrices(directory, kinds, arch)
     if not (
         all(binary is not None for binary in candidates) and _can_skip_triton_import()
     ):
@@ -314,7 +361,9 @@ def small_matrix_aot_functions(
         candidates = tuple(
             binary
             if binary is not None
-            else _read_binary(directory, _apply_small_matrix.cache_key, kind=kind)
+            else _read_binary(
+                directory, _apply_small_matrix.cache_key, kind=kind, arch=arch
+            )
             for kind, binary in zip(kinds, candidates, strict=True)
         )
 
@@ -334,17 +383,19 @@ def small_matrix_aot_functions(
 def runtime_tile_aot_function(
     device: torch.device, width: int, *, kind: ArtifactKind = "runtime"
 ) -> ct.c_void_p | None:
-    name, symbol, _, artifact_width = _ARTIFACTS[kind]
+    _, symbol, _, artifact_width = _ARTIFACTS[kind]
     if device.type != "cuda" or width != artifact_width:
         return None
     if width < 3:
         functions = small_matrix_aot_functions(device, (width,))
         return None if functions is None else functions[width]
 
+    arch = _device_arch(device)
+    if arch is None:
+        return None
     directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
     if (
-        not _artifact_present(directory, name)
-        or not _supports_sm80(device)
+        not _artifact_present(directory, _artifact_name(kind, arch))
         or not _triton_allows_aot()
     ):
         return None
@@ -375,7 +426,7 @@ def runtime_tile_aot_function(
         }[kind]
     if _apply_runtime_amplitude_tile.pre_run_hooks or kernel.pre_run_hooks:
         return None
-    binary = _read_binary(directory, kernel.cache_key, kind=kind)
+    binary = _read_binary(directory, kernel.cache_key, kind=kind, arch=arch)
     if binary is None:
         return None
     functions = _load_on_device(device, ((binary, symbol),))
@@ -410,28 +461,38 @@ def _load_on_device(
 def wide_matrix_aot_functions(
     device: torch.device, kinds: tuple[WideArtifactKind, ...]
 ) -> dict[WideArtifactKind, ct.c_void_p] | None:
+    arch = _device_arch(device)
+    if arch is None:
+        return None
     directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
     if (
         device.type != "cuda"
         or not kinds
-        or not all(_artifact_present(directory, _ARTIFACTS[kind][0]) for kind in kinds)
-        or not _supports_sm80(device)
+        or not all(
+            _artifact_present(directory, _artifact_name(kind, arch)) for kind in kinds
+        )
         or any(key in os.environ for key in _TRITON_JIT_ENV)
         or not _triton_allows_aot()
     ):
         return None
 
     from .factor_pair import _apply_factor_pair
+    from .factor_quad import _apply_factor_quad
     from .factor_triple import _apply_factor_triple
     from .grouped_matrix import apply_grouped_matrix
+    from .layers import _parity_phases, _phase_rotation, _staggered_factors
     from .program import _apply_matrix, _apply_wide_small_matrix
     from .small_matrix import _apply_small_matrix
 
     if _apply_matrix.pre_run_hooks:
         return None
     kernels = {
+        "phase-rotation": _phase_rotation,
+        "parity-phases": _parity_phases,
+        "staggered": _staggered_factors,
         "factor-pair": _apply_factor_pair,
         "factor-triple": _apply_factor_triple,
+        "factor-quad": _apply_factor_quad,
         "grouped-matrix": apply_grouped_matrix,
         "wide-matrix1": _apply_wide_small_matrix,
         "wide-matrix2": _apply_wide_small_matrix,
@@ -447,7 +508,9 @@ def wide_matrix_aot_functions(
         source = _small_matrix_source_digest() if source_file else kernel.cache_key
         if source is None:
             return None
-        binary = _read_binary(directory, source, kind=kind, source_file=source_file)
+        binary = _read_binary(
+            directory, source, kind=kind, source_file=source_file, arch=arch
+        )
         if binary is None:
             return None
         binaries.append((binary, _ARTIFACTS[kind][1]))
@@ -464,8 +527,37 @@ def launch_wide_matrix_aot(
 ) -> torch.Tensor:
     size = state.numel()
     output = torch.empty_like(state)
-    if kind in {"matrix1", "matrix2"}:
+    if kind in {"phase-rotation", "parity-phases", "staggered"}:
+        groups = (
+            size
+            // {
+                "phase-rotation": 512,
+                "parity-phases": 256,
+                "staggered": 256 * FACTOR_QUAD_BLOCK,
+            }[kind]
+        )
+        _launch(
+            function,
+            (state, *matrices, output),
+            bits,
+            groups,
+            THREADS,
+            shared_bytes=_FACTOR_SHARED.get(kind, 0),
+        )
+    elif kind in {"matrix1", "matrix2"}:
         launch_small_matrix_aot(function, state, matrices[0], output, bits)
+    elif kind == "factor-quad":
+        from .factor_quad import pack_quad_bits
+
+        groups = size // 256
+        _launch(
+            function,
+            (state, *matrices, output),
+            (groups, *pack_quad_bits(bits)),
+            groups // FACTOR_QUAD_BLOCK,
+            THREADS,
+            shared_bytes=_FACTOR_SHARED[kind],
+        )
     elif kind == "factor-triple":
         from .factor_triple import pack_factor_bits
 
@@ -495,8 +587,12 @@ def launch_wide_matrix_aot(
     return output
 
 
-def indexed_product_aot_function(device: torch.device) -> int | None:
-    return _product_aot_function(device, "product-prefix")
+def indexed_product_aot_function(
+    device: torch.device, *, wide: bool = False
+) -> int | None:
+    return _product_aot_function(
+        device, "wide-product-prefix" if wide else "product-prefix"
+    )
 
 
 def product_expansion_aot_function(device: torch.device) -> int | None:
@@ -504,29 +600,36 @@ def product_expansion_aot_function(device: torch.device) -> int | None:
 
 
 def _product_aot_function(
-    device: torch.device, kind: Literal["product-prefix", "product-expansion"]
+    device: torch.device,
+    kind: Literal["product-prefix", "wide-product-prefix", "product-expansion"],
 ) -> int | None:
-    name, symbol, _, _ = _ARTIFACTS[kind]
+    _, symbol, _, _ = _ARTIFACTS[kind]
+    arch = _device_arch(device)
+    if arch is None:
+        return None
     directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
     if (
         device.type != "cuda"
-        or not _artifact_present(directory, name)
-        or not _supports_sm80(device)
+        or not _artifact_present(directory, _artifact_name(kind, arch))
         or any(key in os.environ for key in _TRITON_JIT_ENV)
         or not _triton_allows_aot()
     ):
         return None
 
-    from .product_prefix import _expand_indexed_state, _materialize_indexed_product
-
-    kernel = (
-        _materialize_indexed_product
-        if kind == "product-prefix"
-        else _expand_indexed_state
+    from .product_prefix import (
+        _expand_indexed_state,
+        _materialize_indexed_product,
+        _materialize_wide_indexed_product,
     )
+
+    kernel = {
+        "product-prefix": _materialize_indexed_product,
+        "wide-product-prefix": _materialize_wide_indexed_product,
+        "product-expansion": _expand_indexed_state,
+    }[kind]
     if kernel.pre_run_hooks:
         return None
-    binary = _read_binary(directory, kernel.cache_key, kind=kind)
+    binary = _read_binary(directory, kernel.cache_key, kind=kind, arch=arch)
     if binary is None:
         return None
     functions = _load_on_device(device, ((binary, symbol),))

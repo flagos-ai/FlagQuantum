@@ -212,6 +212,8 @@ exclude = [
 [tool.setuptools.package-data]
 flagquantum = [
     "py.typed",
+    "simulation/kernels/triton/statevector/_cuda_aot/*.json",
+    "simulation/kernels/triton/statevector/_cuda_aot/*.cubin",
     "core/*.pyi",
     "drawer/tex/*.sty",
     "drawer/tex/*.tex",

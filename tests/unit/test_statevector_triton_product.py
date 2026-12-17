@@ -19,9 +19,81 @@ from flagquantum.simulation.statevector.triton_product import (
     prepare_product_prefix,
     prepare_product_subsystem,
     product_prefix_word,
+    wide_basis_partition,
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_connected_wide_prefix_stops_before_merging_large_components() -> None:
+    groups = ((0, 4, 8, 12, 16), (1, 5, 9, 13, 17), (2, 6, 10, 14, 18))
+    regions = tuple(
+        pair for group in groups for pair in zip(group[:-1], group[1:], strict=True)
+    )
+    bridge = (groups[0][-1], groups[1][0])
+    partition = wide_basis_partition((*regions, bridge, (24, 25)), 30)
+    assert partition is not None
+    assert partition.length == len(regions)
+    for group in groups:
+        assert group in partition.groups
+    assert sum(len(partition.groups[i]) for i in partition.left) <= 16
+    assert (
+        sum(
+            len(group)
+            for i, group in enumerate(partition.groups)
+            if i not in partition.left
+        )
+        <= 16
+    )
+    assert wide_basis_partition(tuple((i, i + 1) for i in range(20)), 30) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize("connected", [False, True])
+def test_wide_basis_prefix_preserves_pair_order_and_zero_spectators(connected) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+        indexed_product_aot_function,
+    )
+    from flagquantum.simulation.statevector.triton_product import (
+        materialize_wide_basis_prefix,
+    )
+
+    device = torch.device("cuda:0")
+    function = indexed_product_aot_function(device, wide=True)
+    if function is None:
+        pytest.skip("requires a compatible wide indexed product artifact")
+    n_qubits = 17
+    pairs = ((16, 1), (2, 9), (11, 0), (7, 5), (6, 3), (10, 8), (12, 13), (4, 15))
+    partition = None
+    if connected:
+        pairs += ((0, 16), (5, 6), (7, 1), (16, 11))
+        partition = wide_basis_partition(pairs, n_qubits)
+        assert partition is not None
+        assert partition.length == len(pairs)
+    rng = torch.Generator().manual_seed(875)
+    matrices = tuple(
+        (torch.randn((len(pairs), 4, 4), generator=rng, dtype=torch.complex64) / 2).to(
+            device
+        )
+    )
+    expected = torch.zeros((1, 1 << n_qubits), dtype=torch.complex64, device=device)
+    expected[0, 0] = 1
+    for matrix, pair in zip(matrices, pairs, strict=True):
+        expected = launch_matrix(expected, matrix, pair)
+    actual = materialize_wide_basis_prefix(
+        function,
+        tuple(matrix.cpu() for matrix in matrices),
+        pairs,
+        n_qubits,
+        device,
+        partition=partition,
+    )
+    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
 
 
 def test_absorb_only_complete_leading_dense_regions() -> None:

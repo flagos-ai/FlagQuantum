@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import torch
 
@@ -11,9 +11,13 @@ from flagquantum.compute.local.pytorch import cuda_stream_is_capturing
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.provenance import require_nvidia_triton_target
-from flagquantum.simulation.statevector.triton_cost import cuda_launch_costs
+from flagquantum.simulation.statevector.triton_cost import (
+    cuda_launch_costs,
+    cuda_wide_matrix_costs,
+)
 from flagquantum.simulation.statevector.triton_dense import (
     PRECOMPOSED_GATE,
+    dense_basis_matrices,
     prepare_dense_instructions,
 )
 from flagquantum.simulation.statevector.triton_product import (
@@ -123,6 +127,32 @@ def execute_local_triton(
     # Replay is supplied only for a sealed scalar program. Cached operands are
     # immutable, and every execution materializes its own output on its stream.
     instructions = program.instructions
+    if (
+        dense_fusion
+        and product_prefix
+        and not capturing
+        and dtype == torch.complex64
+        and target.type == "cuda"
+        and (profile := cuda_wide_matrix_costs(target, program.n_wires)) is not None
+        and profile.phase_layers
+    ):
+        from flagquantum.simulation.statevector.triton_cut import (
+            try_cut,
+            try_full_factors,
+        )
+        from flagquantum.simulation.statevector.triton_layers import try_layers
+
+        if profile.independent_tables:
+            cut = try_cut(instructions, program.n_wires, target)
+            if cut is not None:
+                return cut
+        layered = try_layers(instructions, program.n_wires, target)
+        if layered is not None:
+            return layered
+        if profile.full_factors:
+            fused = try_full_factors(instructions, program.n_wires, target)
+            if fused is not None:
+                return fused
     initial_product = None
     prefix: ProductWord = ()
     if (
@@ -146,6 +176,8 @@ def execute_local_triton(
                     if replay is not None:
                         replay[target] = _PreparedTritonReplay(subsystem)
                     return result
+    basis_matrices = None
+    wide_profile = False
     positions: frozenset[int] = frozenset()
     dense_matmul = False
     if (
@@ -176,6 +208,9 @@ def execute_local_triton(
                         for start, stop, wires in regions
                         if start >= consumed
                     )
+            wide_profile = cuda_wide_matrix_costs(target, program.n_wires) is not None
+            if wide_profile and not prefix and not dense_matmul:
+                basis_matrices = partial(dense_basis_matrices, instructions, regions)
             instructions, positions = prepare_dense_instructions(
                 instructions, regions, target
             )
@@ -198,12 +233,17 @@ def execute_local_triton(
         not capturing
         and not dense_matmul
         and dtype == torch.complex64
-        and program.n_wires in (30, 31)
+        and wide_profile
         and initial_product is None
         and positions
     ):
         wide_aot = prepare_wide_factor_aot(
-            qubits, names, program.n_wires, target, factor_triples=replaying
+            qubits,
+            names,
+            program.n_wires,
+            target,
+            factor_triples=replaying,
+            basis_matrices=basis_matrices,
         )
     # CUDA BLAS and offline kernels do not use the Triton CUDA launcher.
     dense_offline = False

@@ -311,14 +311,14 @@ kernels. The generic matrix path uses 64-bit amplitude indexing above
 30 qubits. Controlled-phase gates also participate in the dependency-aware
 diagonal regions used for CUDA statevector simulation.
 
-On a calibrated 30- or 31-qubit A100 route, the planner also prices pair-only
+On the calibrated 28- to 31-qubit A100 route, the planner also prices pair-only
 fusion using measured matrix and paired unary launch costs. It checks that
 two state buffers fit before selecting the plan. The grouped CUDA kernel
 loads four amplitudes per group and shares those loads across four outputs.
 The 31-qubit runtime kernels use 64-bit addressing. A sealed plan that has
 already executed may amortize a two-wire JIT launch over repeated execution.
 
-An eager 30- or 31-qubit plan can execute consecutive, disjoint two-wire
+An eager 28- to 31-qubit plan can execute consecutive, disjoint two-wire
 regions in one factorized CUDA update. The kernel loads each group of 16
 amplitudes and applies two separate 4×4 matrices. The calibrated selector
 compares the fused layout with the two individual passes. Layouts with
@@ -328,14 +328,37 @@ grouped two-wire updates, and remaining single one- and two-wire updates.
 The executor resolves every kernel used by the plan before allocating the
 state. A missing or incompatible artifact selects the existing JIT route.
 
-Repeated execution of a sealed 30- or 31-qubit plan can use six-wire
+Repeated execution of a sealed 28- to 31-qubit plan can use six-wire
 updates. These fuse three consecutive two-wire regions with disjoint
 operands. The selector compares measured one-, two-, and three-region
 costs over the remaining sequence. A matching six-wire artifact in the
 wide-matrices bundle also supports the first execution. Older bundles can
 use four-wire AOT on the first execution and compile the reusable six-wire
 runtime kernel when a later execution selects it.
-The A100-SXM4-40GB route uses them for a complete ordinary matrix schedule
+The current bundle adds eight-wire updates. These apply four disjoint 4×4
+matrices to groups of 256 amplitudes, reusing the loaded amplitudes across
+all four factors. The measured A100 cost table covers layouts with at most
+one active bit among the three lowest index bits. The selector compares
+unfused two-wire regions and four-, six-, and eight-wire updates across the
+plan. A bundle without the eight-wire artifact can still execute the
+previous six-wire offline schedule. Without matching offline kernels,
+repeated execution can use the runtime eight-wire kernel when the weighted
+schedule selects it.
+
+For an eager 28- to 31-qubit execution from the zero state, the
+wide-matrices bundle can initialize the state from a prefix of at least
+eight precomposed two-wire regions. Disjoint regions contribute their
+first columns directly. If the disjoint prefix is too short, the planner
+can evaluate overlapping regions in independent connected components
+of up to eight wires. It stops before joining components that exceed
+that limit or can no longer fit within two 16-wire tables. The executor
+writes the full state once, with untouched wires initialized to zero.
+It verifies the initializer and the remaining offline kernels before
+choosing the prefix route. Existing bundles can execute the original
+schedule when they lack the initializer.
+
+For small circuits, the A100-SXM4-40GB route uses the small-matrix artifacts
+for a complete ordinary matrix schedule
 of at most 11 gates on at most 12 qubits. A missing or incompatible
 artifact for any required width, matrix gradients, and CUDA graph capture
 use the existing JIT route. The artifacts bypass Triton's JIT cache lookup,

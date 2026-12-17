@@ -18,22 +18,82 @@ from .amplitude_tile import (
 )
 from .runtime_tile_aot import (
     _ARTIFACTS,
+    _FACTOR_SHARED,
     BLOCK,
     EXPANSION_BLOCK,
+    FACTOR_QUAD_BLOCK,
     FACTOR_TRIPLE_BLOCK,
-    FACTOR_TRIPLE_SHARED,
     PRODUCT_BLOCK,
     TRITON_VERSION,
     WIDE_MATRIX_BLOCK,
     ArtifactKind,
+    _artifact_name,
     _identity,
     _small_matrix_source_digest,
 )
 
 
-def _build_artifact(directory: Path, kind: ArtifactKind) -> None:
-    name, symbol, threads, width = _ARTIFACTS[kind]
-    if kind == "factor-triple":
+def _build_artifact(
+    directory: Path, kind: ArtifactKind, *, cross_compile: bool = False
+) -> None:
+    _, _, threads, width = _ARTIFACTS[kind]
+    if kind == "phase-rotation":
+        from .layers import _phase_rotation
+
+        kernel = _phase_rotation
+        compiled = kernel.warmup(
+            torch.uint64,
+            torch.uint64,
+            torch.float32,
+            torch.uint64,
+            3,
+            13,
+            block=256,
+            grid=(1,),
+            num_warps=4,
+        )
+        expected = ["u64"] * 4 + ["u32"] * 2 + ["u64"] * 2
+    elif kind == "parity-phases":
+        from .layers import _parity_phases
+
+        kernel = _parity_phases
+        compiled = kernel.warmup(
+            torch.uint64, torch.float32, torch.uint64, block=256, grid=(1,), num_warps=4
+        )
+        expected = ["u64"] * 5
+    elif kind == "staggered":
+        from .layers import _staggered_factors
+
+        kernel = _staggered_factors
+        compiled = kernel.warmup(
+            torch.uint64,
+            torch.float32,
+            torch.uint64,
+            3,
+            block=FACTOR_QUAD_BLOCK,
+            grid=(1,),
+            num_warps=4,
+        )
+        expected = ["u64"] * 3 + ["u32"] + ["u64"] * 2
+    elif kind == "factor-quad":
+        from .factor_quad import _apply_factor_quad, pack_quad_bits
+
+        kernel = _apply_factor_quad
+        quad_args = (
+            torch.uint64,
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            torch.uint64,
+            1 << 23,
+            *pack_quad_bits((23, 7, 19, 11, 5, 3, 24, 13)),
+        )
+        compiled = kernel.warmup(
+            *quad_args, block=FACTOR_QUAD_BLOCK, grid=(1,), num_warps=threads // 32
+        )
+        expected = ["u64"] * 6 + ["u32"] * 5 + ["u64"] * 2
+    elif kind == "factor-triple":
         from .factor_triple import _apply_factor_triple, pack_factor_bits
 
         kernel = _apply_factor_triple
@@ -119,10 +179,17 @@ def _build_artifact(directory: Path, kind: ArtifactKind) -> None:
             num_warps=threads // 32,
         )
         expected = ["u64"] * 3 + ["u32"] + ["u64"] * 2
-    elif kind == "product-prefix":
-        from .product_prefix import _materialize_indexed_product
+    elif kind in {"product-prefix", "wide-product-prefix"}:
+        from .product_prefix import (
+            _materialize_indexed_product,
+            _materialize_wide_indexed_product,
+        )
 
-        kernel = _materialize_indexed_product
+        kernel = (
+            _materialize_wide_indexed_product
+            if kind == "wide-product-prefix"
+            else _materialize_indexed_product
+        )
         compiled = kernel.warmup(
             torch.float32,
             torch.float32,
@@ -199,32 +266,64 @@ def _build_artifact(directory: Path, kind: ArtifactKind) -> None:
             grid=(1,),
         )
         expected = ["u64"] * 4 + ["u32"] * 4 + ["u64"] * 2
+    _write_artifact(directory, kind, kernel.cache_key, compiled, expected, 80)
+    if cross_compile:
+        from triton.backends.compiler import GPUTarget
+
+        if kind == "factor-quad":
+            compiled = kernel.warmup(
+                *quad_args,
+                block=FACTOR_QUAD_BLOCK,
+                grid=(1,),
+                num_warps=threads // 32,
+                hopper_tile=True,
+            )
+        hopper = triton.compile(
+            compiled.src,
+            target=GPUTarget("cuda", 90, 32),
+            options={"num_warps": threads // 32},
+        )
+        _write_artifact(directory, kind, kernel.cache_key, hopper, expected, 90)
+
+
+def _write_artifact(
+    directory: Path,
+    kind: ArtifactKind,
+    source_key: str,
+    compiled,
+    expected: list[str],
+    arch: int,
+) -> None:
+    name = _artifact_name(kind, arch)
+    _, symbol, threads, _ = _ARTIFACTS[kind]
     meta = compiled.metadata
     ptx = compiled.asm["ptx"]
     signature = ptx.split(f".entry {symbol}(", 1)[1].split(")", 1)[0]
     if (
         not (
             meta.target.backend == "cuda"
-            and meta.target.arch == 80
+            and meta.target.arch == arch
             and meta.warp_size == 32
             and meta.num_warps * 32 == threads
             and meta.num_ctas == 1
-            and meta.shared == (FACTOR_TRIPLE_SHARED if kind == "factor-triple" else 0)
+            and meta.shared == _FACTOR_SHARED.get(kind, 0)
             and not (meta.global_scratch_size or meta.profile_scratch_size)
         )
         or re.findall(r"\.param\s+\.(u32|u64)", signature) != expected
     ):
-        raise RuntimeError("unexpected offline Triton CUDA tile ABI")
+        raise RuntimeError(
+            f"unexpected offline Triton CUDA tile ABI for {kind}, shared={meta.shared}"
+        )
 
     binary = compiled.asm["cubin"]
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{name}.cubin").write_bytes(binary)
     source_file = kind in {"matrix1", "matrix2"}
-    source = _small_matrix_source_digest() if source_file else kernel.cache_key
+    source = _small_matrix_source_digest() if source_file else source_key
     if source is None:
         raise RuntimeError("offline Triton matrix kernel source is unavailable")
     manifest = {
-        **_identity(source, kind=kind, source_file=source_file),
+        **_identity(source, arch=arch, kind=kind, source_file=source_file),
         "sha256": hashlib.sha256(binary).hexdigest(),
     }
     (directory / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -239,6 +338,8 @@ def build(
     product_prefix: bool = False,
     product_expansion: bool = False,
     wide_matrices: bool = False,
+    all_kernels: bool = False,
+    include_sm90: bool = False,
 ) -> None:
     if (
         triton.__version__ != TRITON_VERSION
@@ -248,7 +349,12 @@ def build(
         or triton.knobs.runtime.add_stages_inspection_hook is not None
     ):
         raise RuntimeError("build on SM80 with standard Triton 3.7.1 settings")
-    if wide_matrices:
+    if all_kernels:
+        for kind in _ARTIFACTS:
+            _build_artifact(directory, kind, cross_compile=include_sm90)
+    elif wide_matrices:
+        _build_artifact(directory, "wide-product-prefix")
+        _build_artifact(directory, "factor-quad")
         _build_artifact(directory, "factor-triple")
         _build_artifact(directory, "factor-pair")
         _build_artifact(directory, "grouped-matrix")
@@ -279,6 +385,7 @@ def main() -> None:
     parser.add_argument(
         "--kind",
         choices=(
+            "all",
             "runtime",
             "dense",
             "small-matrices",
@@ -289,9 +396,14 @@ def main() -> None:
         ),
         default="runtime",
     )
+    parser.add_argument("--include-sm90", action="store_true")
     args = parser.parse_args()
+    if args.include_sm90 and args.kind != "all":
+        parser.error("--include-sm90 requires --kind all")
     build(
         args.directory,
+        include_sm90=args.include_sm90,
+        all_kernels=args.kind == "all",
         dense=args.kind == "dense",
         small_matrices=args.kind == "small-matrices",
         inplace=args.kind == "inplace",

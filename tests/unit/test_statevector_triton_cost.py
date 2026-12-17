@@ -13,9 +13,7 @@ def test_six_wire_schedule_respects_dependencies_and_uses_measured_savings() -> 
     costs = triton_cost._A100_WIDE_MATRICES[30]
     qubits = ((0, 1), (2, 3), (4, 5), (4, 6), (4, 7), (8, 9))
     steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
-    assert tuple(
-        triton_program._factor_triple_steps(iter(steps), qubits, 30, costs)
-    ) == (
+    assert tuple(triton_program._factor_steps(iter(steps), qubits, 30, costs)) == (
         ("factor_triple", 0, 3),
         ("dense_region", 3, 4),
         ("factor_pair", 4, 6),
@@ -26,6 +24,102 @@ def test_six_wire_schedule_respects_dependencies_and_uses_measured_savings() -> 
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("qubits", "expected"),
+    [
+        (((0, 1), (2, 3), (4, 5), (6, 7)), ("factor_quad",)),
+        (((0, 29), (2, 3), (4, 5), (6, 7)), ("factor_quad",)),
+        (((0, 29), (2, 27), (4, 5), (6, 7)), ("factor_triple", "dense_region")),
+        (((0, 1), (2, 3), (4, 5), (6, 0)), ("factor_pair", "factor_pair")),
+    ],
+)
+def test_eight_wire_schedule_checks_layout_and_dependencies(qubits, expected) -> None:
+    costs = triton_cost._A100_WIDE_MATRICES[30]
+    steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
+    selected = triton_program._factor_steps(
+        iter(steps), qubits, 30, costs, factor_quads=True
+    )
+    assert tuple(kind for kind, _, _ in selected) == expected
+    fallback = triton_program._factor_steps(iter(steps), qubits, 30, costs)
+    assert all(kind != "factor_quad" for kind, _, _ in fallback)
+
+
+def test_wide_aot_keeps_six_wire_schedule_without_eight_wire_artifact(monkeypatch):
+    from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
+
+    qubits = tuple((i, i + 1) for i in range(0, 12, 2))
+    names = (triton_program.PRECOMPOSED_GATE,) * len(qubits)
+    monkeypatch.setattr(
+        triton_program,
+        "cuda_wide_matrix_costs",
+        lambda device, n_qubits: triton_cost._A100_WIDE_MATRICES[n_qubits],
+    )
+    requested = []
+
+    def load(device, kinds):
+        requested.append(kinds)
+        return None if "factor-quad" in kinds else dict.fromkeys(kinds, object())
+
+    monkeypatch.setattr(runtime_tile_aot, "wide_matrix_aot_functions", load)
+    execute = triton_program.prepare_wide_factor_aot(
+        qubits, names, 30, torch.device("cuda")
+    )
+    assert execute is not None
+    assert set(requested[0]) == {"factor-quad", "factor-pair"}
+    assert requested[1:] == [("factor-triple",)]
+
+
+def test_wide_basis_prefix_stops_at_dependency_and_reschedules_suffix(monkeypatch):
+    from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
+
+    qubits = (*((i, i + 1) for i in range(0, 16, 2)), (0, 5), (6, 7), (8, 9))
+    steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
+    assert triton_program._wide_basis_prefix_length(steps, qubits) == 8
+    names = (triton_program.PRECOMPOSED_GATE,) * len(qubits)
+    monkeypatch.setattr(
+        triton_program,
+        "cuda_wide_matrix_costs",
+        lambda device, n_qubits: triton_cost._A100_WIDE_MATRICES[n_qubits],
+    )
+    monkeypatch.setattr(
+        runtime_tile_aot, "indexed_product_aot_function", lambda device, *, wide: 1
+    )
+    requested = []
+
+    def load(device, kinds):
+        requested.append(kinds)
+        return dict.fromkeys(kinds, object())
+
+    monkeypatch.setattr(runtime_tile_aot, "wide_matrix_aot_functions", load)
+    assert triton_program.prepare_wide_factor_aot(
+        qubits, names, 30, torch.device("cuda"), basis_matrices=lambda length: ()
+    )
+    assert requested == [("factor-triple",)]
+
+
+def test_wide_aot_accepts_two_final_single_wire_updates(monkeypatch):
+    from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
+
+    qubits = (*((i, i + 1) for i in range(0, 8, 2)), (0,), (27,))
+    names = (triton_program.PRECOMPOSED_GATE,) * 4 + ("rx", "ry")
+    monkeypatch.setattr(
+        triton_program,
+        "cuda_wide_matrix_costs",
+        lambda device, n_qubits: triton_cost._A100_WIDE_MATRICES[n_qubits],
+    )
+    requested = []
+
+    def load(device, kinds):
+        requested.append(kinds)
+        return dict.fromkeys(kinds, object())
+
+    monkeypatch.setattr(runtime_tile_aot, "wide_matrix_aot_functions", load)
+    assert triton_program.prepare_wide_factor_aot(
+        qubits, names, 28, torch.device("cuda")
+    )
+    assert requested == [("factor-quad", "matrix1")]
 
 
 def test_four_wire_fusion_requires_disjoint_profitable_layouts() -> None:
@@ -54,8 +148,8 @@ def test_replayed_pair_fusion_prices_jit_separately_from_state_scans() -> None:
     assert replay[frozenset()].selected.execution is execution
 
 
-def test_wide_fusion_requires_room_for_two_buffers(monkeypatch) -> None:
-    n_qubits = 30
+@pytest.mark.parametrize("n_qubits", [28, 29, 30, 31])
+def test_wide_fusion_requires_room_for_two_buffers(monkeypatch, n_qubits: int) -> None:
     costs = triton_cost._A100_WIDE_MATRICES[n_qubits]
     device = torch.device("cuda:0")
     unary = tuple(
@@ -85,6 +179,7 @@ def test_profile_is_specific_to_measured_device_and_versions(
 ) -> None:
     names = {0: "NVIDIA A100-SXM4-40GB", 1: "NVIDIA H100 80GB HBM3"}
     monkeypatch.setattr(torch, "__version__", "2.13.0+cu126")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(
         torch.cuda, "get_device_name", lambda device: names[device.index]
     )
@@ -93,6 +188,16 @@ def test_profile_is_specific_to_measured_device_and_versions(
 
     assert lookup(torch.device("cuda:0"), 24) is not None
     assert lookup(torch.device("cuda:0"), 28) is None
+    for n_qubits in (28, 29, 30, 31):
+        assert triton_cost.cuda_wide_matrix_costs.__wrapped__(
+            torch.device("cuda:0"), n_qubits
+        )
+        assert (
+            triton_cost.cuda_wide_matrix_costs.__wrapped__(
+                torch.device("cuda:1"), n_qubits
+            )
+            is None
+        )
     assert lookup(torch.device("cuda:1"), 24) is None
     assert lookup(torch.device("cpu"), 24) is None
     monkeypatch.setattr(triton_cost, "version", lambda _: "3.7.0")
@@ -348,3 +453,77 @@ def test_runtime_tiles_use_matching_disk_binary_before_any_tile_launch(
         assert checked == [3, 3]
     finally:
         triton_program._automatic_tile_schedule.cache_clear()
+
+
+@pytest.mark.parametrize("width", range(22, 32))
+def test_h800_uses_only_measured_wide_costs(monkeypatch, width):
+    device = torch.device("cuda:0")
+    monkeypatch.setattr(torch, "__version__", "2.13.0+cu126")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: "NVIDIA H800")
+    monkeypatch.setattr(triton_cost, "version", lambda _: "3.7.1")
+    lookup = triton_cost.cuda_wide_matrix_costs.__wrapped__
+    costs = lookup(device, width)
+    assert costs is triton_cost._H800_WIDE_MATRICES[width]
+    assert costs != triton_cost._A100_WIDE_MATRICES.get(width)
+    assert costs.full_factors == (22 <= width <= 27)
+    assert costs.independent_tables == (25 <= width <= 30)
+    assert costs.phase_layers == (22 <= width <= 30)
+    assert lookup(device, 21) is None
+    assert lookup(device, 32) is None
+    assert triton_cost.cuda_launch_costs.__wrapped__(device, 24) is None
+    for timings, count in (
+        (costs.matrix_1q, 2),
+        (costs.matrix_2q, 3),
+        (costs.two_local, 3),
+        (costs.factor_pair, 3),
+        (costs.factor_triple, 4),
+        (costs.factor_quad, 2),
+    ):
+        assert len(timings) == count and min(timings) > 0
+    monkeypatch.setattr(triton_cost, "version", lambda _: "3.7.0")
+    assert lookup(device, width) is None
+    monkeypatch.setattr(triton_cost, "version", lambda _: "3.7.1")
+    monkeypatch.setattr(torch, "__version__", "2.13.0+cu130")
+    assert lookup(device, width) is None
+
+
+@pytest.mark.parametrize("bundled", [True, False])
+def test_wide_cold_selection_requires_a_complete_offline_schedule(monkeypatch, bundled):
+    n = 28
+    wires = []
+    names = []
+    for layer in range(18):
+        wires.extend((i,) for i in range(n))
+        names.extend(["u3"] * n)
+        for i in range(layer % 2, n - 1, 2):
+            wires.append((i, i + 1))
+            names.append("cz" if layer % 2 else "cx")
+    probes = []
+
+    def resolve(lowered, gates, width, device):
+        probes.append((len(lowered), gates.count(triton_program.PRECOMPOSED_GATE)))
+        return object() if bundled else None
+
+    monkeypatch.setattr(triton_program, "prepare_wide_factor_aot", resolve)
+    selected = triton_program._estimate_wide_pair_schedule(
+        tuple(wires),
+        tuple(names),
+        n,
+        torch.device("cuda:0"),
+        triton_cost._H800_WIDE_MATRICES[n],
+        replaying=False,
+    )
+    assert probes == [(245, 243)]
+    assert (selected is not None) == bundled
+
+
+def test_offline_cost_lookup_skips_device_properties_without_a_driver(monkeypatch):
+    monkeypatch.setattr(torch, "__version__", "2.13.0+cu126")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(
+        torch.cuda, "get_device_name", lambda _: pytest.fail("driver lookup")
+    )
+    device = torch.device("cuda:0")
+    assert triton_cost.cuda_launch_costs.__wrapped__(device, 26) is None
+    assert triton_cost.cuda_wide_matrix_costs.__wrapped__(device, 28) is None

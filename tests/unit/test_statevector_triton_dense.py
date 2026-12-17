@@ -55,10 +55,37 @@ def test_six_wire_factors_match_separate_updates(
 @pytest.mark.gpu
 @pytest.mark.triton
 @pytest.mark.parametrize(
+    "wires",
+    [((7, 0), (1, 3), (4, 5), (8, 9)), ((0, 11), (2, 5), (4, 10), (6, 1))],
+)
+def test_eight_wire_factors_match_separate_updates(wires) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.factor_quad import (
+        launch_factor_quad,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+
+    generator = torch.Generator().manual_seed(371)
+    state = torch.randn((1, 1 << 12), dtype=torch.complex64, generator=generator).cuda()
+    matrices = tuple(
+        torch.randn((4, 4, 4), dtype=torch.complex64, generator=generator).cuda()
+    )
+    expected = state
+    for matrix, pair in zip(matrices, wires, strict=True):
+        expected = launch_matrix(expected, matrix, pair)
+    torch.testing.assert_close(launch_factor_quad(state, matrices, wires), expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize(
     ("kind", "wires"),
     [
         ("factor-pair", ((0, 4), (3, 7))),
         ("factor-triple", ((0, 4), (3, 7), (6, 10))),
+        ("factor-quad", ((7, 0), (1, 3), (4, 5), (11, 9))),
         ("grouped-matrix", ((7, 0),)),
         ("wide-matrix1", ((11,),)),
         ("wide-matrix2", ((0, 11),)),
@@ -583,3 +610,73 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
     assert ((device, 3) in triton_program._launched_runtime_tiles) is (not dense)
     if dense and (Path(directory) / f"{STRIDED_ARTIFACT_NAME}.json").exists():
         assert dense_launches == [True, False, False]
+
+
+@pytest.mark.parametrize(
+    ("n_qubits", "gates", "eligible"),
+    [(13, 2, True), (21, 11, True), (22, 2, False), (21, 12, False)],
+)
+def test_short_matrix_aot_stops_before_fusion_search(
+    monkeypatch, n_qubits, gates, eligible
+) -> None:
+    from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
+    from flagquantum.simulation.statevector.triton_program import (
+        prepare_small_matrix_aot,
+    )
+
+    calls = []
+
+    def resolve(device, widths):
+        calls.append(widths)
+        return {}
+
+    monkeypatch.setattr(runtime_tile_aot, "small_matrix_aot_functions", resolve)
+    schedule = prepare_small_matrix_aot(
+        ((0,),) * (gates - 1) + ((0, n_qubits - 1),),
+        ("h",) * (gates - 1) + ("cx",),
+        n_qubits,
+        torch.device("cuda:0"),
+    )
+    assert (schedule is not None) == eligible
+    assert calls == ([(1, 2)] if eligible else [])
+
+
+@pytest.mark.parametrize(
+    ("model", "major", "expected"),
+    [
+        ("NVIDIA A100-SXM4-40GB", 8, 80),
+        ("NVIDIA H800", 9, 90),
+        ("NVIDIA H100 80GB HBM3", 9, 90),
+        ("NVIDIA H800", 8, None),
+        ("unknown", 9, None),
+    ],
+)
+def test_cuda_aot_matches_model_and_architecture(monkeypatch, model, major, expected):
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.kernels.triton.statevector import (
+        runtime_tile_aot as aot,
+    )
+
+    props = SimpleNamespace(name=model, major=major, minor=0)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda device: props)
+    assert aot._device_arch(torch.device("cuda:1")) == expected
+    assert aot._device_arch(torch.device("cpu")) is None
+
+
+def test_cuda_aot_rejects_cross_architecture_manifest(tmp_path):
+    from flagquantum.simulation.kernels.triton.statevector import (
+        runtime_tile_aot as aot,
+    )
+
+    binary = b"test"
+    manifest = {
+        **aot._identity("source", kind="matrix1", arch=80),
+        "sha256": hashlib.sha256(binary).hexdigest(),
+    }
+    for arch in (80, 90):
+        name = aot._artifact_name("matrix1", arch)
+        (tmp_path / f"{name}.json").write_text(json.dumps(manifest))
+        (tmp_path / f"{name}.cubin").write_bytes(binary)
+    assert aot._read_binary(tmp_path, "source", kind="matrix1", arch=80) == binary
+    assert aot._read_binary(tmp_path, "source", kind="matrix1", arch=90) is None

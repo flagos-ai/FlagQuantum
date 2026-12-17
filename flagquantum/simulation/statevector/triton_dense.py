@@ -154,11 +154,30 @@ def evolve_local_vector(
 
 
 @lru_cache(maxsize=_PREPARED_DENSE_MATRIX_CACHE_SIZE)
+def _prepared_host_dense_matrix(width: int, word: tuple[_GateKey, ...]) -> torch.Tensor:
+    return precompose_dense_matrix(width, word)
+
+
+@lru_cache(maxsize=_PREPARED_DENSE_MATRIX_CACHE_SIZE)
 def _prepared_dense_matrix(
     width: int, word: tuple[_GateKey, ...], device: torch.device
 ) -> torch.Tensor:
     with torch.inference_mode(False), torch.no_grad():
-        return precompose_dense_matrix(width, word).to(device)
+        return _prepared_host_dense_matrix(width, word).to(device)
+
+
+def dense_basis_matrices(
+    instructions: tuple[Instruction, ...],
+    regions: tuple[_DenseRegion, ...],
+    length: int,
+) -> tuple[torch.Tensor, ...]:
+    """Read the leading precomposed matrices on the host."""
+    return tuple(
+        _prepared_host_dense_matrix(
+            len(wires), _region_word(instructions[start:stop], wires)
+        )
+        for start, stop, wires in regions[:length]
+    )
 
 
 def prepare_dense_instructions(

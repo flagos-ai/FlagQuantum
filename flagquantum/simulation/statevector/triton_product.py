@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -75,7 +76,7 @@ def _product_factors(n_qubits: int, word: ProductWord) -> np.ndarray:
     return factors
 
 
-def _product_vector(factors: np.ndarray) -> np.ndarray:
+def _product_vector(factors: Iterable[np.ndarray]) -> np.ndarray:
     values = np.ones(1, dtype=np.complex128)
     for factor in factors:
         values = (values[:, None] * factor[None, :]).reshape(-1)
@@ -370,19 +371,22 @@ def _indexed_product_map(
         return torch.from_numpy(np.concatenate((low, high))).to(device)
 
 
-def _split_prefix_tables(components: list[frozenset[int]]) -> frozenset[int]:
+def _split_prefix_tables(
+    components: Iterable[frozenset[int]], *, limit: int = _MAX_TABLE_WIRES
+) -> frozenset[int]:
     """Choose a balanced partition without splitting any component."""
     choices: dict[int, frozenset[int]] = {0: frozenset()}
-    total = sum(map(len, components))
+    total = 0
     for index, component in enumerate(components):
+        total += len(component)
         choices.update(
             {
                 width + len(component): group | {index}
                 for width, group in choices.items()
-                if width + len(component) <= _MAX_TABLE_WIRES
+                if width + len(component) <= limit
             }
         )
-    valid = (width for width in choices if 0 < total - width <= _MAX_TABLE_WIRES)
+    valid = (width for width in choices if 0 < total - width <= limit)
     best = min(valid, key=lambda width: (abs(total - 2 * width), width), default=0)
     return choices[best]
 
@@ -522,6 +526,169 @@ def _materialize_indexed_product(
     return launch_indexed_product_aot(
         product.function, product.left, product.right, index_map, n_qubits
     )
+
+
+@dataclass(frozen=True)
+class _WideBasisPartition:
+    length: int
+    groups: tuple[tuple[int, ...], ...]
+    left: frozenset[int]
+
+
+@lru_cache(maxsize=32)
+def wide_basis_partition(
+    qubits: tuple[tuple[int, ...], ...], n_qubits: int
+) -> _WideBasisPartition | None:
+    """Keep the longest prefix that fits two indexed tables without splitting a component."""
+    if len(qubits) < 8:
+        return None
+    groups = tuple(frozenset((wire,)) for wire in range(n_qubits))
+    left = _split_prefix_tables(groups, limit=16)
+    consumed = 0
+    for length, wires in enumerate(qubits, start=1):
+        touched = tuple(group for group in groups if not group.isdisjoint(wires))
+        if len(touched) > 1:
+            joined = frozenset().union(*touched)
+            if len(joined) > _MAX_PREFIX_COMPONENT_WIRES:
+                break
+            proposed = tuple(group for group in groups if group not in touched) + (
+                joined,
+            )
+            placement = _split_prefix_tables(proposed, limit=16)
+            if not placement:
+                break
+            groups, left = proposed, placement
+        consumed = length
+    if consumed < 8:
+        return None
+    return _WideBasisPartition(
+        consumed, tuple(tuple(sorted(group)) for group in groups), left
+    )
+
+
+@lru_cache(maxsize=32)
+def independent_prefix(
+    pairs: tuple[tuple[int, ...], ...], n_qubits: int, previous: int
+) -> tuple[tuple[int, ...], _WideBasisPartition] | None:
+    """Pull independent operations before the first interaction between two tables."""
+    # Bound planning and host evolution. Require at least two extra four-pair
+    # passes worth of work before replacing the existing product prefix.
+    if not 28 <= n_qubits <= 30 or not previous + 8 <= len(pairs) <= 512:
+        return None
+    best = None
+    longest = previous + 7
+    for split in sorted(range(n_qubits - 16, 17), key=lambda k: abs(2 * k - n_qubits)):
+        # A delayed gate blocks both wires for every later dependent gate.
+        # Stable partition therefore preserves the complete order on each wire.
+        blocked = set()
+        early = []
+        late = []
+        for index, (a, b) in enumerate(pairs):
+            if (a < split) != (b < split) or a in blocked or b in blocked:
+                blocked.update((a, b))
+                late.append(index)
+            else:
+                early.append(index)
+        # Keep the more balanced split unless the extra work removed
+        # amounts to at least one full four-pair launch.
+        if len(early) >= longest + (4 if best is not None else 1):
+            longest = len(early)
+            groups = (tuple(range(split)), tuple(range(split, n_qubits)))
+            best = (
+                tuple(early + late),
+                _WideBasisPartition(longest, groups, frozenset({0})),
+            )
+    return best
+
+
+@lru_cache(maxsize=16)
+def _component_vector(
+    width: int, word: tuple[tuple[tuple[int, ...], bytes], ...]
+) -> np.ndarray:
+    initial = np.zeros(1 << width, dtype=np.complex128)
+    initial[0] = 1
+    result = initial
+    for wires, data in word:
+        matrix = np.frombuffer(data, dtype=np.complex64).reshape(4, 4)
+        a, b = wires
+        if b == a + 1:
+            # Adjacent wire axes already form contiguous groups of four.
+            # Batch over higher bits without transposing the state twice.
+            result = (matrix @ result.reshape(1 << a, 4, -1)).reshape(-1)
+        else:
+            result = evolve_local_vector(result, width, ((wires, matrix),))
+    result.setflags(write=False)
+    return result
+
+
+def _wide_component_states(
+    matrices: tuple[torch.Tensor, ...],
+    qubits: tuple[tuple[int, ...], ...],
+    groups: tuple[tuple[int, ...], ...],
+) -> tuple[np.ndarray, ...]:
+    factors = []
+    for group in groups:
+        local = {wire: index for index, wire in enumerate(group)}
+        if len(group) > _MAX_PREFIX_COMPONENT_WIRES:
+            packed = tuple(
+                (tuple(local[w] for w in pair), matrix.numpy().tobytes())
+                for pair, matrix in zip(qubits, matrices, strict=True)
+                if pair[0] in local
+            )
+            factors.append(_component_vector(len(group), packed))
+            continue
+        initial = np.zeros(1 << len(group), dtype=np.complex128)
+        initial[0] = 1
+        word = (
+            (tuple(local[wire] for wire in pair), matrix.numpy())
+            for pair, matrix in zip(qubits, matrices, strict=True)
+            if pair[0] in local
+        )
+        factors.append(evolve_local_vector(initial, len(group), word))
+    return tuple(factors)
+
+
+def materialize_wide_basis_prefix(
+    function: int,
+    matrices: tuple[torch.Tensor, ...],
+    qubits: tuple[tuple[int, ...], ...],
+    n_qubits: int,
+    device: torch.device,
+    *,
+    partition: _WideBasisPartition | None = None,
+) -> torch.Tensor:
+    """Evaluate a zero-state prefix in compact tables before writing the full state."""
+    with torch.inference_mode(False), torch.no_grad():
+        if partition is None:
+            pivot = len(qubits) // 2
+            active = {wire for pair in qubits for wire in pair}
+            idle = tuple((wire,) for wire in range(n_qubits) if wire not in active)
+            groups = qubits + idle
+            # The indexed layout has sixteen offset bits per table.
+            left = frozenset(range(pivot)) | frozenset(
+                range(len(qubits), len(qubits) + min(len(idle), 16 - 2 * pivot))
+            )
+            zero_wire = np.array([1, 0], dtype=np.complex128)
+            factors = tuple(matrix[:, 0].numpy() for matrix in matrices) + (
+                zero_wire,
+            ) * len(idle)
+        else:
+            groups, left = partition.groups, partition.left
+            factors = _wide_component_states(matrices, qubits, groups)
+
+        def make_table(
+            indices: tuple[int, ...],
+        ) -> tuple[torch.Tensor, tuple[int, ...]]:
+            table = _device_vector(_product_vector(factors[i] for i in indices), device)
+            wires = tuple(wire for i in indices for wire in groups[i])
+            return table, wires
+
+        lhs, left_wires = make_table(tuple(i for i in range(len(groups)) if i in left))
+        rhs, right_wires = make_table(
+            tuple(i for i in range(len(groups)) if i not in left)
+        )
+    product = _IndexedProduct(function, lhs, rhs, left_wires, right_wires)
+    return _materialize_indexed_product(product, n_qubits, left_wires, right_wires)
 
 
 def try_finish_indexed_product(
