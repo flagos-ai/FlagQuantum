@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
 import flagquantum as fq
 from flagquantum.experimental import qec
 from flagquantum.qec._surgery.decoding import probe
@@ -152,7 +155,7 @@ qec.invalidate_surgery_cache(version=info["version"])
             "-I",
             "-c",
             child,
-            str(Path(probe.__file__).resolve().parents[3]),
+            str(Path(fq.__file__).resolve().parent.parent),
         ],
         input=json.dumps(plan),
         text=True,

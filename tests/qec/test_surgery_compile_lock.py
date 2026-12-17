@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
+import flagquantum as fq
 from flagquantum.experimental import qec
 from flagquantum.qec._surgery.cache import cache_state, graph_cache, template_cache
 from flagquantum.qec._surgery.decoding import probe
@@ -67,7 +71,7 @@ def test_process_handoff(
         "-I",
         "-c",
         _OWNER,
-        str(Path(probe.__file__).resolve().parents[3]),
+        str(Path(fq.__file__).resolve().parent.parent),
         layer,
     ]
     child = subprocess.Popen(

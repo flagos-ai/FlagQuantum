@@ -3,6 +3,9 @@
 import os
 
 import pytest
+
+pytest.importorskip("numpy")
+
 import torch
 
 from flagquantum.qec._surgery.accelerators import scheduling

@@ -2,8 +2,11 @@
 
 from collections import Counter
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.qec._surgery.decoding.probe import _Probe, _Program
 from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache

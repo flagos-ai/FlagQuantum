@@ -84,10 +84,11 @@ def _move(path: list[int], p: float) -> stim.Circuit:
 
 def _emit(layout: dict[str, Any]) -> dict[str, Any]:
     """Use one 18-wire address range per tile and per-operation local work wires."""
-    import stim
-
     if layout["selected"]["distance"] != 3:
         raise CapabilityError("gate export requires a distance-three budget fit")
+
+    import stim
+
     p = layout["physical_error"]
     width = layout["grid"][0]
 

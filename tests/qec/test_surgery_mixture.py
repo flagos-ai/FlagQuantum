@@ -3,8 +3,11 @@
 import json
 import math
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 import flagquantum as fq
 from flagquantum.experimental import qec

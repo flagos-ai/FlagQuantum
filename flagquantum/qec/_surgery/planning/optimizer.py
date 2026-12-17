@@ -7,7 +7,7 @@ from typing import Any
 
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.execution.runtime import run_surgery
+from flagquantum.qec._surgery.execution.simulate import run_surgery
 from flagquantum.qec._surgery.planning.layout import _Grid
 from flagquantum.qec._surgery.planning.plan import _lower
 from flagquantum.qec._surgery.planning.transport import _Hardware

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
 from examples.qec.surgery_benchmark import _links
 from examples.qec.surgery_qpe_sweep import _contrast, _summarize, _trial
 from flagquantum.qec._surgery.decoding.channel import _window

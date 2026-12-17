@@ -2,8 +2,11 @@
 
 import os
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 import torch
 from numpy.typing import NDArray
 

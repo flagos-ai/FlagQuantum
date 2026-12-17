@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
 import flagquantum as fq
 from flagquantum.experimental import qec
 from flagquantum.qec._surgery.estimation import checkpoint, strata

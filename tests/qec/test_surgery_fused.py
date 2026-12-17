@@ -3,8 +3,11 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.qec._surgery.decoding.probe import _Probe, _Program, _round_text
 

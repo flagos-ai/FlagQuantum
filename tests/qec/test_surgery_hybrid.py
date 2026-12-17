@@ -2,6 +2,9 @@
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
 import flagquantum as fq
 from flagquantum.errors import CapabilityError
 from flagquantum.experimental.qec import (

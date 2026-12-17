@@ -1,6 +1,9 @@
 """Stream integrity, conditional corrections and encoded VM trajectories."""
 
 import pytest
+
+pytest.importorskip("numpy")
+
 import torch
 
 import flagquantum as fq

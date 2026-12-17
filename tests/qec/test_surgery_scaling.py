@@ -4,6 +4,9 @@ import json
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
 import flagquantum as fq
 from flagquantum.experimental.qec import (
     run_surgery_vm,

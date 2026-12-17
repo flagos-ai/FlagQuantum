@@ -3,8 +3,11 @@
 import os
 from collections.abc import Callable
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 import torch
 
 from flagquantum.errors import CapabilityError

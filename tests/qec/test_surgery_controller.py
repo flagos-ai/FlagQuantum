@@ -5,6 +5,9 @@ from copy import deepcopy
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
 import flagquantum as fq
 from flagquantum.experimental.qec import (
     compile_surgery_execution,

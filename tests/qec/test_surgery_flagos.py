@@ -5,8 +5,11 @@ import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 import torch
 
 from flagquantum.compute.local import registry

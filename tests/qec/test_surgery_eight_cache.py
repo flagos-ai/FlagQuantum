@@ -8,9 +8,13 @@ from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
 
-import numpy as np
 import pytest
 
+pytest.importorskip("numpy")
+
+import numpy as np
+
+import flagquantum as fq
 from flagquantum.experimental import qec
 from flagquantum.qec._surgery.cache import cache_state, eight_cache, eight_disk
 from flagquantum.qec._surgery.cache.eight_cache import _ProofCache
@@ -208,7 +212,7 @@ qec.invalidate_surgery_cache(version=info["version"])
             "-I",
             "-c",
             child,
-            str(Path(eight_cache.__file__).resolve().parents[3]),
+            str(Path(fq.__file__).resolve().parent.parent),
             str(Path(__file__).resolve()),
         ],
         text=True,

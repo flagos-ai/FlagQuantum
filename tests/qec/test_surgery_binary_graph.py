@@ -5,8 +5,11 @@ import struct
 from collections import Counter
 from pathlib import Path
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.qec._surgery.cache import graph_cache as disk
 from flagquantum.qec._surgery.decoding.probe import _Probe, _Program

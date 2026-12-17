@@ -2,8 +2,11 @@
 
 from collections import Counter
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 import flagquantum as fq
 from flagquantum.experimental.qec import (

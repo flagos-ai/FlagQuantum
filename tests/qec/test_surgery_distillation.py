@@ -5,6 +5,9 @@ from __future__ import annotations
 from itertools import product
 
 import pytest
+
+pytest.importorskip("numpy")
+
 import torch
 
 from examples.qec import surgery_distillation as distill

@@ -3,8 +3,11 @@
 import itertools
 import math
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.qec._surgery.estimation import strata
 from flagquantum.qec._surgery.estimation.replay import _interval

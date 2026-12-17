@@ -8,6 +8,9 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
+
+pytest.importorskip("numpy")
+
 import torch
 
 from flagquantum.experimental import qec

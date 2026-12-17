@@ -6,9 +6,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import numpy as np
 import pytest
 
+pytest.importorskip("numpy")
+
+import numpy as np
+
+import flagquantum as fq
 from flagquantum.qec._surgery.cache import graph_cache, template_cache
 from flagquantum.qec._surgery.decoding import probe
 
@@ -128,7 +132,7 @@ print(p.detector_widths,p.graph.num_edges)
         "-I",
         "-c",
         code,
-        str(Path(probe.__file__).resolve().parents[3]),
+        str(Path(fq.__file__).resolve().parent.parent),
     ]
     env = dict(os.environ, FQ_SURGERY_CACHE_DIR=str(tmp_path))
     results = [

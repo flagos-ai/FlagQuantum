@@ -1,7 +1,10 @@
 """Incremental native defect lists and bounded exact correction reuse."""
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache

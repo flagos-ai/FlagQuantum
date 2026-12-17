@@ -1,7 +1,10 @@
 """Exercise native overlap parity independently of sampled circuit noise."""
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy")
+
+import numpy as np
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache

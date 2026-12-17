@@ -7,6 +7,9 @@ from threading import Event
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
 from flagquantum.experimental import qec
 from flagquantum.qec._surgery.cache import cache_state, graph_cache
 from flagquantum.qec._surgery.decoding import probe

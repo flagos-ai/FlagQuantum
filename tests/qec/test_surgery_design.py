@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import math
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -179,3 +182,21 @@ def test_invalid_parameters(bad: dict) -> None:
             fq.Circuit(1).h(0),
             **(dict(error_budget=0.1, physical_qubit_budget=5000) | bad),
         )
+
+
+def test_planning_does_not_load_optional_simulation_backends() -> None:
+    script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+for name in ("numpy", "stim", "pymatching"):
+    sys.modules[name] = None
+import flagquantum as fq
+from flagquantum.experimental import qec
+assert set(qec.__all__) <= set(dir(qec))
+assert callable(qec.run_surgery)
+assert callable(qec.run_stim_matching_experiment)
+circuit = fq.Circuit(1000).h(0).h(999)
+assert qec.estimate_surgery_resources(circuit)["cycles"] == 15
+"""
+    root = Path(fq.__file__).resolve().parent.parent
+    subprocess.run([sys.executable, "-I", "-c", script, str(root)], check=True)

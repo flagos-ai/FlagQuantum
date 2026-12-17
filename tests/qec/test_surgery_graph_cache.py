@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("numpy")
+
+
+import flagquantum as fq
 from flagquantum.qec._surgery.cache import graph_cache
 from flagquantum.qec._surgery.decoding import probe
 
@@ -111,7 +115,7 @@ print(probe._Program.gate("inject", 3, 0.001).graph.num_edges)
         "-I",
         "-c",
         code,
-        str(Path(probe.__file__).resolve().parents[3]),
+        str(Path(fq.__file__).resolve().parent.parent),
     ]
     writers = [
         subprocess.Popen([*cmd, "write"], stdout=subprocess.PIPE) for _ in range(2)
