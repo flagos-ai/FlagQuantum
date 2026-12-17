@@ -98,12 +98,15 @@ def test_vram_diagnostics(benchmark: str) -> None:
     "benchmark",
     [
         "inline_rpc",
-        pytest.param(
-            "write_rpc",
-            marks=pytest.mark.skipif(
-                os.getenv("FQLINK_TEST_WRITE") != "1",
-                reason="requires explicit remote write opt-in",
-            ),
+        *(
+            pytest.param(
+                name,
+                marks=pytest.mark.skipif(
+                    os.getenv("FQLINK_TEST_WRITE") != "1",
+                    reason="requires explicit remote write opt-in",
+                ),
+            )
+            for name in ("write_rpc", "poll_rpc")
         ),
     ],
 )
@@ -111,8 +114,12 @@ def test_inline_rpc_wrap_and_partial_batch(benchmark: str) -> None:
     report = measure(_peer("CLIENT"), _peer("SERVER"), "vram", 70001, benchmark)
     assert report["verified_device_completions_per_peer"] == {
         "send": 4380,
-        "receive": 70065,
+        "receive": 0 if benchmark == "poll_rpc" else 70065,
     }
+    clocks = report["effective_sm_mhz"]
+    assert isinstance(clocks, dict) and min(clocks["client"], clocks["server"]) > 0
+    if benchmark == "poll_rpc":
+        assert report["verified_inbox_updates_per_peer"] == 70065
     assert report["scope"] == "two_peer_rpc"
     assert set(report["handler_median_ns"]) == {"echo", "majority_vote"}
     assert report["hardware_feedback"] is False

@@ -298,7 +298,15 @@ Use the same trusted hosts and mlx5 build. Check the GPU to NIC paths on
 both hosts before running a comparison. The topology command parses the
 NIC legend from `nvidia-smi topo -m`. A PIX path crosses at most one PCIe
 bridge. The path describes local connectivity, not network switch hops.
-The coordinator sets CUDA device order to PCI bus order.
+The coordinator sets CUDA device order to PCI bus order. Rebuild both peers
+from the same revision as the coordinator before running inline modes.
+Pass `--probe /absolute/client/peer /absolute/server/peer` to
+`bench_topology` to measure dependent GPU loads from device memory and
+CUDA-mapped pinned host memory. Each path warms one pass, then times a
+4,096-step dependent chain with 128-byte spacing. The local working set
+can be cached. These averages include load-to-use and loop cost. Mapped
+host reads on PCIe systems exercise the host link, without measuring NIC
+DMA latency, network time or the duration of an isolated PCIe transaction.
 
 ```bash
 python -S -m benchmarks.fqlink.bench_topology \
@@ -316,12 +324,13 @@ done
 | `rpc` (default) | Uninstrumented alternating echo and vote RPC RTT |
 | `inline_rpc` | Full RPC via inline SEND/RECV and selective send completions |
 | `write_rpc` | Full RPC via inline RDMA Write with Immediate and selective send completions |
+| `poll_rpc` | Inline RDMA Write with a tagged RPC frame, no receive CQEs. Includes polling and decoding the reply. |
 | `loopback` | SEND/RECV with a 64-byte tagged echo, no RPC dispatch. Full client validation follows the timed interval. |
 | `write` | One-sided 64-byte tagged echo. Both GPUs poll the destination slot. Timing includes detection of all reply words and local send completion. |
 | `doorbell` | Instrumented RPC with local GPU MMIO store and trailing system fence intervals on both peers |
 | `breakdown` | Same instrumented RPC with all client and server intervals |
 
-The two inline RPC modes preserve the alternating handlers, sequence
+The `inline_rpc` and `write_rpc` modes preserve the alternating handlers, sequence
 checks, fixed 64-byte frames and one outstanding call. Each WQE occupies
 two consecutive 64-byte SQ blocks and embeds the entire frame. Both paths
 use a release store for the producer record and system acquire/release
@@ -337,12 +346,29 @@ RPCs, with 4,380 send CQEs and 70,065 receive CQEs per peer. A send CQE
 covers the preceding unsignaled sends on the same RC queue. These modes
 change several variables together, including the completion boundary.
 
-Only `write` and `write_rpc` grant remote write access. Use an isolated,
+The experimental `poll_rpc` uses plain RDMA Write and the same selective
+send signaling. Neither GPU posts receives or polls receive CQEs.
+Each 64-byte slot encodes 32 logical bytes as sixteen 32-bit words. Each
+word contains a nonzero 16-bit round tag and two bytes of the frame. A
+peer consumes the same snapshot it checked, only after every word has the
+current tag. Strict alternation prevents a second writer or a later round
+from overwriting the slot during a read. Tags cycle after 65,535 calls.
+The echo and vote handlers use the 24-byte header and one payload byte.
+The remaining padding is reconstructed as zero. This encoding is specific
+to these benchmarks and cannot be sent to an unmodified CUDA-Q peer.
+The rollover test verifies 70,065 arrivals per peer and zero receive CQEs.
+
+All three inline modes report `effective_sm_mhz` for each peer using the
+ratio of SM cycles to elapsed GPU timer nanoseconds over the measured loop
+after warm-up. This includes local validation and waiting. The two GPUs
+use independent clocks. No clock or power settings are changed.
+
+Only `write`, `write_rpc` and `poll_rpc` grant remote write access. Use an isolated,
 trusted fabric. Each process registers exactly its 64-byte receive slot for
 remote write, exchanges its address and temporary key over SSH, and releases
 the registration at teardown. No remote reads or atomics are granted. To run
-either case, repeat the command with `--benchmark write` or
-`--benchmark write_rpc`. Integration tests require the additional opt-in `FQLINK_TEST_WRITE=1` alongside
+a write case, repeat the command with `--benchmark write`,
+`--benchmark write_rpc` or `--benchmark poll_rpc`. Integration tests require the additional opt-in `FQLINK_TEST_WRITE=1` alongside
 `FQLINK_TEST_RDMA=1 FQLINK_TEST_VRAM=1`. The raw `write` test has a local
 send completion and no receive CQE. All sixteen words must match the current round before
 a peer proceeds. This test cannot carry arbitrary RPC data.

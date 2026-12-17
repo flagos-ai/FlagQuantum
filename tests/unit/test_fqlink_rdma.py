@@ -7,6 +7,7 @@ import pytest
 
 from benchmarks.fqlink.bench_rdma import (
     Peer,
+    _clock_mhz,
     _endpoint,
     _inbox,
     _profile,
@@ -14,7 +15,7 @@ from benchmarks.fqlink.bench_rdma import (
     _verify_completion,
     measure,
 )
-from benchmarks.fqlink.bench_topology import paths
+from benchmarks.fqlink.bench_topology import paths, read_costs
 from flagquantum.compute import realtime as rt
 
 pytestmark = pytest.mark.unit
@@ -168,3 +169,24 @@ def test_inline_rpc_requires_final_send_and_every_reply(
     assert result["transport"] == (
         "rc_rdma_write_imm" if mode == "write_rpc" else "verbs_rc_send_recv"
     )
+
+
+def test_poll_rpc_requires_arrivals_without_receive_cqes() -> None:
+    _verify_completion("ok vram 70001 poll_rpc 4380 0", "vram", 70001, "poll_rpc")
+    with pytest.raises(RuntimeError):
+        _verify_completion(
+            "ok vram 70001 poll_rpc 4380 70065", "vram", 70001, "poll_rpc"
+        )
+    assert _clock_mhz(StringIO("345 1000 70065"), "poll_rpc", 70001) == 345
+    for line in ("345 1000 70064", "0 1 70065", "1 0 70065", ""):
+        with pytest.raises(ValueError):
+            _clock_mhz(StringIO(line), "poll_rpc", 70001)
+    with pytest.raises(ValueError):
+        _clock_mhz(StringIO("1 2 3"), "write_rpc", 1)
+
+
+def test_dependent_load_probe() -> None:
+    assert read_costs("8192 16384 4096") == {"device": 2, "mapped_host": 4}
+    for line in ("1 1 0", "1 1 4095", "0 2 4096", "1 2"):
+        with pytest.raises(ValueError):
+            read_costs(line)

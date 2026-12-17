@@ -25,9 +25,10 @@ struct Buffers {
 };
 enum class Step { prepare, respond, verify };
 
-FQ_DEVICE void process(Buffers *b, Step step, Word i, Table table) {
+FQ_DEVICE void process(Buffers *b, Step step, Word i, Table table,
+                       const Byte *decoded = nullptr) {
     Byte *tx = b->tx;
-    const Byte *rx = b->rx;
+    const Byte *rx = decoded ? decoded : b->rx;
     if (step == Step::prepare) {
         store(tx, request);
         store(tx + 4, (i & 1) ? table.vote_id : table.echo_id);
@@ -228,6 +229,12 @@ struct Endpoint {
 #endif
 
 int main(int argc, char **argv) try {
+#ifdef FQLINK_MLX5
+    if (argc == 2 && std::string(argv[1]) == "pcie") {
+        probe_reads();
+        return 0;
+    }
+#endif
     if (argc != 8 && argc != 9) return 2;
     const std::string bench = argc == 9 ? argv[8] : "rpc";
     const std::string role(argv[1]), memory(argv[2]);
@@ -240,7 +247,8 @@ int main(int argc, char **argv) try {
 #endif
     check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
-    const bool fast = bench == "inline_rpc" || bench == "write_rpc";
+    const bool poll = bench == "poll_rpc";
+    const bool fast = poll || bench == "inline_rpc" || bench == "write_rpc";
     check(bench == "rpc" || (vram && (fast || bench == "loopback" || bench == "write" ||
           bench == "breakdown" || bench == "doorbell")), "unsupported benchmark");
     Endpoint ep;
@@ -254,7 +262,7 @@ int main(int argc, char **argv) try {
     if (device) {
         maps.validate();
         if (vram) {
-            if (bench == "write" || bench == "write_rpc") {
+            if (poll || bench == "write" || bench == "write_rpc") {
                 ep.inbox = ibv_reg_mr(ep.pd, ep.buf->rx, width,
                     IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE);
                 check(ep.inbox, "cannot register write inbox");
@@ -274,7 +282,7 @@ int main(int argc, char **argv) try {
             check(queue.sq_count >= 2 * signal_interval && queue.sq_count % 2 == 0 &&
                   queue.rq_count == 16 && queue.cq_count >= 64 && !queue.bf_size,
                   "unsupported inline queue geometry");
-            prime_ring<<<1, 1>>>(queue, ep.buf);
+            if (!poll) prime_ring<<<1, 1>>>(queue, ep.buf);
             gpu(cudaGetLastError());
             gpu(cudaDeviceSynchronize());
         } else if (role == "server" && !ep.inbox) {

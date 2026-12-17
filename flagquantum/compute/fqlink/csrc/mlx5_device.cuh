@@ -80,6 +80,49 @@ __device__ Tick device_time() {
     return t;
 }
 
+// Dependent reads measure one GPU lane's load-to-use cost. This does not
+// read NIC registers or estimate the NIC's peer DMA time.
+constexpr Word chain_size = 4096, chain_stride = 32;
+__global__ void chase(const Word *chain, Tick *result) {
+    Word index = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        Tick start = device_time();
+        for (Word j = 0; j < chain_size; ++j) {
+            asm volatile("ld.relaxed.sys.global.u32 %0, [%1];"
+                         : "=r"(index) : "l"(chain + index) : "memory");
+        }
+        // Consume the final result before reading the timer.
+        if (index != 0) { *result = 0; return; }
+        if (pass) *result = device_time() - start;
+    }
+}
+
+void probe_reads() {
+    Word *host{}, *mapped{}, *local{};
+    Tick *result{};
+    constexpr size_t bytes = chain_stride * chain_size * sizeof(Word);
+    gpu(cudaHostAlloc(&host, bytes, cudaHostAllocMapped));
+    gpu(cudaHostGetDevicePointer(&mapped, host, 0));
+    gpu(cudaMalloc(&local, bytes));
+    gpu(cudaMalloc(&result, sizeof(Tick)));
+    std::memset(host, 0, bytes);
+    for (Word i = 0; i < chain_size; ++i)
+        host[i * chain_stride] = ((i + 137) % chain_size) * chain_stride;
+    gpu(cudaMemcpy(local, host, bytes, cudaMemcpyHostToDevice));
+    for (Word *ptr : {local, mapped}) {
+        chase<<<1, 1>>>(ptr, result);
+        gpu(cudaGetLastError());
+        Tick elapsed{};
+        gpu(cudaMemcpy(&elapsed, result, sizeof(Tick), cudaMemcpyDeviceToHost));
+        check(elapsed > 0, "invalid dependent read chain");
+        std::cout << elapsed << ' ';
+    }
+    std::cout << chain_size << std::endl;
+    gpu(cudaFree(result));
+    gpu(cudaFree(local));
+    gpu(cudaFreeHost(host));
+}
+
 __device__ Word network(Word v) { return __byte_perm(v, 0, 0x0123); }
 
 __device__ void segment(volatile Word *out, Word key, Byte *address) {
@@ -153,32 +196,45 @@ __global__ void prime_ring(DeviceQueue q, Buffers *buf) {
     publish(q.db, q.rq_count);
 }
 
-template<bool Immediate>
+// Alternating one-byte benchmarks have a 24-byte header and zero padding.
+// Tag every 16-bit fragment. Tags are never zero and adjacent rounds differ,
+// including at wrap. Only one outstanding call can update the inbox.
+__device__ Word round_tag(Word i) { return ((i % 65535) + 1) << 16; }
+
+template<bool Immediate, bool Poll = false>
 __device__ void inline_send(const DeviceQueue &q, Buffers *buf, Word i, Word total,
                             Word received) {
     // Return eight credits at once, before the next peer can exhaust the RQ.
-    if (received && !(received % 8)) q.db[0] = network((received + q.rq_count) & 0xffff);
+    if (!Poll && received && !(received % 8)) q.db[0] = network((received + q.rq_count) & 0xffff);
     const Word producer = 2 * i;
     auto wqe = reinterpret_cast<volatile Word *>(q.sq + (producer % q.sq_count) * 64);
-    const Word opcode = Immediate ? MLX5_OPCODE_RDMA_WRITE_IMM : MLX5_OPCODE_SEND;
+    constexpr bool remote = Immediate || Poll;
+    const Word opcode = Poll ? MLX5_OPCODE_RDMA_WRITE :
+                        Immediate ? MLX5_OPCODE_RDMA_WRITE_IMM : MLX5_OPCODE_SEND;
     const Word op = network(((producer & 0xffff) << 8) | opcode);
-    const Word qp = network((q.number << 8) | (Immediate ? 7 : 6));
+    const Word qp = network((q.number << 8) | (remote ? 7 : 6));
     const bool signal = !((i + 1) % signal_interval) || i + 1 == total;
     wqe[0] = op;
     wqe[1] = qp;
     wqe[2] = signal ? network(MLX5_WQE_CTRL_CQ_UPDATE) : 0;
     wqe[3] = Immediate ? network(i) : 0;
-    if constexpr (Immediate) {
+    if constexpr (remote) {
         wqe[4] = network(Word(q.remote >> 32));
         wqe[5] = network(Word(q.remote));
         wqe[6] = network(q.rkey);
         wqe[7] = 0;
     }
-    constexpr Word offset = Immediate ? 8 : 4;
+    constexpr Word offset = remote ? 8 : 4;
     wqe[offset] = network(MLX5_INLINE_SEG | width);
     #pragma unroll
-    for (Word j = 0; j < width / 4; ++j)
-        wqe[offset + 1 + j] = load(buf->tx + 4 * j);
+    for (Word j = 0; j < width / 4; ++j) {
+        if constexpr (Poll) {
+            wqe[offset + 1 + j] = round_tag(i) | Word(buf->tx[2*j]) |
+                                  (Word(buf->tx[2*j + 1]) << 8);
+        } else {
+            wqe[offset + 1 + j] = load(buf->tx + 4 * j);
+        }
+    }
 
     // Preserve WQE -> producer -> NC doorbell ordering. Acquire/release
     // system fences order MMIO without a sequentially consistent total order.
@@ -190,7 +246,8 @@ __device__ void inline_send(const DeviceQueue &q, Buffers *buf, Word i, Word tot
 }
 
 struct Progress {
-    Word sent, received, error;
+    Word sent, received, error, updates;
+    Tick cycles, elapsed;
 };
 
 template<bool Inline = false, bool Immediate = false>
@@ -298,27 +355,62 @@ __global__ void loopback(DeviceQueue q, Buffers *buf, Word total, bool client,
     *out = p;
 }
 
-template<bool Immediate>
+__device__ bool read_frame(const Byte *inbox, Byte *frame, Word i) {
+    static_assert(header + 1 <= width / 2);
+    Tick deadline = device_time() + 5000000000ULL;
+    do {
+        Word mismatch = 0;
+        #pragma unroll
+        for (Word j = 0; j < width / 4; ++j) {
+            Word value;
+            asm volatile("ld.relaxed.sys.global.u32 %0, [%1];"
+                         : "=r"(value) : "l"(inbox + 4*j) : "memory");
+            mismatch |= (value & 0xffff0000u) ^ round_tag(i);
+            // Decode this snapshot, never reread a separately observed slot.
+            frame[2*j] = Byte(value);
+            frame[2*j + 1] = Byte(value >> 8);
+        }
+        if (!mismatch) return true;
+    } while (device_time() < deadline);
+    return false;
+}
+
+template<bool Immediate, bool Poll = false>
 __global__ void inline_rpc(DeviceQueue q, Buffers *buf, Table table, Word total,
                            bool client, Tick *times, Progress *out) {
     Progress p{};
+    Byte frame[width]{};
+    Tick start_ns = 0, start_cycles = 0;
     for (Word i = 0; i < total; ++i) {
+        if (i == warmup) {
+            start_ns = device_time();
+            start_cycles = clock64();
+        }
+        Tick start{};
         if (client) {
             process(buf, Step::prepare, i, table);
-            Tick start = device_time();
-            inline_send<Immediate>(q, buf, i, total, p.received);
-            if (!drain<true, Immediate>(q, p, signals(i + 1, total), i + 1, total)) break;
+            start = device_time();
+            inline_send<Immediate, Poll>(q, buf, i, total, p.received);
+        }
+        const Word required = signals(i + Word(client), total);
+        if constexpr (Poll) {
+            if (required > p.sent && !drain<true>(q, p, required, 0, total)) break;
+            if (!read_frame(buf->rx, frame, i)) { p.error = 3; break; }
+            ++p.updates;
+        } else if (!drain<true, Immediate>(q, p, required, i + 1, total)) break;
+        if (client) {
             Tick end = device_time();
             if (i >= warmup) times[i - warmup] = end - start;
-            process(buf, Step::verify, i, table);
+            process(buf, Step::verify, i, table, Poll ? frame : nullptr);
         } else {
-            if (!drain<true, Immediate>(q, p, signals(i, total), i + 1, total)) break;
-            process(buf, Step::respond, i, table);
-            inline_send<Immediate>(q, buf, i, total, p.received);
+            process(buf, Step::respond, i, table, Poll ? frame : nullptr);
+            inline_send<Immediate, Poll>(q, buf, i, total, p.received);
         }
     }
     if (!client && !p.error)
-        drain<true, Immediate>(q, p, signals(total, total), total, total);
+        drain<true, Immediate>(q, p, signals(total, total), Poll ? 0 : total, total);
+    p.cycles = clock64() - start_cycles;
+    p.elapsed = device_time() - start_ns;
     *out = p;
 }
 
@@ -381,7 +473,10 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
     Tick *values{};
     gpu(cudaMalloc(&state, sizeof(Progress)));
     if (columns) gpu(cudaMalloc(&values, times.size() * sizeof(Tick)));
-    if (bench == "write_rpc")
+    const bool poll = bench == "poll_rpc";
+    if (poll)
+        inline_rpc<false, true><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+    else if (bench == "write_rpc")
         inline_rpc<true><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
     else if (bench == "inline_rpc")
         inline_rpc<false><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
@@ -404,9 +499,10 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
         gpu(cudaMemcpy(times.data(), values, times.size() * sizeof(Tick), cudaMemcpyDeviceToHost));
         gpu(cudaFree(values));
     }
-    const bool fast = bench == "inline_rpc" || bench == "write_rpc";
+    const bool fast = poll || bench == "inline_rpc" || bench == "write_rpc";
     const Word expected = fast ? signals(total, total) : total;
-    if (p.error || errors || p.sent != expected || p.received != (bench == "write" ? 0 : total)) {
+    if (p.error || errors || p.sent != expected || p.updates != (poll ? total : 0) ||
+        p.received != (poll || bench == "write" ? 0 : total)) {
         std::cerr << "device error=" << p.error << " mismatches=" << errors
                   << " sends=" << p.sent << " receives=" << p.received << std::endl;
         throw std::runtime_error("GPU queue verification failed");
@@ -415,6 +511,7 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
     std::cout << (queue.bf_size ? "ok device " : "ok vram ") << count
               << (bench == "rpc" ? "" : " " + bench)
               << ' ' << p.sent << ' ' << p.received << std::endl;
+    if (fast) std::cout << p.cycles << ' ' << p.elapsed << ' ' << p.updates << std::endl;
     for (size_t i = 0; i < times.size(); ++i)
         std::cout << times[i] << ((i + 1) % columns ? ' ' : '\n');
 }

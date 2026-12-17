@@ -16,7 +16,7 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
-INLINE_MODES = ("inline_rpc", "write_rpc")
+INLINE_MODES = ("inline_rpc", "write_rpc", "poll_rpc")
 BENCHMARKS = ("rpc", *INLINE_MODES, "loopback", "write", "doorbell", "breakdown")
 PROFILE = ("doorbell", "breakdown")
 DEVICE_MODES = ("device", "vram")
@@ -96,7 +96,7 @@ def _completion_counts(benchmark: str, samples: int) -> dict[str, int]:
     total = samples + 64
     return {
         "send": (total + 15) // 16 if benchmark in INLINE_MODES else total,
-        "receive": 0 if benchmark == "write" else total,
+        "receive": 0 if benchmark in ("write", "poll_rpc") else total,
     }
 
 
@@ -111,6 +111,18 @@ def _verify_completion(
         expected += f" {counts['send']} {counts['receive']}"
     if line.strip() != expected:
         raise RuntimeError("peer failed RPC verification or completion")
+
+
+def _clock_mhz(stream: IO[str], benchmark: str, samples: int) -> float:
+    fields = stream.readline(128).split()
+    if len(fields) != 3:
+        raise ValueError("missing GPU timing or slot counts")
+    cycles, elapsed_ns, updates = map(int, fields)
+    if min(cycles, elapsed_ns) <= 0 or updates != (
+        samples + 64 if benchmark == "poll_rpc" else 0
+    ):
+        raise ValueError("invalid GPU timing or slot counts")
+    return 1000 * cycles / elapsed_ns
 
 
 def _percentiles(values: list[int]) -> dict[str, int]:
@@ -171,9 +183,11 @@ def _report(
         "scalability_claim_allowed": False,
         "blockers": ["single outstanding request", "no quantum controller"],
         "scope": "two_peer_loopback" if raw else "two_peer_rpc",
-        "transport": {"write": "rc_rdma_write", "write_rpc": "rc_rdma_write_imm"}.get(
-            benchmark, "verbs_rc_send_recv"
-        ),
+        "transport": {
+            "write": "rc_rdma_write",
+            "poll_rpc": "rc_rdma_write",
+            "write_rpc": "rc_rdma_write_imm",
+        }.get(benchmark, "verbs_rc_send_recv"),
         "inline_payload": benchmark in INLINE_MODES,
         "send_signal_interval": 16 if benchmark in INLINE_MODES else 1,
         "communication": "64-byte request and reply",
@@ -229,7 +243,7 @@ def measure(
         endpoints = [_endpoint(stream) for stream in outputs]
         for worker, endpoint in zip(workers, reversed(endpoints), strict=True):
             print(endpoint, file=worker.stdin, flush=True)
-        if benchmark in ("write", "write_rpc"):
+        if benchmark in ("write", "write_rpc", "poll_rpc"):
             slots = [_inbox(stream) for stream in outputs]
             for worker, slot in zip(workers, reversed(slots), strict=True):
                 print(slot, file=worker.stdin, flush=True)
@@ -239,6 +253,11 @@ def measure(
             print("go", file=worker.stdin, flush=True)
         for stream in outputs:
             _verify_completion(stream.readline(), memory, samples, benchmark)
+        if benchmark in INLINE_MODES:
+            clocks = {
+                role: _clock_mhz(stream, benchmark, samples)
+                for role, stream in zip(("client", "server"), outputs, strict=True)
+            }
         if benchmark in PROFILE:
             times, stages = _profile(outputs, samples, benchmark)
         else:
@@ -248,7 +267,11 @@ def measure(
         report = _report(memory, samples, times, benchmark)
         if benchmark in PROFILE:
             report["stages_ns"] = stages
-        if benchmark == "write":
+        if benchmark in INLINE_MODES:
+            report["effective_sm_mhz"] = clocks
+        if benchmark == "poll_rpc":
+            report["frame_encoding"] = "16 tagged halfwords, 32 logical bytes"
+        if benchmark in ("write", "poll_rpc"):
             report["verified_inbox_updates_per_peer"] = samples + 64
         if memory in DEVICE_MODES:
             report["verified_device_completions_per_peer"] = _completion_counts(
