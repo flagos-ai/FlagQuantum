@@ -1,5 +1,5 @@
-// One outstanding FQLink call on a two-sided RoCE reliable connection.
-// Only local write access is granted. No address or rkey is sent to a peer.
+// One outstanding RPC or tagged loopback on a RoCE reliable connection.
+// Only the explicit write benchmark shares a remote key for its RX slot.
 #include "dispatch.h"
 #include <arpa/inet.h>
 #include <cuda.h>
@@ -70,6 +70,7 @@ struct Endpoint {
     ibv_cq *cq{};
     ibv_qp *qp{};
     ibv_mr *mr{};
+    ibv_mr *inbox{};
     Buffers host{};
     Buffers *buf = &host;
     Table table{};
@@ -77,6 +78,7 @@ struct Endpoint {
     ~Endpoint() {
         if (qp) ibv_destroy_qp(qp);
         if (cq) ibv_destroy_cq(cq);
+        if (inbox) ibv_dereg_mr(inbox);
         if (mr) ibv_dereg_mr(mr);
         if (buf != &host) cudaFree(buf);
         if (pd) ibv_dealloc_pd(pd);
@@ -226,7 +228,8 @@ struct Endpoint {
 #endif
 
 int main(int argc, char **argv) try {
-    if (argc != 8) return 2;
+    if (argc != 8 && argc != 9) return 2;
+    const std::string bench = argc == 9 ? argv[8] : "rpc";
     const std::string role(argv[1]), memory(argv[2]);
     const int index = std::stoi(argv[4]), count = std::stoi(argv[5]);
     bool device = false, vram = false;
@@ -237,6 +240,8 @@ int main(int argc, char **argv) try {
 #endif
     check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
+    check(bench == "rpc" || (vram && (bench == "loopback" || bench == "write" ||
+          bench == "breakdown" || bench == "doorbell")), "unsupported benchmark");
     Endpoint ep;
     ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
     ep.open(argv[3], memory != "host", vram);
@@ -248,12 +253,23 @@ int main(int argc, char **argv) try {
     if (device) {
         maps.validate();
         if (vram) {
+            if (bench == "write") {
+                ep.inbox = ibv_reg_mr(ep.pd, ep.buf->rx, width,
+                    IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE);
+                check(ep.inbox, "cannot register write inbox");
+            }
             queue = queues.create(ep, maps);
             queues.connect(ep, index);
+            if (ep.inbox) {
+                std::cout << reinterpret_cast<uintptr_t>(ep.buf->rx) << ' '
+                          << ep.inbox->rkey << std::endl;
+                check(bool(std::cin >> queue.remote >> queue.rkey) && queue.remote &&
+                      !(queue.remote % width), "invalid remote inbox");
+            }
         } else {
             queue = maps.bind(ep);
         }
-        if (role == "server") {
+        if (role == "server" && !ep.inbox) {
             prime<<<1, 1>>>(queue, ep.buf);
             gpu(cudaGetLastError());
             gpu(cudaDeviceSynchronize());
@@ -266,7 +282,7 @@ int main(int argc, char **argv) try {
     check(bool(std::cin >> go) && go == "go", "missing start barrier");
 #ifdef FQLINK_MLX5
     if (device) {
-        run_device(ep, queue, role == "client", count);
+        run_device(ep, queue, role == "client", count, bench);
         return 0;
     }
 #endif

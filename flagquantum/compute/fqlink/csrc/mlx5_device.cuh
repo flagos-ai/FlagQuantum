@@ -14,6 +14,8 @@ struct DeviceQueue {
     volatile Word *db, *consumer;
     Byte *doorbell;
     Word sq_count, rq_count, cq_count, bf_size, number, key;
+    Tick remote{};
+    Word rkey{};
 };
 
 struct Mappings {
@@ -101,24 +103,37 @@ __device__ void post_receive(const DeviceQueue &q, Buffers *buf, Word i) {
     publish(q.db, (i + 1) & 0xffff);
 }
 
-__device__ void post_send(const DeviceQueue &q, Buffers *buf, Word i) {
+struct Trace {
+    Tick before_mmio, after_mmio;
+};
+
+template<bool Write = false, bool Profile = false>
+__device__ void post_send(const DeviceQueue &q, Buffers *buf, Word i, Trace *trace = nullptr) {
     auto wqe = reinterpret_cast<volatile Word *>(q.sq + (i % q.sq_count) * 64);
-    Word op = network(((i & 0xffff) << 8) | MLX5_OPCODE_SEND);
-    Word qp = network((q.number << 8) | 2); // control and one data segment
+    Word op = network(((i & 0xffff) << 8) | (Write ? MLX5_OPCODE_RDMA_WRITE : MLX5_OPCODE_SEND));
+    Word qp = network((q.number << 8) | (Write ? 3 : 2));
     wqe[0] = op;
     if (i < q.sq_count) {
         wqe[1] = qp;
         wqe[2] = network(MLX5_WQE_CTRL_CQ_UPDATE);
         wqe[3] = 0;
-        segment(wqe + 4, q.key, buf->tx);
+        if constexpr (Write) {
+            wqe[4] = network(Word(q.remote >> 32));
+            wqe[5] = network(Word(q.remote));
+            wqe[6] = network(q.rkey);
+            wqe[7] = 0;
+        }
+        segment(wqe + (Write ? 8 : 4), q.key, buf->tx);
     }
     publish(q.db + 1, (i + 1) & 0xffff);
     __threadfence_system();
     Byte *reg = q.doorbell + (i & 1) * q.bf_size;
     Tick notification = (Tick(qp) << 32) | op;
+    if constexpr (Profile) trace->before_mmio = device_time();
     asm volatile("st.mmio.relaxed.sys.global.u64 [%0], %1;"
                  :: "l"(reg), "l"(notification) : "memory");
     __threadfence_system();
+    if constexpr (Profile) trace->after_mmio = device_time();
 }
 
 struct Progress {
@@ -168,37 +183,125 @@ __global__ void prime(DeviceQueue queue, Buffers *buf) {
     post_receive(queue, buf, 0);
 }
 
+// A tagged 64-byte slot makes partial arrivals detectable without assuming
+// that a particular word becomes visible last. Every word changes each round.
+__device__ bool check_slot(Buffers *buf, Word i, bool polling) {
+    Tick deadline = device_time() + 5000000000ULL;
+    do {
+        Word mismatch = 0;
+        #pragma unroll
+        for (Word j = 0; j < width; j += 4) {
+            Word value;
+            asm volatile("ld.relaxed.sys.global.u32 %0, [%1];"
+                         : "=r"(value) : "l"(buf->rx + j) : "memory");
+            mismatch |= value ^ ((i + 1) * width + j);
+        }
+        if (!mismatch) return true;
+    } while (polling && device_time() < deadline);
+    return false;
+}
+
+template<bool Write>
+__global__ void loopback(DeviceQueue q, Buffers *buf, Word total, bool client,
+                         Tick *times, Progress *out) {
+    Progress p{};
+    for (Word i = 0; i < total; ++i) {
+        if (client) {
+            for (Word j = 0; j < width; j += 4)
+                store(buf->tx + j, (i + 1) * width + j);
+            if (!Write) post_receive(q, buf, i);
+        } else {
+            if (!Write && !drain(q, p, i, i + 1)) break;
+            if (Write && !check_slot(buf, i, true)) { p.error = 2; break; }
+            // The peer cannot advance until it receives this exact slot.
+            // Keep TX distinct so a later RX cannot overwrite a retry.
+            if (Write) asm volatile("fence.acq_rel.sys;" ::: "memory");
+            memcpy(buf->tx, buf->rx, width);
+            if (!Write && i + 1 < total) post_receive(q, buf, i + 1);
+        }
+        Tick start = device_time();
+        post_send<Write>(q, buf, i);
+        if (Write || client) {
+            if (!drain(q, p, i + 1, Write ? 0 : i + 1)) break;
+        }
+        if (client) {
+            if (Write && !check_slot(buf, i, true)) { p.error = 2; break; }
+            Tick end = device_time();
+            if (!Write && !check_slot(buf, i, false)) { p.error = 2; break; }
+            if (i >= warmup) times[i - warmup] = end - start;
+        }
+    }
+    if (!Write && !client && !p.error) drain(q, p, total, total);
+    *out = p;
+}
+
+// Client columns: RTT, WQE + first fence, MMIO + trailing fence, CQ wait.
+// Server columns: dispatch, receive rearm, WQE + first fence, MMIO + fence.
+template<bool Profile>
 __global__ void device_loop(DeviceQueue q, Buffers *buf, Table table, Word total,
                             bool client, Tick *times, Progress *out) {
     Progress p{};
     for (Word i = 0; i < total; ++i) {
+        Trace trace{};
         if (client) {
             process(buf, Step::prepare, i, table);
             post_receive(q, buf, i);
             Tick start = device_time();
-            post_send(q, buf, i);
+            post_send<false, Profile>(q, buf, i, &trace);
             if (!drain(q, p, i + 1, i + 1)) break;
             Tick end = device_time();
-            if (i >= warmup) times[i - warmup] = end - start;
+            if (i >= warmup) {
+                Tick *row = times + (i - warmup) * (Profile ? 4 : 1);
+                row[0] = end - start;
+                if constexpr (Profile) {
+                    row[1] = trace.before_mmio - start;
+                    row[2] = trace.after_mmio - trace.before_mmio;
+                    row[3] = end - trace.after_mmio;
+                }
+            }
             process(buf, Step::verify, i, table);
         } else {
             if (!drain(q, p, i, i + 1)) break;
+            Tick start{}, handled{}, armed{};
+            if constexpr (Profile) start = device_time();
             process(buf, Step::respond, i, table);
+            if constexpr (Profile) handled = device_time();
             if (i + 1 < total) post_receive(q, buf, i + 1);
-            post_send(q, buf, i);
+            if constexpr (Profile) armed = device_time();
+            post_send<false, Profile>(q, buf, i, &trace);
+            if constexpr (Profile) {
+                if (i >= warmup) {
+                    Tick *row = times + (i - warmup) * 4;
+                    row[0] = handled - start;
+                    row[1] = armed - handled;
+                    row[2] = trace.before_mmio - armed;
+                    row[3] = trace.after_mmio - trace.before_mmio;
+                }
+            }
         }
     }
     if (!client && !p.error) drain(q, p, total, total);
     *out = p;
 }
 
-void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count) {
+void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count,
+                const std::string &bench) {
     const Word total = count + warmup;
+    const bool profile = bench == "breakdown" || bench == "doorbell";
+    const Word columns = profile ? 4 : (client ? 1 : 0);
+    std::vector<Tick> times(count * columns);
     Progress *state{};
     Tick *values{};
     gpu(cudaMalloc(&state, sizeof(Progress)));
-    if (client) gpu(cudaMalloc(&values, count * sizeof(Tick)));
-    device_loop<<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+    if (columns) gpu(cudaMalloc(&values, times.size() * sizeof(Tick)));
+    if (bench == "write")
+        loopback<true><<<1, 1>>>(queue, ep.buf, total, client, values, state);
+    else if (bench == "loopback")
+        loopback<false><<<1, 1>>>(queue, ep.buf, total, client, values, state);
+    else if (profile)
+        device_loop<true><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
+    else
+        device_loop<false><<<1, 1>>>(queue, ep.buf, ep.table, total, client, values, state);
     gpu(cudaGetLastError());
     gpu(cudaDeviceSynchronize());
     Progress p{};
@@ -206,19 +309,20 @@ void run_device(Endpoint &ep, DeviceQueue queue, bool client, Word count) {
     gpu(cudaMemcpy(&p, state, sizeof(p), cudaMemcpyDeviceToHost));
     gpu(cudaMemcpy(&errors, &ep.buf->errors, sizeof(errors), cudaMemcpyDeviceToHost));
     gpu(cudaFree(state));
-    std::vector<Tick> times(client ? count : 0);
-    if (client) {
-        gpu(cudaMemcpy(times.data(), values, count * sizeof(Tick), cudaMemcpyDeviceToHost));
+    if (columns) {
+        gpu(cudaMemcpy(times.data(), values, times.size() * sizeof(Tick), cudaMemcpyDeviceToHost));
         gpu(cudaFree(values));
     }
-    if (p.error || errors || p.sent != total || p.received != total) {
+    if (p.error || errors || p.sent != total || p.received != (ep.inbox ? 0 : total)) {
         std::cerr << "device error=" << p.error << " mismatches=" << errors
                   << " sends=" << p.sent << " receives=" << p.received << std::endl;
         throw std::runtime_error("GPU queue verification failed");
     }
     // Provider queues require a nonzero BF stride. DevX uses one NC register.
     std::cout << (queue.bf_size ? "ok device " : "ok vram ") << count
+              << (bench == "rpc" ? "" : " " + bench)
               << ' ' << p.sent << ' ' << p.received << std::endl;
-    for (auto ns : times) std::cout << ns << '\n';
+    for (size_t i = 0; i < times.size(); ++i)
+        std::cout << times[i] << ((i + 1) % columns ? ' ' : '\n');
 }
 } // namespace

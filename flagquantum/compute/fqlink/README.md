@@ -210,11 +210,11 @@ FQLINK_TEST_RDMA=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
 ```
 
 SSH carries endpoint setup, barriers and measurements. The NIC carries the
-64-byte SEND/RECV frames. Each operation alternates between one-byte echo
+64-byte SEND/RECV frames. The default RPC workload alternates between one-byte echo
 and five-bit majority vote, with one outstanding request. The client checks
 the correlation fields, status and expected payload for every reply. Failed
 registration, an invalid completion, a timeout or a mismatch invalidates
-the run. The peers expose no remote address or key.
+the run. These SEND/RECV modes expose no remote address or key.
 
 - Host mode registers CPU memory and dispatches on the CPU.
 - GPU mode registers a CUDA allocation on each peer with local write access,
@@ -276,7 +276,7 @@ The GPU publishes descriptors, rings the NIC doorbell, checks completion
 ownership, opcode, length and counter, then advances the CQ consumer.
 The client also validates the RPC result. There is no CPU proxy or fallback.
 
-This path accepts only the tested layout (64-byte SQ stride, 16-byte RQ
+The SEND/RECV path accepts only the tested layout (64-byte SQ stride, 16-byte RQ
 stride, 64-byte uncompressed CQEs, no scatter-to-CQE). It uses one
 outstanding RPC, one queue owner and fixed 64-byte slots. It does not
 support shared queues or out-of-order request processing. A five-second
@@ -291,6 +291,54 @@ The report identifies the queue owner, storage, clock and verified counts includ
 warm-up. Host-controlled measurements use a different clock and software
 boundary. Results characterize these implementations on the selected route,
 without an FPGA or a QPU. GPU initiation alone does not guarantee lower RTT.
+
+### GPU network diagnostics
+
+Use the same trusted hosts and mlx5 build. Check the GPU to NIC paths on
+both hosts before running a comparison. The topology command parses the
+NIC legend from `nvidia-smi topo -m`. A PIX path crosses at most one PCIe
+bridge. The path describes local connectivity, not network switch hops.
+The coordinator sets CUDA device order to PCI bus order.
+
+```bash
+python -S -m benchmarks.fqlink.bench_topology \
+    --client node-a 0 mlx5_0 --server node-b 0 mlx5_0
+for benchmark in rpc loopback doorbell breakdown; do
+    python -S -m benchmarks.fqlink.bench_rdma \
+        --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --memory vram --benchmark "$benchmark" --samples 10000
+done
+```
+
+| Benchmark | What the client measures |
+| --- | --- |
+| `rpc` (default) | Uninstrumented alternating echo and vote RPC RTT |
+| `loopback` | SEND/RECV with a 64-byte tagged echo, no RPC dispatch. Full client validation follows the timed interval. |
+| `write` | One-sided 64-byte tagged echo. Both GPUs poll the destination slot. Timing includes detection of all reply words and local send completion. |
+| `doorbell` | Instrumented RPC with local GPU MMIO store and trailing system fence intervals on both peers |
+| `breakdown` | Same instrumented RPC with all client and server intervals |
+
+Only `--benchmark write` grants remote write access. Use it on an isolated,
+trusted fabric. Each process registers exactly its 64-byte receive slot for
+remote write, exchanges its address and temporary key over SSH, and releases
+the registration at teardown. No remote reads or atomics are granted. To run
+this case, repeat the command above with `--benchmark write`. Integration
+tests require the additional opt-in `FQLINK_TEST_WRITE=1` alongside
+`FQLINK_TEST_RDMA=1 FQLINK_TEST_VRAM=1`. A write has a local send completion
+and no receive CQE. All sixteen words must match the current round before
+a peer proceeds. This test cannot carry arbitrary RPC data.
+
+The `stages_ns` percentiles use the local GPU clock on each side. Client
+RTT spans send preparation (including the first system fence), doorbell
+store with trailing fence, and waiting for both completions. The last
+interval overlaps server work. Server measurements start after accepting
+the request and cover dispatch, rearming RX (skipped on the final request)
+and send submission. Do not sum percentiles, subtract timestamps across
+GPUs or interpret MMIO timing as NIC acknowledgement latency. Profiling
+changes execution time. Compare against `rpc` on the same route. Both
+loopbacks include GPU and NIC work and do not establish a wire latency
+floor or measure a quantum controller.
 
 ## Partner integration checklist
 

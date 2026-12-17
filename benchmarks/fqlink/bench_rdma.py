@@ -16,6 +16,8 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
+BENCHMARKS = ("rpc", "loopback", "write", "doorbell", "breakdown")
+PROFILE = ("doorbell", "breakdown")
 DEVICE_MODES = ("device", "vram")
 
 
@@ -27,7 +29,9 @@ class Peer:
     gpu: int
     gid_index: int
 
-    def command(self, role: str, memory: str, samples: int) -> list[str]:
+    def command(
+        self, role: str, memory: str, samples: int, benchmark: str = "rpc"
+    ) -> list[str]:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", self.host):
             raise ValueError("expected an SSH config alias")
         if (
@@ -41,6 +45,7 @@ class Peer:
                 "timeout",
                 "90",
                 "env",
+                "CUDA_DEVICE_ORDER=PCI_BUS_ID",
                 "MLX5_SCATTER_TO_CQE=0",
                 f"CUDA_VISIBLE_DEVICES={self.gpu}",
                 self.executable,
@@ -51,6 +56,7 @@ class Peer:
                 str(samples),
                 str(function_id("echo")),
                 str(function_id("majority_decode")),
+                *([] if benchmark == "rpc" else [benchmark]),
             ]
         )
         return [
@@ -76,15 +82,68 @@ def _endpoint(stream: IO[str]) -> str:
     return f"{IPv6Address(parts[0])} {int(parts[1])}"
 
 
-def _verify_completion(line: str, memory: str, samples: int) -> None:
+def _inbox(stream: IO[str]) -> str:
+    fields = stream.readline(96).split()
+    if len(fields) == 2 and all(x.isascii() and x.isdecimal() for x in fields):
+        address, key = map(int, fields)
+        if 0 < address < 2**64 and address % 64 == 0 and key < 2**32:
+            return f"{address} {key}"
+    raise ValueError("invalid remote inbox")
+
+
+def _verify_completion(
+    line: str, memory: str, samples: int, benchmark: str = "rpc"
+) -> None:
     expected = f"ok {memory} {samples}"
+    if benchmark != "rpc":
+        expected += " " + benchmark
     if memory in DEVICE_MODES:
-        expected += f" {samples + 64} {samples + 64}"
+        receives = 0 if benchmark == "write" else samples + 64
+        expected += f" {samples + 64} {receives}"
     if line.strip() != expected:
         raise RuntimeError("peer failed RPC verification or completion")
 
 
-def _report(memory: str, samples: int, times: list[int]) -> dict[str, object]:
+def _percentiles(values: list[int]) -> dict[str, int]:
+    ordered = sorted(values)
+    return {
+        f"p{p}": ordered[math.ceil(p * len(values) / 100) - 1]
+        for p in (50, 99, 99.9, 100)
+    }
+
+
+def _profile(
+    outputs: list[IO[str]], samples: int, benchmark: str
+) -> tuple[list[int], dict[str, dict[str, int]]]:
+    stages = {}
+    times = []
+    for peer, stream in zip(("client", "server"), outputs, strict=True):
+        rows = []
+        for _ in range(samples):
+            row = [int(x) for x in stream.readline(128).split()]
+            if len(row) != 4 or min(row) < 0:
+                raise ValueError("invalid timing row")
+            if peer == "client":
+                if row[0] != sum(row[1:]):
+                    raise ValueError("inconsistent client RTT")
+                times.append(row[0])
+            rows.append(row)
+        names = (
+            ("rtt", "prepare_send", "mmio_and_fence", "wait_both_cqes")
+            if peer == "client"
+            else ("dispatch", "rearm", "prepare_send", "mmio_and_fence")
+        )
+        for index, stage in enumerate(names):
+            if stage != "rtt" and (
+                benchmark == "breakdown" or stage == "mmio_and_fence"
+            ):
+                stages[f"{peer}_{stage}"] = _percentiles([row[index] for row in rows])
+    return times, stages
+
+
+def _report(
+    memory: str, samples: int, times: list[int], benchmark: str = "rpc"
+) -> dict[str, object]:
     if len(times) != samples or not times or min(times) <= 0:
         raise ValueError("incomplete or invalid RTT data")
     handlers = {
@@ -92,10 +151,19 @@ def _report(memory: str, samples: int, times: list[int]) -> dict[str, object]:
         for i, name in enumerate(("echo", "majority_vote"))
         if i < samples
     }
-    times.sort()
+    raw = benchmark in ("loopback", "write")
     return {
-        "scope": "two_peer_rpc",
-        "transport": "verbs_rc_send_recv",
+        "benchmark": benchmark,
+        "world_size": 2,
+        "local_world_size": 1,
+        "node_count": 2,
+        "rank_ownership": {"0": "client", "1": "server"},
+        "distribution_semantics": "point_to_point",
+        "scalability_claim_allowed": False,
+        "blockers": ["single outstanding request", "no quantum controller"],
+        "scope": "two_peer_loopback" if raw else "two_peer_rpc",
+        "transport": "rc_rdma_write" if benchmark == "write" else "verbs_rc_send_recv",
+        "communication": "64-byte request and reply",
         "memory": "gpu" if memory in DEVICE_MODES else memory,
         "mode": memory,
         "queue_storage": {"vram": "gpu", "device": "mapped_host"}.get(memory, "host"),
@@ -104,21 +172,22 @@ def _report(memory: str, samples: int, times: list[int]) -> dict[str, object]:
         "host_posts_and_polls": memory not in DEVICE_MODES,
         "hardware_feedback": False,
         "slot_bytes": 64,
-        "handler_median_ns": handlers,
+        "handler_median_ns": {} if raw else handlers,
         "clock": "gpu_globaltimer" if memory in DEVICE_MODES else "client_steady_clock",
-        "payload_bytes": 1,
+        "payload_bytes": 64 if raw else 1,
         "samples": samples,
         "warmup": 64,
         "jitter_stddev_ns": statistics.pstdev(times),
-        "latency_ns": {
-            f"p{p}": times[math.ceil(p * samples / 100) - 1]
-            for p in (50, 99, 99.9, 100)
-        },
+        "latency_ns": _percentiles(times),
     }
 
 
-def measure(client: Peer, server: Peer, memory: str, samples: int) -> dict[str, object]:
+def measure(
+    client: Peer, server: Peer, memory: str, samples: int, benchmark: str = "rpc"
+) -> dict[str, object]:
     """Exchange only QP setup, barriers and final timing data over SSH."""
+    if benchmark not in BENCHMARKS or (benchmark != "rpc" and memory != "vram"):
+        raise ValueError("diagnostic benchmarks require vram")
     if (
         client.host == server.host
         or memory not in ("host", "gpu", *DEVICE_MODES)
@@ -133,7 +202,7 @@ def measure(client: Peer, server: Peer, memory: str, samples: int) -> dict[str, 
         for role, peer in (("client", client), ("server", server)):
             proc = stack.enter_context(
                 subprocess.Popen(
-                    peer.command(role, memory, samples),
+                    peer.command(role, memory, samples, benchmark),
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     text=True,
@@ -147,20 +216,31 @@ def measure(client: Peer, server: Peer, memory: str, samples: int) -> dict[str, 
         endpoints = [_endpoint(stream) for stream in outputs]
         for worker, endpoint in zip(workers, reversed(endpoints), strict=True):
             print(endpoint, file=worker.stdin, flush=True)
+        if benchmark == "write":
+            slots = [_inbox(stream) for stream in outputs]
+            for worker, slot in zip(workers, reversed(slots), strict=True):
+                print(slot, file=worker.stdin, flush=True)
         if any(stream.readline().strip() != "ready" for stream in outputs):
             raise RuntimeError("peer setup failed")
         for worker in reversed(workers):
             print("go", file=worker.stdin, flush=True)
         for stream in outputs:
-            _verify_completion(stream.readline(), memory, samples)
-        times = [int(outputs[0].readline()) for _ in range(samples)]
+            _verify_completion(stream.readline(), memory, samples, benchmark)
+        if benchmark in PROFILE:
+            times, stages = _profile(outputs, samples, benchmark)
+        else:
+            times = [int(outputs[0].readline()) for _ in range(samples)]
         if any(worker.wait(timeout=10) for worker in workers):
             raise RuntimeError("peer exited unsuccessfully")
-        report = _report(memory, samples, times)
+        report = _report(memory, samples, times, benchmark)
+        if benchmark in PROFILE:
+            report["stages_ns"] = stages
+        if benchmark == "write":
+            report["verified_inbox_updates_per_peer"] = samples + 64
         if memory in DEVICE_MODES:
             report["verified_device_completions_per_peer"] = {
                 "send": samples + 64,
-                "receive": samples + 64,
+                "receive": 0 if benchmark == "write" else samples + 64,
             }
         return report
 
@@ -177,6 +257,7 @@ def main() -> None:
     parser.add_argument(
         "--memory", choices=("host", "gpu", *DEVICE_MODES), required=True
     )
+    parser.add_argument("--benchmark", choices=BENCHMARKS, default="rpc")
     parser.add_argument("--samples", type=int, default=1000)
     args = parser.parse_args()
 
@@ -186,7 +267,13 @@ def main() -> None:
 
     print(
         json.dumps(
-            measure(peer(args.client), peer(args.server), args.memory, args.samples),
+            measure(
+                peer(args.client),
+                peer(args.server),
+                args.memory,
+                args.samples,
+                args.benchmark,
+            ),
             sort_keys=True,
         )
     )

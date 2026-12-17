@@ -8,10 +8,13 @@ import pytest
 from benchmarks.fqlink.bench_rdma import (
     Peer,
     _endpoint,
+    _inbox,
+    _profile,
     _report,
     _verify_completion,
     measure,
 )
+from benchmarks.fqlink.bench_topology import paths
 from flagquantum.compute import realtime as rt
 
 pytestmark = pytest.mark.unit
@@ -95,3 +98,49 @@ def test_device_path_requires_both_completion_counts(
     assert result["memory"] == "gpu"
     assert result["host_posts_and_polls"] is False
     assert result["clock"] == "gpu_globaltimer"
+
+
+def test_topology_matches_nic_legend() -> None:
+    matrix = "\033[4mGPU0 GPU1 NIC0 NIC1 CPU Affinity\033[0m\nGPU0 X NV8 SYS PIX 0-3\nNIC1: local\nNIC0: distant"
+    assert paths(matrix, 0) == {"local": "PIX", "distant": "SYS"}
+    for bad in (matrix.split("NIC1:")[0], "", matrix.replace("GPU0 X", "GPU2 X")):
+        with pytest.raises(ValueError):
+            paths(bad, 0)
+
+
+def test_write_validates_inbox_and_completion_semantics() -> None:
+    assert _inbox(StringIO("4096 32\n")) == "4096 32"
+    for line in ("0 1", "63 1", "64 -1", "64 4294967296", "64 1 extra", "bad"):
+        with pytest.raises(ValueError, match="inbox"):
+            _inbox(StringIO(line))
+    _verify_completion("ok vram 1 write 65 0", "vram", 1, "write")
+    for bad in ("ok vram 1 65 65", "ok vram 1 write 65 65", "ok vram 1 write 64 0"):
+        with pytest.raises(RuntimeError):
+            _verify_completion(bad, "vram", 1, "write")
+    for name in ("loopback", "write"):
+        report = _report("vram", 1, [35], name)
+        assert report["scope"] == "two_peer_loopback"
+        assert report["handler_median_ns"] == {}
+        assert report["payload_bytes"] == 64
+    with pytest.raises(ValueError, match="require vram"):
+        measure(
+            Peer("a", "/peer", "nic", 0, 3),
+            Peer("b", "/peer", "nic", 0, 3),
+            "device",
+            1,
+            "write",
+        )
+
+
+def test_profile_separates_peer_clocks() -> None:
+    for mode in ("doorbell", "breakdown"):
+        times, stages = _profile(
+            [StringIO("30 4 3 23\n"), StringIO("5 6 7 8\n")], 1, mode
+        )
+        assert times == [30]
+        assert stages["client_mmio_and_fence"]["p50"] == 3
+        assert stages["server_mmio_and_fence"]["p50"] == 8
+        assert len(stages) == (2 if mode == "doorbell" else 7)
+    for bad in ("31 4 3 23", "30 4 3", "30 -1 1 30", ""):
+        with pytest.raises(ValueError):
+            _profile([StringIO(bad), StringIO("")], 1, "breakdown")

@@ -123,7 +123,8 @@ struct VramQueues {
 
         Command init(0x502);
         init.qp(0x13, 2, 3);
-        init.qp(0x1e8, 8, 1); // port 1, SEND/RECV only
+        init.qp(0x1e8, 8, 1); // port 1
+        if (ep.inbox) init.qp(0x491, 1, 1); // remote write only to registered RX
         init.transition(qp, number, "RST2INIT");
         return {work.data + rq_depth * 16, work.data,
                 reinterpret_cast<mlx5_cqe64 *>(completion.data),

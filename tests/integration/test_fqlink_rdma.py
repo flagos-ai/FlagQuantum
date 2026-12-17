@@ -56,3 +56,36 @@ def test_device_owned_queues_wrap(mode: str, storage: str) -> None:
     assert result["host_posts_and_polls"] is False
     assert result["gpu_memory_registered"] is True
     assert result["hardware_feedback"] is False
+
+
+@pytest.mark.skipif(
+    os.getenv("FQLINK_TEST_VRAM") != "1", reason="requires DevX GPU UMEM"
+)
+@pytest.mark.parametrize(
+    "benchmark",
+    [
+        "loopback",
+        "breakdown",
+        "doorbell",
+        pytest.param(
+            "write",
+            marks=pytest.mark.skipif(
+                os.getenv("FQLINK_TEST_WRITE") != "1",
+                reason="requires explicit remote write opt-in",
+            ),
+        ),
+    ],
+)
+def test_vram_diagnostics(benchmark: str) -> None:
+    samples = 70000 if benchmark == "write" else 128
+    report = measure(_peer("CLIENT"), _peer("SERVER"), "vram", samples, benchmark)
+    assert report["benchmark"] == benchmark
+    assert report["verified_device_completions_per_peer"] == {
+        "send": samples + 64,
+        "receive": 0 if benchmark == "write" else samples + 64,
+    }
+    if benchmark == "write":
+        assert report["verified_inbox_updates_per_peer"] == samples + 64
+    if benchmark in ("breakdown", "doorbell"):
+        assert "client_mmio_and_fence" in report["stages_ns"]
+        assert "server_mmio_and_fence" in report["stages_ns"]
