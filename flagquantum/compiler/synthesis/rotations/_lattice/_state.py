@@ -37,10 +37,7 @@ from flagquantum.compiler.synthesis.rotations._lattice._grid_operators import (
     XSqrt2,
     ZSqrt2,
 )
-from flagquantum.compiler.synthesis.rotations._rotation_math import (
-    MathConfig,
-    magnitude,
-)
+from flagquantum.compiler.synthesis.rotations._rotation_math import MathConfig, real_abs
 from flagquantum.compiler.synthesis.rotations._rotation_types import Real
 
 
@@ -133,7 +130,7 @@ class SelingerState:
         if k:
             # Lemma A.9
             return self.shift(k, config).get_grid_operator(config).shift(k)
-        assert magnitude(self.bias(config)) <= 1
+        assert real_abs(self.bias(config)) <= 1
 
         e1 = self.m1.parametric_form(config)
         e2 = self.m2.parametric_form(config)

@@ -599,6 +599,11 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
             "tests/unit/test_statevector_ry_fp64.py::test_rotation_derivatives",
         ),
     ),
+    _evidence(
+        "FQKI-TRITON-SV-024-A",
+        "tests/unit/test_sparse_labels.py::test_cuda_matches_ordered_reference",
+        capability_tests=("tests/unit/test_sparse_labels.py::test_catalog_scope",),
+    ),
 )
 
 

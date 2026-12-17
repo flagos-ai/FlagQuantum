@@ -89,7 +89,7 @@ from .numeric import (
     needs_numeric,
     reject_numeric_reads,
 )
-from .phase import capture_polynomial_phase
+from .phase import capture_polynomial_phase, is_unsigned_polynomial_phase
 from .ports import _annotation_node, _Port, _resolve, program_ports, quantum_port
 from .preparation import capture_preparation
 from .python import _error, _QuantumFunction, _Source, capture
@@ -489,6 +489,7 @@ class _Body:
             ast.Mult,
             ast.Pow,
             ast.Mod,
+            ast.FloorDiv,
             ast.BitAnd,
             ast.BitOr,
             ast.BitXor,
@@ -502,6 +503,10 @@ class _Body:
             ast.Gt,
             ast.GtE,
             ast.IfExp,
+            ast.BoolOp,
+            ast.And,
+            ast.Or,
+            ast.Not,
         )
         if any(not isinstance(child, allowed) for child in ast.walk(expr)):
             _error(
@@ -974,6 +979,7 @@ class _Body:
                     and type(child.value) is float
                     for child in ast.walk(expr)
                 )
+                or is_unsigned_polynomial_phase(self, expr, angle)
             ):
                 capture_polynomial_phase(self, expr, angle, node)
             else:

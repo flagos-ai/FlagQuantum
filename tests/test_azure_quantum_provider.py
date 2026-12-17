@@ -136,6 +136,67 @@ def test_azure_provider_submits_qir_and_converts_probabilities_to_counts() -> No
     )
 
 
+@pytest.mark.parametrize(
+    "outcome", ["[0, 2, 1]", "01x", "0.1", "[0, 1", [0, 1.9], [0, "01"], []]
+)
+def test_azure_rejects_invalid_outcomes(monkeypatch, outcome: object) -> None:
+    provider, target, _ = _provider()
+    payload = (
+        {"counts": {outcome: 5}}
+        if isinstance(outcome, str)
+        else {"results": [outcome] * 5}
+    )
+    monkeypatch.setattr(target.job, "get_results", lambda: payload)
+
+    with pytest.raises(RuntimeError, match="Azure Quantum result contains invalid"):
+        provider.run(_package(provider))
+
+
+def test_azure_preserves_order_across_outcome_formats(monkeypatch) -> None:
+    provider, target, _ = _provider()
+    payload = {"results": ["01", "[0, 1]", [0, 1], ("1", "0"), "(1, 0)"]}
+    monkeypatch.setattr(target.job, "get_results", lambda: payload)
+
+    assert provider.run(_package(provider)).counts == {"01": 3, "10": 2}
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"counts": {"01": 2, "[0, 1]": 3}}, {"01": 5}),
+        ({"probabilities": {"01": 0.4, "[0, 1]": 0.6}}, {"01": 5}),
+        # The combined remainder is 0.6 and wins the last shot over 0.4.
+        (
+            {"probabilities": {"01": 0.06, "(0, 1)": 0.06, "10": 0.88}},
+            {"01": 1, "10": 4},
+        ),
+    ],
+)
+def test_azure_combines_equivalent_outcomes_before_allocation(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, dict[str, float]],
+    expected: dict[str, int],
+) -> None:
+    provider, target, _ = _provider()
+    monkeypatch.setattr(target.job, "get_results", lambda: payload)
+
+    result = provider.run(_package(provider))
+
+    assert result.counts == expected
+    assert result.shots == 5
+
+
+def test_azure_rejects_negative_probability_before_combining_outcomes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, target, _ = _provider()
+    payload = {"probabilities": {"01": -0.1, "[0, 1]": 0.6, "10": 0.5}}
+    monkeypatch.setattr(target.job, "get_results", lambda: payload)
+
+    with pytest.raises(RuntimeError, match="invalid probability"):
+        provider.run(_package(provider))
+
+
 def test_azure_status_and_cancellation_use_job_lifecycle() -> None:
     provider, target, _compiled = _provider()
     handle = provider.submit(_package(provider))

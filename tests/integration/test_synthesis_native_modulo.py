@@ -57,14 +57,13 @@ def test_coherent_modulo_and_nested_arithmetic_under_both_schedules(
 @pytest.mark.parametrize(
     "expression,diagnostic",
     [
-        ("a%0", "power of two"),
-        ("a%3", "power of two"),
-        ("a%b", "power of two"),
+        ("a%0", "unsigned divisor"),
+        ("a%b", "unsigned divisor"),
         ("a%(-2)", r"program\.numeric\.modulo"),
         ("a%2.0", r"program\.numeric\.precision"),
-        ("a%True", "power of two"),
-        ("a%(2**2)", "power of two"),
-        (f"a%{1<<257}", "power of two"),
+        ("a%True", "unsigned divisor"),
+        ("a%(2**2)", "unsigned divisor"),
+        (f"a%{1<<257}", "unsigned divisor"),
     ],
 )
 def test_unsupported_divisors_fail_closed(

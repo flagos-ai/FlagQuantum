@@ -885,6 +885,42 @@ def _verify_body(
                         "register.uninitialized", "gate reads uninitialized storage", op
                     )
                 changed = (destination,)
+            elif op.name == "qreg.computed_rotation":
+                indices = op.attributes["indices"]
+                scores = op.attributes["scores"]
+                angles = op.attributes["angles"]
+                if (
+                    not 2 <= len(operands) <= 9
+                    or op.attributes["axis"] not in ("X", "Y", "Z")
+                    or not isinstance(indices, tuple)
+                    or len(indices) != len(operands)
+                    or any(
+                        type(i) is not int or not 0 <= i < register_width(v)
+                        for v, i in zip(operands, indices, strict=True)
+                    )
+                    or len(set(zip(operands, indices, strict=True))) != len(operands)
+                    or not isinstance(scores, tuple)
+                    or not isinstance(angles, tuple)
+                    or len(scores) != 1 << (len(operands) - 1)
+                    or len(scores) != len(angles)
+                    or any(type(s) is not int or not 0 <= s < 1 << 64 for s in scores)
+                    or any(type(a) is not float or not math.isfinite(a) for a in angles)
+                    or len(set(zip(scores, angles, strict=True))) != len(set(scores))
+                ):
+                    _fail(
+                        "register.rotation",
+                        "invalid computed rotation table or bit views",
+                        op,
+                    )
+                changed = (operands[-1],)
+                if operands[-1] in borrowed:
+                    _fail("register.const", "Const cannot be a rotation target", op)
+                if any(value.id not in initialized for value in operands):
+                    _fail(
+                        "register.uninitialized",
+                        "rotation reads uninitialized storage",
+                        op,
+                    )
             elif op.name == "qreg.pair_gate":
                 gate = op.attributes["gate"]
                 if (

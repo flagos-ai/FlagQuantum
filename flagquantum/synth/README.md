@@ -11,6 +11,160 @@ arithmetic and one-bit pi-predicate phases, known basis/uniform preparation,
 exact CPU statevectors and the admitted line profile.
 Independent developer trial records and final release review are still pending.
 
+### Experimental single-device execution
+
+The default plan is on CPU. For an admitted exact statevector, bind the
+selected circuit to a new checked Torch plan before running it.
+
+```python
+bound = program.to_device("flagos")  # or "cuda" or "cpu"
+result = fq.run(bound)
+print(bound.probabilities(result))
+```
+
+CUDA and Torch-FL target logical device 0. The initial precision is complex128.
+Use `program.to_device("cuda", precision="complex64")` to opt into lower
+precision. Further transfers preserve the bound precision unless explicitly
+changed. The compiler circuit remains unchanged. Inspect `bound.execution`
+for the actual precision, device and state size. Binding
+retains the original limits, target layout and named registers. It does not
+expand the CPU synthesis admission budget. There is no backend fallback.
+MPS and reset density matrices remain CPU only. Pass the bound program to
+both execution and readout. Device overrides on fq.run remain unsupported.
+
+For Torch-FL CUDA, import torch_fl before torch and flagquantum in a fresh
+process. Run one backend per process with the matching environment.
+
+```bash
+python -m benchmarks.synthesis.devices --device cuda --require cuda --large
+python -c 'import torch_fl, runpy; runpy.run_module("benchmarks.synthesis.devices", run_name="__main__")' --device flagos --require flagos --large
+```
+
+Append `--precision complex64` to repeat at lower precision. The requested
+device and CPU must both pass. The probe checks absolute amplitudes, zero
+scratch and joint probabilities against a classical polynomial. It times
+synchronized fq.run after one warmup, excluding binding and readout. The
+optional 22-qubit case also materializes a CPU reference and copies the
+state back outside the timed section. This is a development probe only.
+
+### Uniform reversible execution and sparse readout
+
+For a single zero input, the simulator recognizes a prefix of up to 16
+distinct Hadamards followed by a nonempty network of X, CX and CCX gates.
+At least one wire must remain outside the prefix. The gates permute equal
+positive amplitudes, so propagating the occupied basis labels is exact.
+
+**Dense output.** CPU and native CUDA automatically use this optimization
+for eligible 22 through 32 qubit circuits, including calls outside Synth.
+The result of fq.run remains dense. Set FLAGQUANTUM_UNIFORM_PERMUTATION
+to 0 to opt out or 1 to include smaller eligible circuits. Set the variable
+before launching the process. The following probes run in separate processes.
+
+```bash
+python -m benchmarks.synthesis.scale_state 28
+FLAGQUANTUM_UNIFORM_PERMUTATION=0 python -m benchmarks.synthesis.scale_state 28
+```
+
+**Direct sparse output.** For up to 50 wires, use the following example
+from a source file. Call sparse_probabilities directly. Running fq.run first
+would request the full state, which is impractical at these widths.
+
+```python
+from flagquantum import synth
+
+def polynomial(x: int, y: int) -> int:
+    return x * x + y
+
+program = synth.synthesize(
+    polynomial, inputs={"x": synth.UInt(6), "y": synth.UInt(7)},
+    input_state=synth.InputState.uniform(), max_qubits=50,
+)
+joint = program.sparse_probabilities(registers=("x", "y", "result"))
+assert joint[63, 127, 4096] == 1 / 8192
+```
+
+Use program.to_device("cuda").sparse_probabilities() for native CUDA.
+The method validates the checked statevector plan, propagates int64 indices
+on that device and returns raw unsigned register values. On CUDA it packs
+the selected bits and sums marginal weights on device before copying the
+key and weight rows to the host. Dynamic grouping and interference can
+still synchronize the device. Floating-point reductions on CUDA can vary
+slightly in their final bits.
+It never falls back to dense execution. The dense plan's state_bytes
+continues to describe fq.run. Existing synthesis memory limits still apply
+at planning time. The sparse method bounds occupied labels with max_support
+and distinct returned keys with max_keys (both default to 65536). Each
+call executes the circuit anew. MPS, density matrix and Torch-FL plans
+are outside this profile. Run python -m benchmarks.synthesis.sparse_scale
+with --device cpu or --device cuda to check widths 40 through 50.
+
+### Sparse interference and automatic marginal execution
+
+For checked CPU or native CUDA statevector programs, sparse_probabilities
+also handles static phase rotations and intermediate interference. Supported
+opcodes are H, RX, RY, U3, X, CX, CCX, SWAP, Z, S, SDG, T, TDG, PHASE, RZ,
+CZ, CPHASE and RZZ. The circuit must include at least one mixing gate.
+The sparse simulator combines contributions with the same output label
+as complex amplitudes before forming probabilities. It removes exact zeros
+only. Floating-point residues can therefore occupy additional labels.
+At most 65,536 labels may be live after any gate, even when the final
+distribution is much smaller. Pairing can transiently use twice that many
+slots. The cap is independent of the dense state budget.
+
+```python
+joint = program.auto_probabilities(registers=("x", "y", "result"))
+print(joint.diagnostics["execution_path"])
+```
+
+auto_probabilities chooses once, before execution. When a dense result
+fits both the state buffer budget (max_dense_bytes, default 16 MiB) and
+max_keys, sparse execution is preferred if the branching bound fits
+max_support and is at most a quarter of the full dimension. Otherwise a
+small eligible dense plan runs. If dense execution is over budget, a
+supported sparse circuit may still run subject to its live support limit.
+An unsupported or oversized request fails without a dense retry. This
+budget covers state storage only. fq.run still requests the complete state.
+
+Run `python -m benchmarks.synthesis.interference --qiskit` with Qiskit
+installed to verify complex amplitudes. The 6- and 16-wire references
+use full Qiskit statevectors. At 40 and 50 wires Qiskit prepares only
+the input superposition and the classical truth table determines output
+and clean workspace positions. Use `--device cuda` for a native CUDA
+probe against the analytic parity-phase reference.
+
+### CUDA sparse benchmarks
+
+When Triton is installed on native CUDA, the experimental sparse-label
+kernel applies runs of 16 to 100,000 reversible mask pairs in one launch.
+SWAP contributes three controlled masks. The kernel also handles the
+occupied labels used to construct an eligible dense output. Set
+`FLAGQUANTUM_SPARSE_TRITON=0` to keep mask propagation in eager PyTorch.
+Short runs and environments without Triton use PyTorch automatically.
+The first launch can incur JIT compilation. An actual launch error propagates.
+
+```bash
+python -m benchmarks.synthesis.sparse_batch
+python -m benchmarks.synthesis.gpu_gate --output hardware-run/synth-sparse.json
+python -m benchmarks.synthesis.algorithm_states --qiskit
+python -m benchmarks.synthesis.algorithm_states --device cuda
+```
+
+The paired CUDA probe alternates eager and Triton execution for the same
+checked programs, keeping device aggregation enabled in both cases. It
+checks the mask kernel against CPU integer operations before timing.
+The single-GPU workflow also checks analytic output probabilities on
+40 and 50 wires. After warmup it collects six timings per mode in alternating
+order. A fused median exceeding 110% of the eager median at either width
+fails this development check. It cannot detect a slowdown shared by both modes.
+
+Algorithm probes compare full sparse amplitudes and both probability interfaces
+for QFT, QPE, Grover, Bernstein–Vazirani, Deutsch–Jozsa, Simon and four-layer
+MaxCut QAOA. The optional Qiskit comparison uses independent circuits.
+For dense execution on Ascend, initialize Torch-FL before importing PyTorch
+and run `benchmarks.synthesis.dense_algorithms` with `--device flagos` and
+`--precision complex64` or `--precision complex128`. This checks result placement
+and precision. CUDA sparse performance does not imply Ascend support.
+
 The [original-case catalog](../../examples/synthesis/CATALOG.md) separates Qmod
 execution coverage from runnable native counterparts and independent Circuit
 references. The [native catalog admission](../../docs/api-changes/FQ-SYNTH-NATIVE-CATALOG-20261107.md)
@@ -394,7 +548,7 @@ print(dict(program.probabilities(result, registers=("x", "y", "flag"))))
 ```
 
 Each `(x,y,int(x<y))` has probability 1/16. All six unsigned binary relations
-are supported; native unparenthesized chains and keyword and/or/not are refused.
+are supported in this Qmod profile. It rejects unparenthesized chains and keyword and/or/not.
 One-bit &, |, ^ and ~ compose conditions eagerly; see the native profile.
 FlagQuantum also admits phase(x<y,pi) as a native predicate extension; see the
 [profile and upstream grammar boundary](../ecosystem/_qmod/README.md).
@@ -1053,9 +1207,25 @@ helpers are supported; partial views and Const targets are refused. See the
 [Fourier contract](../../docs/api-changes/FQ-SYNTH-NATIVE-FOURIER-20261109.md)
 and [runnable native example](../../examples/synthesis/functions/qft/README.md).
 
-Unsigned `expression % d` supports literal positive power-of-two divisors up to
-2**256, using the existing bitwise kernel. General, quantum and nonliteral
-divisors remain refused. See the [modulo contract](../../docs/api-changes/FQ-SYNTH-NATIVE-POWER-TWO-MODULO-20261109.md).
+For small unsigned polynomials such as `z |= (x+y)*(x+y+1)`, an explicit
+`max_qubits` or `max_workspace` constraint can enable a circuit that borrows
+and restores output bits. This can avoid clean workspace at the cost of
+more gates. The bounded compiler path considers at most eight input bits
+and 24-bit results. Inputs and the complete output still count against
+the qubit budget. See the [construction profile](../compiler/construction/PROFILE.md).
+
+Unsigned Python value expressions support floor division and remainder.
+For example, inside a qfunc, use `q |= x // (y + 1)` or `r |= (x + y) % 3`
+with initialized unsigned words and distinct fresh outputs. The divisor
+must be a positive integer literal up to 2**256 or an unsigned addition
+with a positive literal directly on either side. This proves it cannot be
+zero on any input, even in superposition. A bare quantum divisor is refused.
+
+Literal power-of-two remainder keeps the existing bitwise mask. Other
+cases can require several compare, subtract and select steps. All shifted
+intermediates must fit the 256-bit arithmetic cap and normal construction
+and execution budgets apply. This does not extend Qmod, signed or
+fixed-point arithmetic, or the separate polynomial phase grammar.
 
 For strict static typing, a fixed unsigned port may use standard metadata:
 `Output[Annotated[QNum, 5]]` with `from typing import Annotated`. This is the same
@@ -1077,6 +1247,18 @@ and checked helpers use the existing expression path. Conditions must be one
 bit, comparisons, or literal zero/one; host calls and signed/fractional branches
 remain refused. See the [conditional-value contract](../../docs/api-changes/FQ-SYNTH-NATIVE-CONDITIONAL-VALUES-20261109.md)
 and the [native minimum example](../../examples/synthesis/functions/arithmetic/extremum/minimum_2vars_example/README.md).
+
+Unsigned Python qfunc expressions also accept `and`, `or` and `not` on
+one-bit values and comparisons, including `res |= a if a < b and b != 3 else b`.
+All operands must be valid even when an earlier operand determines the answer.
+Compare wider words explicitly. These operators do not introduce runtime
+Python branching or short-circuit host calls.
+
+For a single unsigned register, a bounded quadratic phase such as
+`phase(x*x + 6*x + 9, 0.37)` uses the same sparse polynomial expansion as
+`phase(x**2 + 6*x + 9, 0.37)`. Selection checks degree, width, intermediate
+integer precision, angle range and expansion budgets. The optimization only
+affects phases. Computing that value into an output still requires arithmetic.
 
 `modular_exp(n, a, x, power)` applies coherent modular multiplication to an
 initialized numeric target `x` using a distinct exponent `power`. Starting from

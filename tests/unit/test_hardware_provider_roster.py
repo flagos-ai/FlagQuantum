@@ -540,6 +540,34 @@ def test_ionq_refuses_to_decode_a_result_without_a_shot_count() -> None:
         IonQProvider(transport=transport).fetch_result(handle)
 
 
+def test_ionq_distinguishes_incomplete_counts_from_unit_probability() -> None:
+    """One observed shot cannot stand in for the entire requested sample."""
+
+    base = "https://api.ionq.co/v0.3"
+    profile = ionq_backend_profile({"backend": "qpu.aria-1", "qubits": 25})
+    package = _package(profile, shots=1000)
+
+    def read(payload: dict[str, Any]) -> Mapping[str, int]:
+        transport = FakeTransport(
+            {
+                ("POST", f"{base}/jobs"): {"id": "job-1"},
+                ("GET", f"{base}/jobs/job-1"): {"status": "completed"},
+                ("GET", f"{base}/jobs/job-1/results"): payload,
+            }
+        )
+        return IonQProvider(transport=transport).run(package).counts
+
+    with pytest.raises(RuntimeError, match="count total 1, expected 1000"):
+        read({"counts": {"00": 1}})
+    with pytest.raises(RuntimeError, match="count total 1001, expected 1000"):
+        read({"result": {"data": {"counts": {"00": 1001}}}})
+    with pytest.raises(RuntimeError, match="non-negative integers"):
+        read({"counts": {"00": 0.5, "11": 0.5}})
+    assert read({"counts": {"00": 999, "11": 1}}) == {"00": 999, "11": 1}
+    assert read({"probabilities": {"00": 1}}) == {"00": 1000}
+    assert read({"00": 1.0}) == {"00": 1000}
+
+
 def test_ionq_refuses_a_payload_it_cannot_read_as_outcomes() -> None:
     """A payload whose weights are not numbers, and one that carries no outcomes
     at all, are both refused rather than read as an empty result."""

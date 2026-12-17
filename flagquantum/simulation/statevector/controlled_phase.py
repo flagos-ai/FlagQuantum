@@ -7,7 +7,7 @@ import os
 from collections.abc import Sequence
 from math import isfinite
 from numbers import Real
-from typing import TypeAlias
+from typing import TYPE_CHECKING, TypeAlias
 
 import torch
 
@@ -23,11 +23,69 @@ from .program import (
     _StatevectorRXRZLoopStep,
 )
 
+if TYPE_CHECKING:
+    from ...circuit import Circuit
+    from .local import _StatevectorWorkspace
+
 _ControlledPhaseStep: TypeAlias = (
     _StatevectorGateStep
     | _StatevectorRXRZLoopStep
     | _StatevectorControlledPhaseDecompositionStep
 )
+
+
+def _controlled_phase_decomposition_matrix(
+    circuit: Circuit | _StatevectorWorkspace,
+    step: _StatevectorControlledPhaseDecompositionStep,
+    state: torch.Tensor,
+) -> torch.Tensor:
+    """Materialize and cache the exact diagonal of the fused five-gate region."""
+
+    key = (id(step), str(state.device), state.dtype, int(state.shape[0]))
+    cached = circuit._statevector_fused_matrices.get(key)
+    if cached is None:
+        real_dtype = torch.float32 if state.dtype == torch.complex64 else torch.float64
+        angle = torch.tensor(
+            step.half_angle / 2,
+            device=state.device,
+            dtype=real_dtype,
+        )
+        phases = torch.stack((-angle, -angle, -angle, 3 * angle))
+        diagonal = torch.polar(torch.ones_like(phases), phases).to(dtype=state.dtype)
+        cached = torch.diag(diagonal).detach()
+        circuit._statevector_fused_matrices[key] = cached
+    return cached
+
+
+def _controlled_phase_graph_factors(
+    circuit: Circuit | _StatevectorWorkspace,
+    step: (
+        _StatevectorControlledPhaseGraphStep
+        | _StatevectorHadamardControlledPhaseGraphStep
+    ),
+    state: torch.Tensor,
+) -> tuple[torch.Tensor, tuple[int, ...]]:
+    """Return cached factors for one compiled static controlled-phase graph."""
+
+    key = (id(step), str(state.device), state.dtype, circuit.n_qubits)
+    cached = circuit._statevector_fused_matrices.get(key)
+    graph_wires = tuple(
+        sorted(
+            {wire for control, target, _ in step.edges for wire in (control, target)}
+        )
+    )
+    if cached is None:
+        cached, built_wires = _controlled_phase_graph_factors_cpu(
+            step.edges,
+            device=state.device,
+            dtype=state.dtype,
+        )
+        if built_wires != graph_wires:
+            raise RuntimeError(
+                "compiled controlled-phase graph wire order changed unexpectedly"
+            )
+        circuit._statevector_fused_matrices[key] = cached
+    return cached, graph_wires
 
 
 def _constant_rz_angle(step: _StatevectorGateStep) -> float | None:

@@ -18,6 +18,7 @@ from flagquantum.compiler.construction.verification.register_profile import (
 from flagquantum.compiler.frontends.python.program import capture_program
 from flagquantum.compiler.frontends.python.python import capture
 from flagquantum.compiler.frontends.structured.verifier import HybridVerificationError
+from flagquantum.compiler.optimization.resource_estimation import ResourceEstimate
 from flagquantum.errors import PlanningError
 from tests.integration.test_synthesis_native_exact_numbers import definition
 from tests.register_program_cases import Registers
@@ -284,13 +285,44 @@ def test_borrowed_xor_budgets_use_lowered_resources(constraint: str) -> None:
         "allocate(a)\nallocate(b)\nallocate(c)\nmask(a,b,c)",
         helper,
     )
+    if constraint == "workspace":
+        narrow = synth.synthesize(entry, max_workspace=0)
+        assert narrow.report["workspace_qubits"] == 0
+        assert narrow.circuit.n_wires == 8
+        wires = tuple(narrow.registers[key] for key in ("a", "b", "c"))
+        for a, b, target in product(range(4), range(4), range(16)):
+            initial = encode((a, b, target), wires)
+            expected = encode((a, b, target ^ (a * a + b)), wires)
+            assert classical_apply(narrow.circuit, initial) == expected
+        # Nine input bits now fit the bounded word fallback.
+        wider = definition(
+            "a:Output[QNum[4]],b:Output[QNum[5]],c:Output[QNum[9]]",
+            "allocate(a)\nallocate(b)\nallocate(c)\nmask(a,b,c)",
+            helper,
+        )
+        expanded = synth.synthesize(wider, max_workspace=0)
+        assert expanded.circuit.n_wires == 18
+        assert expanded.report["workspace_qubits"] == 0
+        registers = tuple(expanded.registers[k] for k in ("a", "b", "c"))
+        for a, b, target in product((0, 1, 15), (0, 5, 31), (0, 341, 511)):
+            initial = encode((a, b, target), registers)
+            assert classical_apply(expanded.circuit, initial) == encode(
+                (a, b, target ^ (a * a + b)), registers
+            )
+        # Thirteen input bits exceed the bounded fallback.
+        beyond = definition(
+            "a:Output[QNum[6]],b:Output[QNum[7]],c:Output[QNum[13]]",
+            "allocate(a)\nallocate(b)\nallocate(c)\nmask(a,b,c)",
+            helper,
+        )
+        with pytest.raises(synth.SynthesisError, match="max_workspace"):
+            synth.synthesize(beyond, max_workspace=0)
+        return
     with pytest.raises((synth.SynthesisError, HybridVerificationError, PlanningError)):
         if constraint == "operations":
             synth.synthesize(entry, max_operations=1)
         elif constraint == "qubits":
             synth.synthesize(entry, max_qubits=4)
-        elif constraint == "workspace":
-            synth.synthesize(entry, max_workspace=0)
         else:
             synth.synthesize(entry, memory_limit_bytes=16)
 
@@ -303,11 +335,12 @@ def test_unsigned_xor_zero_work_candidate_preserves_every_target_column() -> Non
     default = synth.synthesize(entry)
     constrained = synth.synthesize(entry, max_qubits=7, max_workspace=0)
     assert constrained.report["workspace_qubits"] == 0
-    assert constrained.report["resources"].n_qubits == 7
-    assert (
-        constrained.report["resources"].n_operations
-        > default.report["resources"].n_operations
-    )
+    compact = constrained.report["resources"]
+    original = default.report["resources"]
+    assert isinstance(compact, ResourceEstimate)
+    assert isinstance(original, ResourceEstimate)
+    assert compact.n_qubits == 7
+    assert compact.n_operations > original.n_operations
     actual = (
         fq.Circuit.from_ir(
             constrained.circuit,
@@ -386,3 +419,61 @@ def test_xor_budgets_use_actual_lowering(constraint: str) -> None:
             synth.synthesize(entry, max_qubits=6)
         else:
             synth.synthesize(entry, memory_limit_bytes=16)
+
+
+@pytest.mark.parametrize("expr,width", [("a*b", 32), ("a*a+3*a*b+2*b+1", 34)])
+def test_wide_direct_accumulation_requires_fresh_output(expr: str, width: int) -> None:
+    args = "a:Output[QNum],b:Output[QNum],c:Output[QNum]"
+    init = "allocate(16,a)\nallocate(16,b)\n"
+    fresh = definition(args, init + f"c |= {expr}")
+    program = synth.synthesize(fresh, max_qubits=128, max_workspace=8)
+    assert program.report["workspace_qubits"] <= 8
+    registers = tuple(program.registers[k] for k in ("a", "b", "c"))
+    x, y = 65535, 65534
+    value = x * y if width == 32 else x * x + 3 * x * y + 2 * y + 1
+    assert classical_apply(program.circuit, encode((x, y, 0), registers)) == encode(
+        (x, y, value), registers
+    )
+    borrowed = definition(args, init + f"allocate({width},c)\nc ^= 123\nc ^= {expr}")
+    with pytest.raises(synth.SynthesisError, match="max_workspace"):
+        synth.synthesize(borrowed, max_qubits=128, max_workspace=8)
+    xor = synth.synthesize(borrowed, max_qubits=128, max_workspace=16)
+    registers = tuple(xor.registers[k] for k in ("a", "b", "c"))
+    assert classical_apply(xor.circuit, encode((x, y, 0), registers)) == encode(
+        (x, y, 123 ^ value), registers
+    )
+
+
+@pytest.mark.parametrize("expr", ["3*a+5*b+7", "a*b", "a*a+3*a*b+2*b+1"])
+def test_fresh_32_bit_outputs_under_eight_work_qubits(expr: str) -> None:
+    args = "a:Output[QNum],b:Output[QNum],c:Output[QNum]"
+    entry = definition(args, f"allocate(32,a)\nallocate(32,b)\nc |= {expr}")
+    program = synth.synthesize(entry, max_qubits=144, max_workspace=8)
+    assert program.report["workspace_qubits"] <= 8
+    registers = tuple(program.registers[k] for k in ("a", "b", "c"))
+    x, y = (1 << 32) - 1, (1 << 32) - 2
+    value = {
+        "3*a+5*b+7": 3 * x + 5 * y + 7,
+        "a*b": x * y,
+        "a*a+3*a*b+2*b+1": x * x + 3 * x * y + 2 * y + 1,
+    }[expr]
+    assert classical_apply(program.circuit, encode((x, y, 0), registers)) == encode(
+        (x, y, value), registers
+    )
+
+
+def test_factored_wide_xor_under_32_work_qubits() -> None:
+    args = "a:Output[QNum],b:Output[QNum],c:Output[QNum]"
+    entry = definition(
+        args,
+        "allocate(32,a)\nallocate(32,b)\nallocate(66,c)\nc ^= 123\nc ^= a*a+3*a*b+2*b+1",
+    )
+    program = synth.synthesize(entry, max_qubits=162, max_workspace=32)
+    assert program.report["workspace_qubits"] <= 32
+    registers = tuple(program.registers[k] for k in ("a", "b", "c"))
+    x, y = (1 << 32) - 3, (1 << 32) - 5
+    z = (1 << 65) + 5
+    value = x * x + 3 * x * y + 2 * y + 1
+    assert classical_apply(program.circuit, encode((x, y, z), registers)) == encode(
+        (x, y, z ^ 123 ^ value), registers
+    )

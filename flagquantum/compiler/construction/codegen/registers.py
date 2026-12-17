@@ -32,6 +32,10 @@ from flagquantum.compiler.construction.codegen.boolean import (
     BooleanCandidateError,
     lower_boolean_value,
 )
+from flagquantum.compiler.construction.codegen.borrowed_products import _cx_cost
+from flagquantum.compiler.construction.codegen.computed_rotation import (
+    computed_rotation,
+)
 from flagquantum.compiler.construction.codegen.controls import (
     _array_controlled_x as _array_controlled_x,
 )
@@ -55,6 +59,7 @@ from flagquantum.compiler.construction.codegen.transforms import (
 from flagquantum.compiler.construction.codegen.transforms import (
     _type2_instructions as _type2_instructions,
 )
+from flagquantum.compiler.construction.codegen.wide import wide_candidate
 from flagquantum.compiler.construction.composition import (
     controlled_instruction,
     inverted_instruction,
@@ -132,6 +137,7 @@ def schedule_register_program(
     scheduling: Schedule = "retain",
     boolean_values: bool = False,
     _allow_empty_boolean: bool = False,
+    _materialize_scores: bool = False,
     _clean_qubits: int | None = None,
     _max_effects: int = 4096,
 ) -> RegisterCandidate:
@@ -230,6 +236,7 @@ def schedule_register_program(
                     scheduling=scheduling,
                     boolean_values=boolean_values,
                     _allow_empty_boolean=True,
+                    _materialize_scores=_materialize_scores,
                     _clean_qubits=(
                         None
                         if _clean_qubits is None
@@ -452,6 +459,17 @@ def schedule_register_program(
         elif op.name == "qreg.control_h":
             control, target = (bindings[value.id][0] for value in op.operands[1:])
             gates = controlled_instruction(Instruction("h", (target,)), (control,))
+        elif op.name == "qreg.computed_rotation":
+            ports = tuple(
+                bindings[value.id][-1 - index]
+                for value, index in zip(
+                    op.operands[1:], op.attributes["indices"], strict=True
+                )
+            )
+            gates, used_workspace = computed_rotation(
+                op, ports, position, n_qubits, _materialize_scores
+            )
+            control_workspace = max(control_workspace, used_workspace)
         elif op.name == "qreg.pauli_rotation":
             pauli_target = op.operands[1]
             pauli_control = (
@@ -712,6 +730,45 @@ def schedule_register_program(
                         segment_refusal = error
                         if boolean_refusal is None:
                             boolean_refusal = error
+                borrowed_output = False
+                if (
+                    boolean_values
+                    and not phase
+                    and not canonical_predicate
+                    and _clean_qubits is not None
+                    and position <= clean_qubits
+                    and (
+                        boolean is None
+                        or position == clean_qubits
+                        or len(boolean.workspace) > clean_qubits - position
+                    )
+                ):
+                    try:
+                        alternative = lower_boolean_value(
+                            segment_functions,
+                            inputs,
+                            output,
+                            entry=name,
+                            n_qubits=n_qubits,
+                            max_operations=remaining,
+                            _borrow_output=True,
+                        )
+                    except BooleanCandidateError as error:
+                        if error.exhausted and (boolean is None or boolean.workspace):
+                            raise
+                        # Retain the original diagnostic or candidate for recovery.
+                    else:
+                        # With no clean bits left, compare both fitting XOR
+                        # schedules. Logical depth counts a CCX as one layer,
+                        # so prefer fewer estimated CX after decomposition.
+                        if (
+                            boolean is None
+                            or boolean.workspace
+                            or _cx_cost(alternative.circuit.instructions)
+                            < _cx_cost(boolean.circuit.instructions)
+                        ):
+                            boolean = alternative
+                            borrowed_output = True
                 if boolean is not None:
                     # Track individual ladder qubits, including cubes with multiple controls.
                     trace: list[ScheduleEvent] = []
@@ -767,12 +824,39 @@ def schedule_register_program(
                         ),
                         implementation="boolean",
                         implementation_rules=(
-                            (boolean.source_result, "bounded_anf_xor"),
+                            (
+                                boolean.source_result,
+                                (
+                                    "borrowed_output_anf_xor"
+                                    if borrowed_output
+                                    else "bounded_anf_xor"
+                                ),
+                            ),
                         ),
                     )
                     used_boolean = True
                 else:
-                    segment = BoundArithmetic(
+                    wide = (
+                        None
+                        if phase
+                        else wide_candidate(
+                            segment_functions,
+                            name,
+                            inputs,
+                            output,
+                            workspace,
+                            n_qubits=n_qubits,
+                            scheduling=scheduling,
+                            fresh_output=op.name == "qreg.compute",
+                            max_workspace=(
+                                None
+                                if _clean_qubits is None
+                                else clean_qubits - position
+                            ),
+                            max_operations=remaining,
+                        )
+                    )
+                    segment = wide or BoundArithmetic(
                         segment_functions,
                         name,
                         inputs,

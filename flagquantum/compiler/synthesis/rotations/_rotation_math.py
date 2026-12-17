@@ -16,8 +16,9 @@ import numpy as np
 
 from flagquantum.compiler.synthesis.rotations._rotation_types import Real
 
-# Preserve the scalar backend, including arbitrary precision, across abs().
-magnitude = cast("Callable[[Real], Real]", abs)
+# The built-in preserves real scalar precision across float, NumPy and
+# mpmath. Generic abs inference joins these backends as object.
+real_abs = cast("Callable[[Real], Real]", abs)
 _SQRT2 = math.sqrt(2)
 _NUMPY_ISCLOSE = cast("Callable[[Real, Real], bool]", np.isclose)
 
@@ -138,7 +139,7 @@ NumpyConfig = MathConfig(
 
 def isclose(x: Real, y: Real, eps: Real = 1e-6) -> bool:
     """Check the source's strict absolute or first-operand relative tolerance."""
-    return cast(bool, magnitude(x - y) < eps or magnitude(x - y) < eps * magnitude(x))
+    return cast(bool, real_abs(x - y) < eps or real_abs(x - y) < eps * real_abs(x))
 
 
 def with_dps(dps: int) -> MathConfig:

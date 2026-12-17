@@ -77,6 +77,68 @@ parameters. Missing tools and failed compilation raise actionable errors and
 never substitute another renderer or circuit. Bundle export refuses to overwrite
 existing files with different contents.
 
+## Inspect a controlled SELECT at three levels
+
+```python
+from flagquantum.algorithms.chemistry.sparse.controlled_select import ControlledSelect
+from flagquantum.dynamic import DynamicCircuit
+
+circuit = DynamicCircuit(12)
+op = ControlledSelect(
+    control=0, sign=1, p=(2,), q=(3,), spin=4, target=(5, 6, 7, 8),
+    workspace=(9, 10, 11), classical_bits=(0, 1),
+)
+circuit.append(op)
+for level in ("component", "register", "primitive"):
+    figure = circuit.draw(format="latex", level=level, gates_per_panel=38)
+    figure.save_source(f"select-{level}.tex")
+```
+
+The component view shows the six logical ports. The register view expands
+each call into Majorana Y, S, Z and Majorana X. The sign qubit receives Z
+even when the control is zero. The primitive view draws the stored 148
+instructions, including all six feedback links. Only that view wraps by
+instruction count. Drawing does not execute the circuit or repeat lowering.
+
+This operation models Lee et al., arXiv:2011.03494, Fig. 13. Use equal
+positive orbital widths n, a shared low spin bit, 2^(n+1) targets, n+2 clean
+work qubits and n+1 disposable classical slots. The traversals reuse these
+slots and leave the work qubits clean.
+
+The first two views require complete recorded ControlledSelect calls.
+Each invocation gets its own panel. Label a logical port with the first
+qubit in its word using `inputs`. The source comments give half-open
+instruction ranges in the full circuit. Composition remaps ports, and
+CircuitIR JSON preserves the records. For mixed or unrecorded circuits,
+use the default view. Explicit register geometry and output overrides are
+separate from recorded views.
+
+## Wrap long LaTeX circuits
+
+```python
+from flagquantum.dynamic import DynamicCircuit
+
+circuit = DynamicCircuit(2)
+for _ in range(4):
+    circuit.h(0).measure(0, classical_bit=0)
+    circuit.conditional("z", 1, classical_bit=0).reset(0)
+
+figure = circuit.draw(format="latex", gates_per_panel=8)
+figure.save_source("feedback.tex")  # two panels, read from top to bottom
+```
+
+Use a positive instruction count for `gates_per_panel`. Omit it to keep
+the original single picture. Panel widths depend on gate and label sizes.
+A measurement stays with its dependent feedback and the reset ending its
+measured interval. Overlapping groups stay together and can exceed the
+target. The circuit itself runs unchanged.
+
+Paper drawings repeat input row labels and show outputs only at the end.
+Their gate and feedback anchors use zero-based panel numbers and the original
+circuit instruction indices. Ordinary unitary drawings keep observables and
+readout on the last panel. Manual register layouts already specify absolute
+coordinates and cannot be combined with automatic wrapping.
+
 ## Register layouts for paper figures
 
 Import `GateSymbol` and `RegisterLayout` from

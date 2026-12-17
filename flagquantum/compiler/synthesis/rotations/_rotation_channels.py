@@ -27,10 +27,7 @@ from typing import Any
 from numpy.typing import NDArray
 
 from flagquantum.compiler.synthesis.rotations import _su2_ct, _zsqrt2
-from flagquantum.compiler.synthesis.rotations._rotation_math import (
-    MathConfig,
-    magnitude,
-)
+from flagquantum.compiler.synthesis.rotations._rotation_math import MathConfig, real_abs
 from flagquantum.compiler.synthesis.rotations._rotation_types import Real
 from flagquantum.compiler.synthesis.rotations._zw import ZW
 
@@ -223,7 +220,7 @@ class ProjectiveChannel(Channel):
         """Returns the diamond norm distance when the measurement result is zero."""
         u = p.value(config.sqrt2)
         arg_u = config.arctan2(u.imag, u.real)
-        return 2 * magnitude(config.sin(arg_u - theta))
+        return 2 * real_abs(config.sin(arg_u - theta))
 
     def diamond_norm_distance_to_rz(self, theta: Real, config: MathConfig) -> Real:
         p = self.success_probability(config)

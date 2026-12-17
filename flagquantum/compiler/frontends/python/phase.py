@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, NoReturn
 
 from flagquantum.compiler.construction.semantics._phase_factors import Cube
 from flagquantum.compiler.construction.semantics._phase_polynomial import (
+    MAX_PHASE_INPUT_BITS,
+    MAX_PHASE_PRODUCTS,
+    MAX_PHASE_TERMS,
     Location,
     Polynomial,
     expand_phase,
@@ -25,6 +28,68 @@ from flagquantum.compiler.frontends.structured.verifier import HybridVerificatio
 
 if TYPE_CHECKING:
     from flagquantum.compiler.frontends.python.program import _Body
+
+
+def is_unsigned_polynomial_phase(
+    owner: _Body, expression: ast.expr, angle: float
+) -> bool:
+    """Route a bounded single-word affine or quadratic phase to the same expansion as literal powers.
+
+    For unsigned sums and products the all-ones input bounds every coefficient.
+    Keep other integer expressions on the existing reversible arithmetic path.
+    """
+    names = {node.id for node in ast.walk(expression) if isinstance(node, ast.Name)}
+    if len(names) != 1:
+        return False
+    name = names.pop()
+    width = owner.widths.get(name)
+    if not width or width > MAX_PHASE_INPUT_BITS or name in owner.array_names:
+        return False
+    # At most one constant, width linear terms and one term per distinct bit pair.
+    terms = 1 + width * (width + 1) // 2
+    if terms > MAX_PHASE_TERMS:
+        return False
+    products = 0
+
+    def bounds(node: ast.expr, depth: int) -> tuple[int, int] | None:
+        nonlocal products
+        if depth >= 128:
+            return None
+        if isinstance(node, ast.Name):
+            return 1, (1 << width) - 1
+        if (
+            isinstance(node, ast.Constant)
+            and type(node.value) is int
+            and 0 <= node.value <= 2**53
+        ):
+            return 0, node.value
+        if not isinstance(node, ast.BinOp) or not isinstance(
+            node.op, (ast.Add, ast.Mult)
+        ):
+            return None
+        left = bounds(node.left, depth + 1)
+        right = bounds(node.right, depth + 1)
+        if left is None or right is None:
+            return None
+        if isinstance(node.op, ast.Add):
+            degree = max(left[0], right[0])
+            maximum = left[1] + right[1]
+        else:
+            degree = left[0] + right[0]
+            maximum = left[1] * right[1]
+            # A quadratic product is affine times affine or constant times quadratic.
+            products += (width + 1) ** 2
+        if degree > 2 or maximum > 2**53 or products > MAX_PHASE_PRODUCTS:
+            return None
+        return degree, maximum
+
+    result = bounds(expression, 0)
+    return (
+        result is not None
+        and result[0] in (1, 2)
+        and isinstance(expression, ast.BinOp)
+        and abs(angle) * result[1] <= 2**53
+    )
 
 
 def expand_native_phase(

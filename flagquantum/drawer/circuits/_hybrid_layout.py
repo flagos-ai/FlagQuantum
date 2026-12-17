@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 
 from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.drawer.circuits._circuit_panels import static_panels
 from flagquantum.drawer.circuits.hybrid_layers import ClassicalLayer
 from flagquantum.drawer.circuits.latex_drawer import _circuit_body, _escape_text
 
@@ -259,15 +259,8 @@ def _paper_panel(content: str, heading: str) -> str:
 
 def _circuit_grid(ir: CircuitIR, panel_size: int) -> str:
     pictures: list[tuple[str, str]] = []
-    for start in range(0, max(1, len(ir.instructions)), panel_size):
-        end = min(start + panel_size, len(ir.instructions))
-        last = end == len(ir.instructions)
-        panel = replace(
-            ir,
-            instructions=ir.instructions[start:end],
-            observables=ir.observables if last else (),
-            measurements=ir.measurements if last else (),
-        )
+    for start, panel in static_panels(ir, panel_size):
+        end = start + len(panel.instructions)
         title = f"gates {start+1}--{end}" if end else "no gates"
         picture = (
             r"\begin{tikzpicture}[anchor=center,font={"

@@ -168,46 +168,47 @@ def register_circuit_tex(
                     r"$\oplus$" if pauli == "X" else "$Z$", tuple(map(int, bits))
                 )
             rows = [wire_rows[wire] for wire in gate.wires]
-            controls = rows[: len(symbol.controls)]
-            port_end = len(controls) + len(symbol.ports)
-            ports = rows[len(controls) : port_end]
-            targets = rows[port_end:]
-            if not targets:
-                raise ValueError(f"No drawing target for {gate.name}.")
-            middle = (min(targets) + max(targets)) / 2
-            span = max(targets) - min(targets)
-            key = f"gate-{panel_index}-{step}"
-            width = 3.4 if symbol.rotate else max(3.4, len(symbol.label) * 0.65)
-            source += source_link(key, column, middle, width, span + 2.8) + "\n"
-            for row in controls:
-                source += source_link(key, column, row, 2.3, 2.3) + "\n"
-            if controls:
-                source += (
-                    rf"\draw ({column},{min(rows)}) -- ({column},{max(rows)});" + "\n"
-                )
-            for row, label in zip(ports, symbol.ports, strict=True):
-                source += source_link(key, column, row, 5, 3.5) + "\n"
-                source += rf"\node[box] at ({column},{row}) {{{label}}};" + "\n"
-            for row, bit in zip(controls, symbol.controls, strict=True):
-                fill = "black" if bit else "white"
-                source += (
-                    rf"\filldraw[fill={fill}] ({column},{row}) circle[radius=.39mm];"
-                    + "\n"
-                )
-            if symbol.label == r"$\oplus$":
-                source += rf"""
+            source += _symbol_tex(symbol, column, rows, f"gate-{panel_index}-{step}")
+    return source + "\\end{tikzpicture}\n"
+
+
+def _symbol_tex(symbol: GateSymbol, column: float, rows: list[float], key: str) -> str:
+    """Render a resolved symbol shared by manual and recorded register views."""
+    source = ""
+    controls = rows[: len(symbol.controls)]
+    port_end = len(controls) + len(symbol.ports)
+    ports = rows[len(controls) : port_end]
+    targets = rows[port_end:]
+    if not targets:
+        raise ValueError(f"No drawing target for {key}.")
+    middle = (min(targets) + max(targets)) / 2
+    span = max(targets) - min(targets)
+    width = 3.4 if symbol.rotate else max(3.4, len(symbol.label) * 0.65)
+    source += source_link(key, column, middle, width, span + 2.8) + "\n"
+    for row in controls:
+        source += source_link(key, column, row, 2.3, 2.3) + "\n"
+    if controls:
+        source += rf"\draw ({column},{min(rows)}) -- ({column},{max(rows)});" + "\n"
+    for row, label in zip(ports, symbol.ports, strict=True):
+        source += source_link(key, column, row, 5, 3.5) + "\n"
+        source += rf"\node[box] at ({column},{row}) {{{label}}};" + "\n"
+    for row, bit in zip(controls, symbol.controls, strict=True):
+        fill = "black" if bit else "white"
+        source += (
+            rf"\filldraw[fill={fill}] ({column},{row}) circle[radius=.39mm];" + "\n"
+        )
+    if symbol.label == r"$\oplus$":
+        source += rf"""
 \filldraw[fill=white] ({column},{middle}) circle[radius=.83mm];
 \draw ({column},{middle}) ++(-.83mm,0) -- ++(1.66mm,0);
 \draw ({column},{middle}) ++(0,-.83mm) -- ++(0,1.66mm);
 """
-            else:
-                dimension = "width" if symbol.rotate else "height"
-                rotation = (
-                    "rotate=90,font=\\fontsize{6.5}{8}\\selectfont,"
-                    if symbol.rotate
-                    else ""
-                )
-                source += rf"""
+    else:
+        dimension = "width" if symbol.rotate else "height"
+        rotation = (
+            "rotate=90,font=\\fontsize{6.5}{8}\\selectfont," if symbol.rotate else ""
+        )
+        source += rf"""
 \node[box,{rotation}minimum {dimension}={span + 2.9}mm] at ({column},{middle}) {{{symbol.label}}};
 """
-    return source + "\\end{tikzpicture}\n"
+    return source

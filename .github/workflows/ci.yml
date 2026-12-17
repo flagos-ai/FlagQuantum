@@ -1424,10 +1424,12 @@ jobs:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'pr-focused-tests') }}
     name: Affected CPU tests
     needs: [plan, prepare-source]
+    # Online shards need a reliable package index. Only trusted, locked
+    # shards can use the qualified offline environment.
     runs-on: >-
-      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
-      && (matrix.locked && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
-      || '["self-hosted","linux","x64","flagquantum-cpu-general"]') || '["ubuntu-latest"]') }}
+      ${{ fromJSON((matrix.locked && needs.prepare-source.outputs.cpu-runner == 'self-hosted')
+      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
+      || '["ubuntu-latest"]') }}
     # The ten-minute objective includes setup. Keep a separate failure deadline.
     timeout-minutes: 25
     permissions:
@@ -1435,7 +1437,7 @@ jobs:
       contents: read
       packages: read
     concurrency:
-      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (matrix.locked && needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     strategy:
       fail-fast: false
@@ -1468,9 +1470,13 @@ jobs:
         if: runner.environment != 'self-hosted' || !matrix.locked
         with:
           python-version: "3.12"
+        # A cold tool cache bootstraps pip before the job venv exists.
+        env:
+          PIP_REQUIRE_VIRTUALENV: "false"
       - uses: ./.github/actions/isolated-python
         if: runner.environment != 'self-hosted' || !matrix.locked
         with:
+          seed-wheel-responses: "true"
           self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/install-cpu-torch
         if: runner.environment != 'self-hosted' || !matrix.locked
@@ -1505,11 +1511,12 @@ jobs:
           case "$FQ_TEST_FILES" in
             *triton*) extras="$extras,cuda" ;;
           esac
-          if ! python -m pip install --no-build-isolation -e ".[$extras]"; then
-            if [[ "${PIP_INDEX_URL:-https://pypi.org/simple}" == https://pypi.org/simple ]]; then
-              exit 1
-            fi
-            PIP_INDEX_URL=https://pypi.org/simple python -m pip install --no-build-isolation -e ".[$extras]"
+          # A slow stream can outlive pip's read timeout. Leave time for PyPI and tests.
+          if [[ -z "${PIP_INDEX_URL:-}" || "${PIP_INDEX_URL%/}" == https://pypi.org/simple ]]; then
+            python -m pip install --no-build-isolation -e ".[$extras]"
+          elif ! timeout --kill-after=10s 300s python -m pip install --no-build-isolation -e ".[$extras]"; then
+            echo "::warning::Focused dependency mirror failed or timed out; retrying on PyPI"
+            PIP_INDEX_URL=https://pypi.org/simple timeout --kill-after=10s 480s python -m pip install --no-build-isolation -e ".[$extras]"
           fi
           python -m pip check
       - name: Run affected tests
@@ -1579,13 +1586,13 @@ jobs:
           - {shard: 31, hosted-bucket: 1, runner: fq-bw1100-2-cpu14-validation}
           - {shard: 32, hosted-bucket: 2, runner: fq-bw1100-10-cpu01-validation}
           - {shard: 33, hosted-bucket: 3, runner: fq-bw1100-11-cpu01-validation}
-          - {shard: 34, hosted-bucket: 6, runner: fq-bw1100-12-cpu01-validation}
+          - {shard: 34, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 35, hosted-bucket: 7, runner: fq-bw1100-2-cpu15-validation}
-          - {shard: 36, hosted-bucket: 0, runner: fq-bw1100-15-cpu01-validation}
+          - {shard: 36, hosted-bucket: 0, runner: flagquantum-core-qualified}
           - {shard: 37, hosted-bucket: 1, runner: fq-bw1100-16-cpu01-validation}
           - {shard: 38, hosted-bucket: 2, runner: flagquantum-core-qualified}
           - {shard: 39, hosted-bucket: 3, runner: fq-bw1100-2-cpu01-validation}
-          - {shard: 40, hosted-bucket: 6, runner: fq-bw1100-10-cpu02-validation}
+          - {shard: 40, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 41, hosted-bucket: 7, runner: fq-bw1100-11-cpu13-validation}
           - {shard: 42, hosted-bucket: 0, runner: fq-bw1100-12-cpu02-validation}
           - {shard: 43, hosted-bucket: 1, runner: fq-bw1100-14-cpu02-validation}
@@ -1594,9 +1601,9 @@ jobs:
           - {shard: 46, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 47, hosted-bucket: 7, runner: flagquantum-core-qualified}
           - {shard: 48, hosted-bucket: 0, runner: fq-bw1100-10-cpu03-validation}
-          - {shard: 49, hosted-bucket: 1, runner: fq-bw1100-11-cpu03-validation}
+          - {shard: 49, hosted-bucket: 1, runner: flagquantum-core-qualified}
           - {shard: 50, hosted-bucket: 2, runner: fq-bw1100-12-cpu03-validation}
-          - {shard: 51, hosted-bucket: 3, runner: fq-bw1100-14-cpu03-validation}
+          - {shard: 51, hosted-bucket: 3, runner: flagquantum-core-qualified}
           - {shard: 52, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 53, hosted-bucket: 7, runner: fq-bw1100-16-cpu03-validation}
           - {shard: 54, hosted-bucket: 0, runner: flagquantum-core-qualified}
@@ -1608,7 +1615,7 @@ jobs:
           - {shard: 60, hosted-bucket: 0, runner: fq-bw1100-15-cpu04-validation}
           - {shard: 61, hosted-bucket: 1, runner: fq-bw1100-16-cpu04-validation}
           - {shard: 62, hosted-bucket: 2, runner: flagquantum-core-qualified}
-          - {shard: 63, hosted-bucket: 3, runner: fq-bw1100-2-cpu04-validation}
+          - {shard: 63, hosted-bucket: 3, runner: flagquantum-core-qualified}
           - {shard: 64, hosted-bucket: 6, runner: fq-bw1100-10-cpu15-validation}
           - {shard: 65, hosted-bucket: 7, runner: fq-bw1100-11-cpu05-validation}
           - {shard: 66, hosted-bucket: 0, runner: fq-bw1100-12-cpu05-validation}
@@ -1636,14 +1643,14 @@ jobs:
           - {shard: 88, hosted-bucket: 6, runner: fq-bw1100-10-cpu08-validation}
           - {shard: 89, hosted-bucket: 7, runner: fq-bw1100-11-cpu08-validation}
           - {shard: 90, hosted-bucket: 0, runner: fq-bw1100-12-cpu08-validation}
-          - {shard: 91, hosted-bucket: 1, runner: fq-bw1100-14-cpu08-validation}
+          - {shard: 91, hosted-bucket: 1, runner: flagquantum-core-qualified}
           - {shard: 92, hosted-bucket: 2, runner: fq-bw1100-15-cpu08-validation}
           - {shard: 93, hosted-bucket: 3, runner: fq-bw1100-16-cpu08-validation}
           - {shard: 94, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 95, hosted-bucket: 7, runner: fq-bw1100-2-cpu08-validation}
           - {shard: 96, hosted-bucket: 0, runner: flagquantum-core-qualified}
           - {shard: 97, hosted-bucket: 1, runner: fq-bw1100-11-cpu09-validation}
-          - {shard: 98, hosted-bucket: 2, runner: fq-bw1100-12-cpu09-validation}
+          - {shard: 98, hosted-bucket: 2, runner: flagquantum-core-qualified}
           - {shard: 99, hosted-bucket: 3, runner: fq-bw1100-14-cpu09-validation}
           - {shard: 100, hosted-bucket: 6, runner: fq-bw1100-15-cpu09-validation}
           - {shard: 101, hosted-bucket: 7, runner: fq-bw1100-16-cpu09-validation}
@@ -1661,14 +1668,14 @@ jobs:
           - {shard: 113, hosted-bucket: 7, runner: fq-bw1100-11-cpu11-validation}
           - {shard: 114, hosted-bucket: 0, runner: fq-bw1100-12-cpu11-validation}
           - {shard: 115, hosted-bucket: 1, runner: fq-bw1100-14-cpu11-validation}
-          - {shard: 116, hosted-bucket: 2, runner: fq-bw1100-15-cpu12-validation}
+          - {shard: 116, hosted-bucket: 2, runner: flagquantum-core-qualified}
           - {shard: 117, hosted-bucket: 3, runner: fq-bw1100-16-cpu11-validation}
           - {shard: 118, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 119, hosted-bucket: 7, runner: fq-bw1100-2-cpu11-validation}
-          - {shard: 120, hosted-bucket: 0, runner: fq-bw1100-10-cpu12-validation}
+          - {shard: 120, hosted-bucket: 0, runner: flagquantum-core-qualified}
           - {shard: 121, hosted-bucket: 1, runner: fq-bw1100-11-cpu12-validation}
-          - {shard: 122, hosted-bucket: 2, runner: fq-bw1100-12-cpu12-validation}
-          - {shard: 123, hosted-bucket: 3, runner: fq-bw1100-14-cpu12-validation}
+          - {shard: 122, hosted-bucket: 2, runner: flagquantum-core-qualified}
+          - {shard: 123, hosted-bucket: 3, runner: flagquantum-core-qualified}
           - {shard: 124, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 125, hosted-bucket: 7, runner: fq-bw1100-16-cpu12-validation}
           - {shard: 126, hosted-bucket: 0, runner: flagquantum-core-qualified}
@@ -3972,6 +3979,7 @@ jobs:
     outputs:
       environment-artifact-id: ${{ steps.reference-environment.outputs.artifact-id }}
       graphviz-artifact-id: ${{ steps.graphviz-environment.outputs.artifact-id }}
+      wheels-artifact-id: ${{ steps.shared-wheels.outputs.artifact-id }}
     permissions:
       contents: read
     concurrency:
@@ -4013,6 +4021,25 @@ jobs:
             --profile full \
             --bundle "$RUNNER_TEMP/fq-reference-environment" \
             --sources ../ftqc-reference-env
+      - name: Seal the Graphviz reference environment and select the render tests
+        run: |
+          python -m tools.ci.ci_reference_environment pack \
+            --profile graphviz \
+            --bundle "$RUNNER_TEMP/fq-graphviz-environment" \
+            --share-with "$RUNNER_TEMP/fq-reference-environment" \
+            --shared-output "$RUNNER_TEMP/fq-shared-wheels" \
+            --sources ../ftqc-reference-env
+          python -m pytest --collect-only -n 0 -q -m graphviz_render \
+            -p tools.ci.pytest_shard --fq-shard-count 6 \
+            --fq-write-shard-plan "$RUNNER_TEMP/fq-graphviz-plan"
+      - uses: ./.github/actions/upload-artifact
+        id: shared-wheels
+        timeout-minutes: 6
+        with:
+          name: reference-environment-wheels-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fq-shared-wheels/
+          compression-level: 0
+          if-no-files-found: error
       - uses: ./.github/actions/upload-artifact
         id: reference-environment
         timeout-minutes: 10
@@ -4021,15 +4048,6 @@ jobs:
           path: ${{ runner.temp }}/fq-reference-environment/
           compression-level: 1
           if-no-files-found: error
-      - name: Seal the Graphviz reference environment and select the render tests
-        run: |
-          python -m tools.ci.ci_reference_environment pack \
-            --profile graphviz \
-            --bundle "$RUNNER_TEMP/fq-graphviz-environment" \
-            --sources ../ftqc-reference-env
-          python -m pytest --collect-only -n 0 -q -m graphviz_render \
-            -p tools.ci.pytest_shard --fq-shard-count 6 \
-            --fq-write-shard-plan "$RUNNER_TEMP/fq-graphviz-plan"
       - uses: ./.github/actions/upload-artifact
         id: graphviz-environment
         timeout-minutes: 10
@@ -4226,6 +4244,7 @@ jobs:
       - uses: ./.github/actions/restore-ftqc-reference-environment
         timeout-minutes: 35
         with:
+          wheels-id: ${{ needs.ftqc-reference-plan.outputs.wheels-artifact-id }}
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.environment-artifact-id }}
           profile: full
           token: ${{ github.token }}
@@ -4388,6 +4407,7 @@ jobs:
       - uses: ./.github/actions/restore-ftqc-reference-environment
         timeout-minutes: 35
         with:
+          wheels-id: ${{ needs.ftqc-reference-plan.outputs.wheels-artifact-id }}
           artifact-id: ${{ needs.ftqc-reference-plan.outputs.graphviz-artifact-id }}
           profile: graphviz
           token: ${{ github.token }}

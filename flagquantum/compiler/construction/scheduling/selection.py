@@ -94,7 +94,7 @@ class ConstructionBudget:
                 )
 
 
-CandidateStrategy = Literal["retain", "recompute", "boolean"]
+CandidateStrategy = Literal["retain", "recompute", "boolean", "materialized"]
 
 
 @dataclass(frozen=True)
@@ -167,7 +167,7 @@ def _recover(row: CandidateRow, constraints: Constraints) -> Recovery:
 _DEFAULT_CONSTRAINTS = Constraints()
 _DEFAULT_BUDGET = ConstructionBudget()
 _DEFAULT_TARGET = Target()
-_STRATEGY_RANK = {"retain": 0, "recompute": 1, "boolean": 2}
+_STRATEGY_RANK = {"retain": 0, "recompute": 1, "boolean": 2, "materialized": 3}
 
 
 def _check_phase_target(target: Target) -> None:
@@ -350,6 +350,7 @@ def select_register_program(
     pending = [expanded]
     symbols = {function.name: function for function in functions}
     visited: set[str] = set()
+    has_score = False
     phase_sensitive = False
     while pending:
         current = pending.pop()
@@ -357,6 +358,7 @@ def select_register_program(
             continue
         visited.add(current.name)
         for op in current.body.blocks[0].operations:
+            has_score |= op.name == "qreg.computed_rotation"
             phase_sensitive |= op.name in {
                 "qreg.phase",
                 "qreg.unitary",
@@ -397,13 +399,14 @@ def select_register_program(
         *(f.semantic_identity for f in sorted(functions, key=lambda f: f.name)),
     )
 
-    def build(strategy: Schedule) -> RegisterCandidate:
+    def build(strategy: Schedule, *, materialize: bool = False) -> RegisterCandidate:
         return schedule_register_program(
             program,
             functions,
             n_qubits=budget.qubits,
             max_operations=budget.operations,
             scheduling=strategy,
+            _materialize_scores=materialize,
             _clean_qubits=clean_qubits,
             _max_effects=_max_effects,
         )
@@ -429,6 +432,7 @@ def select_register_program(
         target,
         objective,
         optional_boolean=build_boolean if include_boolean else None,
+        materialized=(lambda: build("retain", materialize=True)) if has_score else None,
     )
 
 
@@ -444,10 +448,11 @@ def _select_candidates(
     *,
     preparation: tuple[Instruction, ...] = (),
     optional_boolean: Callable[[], RegisterCandidate] | None = None,
+    materialized: Callable[[], RegisterCandidate] | None = None,
 ) -> Selection:
     """Share target checks, final costs, ranking and recovery across both builders."""
     rows: list[CandidateRow] = []
-    # At most three candidates share one target and operation budget. Reuse only
+    # All candidates share one target and operation budget. Reuse only
     # exact source content within this request; each row still checks identities,
     # resources and its own workspace constraints. Shared products remain sealed
     # by TargetProduct.validate(), including their nested mutable IR annotations.
@@ -461,6 +466,8 @@ def _select_candidates(
     ]
     if optional_boolean is not None:
         builders.append(("boolean", optional_boolean))
+    if materialized is not None:
+        builders.append(("materialized", materialized))
     for index, (strategy, build_candidate) in enumerate(builders):
         start = perf_counter()
         arithmetic = None
@@ -468,7 +475,7 @@ def _select_candidates(
         resources = None
         stages: tuple[tuple[str, ResourceEstimate], ...] = ()
         diagnostics: tuple[Diagnostic, ...] = ()
-        # The internal experiment adds one fixed slot after both legacy checks.
+        # Each optional lowering has a fixed slot after both legacy checks.
         checked_legacy = min(index, 1)
         if checked_legacy >= budget.candidate_checks or position > budget.qubits:
             diagnostics = (
@@ -592,6 +599,20 @@ def _select_candidates(
     )
     if selected is not None:
         assert selected.resources is not None
+        if materialized is not None:
+            lowering = (
+                "materialized" if selected.strategy == "materialized" else "direct"
+            )
+            diagnostics = (
+                *diagnostics,
+                Diagnostic(
+                    "selection.computed_rotation",
+                    f"{lowering} score rotation selected by {objective} ranking among "
+                    f"feasible candidates ({selected.resources.n_qubits} qubits, "
+                    f"depth {selected.resources.depth}, "
+                    f"{selected.resources.n_operations} operations)",
+                ),
+            )
         for other in rows:
             if other.resources is None:
                 continue

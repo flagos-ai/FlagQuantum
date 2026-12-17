@@ -57,19 +57,23 @@ def _format_circuit_source(source: str) -> str:
     return "\n".join(line.strip() for line in str(source).splitlines() if line.strip())
 
 
-def _first_named(payload: Mapping[str, Any], keys: Sequence[str]) -> Any:
-    """Return the first named outcome collection, mapping or per-shot list."""
+def _first_named(
+    payload: Mapping[str, Any], keys: Sequence[str]
+) -> tuple[str, Any] | None:
+    """Return the first outcome collection with its provider field name."""
 
     for key in keys:
         candidate = payload.get(key)
         if isinstance(candidate, str | bytes):
             continue
         if isinstance(candidate, Mapping | Sequence):
-            return candidate
+            return key, candidate
     return None
 
 
-def _outcome_collection(payload: Mapping[str, Any], *, keys: Sequence[str]) -> Any:
+def _outcome_collection(
+    payload: Mapping[str, Any], *, keys: Sequence[str]
+) -> tuple[str | None, Any]:
     """Locate the outcome collection of a provider result payload.
 
     A vendor nests it under one of a small set of names, sometimes inside a
@@ -90,12 +94,10 @@ def _outcome_collection(payload: Mapping[str, Any], *, keys: Sequence[str]) -> A
         if not isinstance(nested, Mapping):
             break
         current = nested
-    return current
+    return None, current
 
 
-def _outcome_table(
-    payload: Mapping[str, Any], *, provider: str, keys: Sequence[str]
-) -> dict[Any, Any]:
+def _outcome_table(current: Any, *, provider: str) -> dict[Any, Any]:
     """Return the outcome-to-weight table of a provider result payload.
 
     A payload whose values are not numbers is refused rather than read as
@@ -103,7 +105,6 @@ def _outcome_table(
     must not be tallied as if its fields were bitstrings.
     """
 
-    current = _outcome_collection(payload, keys=keys)
     if not isinstance(current, Mapping) or not current:
         raise RuntimeError(f"{provider} result response does not contain outcomes.")
     table = dict(current)
@@ -152,26 +153,29 @@ def _probability_counts(
     independently, can disagree with the shot count the vendor reported.
     """
 
-    weighted: list[tuple[str, float, int, float]] = []
+    # Equivalent spellings must compete for the last shot as one outcome.
+    combined: dict[str, float] = {}
     for outcome, raw_probability in probabilities.items():
         probability = float(raw_probability)
         if not math.isfinite(probability) or probability < 0:
             raise RuntimeError(f"{provider} result contains an invalid probability")
+        key = outcome_key(outcome)
+        combined[key] = combined.get(key, 0.0) + probability
+    if not math.isclose(sum(combined.values()), 1.0, rel_tol=1e-6, abs_tol=1e-6):
+        raise RuntimeError(f"{provider} probabilities do not sum to one")
+
+    counts: dict[str, int] = {}
+    remainders: dict[str, float] = {}
+    for key, probability in combined.items():
         exact = probability * shots
         base = math.floor(exact)
-        weighted.append((outcome_key(outcome), probability, base, exact - base))
-    total_probability = sum(item[1] for item in weighted)
-    if not math.isclose(total_probability, 1.0, rel_tol=1e-6, abs_tol=1e-6):
-        raise RuntimeError(f"{provider} probabilities do not sum to one")
-    remaining = shots - sum(item[2] for item in weighted)
-    ranked = sorted(
-        range(len(weighted)), key=lambda index: (-weighted[index][3], index)
-    )
-    increments = set(ranked[:remaining])
-    return {
-        outcome: base + (index in increments)
-        for index, (outcome, _probability, base, _remainder) in enumerate(weighted)
-    }
+        counts[key] = base
+        remainders[key] = exact - base
+    remaining = shots - sum(counts.values())
+    ranked = sorted(remainders, key=remainders.__getitem__, reverse=True)
+    for key in ranked[:remaining]:
+        counts[key] += 1
+    return counts
 
 
 def _outcome_counts(
@@ -184,12 +188,11 @@ def _outcome_counts(
 ) -> dict[str, int]:
     """Read a provider result as counts.
 
-    A payload that reports one entry per shot is tallied, and a payload that
-    reports weights is read as counts when those weights are integral and as
-    probabilities otherwise.
+    Explicit counts must account for every shot. Other weight tables retain
+    the provider fallback to probabilities when they do not match the budget.
     """
 
-    collection = _outcome_collection(payload, keys=keys)
+    field, collection = _outcome_collection(payload, keys=keys)
     if isinstance(collection, Sequence) and not isinstance(collection, str | bytes):
         counts = _tally_outcomes(collection, provider=provider, outcome_key=outcome_key)
         if sum(counts.values()) != shots:
@@ -198,10 +201,18 @@ def _outcome_counts(
                 f"{shots}-shot job"
             )
         return counts
-    table = _outcome_table(payload, provider=provider, keys=keys)
+    table = _outcome_table(collection, provider=provider)
     numeric = {outcome: float(value) for outcome, value in table.items()}
     if all(value.is_integer() and value >= 0 for value in numeric.values()):
-        counts = {outcome_key(key): int(value) for key, value in numeric.items()}
-        if sum(counts.values()) == shots:
+        counts = {}
+        for outcome, value in numeric.items():
+            key = outcome_key(outcome)
+            counts[key] = counts.get(key, 0) + int(value)
+        total = sum(counts.values())
+        if total == shots:
             return counts
+        if field == "counts":
+            raise RuntimeError(f"{provider} count total {total}, expected {shots}")
+    elif field == "counts":
+        raise RuntimeError(f"{provider} counts must be non-negative integers")
     return _probability_counts(table, shots, provider=provider, outcome_key=outcome_key)

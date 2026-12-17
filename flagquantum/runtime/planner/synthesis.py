@@ -67,7 +67,13 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str, str]:
         or decision["method"] not in {"statevector", "density_matrix", "mps"}
         or plan.state_mode != decision["method"]
         or decision["backend"] not in {"torch", "pytorch"}
-        or decision["device"] != "cpu"
+        or (
+            decision["device"] != "cpu"
+            and (
+                decision["method"] != "statevector"
+                or decision["device"] not in {"cuda:0", "flagos:0"}
+            )
+        )
         or type(plan.world_size) is not int
         or plan.world_size != 1
         or decision["world_size"] != 1
@@ -84,7 +90,7 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str, str]:
     ):
         raise ExecutionContractError(
             "execution.profile",
-            "require one exact local CPU torch statevector without noise or fallback",
+            "require exact local torch execution without fallback; accelerators require statevectors",
         )
     program_fingerprint = fingerprints["program"]
     # Decode this freshly validated snapshot once. Independent public calls
@@ -155,7 +161,11 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str, str]:
         )
 
         bounds = (
-            exact_basis_mps_bond(actual),
+            exact_basis_mps_bond(
+                actual,
+                cpu_basis_controls=decision["device"] == "cpu"
+                and decision["backend"] == "torch",
+            ),
             exact_interval_mps_bond(tuple(gate.wires for gate in actual.instructions)),
         )
         if not any(
@@ -449,13 +459,13 @@ class CheckedExecution:
         )
         if (
             not isinstance(state, torch.Tensor)
-            or state.device.type != "cpu"
+            or str(state.device) != result.plan.device
             or state.dtype != expected_dtype
             or tuple(state.shape) not in valid_shapes
         ):
             raise ExecutionContractError(
                 "execution.result",
-                "require one materialized CPU statevector matching the plan dimensions and precision",
+                "require a materialized state matching the plan device, dimensions and precision",
             )
         resources = estimate_resources(program)
         _check_limits(self.limits, resources)
