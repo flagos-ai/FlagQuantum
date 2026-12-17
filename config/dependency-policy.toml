@@ -138,6 +138,14 @@ installation = "managed_outside_flagquantum"
 core_dependency_allowed = false
 optional_extra_allowed = false
 
+[external_platforms.ascend]
+owner = "Ascend"
+distribution = "torch-npu"
+import_names = ["torch_npu"]
+installation = "managed_outside_flagquantum"
+core_dependency_allowed = false
+optional_extra_allowed = false
+
 [import_policy]
 core_allowed_distributions = ["torch", "tomli"]
 core_forbidden_imports = ["azure", "azure_quantum", "braket", "cirq", "cudaq", "datasets", "h5py", "jax", "jaxlib", "matplotlib", "numpy", "openfermion", "openfermionpyscf", "pennylane", "pymatching", "pyscf", "qdk", "qiskit", "qiskit_aer", "quark", "stim", "torch_fl", "transformers", "triton"]
