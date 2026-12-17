@@ -105,7 +105,7 @@ def require_nvidia_triton_target(device: str | torch.device) -> None:
     import torch
 
     try:
-        with torch.cuda.device(device):
+        with torch.get_device_module(device).device(device):
             runtime = import_module("triton.runtime")
             if runtime.driver.active.get_current_target().backend != "cuda":
                 raise RuntimeError("the active Triton target is not NVIDIA CUDA")

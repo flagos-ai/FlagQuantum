@@ -532,7 +532,7 @@ def _artifact_directory(override: str | None) -> Path:
 def _device_arch(device: torch.device) -> int | None:
     if device.type != "cuda":
         return None
-    properties = torch.cuda.get_device_properties(device)
+    properties = torch.get_device_module(device).get_device_properties(device)
     capability = (properties.major, properties.minor)
     if capability == (8, 0) and properties.name == "NVIDIA A100-SXM4-40GB":
         return 80
@@ -608,7 +608,7 @@ def _matrix_hooks_allow_aot() -> bool:
 @contextmanager
 def _active_context(device: torch.device, *, initialize: bool) -> Iterator[int | None]:
     """Keep the selected CUDA context current for the entire module operation."""
-    with torch.cuda.device(device):
+    with torch.get_device_module(device).device(device):
         driver = _driver()
         context = ct.c_void_p()
         status = driver.cuCtxGetCurrent(ct.byref(context))
@@ -636,6 +636,15 @@ def matrix_replay_allowed(device: torch.device, context: int) -> bool:
     )
 
 
+@lru_cache(maxsize=8)
+def _has_matrix_artifact(directory: Path, width: int) -> bool:
+    """Skip CUDA discovery when neither supported target has this matrix."""
+    kind: ArtifactKind = "matrix1" if width == 1 else "matrix2"
+    return any(
+        _artifact_present(directory, _artifact_name(kind, arch)) for arch in (80, 90)
+    )
+
+
 def small_matrix_aot_functions(
     device: torch.device, widths: tuple[int, ...]
 ) -> dict[int, ct.c_void_p] | None:
@@ -646,10 +655,12 @@ def small_matrix_aot_functions(
         or any(width not in (1, 2) for width in widths)
     ):
         return None
+    directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
+    if not _has_matrix_artifact(directory, widths[0]):
+        return None
     arch = _device_arch(device)
     if arch is None or _jit_requested():
         return None
-    directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
     binaries = _small_matrix_artifacts(directory, widths, arch)
     if binaries is None:
         return None
@@ -1059,7 +1070,7 @@ def launch_indexed_product_aot(
 ) -> torch.Tensor:
     size = 1 << n_qubits
     state = torch.empty((1, size), dtype=left.dtype, device=left.device)
-    stream = torch.cuda.current_stream(left.device)
+    stream = torch.get_device_module(left.device).current_stream(left.device)
     for operand in (left, right, index_map):
         operand.record_stream(stream)
     _launch(
@@ -1080,7 +1091,9 @@ def launch_product_expansion_aot(
 ) -> torch.Tensor:
     size = 1 << n_qubits
     state = torch.empty((1, size), dtype=compact.dtype, device=compact.device)
-    index_map.record_stream(torch.cuda.current_stream(compact.device))
+    index_map.record_stream(
+        torch.get_device_module(compact.device).current_stream(compact.device)
+    )
     _launch(
         ct.c_void_p(function),
         (compact, index_map, state),
@@ -1172,8 +1185,8 @@ def _launch(
         *(ct.addressof(argument) for argument in arguments)
     )
     device = tensors[0].device
-    with torch.cuda.device(device):
-        stream = torch.cuda.current_stream(device)
+    with torch.get_device_module(device).device(device):
+        stream = torch.get_device_module(device).current_stream(device)
         _submit(function, grid, threads, shared_bytes, stream.cuda_stream, params)
         for tensor in tensors:
             tensor.record_stream(stream)

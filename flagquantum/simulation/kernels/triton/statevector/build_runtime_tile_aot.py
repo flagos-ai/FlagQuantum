@@ -476,7 +476,7 @@ def build(
 ) -> None:
     if (
         triton.__version__ != TRITON_VERSION
-        or torch.cuda.get_device_capability() != (8, 0)
+        or torch.get_device_module("cuda").get_device_capability() != (8, 0)
         or triton.knobs.runtime.debug
         or triton.knobs.compilation.instrumentation_mode
         or triton.knobs.runtime.add_stages_inspection_hook is not None

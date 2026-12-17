@@ -461,8 +461,6 @@ def runtime_tile_has_disk_binary(device: torch.device, width: int) -> bool:
     try:
         import triton
         from triton._C.libtriton import get_cache_invalidating_env_vars
-        from triton.runtime.cache import _base32, get_cache_key, get_cache_manager
-        from triton.runtime.jit import MockTensor
 
         # The binder and disk cache layout are specific to this wheel.
         if (
@@ -492,8 +490,8 @@ def runtime_tile_has_disk_binary(device: torch.device, width: int) -> bool:
             _, _, target, backend, binder = kernel.device_caches[device_index]
             if target.backend != "cuda":
                 return False
-            floats = MockTensor(torch.float32)
-            gates = MockTensor(torch.int32)
+            floats = triton.runtime.MockTensor(torch.float32)
+            gates = triton.runtime.MockTensor(torch.int32)
             kwargs = {
                 "width": width,
                 "block": 64,
@@ -509,14 +507,17 @@ def runtime_tile_has_disk_binary(device: torch.device, width: int) -> bool:
                 backend, kwargs, bound, specialization, options
             )
             source = kernel.ASTSource(kernel, signature, constants, attrs)
-            key = get_cache_key(
+            key = triton.runtime.cache.get_cache_key(
                 source, backend, options, get_cache_invalidating_env_vars()
             )
         digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
-        if not (cache_dir / _base32(digest)).is_dir():
+        if not (cache_dir / triton.runtime.cache._base32(digest)).is_dir():
             return False
         name = source.name
-        group = get_cache_manager(digest).get_group(f"{name}.json") or {}
+        group = (
+            triton.runtime.cache.get_cache_manager(digest).get_group(f"{name}.json")
+            or {}
+        )
         return f"{name}.json" in group and f"{name}.{backend.binary_ext}" in group
     except (
         AttributeError,
