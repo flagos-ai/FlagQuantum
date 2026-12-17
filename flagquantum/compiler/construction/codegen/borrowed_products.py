@@ -40,7 +40,7 @@ def _toggle(
     return (*fanout, *toggle, *reversed(fanout))
 
 
-def _cx_cost(gates: _Gates) -> int:
+def _cx_cost(gates: Sequence[Instruction]) -> int:
     """Use the six-CX exact Toffoli expansion as a local ranking heuristic."""
     return sum(6 if g.name == "ccx" else int(g.name == "cx") for g in gates)
 
