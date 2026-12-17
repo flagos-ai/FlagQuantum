@@ -196,6 +196,7 @@ def test_cuda_two_wire_matrix_preserves_operand_order(wires: tuple[int, int]) ->
 
 @pytest.mark.unit
 def test_pair_fusion_only_moves_unary_gates_across_disjoint_wires() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(4, dtype=torch.complex64)
     circuit.ry(0, 0.5).rx(1, 0.4).rz(2, -0.3).ry(3, 0.2)
     circuit.cx(3, 1).rxx(2, 0, 0.4).rz(3, 0.15).h(1).cz(1, 3)
@@ -232,6 +233,7 @@ def test_controlled_phase_regions_respect_hadamard_boundaries() -> None:
 
 @pytest.mark.unit
 def test_precomposed_word_preserves_order_and_uses_bound_values() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     device = torch.device("cpu")
     c = fq.Circuit(3, dtype=torch.complex64)
     c.cx(2, 0)
@@ -266,6 +268,7 @@ def test_dense_regions_keep_permutation_and_tensor_parameter_programs() -> None:
 
 @pytest.mark.unit
 def test_dependency_precomposition_preserves_each_wire_order() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(5, dtype=torch.complex64)
     for step in range(4):
         circuit.cx(0, 1).rx(3, 0.15 + 0.04 * step)
@@ -295,6 +298,7 @@ def test_dependency_precomposition_preserves_each_wire_order() -> None:
 @pytest.mark.unit
 @pytest.mark.parametrize("blocked", [False, True])
 def test_dependency_precomposition_absorbs_a_skipped_gate(blocked: bool) -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(7, dtype=torch.complex64)
     circuit.rxx(1, 0, 0.3)
     for _ in range(4):

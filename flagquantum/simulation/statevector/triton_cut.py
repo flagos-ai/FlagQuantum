@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from functools import lru_cache
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
-import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -75,6 +77,8 @@ def _window_masks(
     n: int, edges: tuple[tuple[int, int], ...], windows: tuple[int, ...]
 ) -> Iterator[tuple[int, int]]:
     """Grow all prefix graphs together, retaining window, seed and width order."""
+    import numpy as np
+
     if not windows:
         return
     widths = range(max(10, n - 16), min(n - 10, 16) + 1)
@@ -395,6 +399,8 @@ def _lower(
     n: int, word: tuple[_GateKey, ...], split: int, limit: int = _MAX_CROSSINGS
 ) -> tuple[tuple[_Step, ...], np.ndarray]:
     """Bind fresh matrices to the cached schedule, including the no-cut case."""
+    import numpy as np
+
     plan = _layout(n, tuple((g[0], g[1]) for g in word), split, limit)
     ops = _operators(word)
     identity = np.eye(2, dtype=np.complex128)

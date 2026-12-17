@@ -1,6 +1,5 @@
 """Parameter refresh invariants for the local Triton executor."""
 
-import numpy as np
 import pytest
 import torch
 
@@ -23,6 +22,7 @@ CPU = torch.device("cpu")
 
 @pytest.mark.parametrize("split", [0, 2, 3])
 def test_dynamic_binding_matches_scalar_lowering(split):
+    np = pytest.importorskip("numpy")
     program = CircuitIR(
         5,
         (
@@ -70,6 +70,7 @@ def test_dynamic_binding_matches_scalar_lowering(split):
 
 
 def test_dynamic_parity_refresh():
+    np = pytest.importorskip("numpy")
     edges = [(i, j) for i in range(5) for j in range(i)] + [(0, 7), (9, 6)]
     payload = _phase_layer(10, list(enumerate(edges)), CPU)
     assert payload is not None
@@ -84,6 +85,7 @@ def test_dynamic_parity_refresh():
 
 
 def test_shared_control_prefix_respects_projection_limit():
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     items = tuple(
         i
         for _ in range(9)
@@ -191,6 +193,7 @@ def _ring(depth, shift=0.0):
 
 @pytest.mark.parametrize("depth", [3, 6])
 def test_phase_cut_budget(monkeypatch, depth):
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     from flagquantum.simulation.statevector import triton_bound_layers as bound
 
     program = _ring(depth)

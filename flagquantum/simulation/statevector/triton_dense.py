@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -87,6 +90,8 @@ def _region_word(
 
 @lru_cache(maxsize=1024)
 def _embedded_matrix(width: int, gate: _GateKey) -> np.ndarray:
+    import numpy as np
+
     name, wires, params = gate
     operator = (
         gate_matrix(
@@ -116,6 +121,8 @@ def _embedded_matrix(width: int, gate: _GateKey) -> np.ndarray:
 
 
 def _precompose_dense_array(width: int, word: tuple[_GateKey, ...]) -> np.ndarray:
+    import numpy as np
+
     with torch.inference_mode(False), torch.no_grad():
         product = np.eye(1 << width, dtype=np.complex128)
         for gate in word:
@@ -125,6 +132,8 @@ def _precompose_dense_array(width: int, word: tuple[_GateKey, ...]) -> np.ndarra
 
 def precompose_dense_matrix(width: int, word: tuple[_GateKey, ...]) -> torch.Tensor:
     """Build the gate product in application order and return a complex64 matrix."""
+    import numpy as np
+
     with torch.inference_mode(False), torch.no_grad():
         return torch.from_numpy(
             _precompose_dense_array(width, word).astype(np.complex64)
@@ -146,6 +155,8 @@ def evolve_local_vector(
     regions: Iterable[tuple[tuple[int, ...], np.ndarray]],
 ) -> np.ndarray:
     """Apply small region matrices to a component without embedding them."""
+    import numpy as np
+
     shape = (2,) * width
     for wires, matrix in regions:
         arity = len(wires)

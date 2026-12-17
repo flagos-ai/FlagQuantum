@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from functools import lru_cache
 from itertools import groupby
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -56,6 +59,8 @@ def _operators(word: tuple[_GateKey, ...]) -> list[np.ndarray]:
 def _phase_tables(n, qubit, controls):
     # The target is absent from the compressed pair index. Splitting the
     # remaining bits bounds each table by 2**15 entries for n <= 31.
+    import numpy as np
+
     factors = np.ones((n - 1, 2), dtype=np.complex128)
     for gate in controls:
         a, b = gate[1]
@@ -76,6 +81,8 @@ def _swap_map(n, swaps):
 
 def _permutation_map(sources: tuple[int, ...]) -> np.ndarray:
     """Map each output qubit to the input axis holding its amplitude bit."""
+    import numpy as np
+
     n = len(sources)
     split = n // 2
     low = np.arange(1 << split, dtype=np.int32)
@@ -137,12 +144,16 @@ def _rotation_steps(n: int, operators: dict[int, np.ndarray]):
 
 
 def _as_complex(matrix):
+    import numpy as np
+
     return np.ascontiguousarray(matrix, dtype=np.complex64)
 
 
 @lru_cache(maxsize=128)
 def _parity_index(width: int, edges: tuple[tuple[int, int], ...]) -> np.ndarray:
     """Encode up to eight edge parities in one byte per amplitude."""
+    import numpy as np
+
     indices = np.arange(1 << width)
     codes = np.zeros(len(indices), dtype=np.uint8)
     for a, b in edges:
@@ -154,6 +165,8 @@ def _parity_index(width: int, edges: tuple[tuple[int, int], ...]) -> np.ndarray:
 
 def _parity_terms(n, gates, matrices=None):
     """Evaluate each block of local RZZ edges with one cached index lookup."""
+    import numpy as np
+
     split = n // 2
     widths = (split, n - split)
     local = ([], [])
@@ -193,6 +206,8 @@ def _fanout_vectors(
     n: int, word: tuple[_GateKey, ...], control: int, limit: int = 7
 ) -> tuple[int, np.ndarray]:
     """Expand one binary history per control mixer, shared by all its targets."""
+    import numpy as np
+
     factors = np.zeros((n, 1, 2), dtype=np.complex128)
     factors[:, :, 0] = 1
     rank = 0
@@ -232,6 +247,7 @@ def _fanout_prefix(
     device: torch.device | str = "cpu",
 ) -> tuple[int, torch.Tensor, torch.Tensor]:
     """Transfer compact half-products and build the large outer products locally."""
+
     stop, factors = _fanout_vectors(n, word, control, limit)
 
     def product(group: np.ndarray) -> torch.Tensor:
@@ -262,6 +278,8 @@ def _prepare_fanout(
 
 def _fanout(n: int, word: tuple[_GateKey, ...], control: int):
     """Factor shared-control gates into local bases and one diagonal pass."""
+    import numpy as np
+
     identity = np.eye(2, dtype=np.complex128)
     h = _matrix(("h", (0,), ()))
     pending = {}
@@ -401,6 +419,8 @@ def _lower(n, word):
 
 @lru_cache(maxsize=4)
 def _prepare(n, word, device, control=None):
+    import numpy as np
+
     with torch.no_grad(), torch.inference_mode(False):
         plan = _lower(n, word) if control is None else _fanout(n, word, control)
         if plan is None:

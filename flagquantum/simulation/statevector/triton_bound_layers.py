@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    pass
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
@@ -20,6 +23,8 @@ _RotationLayout = tuple[tuple[str, tuple[int, ...]], ...]
 
 def _rotations(n: int, qubits: Iterable[int]) -> _RotationLayout:
     # Use exactly the scalar planner's low-bit placement.
+    import numpy as np
+
     layout = layers._rotation_steps(n, dict.fromkeys(qubits, np.eye(2)))
     return tuple((kind, bits) for kind, _, bits in layout)
 
@@ -48,6 +53,8 @@ def _phase_layer(
     n: int, edges: list[tuple[int, tuple[int, ...]]], device: torch.device
 ) -> Evolution | None:
     """Precompute sign maps and the fixed part of the parity kernel payload."""
+    import numpy as np
+
     split = n // 2
     widths = (split, n - split)
     local = ([], [])

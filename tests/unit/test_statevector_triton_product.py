@@ -97,6 +97,7 @@ def test_wide_basis_prefix_preserves_pair_order_and_zero_spectators(connected) -
 
 
 def test_absorb_only_complete_leading_dense_regions() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(11, dtype=torch.complex64)
     for wire in range(11):
         circuit.h(wire)
@@ -248,6 +249,7 @@ def test_indexed_product_prefix_preserves_interleaved_wire_order(
 
 
 def test_uniform_prefix_uses_scalar_fill() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(8, dtype=torch.complex64)
     for wire in range(8):
         circuit.h(wire)
@@ -262,6 +264,7 @@ def test_uniform_prefix_uses_scalar_fill() -> None:
 
 
 def test_nonuniform_prefix_preserves_order_and_untouched_wires() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(9, dtype=torch.complex64)
     for wire in reversed(range(9)):
         if wire != 4:
@@ -298,6 +301,7 @@ def test_product_prefix_leaves_tensor_bindings_on_existing_path() -> None:
     [((6, 7, 8), False), ((6, 7, 8), True), ((0, 4, 8), False), ((3, 8), False)],
 )
 def test_product_subsystem_matches_full_state(active, nonuniform) -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(9, dtype=torch.complex64)
     for wire in range(9):
         if nonuniform or wire in active:
@@ -324,6 +328,7 @@ def test_product_subsystem_matches_full_state(active, nonuniform) -> None:
 
 
 def test_product_subsystem_keeps_unsupported_layouts_on_existing_path() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(9, dtype=torch.complex64)
     for wire in range(9):
         circuit.ry(wire, 0.15 + 0.1 * wire)
@@ -338,6 +343,7 @@ def test_product_subsystem_keeps_unsupported_layouts_on_existing_path() -> None:
 
 
 def test_product_components_preserve_interleaved_wire_and_gate_order() -> None:
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     circuit = fq.Circuit(11, dtype=torch.complex64)
     for wire in range(11):
         circuit.ry(wire, 0.12 + 0.06 * wire).rz(wire, 0.14 - 0.025 * wire)

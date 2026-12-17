@@ -1,6 +1,5 @@
 """Numerical invariants for diagonal and staggered statevector schedules."""
 
-import numpy as np
 import pytest
 
 from flagquantum.simulation.statevector import triton_layers as layers
@@ -12,6 +11,7 @@ pytestmark = pytest.mark.unit
 
 def test_controlled_phase_tables_and_deferred_swaps():
     # Defer two noncommuting swaps and consume each phase at its first mixer.
+    np = pytest.importorskip("numpy")
     word = (
         ("cz", (0, 3), ()),
         ("swap", (0, 2), ()),
@@ -32,6 +32,7 @@ def test_controlled_phase_tables_and_deferred_swaps():
 
 
 def test_phases_cannot_move_across_mixer_on_control():
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     word = (("cz", (1, 3), ()), ("h", (1,), ()), ("cz", (1, 3), ()), ("h", (3,), ()))
     steps, _ = layers._lower(4, word)
     assert [s[2][0] for s in steps] == [2, 0]
@@ -39,6 +40,7 @@ def test_phases_cannot_move_across_mixer_on_control():
 
 
 def test_parity_tables_match_direct_phases():
+    np = pytest.importorskip("numpy")
     gates = tuple(
         ("rzz", pair, (("theta", angle),))
         for pair, angle in (((0, 1), 0.3), ((4, 3), -0.9), ((1, 4), 0.7), ((0, 3), 0.4))
@@ -60,6 +62,7 @@ def test_parity_tables_match_direct_phases():
 
 
 def test_interleaved_parity_layers_respect_per_wire_order():
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     edge = ("rzz", (0, 1), (("theta", 0.4),))
     mixers = tuple(("h", (i,), ()) for i in range(8))
     edges = tuple(("rzz", (i, i + 1), edge[2]) for i in range(0, 8, 2))
@@ -165,6 +168,7 @@ def test_independent_prefix_requires_savings():
 
 
 def test_component_cache_tracks_gate_values_and_wire_order():
+    np = pytest.importorskip("numpy")
     gate = np.eye(4, dtype=np.complex64)[[2, 3, 0, 1]]
     identity = np.eye(4, dtype=np.complex64)
     for pair, matrix, index in (
@@ -182,6 +186,7 @@ def test_component_cache_tracks_gate_values_and_wire_order():
 
 
 def test_cut_bounds_and_fallback():
+    np = pytest.importorskip("numpy")
     from flagquantum.core.ir.circuit import Instruction
     from flagquantum.simulation.statevector.triton_cut import _choose_split, _Partition
 
@@ -207,6 +212,7 @@ def test_cut_bounds_and_fallback():
 @pytest.mark.parametrize("limit", [2, 4])
 @pytest.mark.parametrize("rotation", [None, "rxx", "rzz", "cphase"])
 def test_cut_matches_full_state_with_reversed_controls(split, limit, rotation):
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_cut import _lower
     from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
 
@@ -252,6 +258,7 @@ def test_cut_matches_full_state_with_reversed_controls(split, limit, rotation):
 
 
 def test_graph_cut_separates_interleaved_clusters_and_rejects_dense_graph():
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     from itertools import combinations
 
     from flagquantum.simulation.statevector.triton_cut import _graph_partition
@@ -268,6 +275,7 @@ def test_graph_cut_separates_interleaved_clusters_and_rejects_dense_graph():
 
 @pytest.mark.parametrize("n", [28, 29, 30])
 def test_graph_cut_finds_relabelled_chain(n):
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_cut import _graph_partition
 
     nodes = np.random.default_rng(87).permutation(n).tolist()
@@ -279,6 +287,7 @@ def test_graph_cut_finds_relabelled_chain(n):
 
 
 def test_cut_restores_logical_order_after_packed_execution():
+    np = pytest.importorskip("numpy")
     import torch
 
     from flagquantum.simulation.statevector.triton_cut import _Partition, _prepare
@@ -320,6 +329,7 @@ def test_cut_restores_logical_order_after_packed_execution():
 
 
 def test_temporal_cut_for_dense_matching_preserves_branch_budget():
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_cut import (
         _graph_partition,
         _lower,
@@ -344,6 +354,7 @@ def test_temporal_cut_for_dense_matching_preserves_branch_budget():
 
 
 def test_window_order_preserves_each_wire_including_single_qubit_barriers():
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_cut import _Step, _window_order
 
     rng = np.random.default_rng(781)
@@ -365,6 +376,7 @@ def test_window_order_preserves_each_wire_including_single_qubit_barriers():
 
 @pytest.mark.parametrize("intervening", [(0, 1), (0, 2), (3, 4)])
 def test_full_state_pair_composition_respects_intervening_operations(intervening):
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_cut import _lower
     from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
 
@@ -400,6 +412,7 @@ def test_full_state_pair_composition_respects_intervening_operations(intervening
 
 
 def test_full_factors_without_cut_preserve_mixed_pairs():
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_cut import _FULL, _lower
     from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
 
@@ -425,6 +438,7 @@ def test_full_factors_without_cut_preserve_mixed_pairs():
 
 
 def test_fanout_flushes_repeated_targets_and_control_mixers():
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
 
     word = (
@@ -468,6 +482,7 @@ def test_fanout_flushes_repeated_targets_and_control_mixers():
 @pytest.mark.parametrize("control", [0, 2, 4])
 @pytest.mark.parametrize("limit", [1, 2, 7])
 def test_fanout_prefix_shares_projection_until_next_control_mixer(control, limit):
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
 
     a, b, c, d = [i for i in range(5) if i != control]
@@ -494,6 +509,7 @@ def test_fanout_prefix_shares_projection_until_next_control_mixer(control, limit
 
 
 def test_sparse_windows_keep_shared_control_and_diagonal_layers_separate():
+    np = pytest.importorskip("numpy")
     from flagquantum.core.ir.circuit import Instruction
     from flagquantum.simulation.statevector.triton_cut import _choose_split
 
@@ -519,6 +535,7 @@ def test_sparse_windows_keep_shared_control_and_diagonal_layers_separate():
 
 
 def test_structure_reuse_rebinds_parameters_without_changing_prior_output():
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton_cut import _lower
     from flagquantum.simulation.statevector.triton_dense import evolve_local_vector
 
@@ -549,6 +566,7 @@ def test_structure_reuse_rebinds_parameters_without_changing_prior_output():
 
 
 def test_parity_index_rebinds_more_than_eight_local_edges():
+    np = pytest.importorskip("numpy")
     import torch
 
     edges = [(i, j) for i in range(5) for j in range(i)] + [(3, 9), (7, 8)]
@@ -582,6 +600,7 @@ def _policy_groups(steps, policy):
 
 @pytest.mark.parametrize("reserve", [False, True])
 def test_bridge_frontier_respects_each_wire_and_single_qubit_barriers(reserve):
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector import triton_cut as cut
 
     rng = np.random.default_rng(719)
@@ -692,6 +711,7 @@ def test_bridge_rejects_out_of_range_and_unrelated_bits():
 
 
 def test_ordered_chain_respects_pending_dependencies() -> None:
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector import triton_cut as cut
 
     left = [(4, 3), (5, 4), (6, 5)]
@@ -842,6 +862,7 @@ def test_fusion_search_prices_shared_prefix_once(monkeypatch) -> None:
 
 
 def test_shared_search_matches_isolated_policies() -> None:
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector import triton_cut as cut
     from flagquantum.simulation.statevector.triton_cost import _H800_WIDE_MATRICES
 
@@ -861,6 +882,7 @@ def test_shared_search_matches_isolated_policies() -> None:
 
 @pytest.mark.parametrize("length", [1200, 1201, 2401, 6001])
 def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
+    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     import torch
 
     from flagquantum.core.ir.circuit import Instruction
@@ -913,6 +935,7 @@ def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
 
 @pytest.mark.parametrize("n", [23, 24, 27, 30])
 def test_temporal_bitsets_match_forward_dependency_scan(n):
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector import triton_cut as cut
 
     rng = np.random.default_rng(314 + n)
@@ -951,6 +974,7 @@ def test_temporal_bitsets_match_forward_dependency_scan(n):
 
 
 def test_layer_scan_checks_structure_before_scalar_operands(monkeypatch):
+    np = pytest.importorskip("numpy")
     from flagquantum.core.ir.circuit import Instruction
 
     pairs = tuple(Instruction("cx", (i, i + 1)) for i in range(16))
@@ -971,6 +995,7 @@ def test_layer_scan_checks_structure_before_scalar_operands(monkeypatch):
 
 @pytest.mark.parametrize("n", [22, 23, 27, 30])
 def test_batched_windows_preserve_order_and_multiplicity(n):
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector import triton_cut as cut
 
     rng = np.random.default_rng(143 + n)
