@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
+from dataclasses import replace
 
 import pytest
 import torch
@@ -130,24 +132,36 @@ def test_jax_executor_can_be_replaced_without_changing_public_consumer(monkeypat
 def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restore):
     import sys
 
-    from flagquantum.runtime import simulation_routes
+    from flagquantum.runtime import backend_registry, simulation_routes
     from flagquantum.runtime.executors.statevector import triton_local
 
     calls = []
     device_checks = []
+    replay_caches = []
+    gate_checks = 0
+    device_available = True
     decodes = 0
     decode = CircuitIR.from_dict
+    validate_gates = simulation_routes._validate_triton_instructions
 
     def require_cuda(device):
         device_checks.append(device)
+        if not device_available:
+            raise CapabilityError("test CUDA device became unavailable")
+
+    def count_gate_checks(program, *, cuda):
+        nonlocal gate_checks
+        gate_checks += 1
+        validate_gates(program, cuda=cuda)
 
     def count_decode(payload):
         nonlocal decodes
         decodes += 1
         return decode(payload)
 
-    def substitute(program, *, device, precision):
+    def substitute(program, *, device, precision, replay):
         calls.append((program.n_wires, device, precision))
+        replay_caches.append(replay)
         assert program.instructions[0].params == {"theta": 0.41}
         return torch.tensor([[0, 1]], dtype=torch.complex64)
 
@@ -164,6 +178,9 @@ def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restor
     )
     payload = plan.to_dict()
     monkeypatch.setattr(CircuitIR, "from_dict", staticmethod(count_decode))
+    monkeypatch.setattr(
+        simulation_routes, "_validate_triton_instructions", count_gate_checks
+    )
     device_checks.clear()
     if restore == "json":
         plan = fq.ExecutionPlan.from_json(json.dumps(payload))
@@ -178,15 +195,61 @@ def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restor
         params["theta"] = 0.87
     first = fq.run(plan)
     assert decodes == 1
+    assert gate_checks == 1
     params["theta"] = 0.87
     replay = fq.run(plan)
     assert decodes == 1
+    assert gate_checks == 1
     assert device_checks == ["cuda:0"] * 2
     assert calls == [(1, "cuda:0", "complex64")] * 2
+    assert replay_caches[0] is not None and replay_caches[0] is replay_caches[1]
     for result in (first, replay):
         torch.testing.assert_close(result.statevector(), expected)
         assert result.plan is plan
         assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
+
+    device_available = False
+    with pytest.raises(CapabilityError, match="test CUDA device became unavailable"):
+        fq.run(plan)
+    device_available = True
+
+    class ChangedWorld:
+        effective_world_size = 2
+
+    with monkeypatch.context() as changed_environment:
+        changed_environment.setattr(
+            "flagquantum.runtime.distributed.backend_policy.resolve_distributed_backend_policy",
+            lambda: ChangedWorld(),
+        )
+        with pytest.raises(ExecutionPlanContractError, match="world_size_mismatch"):
+            fq.run(plan)
+
+    with monkeypatch.context() as changed_registry:
+
+        class RestrictedExecutor:
+            def execute(self, *args, **kwargs):
+                raise AssertionError("incompatible backend reached execution")
+
+            def close(self) -> None:
+                pass
+
+        capabilities = backend_registry.get_backend_capabilities("triton")
+        registry = ContextVar("test_triton_replay_backends")
+        registry.set(backend_registry.list_backends())
+        changed_registry.setattr(
+            backend_registry,
+            "_BACKENDS",
+            registry,
+        )
+        backend_registry.register_backend(
+            replace(capabilities, devices=("flagos",), executor=RestrictedExecutor())
+        )
+        with pytest.raises(
+            ExecutionPlanContractError, match="environment_incompatible"
+        ):
+            fq.run(plan)
+    assert gate_checks == 1
+    assert calls == [(1, "cuda:0", "complex64")] * 2
 
     payload = plan.to_dict()
     payload["program"]["instructions"][0]["params"]["theta"] = 0.99
@@ -196,6 +259,53 @@ def test_triton_cuda_executor_replay_does_not_require_flagos(monkeypatch, restor
     ):
         fq.run(plan)
     assert calls == [(1, "cuda:0", "complex64")] * 2
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_static_triton_plan_reuses_operands_on_multiple_streams(monkeypatch):
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    from flagquantum.runtime.executors.statevector import triton_local
+
+    device = torch.device("cuda:0")
+    if triton_local.cuda_launch_costs(device, 24) is None:
+        pytest.skip("requires calibrated CUDA product preparation")
+    options = fq.ExecutionOptions(backend="triton", device=str(device))
+
+    def make_plan(angle):
+        circuit = fq.Circuit(24, dtype=torch.complex64)
+        for wire in range(24):
+            circuit.h(wire)
+        for _ in range(8):
+            circuit.cx(1, 0).ry(0, angle)
+        return fq.plan(circuit, options=options)
+
+    calls = 0
+    prepare = triton_local.prepare_product_subsystem
+
+    def count(*args):
+        nonlocal calls
+        calls += 1
+        return prepare(*args)
+
+    monkeypatch.setattr(triton_local, "prepare_product_subsystem", count)
+    plan, changed = make_plan(0.1), make_plan(0.4)
+    reference = fq.run(plan).statevector()
+    streams = (torch.cuda.Stream(device=device), torch.cuda.Stream(device=device))
+    states = []
+    for stream in streams:
+        with torch.cuda.stream(stream):
+            states.append(fq.run(plan).statevector())
+    for stream in streams:
+        stream.synchronize()
+    assert calls == 1
+    assert len({reference.data_ptr(), *(state.data_ptr() for state in states)}) == 3
+    for state in states:
+        torch.testing.assert_close(state, reference)
+    changed_state = fq.run(changed).statevector()
+    assert calls == 2
+    assert not torch.allclose(changed_state, reference)
 
 
 @pytest.mark.parametrize(
@@ -250,13 +360,15 @@ def test_triton_cuda_rejects_unsupported_explicit_unitary_from_compiler(
         )
 
 
-def test_triton_cuda_defers_target_discovery_until_kernel_execution(monkeypatch):
-    from flagquantum.runtime import simulation_routes
+def test_triton_cuda_defers_target_discovery_until_kernel_execution(
+    monkeypatch, tmp_path
+):
     from flagquantum.runtime.execution_plan_contract import validate_plan_environment
     from flagquantum.runtime.executors.statevector import triton_local
     from flagquantum.simulation.kernels import provenance
     from flagquantum.simulation.statevector.triton_program import _DenseExecution
 
+    monkeypatch.setenv("FQ_TRITON_AOT_DIRECTORY", str(tmp_path))
     checked = []
     evolved = []
 
@@ -275,7 +387,7 @@ def test_triton_cuda_defers_target_discovery_until_kernel_execution(monkeypatch)
     monkeypatch.setattr(
         "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
     )
-    monkeypatch.setattr(simulation_routes, "find_spec", lambda _: object())
+    monkeypatch.setattr(provenance, "triton_module_spec", lambda: object())
     monkeypatch.setattr(triton_local, "require_nvidia_triton_target", require_target)
     monkeypatch.setattr(provenance, "require_nvidia_triton_target", require_target)
     monkeypatch.setattr(triton_local, "cuda_stream_is_capturing", lambda _: False)
@@ -299,7 +411,7 @@ def test_triton_cuda_defers_target_discovery_until_kernel_execution(monkeypatch)
     monkeypatch.setattr(
         triton_local,
         "select_precomposed_regions",
-        lambda *_: _DenseExecution(((0, 2, (0, 1)),), matmul=True),
+        lambda *_, **__: _DenseExecution(((0, 2, (0, 1)),), matmul=True),
     )
 
     def lower(instructions, regions, device):

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from ..core.ir.program.model import ProgramRecord
     from ..simulation.statevector._plan_cache import _StatevectorPlanCache
     from .execution_plan import ExecutionPlan, LayerPlan
+    from .executors.statevector.triton_local import _PreparedTritonReplay
     from .options import ExecutionOptions
     from .options_resolver import ResolvedExecutionOptions
 
@@ -89,6 +90,8 @@ class _LocalStatevectorExecution:
     requests: tuple[MeasurementNode, ...]
     program: CircuitIR
     cache: _StatevectorPlanCache | None
+    triton_replay: dict[torch.device, _PreparedTritonReplay | None] | None = None
+    triton_route_admitted: bool = False
 
 
 def canonical_json(payload: object, *, indent: int | None = None) -> str:
@@ -455,7 +458,7 @@ def remember_triton_cuda_execution(
 
     if not _uses_triton_cuda_execution(payload, program):
         return None
-    return _attach_triton_cuda_execution(plan, payload, program)
+    return _attach_triton_cuda_execution(plan, payload, program, route_admitted=True)
 
 
 def _uses_triton_cuda_execution(payload: Mapping[str, Any], program: CircuitIR) -> bool:
@@ -482,7 +485,11 @@ def _uses_triton_cuda_execution(payload: Mapping[str, Any], program: CircuitIR) 
 
 
 def _attach_triton_cuda_execution(
-    plan: ExecutionPlan, payload: Mapping[str, Any], program: CircuitIR
+    plan: ExecutionPlan,
+    payload: Mapping[str, Any],
+    program: CircuitIR,
+    *,
+    route_admitted: bool = False,
 ) -> _LocalStatevectorExecution:
     # The sealed program is already in executable order. Its instructions
     # belong to the decoded snapshot, independent of the public plan layers.
@@ -494,6 +501,8 @@ def _attach_triton_cuda_execution(
         program.measurements,
         program,
         None,
+        triton_replay={},
+        triton_route_admitted=route_admitted,
     )
     object.__setattr__(plan, "_local_statevector_execution", prepared)
     return prepared
@@ -757,13 +766,25 @@ def validate_plan_environment(plan: ExecutionPlan) -> None:
 
 
 def _validate_plan_environment_payload(
-    payload: Mapping[str, Any], *, program: CircuitIR | None = None
+    payload: Mapping[str, Any],
+    *,
+    program: CircuitIR | None = None,
+    triton_cuda_admitted: bool = False,
 ) -> None:
     """Check live requirements after the caller has validated the sealed payload."""
 
     decision = payload["decision"]
     backend = str(decision["backend"])
-    if backend in {"jax", "triton"}:
+    device = str(decision["device"])
+    device_type = device.partition(":")[0]
+    admitted_cuda = (
+        triton_cuda_admitted and backend == "triton" and device_type == "cuda"
+    )
+    if admitted_cuda:
+        from .simulation_routes import _require_triton_cuda
+
+        _require_triton_cuda(device)
+    elif backend in {"jax", "triton"}:
         from .options_resolver import ResolvedExecutionOptions
         from .simulation_routes import validate_simulation_route
 
@@ -773,7 +794,7 @@ def _validate_plan_environment_payload(
         resolved.pop("version", None)
         validate_simulation_route(
             backend,
-            str(decision["device"]),
+            device,
             program=program
             if program is not None
             else CircuitIR.from_dict(payload["program"]),
@@ -781,15 +802,18 @@ def _validate_plan_environment_payload(
             world_size=int(decision["world_size"]),
         )
 
-    from .backend_registry import get_backend_capabilities
+    from .backend_registry import _live_triton_capabilities, get_backend_capabilities
 
     try:
-        capabilities = get_backend_capabilities(backend, refresh=True)
+        capabilities = (
+            _live_triton_capabilities()
+            if admitted_cuda
+            else get_backend_capabilities(backend, refresh=True)
+        )
     except KeyError as exc:
         raise ExecutionPlanContractError(
             "backend_unavailable", f"backend {backend!r} is not registered"
         ) from exc
-    device_type = str(decision["device"]).split(":", 1)[0]
     if device_type not in capabilities.devices and device_type != "flagos":
         raise ExecutionPlanContractError(
             "environment_incompatible",
@@ -811,6 +835,23 @@ def _validate_plan_environment_payload(
             f"plan requires world_size={decision['world_size']}, "
             f"current environment provides {actual_world_size}",
         )
+
+
+def validate_plan_replay_environment(
+    plan: ExecutionPlan,
+    payload: Mapping[str, Any],
+    program: CircuitIR | None,
+    prepared: _LocalStatevectorExecution | None,
+) -> _LocalStatevectorExecution | None:
+    """Validate the live environment and retain admission for the sealed route."""
+    admitted = prepared is not None and prepared.triton_route_admitted
+    _validate_plan_environment_payload(
+        payload, program=program, triton_cuda_admitted=admitted
+    )
+    if prepared is not None and prepared.triton_replay is not None and not admitted:
+        prepared = replace(prepared, triton_route_admitted=True)
+        object.__setattr__(plan, "_local_statevector_execution", prepared)
+    return prepared
 
 
 def plan_program(plan: ExecutionPlan) -> CircuitIR:

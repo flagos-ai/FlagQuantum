@@ -16,7 +16,7 @@ from ..gate_matrix import (
 from ..gate_matrix import (
     parameter_tensor as _parameter_tensor,
 )
-from ..matrices import GATE_MAT_DICT
+from ..matrices import gate_entry
 from ..numerics.complex_arithmetic import complex_mul
 from . import controlled_phase, cz_graph
 from .clifford_matching import (
@@ -1227,7 +1227,7 @@ def _batched_rotation_sequence_matrices(
         raise ValueError("batched rotation sequences require RX/RY/RZ topology")
     flat_matrices = []
     for index, name in enumerate(names):
-        builder = GATE_MAT_DICT[name]
+        builder = gate_entry(name)
         if not callable(builder):
             raise TypeError(f"Rotation {name!r} requires a matrix builder.")
         flat_matrices.append(builder(angles[..., index].reshape(-1, 1)).to(dtype=dtype))

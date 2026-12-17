@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from importlib.util import find_spec
-
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.errors import CapabilityError, ValidationError
 
@@ -163,12 +161,13 @@ def _require_triton_cuda(device: str) -> None:
     import torch
 
     from flagquantum.compute.local import resolve_platform_device
+    from flagquantum.simulation.kernels.provenance import triton_module_spec
 
     try:
         resolve_platform_device(device)
         if torch.version.cuda is None:
             raise RuntimeError("PyTorch does not provide NVIDIA CUDA")
-        if find_spec("triton") is None:
+        if triton_module_spec() is None:
             raise ImportError("the Triton module is not installed")
     except (ImportError, OSError, RuntimeError, ValueError) as error:
         raise CapabilityError(

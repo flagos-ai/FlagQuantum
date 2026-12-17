@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import csv
+import os
+import sys
 from collections.abc import Iterator
 from functools import lru_cache
 from importlib import import_module, metadata
+from importlib.util import find_spec
 from inspect import getmodulename
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
@@ -13,7 +16,35 @@ from typing import TYPE_CHECKING
 from flagquantum.errors import CapabilityError
 
 if TYPE_CHECKING:
+    from importlib.machinery import ModuleSpec
+
     import torch
+
+
+@lru_cache(maxsize=4)
+def _discover_triton_spec(
+    search_path: tuple[str, ...], meta_path: tuple[int, ...], cwd: str
+) -> ModuleSpec:
+    """Locate Triton once per Python import configuration."""
+    spec = find_spec("triton")
+    if spec is None:
+        raise ModuleNotFoundError("Triton installation not found")
+    return spec
+
+
+def triton_module_spec() -> ModuleSpec | None:
+    """Check installation without loading Triton on the AOT or planning path."""
+    if "triton" in sys.modules:
+        return find_spec("triton")
+    search_path = tuple(entry for entry in sys.path if isinstance(entry, str))
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        return find_spec("triton")
+    try:
+        return _discover_triton_spec(search_path, tuple(map(id, sys.meta_path)), cwd)
+    except ModuleNotFoundError:
+        return None
 
 
 def _triton_module_owners() -> Iterator[str]:
@@ -25,6 +56,8 @@ def _triton_module_owners() -> Iterator[str]:
                 yield distribution.metadata["Name"]
             continue
         record = distribution.read_text("RECORD")
+        if record and "triton" not in record:
+            continue
         paths = (
             (row[0] for row in csv.reader(record.splitlines()) if row)
             if record
@@ -82,4 +115,8 @@ def require_nvidia_triton_target(device: str | torch.device) -> None:
         ) from error
 
 
-__all__ = ("require_nvidia_triton_target", "triton_compiler_provenance")
+__all__ = (
+    "require_nvidia_triton_target",
+    "triton_compiler_provenance",
+    "triton_module_spec",
+)

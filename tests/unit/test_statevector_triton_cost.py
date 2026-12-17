@@ -3,9 +3,81 @@
 import pytest
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.statevector import triton_cost, triton_program
 
 pytestmark = pytest.mark.unit
+
+
+def test_six_wire_schedule_respects_dependencies_and_uses_measured_savings() -> None:
+    costs = triton_cost._A100_WIDE_MATRICES[30]
+    qubits = ((0, 1), (2, 3), (4, 5), (4, 6), (4, 7), (8, 9))
+    steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
+    assert tuple(
+        triton_program._factor_triple_steps(iter(steps), qubits, 30, costs)
+    ) == (
+        ("factor_triple", 0, 3),
+        ("dense_region", 3, 4),
+        ("factor_pair", 4, 6),
+    )
+    assert (
+        triton_program._factor_layout_us(
+            ((26, 27), (28, 29), (24, 25)), 30, costs.factor_triple
+        )
+        is None
+    )
+
+
+def test_four_wire_fusion_requires_disjoint_profitable_layouts() -> None:
+    costs = triton_cost._A100_WIDE_MATRICES[30]
+    qubits = ((2, 0), (1, 3), (4, 5), (5, 6), (26, 27), (28, 29))
+    steps = tuple(("dense_region", i, i + 1) for i in range(len(qubits)))
+    assert tuple(triton_program._factor_pair_steps(iter(steps), qubits, 30, costs)) == (
+        ("factor_pair", 0, 2),
+        ("dense_region", 2, 3),
+        ("factor_pair", 3, 5),
+        ("dense_region", 5, 6),
+    )
+    assert triton_program._factor_pair_us((26, 27), (28, 29), 30, costs) is None
+
+
+def test_replayed_pair_fusion_prices_jit_separately_from_state_scans() -> None:
+    baseline = triton_program._DenseCandidate("ordinary", 40_000)
+    execution = triton_program._DenseExecution(((0, 3, (0, 1)),))
+    fused = triton_program._DenseCandidate("precomposed", 20_000, execution=execution)
+    cold = frozenset({2})
+    _, first = triton_program._dense_cache_scenarios((baseline, fused), cold, 100)
+    _, replay = triton_program._dense_cache_scenarios(
+        (baseline, fused), cold, 100, replaying=True
+    )
+    assert first[frozenset()].selected.execution is None
+    assert replay[frozenset()].selected.execution is execution
+
+
+def test_wide_fusion_requires_room_for_two_buffers(monkeypatch) -> None:
+    n_qubits = 30
+    costs = triton_cost._A100_WIDE_MATRICES[n_qubits]
+    device = torch.device("cuda:0")
+    unary = tuple(
+        Instruction("ry", (wire,), params={"theta": 0.3}) for wire in range(12)
+    )
+    pairs = tuple(
+        Instruction("rxx", (wire, wire + 1), params={"theta": 0.2})
+        for wire in range(0, 12, 2)
+    )
+    instructions = (unary + pairs) * 4
+    budget = 2 * (8 << n_qubits)
+    monkeypatch.setattr(triton_program, "cuda_wide_matrix_costs", lambda *_: costs)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _: 0)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _: 0)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _: (budget - 1, budget))
+    assert (
+        triton_program.select_precomposed_regions(instructions, n_qubits, device)
+        is None
+    )
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _: (budget, budget))
+    selected = triton_program.select_precomposed_regions(instructions, n_qubits, device)
+    assert selected is not None and len(selected.regions) == 24
 
 
 def test_profile_is_specific_to_measured_device_and_versions(
@@ -163,6 +235,19 @@ def test_cached_runtime_tile_can_still_beat_precomposition() -> None:
     assert decisions[widths].selected.kind == "tile"
 
 
+def test_dense_only_artifact_does_not_make_runtime_tiles_available() -> None:
+    widths = frozenset({3})
+    dense = triton_program._DenseExecution(((0, 8, (0, 1, 2)),))
+    estimates = (
+        triton_program._DenseCandidate("ordinary", 20_000),
+        triton_program._DenseCandidate("tile", 4_000, tile_widths=widths),
+        triton_program._DenseCandidate("precomposed", 5_000, execution=dense),
+    )
+    _, decisions = triton_program._dense_cache_scenarios(estimates, widths, 200, widths)
+    assert decisions[frozenset()].selected.execution == dense
+    assert decisions[widths].selected.kind == "tile"
+
+
 def test_automatic_tiles_account_for_each_cold_width(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -243,6 +328,7 @@ def test_runtime_tiles_use_matching_disk_binary_before_any_tile_launch(
     monkeypatch.setattr(triton_program, "_launched_runtime_tiles", set())
     from flagquantum.simulation.kernels.triton.statevector import amplitude_tile
 
+    monkeypatch.setattr(amplitude_tile, "runtime_tile_aot_function", lambda *_: None)
     checked = []
     available = set()
 

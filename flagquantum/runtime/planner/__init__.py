@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from importlib import import_module
 from os import getenv
 from typing import TYPE_CHECKING, Any
 
@@ -25,11 +26,6 @@ from ...core.classical.control import (
 )
 from ...core.ising import IsingBraidProgram
 from ...errors import CapabilityError, ValidationError
-from ..dynamic._final_outputs import (
-    mark_dynamic_final_outputs,
-    resolve_dynamic_final_output_options,
-    validate_dynamic_final_outputs,
-)
 from ..execution_plan import (
     CircuitAnalysis,
     EvolutionSemantics,
@@ -42,17 +38,13 @@ from ..execution_plan import (
     StateRepresentation,
     TrajectoryPlan,
 )
+from ._channels import carries_noise_channels
 from .backend_selection import (
     BackendCost,
     BackendSelection,
     OutputTarget,
     interaction_width,
     select_backend_by_cost,
-)
-from .candidates import (
-    CandidateBuildContext,
-    RuntimeCandidate,
-    RuntimeCandidateBuilder,
 )
 from .estimates import (
     _mps_storage_policy,
@@ -67,38 +59,13 @@ from .execution_policy import (
     normalize_execution_state_mode,
     recommend_execution_mode,
 )
-from .metadata_projection import (
-    _jax_mps_runtime_metadata_from_training_summary,
-    _jax_statevector_runtime_metadata_from_training_summary,
-)
 from .models import RuntimeSelectionPlan
-from .noise_calibration import (
-    NOISE_SELECTOR_CALIBRATION_SCHEMA,
-    NoiseSelectorCalibration,
-    NoiseSelectorCalibrationRecord,
-    load_noise_selector_calibration,
-)
-from .noise_selection import (
-    NoiseBackendCandidate,
-    NoiseExecutionSelection,
-    carries_noise_channels,
-    plan_noise_execution_selection,
-)
 from .plan_assembly import build_execution_plan, select_triton_cuda_program
-from .providers import (
-    add_distributed_candidates,
-    add_local_state_candidates,
-    add_mps_candidates,
-    add_tensor_network_candidates,
-)
-from .selection_context import build_runtime_selection_context
-from .selection_result import finalize_runtime_selection
 from .tn_calibration import (
     TNWorkingSetCalibration,
     build_tn_working_set_calibration,
     load_tn_working_set_calibration,
 )
-from .training_preflight import collect_distributed_training_preflight
 
 if TYPE_CHECKING:
     from flagquantum.core.noise import NoiseModel
@@ -106,6 +73,18 @@ if TYPE_CHECKING:
     from ...circuit import Circuit
     from ..options import ExecutionOptions
     from ..options_resolver import ResolvedExecutionOptions
+    from .candidates import RuntimeCandidate
+    from .noise_calibration import (
+        NOISE_SELECTOR_CALIBRATION_SCHEMA,
+        NoiseSelectorCalibration,
+        NoiseSelectorCalibrationRecord,
+        load_noise_selector_calibration,
+    )
+    from .noise_selection import (
+        NoiseBackendCandidate,
+        NoiseExecutionSelection,
+        plan_noise_execution_selection,
+    )
 
 
 def analyze(ir: CircuitIR) -> CircuitAnalysis:
@@ -229,6 +208,24 @@ def plan_runtime_selection(
     shared place to ask "what should run, what is fast, and what is still
     blocked?"
     """
+
+    from .candidates import (
+        CandidateBuildContext,
+        RuntimeCandidateBuilder,
+    )
+    from .metadata_projection import (
+        _jax_mps_runtime_metadata_from_training_summary,
+        _jax_statevector_runtime_metadata_from_training_summary,
+    )
+    from .providers import (
+        add_distributed_candidates,
+        add_local_state_candidates,
+        add_mps_candidates,
+        add_tensor_network_candidates,
+    )
+    from .selection_context import build_runtime_selection_context
+    from .selection_result import finalize_runtime_selection
+    from .training_preflight import collect_distributed_training_preflight
 
     ir = circuit_or_ir.to_ir() if hasattr(circuit_or_ir, "to_ir") else circuit_or_ir
     analysis = analyze(ir)
@@ -435,6 +432,8 @@ def select_execution_mode(
 
     ir = circuit_or_ir.to_ir() if hasattr(circuit_or_ir, "to_ir") else circuit_or_ir
     if noise_model is not None or carries_noise_channels(ir):
+        from .noise_selection import plan_noise_execution_selection
+
         return plan_noise_execution_selection(
             ir,
             noise_model,
@@ -798,6 +797,8 @@ def _validated_plan_program(
             raise TypeError("measurements must contain MeasurementNode instances")
         requests = tuple(measurements)
         if is_dynamic:
+            from ..dynamic._final_outputs import mark_dynamic_final_outputs
+
             requests = mark_dynamic_final_outputs(source_ir, requests)
         source_ir = replace(source_ir, measurements=requests)
     if noise_model is not None:
@@ -923,6 +924,8 @@ def plan(
             "ExecutionOptions.precision must be None"
         )
     if is_dynamic:
+        from ..dynamic._final_outputs import resolve_dynamic_final_output_options
+
         options = resolve_dynamic_final_output_options(source_ir, options)
     runtime_config = getattr(program, "runtime_config", None)
     resolved = resolve_execution_options(
@@ -958,6 +961,8 @@ def plan(
             source_ir = candidate
             is_dynamic = True
     if is_dynamic:
+        from ..dynamic._final_outputs import validate_dynamic_final_outputs
+
         validate_dynamic_final_outputs(
             source_ir, shots=resolved.shots, batch_size=resolved.batch_size
         )
@@ -1193,6 +1198,31 @@ def plan_for_backend(
         world_size=backend_options["world_size"],
         **options,
     )
+
+
+_LAZY_EXPORTS = {
+    "RuntimeCandidate": "candidates",
+    "NOISE_SELECTOR_CALIBRATION_SCHEMA": "noise_calibration",
+    "NoiseSelectorCalibration": "noise_calibration",
+    "NoiseSelectorCalibrationRecord": "noise_calibration",
+    "load_noise_selector_calibration": "noise_calibration",
+    "NoiseBackendCandidate": "noise_selection",
+    "NoiseExecutionSelection": "noise_selection",
+    "plan_noise_execution_selection": "noise_selection",
+}
+
+
+def __getattr__(name: str) -> Any:
+    module = _LAZY_EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f".{module}", __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | _LAZY_EXPORTS.keys())
 
 
 __all__ = [

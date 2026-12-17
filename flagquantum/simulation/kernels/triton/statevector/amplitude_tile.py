@@ -6,7 +6,7 @@ import hashlib
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import torch
 import triton.language as tl
@@ -192,6 +192,84 @@ def _apply_runtime_amplitude_tile(
     tl.store(output + 2 * index + 1, imag)
 
 
+@jit(do_not_specialize=["bit0", "bit1", "bit2"])
+def _apply_precomposed_matrix3(
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    bit0: tl.tensor,
+    bit1: tl.tensor,
+    bit2: tl.tensor,
+    block: tl.constexpr,
+) -> None:
+    group = tl.program_id(0) * block + tl.arange(0, block)
+    bits = (bit0, bit1, bit2)
+    base = group
+    for local_bit in tl.static_range(3):
+        bit = bits[local_bit]
+        mask = (1 << bit) - 1
+        base = (base & mask) | ((base & ~mask) << 1)
+    lane = tl.arange(0, 8)
+    offsets = tl.full((8,), 0, tl.int32)
+    for local_bit in tl.static_range(3):
+        bit = bits[local_bit]
+        offsets |= ((lane >> local_bit) & 1) << bit
+    index = base[:, None] | offsets[None, :]
+    real = tl.load(state + 2 * index)
+    imag = tl.load(state + 2 * index + 1)
+
+    out_real = tl.full(real.shape, 0.0, tl.float32)
+    out_imag = tl.full(imag.shape, 0.0, tl.float32)
+    for column in tl.static_range(8):
+        indices = tl.full(real.shape, column, tl.int32)
+        ar = tl.gather(real, indices, axis=1)
+        ai = tl.gather(imag, indices, axis=1)
+        offset = 2 * (lane * 8 + column)
+        mr = tl.load(matrix + offset)[None, :]
+        mi = tl.load(matrix + offset + 1)[None, :]
+        out_real += mr * ar - mi * ai
+        out_imag += mr * ai + mi * ar
+    tl.store(output + 2 * index, out_real)
+    tl.store(output + 2 * index + 1, out_imag)
+
+
+@jit(do_not_specialize=["bit0", "bit1", "bit2"])
+def _apply_strided_matrix3(
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    bit0: tl.tensor,
+    bit1: tl.tensor,
+    bit2: tl.tensor,
+    block: tl.constexpr,
+) -> None:
+    # On higher index bits, neighboring groups give coalesced accesses.
+    base = tl.program_id(0) * block + tl.arange(0, block)
+    bits = (bit0, bit1, bit2)
+    for local_bit in tl.static_range(3):
+        bit = bits[local_bit]
+        mask = (1 << bit) - 1
+        base = (base & mask) | ((base & ~mask) << 1)
+    real = ()
+    imag = ()
+    for lane in tl.static_range(8):
+        index = _tile_index(base, lane, bits, 3)
+        real += (tl.load(state + 2 * index),)
+        imag += (tl.load(state + 2 * index + 1),)
+    for row in tl.static_range(8):
+        out_real = tl.full((block,), 0.0, tl.float32)
+        out_imag = tl.full((block,), 0.0, tl.float32)
+        for column in tl.static_range(8):
+            offset = 2 * (row * 8 + column)
+            mr = tl.load(matrix + offset)
+            mi = tl.load(matrix + offset + 1)
+            out_real += mr * real[column] - mi * imag[column]
+            out_imag += mr * imag[column] + mi * real[column]
+        index = _tile_index(base, row, bits, 3)
+        tl.store(output + 2 * index, out_real)
+        tl.store(output + 2 * index + 1, out_imag)
+
+
 @lru_cache(maxsize=512)
 def _runtime_gate_table(
     operands: tuple[tuple[int, ...], ...],
@@ -288,16 +366,94 @@ def _launch_runtime_tiles(
     )
 
 
-def launch_dense_region(
+def try_launch_dense_tile_aot(
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    qubits: tuple[int, ...],
+    *,
+    allow_inplace: bool = False,
+) -> torch.Tensor | None:
+    """Try the matrix-only artifact without marking the shared tile warm."""
+    if (
+        len(qubits) == 3
+        and state.numel() >= 512
+        and state.dtype == matrix.dtype == torch.complex64
+        and state.is_contiguous()
+        and matrix.is_contiguous()
+    ):
+        n_qubits = state.numel().bit_length() - 1
+        bits = tuple(n_qubits - wire - 1 for wire in reversed(qubits))
+        if (
+            allow_inplace
+            and state.is_cuda
+            and state.device == matrix.device
+            and not (state.requires_grad or matrix.requires_grad)
+            and not (
+                state.is_conj() or state.is_neg() or matrix.is_conj() or matrix.is_neg()
+            )
+            and matrix.shape == (8, 8)
+            and state.numel() == 1 << n_qubits
+            and 0 <= bits[0] < bits[1] < bits[2] < n_qubits <= 30
+        ):
+            state_ptr, matrix_ptr = state.data_ptr(), matrix.data_ptr()
+            if (
+                state_ptr + state.nbytes <= matrix_ptr
+                or matrix_ptr + matrix.nbytes <= state_ptr
+            ):
+                kind: Literal["inplace", "inplace-strided"] = (
+                    "inplace-strided" if bits[0] >= 3 else "inplace"
+                )
+                inplace = runtime_tile_aot_function(state.device, 3, kind=kind)
+                if inplace is not None:
+                    from .runtime_tile_aot import launch_inplace_tile_aot
+
+                    launch_inplace_tile_aot(
+                        inplace, state, matrix, bits, state.numel() // 512, kind=kind
+                    )
+                    torch.autograd.graph.increment_version(state)
+                    return state
+        strided = (
+            runtime_tile_aot_function(state.device, 3, kind="strided")
+            if bits[0] >= 3
+            else None
+        )
+        dense_aot = strided or runtime_tile_aot_function(state.device, 3, kind="dense")
+        if dense_aot is not None:
+            from .runtime_tile_aot import launch_dense_tile_aot
+
+            output = torch.empty_like(state)
+            launch_dense_tile_aot(
+                dense_aot,
+                state,
+                matrix,
+                output,
+                bits,
+                state.numel() // 512,
+                strided=strided is not None,
+            )
+            return output
+    return None
+
+
+def launch_shared_dense_region(
     state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
 ) -> torch.Tensor:
-    """Apply a precomposed matrix on sorted wires with the shared runtime kernel."""
     n_qubits = state.numel().bit_length() - 1
     bits = tuple(n_qubits - wire - 1 for wire in reversed(qubits))
     output = torch.empty_like(state)
     operands = (tuple(reversed(range(len(bits)))),)
     _launch_runtime_tiles(state, output, matrix, bits, operands, ("unitary",))
     return output
+
+
+def launch_dense_region(
+    state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
+) -> torch.Tensor:
+    """Apply a precomposed matrix on sorted wires."""
+    offline = try_launch_dense_tile_aot(state, matrix, qubits)
+    if offline is not None:
+        return offline
+    return launch_shared_dense_region(state, matrix, qubits)
 
 
 def runtime_tile_has_disk_binary(device: torch.device, width: int) -> bool:

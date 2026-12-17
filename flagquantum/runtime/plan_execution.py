@@ -37,12 +37,12 @@ from .execution_plan_contract import (
     _canonical_program,
     _noise_model_from_payload,
     _require_mapping,
-    _validate_plan_environment_payload,
     has_initial_state_extension,
     has_runtime_inputs_extension,
     inspect_plan_for_execution,
     local_statevector_execution,
     remember_triton_cuda_execution,
+    validate_plan_replay_environment,
 )
 from .measurements import validate_measurements
 from .target_capability_matching import (
@@ -290,7 +290,9 @@ def execute_plan(
         payload, source_ir = inspect_plan_for_execution(execution_plan)
     else:
         payload, source_ir = prepared.payload, prepared.program
-    _validate_plan_environment_payload(payload, program=source_ir)
+    prepared = validate_plan_replay_environment(
+        execution_plan, payload, source_ir, prepared
+    )
     bound_program = None
     named_inputs_required = has_runtime_inputs_extension(payload)
     if inputs is not None and not named_inputs_required:
@@ -488,18 +490,25 @@ def execute_plan(
             )
         if decision["backend"] == "jax":
             from .executors.jax.statevector.local import (
-                execute_local_jax as execute_local,
-            )
-        else:
-            from .executors.statevector.triton_local import (
-                execute_local_triton as execute_local,
+                execute_local_jax,
             )
 
-        state = execute_local(
-            execution_ir,
-            device=str(decision["device"]),
-            precision=precision,
-        )
+            state = execute_local_jax(
+                execution_ir, device=str(decision["device"]), precision=precision
+            )
+        else:
+            from .executors.statevector.triton_local import execute_local_triton
+
+            state = execute_local_triton(
+                execution_ir,
+                device=str(decision["device"]),
+                precision=precision,
+                replay=(
+                    prepared.triton_replay
+                    if prepared is not None and bound_program is None
+                    else None
+                ),
+            )
         provider_metadata: dict[str, object] = {}
         if decision["backend"] == "triton":
             if str(decision["device"]).split(":", 1)[0] == "cuda":

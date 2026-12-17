@@ -9,8 +9,6 @@ import torch
 import triton
 import triton.language as tl
 
-from ._indexing import _group_base
-
 if TYPE_CHECKING:
     from .._jit import Kernel, jit
 else:
@@ -40,7 +38,26 @@ def _apply_matrix(
     block: tl.constexpr,
     load_state: tl.constexpr,
 ) -> None:
+    _apply_matrix_entries(
+        state, matrix, output, n, bits, dim, block, load_state, n > 1 << 30
+    )
+
+
+@jit
+def _apply_matrix_entries(
+    state,
+    matrix,
+    output,
+    n,
+    bits,
+    dim: tl.constexpr,
+    block: tl.constexpr,
+    load_state: tl.constexpr,
+    wide: tl.constexpr,
+):
     index = tl.program_id(0) * block + tl.arange(0, block)
+    if wide:
+        index = index.to(tl.int64)
     valid = index < n
     base = index
     row = tl.full((block,), 0, tl.int32)
@@ -53,9 +70,8 @@ def _apply_matrix(
     for column in range(dim):
         source = base
         for position in tl.static_range(len(bits)):
-            source = source | (
-                ((column >> (len(bits) - position - 1)) & 1) << bits[position]
-            )
+            value = ((column >> (len(bits) - position - 1)) & 1).to(index.dtype)
+            source = source | (value << bits[position])
         ar = load_state(state + 2 * source, valid)
         ai = load_state(state + 2 * source + 1, valid)
         mr = tl.load(matrix + 2 * (row * dim + column), mask=valid, other=0.0)
@@ -64,6 +80,20 @@ def _apply_matrix(
         imag += mr * ai + mi * ar
     tl.store(output + 2 * index, real, mask=valid)
     tl.store(output + 2 * index + 1, imag, mask=valid)
+
+
+@jit(do_not_specialize=["size", "first", "second"])
+def _apply_wide_small_matrix(
+    state, matrix, output, size, first, second, width: tl.constexpr, block: tl.constexpr
+):
+    if width == 1:
+        _apply_matrix_entries(
+            state, matrix, output, size, (first,), 2, block, _load_state, True
+        )
+    else:
+        _apply_matrix_entries(
+            state, matrix, output, size, (first, second), 4, block, _load_state, True
+        )
 
 
 @jit
@@ -86,15 +116,15 @@ def _mix_pair(
     )
 
 
-@jit
+@jit(do_not_specialize=["groups", "first_bit", "second_bit"])
 def _apply_two_local_matrices(
     state: tl.tensor,
     first: tl.tensor,
     second: tl.tensor,
     output: tl.tensor,
-    groups: tl.constexpr,
-    first_bit: tl.constexpr,
-    second_bit: tl.constexpr,
+    groups: tl.tensor,
+    first_bit: tl.tensor,
+    second_bit: tl.tensor,
     block: tl.constexpr,
     use_int64: tl.constexpr,
 ) -> None:
@@ -103,7 +133,12 @@ def _apply_two_local_matrices(
         program = program.to(tl.int64)
     group = program * block + tl.arange(0, block)
     valid = group < groups
-    index00 = _group_base(group, first_bit, second_bit, 4)
+    bits = (tl.minimum(first_bit, second_bit), tl.maximum(first_bit, second_bit))
+    index00 = group
+    for position in tl.static_range(2):
+        bit = bits[position]
+        lower = index00 & ((1 << bit) - 1)
+        index00 = ((index00 - lower) << 1) + lower
     index01 = index00 | (1 << second_bit)
     index10 = index00 | (1 << first_bit)
     index11 = index10 | (1 << second_bit)
@@ -237,6 +272,41 @@ def launch_matrix(
 ) -> torch.Tensor:
     output = torch.empty_like(state)
     n_qubits = state.numel().bit_length() - 1
+    if (
+        state.is_cuda
+        and state.dtype == torch.complex64
+        and len(qubits) in (1, 2)
+        and not _apply_matrix.pre_run_hooks
+    ):
+        from .small_matrix import _apply_small_matrix
+
+        bits = tuple(n_qubits - wire - 1 for wire in qubits)
+        if len(bits) == 2 and min(bits) >= 3:
+            from .grouped_matrix import apply_grouped_matrix
+
+            groups = state.numel() // 4
+            apply_grouped_matrix[(triton.cdiv(groups, 128),)](
+                state.view(torch.uint64),
+                torch.view_as_real(matrix),
+                output.view(torch.uint64),
+                groups,
+                *bits,
+                block=128,
+                wide=n_qubits > 30,
+            )
+            return output
+        kernel = _apply_wide_small_matrix if n_qubits > 30 else _apply_small_matrix
+        kernel[(triton.cdiv(state.numel(), 128),)](
+            torch.view_as_real(state),
+            torch.view_as_real(matrix),
+            torch.view_as_real(output),
+            state.numel(),
+            bits[0],
+            bits[1] if len(bits) == 2 else 0,
+            width=len(bits),
+            block=128,
+        )
+        return output
     _apply_matrix[(triton.cdiv(state.numel(), 128),)](
         torch.view_as_real(state),
         torch.view_as_real(matrix),

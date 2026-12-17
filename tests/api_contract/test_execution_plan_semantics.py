@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import copy
+import subprocess
+import sys
+from textwrap import dedent
 
 import pytest
 import torch
@@ -17,6 +20,39 @@ pytestmark = pytest.mark.unit
 
 def _bell() -> fq.Circuit:
     return fq.Circuit(2).h(0).cx(0, 1)
+
+
+def test_static_planning_loads_only_required_runtime_paths() -> None:
+    source = dedent(
+        """\
+        import sys
+
+        import flagquantum as fq
+
+        circuit = fq.Circuit(2).h(0).cx(0, 1)
+        options = fq.ExecutionOptions(backend="pytorch", device="cpu")
+        assert fq.plan(circuit, options=options).state_mode == "statevector"
+        assert fq.plan(
+            circuit, options=options, outputs=fq.probabilities()
+        ).state_mode == "statevector"
+        for module in (
+            "dynamic",
+            "audit.engine",
+            "planner.noise_selection",
+            "planner.training_preflight",
+        ):
+            assert f"flagquantum.runtime.{module}" not in sys.modules
+
+        from flagquantum.runtime.audit import evaluate_distributed_evidence_contract
+        from flagquantum.runtime.planner import NoiseExecutionSelection
+        assert callable(evaluate_distributed_evidence_contract)
+        assert NoiseExecutionSelection.__name__ == "NoiseExecutionSelection"
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", source], capture_output=True, text=True, timeout=60
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_plan_identity_is_deterministic_and_exposes_final_decision() -> None:

@@ -282,7 +282,7 @@ def test_production_statevector_uses_torch_distributed_executor(monkeypatch):
         return sentinel
 
     monkeypatch.setattr(
-        "flagquantum.runtime.execution.execute_torch_distributed_statevector",
+        "flagquantum.runtime.executors.statevector.execute_torch_distributed_statevector",
         execute,
     )
 

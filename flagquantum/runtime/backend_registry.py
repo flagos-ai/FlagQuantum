@@ -163,6 +163,26 @@ class BackendCapabilities:
 _BACKENDS: ContextVar[Mapping[str, BackendCapabilities]] = ContextVar(
     "flagquantum_backend_registry", default=MappingProxyType({})
 )
+_TRITON_CAPABILITIES = BackendCapabilities(
+    name="triton",
+    tensor_backend="torch",
+    devices=("cuda", "flagos"),
+    dtypes=("complex64",),
+    supports_autograd=True,
+    supports_distributed=False,
+    supports_statevector=True,
+    supports_density_matrix=False,
+    supports_mps=False,
+    preferred_device="flagos",
+)
+
+
+def _live_triton_capabilities() -> BackendCapabilities:
+    """Apply refresh semantics to Triton without probing unrelated accelerators."""
+    registered = _BACKENDS.get().get("triton")
+    if registered is not None and registered.executor is not None:
+        return registered
+    return _TRITON_CAPABILITIES
 
 
 def _accelerator_kind(device_type: str) -> str:
@@ -240,18 +260,7 @@ def refresh_backend_registry() -> dict[str, BackendCapabilities]:
         supports_density_matrix=False,
         supports_mps=False,
     )
-    registry["triton"] = BackendCapabilities(
-        name="triton",
-        tensor_backend="torch",
-        devices=("cuda", "flagos"),
-        dtypes=("complex64",),
-        supports_autograd=True,
-        supports_distributed=False,
-        supports_statevector=True,
-        supports_density_matrix=False,
-        supports_mps=False,
-        preferred_device="flagos",
-    )
+    registry["triton"] = _TRITON_CAPABILITIES
     for name, capabilities in _BACKENDS.get().items():
         if capabilities.executor is not None:
             registry[name] = capabilities

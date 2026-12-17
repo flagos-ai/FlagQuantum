@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from ..matrices import X_MATRIX, Y_MATRIX, Z_MATRIX
 from ..numerics.complex_arithmetic import complex_conj, complex_mul
 
 if TYPE_CHECKING:
@@ -73,6 +72,8 @@ def _expectation_pauli_string(
     )
     if dispatched is not None:
         return dispatched
+    from ..matrices import X_MATRIX, Y_MATRIX, Z_MATRIX
+
     transformed = current_state
     for operator, qubits in ((X_MATRIX, x), (Y_MATRIX, y), (Z_MATRIX, z)):
         matrix = operator.to(device=current_state.device, dtype=current_state.dtype)

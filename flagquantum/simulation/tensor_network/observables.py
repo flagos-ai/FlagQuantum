@@ -8,7 +8,7 @@ from typing import Any
 
 import torch
 
-from ..matrices import GATE_MAT_DICT
+from ..matrices import gate_entry
 from .contraction import (
     _build_slicing_plan,
     _clone_nodes_with_offset,
@@ -39,7 +39,7 @@ def _identity_size_like(reference: torch.Tensor, size: int) -> torch.Tensor:
 
 
 def _fixed_gate_matrix_like(name: str, reference: torch.Tensor) -> torch.Tensor:
-    matrix = GATE_MAT_DICT[name]
+    matrix = gate_entry(name)
     if not isinstance(matrix, torch.Tensor):
         raise ValueError("Tensor-network observables require fixed gate matrices.")
     return matrix.to(device=reference.device, dtype=reference.dtype)

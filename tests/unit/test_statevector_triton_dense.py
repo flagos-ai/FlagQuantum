@@ -5,6 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
+import sys
+from pathlib import Path
+from textwrap import dedent
 
 import pytest
 import torch
@@ -17,7 +21,157 @@ from flagquantum.simulation.statevector.triton_dense import (
 )
 from flagquantum.simulation.statevector.triton_program import (
     _dependency_dense_execution,
+    _matrix_program_steps,
+    _pair_local_dense_execution,
 )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize("wires", [((0, 3), (1, 4), (2, 5)), ((8, 1), (3, 7), (6, 2))])
+def test_six_wire_factors_match_separate_updates(
+    wires: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.factor_triple import (
+        launch_factor_triple,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+
+    generator = torch.Generator().manual_seed(46)
+    state = torch.randn((1, 512), dtype=torch.complex64, generator=generator).cuda()
+    first, second, third = torch.randn(
+        (3, 4, 4), dtype=torch.complex64, generator=generator
+    ).cuda()
+    matrices = (first, second, third)
+    expected = state
+    for matrix, pair in zip(matrices, wires, strict=True):
+        expected = launch_matrix(expected, matrix, pair)
+    torch.testing.assert_close(launch_factor_triple(state, matrices, wires), expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize(
+    ("kind", "wires"),
+    [
+        ("factor-pair", ((0, 4), (3, 7))),
+        ("factor-triple", ((0, 4), (3, 7), (6, 10))),
+        ("grouped-matrix", ((7, 0),)),
+        ("wide-matrix1", ((11,),)),
+        ("wide-matrix2", ((0, 11),)),
+    ],
+)
+def test_wide_matrix_aot_matches_cuda_runtime(kind, wires) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+        launch_wide_matrix_aot,
+        wide_matrix_aot_functions,
+    )
+
+    device = torch.device("cuda:0")
+    functions = wide_matrix_aot_functions(device, (kind,))
+    if functions is None:
+        pytest.skip("requires a compatible wide-matrices artifact")
+    state = torch.randn((1, 1 << 12), dtype=torch.complex64, device=device)
+    matrices = tuple(
+        torch.randn((1 << len(pair),) * 2, dtype=torch.complex64, device=device)
+        for pair in wires
+    )
+    expected = state
+    for matrix, pair in zip(matrices, wires, strict=True):
+        expected = launch_matrix(expected, matrix, pair)
+    bits = tuple(11 - wire for pair in wires for wire in pair)
+    actual = launch_wide_matrix_aot(functions[kind], kind, state, matrices, bits)
+    torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize(
+    "wires", [((0, 2), (1, 3)), ((4, 1), (3, 0)), ((0, 8), (3, 6))]
+)
+def test_disjoint_cuda_factors_match_two_matrix_updates(
+    wires: tuple[tuple[int, ...], tuple[int, ...]],
+) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.factor_pair import (
+        launch_factor_pair,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+
+    generator = torch.Generator().manual_seed(82)
+    state = torch.randn((1, 512), dtype=torch.complex64, generator=generator).cuda()
+    first, second = torch.randn(
+        (2, 4, 4), dtype=torch.complex64, generator=generator
+    ).cuda()
+    expected = launch_matrix(launch_matrix(state, first, wires[0]), second, wires[1])
+    actual = launch_factor_pair(state, (first, second), wires)
+    torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize("wires", [(0, 2), (2, 0), (0, 8)])
+def test_cuda_two_wire_matrix_preserves_operand_order(wires: tuple[int, int]) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
+
+    generator = torch.Generator().manual_seed(42)
+    state = torch.randn((1, 512), dtype=torch.complex64, generator=generator)
+    matrix = torch.randn((4, 4), dtype=torch.complex64, generator=generator)
+    # Compute the arbitrary matrix action with explicit axis ordering.
+    order = (*wires, *(wire for wire in range(9) if wire not in wires))
+    inverse = tuple(order.index(wire) for wire in range(9))
+    columns = state.view((2,) * 9).permute(order).reshape(4, -1)
+    expected = (matrix @ columns).view((2,) * 9).permute(inverse).reshape(1, -1)
+    actual = launch_matrix(state.cuda(), matrix.cuda(), wires).cpu()
+    torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.unit
+def test_pair_fusion_only_moves_unary_gates_across_disjoint_wires() -> None:
+    circuit = fq.Circuit(4, dtype=torch.complex64)
+    circuit.ry(0, 0.5).rx(1, 0.4).rz(2, -0.3).ry(3, 0.2)
+    circuit.cx(3, 1).rxx(2, 0, 0.4).rz(3, 0.15).h(1).cz(1, 3)
+    instructions = circuit.to_ir().instructions
+    qubits = tuple(item.wires for item in instructions)
+    planned = _pair_local_dense_execution(qubits)
+    assert planned is not None and len(planned.regions) == 3
+    for wire in range(4):
+        assert [i for i in planned.order if wire in qubits[i]] == [
+            i for i, operands in enumerate(qubits) if wire in operands
+        ]
+    ordered = tuple(instructions[i] for i in planned.order)
+    lowered, _ = prepare_dense_instructions(
+        ordered, planned.regions, torch.device("cpu")
+    )
+    actual = fq.run(fq.CircuitIR(n_wires=4, instructions=lowered)).statevector()
+    torch.testing.assert_close(actual.reshape(-1), circuit.state().reshape(-1))
+
+
+@pytest.mark.unit
+def test_controlled_phase_regions_respect_hadamard_boundaries() -> None:
+    qubits = ((0,), (0, 1), (2, 0), (1,), (1, 2), (1, 3))
+    names = ("h", "cphase", "cphase", "h", "cphase", "cphase")
+    steps = tuple(
+        _matrix_program_steps(qubits, names, n_qubits=24, cuda=True, gradients=False)
+    )
+    assert steps == (
+        ("single_qubit_region", 0, 1),
+        ("diagonal_region", 1, 3),
+        ("single_qubit_region", 3, 4),
+        ("diagonal_region", 4, 6),
+    )
 
 
 @pytest.mark.unit
@@ -82,6 +236,39 @@ def test_dependency_precomposition_preserves_each_wire_order() -> None:
     torch.testing.assert_close(actual.reshape(-1), circuit.state().reshape(-1))
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("blocked", [False, True])
+def test_dependency_precomposition_absorbs_a_skipped_gate(blocked: bool) -> None:
+    circuit = fq.Circuit(7, dtype=torch.complex64)
+    circuit.rxx(1, 0, 0.3)
+    for _ in range(4):
+        circuit.rx(3, 0.4).cx(3, 4).ry(4, 0.7)
+    if blocked:
+        circuit.cx(0, 6)
+    for _ in range(5):
+        circuit.rx(2, 0.5)
+    circuit.cx(2, 1).rzz(1, 0, 0.2)
+    instructions = circuit.to_ir().instructions
+    qubits = tuple(item.wires for item in instructions)
+    names = tuple(item.name for item in instructions)
+
+    candidate = _dependency_dense_execution(qubits, names)
+    assert candidate is not None
+    order = candidate.order or tuple(range(len(instructions)))
+    absorbed = any(0 in order[start:stop] for start, stop, _ in candidate.regions)
+    assert absorbed is not blocked
+    for wire in range(7):
+        assert [index for index in order if wire in qubits[index]] == [
+            index for index, operands in enumerate(qubits) if wire in operands
+        ]
+    ordered = tuple(instructions[index] for index in order)
+    lowered, _ = prepare_dense_instructions(
+        ordered, candidate.regions, torch.device("cpu")
+    )
+    actual = fq.run(fq.CircuitIR(n_wires=7, instructions=lowered)).statevector()
+    torch.testing.assert_close(actual.reshape(-1), circuit.state().reshape(-1))
+
+
 @pytest.mark.gpu
 @pytest.mark.triton
 @pytest.mark.parametrize("wires", [(0, 4), (0, 3, 8), (6, 7, 8)])
@@ -136,12 +323,14 @@ def test_contiguous_dense_matmul_matches_arbitrary_matrix_application(
 @pytest.mark.triton
 def test_precomposed_and_gate_word_share_runtime_binary(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.statevector import amplitude_tile
 
+    monkeypatch.setenv("FQ_TRITON_AOT_DIRECTORY", str(tmp_path))
     kernel = amplitude_tile._apply_runtime_amplitude_tile
     hashes = []
 
@@ -168,40 +357,206 @@ def test_precomposed_and_gate_word_share_runtime_binary(
 
 
 @pytest.mark.unit
-def test_runtime_tile_artifact_requires_matching_source_and_integrity(tmp_path) -> None:
+@pytest.mark.parametrize(
+    ("kind", "source_file"),
+    [
+        ("runtime", False),
+        ("matrix1", False),
+        ("matrix2", False),
+        ("matrix1", True),
+        ("matrix2", True),
+    ],
+)
+def test_runtime_tile_artifact_requires_matching_source_and_integrity(
+    tmp_path, kind, source_file
+) -> None:
     from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
-        ARTIFACT_NAME,
+        _ARTIFACTS,
         _identity,
         _read_binary,
     )
 
+    name = _ARTIFACTS[kind][0]
     binary = b"cubin fixture"
-    manifest = {**_identity("source"), "sha256": hashlib.sha256(binary).hexdigest()}
-    (tmp_path / f"{ARTIFACT_NAME}.json").write_text(json.dumps(manifest))
-    (tmp_path / f"{ARTIFACT_NAME}.cubin").write_bytes(binary)
-    assert _read_binary(tmp_path, "source") == binary
-    assert _read_binary(tmp_path, "different source") is None
+    manifest = {
+        **_identity("source", kind=kind, source_file=source_file),
+        "sha256": hashlib.sha256(binary).hexdigest(),
+    }
+    (tmp_path / f"{name}.json").write_text(json.dumps(manifest))
+    (tmp_path / f"{name}.cubin").write_bytes(binary)
+    assert (
+        _read_binary(tmp_path, "source", kind=kind, source_file=source_file) == binary
+    )
+    assert (
+        _read_binary(tmp_path, "different source", kind=kind, source_file=source_file)
+        is None
+    )
     _read_binary.cache_clear()
-    (tmp_path / f"{ARTIFACT_NAME}.cubin").write_bytes(b"corrupted fixture")
-    assert _read_binary(tmp_path, "source") is None
+    (tmp_path / f"{name}.cubin").write_bytes(b"corrupted fixture")
+    assert _read_binary(tmp_path, "source", kind=kind, source_file=source_file) is None
 
 
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_offline_runtime_tile_uses_current_stream_without_compiling(
-    monkeypatch,
-) -> None:
-    if not os.environ.get("FQ_TRITON_AOT_DIRECTORY") or not torch.cuda.is_available():
-        pytest.skip("requires a built SM80 tile artifact")
-    triton = pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector.amplitude_tile import (
-        launch_dense_region,
+def test_offline_small_matrices_start_without_importing_triton() -> None:
+    directory = os.environ.get("FQ_TRITON_AOT_DIRECTORY")
+    if not directory or not torch.cuda.is_available():
+        pytest.skip("requires built SM80 matrix artifacts")
+    for width in (1, 2):
+        manifest = Path(directory) / f"matrix_sm80_w{width}.json"
+        if not manifest.exists() or "source_sha256" not in json.loads(
+            manifest.read_text()
+        ):
+            pytest.skip("requires both source-verified SM80 matrix artifacts")
+
+    source = dedent(
+        """\
+        import sys
+
+        import torch
+
+        import flagquantum as fq
+
+        options = fq.ExecutionOptions(backend="triton", device="cuda:0")
+        plan = fq.plan(fq.Circuit(2).h(0).cx(0, 1), options=options)
+        state = fq.run(plan).statevector()
+        expected = torch.tensor([[2**-0.5, 0, 0, 2**-0.5]], dtype=torch.complex64)
+        torch.testing.assert_close(state.cpu(), expected)
+        assert "triton" not in sys.modules
+        """
     )
+    result = subprocess.run(
+        [sys.executable, "-c", source], capture_output=True, text=True, timeout=90
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_offline_small_matrices_skip_jit_on_the_current_stream(monkeypatch) -> None:
+    directory = os.environ.get("FQ_TRITON_AOT_DIRECTORY")
+    if not directory or not torch.cuda.is_available():
+        pytest.skip("requires built SM80 matrix artifacts")
+    if not all(
+        (Path(directory) / f"matrix_sm80_w{width}.json").exists() for width in (1, 2)
+    ):
+        pytest.skip("requires both SM80 matrix manifests")
+
+    import triton
+
+    import flagquantum as fq
+    from flagquantum.runtime.executors.statevector import triton_local
+    from flagquantum.simulation.kernels.triton.statevector import program
     from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
-        runtime_tile_aot_function,
+        small_matrix_aot_functions,
     )
 
+    def forbid_jit(*args, **kwargs):
+        pytest.fail("an offline matrix schedule initialized the Triton launcher")
+
+    monkeypatch.setattr(triton_local, "require_nvidia_triton_target", forbid_jit)
+    monkeypatch.setattr(program._apply_matrix, "run", forbid_jit)
+    circuit = fq.Circuit(6).ry(4, 0.37).cx(4, 0).rx(1, -0.57).rzz(5, 1, 0.29)
+    expected = fq.run(
+        circuit, options=fq.ExecutionOptions(backend="pytorch", device="cpu")
+    ).statevector()
+    device = torch.device("cuda", torch.cuda.current_device())
+    options = fq.ExecutionOptions(backend="triton", device=str(device))
+    plan = fq.plan(circuit, options=options)
+    stream = torch.cuda.Stream(device=device)
+    with torch.cuda.stream(stream):
+        actual = fq.run(plan).statevector()
+        torch.testing.assert_close(actual, expected.to(device))
+        functions = small_matrix_aot_functions(device, (1, 2))
+        assert functions is not None
+        with monkeypatch.context() as debug:
+            debug.setattr(triton.knobs.runtime, "debug", True)
+            assert small_matrix_aot_functions(device, (1, 2)) is None
+        assert small_matrix_aot_functions(device, (1, 2)) == functions
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize("wires", [(0, 3, 6), (1, 5, 9), (7, 8, 9)])
+def test_inplace_precomposed_tile_preserves_matrix_and_matches_out_of_place(wires):
+    directory = os.environ.get("FQ_TRITON_AOT_DIRECTORY")
+    if not directory or not torch.cuda.is_available():
+        pytest.skip("requires SM80 inplace artifacts")
+    if not (Path(directory) / "inplace_tile_sm80_w3.json").exists():
+        pytest.skip("requires the inplace bundle")
+
+    from flagquantum.simulation.kernels.triton.statevector.amplitude_tile import (
+        try_launch_dense_tile_aot,
+    )
+
+    stream = torch.cuda.Stream()
+    with torch.cuda.stream(stream):
+        state = torch.randn(1, 1024, dtype=torch.complex64, device="cuda")
+        matrix = torch.linalg.qr(
+            torch.randn(8, 8, dtype=state.dtype, device=state.device)
+        )[0].contiguous()
+        original_matrix = matrix.clone()
+        expected = state.clone()
+        for _ in range(3):
+            expected = try_launch_dense_tile_aot(expected, matrix, wires)
+            assert expected is not None
+            result = try_launch_dense_tile_aot(state, matrix, wires, allow_inplace=True)
+            assert result is state
+            torch.testing.assert_close(state, expected, rtol=4e-6, atol=4e-6)
+        torch.testing.assert_close(matrix, original_matrix, rtol=0, atol=0)
+
+        alias = state.view(-1)[:64].view(8, 8)
+        original_state = state.clone()
+        output = try_launch_dense_tile_aot(state, alias, wires, allow_inplace=True)
+        assert output is not None and output is not state
+        torch.testing.assert_close(state, original_state, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize("dense", [False, True], ids=["runtime", "dense"])
+def test_offline_runtime_tile_uses_current_stream_without_compiling(
+    monkeypatch,
+    dense,
+) -> None:
+    directory = os.environ.get("FQ_TRITON_AOT_DIRECTORY")
+    if not directory or not torch.cuda.is_available():
+        pytest.skip("requires a built SM80 tile artifact")
+    triton = pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector import (
+        amplitude_tile,
+        runtime_tile_aot,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+        ARTIFACT_NAME,
+        DENSE_ARTIFACT_NAME,
+        STRIDED_ARTIFACT_NAME,
+        runtime_tile_aot_function,
+    )
+    from flagquantum.simulation.statevector import triton_program
+
+    name = DENSE_ARTIFACT_NAME if dense else ARTIFACT_NAME
+    if not (Path(directory) / f"{name}.json").exists():
+        pytest.skip(f"requires {name}")
+    if not dense:
+        # Exercise the shared runtime binary even if both artifacts are installed.
+        monkeypatch.setattr(
+            amplitude_tile,
+            "runtime_tile_aot_function",
+            lambda device, width, *, kind="runtime": (
+                runtime_tile_aot_function(device, width) if kind == "runtime" else None
+            ),
+        )
+    dense_launches = []
+    original = runtime_tile_aot.launch_dense_tile_aot
+
+    def launch(*args, **kwargs):
+        dense_launches.append(kwargs["strided"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(runtime_tile_aot, "launch_dense_tile_aot", launch)
     launches = []
+    monkeypatch.setattr(triton_program, "_launched_runtime_tiles", set())
     monkeypatch.setattr(
         triton.knobs.compilation, "listener", lambda **report: launches.append(report)
     )
@@ -209,16 +564,22 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
     device = torch.device("cuda", torch.cuda.current_device())
     with torch.cuda.stream(stream):
         state = torch.randn(1, 1024, dtype=torch.complex64, device=device)
-        assert runtime_tile_aot_function(device, 3) is not None
-        for wires in ((1, 4, 8), (7, 8, 9)):
+        assert (
+            runtime_tile_aot_function(device, 3, kind="dense" if dense else "runtime")
+            is not None
+        )
+        for wires in ((0, 3, 6), (1, 4, 8), (7, 8, 9)):
             matrix = torch.randn(8, 8, dtype=state.dtype, device=device)
             rest = tuple(wire for wire in range(10) if wire not in wires)
             perm = (*rest, *wires)
             grouped = state.reshape((2,) * 10).permute(perm).reshape(-1, 8)
             inverse = tuple(perm.index(wire) for wire in range(10))
             expected = (grouped @ matrix.T).reshape((2,) * 10).permute(inverse)
-            result = launch_dense_region(state, matrix, wires)
+            result = triton_program._launch_dense_region(state, matrix, wires)
             torch.testing.assert_close(
                 result, expected.reshape_as(state), rtol=4e-6, atol=4e-6
             )
     assert launches == []
+    assert ((device, 3) in triton_program._launched_runtime_tiles) is (not dense)
+    if dense and (Path(directory) / f"{STRIDED_ARTIFACT_NAME}.json").exists():
+        assert dense_launches == [True, False, False]

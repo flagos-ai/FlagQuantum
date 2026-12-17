@@ -8,7 +8,7 @@ from typing import Any
 
 import torch
 
-from ..matrices import GATE_MAT_DICT
+from ..matrices import gate_entry
 
 _Z_OBSERVABLE_NODE_CACHE: dict[
     tuple[int, tuple[int, ...], str, torch.dtype], tuple[torch.Tensor, ...]
@@ -595,7 +595,7 @@ class CompiledTNObservableProgram:
         matrices = _Z_OBSERVABLE_NODE_CACHE.get(key)
         if matrices is None:
             identity = _identity_matrix_like(reference)
-            z_gate = GATE_MAT_DICT["z"]
+            z_gate = gate_entry("z")
             if not isinstance(z_gate, torch.Tensor):
                 raise ValueError("Z observables require a fixed gate matrix.")
             z_matrix = z_gate.to(device=reference.device, dtype=reference.dtype)

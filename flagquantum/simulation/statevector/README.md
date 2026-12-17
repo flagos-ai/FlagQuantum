@@ -272,7 +272,7 @@ the two supported tile widths using one set of schedule estimates. It reads
 the disk cache for a width only when changing that width's cache state can
 change the selected execution.
 
-#### Optional offline SM80 tile
+#### Optional offline SM80 kernels
 
 The three-wire runtime tile can also load a supplied CUBIN through the
 CUDA Driver API. The artifact must match the kernel source, ABI, target,
@@ -285,14 +285,84 @@ directory.
 
 ```bash
 python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot artifacts/sm80
+python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot artifacts/sm80 --kind dense
+python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot artifacts/sm80 --kind inplace
+python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot artifacts/sm80 --kind product-prefix
+python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot artifacts/sm80 --kind product-expansion
+python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot artifacts/sm80 --kind wide-matrices
+python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot artifacts/sm80 --kind small-matrices
 FQ_TRITON_AOT_DIRECTORY=artifacts/sm80 TRITON_CACHE_DIR="$(mktemp -d)" python run_circuit.py
 ```
 
-Distribute the two files together as an optional artifact. Deployments can
+Distribute each CUBIN with its matching JSON manifest. Deployments can
 also place them in `flagquantum/simulation/kernels/triton/statevector/_cuda_aot`
 inside the installed Python package for default discovery. The regular
 wheel requires no artifact. Debug and instrumented kernel launches use the
 Triton launcher.
+
+The optional `--kind small-matrices` bundle contains `matrix_sm80_w1`
+and `matrix_sm80_w2`. The same binaries accept different circuit sizes,
+ordered wire positions and complex64 gate matrices as runtime inputs.
+The calibrated CUDA planner can also fold unary predecessors on both
+operands into a two-wire region. It preserves wire dependencies and prices
+that region alongside the ordinary and three-wire schedules. One- and
+two-wire CUDA updates up to 30 qubits can reuse runtime-position JIT
+kernels. The generic matrix path uses 64-bit amplitude indexing above
+30 qubits. Controlled-phase gates also participate in the dependency-aware
+diagonal regions used for CUDA statevector simulation.
+
+On a calibrated 30- or 31-qubit A100 route, the planner also prices pair-only
+fusion using measured matrix and paired unary launch costs. It checks that
+two state buffers fit before selecting the plan. The grouped CUDA kernel
+loads four amplitudes per group and shares those loads across four outputs.
+The 31-qubit runtime kernels use 64-bit addressing. A sealed plan that has
+already executed may amortize a two-wire JIT launch over repeated execution.
+
+An eager 30- or 31-qubit plan can execute consecutive, disjoint two-wire
+regions in one factorized CUDA update. The kernel loads each group of 16
+amplitudes and applies two separate 4×4 matrices. The calibrated selector
+compares the fused layout with the two individual passes. Layouts with
+three or more consecutive active low index bits use the individual passes.
+The optional `--kind wide-matrices` bundle covers four-wire factor pairs,
+grouped two-wire updates, and remaining single one- and two-wire updates.
+The executor resolves every kernel used by the plan before allocating the
+state. A missing or incompatible artifact selects the existing JIT route.
+
+Repeated execution of a sealed 30- or 31-qubit plan can use six-wire
+updates. These fuse three consecutive two-wire regions with disjoint
+operands. The selector compares measured one-, two-, and three-region
+costs over the remaining sequence. A matching six-wire artifact in the
+wide-matrices bundle also supports the first execution. Older bundles can
+use four-wire AOT on the first execution and compile the reusable six-wire
+runtime kernel when a later execution selects it.
+The A100-SXM4-40GB route uses them for a complete ordinary matrix schedule
+of at most 11 gates on at most 12 qubits. A missing or incompatible
+artifact for any required width, matrix gradients, and CUDA graph capture
+use the existing JIT route. The artifacts bypass Triton's JIT cache lookup,
+including on the first call with an empty JIT cache.
+New small-matrix manifests carry a SHA-256 digest of the installed kernel
+source. In a fresh process with the matching upstream Triton distribution
+and default compilation settings, the loader can verify and launch the
+artifact without importing Triton. Older manifests still use the Triton
+source key. An active Triton runtime is checked for debug settings and
+hooks before a precompiled launch.
+
+The optional `--kind dense` bundle applies a single 8×8 matrix
+without reading a gate descriptor or dispatching a gate word. It takes
+precedence for eligible precomposed three-wire regions. The
+`dense_tile_sm80_w3` binary groups threads by neighboring amplitudes.
+The `strided_tile_sm80_w3` binary instead groups threads by neighboring
+tiles when all active bits are above the lowest three. The bundle can be
+installed on its own. Its availability does not lower the estimated
+startup cost of the shared runtime gate-word kernel.
+
+Place the optional `--kind inplace` bundle alongside the dense artifacts
+to reuse the local executor's private complex64 state buffer for supported
+three-wire matrix updates. Each kernel owns disjoint amplitude groups and
+loads its input amplitudes before writing them. Capture, live gradients,
+and unsupported or missing artifacts use the existing update path.
+A schedule with other out-of-place gates can still need a second full
+state buffer.
 
 For regions confined to the lowest two or three state index bits, the
 selector can also price a CUDA BLAS candidate. The state can be viewed as
@@ -314,8 +384,8 @@ complex128 accumulator and uploads the final complex64 matrix. The per-device
 cache includes the ordered operators, relative wires, and bound scalar values.
 Changing a bound value produces a distinct cache key. Programs carrying
 explicit matrices or tensor-valued parameters use the existing execution
-paths. Dense regions use the same width-specific Triton binary as the
-reusable tile kernel. The automatic precomposition path applies to eager
+paths. The shared width-specific Triton binary remains available for dense
+regions without a compatible dedicated artifact. Automatic precomposition applies to eager
 complex64 execution on the calibrated A100 configuration.
 
 To reproduce the launch calibration and ordinary-route check:
@@ -339,6 +409,29 @@ scalar values. The executor then plans and runs the rest of the circuit
 from this initialized state, including any selected precomposed region.
 Both initialization paths use existing PyTorch CUDA operations and share
 the same statevector ordering as the gate executor.
+
+An admitted product prefix can also absorb complete leading precomposed
+regions in the selected dependency order. With uniform spectator factors,
+the host evolves each connected component on at most eight wires and
+combines up to 14 active wires into a compact table before one full-state
+write. The optional `--kind product-prefix` bundle extends absorption when
+the components fit into two tables of at most 14 wires each. On this route,
+components of up to 13 wires can consume three-wire fusion regions through
+local matrix contractions on their compact amplitudes. The Triton kernel
+uses the original state index to read both tables and writes each amplitude
+once. Without a compatible bundle, the executor uses the single-table limit.
+Nonuniform spectators use the existing contiguous low-bit layout when it
+applies. The remaining regions evolve the materialized state in the selected
+order.
+
+When only one three-wire precomposed region remains and the indexed prefix
+and final region together fit on at most 19 active wires, the executor can
+apply its in-place artifact to a private compact state before broadcasting
+uniform spectators. This path requires at least three spectator wires and
+compatible indexed-product and in-place artifacts.
+The optional `--kind product-expansion` artifact writes the finished state
+using the original wire order and packed complex amplitudes. Without it the
+executor expands the same compact state through PyTorch.
 
 When the remaining scalar gate word has at least 16 gates and touches at
 most three wires, the executor can evolve just those wires on the host.

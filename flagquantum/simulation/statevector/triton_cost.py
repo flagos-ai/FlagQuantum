@@ -28,6 +28,11 @@ class CudaLaunchCosts:
     dense_regions: tuple[tuple[float, ...], ...] = ()
     # CUDA matrix multiplication on the lowest two or three wires.
     dense_matmul: tuple[float, ...] = ()
+    # Runtime CUDA two-wire updates when no offline matrix artifact is used.
+    jit_matrix_2q: tuple[float, ...] = ()
+    # Four-wire factor pair by the number of consecutive active low bits.
+    factor_pair: tuple[float, ...] = ()
+    factor_triple: tuple[float, ...] = ()
 
     def runtime_tile_us(
         self, width: int, low_bits: int, length: int, dense_two_qubit_gates: int
@@ -55,6 +60,7 @@ _A100_SXM4_40GB: dict[int, CudaLaunchCosts] = {
         ),
         dense_regions=((209, 205, 201), (280, 216, 210, 205)),
         dense_matmul=(1200, 600),
+        jit_matrix_2q=(240, 337, 243),
     ),
     25: CudaLaunchCosts(
         matrix_1q=(397, 393),
@@ -70,6 +76,7 @@ _A100_SXM4_40GB: dict[int, CudaLaunchCosts] = {
         ),
         dense_regions=((403, 397, 393), (555, 420, 405, 397)),
         dense_matmul=(2350, 1150),
+        jit_matrix_2q=(432, 630, 446),
     ),
     26: CudaLaunchCosts(
         matrix_1q=(783, 778),
@@ -85,6 +92,7 @@ _A100_SXM4_40GB: dict[int, CudaLaunchCosts] = {
         ),
         dense_regions=((795, 784, 779), (1078, 826, 796, 784)),
         dense_matmul=(4600, 2250),
+        jit_matrix_2q=(819, 1217, 853),
     ),
     27: CudaLaunchCosts(
         matrix_1q=(1558, 1547),
@@ -105,26 +113,68 @@ _A100_SXM4_40GB: dict[int, CudaLaunchCosts] = {
         ),
         dense_regions=((1591, 1560, 1550), (2114, 1651, 1584, 1557)),
         dense_matmul=(7100, 3500),
+        jit_matrix_2q=(1589, 2392, 1645),
     ),
 }
+
+
+def _matches_a100_profile(device: torch.device | None) -> bool:
+    if (
+        device is None
+        or device.type != "cuda"
+        or torch.__version__ != "2.13.0+cu126"
+        or torch.cuda.get_device_name(device) != "NVIDIA A100-SXM4-40GB"
+    ):
+        return False
+    try:
+        triton_version = version("triton")
+    except PackageNotFoundError:
+        return False
+    return triton_version == "3.7.1"
 
 
 @lru_cache(maxsize=16)
 def cuda_launch_costs(
     device: torch.device | None, n_qubits: int
 ) -> CudaLaunchCosts | None:
-    if (
-        device is None
-        or device.type != "cuda"
-        or n_qubits not in _A100_SXM4_40GB
-        or torch.__version__ != "2.13.0+cu126"
-        or torch.cuda.get_device_name(device) != "NVIDIA A100-SXM4-40GB"
-    ):
-        return None
-    try:
-        triton_version = version("triton")
-    except PackageNotFoundError:
-        return None
-    if triton_version != "3.7.1":
+    if n_qubits not in _A100_SXM4_40GB or not _matches_a100_profile(device):
         return None
     return _A100_SXM4_40GB[n_qubits]
+
+
+# Measured with two live state buffers. Only matrix and paired unary launches
+# are calibrated here. The wide selector prices other one-pass steps at the
+# measured lower bound for a matrix pass and does not search their schedules.
+_A100_WIDE_MATRICES = {
+    30: CudaLaunchCosts(
+        matrix_1q=(18469, 12377),
+        matrix_2q=(12463, 18859, 12867),
+        two_local=(12564, 13003, 30960),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(12650, 15100, 19100),
+        factor_triple=(14250, 14500, 15100, 17800),
+    ),
+    31: CudaLaunchCosts(
+        matrix_1q=(37846, 24705),
+        matrix_2q=(24854, 37682, 25709),
+        two_local=(25054, 25726, 62249),
+        rz_cx_ry_cx=(),
+        diagonal_region=(),
+        cx_region=(),
+        matrix_product=11,
+        factor_pair=(25300, 30200, 38200),
+        factor_triple=(26900, 28500, 29800, 35300),
+    ),
+}
+
+
+@lru_cache(maxsize=8)
+def cuda_wide_matrix_costs(
+    device: torch.device, n_qubits: int
+) -> CudaLaunchCosts | None:
+    if n_qubits not in _A100_WIDE_MATRICES or not _matches_a100_profile(device):
+        return None
+    return _A100_WIDE_MATRICES[n_qubits]

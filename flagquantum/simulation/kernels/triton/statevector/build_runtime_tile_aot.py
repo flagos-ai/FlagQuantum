@@ -1,4 +1,4 @@
-"""Build the optional offline three-wire Triton CUDA kernel on an A100."""
+"""Build optional offline Triton CUDA statevector kernels on an A100."""
 
 from __future__ import annotations
 
@@ -11,17 +11,235 @@ from pathlib import Path
 import torch
 import triton
 
-from .amplitude_tile import _apply_runtime_amplitude_tile
+from .amplitude_tile import (
+    _apply_precomposed_matrix3,
+    _apply_runtime_amplitude_tile,
+    _apply_strided_matrix3,
+)
 from .runtime_tile_aot import (
-    ARTIFACT_NAME,
+    _ARTIFACTS,
     BLOCK,
-    KERNEL_NAME,
+    EXPANSION_BLOCK,
+    FACTOR_TRIPLE_BLOCK,
+    FACTOR_TRIPLE_SHARED,
+    PRODUCT_BLOCK,
     TRITON_VERSION,
+    WIDE_MATRIX_BLOCK,
+    ArtifactKind,
     _identity,
+    _small_matrix_source_digest,
 )
 
 
-def build(directory: Path) -> None:
+def _build_artifact(directory: Path, kind: ArtifactKind) -> None:
+    name, symbol, threads, width = _ARTIFACTS[kind]
+    if kind == "factor-triple":
+        from .factor_triple import _apply_factor_triple, pack_factor_bits
+
+        kernel = _apply_factor_triple
+        factor_bits, ordered_bits = pack_factor_bits((23, 7, 19, 11, 5, 3))
+        compiled = kernel.warmup(
+            torch.uint64,
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            torch.uint64,
+            1 << 25,
+            factor_bits,
+            ordered_bits,
+            block=FACTOR_TRIPLE_BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 5 + ["u32"] * 3 + ["u64"] * 2
+    elif kind == "factor-pair":
+        from .factor_pair import _apply_factor_pair
+
+        kernel = _apply_factor_pair
+        compiled = kernel.warmup(
+            torch.uint64,
+            torch.float32,
+            torch.float32,
+            torch.uint64,
+            1 << 27,
+            3,
+            5,
+            9,
+            12,
+            block=WIDE_MATRIX_BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 4 + ["u32"] * 5 + ["u64"] * 2
+    elif kind == "grouped-matrix":
+        from .grouped_matrix import apply_grouped_matrix
+
+        kernel = apply_grouped_matrix
+        compiled = kernel.warmup(
+            torch.uint64,
+            torch.float32,
+            torch.uint64,
+            1 << 29,
+            3,
+            9,
+            block=WIDE_MATRIX_BLOCK,
+            wide=True,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 3 + ["u32"] * 3 + ["u64"] * 2
+    elif kind in {"wide-matrix1", "wide-matrix2"}:
+        from .program import _apply_wide_small_matrix
+
+        kernel = _apply_wide_small_matrix
+        compiled = kernel.warmup(
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            1 << 31,
+            3,
+            9,
+            width=width,
+            block=WIDE_MATRIX_BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 4 + ["u32"] * 2 + ["u64"] * 2
+    elif kind == "product-expansion":
+        from .product_prefix import _expand_indexed_state
+
+        kernel = _expand_indexed_state
+        compiled = kernel.warmup(
+            torch.uint64,
+            torch.int32,
+            torch.uint64,
+            12,
+            block=EXPANSION_BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 3 + ["u32"] + ["u64"] * 2
+    elif kind == "product-prefix":
+        from .product_prefix import _materialize_indexed_product
+
+        kernel = _materialize_indexed_product
+        compiled = kernel.warmup(
+            torch.float32,
+            torch.float32,
+            torch.int32,
+            torch.float32,
+            12,
+            block=PRODUCT_BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 4 + ["u32"] + ["u64"] * 2
+    elif width < 3:
+        from .small_matrix import _apply_small_matrix
+
+        kernel = _apply_small_matrix
+        compiled = kernel.warmup(
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            257,
+            3,
+            5,
+            width=width,
+            block=BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 3 + ["u32"] * 3 + ["u64"] * 2
+    elif kind in {"inplace", "inplace-strided"}:
+        from .inplace_matrix import _apply_inplace_matrix3
+
+        kernel = _apply_inplace_matrix3
+        compiled = kernel.warmup(
+            torch.float32,
+            torch.float32,
+            0,
+            1,
+            2,
+            block=BLOCK,
+            strided=kind == "inplace-strided",
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 2 + ["u32"] * 3 + ["u64"] * 2
+    elif kind != "runtime":
+        kernel = (
+            _apply_strided_matrix3 if kind == "strided" else _apply_precomposed_matrix3
+        )
+        compiled = kernel.warmup(
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            0,
+            1,
+            2,
+            block=BLOCK,
+            grid=(1,),
+            num_warps=threads // 32,
+        )
+        expected = ["u64"] * 3 + ["u32"] * 3 + ["u64"] * 2
+    else:
+        kernel = _apply_runtime_amplitude_tile
+        compiled = kernel.warmup(
+            torch.float32,
+            torch.float32,
+            torch.int32,
+            torch.float32,
+            0,
+            1,
+            2,
+            1,
+            width=3,
+            block=BLOCK,
+            grid=(1,),
+        )
+        expected = ["u64"] * 4 + ["u32"] * 4 + ["u64"] * 2
+    meta = compiled.metadata
+    ptx = compiled.asm["ptx"]
+    signature = ptx.split(f".entry {symbol}(", 1)[1].split(")", 1)[0]
+    if (
+        not (
+            meta.target.backend == "cuda"
+            and meta.target.arch == 80
+            and meta.warp_size == 32
+            and meta.num_warps * 32 == threads
+            and meta.num_ctas == 1
+            and meta.shared == (FACTOR_TRIPLE_SHARED if kind == "factor-triple" else 0)
+            and not (meta.global_scratch_size or meta.profile_scratch_size)
+        )
+        or re.findall(r"\.param\s+\.(u32|u64)", signature) != expected
+    ):
+        raise RuntimeError("unexpected offline Triton CUDA tile ABI")
+
+    binary = compiled.asm["cubin"]
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{name}.cubin").write_bytes(binary)
+    source_file = kind in {"matrix1", "matrix2"}
+    source = _small_matrix_source_digest() if source_file else kernel.cache_key
+    if source is None:
+        raise RuntimeError("offline Triton matrix kernel source is unavailable")
+    manifest = {
+        **_identity(source, kind=kind, source_file=source_file),
+        "sha256": hashlib.sha256(binary).hexdigest(),
+    }
+    (directory / f"{name}.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+
+def build(
+    directory: Path,
+    *,
+    dense: bool = False,
+    small_matrices: bool = False,
+    inplace: bool = False,
+    product_prefix: bool = False,
+    product_expansion: bool = False,
+    wide_matrices: bool = False,
+) -> None:
     if (
         triton.__version__ != TRITON_VERSION
         or torch.cuda.get_device_capability() != (8, 0)
@@ -30,56 +248,57 @@ def build(directory: Path) -> None:
         or triton.knobs.runtime.add_stages_inspection_hook is not None
     ):
         raise RuntimeError("build on SM80 with standard Triton 3.7.1 settings")
-
-    kernel = _apply_runtime_amplitude_tile
-    compiled = kernel.warmup(
-        torch.float32,
-        torch.float32,
-        torch.int32,
-        torch.float32,
-        0,
-        1,
-        2,
-        1,
-        width=3,
-        block=BLOCK,
-        grid=(1,),
-    )
-    meta = compiled.metadata
-    ptx = compiled.asm["ptx"]
-    signature = ptx.split(f".entry {KERNEL_NAME}(", 1)[1].split(")", 1)[0]
-    if (
-        not (
-            meta.target.backend == "cuda"
-            and meta.target.arch == 80
-            and meta.warp_size == 32
-            and meta.num_warps == 4
-            and meta.num_ctas == 1
-            and not (
-                meta.shared or meta.global_scratch_size or meta.profile_scratch_size
-            )
-        )
-        or re.findall(r"\.param\s+\.(u32|u64)", signature)
-        != ["u64"] * 4 + ["u32"] * 4 + ["u64"] * 2
-    ):
-        raise RuntimeError("unexpected offline Triton CUDA tile ABI")
-
-    binary = compiled.asm["cubin"]
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{ARTIFACT_NAME}.cubin").write_bytes(binary)
-    manifest = {
-        **_identity(kernel.cache_key),
-        "sha256": hashlib.sha256(binary).hexdigest(),
-    }
-    (directory / f"{ARTIFACT_NAME}.json").write_text(
-        json.dumps(manifest, indent=2) + "\n"
-    )
+    if wide_matrices:
+        _build_artifact(directory, "factor-triple")
+        _build_artifact(directory, "factor-pair")
+        _build_artifact(directory, "grouped-matrix")
+        _build_artifact(directory, "wide-matrix1")
+        _build_artifact(directory, "wide-matrix2")
+        _build_artifact(directory, "matrix1")
+        _build_artifact(directory, "matrix2")
+    elif product_expansion:
+        _build_artifact(directory, "product-expansion")
+    elif product_prefix:
+        _build_artifact(directory, "product-prefix")
+    elif inplace:
+        _build_artifact(directory, "inplace")
+        _build_artifact(directory, "inplace-strided")
+    elif small_matrices:
+        _build_artifact(directory, "matrix1")
+        _build_artifact(directory, "matrix2")
+    elif dense:
+        _build_artifact(directory, "dense")
+        _build_artifact(directory, "strided")
+    else:
+        _build_artifact(directory, "runtime")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    build(parser.parse_args().directory)
+    parser.add_argument(
+        "--kind",
+        choices=(
+            "runtime",
+            "dense",
+            "small-matrices",
+            "inplace",
+            "product-prefix",
+            "product-expansion",
+            "wide-matrices",
+        ),
+        default="runtime",
+    )
+    args = parser.parse_args()
+    build(
+        args.directory,
+        dense=args.kind == "dense",
+        small_matrices=args.kind == "small-matrices",
+        inplace=args.kind == "inplace",
+        product_prefix=args.kind == "product-prefix",
+        product_expansion=args.kind == "product-expansion",
+        wide_matrices=args.kind == "wide-matrices",
+    )
 
 
 if __name__ == "__main__":

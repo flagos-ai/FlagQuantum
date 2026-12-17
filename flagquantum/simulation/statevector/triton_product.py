@@ -11,13 +11,23 @@ import torch
 from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import gate_matrix
-from .triton_dense import _can_precompose, _GateKey, _region_word, evolve_dense_vector
+from .triton_dense import (
+    _can_precompose,
+    _DenseRegion,
+    _GateKey,
+    _precompose_dense_array,
+    _region_word,
+    evolve_dense_vector,
+    evolve_local_vector,
+)
 
-ProductPrefix = complex | tuple[torch.Tensor, torch.Tensor]
 _PrefixGate = tuple[int, str, tuple[tuple[str, int | float], ...]]
 ProductWord = tuple[_PrefixGate, ...]
 _MAX_COMPONENT_WIRES = 3
 _MAX_TABLE_WIRES = 14
+_MAX_PREFIX_COMPONENT_WIRES = 8
+_MAX_INDEXED_COMPONENT_WIRES = 13
+_MAX_COMPACT_OUTPUT_WIRES = 19
 
 
 @dataclass(frozen=True)
@@ -26,7 +36,19 @@ class _ExpandedSubsystem:
     shape: tuple[int, ...]
 
 
-ProductSubsystem = _ExpandedSubsystem | tuple[torch.Tensor, torch.Tensor]
+@dataclass(frozen=True)
+class _IndexedProduct:
+    function: int
+    left: torch.Tensor
+    right: torch.Tensor
+    left_wires: tuple[int, ...]
+    right_wires: tuple[int, ...]
+
+
+ProductSubsystem = (
+    _ExpandedSubsystem | _IndexedProduct | tuple[torch.Tensor, torch.Tensor]
+)
+ProductPrefix = complex | ProductSubsystem
 
 
 @dataclass(frozen=True)
@@ -132,7 +154,7 @@ def _prepare_subsystem(
             return _ExpandedSubsystem(
                 _device_vector(small * np.prod(spectators[:, 0]), device), shape
             )
-        middle = n_qubits // 2
+        middle = min(n_qubits // 2, first_low)
         left = _product_vector(factors[:middle])
         right = _product_vector(factors[middle:first_low])
         return _device_vector(left, device), _device_vector(
@@ -257,26 +279,326 @@ def prepare_product_subsystem(
     return _prepare_partition(n_qubits, prefix, partition, words, device)
 
 
+@lru_cache(maxsize=64)
+def _prepare_expanded_prefix(
+    n_qubits: int,
+    prefix: ProductWord,
+    components: tuple[tuple[int, ...], ...],
+    words: tuple[tuple[_GateKey, ...], ...],
+    device: torch.device,
+    indexed: tuple[int, frozenset[int]] | None = None,
+    wide_words: tuple[tuple[tuple[int, ...], tuple[_GateKey, ...]], ...] = (),
+) -> _ExpandedSubsystem | _IndexedProduct | None:
+    factors = _product_factors(n_qubits, prefix)
+    spectators = np.delete(factors, sorted(w for c in components for w in c), axis=0)
+    if not np.all(spectators[:, 0] == spectators[:, 1]):
+        return None
+
+    entries = tuple(zip(components, words, strict=True))
+    with torch.inference_mode(False), torch.no_grad():
+        scale = complex(np.prod(spectators[:, 0]))
+        if indexed is None:
+            table, active = _combine_prefix_table(factors, entries, scale, device)
+            shape = tuple(2 if wire in active else 1 for wire in range(n_qubits))
+            return _ExpandedSubsystem(table, shape)
+
+        function, left_indices = indexed
+        left, left_wires = _combine_prefix_table(
+            factors,
+            tuple(e for i, e in enumerate(entries) if i in left_indices),
+            scale,
+            device,
+            wide_words,
+        )
+        right, right_wires = _combine_prefix_table(
+            factors,
+            tuple(e for i, e in enumerate(entries) if i not in left_indices),
+            1,
+            device,
+            wide_words,
+        )
+        return _IndexedProduct(function, left, right, left_wires, right_wires)
+
+
+def _combine_prefix_table(
+    factors: np.ndarray,
+    entries: tuple[tuple[tuple[int, ...], tuple[_GateKey, ...]], ...],
+    scale: complex,
+    device: torch.device,
+    wide_words: tuple[tuple[tuple[int, ...], tuple[_GateKey, ...]], ...] = (),
+) -> tuple[torch.Tensor, tuple[int, ...]]:
+    active = tuple(sorted(wire for wires, _ in entries for wire in wires))
+    combined = np.full((2,) * len(active), scale, dtype=np.complex128)
+    for wires, word in entries:
+        width = len(wires)
+        initial = _product_vector(factors[list(wires)])
+        if width > _MAX_PREFIX_COMPONENT_WIRES:
+            local = {wire: index for index, wire in enumerate(wires)}
+            matrices = (
+                (
+                    tuple(local[wire] for wire in region),
+                    _precompose_dense_array(len(region), gates),
+                )
+                for region, gates in wide_words
+                if region[0] in local
+            )
+            small = evolve_local_vector(initial, width, matrices)
+        else:
+            small = evolve_dense_vector(initial, width, word)
+        local_shape = tuple(2 if wire in wires else 1 for wire in active)
+        combined *= small.reshape(local_shape)
+    return _device_vector(combined.reshape(-1), device), active
+
+
+@lru_cache(maxsize=64)
+def _indexed_product_map(
+    n_qubits: int, left: tuple[int, ...], right: tuple[int, ...], device: torch.device
+) -> torch.Tensor:
+    """Pack both table offsets for each half of the state index."""
+    low_bits = n_qubits // 2
+    low_index = np.arange(1 << low_bits, dtype=np.int32)
+    high_index = np.arange(1 << (n_qubits - low_bits), dtype=np.int32)
+    low, high = np.zeros_like(low_index), np.zeros_like(high_index)
+    for offset, wires in ((0, left), (16, right)):
+        for dest, wire in enumerate(reversed(wires), start=offset):
+            bit = n_qubits - 1 - wire
+            if bit < low_bits:
+                low |= ((low_index >> bit) & 1) << dest
+            else:
+                high |= ((high_index >> (bit - low_bits)) & 1) << dest
+    with torch.inference_mode(False), torch.no_grad():
+        return torch.from_numpy(np.concatenate((low, high))).to(device)
+
+
+def _split_prefix_tables(components: list[frozenset[int]]) -> frozenset[int]:
+    """Choose a balanced partition without splitting any component."""
+    choices: dict[int, frozenset[int]] = {0: frozenset()}
+    total = sum(map(len, components))
+    for index, component in enumerate(components):
+        choices.update(
+            {
+                width + len(component): group | {index}
+                for width, group in choices.items()
+                if width + len(component) <= _MAX_TABLE_WIRES
+            }
+        )
+    valid = (width for width in choices if 0 < total - width <= _MAX_TABLE_WIRES)
+    best = min(valid, key=lambda width: (abs(total - 2 * width), width), default=0)
+    return choices[best]
+
+
+def absorb_product_prefix_regions(
+    prefix: ProductWord,
+    instructions: tuple[Instruction, ...],
+    regions: tuple[_DenseRegion, ...],
+    n_qubits: int,
+    device: torch.device,
+) -> tuple[int, ProductSubsystem | None]:
+    """Evaluate complete leading fusion regions before allocating the full state."""
+    components: list[frozenset[int]] = []
+    active: frozenset[int] = frozenset()
+    compact_active = active
+    consumed = compact_consumed = 0
+    single_consumed = 0
+    single_components: list[frozenset[int]] = []
+    indexed: tuple[int, frozenset[int]] | None = None
+    for start, stop, wires in regions:
+        if start != consumed:
+            break
+        expanded = active.union(wires)
+        if len(expanded) == n_qubits:
+            break
+        # Connecting any members of a component joins it in full.
+        joined = frozenset(wires)
+        untouched = []
+        for component in components:
+            if component.isdisjoint(wires):
+                untouched.append(component)
+            else:
+                joined = joined | component
+        indexed_width = len(expanded) > _MAX_TABLE_WIRES
+        width_limit = (
+            _MAX_INDEXED_COMPONENT_WIRES
+            if indexed_width
+            else _MAX_PREFIX_COMPONENT_WIRES
+        )
+        if len(joined) > width_limit:
+            break
+        candidate = [*untouched, joined]
+        if indexed_width:
+            if device.type != "cuda" or n_qubits > 2 * _MAX_TABLE_WIRES:
+                break
+            partition = _split_prefix_tables(candidate)
+            if not partition:
+                break
+            if indexed is None:
+                from ..kernels.triton.statevector.runtime_tile_aot import (
+                    indexed_product_aot_function,
+                )
+
+                function = indexed_product_aot_function(device)
+                if function is None:
+                    break
+            else:
+                function = indexed[0]
+            indexed = function, partition
+        else:
+            single_components, single_consumed = candidate, stop
+        components = candidate
+        active = expanded
+        consumed = stop
+        if len(active) <= _MAX_PREFIX_COMPONENT_WIRES:
+            compact_active, compact_consumed = active, consumed
+
+    def prepare(
+        groups: list[frozenset[int]],
+        length: int,
+        layout: tuple[int, frozenset[int]] | None,
+    ) -> ProductSubsystem | None:
+        wires_by_group = tuple(tuple(sorted(group)) for group in groups)
+        if layout is None:
+            wires_by_group = tuple(sorted(wires_by_group))
+        absorbed = instructions[:length]
+        wide = {
+            wire
+            for group in wires_by_group
+            if len(group) > _MAX_PREFIX_COMPONENT_WIRES
+            for wire in group
+        }
+        words = tuple(
+            _region_word(
+                tuple(item for item in absorbed if item.wires[0] in wires),
+                wires,
+            )
+            if wires[0] not in wide
+            else ()
+            for wires in wires_by_group
+        )
+        wide_words = tuple(
+            (wires, _region_word(instructions[start:stop], wires))
+            for start, stop, wires in regions
+            if stop <= length and wires[0] in wide
+        )
+        return _prepare_expanded_prefix(
+            n_qubits, prefix, wires_by_group, words, device, layout, wide_words
+        )
+
+    if indexed is not None:
+        expanded_prefix = prepare(components, consumed, indexed)
+        if expanded_prefix is not None:
+            return consumed, expanded_prefix
+    if single_consumed > compact_consumed:
+        expanded_prefix = prepare(single_components, single_consumed, None)
+        if expanded_prefix is not None:
+            return single_consumed, expanded_prefix
+    if not compact_consumed:
+        return 0, None
+    active_wires = tuple(sorted(compact_active))
+    subsystem = _prepare_subsystem(
+        n_qubits,
+        prefix,
+        active_wires,
+        _region_word(instructions[:compact_consumed], active_wires),
+        device,
+    )
+    return (compact_consumed, subsystem) if subsystem is not None else (0, None)
+
+
 def materialize_product_subsystem(
     subsystem: ProductSubsystem, n_qubits: int, device: str
 ) -> torch.Tensor:
-    if isinstance(subsystem, _ExpandedSubsystem):
-        return (
-            subsystem.amplitudes.view(subsystem.shape)
-            .expand((2,) * n_qubits)
-            .contiguous()
-            .view(1, -1)
-        )
     return materialize_product_prefix(subsystem, n_qubits, device)
+
+
+def _materialize_indexed_product(
+    product: _IndexedProduct,
+    n_qubits: int,
+    left: tuple[int, ...],
+    right: tuple[int, ...],
+) -> torch.Tensor:
+    from ..kernels.triton.statevector.runtime_tile_aot import launch_indexed_product_aot
+
+    index_map = _indexed_product_map(n_qubits, left, right, product.left.device)
+    return launch_indexed_product_aot(
+        product.function, product.left, product.right, index_map, n_qubits
+    )
+
+
+def try_finish_indexed_product(
+    product: ProductPrefix | None,
+    n_qubits: int,
+    matrix: torch.Tensor,
+    wires: tuple[int, ...],
+) -> torch.Tensor | None:
+    """Apply the last precomposed region before expanding uniform spectators."""
+    if (
+        not isinstance(product, _IndexedProduct)
+        or len(wires) != 3
+        or tuple(sorted(set(wires))) != wires
+        or matrix.shape != (8, 8)
+        or matrix.device != product.left.device
+        or matrix.dtype != torch.complex64
+        or not matrix.is_contiguous()
+        or matrix.is_conj()
+        or matrix.is_neg()
+        or matrix.requires_grad
+    ):
+        return None
+    active = tuple(sorted(set(product.left_wires + product.right_wires + wires)))
+    width = len(active)
+    if width > _MAX_COMPACT_OUTPUT_WIRES or width > n_qubits - 3:
+        return None
+
+    from ..kernels.triton.statevector.runtime_tile_aot import (
+        launch_inplace_tile_aot,
+        launch_product_expansion_aot,
+        product_expansion_aot_function,
+        runtime_tile_aot_function,
+    )
+
+    local = {wire: index for index, wire in enumerate(active)}
+    bits = tuple(width - 1 - local[wire] for wire in reversed(wires))
+    kind = "inplace-strided" if bits[0] >= 3 else "inplace"
+    function = runtime_tile_aot_function(matrix.device, 3, kind=kind)
+    if function is None:
+        return None
+    compact = _materialize_indexed_product(
+        product,
+        width,
+        tuple(local[wire] for wire in product.left_wires),
+        tuple(local[wire] for wire in product.right_wires),
+    )
+    # The compact buffer belongs to this call and cannot alias the matrix.
+    matrix.record_stream(torch.cuda.current_stream(matrix.device))
+    launch_inplace_tile_aot(
+        function, compact, matrix, bits, compact.numel() // 512, kind=kind
+    )
+    expansion = product_expansion_aot_function(matrix.device)
+    if expansion is not None:
+        index_map = _indexed_product_map(n_qubits, active, (), matrix.device)
+        return launch_product_expansion_aot(expansion, compact, index_map, n_qubits)
+    shape = tuple(2 if wire in local else 1 for wire in range(n_qubits))
+    return materialize_product_prefix(
+        _ExpandedSubsystem(compact, shape), n_qubits, str(matrix.device)
+    )
 
 
 def materialize_product_prefix(
     prefix: ProductPrefix, n_qubits: int, device: str
 ) -> torch.Tensor:
-    """Write the complete state in one CUDA fill or outer product."""
+    """Write the complete state from its compact initialization."""
     if isinstance(prefix, complex):
         return torch.full(
             (1, 1 << n_qubits), prefix, dtype=torch.complex64, device=device
+        )
+    if isinstance(prefix, _ExpandedSubsystem):
+        expanded = prefix.amplitudes.view(prefix.shape).expand((2,) * n_qubits)
+        # Even a fully active compact state must not expose the cached tensor.
+        owned = expanded.clone() if expanded.is_contiguous() else expanded.contiguous()
+        return owned.view(1, -1)
+    if isinstance(prefix, _IndexedProduct):
+        return _materialize_indexed_product(
+            prefix, n_qubits, prefix.left_wires, prefix.right_wires
         )
     left, right = prefix
     return (left[:, None] * right[None, :]).reshape(1, -1)

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from ctypes import c_void_p
+from pathlib import Path
+from typing import Literal
+
 import pytest
 import torch
 
@@ -9,6 +13,7 @@ import flagquantum as fq
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.statevector.triton_product import (
     _product_partition,
+    absorb_product_prefix_regions,
     materialize_product_prefix,
     materialize_product_subsystem,
     prepare_product_prefix,
@@ -17,6 +22,157 @@ from flagquantum.simulation.statevector.triton_product import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_absorb_only_complete_leading_dense_regions() -> None:
+    circuit = fq.Circuit(11, dtype=torch.complex64)
+    for wire in range(11):
+        circuit.h(wire)
+    prefix = product_prefix_word(circuit.to_ir().instructions)
+    circuit.cx(7, 1).ry(5, 0.19).rzz(9, 0, 0.37).cx(0, 6)
+    circuit.cx(2, 8).ry(3, 0.53)
+    circuit.rxx(1, 6, 0.28).rz(9, 0.64)
+    expected = circuit.state().reshape(1, -1)
+    circuit.cx(3, 0)
+    tail = circuit.to_ir().instructions[len(prefix) :]
+    regions = (
+        (0, 2, (1, 5, 7)),
+        (2, 4, (0, 6, 9)),
+        (4, 6, (2, 3, 8)),
+        (6, 8, (1, 6, 9)),
+        (8, 9, (0, 3)),
+    )
+    device = torch.device("cpu")
+    consumed, subsystem = absorb_product_prefix_regions(
+        prefix, tail, regions, 11, device
+    )
+    assert consumed == 8 and subsystem is not None
+    torch.testing.assert_close(
+        materialize_product_prefix(subsystem, 11, "cpu"), expected
+    )
+
+    assert absorb_product_prefix_regions(prefix, tail, regions[1:], 11, device) == (
+        0,
+        None,
+    )
+    nonuniform = (*prefix, (10, "ry", (("theta", 0.23),)))
+    assert absorb_product_prefix_regions(nonuniform, tail, regions, 11, device) == (
+        0,
+        None,
+    )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_indexed_product_prefix_preserves_interleaved_wire_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+        indexed_product_aot_function,
+    )
+
+    device = torch.device("cuda:0")
+    if indexed_product_aot_function(device) is None:
+        pytest.skip("requires a compatible indexed product artifact")
+
+    circuit = fq.Circuit(20, dtype=torch.complex64)
+    for wire in range(20):
+        circuit.h(wire)
+    prefix = product_prefix_word(circuit.to_ir().instructions)
+    regions = []
+    for wire in range(5):
+        a, b, c = wire, wire + 5, wire + 10
+        circuit.ry(a, 0.12 + wire / 10).rxx(b, c, -0.21).cx(a, c)
+        regions.append((3 * wire, 3 * wire + 3, (a, b, c)))
+    circuit.rxx(1, 0, 0.34).rzz(0, 2, 0.41).cx(3, 0).cx(0, 15)
+    regions.extend((15 + i, 16 + i, (0, wire)) for i, wire in enumerate((1, 2, 3, 15)))
+    expected = circuit.state().reshape(1, -1)
+    circuit.rxx(4, 0, 0.28).cz(4, 17)
+    regions.append((19, 21, (0, 4, 17)))
+    tail = circuit.to_ir().instructions[len(prefix) :]
+    consumed, product = absorb_product_prefix_regions(
+        prefix, tail, tuple(regions), 20, device
+    )
+    assert consumed == len(tail) - 2 and product is not None
+
+    stream = torch.cuda.Stream(device=device)
+    with torch.cuda.stream(stream):
+        result = materialize_product_prefix(product, 20, str(device))
+    stream.synchronize()
+    torch.testing.assert_close(result.cpu(), expected)
+    result.zero_()
+    torch.testing.assert_close(
+        materialize_product_prefix(product, 20, str(device)).cpu(), expected
+    )
+
+    from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
+    from flagquantum.simulation.statevector.triton_dense import (
+        PRECOMPOSED_GATE,
+        prepare_dense_instructions,
+    )
+    from flagquantum.simulation.statevector.triton_program import evolve_matrix_program
+
+    if (
+        runtime_tile_aot.runtime_tile_aot_function(device, 3, kind="inplace")
+        is not None
+    ):
+        dense, _ = prepare_dense_instructions(
+            tail[consumed:], ((0, 2, (0, 4, 17)),), device
+        )
+        matrix = dense[0].matrix
+        assert matrix is not None
+        launched_sizes: list[int] = []
+        launch = runtime_tile_aot.launch_inplace_tile_aot
+
+        def track(
+            function: c_void_p,
+            state: torch.Tensor,
+            matrix: torch.Tensor,
+            bits: tuple[int, ...],
+            grid: int,
+            *,
+            kind: Literal["inplace", "inplace-strided"],
+        ) -> None:
+            launched_sizes.append(state.numel())
+            launch(function, state, matrix, bits, grid, kind=kind)
+
+        monkeypatch.setattr(runtime_tile_aot, "launch_inplace_tile_aot", track)
+        with torch.cuda.stream(stream):
+            finished = evolve_matrix_program(
+                (matrix,),
+                qubits=((0, 4, 17),),
+                n_qubits=20,
+                device=str(device),
+                gate_names=(PRECOMPOSED_GATE,),
+                initial_product=product,
+                inplace_dense_regions=True,
+            )
+        stream.synchronize()
+        assert launched_sizes == [1 << 17]
+        torch.testing.assert_close(finished.cpu(), circuit.state().reshape(1, -1))
+        if runtime_tile_aot.product_expansion_aot_function(device) is not None:
+            with monkeypatch.context() as fallback_only:
+                fallback_only.setattr(
+                    runtime_tile_aot, "product_expansion_aot_function", lambda _: None
+                )
+                expanded = evolve_matrix_program(
+                    (matrix,),
+                    qubits=((0, 4, 17),),
+                    n_qubits=20,
+                    device=str(device),
+                    gate_names=(PRECOMPOSED_GATE,),
+                    initial_product=product,
+                    inplace_dense_regions=True,
+                )
+            assert torch.equal(finished, expanded)
+
+    monkeypatch.setenv("FQ_TRITON_AOT_DIRECTORY", str(tmp_path))
+    fallback, _ = absorb_product_prefix_regions(
+        prefix, tail, tuple(regions), 20, device
+    )
+    assert fallback == 12
 
 
 def test_uniform_prefix_uses_scalar_fill() -> None:

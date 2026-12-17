@@ -1,4 +1,4 @@
-"""Optional offline SM80 binary for the shared three-wire CUDA tile."""
+"""Load and launch optional offline SM80 Triton statevector kernels."""
 
 from __future__ import annotations
 
@@ -6,55 +6,193 @@ import ctypes as ct
 import hashlib
 import json
 import os
+import sys
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import torch
+
+from flagquantum.simulation.kernels.provenance import (
+    triton_compiler_provenance,
+    triton_module_spec,
+)
 
 if TYPE_CHECKING:
     from typing import Any
 
 ARTIFACT_NAME = "runtime_tile_sm80_w3"
 KERNEL_NAME = "_apply_runtime_amplitude_tile"
+DENSE_ARTIFACT_NAME = "dense_tile_sm80_w3"
+DENSE_KERNEL_NAME = "_apply_precomposed_matrix3"
+STRIDED_ARTIFACT_NAME = "strided_tile_sm80_w3"
+STRIDED_KERNEL_NAME = "_apply_strided_matrix3"
 BLOCK = 64
 THREADS = 128
+PRODUCT_BLOCK = 256
+EXPANSION_BLOCK = 512
+WIDE_MATRIX_BLOCK = 128
+FACTOR_TRIPLE_BLOCK = 16
+FACTOR_TRIPLE_SHARED = 8192
 TRITON_VERSION = "3.7.1"
 _module_lock = Lock()
+ArtifactKind = Literal[
+    "runtime",
+    "dense",
+    "strided",
+    "inplace",
+    "inplace-strided",
+    "matrix1",
+    "matrix2",
+    "product-prefix",
+    "product-expansion",
+    "factor-pair",
+    "factor-triple",
+    "grouped-matrix",
+    "wide-matrix1",
+    "wide-matrix2",
+]
+WideArtifactKind = Literal[
+    "factor-pair",
+    "factor-triple",
+    "grouped-matrix",
+    "wide-matrix1",
+    "wide-matrix2",
+    "matrix1",
+    "matrix2",
+]
+_ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
+    "runtime": (ARTIFACT_NAME, KERNEL_NAME, THREADS, 3),
+    "dense": (DENSE_ARTIFACT_NAME, DENSE_KERNEL_NAME, THREADS, 3),
+    "strided": (STRIDED_ARTIFACT_NAME, STRIDED_KERNEL_NAME, 64, 3),
+    "inplace": ("inplace_tile_sm80_w3", "_apply_inplace_matrix3", THREADS, 3),
+    "inplace-strided": ("inplace_strided_sm80_w3", "_apply_inplace_matrix3", 64, 3),
+    "matrix1": ("matrix_sm80_w1", "_apply_small_matrix", 64, 1),
+    "matrix2": ("matrix_sm80_w2", "_apply_small_matrix", 64, 2),
+    "product-prefix": (
+        "product_prefix_sm80",
+        "_materialize_indexed_product",
+        THREADS,
+        0,
+    ),
+    "product-expansion": (
+        "product_expansion_sm80",
+        "_expand_indexed_state",
+        THREADS,
+        0,
+    ),
+    "factor-pair": ("factor_pair_sm80", "_apply_factor_pair", THREADS, 4),
+    "factor-triple": ("factor_triple_sm80", "_apply_factor_triple", THREADS, 6),
+    "grouped-matrix": ("grouped_matrix_sm80", "apply_grouped_matrix", THREADS, 2),
+    "wide-matrix1": ("wide_matrix_sm80_w1", "_apply_wide_small_matrix", THREADS, 1),
+    "wide-matrix2": ("wide_matrix_sm80_w2", "_apply_wide_small_matrix", THREADS, 2),
+}
+# Debug, instrumentation, and custom cache settings for the pinned Triton release.
+_TRITON_JIT_ENV = (
+    "TRITON_ALWAYS_COMPILE",
+    "TRITON_CACHE_MANAGER",
+    "TRITON_DEBUG",
+    "TRITON_DISABLE_LINE_INFO",
+    "TRITON_ENABLE_ASAN",
+    "TRITON_FRONT_END_DEBUGGING",
+    "TRITON_INSTRUMENTATION_MODE",
+    "TRITON_INTERPRET",
+    "TRITON_KERNEL_DUMP",
+    "TRITON_KERNEL_OVERRIDE",
+    "TRITON_OVERRIDE_ARCH",
+    "TRITON_REMOTE_CACHE_BACKEND",
+    "LLVM_EXTRACT_DI_LOCAL_VARIABLES",
+    "LLVM_IR_ENABLE_DUMP",
+    "MLIR_ENABLE_DUMP",
+    "USE_IR_LOC",
+)
 
 
-@lru_cache(maxsize=4)
-def _artifact_present(directory: Path) -> bool:
-    return (directory / f"{ARTIFACT_NAME}.json").is_file()
+@lru_cache(maxsize=8)
+def _artifact_present(directory: Path, name: str) -> bool:
+    return (directory / f"{name}.json").is_file()
 
 
-def _identity(source_key: str) -> dict[str, str | int]:
+def _identity(
+    source_key: str, *, kind: ArtifactKind = "runtime", source_file: bool = False
+) -> dict[str, str | int]:
+    _, kernel, threads, width = _ARTIFACTS[kind]
     return {
         "abi": 1,
         "target": "sm80",
-        "block": BLOCK,
-        "threads": THREADS,
-        "width": 3,
-        "kernel": KERNEL_NAME,
+        "block": {
+            "product-prefix": PRODUCT_BLOCK,
+            "product-expansion": EXPANSION_BLOCK,
+            "factor-pair": WIDE_MATRIX_BLOCK,
+            "factor-triple": FACTOR_TRIPLE_BLOCK,
+            "grouped-matrix": WIDE_MATRIX_BLOCK,
+            "wide-matrix1": WIDE_MATRIX_BLOCK,
+            "wide-matrix2": WIDE_MATRIX_BLOCK,
+        }.get(kind, BLOCK),
+        "threads": threads,
+        "width": width,
+        "kernel": kernel,
         "triton": TRITON_VERSION,
-        "source_key": source_key,
+        **({"shared_bytes": FACTOR_TRIPLE_SHARED} if kind == "factor-triple" else {}),
+        ("source_sha256" if source_file else "source_key"): source_key,
     }
 
 
-@lru_cache(maxsize=4)
-def _read_binary(directory: Path, source_key: str) -> bytes | None:
+@lru_cache(maxsize=8)
+def _read_binary(
+    directory: Path,
+    source_key: str,
+    *,
+    kind: ArtifactKind = "runtime",
+    source_file: bool = False,
+) -> bytes | None:
+    name = _ARTIFACTS[kind][0]
     try:
-        manifest = json.loads((directory / f"{ARTIFACT_NAME}.json").read_text())
-        binary = (directory / f"{ARTIFACT_NAME}.cubin").read_bytes()
+        manifest = json.loads((directory / f"{name}.json").read_text())
+        binary = (directory / f"{name}.cubin").read_bytes()
     except (OSError, ValueError):
         return None
     if manifest != {
-        **_identity(source_key),
+        **_identity(source_key, kind=kind, source_file=source_file),
         "sha256": hashlib.sha256(binary).hexdigest(),
     }:
         return None
     return binary
+
+
+@lru_cache(maxsize=1)
+def _small_matrix_source_digest() -> str | None:
+    try:
+        return hashlib.sha256(
+            Path(__file__).with_name("small_matrix.py").read_bytes()
+        ).hexdigest()
+    except OSError:
+        return None
+
+
+@lru_cache(maxsize=4)
+def _is_direct_triton_installation(origin: str) -> bool:
+    from importlib import metadata
+
+    if triton_compiler_provenance() != ("triton", TRITON_VERSION, "direct", "resolved"):
+        return False
+    try:
+        installed = Path(
+            metadata.distribution("triton").locate_file("triton/__init__.py")
+        )
+        selected = Path(origin)
+        return installed == selected or installed.resolve() == selected.resolve()
+    except (OSError, metadata.PackageNotFoundError):
+        return False
+
+
+def _can_skip_triton_import() -> bool:
+    # Once Triton is loaded, check its live hook and knob objects instead.
+    if "triton" in sys.modules:
+        return False
+    spec = triton_module_spec()
+    return bool(spec and spec.origin and _is_direct_triton_installation(spec.origin))
 
 
 @lru_cache(maxsize=1)
@@ -77,63 +215,382 @@ def _driver() -> Any:
 
 @lru_cache(maxsize=None)
 def _load_function(
-    context: int, binary: bytes
+    context: int, binary: bytes, symbol: str
 ) -> tuple[ct.c_void_p, ct.c_void_p] | None:
     # The primary CUDA context owns the loaded module for the life of the process.
     driver = _driver()
     module, function = ct.c_void_p(), ct.c_void_p()
     if driver.cuModuleLoadData(ct.byref(module), binary):
         return None
-    if driver.cuModuleGetFunction(ct.byref(function), module, KERNEL_NAME.encode()):
+    if driver.cuModuleGetFunction(ct.byref(function), module, symbol.encode()):
         driver.cuModuleUnload(module)
         return None
     return module, function
 
 
-def runtime_tile_aot_function(device: torch.device, width: int) -> ct.c_void_p | None:
-    if device.type != "cuda" or width != 3:
-        return None
-    override = os.environ.get("FQ_TRITON_AOT_DIRECTORY")
-    directory = Path(override) if override else Path(__file__).with_name("_cuda_aot")
-    if not _artifact_present(directory):
-        return None
+@lru_cache(maxsize=8)
+def _artifact_directory(override: str | None) -> Path:
+    return Path(override) if override else Path(__file__).with_name("_cuda_aot")
+
+
+def _supports_sm80(device: torch.device) -> bool:
+    properties = torch.cuda.get_device_properties(device)
+    return properties.name == "NVIDIA A100-SXM4-40GB" and (
+        properties.major,
+        properties.minor,
+    ) == (8, 0)
+
+
+def _triton_allows_aot() -> bool:
     from triton import __version__, knobs
 
-    from .amplitude_tile import _apply_runtime_amplitude_tile
+    return (
+        __version__ == TRITON_VERSION
+        and not knobs.runtime.debug
+        and not knobs.runtime.interpret
+        and not knobs.runtime.override_arch
+        and not knobs.compilation.always_compile
+        and not knobs.compilation.instrumentation_mode
+        and not knobs.compilation.override
+        and not knobs.compilation.dump_ir
+        and not knobs.compilation.enable_asan
+        and not knobs.compilation.front_end_debugging
+        and not knobs.runtime.launch_enter_hook.calls
+        and not knobs.runtime.launch_exit_hook.calls
+        and not knobs.runtime.kernel_load_start_hook.calls
+        and not knobs.runtime.kernel_load_end_hook.calls
+        and knobs.runtime.add_stages_inspection_hook is None
+        and knobs.runtime.jit_cache_hook is None
+        and knobs.runtime.jit_post_compile_hook is None
+    )
 
+
+@lru_cache(maxsize=8)
+def _source_verified_matrices(
+    directory: Path, kinds: tuple[ArtifactKind, ...]
+) -> tuple[bytes | None, ...]:
+    digest = _small_matrix_source_digest()
+    return tuple(
+        None
+        if digest is None
+        else _read_binary(directory, digest, kind=kind, source_file=True)
+        for kind in kinds
+    )
+
+
+def small_matrix_aot_functions(
+    device: torch.device, widths: tuple[int, ...]
+) -> dict[int, ct.c_void_p] | None:
+    """Resolve all required widths under one live set of launch conditions."""
     if (
-        __version__ != TRITON_VERSION
-        or knobs.runtime.debug
-        or knobs.compilation.always_compile
-        or knobs.compilation.instrumentation_mode
-        or knobs.runtime.launch_enter_hook.calls
-        or knobs.runtime.launch_exit_hook.calls
-        or knobs.runtime.add_stages_inspection_hook is not None
-        or knobs.runtime.jit_cache_hook is not None
-        or knobs.runtime.jit_post_compile_hook is not None
-        or _apply_runtime_amplitude_tile.pre_run_hooks
-        or torch.cuda.get_device_name(device) != "NVIDIA A100-SXM4-40GB"
-        or torch.cuda.get_device_capability(device) != (8, 0)
+        device.type != "cuda"
+        or not widths
+        or any(width not in (1, 2) for width in widths)
     ):
         return None
-    binary = _read_binary(directory, _apply_runtime_amplitude_tile.cache_key)
+    kinds: tuple[ArtifactKind, ...] = tuple(
+        "matrix1" if width == 1 else "matrix2" for width in widths
+    )
+    directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
+    if (
+        not all(_artifact_present(directory, _ARTIFACTS[kind][0]) for kind in kinds)
+        or not _supports_sm80(device)
+        or any(key in os.environ for key in _TRITON_JIT_ENV)
+    ):
+        return None
+
+    candidates = _source_verified_matrices(directory, kinds)
+    if not (
+        all(binary is not None for binary in candidates) and _can_skip_triton_import()
+    ):
+        if not _triton_allows_aot():
+            return None
+
+        from .program import _apply_matrix
+        from .small_matrix import _apply_small_matrix
+
+        if _apply_matrix.pre_run_hooks or _apply_small_matrix.pre_run_hooks:
+            return None
+        candidates = tuple(
+            binary
+            if binary is not None
+            else _read_binary(directory, _apply_small_matrix.cache_key, kind=kind)
+            for kind, binary in zip(kinds, candidates, strict=True)
+        )
+
+    binaries = tuple(
+        (binary, _ARTIFACTS[kind][1])
+        for kind, binary in zip(kinds, candidates, strict=True)
+        if binary is not None
+    )
+    if len(binaries) != len(widths):
+        return None
+    functions = _load_on_device(device, binaries)
+    if functions is None:
+        return None
+    return dict(zip(widths, functions, strict=True))
+
+
+def runtime_tile_aot_function(
+    device: torch.device, width: int, *, kind: ArtifactKind = "runtime"
+) -> ct.c_void_p | None:
+    name, symbol, _, artifact_width = _ARTIFACTS[kind]
+    if device.type != "cuda" or width != artifact_width:
+        return None
+    if width < 3:
+        functions = small_matrix_aot_functions(device, (width,))
+        return None if functions is None else functions[width]
+
+    directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
+    if (
+        not _artifact_present(directory, name)
+        or not _supports_sm80(device)
+        or not _triton_allows_aot()
+    ):
+        return None
+
+    from .amplitude_tile import (
+        _apply_precomposed_matrix3,
+        _apply_runtime_amplitude_tile,
+        _apply_strided_matrix3,
+    )
+
+    if kind in {"inplace", "inplace-strided"}:
+        from .inplace_matrix import _apply_inplace_matrix3
+
+        # A pre-run hook on the original matrix kernel also rules out replacing it.
+        original = (
+            _apply_strided_matrix3
+            if kind == "inplace-strided"
+            else _apply_precomposed_matrix3
+        )
+        if original.pre_run_hooks:
+            return None
+        kernel = _apply_inplace_matrix3
+    else:
+        kernel = {
+            "runtime": _apply_runtime_amplitude_tile,
+            "dense": _apply_precomposed_matrix3,
+            "strided": _apply_strided_matrix3,
+        }[kind]
+    if _apply_runtime_amplitude_tile.pre_run_hooks or kernel.pre_run_hooks:
+        return None
+    binary = _read_binary(directory, kernel.cache_key, kind=kind)
     if binary is None:
         return None
+    functions = _load_on_device(device, ((binary, symbol),))
+    return None if functions is None else functions[0]
+
+
+def _load_on_device(
+    device: torch.device, binaries: tuple[tuple[bytes, str], ...]
+) -> tuple[ct.c_void_p, ...] | None:
     try:
         with torch.cuda.device(device):
+            driver = _driver()
             context = ct.c_void_p()
-            if _driver().cuCtxGetCurrent(ct.byref(context)):
+            if driver.cuCtxGetCurrent(ct.byref(context)):
                 return None
             if context.value is None:
                 torch.empty(1, dtype=torch.uint8, device=device)
-                _driver().cuCtxGetCurrent(ct.byref(context))
-            if context.value is None:
-                return None
+                if driver.cuCtxGetCurrent(ct.byref(context)) or context.value is None:
+                    return None
+            functions = []
             with _module_lock:
-                module = _load_function(context.value, binary)
+                for binary, symbol in binaries:
+                    module = _load_function(context.value, binary, symbol)
+                    if module is None:
+                        return None
+                    functions.append(module[1])
     except (AttributeError, OSError):
         return None
-    return module[1] if module is not None else None
+    return tuple(functions)
+
+
+def wide_matrix_aot_functions(
+    device: torch.device, kinds: tuple[WideArtifactKind, ...]
+) -> dict[WideArtifactKind, ct.c_void_p] | None:
+    directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
+    if (
+        device.type != "cuda"
+        or not kinds
+        or not all(_artifact_present(directory, _ARTIFACTS[kind][0]) for kind in kinds)
+        or not _supports_sm80(device)
+        or any(key in os.environ for key in _TRITON_JIT_ENV)
+        or not _triton_allows_aot()
+    ):
+        return None
+
+    from .factor_pair import _apply_factor_pair
+    from .factor_triple import _apply_factor_triple
+    from .grouped_matrix import apply_grouped_matrix
+    from .program import _apply_matrix, _apply_wide_small_matrix
+    from .small_matrix import _apply_small_matrix
+
+    if _apply_matrix.pre_run_hooks:
+        return None
+    kernels = {
+        "factor-pair": _apply_factor_pair,
+        "factor-triple": _apply_factor_triple,
+        "grouped-matrix": apply_grouped_matrix,
+        "wide-matrix1": _apply_wide_small_matrix,
+        "wide-matrix2": _apply_wide_small_matrix,
+        "matrix1": _apply_small_matrix,
+        "matrix2": _apply_small_matrix,
+    }
+    binaries = []
+    for kind in kinds:
+        kernel = kernels[kind]
+        if kernel.pre_run_hooks:
+            return None
+        source_file = kind in {"matrix1", "matrix2"}
+        source = _small_matrix_source_digest() if source_file else kernel.cache_key
+        if source is None:
+            return None
+        binary = _read_binary(directory, source, kind=kind, source_file=source_file)
+        if binary is None:
+            return None
+        binaries.append((binary, _ARTIFACTS[kind][1]))
+    functions = _load_on_device(device, tuple(binaries))
+    return None if functions is None else dict(zip(kinds, functions, strict=True))
+
+
+def launch_wide_matrix_aot(
+    function: ct.c_void_p,
+    kind: WideArtifactKind,
+    state: torch.Tensor,
+    matrices: tuple[torch.Tensor, ...],
+    bits: tuple[int, ...],
+) -> torch.Tensor:
+    size = state.numel()
+    output = torch.empty_like(state)
+    if kind in {"matrix1", "matrix2"}:
+        launch_small_matrix_aot(function, state, matrices[0], output, bits)
+    elif kind == "factor-triple":
+        from .factor_triple import pack_factor_bits
+
+        groups = size // 64
+        _launch(
+            function,
+            (state, *matrices, output),
+            (groups, *pack_factor_bits(bits)),
+            groups // FACTOR_TRIPLE_BLOCK,
+            THREADS,
+            shared_bytes=FACTOR_TRIPLE_SHARED,
+        )
+    else:
+        groups = size >> (
+            4 if kind == "factor-pair" else 2 if kind == "grouped-matrix" else 0
+        )
+        wide_scalar = kind in {"wide-matrix1", "wide-matrix2"}
+        scalars = (groups, bits[0], 0) if kind == "wide-matrix1" else (groups, *bits)
+        _launch(
+            function,
+            (state, *matrices, output),
+            scalars,
+            groups // WIDE_MATRIX_BLOCK,
+            _ARTIFACTS[kind][2],
+            first_scalar_int64=wide_scalar,
+        )
+    return output
+
+
+def indexed_product_aot_function(device: torch.device) -> int | None:
+    return _product_aot_function(device, "product-prefix")
+
+
+def product_expansion_aot_function(device: torch.device) -> int | None:
+    return _product_aot_function(device, "product-expansion")
+
+
+def _product_aot_function(
+    device: torch.device, kind: Literal["product-prefix", "product-expansion"]
+) -> int | None:
+    name, symbol, _, _ = _ARTIFACTS[kind]
+    directory = _artifact_directory(os.environ.get("FQ_TRITON_AOT_DIRECTORY"))
+    if (
+        device.type != "cuda"
+        or not _artifact_present(directory, name)
+        or not _supports_sm80(device)
+        or any(key in os.environ for key in _TRITON_JIT_ENV)
+        or not _triton_allows_aot()
+    ):
+        return None
+
+    from .product_prefix import _expand_indexed_state, _materialize_indexed_product
+
+    kernel = (
+        _materialize_indexed_product
+        if kind == "product-prefix"
+        else _expand_indexed_state
+    )
+    if kernel.pre_run_hooks:
+        return None
+    binary = _read_binary(directory, kernel.cache_key, kind=kind)
+    if binary is None:
+        return None
+    functions = _load_on_device(device, ((binary, symbol),))
+    return None if functions is None else functions[0].value
+
+
+def launch_indexed_product_aot(
+    function: int,
+    left: torch.Tensor,
+    right: torch.Tensor,
+    index_map: torch.Tensor,
+    n_qubits: int,
+) -> torch.Tensor:
+    size = 1 << n_qubits
+    state = torch.empty((1, size), dtype=left.dtype, device=left.device)
+    stream = torch.cuda.current_stream(left.device)
+    for operand in (left, right, index_map):
+        operand.record_stream(stream)
+    _launch(
+        ct.c_void_p(function),
+        (left, right, index_map, state),
+        (n_qubits // 2,),
+        size // PRODUCT_BLOCK,
+        _ARTIFACTS["product-prefix"][2],
+    )
+    return state
+
+
+def launch_product_expansion_aot(
+    function: int,
+    compact: torch.Tensor,
+    index_map: torch.Tensor,
+    n_qubits: int,
+) -> torch.Tensor:
+    size = 1 << n_qubits
+    state = torch.empty((1, size), dtype=compact.dtype, device=compact.device)
+    index_map.record_stream(torch.cuda.current_stream(compact.device))
+    _launch(
+        ct.c_void_p(function),
+        (compact, index_map, state),
+        (n_qubits // 2,),
+        size // EXPANSION_BLOCK,
+        _ARTIFACTS["product-expansion"][2],
+    )
+    return state
+
+
+def launch_small_matrix_aot(
+    function: ct.c_void_p,
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    output: torch.Tensor,
+    bits: tuple[int, ...],
+) -> None:
+    size = state.numel()
+    first, second = bits if len(bits) == 2 else (bits[0], 0)
+    threads = _ARTIFACTS["matrix1" if len(bits) == 1 else "matrix2"][2]
+    _launch(
+        function,
+        (state, matrix, output),
+        (size, first, second),
+        (size + BLOCK - 1) // BLOCK,
+        threads,
+    )
 
 
 def launch_runtime_tile_aot(
@@ -146,20 +603,72 @@ def launch_runtime_tile_aot(
     length: int,
     grid: int,
 ) -> None:
-    tensors = state, matrix, gates, output
+    _launch(function, (state, matrix, gates, output), (*bits, length), grid, THREADS)
+
+
+def launch_dense_tile_aot(
+    function: ct.c_void_p,
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    output: torch.Tensor,
+    bits: tuple[int, ...],
+    grid: int,
+    *,
+    strided: bool = False,
+) -> None:
+    threads = _ARTIFACTS["strided"][2] if strided else THREADS
+    _launch(function, (state, matrix, output), bits, grid, threads)
+
+
+def launch_inplace_tile_aot(
+    function: ct.c_void_p,
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    bits: tuple[int, ...],
+    grid: int,
+    *,
+    kind: Literal["inplace", "inplace-strided"],
+) -> None:
+    _launch(function, (state, matrix), bits, grid, _ARTIFACTS[kind][2])
+
+
+def _launch(
+    function: ct.c_void_p,
+    tensors: tuple[torch.Tensor, ...],
+    scalar_arguments: tuple[int, ...],
+    grid: int,
+    threads: int,
+    *,
+    first_scalar_int64: bool = False,
+    shared_bytes: int = 0,
+) -> None:
     arguments = (
         *(ct.c_uint64(tensor.data_ptr()) for tensor in tensors),
-        *(ct.c_int32(value) for value in (*bits, length)),
+        *(
+            ct.c_int64(value) if first_scalar_int64 and i == 0 else ct.c_int32(value)
+            for i, value in enumerate(scalar_arguments)
+        ),
         ct.c_uint64(0),
         ct.c_uint64(0),
     )
     params = (ct.c_void_p * len(arguments))(
         *(ct.addressof(argument) for argument in arguments)
     )
-    with torch.cuda.device(state.device):
-        stream = torch.cuda.current_stream(state.device)
+    device = tensors[0].device
+    with torch.cuda.device(device):
+        stream = torch.cuda.current_stream(device)
         status = _driver().cuLaunchKernel(
-            function, grid, 1, 1, THREADS, 1, 1, 0, stream.cuda_stream, params, None
+            function,
+            grid,
+            1,
+            1,
+            threads,
+            1,
+            1,
+            shared_bytes,
+            stream.cuda_stream,
+            params,
+            None,
         )
         if status:
             raise RuntimeError(

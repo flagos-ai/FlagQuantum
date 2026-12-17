@@ -1,4 +1,7 @@
 import math
+import subprocess
+import sys
+from textwrap import dedent
 from types import MappingProxyType
 
 import pytest
@@ -22,6 +25,42 @@ from flagquantum.core.operators.schema import parameter_shift_rule
 from flagquantum.simulation import matrices
 
 pytestmark = pytest.mark.unit
+
+
+def test_fixed_matrix_masters_are_lazy_and_share_the_legacy_registry():
+    source = dedent(
+        """\
+        import torch
+
+        from flagquantum.core.ir.circuit import Instruction
+        from flagquantum.simulation import matrices
+        from flagquantum.simulation.gate_matrix import gate_matrix
+
+        def initialized():
+            return set(vars(matrices)) & matrices._FIXED_FACTORIES.keys()
+
+        assert initialized() == set()
+        with torch.inference_mode():
+            h = matrices.gate_entry("h")
+            cx = gate_matrix(
+                Instruction("cx", (0, 1)), bsz=1, device="cpu", dtype=torch.complex64
+            )
+        assert initialized() == {"H_MATRIX", "CX_MATRIX"}
+        assert not h.is_inference()
+        assert h is matrices.H_MATRIX is matrices.gate_entry("hadamard")
+        assert h.dtype == torch.complex128 and h.device.type == "cpu"
+        assert cx.dtype == torch.complex64
+        registry = matrices.GATE_MAT_DICT
+        assert type(registry) is dict
+        assert registry["h"] is h and registry["cx"] is registry["cnot"]
+        registry["h"] = registry["x"]
+        assert matrices.gate_entry("h") is registry["x"]
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", source], capture_output=True, text=True, timeout=90
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_every_parameterized_unitary_declares_its_frequencies():

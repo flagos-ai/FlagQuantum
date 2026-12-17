@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from functools import lru_cache
 
 import numpy as np
@@ -13,6 +14,7 @@ from ..gate_matrix import gate_matrix
 
 _GateKey = tuple[str, tuple[int, ...], tuple[tuple[str, int | float], ...]]
 _DenseRegion = tuple[int, int, tuple[int, ...]]
+_PREPARED_DENSE_MATRIX_CACHE_SIZE = 512
 
 
 def _can_precompose(item: Instruction) -> bool:
@@ -109,13 +111,20 @@ def _embedded_matrix(width: int, gate: _GateKey) -> np.ndarray:
     return result
 
 
-def precompose_dense_matrix(width: int, word: tuple[_GateKey, ...]) -> torch.Tensor:
-    """Build the gate product in application order and return a complex64 matrix."""
+def _precompose_dense_array(width: int, word: tuple[_GateKey, ...]) -> np.ndarray:
     with torch.inference_mode(False), torch.no_grad():
         product = np.eye(1 << width, dtype=np.complex128)
         for gate in word:
             product = _embedded_matrix(width, gate) @ product
-        return torch.from_numpy(product.astype(np.complex64))
+        return product
+
+
+def precompose_dense_matrix(width: int, word: tuple[_GateKey, ...]) -> torch.Tensor:
+    """Build the gate product in application order and return a complex64 matrix."""
+    with torch.inference_mode(False), torch.no_grad():
+        return torch.from_numpy(
+            _precompose_dense_array(width, word).astype(np.complex64)
+        )
 
 
 def evolve_dense_vector(
@@ -127,7 +136,24 @@ def evolve_dense_vector(
     return vector
 
 
-@lru_cache(maxsize=128)
+def evolve_local_vector(
+    vector: np.ndarray,
+    width: int,
+    regions: Iterable[tuple[tuple[int, ...], np.ndarray]],
+) -> np.ndarray:
+    """Apply small region matrices to a component without embedding them."""
+    shape = (2,) * width
+    for wires, matrix in regions:
+        arity = len(wires)
+        leading = tuple(range(arity))
+        columns = np.moveaxis(vector.reshape(shape), wires, leading)
+        # A small contraction avoids dispatching a threaded BLAS multiply.
+        result = np.einsum("ij,jk->ik", matrix, columns.reshape(1 << arity, -1))
+        vector = np.moveaxis(result.reshape(shape), leading, wires).reshape(-1)
+    return vector
+
+
+@lru_cache(maxsize=_PREPARED_DENSE_MATRIX_CACHE_SIZE)
 def _prepared_dense_matrix(
     width: int, word: tuple[_GateKey, ...], device: torch.device
 ) -> torch.Tensor:

@@ -12,7 +12,7 @@ import torch
 from flagquantum.core.operators.pauli import decode_controlled_pauli
 
 from ..errors import ValidationError
-from .matrices import GATE_MAT_DICT
+from .matrices import gate_entry
 from .statevector.operations import _apply_matrix
 
 PauliProduct = Sequence[tuple[int, str]]
@@ -50,7 +50,7 @@ def pauli_product_operator(
         raise ValueError("Pauli operator qubit index out of range")
     result = torch.ones(1, 1, dtype=dtype, device=device)
     for qubit in range(int(n_qubits)):
-        matrix = GATE_MAT_DICT[by_qubit.get(qubit, "i")]
+        matrix = gate_entry(by_qubit.get(qubit, "i"))
         if not isinstance(matrix, torch.Tensor):
             raise ValueError("Pauli products require fixed gate matrices.")
         matrix = matrix.to(
@@ -159,7 +159,7 @@ def pauli_product_statevector_expectation(
     batch = state.reshape(1, -1) if state.ndim == 1 else state
     transformed = batch
     for qubit, name in operators:
-        matrix = GATE_MAT_DICT[str(name).lower()]
+        matrix = gate_entry(str(name).lower())
         if not isinstance(matrix, torch.Tensor):
             raise ValueError("Pauli products require fixed gate matrices.")
         matrix = matrix.to(

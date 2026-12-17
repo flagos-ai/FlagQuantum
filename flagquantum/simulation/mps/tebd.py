@@ -17,7 +17,7 @@ import torch
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
 
-from ..matrices import GATE_MAT_DICT
+from ..matrices import gate_entry
 from .models import MPSConfig
 from .state import MPSState
 
@@ -228,7 +228,7 @@ def _local_layers(
             )
         local = torch.ones(1, 1, dtype=dtype, device=device)
         for _, name in ops:
-            matrix = GATE_MAT_DICT[name]
+            matrix = gate_entry(name)
             if not isinstance(matrix, torch.Tensor):
                 raise ValueError("TEBD Pauli terms require fixed gate matrices.")
             local = torch.kron(local, matrix.to(device=device, dtype=dtype))

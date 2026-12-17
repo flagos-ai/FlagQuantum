@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 import torch
 
-from ..matrices import GATE_MAT_DICT
+from ..matrices import gate_entry
 from .observable_adjoint_dispatch import (
     _try_apply_cataloged_mps_observable_adjoint,
 )
@@ -172,7 +172,7 @@ def mps_heisenberg_local_scan(
         if operators is None:
             operators = {}
             for name in ("i", "x", "y", "z"):
-                matrix = GATE_MAT_DICT[name]
+                matrix = gate_entry(name)
                 if not isinstance(matrix, torch.Tensor):
                     raise ValueError("Heisenberg scans require fixed Pauli matrices.")
                 operators[name] = matrix.to(tensor.device, tensor.dtype)

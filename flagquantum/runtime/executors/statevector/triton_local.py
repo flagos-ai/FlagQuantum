@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
 
 import torch
@@ -16,6 +17,10 @@ from flagquantum.simulation.statevector.triton_dense import (
     prepare_dense_instructions,
 )
 from flagquantum.simulation.statevector.triton_product import (
+    ProductPrefix,
+    ProductWord,
+    _IndexedProduct,
+    absorb_product_prefix_regions,
     materialize_product_subsystem,
     prepare_product_subsystem,
     prepare_product_tables,
@@ -24,8 +29,59 @@ from flagquantum.simulation.statevector.triton_product import (
 from flagquantum.simulation.statevector.triton_program import (
     evolve_matrix_program,
     matrix_program_gate_names,
+    prepare_small_matrix_aot,
+    prepare_wide_factor_aot,
     select_precomposed_regions,
 )
+
+
+@dataclass(frozen=True)
+class _PreparedTritonReplay:
+    product: ProductPrefix | None
+    matrices: tuple[torch.Tensor, ...] = ()
+    qubits: tuple[tuple[int, ...], ...] = ()
+    names: tuple[str, ...] = ()
+
+    def execute(self, n_qubits: int, target: torch.device) -> torch.Tensor:
+        if not self.matrices:
+            assert self.product is not None and not isinstance(self.product, complex)
+            return materialize_product_subsystem(self.product, n_qubits, str(target))
+        return evolve_matrix_program(
+            self.matrices,
+            qubits=self.qubits,
+            n_qubits=n_qubits,
+            device=str(target),
+            gate_names=self.names,
+            initial_product=self.product,
+            inplace_dense_regions=True,
+        )
+
+    def is_available(self, target: torch.device) -> bool:
+        if isinstance(self.product, _IndexedProduct):
+            from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+                indexed_product_aot_function,
+            )
+
+            if indexed_product_aot_function(target) != self.product.function:
+                return False
+        return not self.matrices or _has_dense_aot(
+            target, {len(wires) for wires in self.qubits}
+        )
+
+
+def _has_dense_aot(target: torch.device, widths: set[int]) -> bool:
+    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+        runtime_tile_aot_function,
+        small_matrix_aot_functions,
+    )
+
+    return (
+        2 not in widths or small_matrix_aot_functions(target, (2,)) is not None
+    ) and (
+        3 not in widths
+        or runtime_tile_aot_function(target, 3, kind="dense") is not None
+        or runtime_tile_aot_function(target, 3) is not None
+    )
 
 
 @lru_cache(maxsize=1024)
@@ -50,14 +106,25 @@ def execute_local_triton(
     precision: str,
     dense_fusion: bool = True,
     product_prefix: bool = True,
+    replay: dict[torch.device, _PreparedTritonReplay | None] | None = None,
 ) -> torch.Tensor:
     target = torch.device(device)
     if target.type == "cuda" and target.index is None:
         target = torch.device("cuda", torch.accelerator.current_device_index())
     capturing = target.type == "cuda" and cuda_stream_is_capturing(target)
     dtype = getattr(torch, precision)
+    if capturing or dtype != torch.complex64 or not (dense_fusion and product_prefix):
+        replay = None
+    replaying = replay is not None and target in replay
+    if replay is not None:
+        cached = replay.get(target)
+        if cached is not None and cached.is_available(target):
+            return cached.execute(program.n_wires, target)
+    # Replay is supplied only for a sealed scalar program. Cached operands are
+    # immutable, and every execution materializes its own output on its stream.
     instructions = program.instructions
     initial_product = None
+    prefix: ProductWord = ()
     if (
         product_prefix
         and dtype == torch.complex64
@@ -73,10 +140,12 @@ def execute_local_triton(
                     prefix, instructions, program.n_wires, target
                 )
                 if subsystem is not None:
-                    return materialize_product_subsystem(
+                    result = materialize_product_subsystem(
                         subsystem, program.n_wires, str(target)
                     )
-            initial_product = prepare_product_tables(program.n_wires, prefix, target)
+                    if replay is not None:
+                        replay[target] = _PreparedTritonReplay(subsystem)
+                    return result
     positions: frozenset[int] = frozenset()
     dense_matmul = False
     if (
@@ -85,29 +154,73 @@ def execute_local_triton(
         and target.type == "cuda"
         and not capturing
     ):
-        selection = select_precomposed_regions(instructions, program.n_wires, target)
+        selection = select_precomposed_regions(
+            instructions,
+            program.n_wires,
+            target,
+            replaying=replaying,
+        )
         if selection is not None:
             dense_matmul = selection.matmul
             if selection.order:
                 instructions = tuple(instructions[index] for index in selection.order)
+            regions = selection.regions
+            if prefix:
+                consumed, initial_product = absorb_product_prefix_regions(
+                    prefix, instructions, regions, program.n_wires, target
+                )
+                if consumed:
+                    instructions = instructions[consumed:]
+                    regions = tuple(
+                        (start - consumed, stop - consumed, wires)
+                        for start, stop, wires in regions
+                        if start >= consumed
+                    )
             instructions, positions = prepare_dense_instructions(
-                instructions, selection.regions, target
+                instructions, regions, target
             )
-    # CUDA BLAS and the offline tile do not use the Triton CUDA launcher.
+    if prefix and initial_product is None:
+        initial_product = prepare_product_tables(program.n_wires, prefix, target)
+    qubits = tuple(item.wires for item in instructions)
+    names = matrix_program_gate_names(instructions)
+    if positions:
+        names = tuple(
+            PRECOMPOSED_GATE if index in positions else name
+            for index, name in enumerate(names)
+        )
+    offline_matrices = None
+    if not capturing and dtype == torch.complex64 and not positions:
+        offline_matrices = prepare_small_matrix_aot(
+            qubits, names, program.n_wires, target
+        )
+    wide_aot = None
+    if (
+        not capturing
+        and not dense_matmul
+        and dtype == torch.complex64
+        and program.n_wires in (30, 31)
+        and initial_product is None
+        and positions
+    ):
+        wide_aot = prepare_wide_factor_aot(
+            qubits, names, program.n_wires, target, factor_triples=replaying
+        )
+    # CUDA BLAS and offline kernels do not use the Triton CUDA launcher.
+    dense_offline = False
     if (
         target.type == "cuda"
         and instructions
         and (not dense_matmul or len(positions) != len(instructions))
     ):
-        offline = False
-        if len(positions) == len(instructions) and all(
-            len(instruction.wires) == 3 for instruction in instructions
+        offline = offline_matrices is not None or wide_aot is not None
+        widths = {len(instruction.wires) for instruction in instructions}
+        if (
+            len(positions) == len(instructions)
+            and widths <= {2, 3}
+            and not (2 in widths and program.n_wires > 27)
         ):
-            from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
-                runtime_tile_aot_function,
-            )
-
-            offline = runtime_tile_aot_function(target, 3) is not None
+            dense_offline = _has_dense_aot(target, widths)
+            offline = dense_offline
         if not offline:
             require_nvidia_triton_target(target)
     matrices = []
@@ -127,19 +240,39 @@ def execute_local_triton(
         else:
             matrix = gate_matrix(item, bsz=1, device=target, dtype=dtype)
         matrices.append(matrix.reshape(2**arity, -1))
-    names = matrix_program_gate_names(instructions)
-    if positions:
-        names = tuple(
-            PRECOMPOSED_GATE if index in positions else name
-            for index, name in enumerate(names)
+    if (
+        offline_matrices is not None
+        and torch.is_grad_enabled()
+        and any(matrix.requires_grad for matrix in matrices)
+    ):
+        require_nvidia_triton_target(target)
+        offline_matrices = None
+    if wide_aot is not None:
+        result = wide_aot(tuple(matrices))
+        if replay is not None:
+            replay.setdefault(target, None)
+        return result
+    if replay is not None and dense_offline and not dense_matmul:
+        prepared = _PreparedTritonReplay(
+            initial_product, tuple(matrices), qubits, names
         )
-    return evolve_matrix_program(
+        result = prepared.execute(program.n_wires, target)
+        replay[target] = prepared
+        return result
+    result = evolve_matrix_program(
         tuple(matrices),
-        qubits=tuple(item.wires for item in instructions),
+        qubits=qubits,
         n_qubits=program.n_wires,
         device=str(target),
         gate_names=names,
         capturing=capturing,
         initial_product=initial_product,
         dense_matmul=dense_matmul,
+        offline_matrices=offline_matrices,
+        inplace_dense_regions=bool(positions),
+        factor_triples=replaying,
     )
+    if replay is not None:
+        # Repeated fixed-plan execution can amortize the reusable two-wire JIT.
+        replay.setdefault(target, None)
+    return result

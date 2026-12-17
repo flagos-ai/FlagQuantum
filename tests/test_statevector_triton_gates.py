@@ -1,4 +1,7 @@
+import subprocess
+import sys
 from contextlib import contextmanager
+from textwrap import dedent
 from weakref import ref
 
 import pytest
@@ -23,6 +26,42 @@ pytestmark = [pytest.mark.gpu, pytest.mark.integration, pytest.mark.triton]
 def _require_cuda() -> None:
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
+
+
+def test_public_triton_cuda_run_loads_only_selected_executors() -> None:
+    _require_cuda()
+    pytest.importorskip("triton")
+    source = dedent(
+        """\
+        import sys
+
+        import torch
+
+        import flagquantum as fq
+
+        circuit = fq.Circuit(2).h(0).cx(0, 1)
+        options = fq.ExecutionOptions(backend="triton", device="cuda:0")
+        result = fq.run(fq.plan(circuit, options=options))
+        assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
+        torch.testing.assert_close(
+            result.statevector(),
+            torch.tensor(
+                [[2**-0.5, 0, 0, 2**-0.5]], dtype=torch.complex64, device="cuda:0"
+            ),
+        )
+        for executor in (
+            "jax",
+            "stabilizer",
+            "statevector.forward_executor",
+            "statevector.local_execution",
+        ):
+            assert f"flagquantum.runtime.executors.{executor}" not in sys.modules
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", source], capture_output=True, text=True, timeout=90
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def _reference_local_2q(
