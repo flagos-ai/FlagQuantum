@@ -49,16 +49,16 @@ def _apply_amplitude_tile(
         mask = (1 << physical_bits[local_bit]) - 1
         base = (base & mask) | ((base & ~mask) << 1)
 
-    real = ()
-    imag = ()
+    real = ()  # type: tuple[tl.tensor, ...]
+    imag = ()  # type: tuple[tl.tensor, ...]
     for lane in tl.static_range(1 << width):
         index = _tile_index(base, lane, physical_bits, width)
         real += (tl.load(state + 2 * index),)
         imag += (tl.load(state + 2 * index + 1),)
 
     for op in tl.static_range(len(operations)):
-        next_real = ()
-        next_imag = ()
+        next_real = ()  # type: tuple[tl.tensor, ...]
+        next_imag = ()  # type: tuple[tl.tensor, ...]
         for row in tl.static_range(0, len(operations[op]), 8):
             if operations[op][row + 1] == -1:
                 next_real += (real[operations[op][row]],)
@@ -250,8 +250,8 @@ def _apply_strided_matrix3(
         bit = bits[local_bit]
         mask = (1 << bit) - 1
         base = (base & mask) | ((base & ~mask) << 1)
-    real = ()
-    imag = ()
+    real = ()  # type: tuple[tl.tensor, ...]
+    imag = ()  # type: tuple[tl.tensor, ...]
     for lane in tl.static_range(8):
         index = _tile_index(base, lane, bits, 3)
         real += (tl.load(state + 2 * index),)
@@ -298,7 +298,7 @@ def _lane_terms(
         return ((lane ^ (((lane >> control) & 1) << target), -1),)
 
     dim = 1 << len(local_bits)
-    offsets = (0, 1 << local_bits[0])
+    offsets: tuple[int, ...] = (0, 1 << local_bits[0])
     if len(local_bits) == 2:
         high = 1 << local_bits[1]
         offsets = (0, high, offsets[1], high | offsets[1])
@@ -319,7 +319,7 @@ def _tile_operations(
     # Four source/offset pairs per row keep the constexpr table flat in Triton.
     operations = []
     for local_bits, name in zip(operands, gate_names, strict=True):
-        entries = []
+        entries: list[int] = []
         for lane in range(1 << width):
             terms = _lane_terms(lane, local_bits, name)
             for source, offset in (*terms, *((-1, 0),) * (4 - len(terms))):

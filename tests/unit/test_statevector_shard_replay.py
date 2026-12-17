@@ -16,7 +16,7 @@ from flagquantum.runtime.executors.statevector.sharding.execution.replay import 
     exchange_buffers,
     literal_matrices,
 )
-from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
+from flagquantum.simulation.kernels.triton.statevector.aot import launch as aot
 from flagquantum.simulation.kernels.triton.statevector.sharding.batch import Batch
 from flagquantum.simulation.statevector.operations import _instruction_matrix
 

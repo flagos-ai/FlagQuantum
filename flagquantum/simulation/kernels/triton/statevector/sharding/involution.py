@@ -1,19 +1,27 @@
 """Disjoint pair exchanges over packed complex64 amplitudes."""
 
-import triton
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
-def _exchange(state, a, b, active):
+
+@jit
+def _exchange(state: tl.tensor, a: tl.tensor, b: tl.tensor, active: tl.tensor) -> None:
     x = tl.load(state + a, mask=active, other=0)
     y = tl.load(state + b, mask=active, other=0)
     tl.store(state + a, y, mask=active)
     tl.store(state + b, x, mask=active)
 
 
-@triton.jit(do_not_specialize=["parity", "flip"])
-def _parity(state, parity, flip):
+@jit(do_not_specialize=["parity", "flip"])
+def _parity(state: tl.tensor, parity: tl.tensor, flip: tl.tensor) -> None:
     # Insert zero at the highest changed bit. Exactly one lane owns
     # each pair, even when the parity depends on some changed bits.
     i = tl.program_id(0) * 256 + tl.arange(0, 256)
@@ -33,8 +41,10 @@ def _parity(state, parity, flip):
     _exchange(state, a, a ^ flip, active)
 
 
-@triton.jit(do_not_specialize=["length"])
-def _involution(state, controls, targets, length):
+@jit(do_not_specialize=["length"])
+def _involution(
+    state: tl.tensor, controls: tl.tensor, targets: tl.tensor, length: tl.tensor
+) -> None:
     a = tl.program_id(0) * 256 + tl.arange(0, 256)
     b = a
     for i in range(length):

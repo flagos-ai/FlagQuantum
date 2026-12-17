@@ -45,16 +45,16 @@ def _apply_matrix(
 
 @jit
 def _apply_matrix_entries(
-    state,
-    matrix,
-    output,
-    n,
-    bits,
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    n: tl.tensor,
+    bits: tl.tensor,
     dim: tl.constexpr,
     block: tl.constexpr,
     load_state: tl.constexpr,
     wide: tl.constexpr,
-):
+) -> None:
     index = tl.program_id(0) * block + tl.arange(0, block)
     if wide:
         index = index.to(tl.int64)
@@ -84,8 +84,15 @@ def _apply_matrix_entries(
 
 @jit(do_not_specialize=["size", "first", "second"])
 def _apply_wide_small_matrix(
-    state, matrix, output, size, first, second, width: tl.constexpr, block: tl.constexpr
-):
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    size: tl.tensor,
+    first: tl.tensor,
+    second: tl.tensor,
+    width: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
     if width == 1:
         _apply_matrix_entries(
             state, matrix, output, size, (first,), 2, block, _load_state, True

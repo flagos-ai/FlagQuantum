@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import triton
 import triton.language as tl
@@ -9,9 +11,20 @@ import triton.language as tl
 from ..runtime_tile_aot import pack_factor_bits
 from ..tiles.inplace import _pack_complex, _unpack_complex
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
-def _mix_factor(real, imag, matrix, lane, shift: tl.constexpr):
+
+@jit
+def _mix_factor(
+    real: tl.tensor,
+    imag: tl.tensor,
+    matrix: tl.tensor,
+    lane: tl.tensor,
+    shift: tl.constexpr,
+) -> tuple[tl.tensor, tl.tensor]:
     row = (lane >> shift) & 3
     base = lane & ~(3 << shift)
     out_real = tl.full(real.shape, 0, tl.float32)
@@ -28,18 +41,18 @@ def _mix_factor(real, imag, matrix, lane, shift: tl.constexpr):
     return out_real, out_imag
 
 
-@triton.jit(do_not_specialize=["groups", "factor_bits", "ordered_bits"])
+@jit(do_not_specialize=["groups", "factor_bits", "ordered_bits"])
 def _apply_factor_triple(
-    state,
-    first,
-    second,
-    third,
-    output,
-    groups,
-    factor_bits,
-    ordered_bits,
+    state: tl.tensor,
+    first: tl.tensor,
+    second: tl.tensor,
+    third: tl.tensor,
+    output: tl.tensor,
+    groups: tl.tensor,
+    factor_bits: tl.tensor,
+    ordered_bits: tl.tensor,
     block: tl.constexpr,
-):
+) -> None:
     group = tl.program_id(0).to(tl.int64) * block + tl.arange(0, block)
     valid = group < groups
     base = group

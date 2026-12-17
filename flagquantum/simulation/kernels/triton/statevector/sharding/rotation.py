@@ -11,10 +11,12 @@ def rotate_shard(
     state: torch.Tensor,
     gates: tuple[tuple[int, torch.Tensor], ...],
     *,
-    permutation: tuple[
-        torch.Tensor, torch.Tensor, tuple[int, ...], tuple[int, ...], torch.Tensor
-    ]
-    | None = None,
+    permutation: (
+        tuple[
+            torch.Tensor, torch.Tensor, tuple[int, ...], tuple[int, ...], torch.Tensor
+        ]
+        | None
+    ) = None,
 ) -> torch.Tensor:
     """Apply disjoint matrices using local, least-significant-bit positions."""
     width = len(gates)
@@ -55,9 +57,12 @@ def rotate_shard(
         controls, targets, c, t, output = permutation
         columns = list(_inverse_columns(tuple(bits), c, t))
         length = len(c)
+    from ..aot.catalog import artifact_kind
     from .aot import launch
 
-    kind = f"shard-gather{width}" if permutation is not None else f"shard-rotate{width}"
+    kind = artifact_kind(
+        f"shard-gather{width}" if permutation is not None else f"shard-rotate{width}"
+    )
     tensors = (
         state,
         *matrices,

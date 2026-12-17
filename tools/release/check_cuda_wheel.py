@@ -13,7 +13,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-from flagquantum.simulation.kernels.triton.statevector.aot import catalog
+from flagquantum.simulation.kernels.triton.statevector.aot import catalog, validation
+from flagquantum.simulation.kernels.triton.statevector.sharding import aot as shard_aot
 
 
 def check_fusion(options: fq.ExecutionOptions) -> None:
@@ -73,24 +74,24 @@ def main() -> None:
     # Cross-compiled binaries cannot execute on the build host. Verify that
     # both targets package the same kernel sources and the expected ABI.
     directory = Path(aot.__file__).with_name("_cuda_aot")
-    index = aot._bundled_index(directory)
+    index = validation._bundled_index(directory)
     if not index:
         raise RuntimeError("Missing packaged CUDA manifest index")
     for kind in catalog._ARTIFACTS:
         for target in (90,) if kind in catalog._HOPPER_ONLY else (80, 90):
-            name = aot._artifact_name(kind, target)
+            name = validation._artifact_name(kind, target)
             if index.get(name) != json.loads((directory / f"{name}.json").read_bytes()):
                 raise RuntimeError(f"Stale packaged CUDA manifest for {name}")
         if kind in catalog._HOPPER_ONLY:
-            if not aot._source_binary(directory, kind, 90):
+            if not validation._source_binary(directory, kind, 90):
                 raise RuntimeError(f"Missing or invalid SM90 artifact for {kind}")
             continue
         manifest = json.loads(
-            (directory / f"{aot._artifact_name(kind, 80)}.json").read_text()
+            (directory / f"{validation._artifact_name(kind, 80)}.json").read_text()
         )
         source_file = "source_sha256" in manifest
         source = manifest["source_sha256" if source_file else "source_key"]
-        if not aot._read_binary(
+        if not validation._read_binary(
             directory, source, kind=kind, source_file=source_file, arch=90
         ):
             raise RuntimeError(f"Missing or invalid SM90 artifact for {kind}")
@@ -105,7 +106,9 @@ def main() -> None:
     for kind, (_, _, _, width) in catalog._ARTIFACTS.items():
         if kind in wide or kind in catalog._HOPPER_ONLY:
             continue
-        if kind in ("product-prefix", "wide-product-prefix"):
+        if kind in catalog.SHARD_ABI:
+            function = shard_aot.function(device, kind)
+        elif kind in ("product-prefix", "wide-product-prefix"):
             function = aot.indexed_product_aot_function(
                 device, wide=kind.startswith("wide")
             )

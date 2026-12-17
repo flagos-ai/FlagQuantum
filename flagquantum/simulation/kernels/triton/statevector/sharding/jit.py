@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
-import triton
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
 from ..factors.quad import _mix_quad_row
 from ..program import _mix_pair
 from ..tiles.inplace import _pack_complex, _unpack_complex
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
-def _columns(x, rows: tl.constexpr, block: tl.constexpr):
+
+@jit
+def _columns(
+    x: tl.tensor, rows: tl.constexpr, block: tl.constexpr
+) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
     x = x.reshape((rows, 4, block)).permute((0, 2, 1)).reshape((rows, block, 2, 2))
     even, odd = tl.split(x)
     a, c = tl.split(even)
@@ -19,14 +27,30 @@ def _columns(x, rows: tl.constexpr, block: tl.constexpr):
     return a, b, c, d
 
 
-@triton.jit
-def _cycle(a, b, c, d, rows: tl.constexpr, block: tl.constexpr):
+@jit
+def _cycle(
+    a: tl.tensor,
+    b: tl.tensor,
+    c: tl.tensor,
+    d: tl.tensor,
+    rows: tl.constexpr,
+    block: tl.constexpr,
+) -> tl.tensor:
     x = tl.join(tl.join(a, c), tl.join(b, d))
     return x.reshape((rows, block, 4)).permute((2, 0, 1)).reshape((rows * 4, block))
 
 
-@triton.jit(do_not_specialize=["lo", "hi", "slo", "shi"])
-def _tile(state, matrices, lo, hi, slo, shi, width: tl.constexpr, block: tl.constexpr):
+@jit(do_not_specialize=["lo", "hi", "slo", "shi"])
+def _tile(
+    state: tl.tensor,
+    matrices: tl.tensor,
+    lo: tl.tensor,
+    hi: tl.tensor,
+    slo: tl.tensor,
+    shi: tl.tensor,
+    width: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
     base = tl.program_id(0) * block + tl.arange(0, block)
     lanes = tl.arange(0, 1 << width)
     offsets = tl.full((1 << width,), 0, tl.int32)
@@ -64,31 +88,29 @@ def _tile(state, matrices, lo, hi, slo, shi, width: tl.constexpr, block: tl.cons
     tl.store(state + address, _pack_complex(real, imag))
 
 
-@triton.jit(
-    do_not_specialize=["b0", "b1", "b2", "b3", "length", "x0", "x1", "x2", "x3"]
-)
+@jit(do_not_specialize=["b0", "b1", "b2", "b3", "length", "x0", "x1", "x2", "x3"])
 def _rotate(
-    state,
-    m0,
-    m1,
-    m2,
-    m3,
-    b0,
-    b1,
-    b2,
-    b3,
+    state: tl.tensor,
+    m0: tl.tensor,
+    m1: tl.tensor,
+    m2: tl.tensor,
+    m3: tl.tensor,
+    b0: tl.tensor,
+    b1: tl.tensor,
+    b2: tl.tensor,
+    b3: tl.tensor,
     width: tl.constexpr,
     block: tl.constexpr,
-    destination,
-    controls,
-    targets,
-    length,
-    x0,
-    x1,
-    x2,
-    x3,
+    destination: tl.tensor,
+    controls: tl.tensor,
+    targets: tl.tensor,
+    length: tl.tensor,
+    x0: tl.tensor,
+    x1: tl.tensor,
+    x2: tl.tensor,
+    x3: tl.tensor,
     gather: tl.constexpr,
-):
+) -> None:
     state = state.to(tl.pointer_type(tl.uint64))
     bits = (b0, b1, b2, b3)
     matrices = (m0, m1, m2, m3)
@@ -108,9 +130,9 @@ def _rotate(
             target = tl.load(targets + length - 1 - k)
             source_base = source_base ^ (((source_base >> control) & 1) << target)
     columns = (x0, x1, x2, x3)
-    real = ()
-    imag = ()
-    addresses = ()
+    real = ()  # type: tuple[tl.tensor, ...]
+    imag = ()  # type: tuple[tl.tensor, ...]
+    addresses = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(1 << width):
         offset = base
         for j in tl.static_range(width):
@@ -128,10 +150,10 @@ def _rotate(
     # Move the processed low bit to the high position after each butterfly.
     # After width rotations the register order again matches addresses.
     for j in tl.static_range(width):
-        lr = ()
-        li = ()
-        hr = ()
-        hi = ()
+        lr = ()  # type: tuple[tl.tensor, ...]
+        li = ()  # type: tuple[tl.tensor, ...]
+        hr = ()  # type: tuple[tl.tensor, ...]
+        hi = ()  # type: tuple[tl.tensor, ...]
         for i in tl.static_range(1 << (width - 1)):
             ar, ai, br, bi = _mix_pair(
                 real[2 * i], imag[2 * i], real[2 * i + 1], imag[2 * i + 1], matrices[j]
@@ -147,22 +169,22 @@ def _rotate(
         tl.store(out + addresses[i], _pack_complex(real[i], imag[i]))
 
 
-@triton.jit(do_not_specialize=["b0", "b1", "b2", "b3", "s0", "s1", "s2", "s3"])
+@jit(do_not_specialize=["b0", "b1", "b2", "b3", "s0", "s1", "s2", "s3"])
 def _layer_word(
-    state,
-    matrices,
-    b0,
-    b1,
-    b2,
-    b3,
-    s0,
-    s1,
-    s2,
-    s3,
+    state: tl.tensor,
+    matrices: tl.tensor,
+    b0: tl.tensor,
+    b1: tl.tensor,
+    b2: tl.tensor,
+    b3: tl.tensor,
+    s0: tl.tensor,
+    s1: tl.tensor,
+    s2: tl.tensor,
+    s3: tl.tensor,
     width: tl.constexpr,
     ops: tl.constexpr,
     block: tl.constexpr,
-):
+) -> None:
     state = state.to(tl.pointer_type(tl.uint64))
     bits = (b0, b1, b2, b3)
     ascending = (s0, s1, s2, s3)
@@ -170,9 +192,9 @@ def _layer_word(
     for j in tl.static_range(width):
         mask = (1 << ascending[j]) - 1
         base = (base & mask) | ((base & ~mask) << 1)
-    real = ()
-    imag = ()
-    addresses = ()
+    real = ()  # type: tuple[tl.tensor, ...]
+    imag = ()  # type: tuple[tl.tensor, ...]
+    addresses = ()  # type: tuple[tl.tensor, ...]
     for lane in tl.static_range(1 << width):
         address = base
         for j in tl.static_range(width):
@@ -183,8 +205,8 @@ def _layer_word(
         addresses += (address,)
     # CX permutations are already folded into each butterfly's inputs.
     for step in tl.static_range(len(ops) - 1):
-        nr = ()
-        ni = ()
+        nr = ()  # type: tuple[tl.tensor, ...]
+        ni = ()  # type: tuple[tl.tensor, ...]
         for k in tl.static_range(0, 1 << width, 2):
             ar, ai, br, bi = _mix_pair(
                 real[ops[step][k]],

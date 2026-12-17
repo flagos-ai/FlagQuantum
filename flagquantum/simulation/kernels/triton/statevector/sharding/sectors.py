@@ -1,21 +1,29 @@
 """Copy one wave of disjoint joint-exchange sectors in a single launch."""
 
-import triton
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit(do_not_specialize=["log_size", "patterns", "high", "middle", "low"])
+
+@jit(do_not_specialize=["log_size", "patterns", "high", "middle", "low"])
 def _move_sectors(
-    state,
-    staging,
-    log_size,
-    patterns,
-    high,
-    middle,
-    low,
+    state: tl.tensor,
+    staging: tl.tensor,
+    log_size: tl.tensor,
+    patterns: tl.tensor,
+    high: tl.tensor,
+    middle: tl.tensor,
+    low: tl.tensor,
     width: tl.constexpr,
     pack: tl.constexpr,
-):
+) -> None:
     # One CTA stays inside a single power-of-two sector. Insert the
     # selected bits from least to most significant to keep free bits ordered.
     offset = tl.program_id(0) * 256 + tl.arange(0, 256)

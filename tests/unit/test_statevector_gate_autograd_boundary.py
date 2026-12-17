@@ -8,6 +8,11 @@ from types import ModuleType
 import pytest
 import torch
 
+from flagquantum.simulation.kernels.triton.statevector import FLAT_LOCAL_MAX_AMPLITUDES
+from flagquantum.simulation.kernels.triton.statevector._flat import (
+    _require_flat_local_address,
+)
+
 pytestmark = pytest.mark.unit
 
 
@@ -116,21 +121,21 @@ def _oversized_state(amplitudes: int) -> torch.Tensor:
 
 
 def test_the_flat_local_address_contract_is_inclusive(gate_module: ModuleType) -> None:
-    limit = gate_module.FLAT_LOCAL_MAX_AMPLITUDES
+    limit = FLAT_LOCAL_MAX_AMPLITUDES
 
-    gate_module._require_flat_local_address(_oversized_state(limit))
+    _require_flat_local_address(_oversized_state(limit))
 
 
 def test_the_flat_local_address_contract_names_the_rejected_size(
     gate_module: ModuleType,
 ) -> None:
-    limit = gate_module.FLAT_LOCAL_MAX_AMPLITUDES
+    limit = FLAT_LOCAL_MAX_AMPLITUDES
     state = _oversized_state(limit + 1)
 
     with pytest.raises(
         ValueError, match=f"at most {limit} amplitudes, got {limit + 1}"
     ):
-        gate_module._require_flat_local_address(state)
+        _require_flat_local_address(state)
 
 
 def test_a_launcher_refuses_an_unaddressable_state_before_any_device_check(
@@ -138,7 +143,7 @@ def test_a_launcher_refuses_an_unaddressable_state_before_any_device_check(
 ) -> None:
     """The defect is an addressing overflow, so it must be refused, not attempted."""
 
-    limit = gate_module.FLAT_LOCAL_MAX_AMPLITUDES
+    limit = FLAT_LOCAL_MAX_AMPLITUDES
     state = _oversized_state(limit + 1)
     matrix = torch.eye(2, dtype=torch.complex64)
 

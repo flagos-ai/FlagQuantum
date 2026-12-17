@@ -13,7 +13,7 @@ import pytest
 import torch
 
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-from flagquantum.simulation.kernels.triton.statevector.aot import catalog
+from flagquantum.simulation.kernels.triton.statevector.aot import catalog, validation
 
 pytestmark = pytest.mark.unit
 DEVICE = torch.device("cuda:0")
@@ -21,10 +21,10 @@ DEVICE = torch.device("cuda:0")
 
 def _write(directory, kind):
     binary = kind.encode()
-    name = aot._artifact_name(kind, 90)
-    digest = aot._source_digest(kind)
+    name = validation._artifact_name(kind, 90)
+    digest = validation._source_digest(kind)
     assert digest is not None
-    metadata = aot._identity(digest, kind=kind, source_file=True, arch=90)
+    metadata = validation._identity(digest, kind=kind, source_file=True, arch=90)
     metadata["sha256"] = hashlib.sha256(binary).hexdigest()
     (directory / f"{name}.json").write_text(json.dumps(metadata))
     (directory / f"{name}.cubin").write_bytes(binary)
@@ -69,7 +69,9 @@ def test_live_hooks_and_invalid_binaries_do_not_take_shortcut(
     for kind in ("factor-quad", "product-expansion"):
         _write(offline, kind)
         if not loaded:
-            (offline / f"{aot._artifact_name(kind, 90)}.cubin").write_bytes(b"changed")
+            (offline / f"{validation._artifact_name(kind, 90)}.cubin").write_bytes(
+                b"changed"
+            )
     monkeypatch.setattr(aot, "_can_skip_triton_import", lambda: not loaded)
     monkeypatch.setattr(aot, "_triton_allows_aot", lambda: False)
     assert aot.wide_matrix_aot_functions(DEVICE, ("factor-quad",)) is None
@@ -79,15 +81,15 @@ def test_live_hooks_and_invalid_binaries_do_not_take_shortcut(
 def test_catalog_sources_resolve_in_the_kernel_package() -> None:
     """Every source-verified artifact must include its packaged JIT dependencies."""
     for kind in (*catalog._SOURCE_FILES, "matrix1", "matrix2"):
-        assert aot._source_digest.__wrapped__(kind) is not None, kind
+        assert validation._source_digest.__wrapped__(kind) is not None, kind
 
 
 def test_nested_phase_source_invalidation(tmp_path, monkeypatch):
-    monkeypatch.setattr(aot, "__file__", str(tmp_path / "runtime_tile_aot.py"))
+    monkeypatch.setattr(validation, "__file__", str(tmp_path / "aot/validation.py"))
     for name in ("tiles/layers", "factors/quad", "tiles/inplace"):
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / f"{name}.py").write_text(name)
-    digest = aot._source_digest.__wrapped__
+    digest = validation._source_digest.__wrapped__
     before = digest("staggered")
     assert before is not None
     (tmp_path / "tiles/inplace.py").write_text("changed")
@@ -104,7 +106,7 @@ def test_packaged_wide_launch_without_triton_import():
     arch = aot._device_arch(DEVICE)
     root = aot._artifact_directory(os.environ["FQ_TRITON_AOT_DIRECTORY"])
     if arch is None or any(
-        aot._source_binary(root, k, arch) is None
+        validation._source_binary(root, k, arch) is None
         for k in (*catalog.wide_artifact_kinds(arch), "product-expansion")
     ):
         pytest.skip("requires source-verified offline kernels")
@@ -112,7 +114,7 @@ def test_packaged_wide_launch_without_triton_import():
         import sys
         import torch
         from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-        from flagquantum.simulation.kernels.triton.statevector.aot import catalog
+        from flagquantum.simulation.kernels.triton.statevector.aot import catalog, validation
         device=torch.device("cuda:0")
         kinds=catalog.wide_artifact_kinds(aot._device_arch(device))
         funcs=aot.wide_matrix_aot_functions(device,kinds)
@@ -199,7 +201,7 @@ def test_ampere_public_run_with_empty_cache(tmp_path):
         pytest.skip("requires the A100-SXM4-40GB profile")
     root = aot._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
     if any(
-        aot._source_binary(root, kind, 80) is None
+        validation._source_binary(root, kind, 80) is None
         for kind in catalog.wide_artifact_kinds(80)
     ):
         pytest.skip("requires the source-verified SM80 bundle")
@@ -248,10 +250,10 @@ def test_ampere_public_run_with_empty_cache(tmp_path):
     "damage", ["none", "binary", "abi", "source", "index", "missing"]
 )
 def test_bundled_index_checks_each_kernel(tmp_path, monkeypatch, damage):
-    monkeypatch.setattr(aot, "_artifact_directory", lambda _: tmp_path)
+    monkeypatch.setattr(validation, "_artifact_directory", lambda _: tmp_path)
     kind = "matrix1"
     _write(tmp_path, kind)
-    name = aot._artifact_name(kind, 90)
+    name = validation._artifact_name(kind, 90)
     sidecar = tmp_path / f"{name}.json"
     row = json.loads(sidecar.read_text())
     if damage == "binary":
@@ -266,16 +268,16 @@ def test_bundled_index_checks_each_kernel(tmp_path, monkeypatch, damage):
     )
     if damage == "none":
         sidecar.unlink()
-        assert aot._artifact_present(tmp_path, name)
-        assert aot._source_binary(tmp_path, kind, 90) == kind.encode()
+        assert validation._artifact_present(tmp_path, name)
+        assert validation._source_binary(tmp_path, kind, 90) == kind.encode()
     else:
-        assert aot._source_binary(tmp_path, kind, 90) is None
+        assert validation._source_binary(tmp_path, kind, 90) is None
 
 
 def test_external_artifacts_keep_sidecar_checks(tmp_path):
     _write(tmp_path, "matrix1")
     (tmp_path / "index-v1.json").write_text("{}")
-    assert aot._source_binary(tmp_path, "matrix1", 90) == b"matrix1"
+    assert validation._source_binary(tmp_path, "matrix1", 90) == b"matrix1"
 
 
 def test_matrix_cache_keeps_launch_conditions_live(offline, monkeypatch):

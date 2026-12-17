@@ -696,7 +696,7 @@ def test_bridge_uses_live_artifacts_and_costs(monkeypatch):
 def test_bridge_rejects_out_of_range_and_unrelated_bits():
     import torch
 
-    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+    from flagquantum.simulation.kernels.triton.statevector.aot.launch import (
         _bridge_operands,
     )
 

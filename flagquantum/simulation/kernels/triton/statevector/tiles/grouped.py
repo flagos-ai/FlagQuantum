@@ -2,23 +2,29 @@
 
 from __future__ import annotations
 
-import triton
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
 from .inplace import _pack_complex, _unpack_complex
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit(do_not_specialize=["groups", "first", "second"])
+
+@jit(do_not_specialize=["groups", "first", "second"])
 def apply_grouped_matrix(
-    state,
-    matrix,
-    output,
-    groups,
-    first,
-    second,
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    groups: tl.tensor,
+    first: tl.tensor,
+    second: tl.tensor,
     block: tl.constexpr,
     wide: tl.constexpr,
-):
+) -> None:
     group = tl.program_id(0) * block + tl.arange(0, block)
     if wide:
         group = group.to(tl.int64)
@@ -31,9 +37,9 @@ def apply_grouped_matrix(
         mask = (1 << bit) - 1
         base = (base & mask) | ((base & ~mask) << 1)
 
-    real = ()
-    imag = ()
-    positions = ()
+    real = ()  # type: tuple[tl.tensor, ...]
+    imag = ()  # type: tuple[tl.tensor, ...]
+    positions = ()  # type: tuple[tl.tensor, ...]
     for lane in tl.static_range(4):
         index = base | (((lane >> 1) & 1) << first) | ((lane & 1) << second)
         ar, ai = _unpack_complex(tl.load(state + index, valid, 0))

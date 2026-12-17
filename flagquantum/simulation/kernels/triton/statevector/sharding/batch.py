@@ -6,7 +6,7 @@ import ctypes as ct
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
-from .. import runtime_tile_aot as aot
+from ..aot import catalog, launch
 
 if TYPE_CHECKING:
     import torch
@@ -33,7 +33,7 @@ class Batch:
         self.valid = True
         self.half_prefix = 0
 
-    def launch_grid(self, kind: aot.ArtifactKind, grid: int) -> int:
+    def launch_grid(self, kind: catalog.ArtifactKind, grid: int) -> int:
         """Only program zero owns the initial nonzero amplitude.
 
         Other programs map all-zero groups to zero for finite local products.
@@ -51,7 +51,7 @@ class Batch:
     def append(
         self,
         fn: ct.c_void_p,
-        kind: aot.ArtifactKind,
+        kind: catalog.ArtifactKind,
         tensors: tuple[torch.Tensor, ...],
         scalars: tuple[int, ...],
         grid: int,
@@ -62,7 +62,7 @@ class Batch:
             self.valid = False
             return
         self.out_of_place = out
-        slots = []
+        slots: list[ct.c_uint64 | ct.c_int32] = []
         src = tensors[0].data_ptr()
         dst = tensors[1 if kind == "shard-network" else 5].data_ptr() if out else None
         for tensor in tensors:
@@ -100,14 +100,14 @@ class Batch:
             high = (scalars[2 + (width - 1) // 4] >> (5 * ((width - 1) % 4))) & 31
             if high < tensors[0].numel().bit_length() - 2:
                 self.half_prefix += 1
-        self.commands.append((fn, grid, aot._FACTOR_SHARED[kind], params))
+        self.commands.append((fn, grid, catalog._FACTOR_SHARED[kind], params))
 
     def submit_half(self, half: torch.Tensor, stream: int) -> None:
         """Launch only the independent leading tiles on one shard half."""
         self.source.value = half.data_ptr()
         try:
             for fn, grid, shared, params in self.commands[: self.half_prefix]:
-                aot._submit(fn, grid // 2, aot.THREADS, shared, stream, params)
+                launch._submit(fn, grid // 2, catalog.THREADS, shared, stream, params)
         finally:
             self.source.value = 0
 
@@ -129,6 +129,6 @@ class Batch:
                 self.commands[self.half_prefix :] if skip_prefix else self.commands
             )
             for fn, grid, shared, params in commands:
-                aot._submit(fn, grid, aot.THREADS, shared, stream, params)
+                launch._submit(fn, grid, catalog.THREADS, shared, stream, params)
         finally:
             self.source.value = self.destination.value = 0

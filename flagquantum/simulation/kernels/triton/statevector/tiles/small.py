@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-import triton
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit(do_not_specialize=["size", "first_bit", "second_bit"])
+
+@jit(do_not_specialize=["size", "first_bit", "second_bit"])
 def _apply_small_matrix(
-    state,
-    matrix,
-    output,
-    size,
-    first_bit,
-    second_bit,
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    size: tl.tensor,
+    first_bit: tl.tensor,
+    second_bit: tl.tensor,
     width: tl.constexpr,
     block: tl.constexpr,
-):
+) -> None:
     index = tl.program_id(0) * block + tl.arange(0, block)
     valid = index < size
     row = (index >> first_bit) & 1

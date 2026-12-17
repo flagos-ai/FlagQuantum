@@ -31,8 +31,7 @@ def _require_cuda() -> None:
 def test_public_triton_cuda_run_loads_only_selected_executors() -> None:
     _require_cuda()
     pytest.importorskip("triton")
-    source = dedent(
-        """\
+    source = dedent("""\
         import sys
 
         import torch
@@ -56,8 +55,7 @@ def test_public_triton_cuda_run_loads_only_selected_executors() -> None:
             "statevector.local_execution",
         ):
             assert f"flagquantum.runtime.executors.{executor}" not in sys.modules
-        """
-    )
+        """)
     result = subprocess.run(
         [sys.executable, "-c", source], capture_output=True, text=True, timeout=90
     )
@@ -321,7 +319,7 @@ def test_local_cx_inplace_matches_index_reference() -> None:
 
 def test_local_cx_segment_matches_reverse_source_permutation() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         _local_cx_segment_positions,
         apply_complex64_local_cx_segment,
     )

@@ -432,8 +432,8 @@ def test_precomposed_and_gate_word_share_runtime_binary(
 def test_runtime_tile_artifact_requires_matching_source_and_integrity(
     tmp_path, kind, source_file
 ) -> None:
-    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
-        _ARTIFACTS,
+    from flagquantum.simulation.kernels.triton.statevector.aot.catalog import _ARTIFACTS
+    from flagquantum.simulation.kernels.triton.statevector.aot.validation import (
         _identity,
         _read_binary,
     )
@@ -471,8 +471,7 @@ def test_offline_small_matrices_start_without_importing_triton() -> None:
         ):
             pytest.skip("requires both source-verified SM80 matrix artifacts")
 
-    source = dedent(
-        """\
+    source = dedent("""\
         import sys
 
         import torch
@@ -485,8 +484,7 @@ def test_offline_small_matrices_start_without_importing_triton() -> None:
         expected = torch.tensor([[2**-0.5, 0, 0, 2**-0.5]], dtype=torch.complex64)
         torch.testing.assert_close(state.cpu(), expected)
         assert "triton" not in sys.modules
-        """
-    )
+        """)
     result = subprocess.run(
         [sys.executable, "-c", source], capture_output=True, text=True, timeout=90
     )
@@ -711,9 +709,7 @@ def test_cuda_aot_matches_model_and_architecture(monkeypatch, model, major, expe
 
 
 def test_cuda_aot_rejects_cross_architecture_manifest(tmp_path):
-    from flagquantum.simulation.kernels.triton.statevector import (
-        runtime_tile_aot as aot,
-    )
+    from flagquantum.simulation.kernels.triton.statevector.aot import validation as aot
 
     binary = b"test"
     manifest = {

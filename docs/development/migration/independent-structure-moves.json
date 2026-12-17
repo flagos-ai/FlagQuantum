@@ -796,18 +796,48 @@
         "_launch_cx_sequence",
         "_launch_single_qubit_matrix",
         "_launch_single_qubit_matrix_backward",
+        "cx_sequence",
+        "ry_rz_pair",
+        "single_qubit_matrix"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "internal path removed; consumers use authoritative owner"
+    },
+    {
+      "group": "kernels",
+      "old": "flagquantum/kernels/triton/statevector_gates.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/_flat.py",
+      "symbols": [
+        "_require_flat_local_address"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "internal path removed; consumers use authoritative owner"
+    },
+    {
+      "group": "kernels",
+      "old": "flagquantum/kernels/triton/statevector_gates.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/sharding/control.py",
+      "symbols": [
         "_local_cx_segment_positions",
-        "_require_flat_local_address",
-        "apply_complex64_local_1q",
-        "apply_complex64_local_2q",
         "apply_complex64_local_cx_inplace",
         "apply_complex64_local_cx_segment",
-        "apply_complex64_transpose_1q_inplace",
-        "cx_sequence",
         "pack_complex64_control_one",
-        "ry_rz_pair",
-        "single_qubit_matrix",
         "unpack_complex64_control_one"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "internal path removed; consumers use authoritative owner"
+    },
+    {
+      "group": "kernels",
+      "old": "flagquantum/kernels/triton/statevector_gates.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/sharding/local.py",
+      "symbols": [
+        "apply_complex64_local_1q",
+        "apply_complex64_local_2q",
+        "apply_complex64_transpose_1q_inplace"
       ],
       "same_import_path": false,
       "compatibility": "none",
@@ -883,39 +913,69 @@
       "old": "flagquantum/kernels/triton/statevector_measurement.py",
       "new": "flagquantum/simulation/kernels/triton/statevector/measurement.py",
       "symbols": [
-        "_MarginalProbabilityContext",
-        "_PauliExpectationContext",
         "_ProbabilityContext",
-        "_StatevectorMarginalProbabilities",
-        "_StatevectorPauliExpectation",
         "_StatevectorProbabilities",
         "_launch_backward",
         "_launch_forward",
-        "_launch_marginal_backward",
-        "_launch_marginal_forward",
+        "_reference",
+        "_statevector_probabilities_backward_kernel",
+        "_statevector_probabilities_kernel",
+        "statevector_probabilities"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "internal path removed; consumers use authoritative owner"
+    },
+    {
+      "group": "kernels",
+      "old": "flagquantum/kernels/triton/statevector_measurement.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/readout/__init__.py",
+      "symbols": [
+        "_supported",
+        "_validate"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "internal path removed; consumers use authoritative owner"
+    },
+    {
+      "group": "kernels",
+      "old": "flagquantum/kernels/triton/statevector_measurement.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/readout/pauli.py",
+      "symbols": [
+        "_PauliExpectationContext",
+        "_StatevectorPauliExpectation",
         "_launch_pauli_backward",
         "_launch_pauli_forward",
+        "_normalize_pauli_product",
+        "_pauli_expectation_reference",
+        "_pauli_supported",
+        "_statevector_pauli_expectation_backward_kernel",
+        "_statevector_pauli_expectation_partial_kernel",
+        "_validate_pauli_state",
+        "statevector_pauli_expectation"
+      ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "internal path removed; consumers use authoritative owner"
+    },
+    {
+      "group": "kernels",
+      "old": "flagquantum/kernels/triton/statevector_measurement.py",
+      "new": "flagquantum/simulation/kernels/triton/statevector/readout/marginal.py",
+      "symbols": [
+        "_MarginalProbabilityContext",
+        "_StatevectorMarginalProbabilities",
+        "_launch_marginal_backward",
+        "_launch_marginal_forward",
         "_marginal_reference",
         "_marginal_supported",
         "_normalize_marginal_qubits",
-        "_normalize_pauli_product",
         "_pack_positions",
-        "_pauli_expectation_reference",
-        "_pauli_supported",
-        "_reference",
         "_statevector_marginal_probability_backward_kernel",
         "_statevector_marginal_probability_partial_kernel",
-        "_statevector_pauli_expectation_backward_kernel",
-        "_statevector_pauli_expectation_partial_kernel",
-        "_statevector_probabilities_backward_kernel",
-        "_statevector_probabilities_kernel",
-        "_supported",
-        "_validate",
         "_validate_marginal_state",
-        "_validate_pauli_state",
-        "statevector_marginal_probabilities",
-        "statevector_pauli_expectation",
-        "statevector_probabilities"
+        "statevector_marginal_probabilities"
       ],
       "same_import_path": false,
       "compatibility": "none",

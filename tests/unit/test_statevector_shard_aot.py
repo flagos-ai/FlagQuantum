@@ -10,7 +10,7 @@ from flagquantum.runtime.executors.statevector.sharding.execution.layers import 
     dense_word,
 )
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-from flagquantum.simulation.kernels.triton.statevector.aot import catalog
+from flagquantum.simulation.kernels.triton.statevector.aot import catalog, validation
 from flagquantum.simulation.kernels.triton.statevector.sharding import aot as shard_aot
 
 pytestmark = pytest.mark.unit
@@ -46,14 +46,14 @@ def test_dense_order_and_spectators(word):
 
 @pytest.mark.parametrize("kind", tuple(catalog.SHARD_ABI))
 def test_manifest_and_binary_must_match(tmp_path, kind):
-    name = aot._artifact_name(kind, 80)
-    digest = aot._source_digest(kind)
+    name = validation._artifact_name(kind, 80)
+    digest = validation._source_digest(kind)
     assert digest
-    manifest = aot._identity(digest, arch=80, kind=kind, source_file=True)
+    manifest = validation._identity(digest, arch=80, kind=kind, source_file=True)
     manifest["sha256"] = hashlib.sha256(b"good").hexdigest()
     (tmp_path / f"{name}.json").write_text(json.dumps(manifest))
     (tmp_path / f"{name}.cubin").write_bytes(b"corrupt")
-    assert aot._source_binary(tmp_path, kind, 80) is None
+    assert validation._source_binary(tmp_path, kind, 80) is None
 
 
 def test_next_sweep_rechecks_policy(monkeypatch):
@@ -151,9 +151,12 @@ def test_partial_bridge_matches_unpadded_product(mask):
     bits = (9, 1, 4, 2, 7, 10, 6, 3)
     neutral = torch.eye(4, dtype=state.dtype, device=device)
     matrices = tuple(
-        neutral
-        if mask & (1 << i)
-        else torch.randn((4, 4), dtype=state.dtype, device=device, generator=gen) / 2
+        (
+            neutral
+            if mask & (1 << i)
+            else torch.randn((4, 4), dtype=state.dtype, device=device, generator=gen)
+            / 2
+        )
         for i in range(6)
     )
     reference = state.clone()

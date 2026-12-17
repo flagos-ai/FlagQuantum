@@ -1,29 +1,37 @@
 """Apply two independent four-qubit paths in one state pass."""
 
-import triton
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
 from ..tiles.inplace import _pack_complex, _unpack_complex
 from .quad import _mix_quad_factor, _swap_nibbles
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit(do_not_specialize=["bits_low", "bits_high", "order_low", "order_high"])
+
+@jit(do_not_specialize=["bits_low", "bits_high", "order_low", "order_high"])
 def _apply_factor_bridge(
-    state,
-    first,
-    second,
-    third,
-    fourth,
-    fifth,
-    sixth,
-    output,
-    bits_low,
-    bits_high,
-    order_low,
-    order_high,
+    state: tl.tensor,
+    first: tl.tensor,
+    second: tl.tensor,
+    third: tl.tensor,
+    fourth: tl.tensor,
+    fifth: tl.tensor,
+    sixth: tl.tensor,
+    output: tl.tensor,
+    bits_low: tl.tensor,
+    bits_high: tl.tensor,
+    order_low: tl.tensor,
+    order_high: tl.tensor,
     block: tl.constexpr,
     omitted: tl.constexpr = 0,
-):
+) -> None:
     # Outer pairs AB and CD precede BC in each four-qubit group.
     # Swapping nibbles brings the second group into the same lane layout.
     base = tl.program_id(0) * block + tl.arange(0, block)

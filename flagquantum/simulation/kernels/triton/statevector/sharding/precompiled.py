@@ -1,6 +1,9 @@
 """Fixed ABIs for sharded Triton forward passes. Gate parameters stay live."""
 
-import triton
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
 from ..gate_jit import (
@@ -11,26 +14,48 @@ from ..gate_jit import (
 from ..tiles.inplace import _pack_complex, _unpack_complex
 from .jit import _rotate
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit(do_not_specialize=["size", "bit"])
-def _single(state, matrix, size, bit):
+
+@jit(do_not_specialize=["size", "bit"])
+def _single(
+    state: tl.tensor, matrix: tl.tensor, size: tl.tensor, bit: tl.tensor
+) -> None:
     _complex64_local_1q_kernel(state, matrix, state, size // 2, 1, size, bit, 256)
 
 
-@triton.jit(do_not_specialize=["size", "bit", "value"])
-def _transpose(state, received, matrix, size, bit, value):
+@jit(do_not_specialize=["size", "bit", "value"])
+def _transpose(
+    state: tl.tensor,
+    received: tl.tensor,
+    matrix: tl.tensor,
+    size: tl.tensor,
+    bit: tl.tensor,
+    value: tl.tensor,
+) -> None:
     _complex64_transpose_1q_kernel(
         state, received, matrix, size // 2, 1, size, bit, value, 256
     )
 
 
-@triton.jit(do_not_specialize=["size", "control", "target"])
-def _cx(state, size, control, target):
+@jit(do_not_specialize=["size", "control", "target"])
+def _cx(
+    state: tl.tensor, size: tl.tensor, control: tl.tensor, target: tl.tensor
+) -> None:
     _complex64_local_cx_kernel(state, size // 2, 1, size, control, target, 256)
 
 
-@triton.jit(do_not_specialize=["length"])
-def _network(state, output, controls, targets, length):
+@jit(do_not_specialize=["length"])
+def _network(
+    state: tl.tensor,
+    output: tl.tensor,
+    controls: tl.tensor,
+    targets: tl.tensor,
+    length: tl.tensor,
+) -> None:
     dst = tl.program_id(0) * 256 + tl.arange(0, 256)
     src = dst
     for i in range(length):
@@ -40,30 +65,28 @@ def _network(state, output, controls, targets, length):
     tl.store(output + dst, tl.load(state + src))
 
 
-@triton.jit(
-    do_not_specialize=["b0", "b1", "b2", "b3", "length", "x0", "x1", "x2", "x3"]
-)
+@jit(do_not_specialize=["b0", "b1", "b2", "b3", "length", "x0", "x1", "x2", "x3"])
 def _rotations(
-    state,
-    m0,
-    m1,
-    m2,
-    m3,
-    output,
-    controls,
-    targets,
-    b0,
-    b1,
-    b2,
-    b3,
-    length,
-    x0,
-    x1,
-    x2,
-    x3,
+    state: tl.tensor,
+    m0: tl.tensor,
+    m1: tl.tensor,
+    m2: tl.tensor,
+    m3: tl.tensor,
+    output: tl.tensor,
+    controls: tl.tensor,
+    targets: tl.tensor,
+    b0: tl.tensor,
+    b1: tl.tensor,
+    b2: tl.tensor,
+    b3: tl.tensor,
+    length: tl.tensor,
+    x0: tl.tensor,
+    x1: tl.tensor,
+    x2: tl.tensor,
+    x3: tl.tensor,
     width: tl.constexpr,
     gather: tl.constexpr,
-):
+) -> None:
     _rotate(
         state,
         m0,
@@ -88,8 +111,10 @@ def _rotations(
     )
 
 
-@triton.jit(do_not_specialize=["bits", "ordered"])
-def _dense_word(state, matrix, bits, ordered):
+@jit(do_not_specialize=["bits", "ordered"])
+def _dense_word(
+    state: tl.tensor, matrix: tl.tensor, bits: tl.tensor, ordered: tl.tensor
+) -> None:
     # The host supplies one exact 16 by 16 product, regardless of gate order.
     group = tl.program_id(0) * 64 + tl.arange(0, 64)
     lanes = tl.arange(0, 16)

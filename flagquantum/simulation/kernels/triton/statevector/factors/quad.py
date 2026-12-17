@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import triton
 import triton.language as tl
@@ -10,9 +12,16 @@ from ..aot.catalog import FACTOR_QUAD_BLOCK
 from ..runtime_tile_aot import pack_quad_bits
 from ..tiles.inplace import _pack_complex, _unpack_complex
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
-def _factor_columns(value, shift: tl.constexpr, block: tl.constexpr):
+
+@jit
+def _factor_columns(
+    value: tl.tensor, shift: tl.constexpr, block: tl.constexpr
+) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
     outer: tl.constexpr = 1 << (6 - shift)
     inner: tl.constexpr = 1 << shift
     value = value.reshape((outer, 4, inner, block)).permute((0, 2, 3, 1))
@@ -22,8 +31,14 @@ def _factor_columns(value, shift: tl.constexpr, block: tl.constexpr):
     return zero, one, two, three
 
 
-@triton.jit
-def _mix_quad_row(matrix, row: tl.constexpr, real, imag, chained: tl.constexpr):
+@jit
+def _mix_quad_row(
+    matrix: tl.tensor,
+    row: tl.constexpr,
+    real: tl.tensor,
+    imag: tl.tensor,
+    chained: tl.constexpr,
+) -> tuple[tl.tensor, tl.tensor]:
     out_real = tl.full(real[0].shape, 0, tl.float32)
     out_imag = tl.full(imag[0].shape, 0, tl.float32)
     for column in tl.static_range(4):
@@ -39,8 +54,15 @@ def _mix_quad_row(matrix, row: tl.constexpr, real, imag, chained: tl.constexpr):
     return out_real, out_imag
 
 
-@triton.jit
-def _restore_factor(zero, one, two, three, shift: tl.constexpr, block: tl.constexpr):
+@jit
+def _restore_factor(
+    zero: tl.tensor,
+    one: tl.tensor,
+    two: tl.tensor,
+    three: tl.tensor,
+    shift: tl.constexpr,
+    block: tl.constexpr,
+) -> tl.tensor:
     outer: tl.constexpr = 1 << (6 - shift)
     inner: tl.constexpr = 1 << shift
     values = tl.join(tl.join(zero, two), tl.join(one, three))
@@ -48,15 +70,15 @@ def _restore_factor(zero, one, two, three, shift: tl.constexpr, block: tl.conste
     return values.reshape((256, block))
 
 
-@triton.jit
+@jit
 def _mix_quad_factor(
-    real,
-    imag,
-    matrix,
+    real: tl.tensor,
+    imag: tl.tensor,
+    matrix: tl.tensor,
     shift: tl.constexpr,
     block: tl.constexpr,
     chained: tl.constexpr = False,
-):
+) -> tuple[tl.tensor, tl.tensor]:
     real = _factor_columns(real, shift, block)
     imag = _factor_columns(imag, shift, block)
     real_0, imag_0 = _mix_quad_row(matrix, 0, real, imag, chained)
@@ -69,29 +91,27 @@ def _mix_quad_factor(
     )
 
 
-@triton.jit
-def _swap_nibbles(value, block: tl.constexpr):
+@jit
+def _swap_nibbles(value: tl.tensor, block: tl.constexpr) -> tl.tensor:
     return value.reshape((16, 16, block)).permute((1, 0, 2)).reshape((256, block))
 
 
-@triton.jit(
-    do_not_specialize=["groups", "bits_low", "bits_high", "order_low", "order_high"]
-)
+@jit(do_not_specialize=["groups", "bits_low", "bits_high", "order_low", "order_high"])
 def _apply_factor_quad(
-    state,
-    first,
-    second,
-    third,
-    fourth,
-    output,
-    groups,
-    bits_low,
-    bits_high,
-    order_low,
-    order_high,
+    state: tl.tensor,
+    first: tl.tensor,
+    second: tl.tensor,
+    third: tl.tensor,
+    fourth: tl.tensor,
+    output: tl.tensor,
+    groups: tl.tensor,
+    bits_low: tl.tensor,
+    bits_high: tl.tensor,
+    order_low: tl.tensor,
+    order_high: tl.tensor,
     block: tl.constexpr,
     hopper_tile: tl.constexpr = False,
-):
+) -> None:
     group = tl.program_id(0) * block + tl.arange(0, block)
     if hopper_tile:
         base = group

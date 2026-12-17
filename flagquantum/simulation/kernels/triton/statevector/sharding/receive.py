@@ -1,14 +1,29 @@
 """Two-rank receive fused with a one-qubit gate and a controlled bit flip."""
 
-import triton
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
 from ..program import _mix_pair
 from ..tiles.inplace import _pack_complex, _unpack_complex
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit(do_not_specialize=["half", "rank", "target"])
-def _receive_cx(state, incoming, matrix, half, rank, target):
+
+@jit(do_not_specialize=["half", "rank", "target"])
+def _receive_cx(
+    state: tl.tensor,
+    incoming: tl.tensor,
+    matrix: tl.tensor,
+    half: tl.tensor,
+    rank: tl.tensor,
+    target: tl.tensor,
+) -> None:
     # The exchanged bit is the high local bit. One lane owns both values
     # of the CX target, including both retained amplitudes before any store.
     state = state.to(tl.pointer_type(tl.uint64))
@@ -17,7 +32,7 @@ def _receive_cx(state, incoming, matrix, half, rank, target):
     mask = (1 << target) - 1
     low = (lane & mask) | ((lane & ~mask) << 1)
     high = low | (1 << target)
-    out = ()
+    out = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(2):
         pos = low | (i << target)
         keep = tl.load(state + rank * half + pos)

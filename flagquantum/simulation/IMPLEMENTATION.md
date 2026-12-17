@@ -25,10 +25,11 @@ composition, fusion, and tensor operations, including basis-bit extraction,
 global gate-basis offset expansion, compressed-to-local index expansion, and
 the rank-local PyTorch eager gate, diagonal-gate, rank-pair, and gate-basis
 block combination kernels. Neither file is a new public API.
-`../kernels/triton/statevector/gates.py` owns flat CUDA statevector kernels,
-including buffered and transpose-fused one-qubit gates, CNOT segments, and
-control-one packing/scattering used around cross-shard CX transport. Runtime
-decides when to use them and owns the transport itself.
+The [Triton statevector kernel guide](kernels/triton/statevector/README.md)
+maps the gate and measurement entry points to their implementations.
+Rank-local matrices and transposes live in `sharding/local.py`, while
+`sharding/control.py` handles CNOT segments and control-one packing.
+Runtime selects the implementation and owns cross-rank transport.
 `../kernels/triton/statevector/adjoint.py` owns local and sharded one-qubit
 adjoint/VJP CUDA kernels; Runtime retains replay, checkpointing, collectives,
 and backward-pass evidence.

@@ -192,6 +192,7 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
     )
+    from flagquantum.simulation.kernels.triton.statevector.aot import validation
     from flagquantum.simulation.kernels.triton.statevector.sharding import (
         aot as shard_aot,
     )
@@ -202,9 +203,9 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     if not shard_aot._enabled() or aot._jit_requested():
         return None
     arch = aot._device_arch(device)
-    directory = aot._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
-    if arch is None or not aot._artifact_present(
-        directory, aot._artifact_name("shard-single", arch)
+    directory = validation._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
+    if arch is None or not validation._artifact_present(
+        directory, validation._artifact_name("shard-single", arch)
     ):
         return None
     if not (aot._can_skip_triton_import() or aot._triton_allows_aot()):
@@ -305,6 +306,8 @@ def _execute(
     stream: int,
     regions: Regions | None = None,
 ) -> None:
+    from ..communication.joint import JointExchange
+
     while sweep.index < len(sweep.ir.instructions):
         if (
             regions is not None
@@ -316,13 +319,14 @@ def _execute(
                 continue
         exchange = plan.exchanges.get(sweep.index)
         step = (plan.tails if exchange else plan.steps).get(sweep.index)
-        pipelined = (
-            exchange is not None
-            and getattr(exchange, "first_half", None) is not None
+        pipelined = False
+        if (
+            isinstance(exchange, JointExchange)
+            and exchange.first_half is not None
             and step is not None
             and step.batch.half_prefix > 0
-        )
-        if pipelined:
+        ):
+            pipelined = True
             exchange.submit(sweep, batch=step.batch, stream=stream)
         elif exchange is not None and exchange.submit(sweep):
             count = exchange.consumed
@@ -351,6 +355,7 @@ def _execute(
         else:
             step.batch.submit(state, sweep.cx_segment_scratch, stream)
         if step.batch.out_of_place:
+            assert sweep.cx_segment_scratch is not None
             sweep.shard_state = replace(
                 sweep.shard_state, amplitudes=sweep.cx_segment_scratch
             )

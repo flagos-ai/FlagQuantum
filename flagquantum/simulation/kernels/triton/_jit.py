@@ -37,6 +37,26 @@ class Kernel(Protocol):
     it keeps the decorated name from being ``Any`` itself.
     """
 
+    @property
+    def cache_key(self) -> str: ...
+
+    @property
+    def pre_run_hooks(self) -> Sequence[Callable[..., Any]]: ...
+
+    def warmup(self, *args: Any, **kwargs: Any) -> Any: ...
+
+    @property
+    def device_caches(
+        self,
+    ) -> dict[int, tuple[Any, Any, Any, Any, Callable[..., Any]]]: ...
+
+    @property
+    def debug(self) -> bool | None: ...
+
+    def _pack_args(self, *args: Any) -> tuple[Any, Any, Any, Any]: ...
+
+    ASTSource: Callable[..., Any]
+
     def __getitem__(self, grid: Any, /) -> Callable[..., Any]: ...
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any: ...

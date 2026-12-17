@@ -8,6 +8,8 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from .. import runtime_tile_aot as aot
+from ..aot import catalog, validation
+from ..aot.launch import _launch
 from .batch import recording
 
 if TYPE_CHECKING:
@@ -35,17 +37,17 @@ def _function(
     device: torch.device,
     arch: int,
     context: int,
-    kind: aot.ArtifactKind,
+    kind: catalog.ArtifactKind,
 ) -> ctypes.c_void_p | None:
-    binary = aot._source_binary(directory, kind, arch)
+    binary = validation._source_binary(directory, kind, arch)
     if binary is None:
         return None
-    functions = aot._load_on_device(device, ((binary, aot._ARTIFACTS[kind][1]),))
+    functions = aot._load_on_device(device, ((binary, catalog._ARTIFACTS[kind][1]),))
     return functions[0] if functions else None
 
 
 def function(
-    device: torch.device, kind: aot.ArtifactKind, cache: Functions | None = None
+    device: torch.device, kind: catalog.ArtifactKind, cache: Functions | None = None
 ) -> ctypes.c_void_p | None:
     if cache is None:
         return _resolve(device, kind)
@@ -54,14 +56,18 @@ def function(
     return cache[kind]
 
 
-def _resolve(device: torch.device, kind: aot.ArtifactKind) -> ctypes.c_void_p | None:
+def _resolve(
+    device: torch.device, kind: catalog.ArtifactKind
+) -> ctypes.c_void_p | None:
     if device.type != "cuda" or not _enabled():
         return None
-    directory = aot._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
+    directory = validation._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
     arch = aot._device_arch(device)
     if (
         arch is None
-        or not aot._artifact_present(directory, aot._artifact_name(kind, arch))
+        or not validation._artifact_present(
+            directory, validation._artifact_name(kind, arch)
+        )
         or aot._jit_requested()
         or not (aot._can_skip_triton_import() or aot._triton_allows_aot())
     ):
@@ -73,7 +79,7 @@ def _resolve(device: torch.device, kind: aot.ArtifactKind) -> ctypes.c_void_p | 
 
 
 def launch(
-    kind: aot.ArtifactKind,
+    kind: catalog.ArtifactKind,
     tensors: tuple[torch.Tensor, ...],
     scalars: tuple[int, ...],
     grid: int,
@@ -100,13 +106,18 @@ def launch(
     if kind == "factor-bridge":
         counts = (8, 4)
     else:
-        counts = aot.SHARD_ABI[kind][-2:]
+        counts = catalog.SHARD_ABI[kind][-2:]
     if counts != (len(tensors), len(scalars)):
         raise ValueError("shard kernel argument count does not match ABI")
     if batch is not None:
         batch.append(fn, kind, tensors, scalars, grid)
-    aot._launch(
-        fn, tensors, scalars, grid, aot.THREADS, shared_bytes=aot._FACTOR_SHARED[kind]
+    _launch(
+        fn,
+        tensors,
+        scalars,
+        grid,
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
     )
     return True
 
@@ -140,12 +151,24 @@ def missing_variants(device: torch.device) -> frozenset[int]:
     arch = aot._device_arch(device)
     if arch is None or aot._jit_requested() or not _enabled():
         return frozenset(range(1, 10))
-    directory = aot._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
-    kinds = ("shard-single", *(f"shard-tile{w}" for w in range(2, 9)), "factor-bridge")
+    directory = validation._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
+    kinds: tuple[catalog.ArtifactKind, ...] = (
+        "shard-single",
+        "shard-tile2",
+        "shard-tile3",
+        "shard-tile4",
+        "shard-tile5",
+        "shard-tile6",
+        "shard-tile7",
+        "shard-tile8",
+        "factor-bridge",
+    )
     return frozenset(
         i
         for i, k in enumerate(kinds, 1)
-        if not aot._artifact_present(directory, aot._artifact_name(k, arch))
+        if not validation._artifact_present(
+            directory, validation._artifact_name(k, arch)
+        )
     )
 
 
@@ -167,12 +190,12 @@ def receive_slice(
         or incoming.numel() % 256
     ):
         raise ValueError("invalid transpose plane slice")
-    aot._launch(
+    _launch(
         fn,
         (state, incoming, matrix),
         (2 * half, bit_position, exchanged_bit_value),
         incoming.numel() // 256,
-        aot.THREADS,
+        catalog.THREADS,
     )
 
 
@@ -191,12 +214,12 @@ def receive_cx(
         or not 0 <= target < incoming.numel().bit_length() - 1
     ):
         raise ValueError("receive tile crosses a CX target")
-    aot._launch(
+    _launch(
         fn,
         (state, incoming, matrix),
         (half, rank, target),
         state.numel() // 1024,
-        aot.THREADS,
+        catalog.THREADS,
     )
 
 
@@ -210,8 +233,12 @@ def receive_joint(
 ) -> None:
     """Assemble one complete butterfly per lane from two scratch buffers."""
     size = state.numel() >> len(matrices)
-    aot._launch(
-        fn, (state, first, second, *matrices), (size, flip), size // 128, aot.THREADS
+    _launch(
+        fn,
+        (state, first, second, *matrices),
+        (size, flip),
+        size // 128,
+        catalog.THREADS,
     )
 
 
@@ -248,11 +275,15 @@ def move_joint_sectors(
         or patterns >> (3 * count)
     ):
         return False
-    kind = ("shard-sector-pack" if pack else "shard-sector-unpack") + str(width)
+    kind: catalog.ArtifactKind
+    if pack:
+        kind = "shard-sector-pack2" if width == 2 else "shard-sector-pack3"
+    else:
+        kind = "shard-sector-unpack2" if width == 2 else "shard-sector-unpack3"
     fn = function(state.device, kind, cache)
     if fn is None:
         return False
-    aot._launch(
+    _launch(
         fn,
         (state, staging),
         (
@@ -262,7 +293,7 @@ def move_joint_sectors(
             *([0] if width == 2 else []),
         ),
         staging.numel() // 256,
-        aot.THREADS,
-        shared_bytes=aot._FACTOR_SHARED[kind],
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
     )
     return True

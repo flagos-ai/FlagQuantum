@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
-import triton
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit(do_not_specialize=["low_bits"])
+
+@jit(do_not_specialize=["low_bits"])
 def _materialize_indexed_product(
-    left, right, index_map, output, low_bits, block: tl.constexpr
-):
+    left: tl.tensor,
+    right: tl.tensor,
+    index_map: tl.tensor,
+    output: tl.tensor,
+    low_bits: tl.tensor,
+    block: tl.constexpr,
+) -> None:
     index = tl.program_id(0) * block + tl.arange(0, block)
     half = 1 << low_bits
     low = tl.load(index_map + (index & (half - 1))).to(tl.uint32)
@@ -25,8 +36,14 @@ def _materialize_indexed_product(
     tl.store(output + 2 * index + 1, ar * bi + ai * br)
 
 
-@triton.jit(do_not_specialize=["low_bits"])
-def _expand_indexed_state(compact, index_map, output, low_bits, block: tl.constexpr):
+@jit(do_not_specialize=["low_bits"])
+def _expand_indexed_state(
+    compact: tl.tensor,
+    index_map: tl.tensor,
+    output: tl.tensor,
+    low_bits: tl.tensor,
+    block: tl.constexpr,
+) -> None:
     index = tl.program_id(0) * block + tl.arange(0, block)
     half = 1 << low_bits
     low = tl.load(index_map + (index & (half - 1)))
@@ -35,10 +52,15 @@ def _expand_indexed_state(compact, index_map, output, low_bits, block: tl.conste
     tl.store(output + index, amplitude, cache_modifier=".cs")
 
 
-@triton.jit(do_not_specialize=["low_bits"])
+@jit(do_not_specialize=["low_bits"])
 def _materialize_wide_indexed_product(
-    left, right, index_map, output, low_bits, block: tl.constexpr
-):
+    left: tl.tensor,
+    right: tl.tensor,
+    index_map: tl.tensor,
+    output: tl.tensor,
+    low_bits: tl.tensor,
+    block: tl.constexpr,
+) -> None:
     index = tl.program_id(0) * block + tl.arange(0, block)
     half = 1 << low_bits
     low = tl.load(index_map + (index & (half - 1))).to(tl.uint32)

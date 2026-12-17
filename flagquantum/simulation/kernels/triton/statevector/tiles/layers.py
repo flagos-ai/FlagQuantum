@@ -1,19 +1,37 @@
 """Packed complex64 state passes for commuting phases and adjacent factors."""
 
-import triton
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
 from ..factors.quad import _mix_quad_factor
 from .inplace import _pack_complex, _unpack_complex
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
-def _multiply(ar, ai, br, bi):
+
+@jit
+def _multiply(
+    ar: tl.tensor, ai: tl.tensor, br: tl.tensor, bi: tl.tensor
+) -> tuple[tl.tensor, tl.tensor]:
     return ar * br - ai * bi, ar * bi + ai * br
 
 
-@triton.jit(do_not_specialize=["bit", "split"])
-def _phase_rotation(state, tables, matrix, output, bit, split, block: tl.constexpr):
+@jit(do_not_specialize=["bit", "split"])
+def _phase_rotation(
+    state: tl.tensor,
+    tables: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    bit: tl.tensor,
+    split: tl.tensor,
+    block: tl.constexpr,
+) -> None:
     """Apply controlled phases on one qubit immediately before its unary gate."""
     i = tl.program_id(0) * block + tl.arange(0, block)
     mask = (1 << bit) - 1
@@ -36,8 +54,10 @@ def _phase_rotation(state, tables, matrix, output, bit, split, block: tl.constex
         tl.store(output + zero + (row << bit), _pack_complex(xr + yr, xi + yi))
 
 
-@triton.jit
-def _parity_phases(state, terms, output, block: tl.constexpr):
+@jit
+def _parity_phases(
+    state: tl.tensor, terms: tl.tensor, output: tl.tensor, block: tl.constexpr
+) -> None:
     """Each RZZ contributes its odd or even parity phase. Padding is identity."""
     i = tl.program_id(0) * block + tl.arange(0, block)
     r, j = _unpack_complex(tl.load(state + i))
@@ -57,8 +77,14 @@ def _parity_phases(state, terms, output, block: tl.constexpr):
     tl.store(output + i, _pack_complex(r, j))
 
 
-@triton.jit(do_not_specialize=["bit"])
-def _staggered_factors(state, matrices, output, bit, block: tl.constexpr):
+@jit(do_not_specialize=["bit"])
+def _staggered_factors(
+    state: tl.tensor,
+    matrices: tl.tensor,
+    output: tl.tensor,
+    bit: tl.tensor,
+    block: tl.constexpr,
+) -> None:
     """Four adjacent pairs followed by the three pairs between them."""
     i = tl.program_id(0) * block + tl.arange(0, block)
     mask = (1 << bit) - 1

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import torch
 
+from ..aot.catalog import artifact_kind
 from ..runtime_tile_aot import pack_quad_bits
 from .aot import Functions
 
@@ -15,7 +16,7 @@ def launch_tile(
     cache: Functions | None = None,
     *,
     omitted: int = 0,
-):
+) -> object:
     """Launch on whole tiles. Each program owns every lane it writes."""
     width = len(bits)
     count = state.numel()
@@ -43,7 +44,7 @@ def launch_tile(
         raise ValueError("invalid shard factors")
     from .aot import launch
 
-    kind = "factor-bridge" if bridge else f"shard-tile{width}"
+    kind = artifact_kind("factor-bridge" if bridge else f"shard-tile{width}")
     args = (state, *matrices, state) if bridge else (state, *matrices)
     if bridge and omitted:
         from ..aot.catalog import BRIDGE_MASKS
@@ -51,11 +52,10 @@ def launch_tile(
 
         # Resolve before launch so the zero-state grid is consumed once.
         # The dense identity operands remain valid for older bundles.
-        variant = f"shard-bridge{omitted}"
-        if (
-            omitted in BRIDGE_MASKS
-            and function(state.device, variant, cache) is not None
-        ):
+        variant = (
+            artifact_kind(f"shard-bridge{omitted}") if omitted in BRIDGE_MASKS else None
+        )
+        if variant is not None and function(state.device, variant, cache) is not None:
             kind = variant
     if launch(kind, args, pack_quad_bits(bits), count // (block << width), cache):
         return None

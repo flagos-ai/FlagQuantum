@@ -2,29 +2,41 @@
 
 from __future__ import annotations
 
-import triton
+from typing import TYPE_CHECKING
+
 import triton.language as tl
 
+if TYPE_CHECKING:
+    from ..._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
-def _unpack_complex(packed):
+
+@jit
+def _unpack_complex(packed: tl.tensor) -> tuple[tl.tensor, tl.tensor]:
     return (
         packed.to(tl.uint32).to(tl.float32, bitcast=True),
         (packed >> 32).to(tl.uint32).to(tl.float32, bitcast=True),
     )
 
 
-@triton.jit
-def _pack_complex(real, imag):
+@jit
+def _pack_complex(real: tl.tensor, imag: tl.tensor) -> tl.tensor:
     lo = real.to(tl.uint32, bitcast=True).to(tl.uint64)
     hi = imag.to(tl.uint32, bitcast=True).to(tl.uint64)
     return lo | (hi << 32)
 
 
-@triton.jit(do_not_specialize=["bit0", "bit1", "bit2"])
+@jit(do_not_specialize=["bit0", "bit1", "bit2"])
 def _apply_inplace_matrix3(
-    state, matrix, bit0, bit1, bit2, block: tl.constexpr, strided: tl.constexpr
-):
+    state: tl.tensor,
+    matrix: tl.tensor,
+    bit0: tl.tensor,
+    bit1: tl.tensor,
+    bit2: tl.tensor,
+    block: tl.constexpr,
+    strided: tl.constexpr,
+) -> None:
     state = state.to(tl.pointer_type(tl.uint64))
     group = tl.program_id(0) * block + tl.arange(0, block)
     bits = (bit0, bit1, bit2)
@@ -36,8 +48,8 @@ def _apply_inplace_matrix3(
 
     # Inserting the three bits maps each group to a disjoint set of addresses.
     if strided:
-        real = ()
-        imag = ()
+        real = ()  # type: tuple[tl.tensor, ...]
+        imag = ()  # type: tuple[tl.tensor, ...]
         for lane in tl.static_range(8):
             index = base
             for bit in tl.static_range(3):
@@ -65,13 +77,13 @@ def _apply_inplace_matrix3(
         for bit in tl.static_range(3):
             offsets |= ((lane >> bit) & 1) << bits[bit]
         index = base[:, None] | offsets[None, :]
-        real, imag = _unpack_complex(tl.load(state + index))
-        out_real = tl.full(real.shape, 0.0, tl.float32)
-        out_imag = tl.full(imag.shape, 0.0, tl.float32)
+        lanes_real, lanes_imag = _unpack_complex(tl.load(state + index))
+        out_real = tl.full(lanes_real.shape, 0.0, tl.float32)
+        out_imag = tl.full(lanes_imag.shape, 0.0, tl.float32)
         for column in tl.static_range(8):
-            indices = tl.full(real.shape, column, tl.int32)
-            ar = tl.gather(real, indices, 1)
-            ai = tl.gather(imag, indices, 1)
+            indices = tl.full(lanes_real.shape, column, tl.int32)
+            ar = tl.gather(lanes_real, indices, 1)
+            ai = tl.gather(lanes_imag, indices, 1)
             offset = 2 * (lane * 8 + column)
             mr = tl.load(matrix + offset)[None, :]
             mi = tl.load(matrix + offset + 1)[None, :]

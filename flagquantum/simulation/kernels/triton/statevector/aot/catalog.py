@@ -173,9 +173,17 @@ _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
 # path can also omit its connector and either or both outer slots.
 BRIDGE_MASKS = (1, 2, 4, 5, 6, 8, 9, 10, 32, 33, 34, 40, 41, 42, 44, 45, 46)
 
-SHARD_ABI: dict[str, tuple[str, int, int, int, int, int]] = {
+_KINDS: dict[str, ArtifactKind] = {name: name for name in get_args(ArtifactKind)}
+
+
+def artifact_kind(name: str) -> ArtifactKind:
+    """Reject generated names outside the supported artifact set."""
+    return _KINDS[name]
+
+
+SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
     **{
-        f"shard-tile{w}": (
+        artifact_kind(f"shard-tile{w}"): (
             "_tile",
             w,
             64 if w == 2 else 1 << max(3, 10 - w),
@@ -200,7 +208,7 @@ SHARD_ABI: dict[str, tuple[str, int, int, int, int, int]] = {
     "shard-network": ("_network", 0, 256, 2048, 4, 1),
     **{
         # With the second path empty, Triton removes both lane swaps.
-        f"shard-bridge{mask}": (
+        artifact_kind(f"shard-bridge{mask}"): (
             "_apply_factor_bridge",
             8,
             8,
@@ -212,7 +220,7 @@ SHARD_ABI: dict[str, tuple[str, int, int, int, int, int]] = {
     },
     "shard-word": ("_dense_word", 4, 64, 10240, 2, 2),
     **{
-        f"shard-{op}{w}": ("_rotations", w, 128, 0, 8, 9)
+        artifact_kind(f"shard-{op}{w}"): ("_rotations", w, 128, 0, 8, 9)
         for w in (2, 4)
         for op in ("rotate", "gather")
     },
@@ -223,7 +231,7 @@ for _kind, (_symbol, _width, _block, _shared, _, _) in SHARD_ABI.items():
 
 # Include local JIT helpers as well as the entry points. A missing file
 # disables the fast path, and older cache-key manifests still use Triton.
-_SOURCE_FILES = {
+_SOURCE_FILES: dict[str, tuple[str, ...]] = {
     **{
         k: (
             ("sharding/jit", "factors/quad", "program", "tiles/inplace")
@@ -240,7 +248,11 @@ _SOURCE_FILES = {
         for k in SHARD_ABI
     },
     **{
-        f"shard-bridge{mask}": ("factors/bridge", "factors/quad", "tiles/inplace")
+        artifact_kind(f"shard-bridge{mask}"): (
+            "factors/bridge",
+            "factors/quad",
+            "tiles/inplace",
+        )
         for mask in BRIDGE_MASKS
     },
     "shard-parity": ("sharding/involution",),
