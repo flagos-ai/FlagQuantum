@@ -12,6 +12,7 @@ import subprocess
 from contextlib import ExitStack
 from dataclasses import dataclass
 from ipaddress import IPv6Address
+from time import perf_counter_ns
 from typing import IO
 
 from flagquantum.compute.realtime import function_id
@@ -47,7 +48,13 @@ class Peer:
     gid_index: int
 
     def command(
-        self, role: str, memory: str, samples: int, benchmark: str = "rpc"
+        self,
+        role: str,
+        memory: str,
+        samples: int,
+        benchmark: str = "rpc",
+        qp_candidates: int | None = None,
+        probe_samples: int = 256,
     ) -> list[str]:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", self.host):
             raise ValueError("expected an SSH config alias")
@@ -74,6 +81,11 @@ class Peer:
                 str(function_id("echo")),
                 str(function_id("majority_decode")),
                 *([] if benchmark == "rpc" else [benchmark]),
+                *(
+                    []
+                    if qp_candidates is None
+                    else [str(qp_candidates), str(probe_samples)]
+                ),
             ]
         )
         return [
@@ -257,11 +269,76 @@ def _report(
     return report
 
 
+def _selection(
+    client: IO[str], server: IO[str], size: int, probes: int, samples: int
+) -> dict[str, object]:
+    fields = client.readline(256).split()
+    if len(fields) != 7 or fields[0] != "selected":
+        raise ValueError("missing QP selection timing")
+    best, setup, search, warm, first, total = map(int, fields[1:])
+    if not 0 <= best < size or server.readline(64).split() != ["selected", str(best)]:
+        raise ValueError("peers disagree on selected QP")
+    startup = setup + search + warm
+    if (
+        min(setup, warm) <= 0
+        or search < 0
+        or (size == 1) != (search == 0)
+        or not startup < first <= total
+    ):
+        raise ValueError("invalid QP startup timing")
+    scores = []
+    for index in range(size if size > 1 else 0):
+        p50, p99, cost = map(int, client.readline(128).split())
+        if not 0 < p50 <= p99 <= cost:
+            raise ValueError("invalid QP probe timing")
+        scores.append(dict(index=index, p50_ns=p50, p99_ns=p99, rtt_sum_ns=cost))
+    if scores and best != min(
+        range(size), key=lambda i: (scores[i]["p50_ns"], scores[i]["p99_ns"])
+    ):
+        raise ValueError("incorrect QP selection")
+    if sum(score["rtt_sum_ns"] for score in scores) > search:
+        raise ValueError("probe time exceeds selection duration")
+    return {
+        "candidate_count": size,
+        "selected_index": best,
+        "scores": scores,
+        "probes_per_candidate": probes if scores else 0,
+        "probe_warmups_per_candidate": 64 if scores else 0,
+        "total_probe_calls": len(scores) * (64 + probes),
+        "setup_and_barrier_ns": setup,
+        "probe_and_rank_ns": search,
+        "winner_warmup_ns": warm,
+        "startup_ns": startup,
+        "first_verified_request_ns": first,
+        "measured_loop_ns": total - startup,
+        "client_total_ns": total,
+        "startup_per_request_ns": startup / samples,
+        "client_amortized_ns": total / samples,
+    }
+
+
 def measure(
-    client: Peer, server: Peer, memory: str, samples: int, benchmark: str = "rpc"
+    client: Peer,
+    server: Peer,
+    memory: str,
+    samples: int,
+    benchmark: str = "rpc",
+    *,
+    qp_candidates: int | None = None,
+    probe_samples: int = 256,
 ) -> dict[str, object]:
     """Exchange only QP setup, barriers and final timing data over SSH."""
+    started = perf_counter_ns()
     mixed = memory == MIXED
+    if qp_candidates is not None:
+        if not mixed or benchmark != "bf_rpc" or not 1 <= qp_candidates <= 8:
+            raise ValueError(
+                "QP selection requires host_to_vram bf_rpc and 1..8 candidates"
+            )
+        if not 16 <= probe_samples <= 4096 or probe_samples % 16:
+            raise ValueError("probe samples must be a multiple of 16 in 16..4096")
+    elif probe_samples != 256:
+        raise ValueError("probe samples require QP selection")
     if mixed:
         if benchmark not in ("bf_loopback", "bf_rpc"):
             raise ValueError("host_to_vram requires bf_loopback or bf_rpc")
@@ -290,7 +367,9 @@ def measure(
         ):
             proc = stack.enter_context(
                 subprocess.Popen(
-                    peer.command(role, storage, samples, mode),
+                    peer.command(
+                        role, storage, samples, mode, qp_candidates, probe_samples
+                    ),
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     text=True,
@@ -301,10 +380,15 @@ def measure(
                 raise RuntimeError("missing peer control pipe")
             workers.append(proc)
             outputs.append(proc.stdout)
-        endpoints = [_endpoint(stream) for stream in outputs]
-        for worker, endpoint in zip(workers, reversed(endpoints), strict=True):
-            print(endpoint, file=worker.stdin, flush=True)
-        if benchmark in ("write_rpc", *WRITE_MODES):
+        descriptors: list[list[str]] = [[], []]
+        for _ in range(qp_candidates or 1):
+            for lines, stream in zip(descriptors, outputs, strict=True):
+                lines.append(_endpoint(stream))
+                if qp_candidates is not None:
+                    lines.append(_inbox(stream))
+        for worker, lines in zip(workers, reversed(descriptors), strict=True):
+            print("\n".join(lines), file=worker.stdin, flush=True)
+        if qp_candidates is None and benchmark in ("write_rpc", *WRITE_MODES):
             slots = [_inbox(stream) for stream in outputs]
             for worker, slot in zip(workers, reversed(slots), strict=True):
                 print(slot, file=worker.stdin, flush=True)
@@ -312,6 +396,10 @@ def measure(
             raise RuntimeError("peer setup failed")
         for worker in reversed(workers):
             print("go", file=worker.stdin, flush=True)
+        if qp_candidates is not None:
+            selection = _selection(
+                outputs[0], outputs[1], qp_candidates, probe_samples, samples
+            )
         for stream, (storage, mode) in zip(outputs, endpoints_modes, strict=True):
             _verify_completion(stream.readline(), storage, samples, mode)
         if benchmark in BATCHED_MODES:
@@ -359,6 +447,12 @@ def measure(
             counts = _completion_counts(benchmark, samples)
             report["verified_client_host_completions"] = counts
             report["verified_server_device_completions"] = counts
+        if qp_candidates is not None:
+            wall = perf_counter_ns() - started
+            selection.update(
+                coordinator_wall_ns=wall, coordinator_amortized_ns=wall / samples
+            )
+            report["qp_selection"] = selection
         return report
 
 
@@ -375,6 +469,8 @@ def main() -> None:
         "--memory", choices=("host", "gpu", MIXED, *DEVICE_MODES), required=True
     )
     parser.add_argument("--benchmark", choices=BENCHMARKS, default="rpc")
+    parser.add_argument("--qp-candidates", type=int)
+    parser.add_argument("--probe-samples", type=int, default=256)
     parser.add_argument("--samples", type=int, default=1000)
     args = parser.parse_args()
 
@@ -390,6 +486,8 @@ def main() -> None:
                 args.memory,
                 args.samples,
                 args.benchmark,
+                qp_candidates=args.qp_candidates,
+                probe_samples=args.probe_samples,
             ),
             sort_keys=True,
         )

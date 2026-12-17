@@ -10,6 +10,8 @@
 #endif
 #include <type_traits>
 #include <chrono>
+#include <algorithm>
+#include <memory>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -143,14 +145,19 @@ struct Endpoint {
         check(qp, "cannot create RC queue pair");
     }
 
-    static ibv_qp_attr exchange_on(ibv_context *context, int index, Word number) {
-        ibv_qp_attr a{};
+    static void announce(ibv_context *context, int index, Word number) {
         ibv_gid_entry gid{};
         char address[INET6_ADDRSTRLEN]{};
         check(!ibv_query_gid_ex(context, 1, index, &gid, 0) &&
               gid.gid_type == IBV_GID_TYPE_ROCE_V2 &&
               inet_ntop(AF_INET6, gid.gid.raw, address, sizeof(address)), "expected RoCE v2 GID");
         std::cout << address << ' ' << number << std::endl;
+    }
+
+    bool announced = false;
+    static ibv_qp_attr exchange_on(ibv_context *context, int index, Word number, bool sent = false) {
+        if (!sent) announce(context, index, number);
+        ibv_qp_attr a{};
         std::string peer;
         std::cin >> peer >> a.dest_qp_num;
         a.qp_state = IBV_QPS_RTR;
@@ -167,7 +174,7 @@ struct Endpoint {
     }
 
     ibv_qp_attr exchange(int index, Word number) {
-        return exchange_on(context, index, number);
+        return exchange_on(context, index, number, announced);
     }
 
     void connect(int index, bool raw) {
@@ -265,6 +272,23 @@ static void start_barrier() {
 }
 
 #include "host_write.h"
+#ifdef FQLINK_MLX5
+static void require_gpu_scope(Endpoint &ep, const std::string &bench) {
+    cudaDeviceProp props{};
+    ibv_device_attr nic{};
+    gpu(cudaGetDeviceProperties(&props, 0));
+    check(props.major == 9 && props.minor == 0 &&
+          !ibv_query_device(ep.context, &nic) && nic.vendor_id == 0x02c9 &&
+          nic.vendor_part_id == 4129, "GPU fence experiment requires SM90 and ConnectX-7");
+    if (blueflame(bench)) {
+        cudaFuncAttributes attr{};
+        gpu(cudaFuncGetAttributes(&attr, batched_rpc<false, true, true, true, false, false, DeviceQueue>));
+        check(CUDA_VERSION >= 12000 && attr.binaryVersion >= 90 && attr.ptxVersion >= 90,
+              "BlueFlame requires a CUDA 12+ SM90 build");
+    }
+}
+#include "selection.cuh"
+#endif
 
 int main(int argc, char **argv) try {
 #ifdef FQLINK_MLX5
@@ -273,8 +297,9 @@ int main(int argc, char **argv) try {
         return 0;
     }
 #endif
-    if (argc != 8 && argc != 9) return 2;
-    const std::string bench = argc == 9 ? argv[8] : "rpc";
+    const auto entered = Clock::now();
+    if (argc != 8 && argc != 9 && argc != 11) return 2;
+    const std::string bench = argc >= 9 ? argv[8] : "rpc";
     const std::string role(argv[1]), memory(argv[2]);
     const int index = std::stoi(argv[4]), count = std::stoi(argv[5]);
     bool device = false, vram = false;
@@ -287,6 +312,17 @@ int main(int argc, char **argv) try {
           && index >= 0 && index <= 255 && count >= 1 && count <= 100000, "bad arguments");
     Endpoint ep;
     ep.table = {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3};
+    if (argc == 11) {
+#ifdef FQLINK_MLX5
+        bool client = role == "client";
+        check(client ? memory == "host" && bench == "host_rpc" : vram && bench == "bf_rpc",
+              "selection requires a host RPC client and BlueFlame server");
+        select_qp(argv[3], index, ep.table, client, count, std::stoi(argv[9]), std::stoi(argv[10]), entered);
+        return 0;
+#else
+        throw std::runtime_error("selection requires an mlx5 build");
+#endif
+    }
 #if defined(FQLINK_MLX5) && defined(FQLINK_DOCA)
     if (vram && bench == "doca_rpc") {
         Mappings{}.validate();
@@ -328,20 +364,7 @@ int main(int argc, char **argv) try {
                                          IBV_ACCESS_LOCAL_WRITE);
                 check(ep.stage_mr, "cannot register staged TX slots");
             }
-            if (gpu_scope_rpc(bench)) {
-                cudaDeviceProp props{};
-                ibv_device_attr nic{};
-                gpu(cudaGetDeviceProperties(&props, 0));
-                check(props.major == 9 && props.minor == 0 &&
-                      !ibv_query_device(ep.context, &nic) && nic.vendor_id == 0x02c9 &&
-                      nic.vendor_part_id == 4129, "GPU fence experiment requires SM90 and ConnectX-7");
-            }
-            if (blueflame(bench)) {
-                cudaFuncAttributes attr{};
-                gpu(cudaFuncGetAttributes(&attr, batched_rpc<false, true, true, true, false, false, DeviceQueue>));
-                check(CUDA_VERSION >= 12000 && attr.binaryVersion >= 90 && attr.ptxVersion >= 90,
-                      "BlueFlame requires a CUDA 12+ SM90 build");
-            }
+            if (gpu_scope_rpc(bench)) require_gpu_scope(ep, bench);
             queue = queues.create(ep, maps, collapsed_rpc(bench), blueflame(bench));
             if (gpu_scope_rpc(bench)) queue.submission = Submission::early_gpu;
             if (bench == "early_rpc") queue.submission = Submission::early_system;

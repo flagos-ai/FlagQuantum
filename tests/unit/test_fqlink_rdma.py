@@ -12,6 +12,7 @@ from benchmarks.fqlink.bench_rdma import (
     _inbox,
     _profile,
     _report,
+    _selection,
     _verify_completion,
     measure,
 )
@@ -330,3 +331,65 @@ def test_host_rpc_cannot_accept_an_echoed_request() -> None:
                 17,
                 mode,
             )
+
+
+def test_qp_cost_includes_probes_and_warmup() -> None:
+    report = _selection(
+        StringIO("selected 1 100 500 50 660 1000\n10 21 200\n10 19 180\n"),
+        StringIO("selected 1\n"),
+        2,
+        16,
+        10,
+    )
+    assert report["total_probe_calls"] == 160
+    assert report["startup_ns"] == 650
+    assert report["first_verified_request_ns"] == 660
+    assert report["measured_loop_ns"] == 350
+    assert report["client_amortized_ns"] == 100
+    assert report["startup_per_request_ns"] == 65
+    baseline = _selection(
+        StringIO("selected 0 100 0 40 150 180\n"), StringIO("selected 0\n"), 1, 256, 2
+    )
+    assert baseline["total_probe_calls"] == 0
+    assert baseline["scores"] == []
+
+
+@pytest.mark.parametrize(
+    "winner,peer,search,scores",
+    [
+        (0, 1, 500, "10 20 160\n12 21 180"),
+        (1, 1, 500, "10 20 160\n12 21 180"),
+        (1, 1, 500, "10 20 160\n10 20 160"),
+        (0, 0, 100, "10 20 160\n12 21 180"),
+        (0, 0, 500, "10 9 160\n12 21 180"),
+        (0, 0, 0, "10 20 160\n12 21 180"),
+        (0, 0, 1000, "10 20 160\n12 21 180"),
+    ],
+)
+def test_qp_rejects_invalid_accounting(
+    winner: int, peer: int, search: int, scores: str
+) -> None:
+    with pytest.raises(ValueError):
+        _selection(
+            StringIO(f"selected {winner} 100 {search} 50 660 1000\n{scores}\n"),
+            StringIO(f"selected {peer}\n"),
+            2,
+            16,
+            10,
+        )
+
+
+@pytest.mark.parametrize(
+    "size,probes", [(0, 16), (9, 16), (2, 0), (2, 17), (2, 4112), (None, 32)]
+)
+def test_qp_limits_before_ssh(size: int | None, probes: int) -> None:
+    with pytest.raises(ValueError):
+        measure(
+            Peer("a", "/peer", "nic", 0, 3),
+            Peer("b", "/peer", "nic", 0, 3),
+            "host_to_vram",
+            17,
+            "bf_rpc",
+            qp_candidates=size,
+            probe_samples=probes,
+        )

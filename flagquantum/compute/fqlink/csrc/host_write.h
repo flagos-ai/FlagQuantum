@@ -2,12 +2,16 @@
 // Only the aligned receive slot is exposed to the trusted remote peer.
 #pragma once
 
-void host_write(Endpoint &ep, bool client, Word count, bool rpc) {
+struct HostRun {
+    std::vector<long long> times;
+    Clock::time_point measured{}, first_done{}, done{};
+};
+
+HostRun write_rounds(Endpoint &ep, bool client, Word count, bool rpc,
+                     uintptr_t address, Word key, Word first = 0) {
     constexpr Word interval = 16;
-    const Word total = warmup + count;
-    ep.inbox = ibv_reg_mr(ep.pd, ep.raw_rx, width, IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE);
-    check(ep.inbox, "cannot register host write inbox");
-    std::cout << reinterpret_cast<uintptr_t>(ep.raw_rx) << ' ' << ep.inbox->rkey << std::endl;
+    const Word total = first + warmup + count;
+    HostRun run;
     Word tx[width / sizeof(Word)]{};
     ibv_sge sge{reinterpret_cast<uintptr_t>(tx), width, 0};
     ibv_send_wr wr{}, *bad{};
@@ -15,9 +19,9 @@ void host_write(Endpoint &ep, bool client, Word count, bool rpc) {
     wr.num_sge = 1;
     wr.opcode = IBV_WR_RDMA_WRITE;
     auto &target = wr.wr.rdma;
-    check(bool(std::cin >> target.remote_addr >> target.rkey) && target.remote_addr &&
-          !(target.remote_addr % width), "invalid host inbox");
-    std::vector<long long> times;
+    target.remote_addr = address;
+    target.rkey = key;
+    auto &times = run.times;
     if (client) times.reserve(count);
     Word sends = 0, arrivals = 0;
     auto send = [&](Word i) {
@@ -39,8 +43,8 @@ void host_write(Endpoint &ep, bool client, Word count, bool rpc) {
         ++sends;
     };
 
-    start_barrier();
-    for (Word i = 0; i < total; ++i) {
+    for (Word i = first; i < total; ++i) {
+        if (i == first + warmup) run.measured = Clock::now();
         const Word tag = ((i % 65535) + 1) << 16;
         Clock::time_point start{};
         if (client) {
@@ -76,15 +80,35 @@ void host_write(Endpoint &ep, bool client, Word count, bool rpc) {
                 process(&ep.host, Step::verify, i, ep.table);
                 check(!ep.host.errors, "incorrect GPU RPC reply");
             } else check(!std::memcmp(tx, snapshot, width), "incorrect write reply");
-            if (i >= warmup)
+            if (i == first + warmup) run.first_done = Clock::now();
+            if (i >= first + warmup)
                 times.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
         } else {
             std::memcpy(tx, snapshot, width);
             send(i);
         }
     }
-    check(arrivals == total && sends == (total + interval - 1) / interval, "incomplete host writes");
+    run.done = Clock::now();
+    check(arrivals == count + warmup && sends == (arrivals + interval - 1) / interval,
+          "incomplete host writes");
+    return run;
+}
+
+void print_host(const HostRun &run, Word count, bool rpc) {
+    const Word arrivals = count + warmup;
+    const Word sends = (arrivals + 15) / 16;
     std::cout << "ok host " << count << (rpc ? " host_rpc " : " host_write ")
               << sends << " 0 " << arrivals << std::endl;
-    for (auto ns : times) std::cout << ns << '\n';
+    for (auto ns : run.times) std::cout << ns << '\n';
+}
+
+void host_write(Endpoint &ep, bool client, Word count, bool rpc) {
+    ep.inbox = ibv_reg_mr(ep.pd, ep.raw_rx, width, IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE);
+    check(ep.inbox, "cannot register host write inbox");
+    std::cout << reinterpret_cast<uintptr_t>(ep.raw_rx) << ' ' << ep.inbox->rkey << std::endl;
+    uintptr_t address{};
+    Word key{};
+    check(bool(std::cin >> address >> key) && address && !(address % width), "invalid host inbox");
+    start_barrier();
+    print_host(write_rounds(ep, client, count, rpc, address, key), count, rpc);
 }

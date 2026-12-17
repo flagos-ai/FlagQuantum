@@ -315,6 +315,60 @@ or exact route taken by a particular flow. Changing clients can also change
 CPU load, NIC behavior and scheduling. Rotate the order and report the
 range across runs, including tail percentiles.
 
+#### Select a live queue pair at startup
+
+For `--memory host_to_vram --benchmark bf_rpc`, build **both** peers with
+`FQLINK_MLX5` to enable the optional selector. The client uses host verbs.
+The server runs the same GPU handlers for probes and measured requests.
+Use the trusted setup above. All candidates expose separate temporary
+64-byte receive slots until the process exits. No network settings change.
+
+```bash
+for n in 1 2 4 8; do
+    python -S -m benchmarks.fqlink.bench_rdma \
+        --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --memory host_to_vram --benchmark bf_rpc --samples 100000 \
+        --qp-candidates "$n" --probe-samples 256
+done
+```
+
+Omit both flags to retain the original one-QP protocol. Set
+`--qp-candidates 1` for a timed baseline with no probes. Values 2 through
+8 create independent connections and probe them serially. Each gets 64
+warm-ups plus `--probe-samples` requests (default 256, a multiple of 16
+from 16 through 4096). The client ranks nearest-rank P50, then P99, then
+the zero-based candidate index. A failed candidate invalidates the run.
+
+The first winner warm-up announces the choice in its existing receive slot.
+The server checks the new tag and continues the same send queue counters.
+Both peers must report the same index. The winner runs 64 new warm-ups
+followed by the requested independent samples. Probe and warm-up latencies
+are excluded from `latency_ns`, which describes steady-state RTT only.
+The completion counts in the main report cover the winner's fresh warm-ups
+and measured requests. `qp_selection` separately records probe counts,
+scores and client steady-clock durations in nanoseconds.
+
+| Field | Accounting boundary |
+| --- | --- |
+| `setup_and_barrier_ns` | Client main entry through all QP creation, descriptor exchange and start barrier |
+| `probe_and_rank_ns` | All candidate warm-ups, timed probes, validation and ranking, including waits between candidates |
+| `winner_warmup_ns` | Winner handoff, preparation and 64 new warm-ups |
+| `startup_ns` | Sum of those three intervals |
+| `first_verified_request_ns` | Client main entry through verification of the first independent sample |
+| `measured_loop_ns` | Post-startup request loop including preparation and validation |
+| `client_total_ns` | Startup plus measured loop, before reporting and teardown |
+| `client_amortized_ns` | Client total divided by measured requests only |
+| `coordinator_wall_ns` | Coordinator measurement including SSH startup, peer execution, result transfer and collection |
+| `coordinator_amortized_ns` | Coordinator wall time divided by measured requests only |
+
+The coordinator and client windows overlap. Never add them together. The
+probe sum in each score is already inside the selection interval. Compare
+equal request counts with the timed one-QP baseline. Include the difference
+in setup and warm-up costs as well as probes. A faster median alone does
+not establish lower session cost. Each fresh connection can take a
+different path. No latency bound or automatic failover is implied.
+
 ### Optional GPU-initiated mlx5 path
 
 Both GPU-initiated modes use GPU payload buffers and remove CPU posting,

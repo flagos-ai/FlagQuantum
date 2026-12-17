@@ -232,3 +232,35 @@ def test_host_to_vram(mode: str) -> None:
     )
     assert report["blueflame"] is True
     assert bool(report["handler_median_ns"]) == (mode == "bf_rpc")
+
+
+@pytest.mark.skipif(
+    any(os.getenv("FQLINK_TEST_" + key) != "1" for key in ("WRITE", "PUSH", "VRAM")),
+    reason="requires trusted mlx5 peers and a BlueFlame server",
+)
+@pytest.mark.parametrize("size", [1, 4])
+def test_selected_qp_continues_through_wrap(size: int) -> None:
+    report = measure(
+        _peer("CLIENT"),
+        _peer("SERVER"),
+        "host_to_vram",
+        70001,
+        "bf_rpc",
+        qp_candidates=size,
+        probe_samples=128,
+    )
+    timing = report["qp_selection"]
+    assert isinstance(timing, dict)
+    assert timing["candidate_count"] == size
+    assert 0 <= timing["selected_index"] < size
+    assert timing["total_probe_calls"] == (0 if size == 1 else 192 * size)
+    assert (
+        timing["startup_ns"]
+        < timing["first_verified_request_ns"]
+        <= timing["client_total_ns"]
+    )
+    assert timing["client_total_ns"] <= timing["coordinator_wall_ns"]
+    assert timing["client_amortized_ns"] == timing["client_total_ns"] / 70001
+    assert report["verified_inbox_updates_per_peer"] == 70065
+    for role in ("client_host", "server_device"):
+        assert report[f"verified_{role}_completions"] == {"send": 4380, "receive": 0}

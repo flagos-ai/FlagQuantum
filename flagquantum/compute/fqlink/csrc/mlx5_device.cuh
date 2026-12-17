@@ -496,8 +496,9 @@ namespace {
 template<bool Immediate, bool Poll = false, bool Packed = false, bool Blue = false,
          bool Profile = false, bool Loopback = false, class Queue>
 __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
-                           bool client, Tick *times, Progress *out) {
+                           bool client, Tick *times, Progress *out, Word first = 0) {
     Progress p{};
+    p.sent = first / signal_interval;
     static_assert(!Loopback || (Blue && !Profile));
     static_assert(!Profile || Blue);
     static_assert(!Blue || Packed);
@@ -506,8 +507,8 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
     Buffers *local = Packed ? &scratch : buf;
     Byte frame[width]{};
     Tick start_ns = 0, start_cycles = 0;
-    for (Word i = 0; i < total; ++i) {
-        if (i == warmup) {
+    for (Word i = first; i < total; ++i) {
+        if (i == first + warmup) {
             start_ns = device_time();
             start_cycles = clock64();
         }
@@ -527,14 +528,14 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
         } else if (!drain<true, Immediate>(q, p, required, i + 1, total)) break;
         if (client) {
             Tick end = device_time();
-            if (i >= warmup) {
+            if (i >= first + warmup) {
                 if constexpr (Profile) {
-                    Tick *row = times + (i - warmup) * 4;
+                    Tick *row = times + (i - first - warmup) * 4;
                     row[0] = end - start;
                     row[1] = trace.before_mmio - start;
                     row[2] = trace.after_mmio - trace.before_mmio;
                     row[3] = end - trace.after_mmio;
-                } else times[i - warmup] = end - start;
+                } else times[i - first - warmup] = end - start;
             }
             if constexpr (Loopback) {
                 #pragma unroll
@@ -556,8 +557,8 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
             if constexpr (Packed) submit_packed<Blue, Profile>(q, local->tx, i, total, trace);
             else submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
             if constexpr (Profile) {
-                if (i >= warmup) {
-                    Tick *row = times + (i - warmup) * 4;
+                if (i >= first + warmup) {
+                    Tick *row = times + (i - first - warmup) * 4;
                     row[0] = trace.after_mmio - start;
                     row[1] = handled - start;
                     row[2] = trace.before_mmio - handled;
@@ -625,8 +626,10 @@ __global__ void device_loop(DeviceQueue q, Buffers *buf, Table table, Word total
 
 template<class Queue>
 void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
-                const std::string &bench) {
-    const Word total = count + warmup;
+                const std::string &bench, Word first = 0, bool probe = false) {
+    check(!first || (!client && bench == "bf_rpc" && first % signal_interval == 0),
+          "invalid continuation");
+    const Word total = first + count + warmup;
     const bool profile = bench == "breakdown" || bench == "doorbell" || bench == "bf_profile";
     const Word columns = profile ? 4 : (client ? 1 : 0);
     std::vector<Tick> times(count * columns);
@@ -643,7 +646,7 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
     else if (bench == "bf_profile")
         batched_rpc<false, true, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "bf_rpc")
-        batched_rpc<false, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
+        batched_rpc<false, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state, first);
     else if (bench == "packed_rpc")
         batched_rpc<false, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (poll)
@@ -673,12 +676,14 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
     }
     const bool fast = poll || bench == "inline_rpc" || bench == "write_rpc";
     const Word expected = fast ? signals(total, total) : total;
-    if (p.error || errors || p.sent != expected || p.updates != (poll ? total : 0) ||
+    if (p.error || errors || p.sent != expected || p.updates != (poll ? total - first : 0) ||
         p.received != (poll || bench == "write" ? 0 : total)) {
         std::cerr << "device error=" << p.error << " mismatches=" << errors
                   << " sends=" << p.sent << " receives=" << p.received << std::endl;
         throw std::runtime_error("GPU queue verification failed");
     }
+    if (probe) return;
+    p.sent -= first / signal_interval;
     // Provider queues require a nonzero BF stride. DevX uses one NC register.
     bool mapped = false;
     if constexpr (!staged) mapped = queue.bf_size != 0;
