@@ -11,7 +11,13 @@ from threading import Lock
 
 import torch
 
-from flagquantum.compute.local.pytorch import cuda_stream_is_capturing
+from flagquantum.compute.local.pytorch import (
+    cuda_current_stream,
+    cuda_free_bytes,
+    cuda_stream_is_capturing,
+    cuda_timing_event,
+    current_cuda_device,
+)
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.parameters import Parameter
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
@@ -59,7 +65,7 @@ class _Stream:
     declined: bool = False
     eager_ms: list[float] = field(default_factory=list)
     replay_ms: list[float] = field(default_factory=list)
-    pending: tuple[torch.cuda.Event, torch.cuda.Event, bool] | None = None
+    pending: tuple[torch.Event, torch.Event, bool] | None = None
     last_seen: int = 0
     memory_poll: int = 0
     matrix_context: int | None = None
@@ -120,7 +126,7 @@ def _admit(entry: _Stream, program: CircuitIR, device: torch.device) -> bool:
     # Query driver memory before capture and periodically during reuse to
     # avoid a blocking device query on every tiny output allocation.
     if entry.graph is None or not short or entry.memory_poll == 0:
-        if torch.cuda.mem_get_info(device)[0] < required:
+        if cuda_free_bytes(device) < required:
             entry.release()
             return False
         entry.memory_poll = 32
@@ -152,7 +158,7 @@ def _admit(entry: _Stream, program: CircuitIR, device: torch.device) -> bool:
                 entry.release()
                 entry.declined = True
                 return False
-    except (ValueError, CaptureDeclinedError, torch.cuda.OutOfMemoryError):
+    except (ValueError, CaptureDeclinedError, torch.OutOfMemoryError):
         # Never retry a failed capture on every update. Other CUDA errors
         # must propagate, especially errors while ending stream capture.
         entry.declined = True
@@ -228,8 +234,8 @@ def _timed_run(
         entry.pending is None and len(entry.replay_ms if graph else entry.eager_ms) < 3
     )
     if sample:
-        stream = torch.cuda.current_stream(device)
-        start = torch.cuda.Event(enable_timing=True)
+        stream = cuda_current_stream(device)
+        start = cuda_timing_event()
         start.record(stream)
     if graph is None:
         assert eager is not None
@@ -237,7 +243,7 @@ def _timed_run(
     else:
         output = graph.replay_scalars(values)
     if sample:
-        end = torch.cuda.Event(enable_timing=True)
+        end = cuda_timing_event()
         end.record(stream)
         entry.pending = (start, end, graph is not None)
     return output
@@ -248,7 +254,7 @@ def _target(
 ) -> torch.device | None:
     target = torch.device(device)
     if target.index is None:
-        target = torch.device("cuda", torch.cuda.current_device())
+        target = current_cuda_device()
     n = program.n_wires
     if short_matrix_program(program):
         # A hit must have been captured on this device and still own its

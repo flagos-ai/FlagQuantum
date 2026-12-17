@@ -90,7 +90,7 @@ def resolve_platform_device(
         # CUDA_VISIBLE_DEVICES remaps the physical devices. Avoid fetching
         # every GPU's name and memory just to validate one index.
         if type(platform) is CUDAPlatformRuntime:
-            available = 0 <= resolved.index < torch.cuda.device_count()
+            available = platform.has_device_index(resolved.index)
         else:
             available = any(
                 item.index == resolved.index and item.available

@@ -255,6 +255,10 @@ class CUDAPlatformRuntime:
     def is_available(self) -> bool:
         return bool(self.installed() and torch.cuda.is_available())
 
+    def has_device_index(self, index: int) -> bool:
+        """Validate a logical index without enumerating names or querying memory."""
+        return 0 <= index < torch.cuda.device_count()
+
     def devices(self) -> tuple[PlatformDevice, ...]:
         if not self.is_available():
             return ()
@@ -393,6 +397,35 @@ def start_cuda_context(device: str) -> Thread | None:
     except RuntimeError:
         return None
     return worker
+
+
+def current_cuda_device() -> torch.device:
+    return torch.device("cuda", torch.cuda.current_device())
+
+
+def cuda_free_bytes(device: torch.device) -> int:
+    """Query free driver memory without counting allocator reservations."""
+    return int(torch.cuda.mem_get_info(device)[0])
+
+
+def cuda_timing_event() -> torch.cuda.Event:
+    return torch.cuda.Event(enable_timing=True)
+
+
+@contextmanager
+def cuda_graph_device(device: torch.device, message: str) -> Iterator[None]:
+    """Select the graph device and reject nested CUDA capture."""
+    with torch.cuda.device(device):
+        if torch.cuda.is_current_stream_capturing():
+            raise RuntimeError(message)
+        yield
+
+
+@contextmanager
+def cuda_warmup_stream(stream: torch.Stream) -> Iterator[None]:
+    stream.wait_stream(torch.cuda.current_stream(stream.device))
+    with torch.cuda.stream(stream):
+        yield
 
 
 def cuda_current_stream(device: torch.device) -> torch.cuda.Stream:
