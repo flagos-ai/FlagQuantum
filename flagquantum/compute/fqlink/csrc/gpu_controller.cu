@@ -106,8 +106,10 @@ int main(int argc, char **argv) {
     Table table{Word(std::strtoul(argv[3], nullptr, 10)),
                 Word(std::strtoul(argv[4], nullptr, 10)), 3};
     cudaDeviceProp props{};
+    int watchdog = 0;
     CHECK(cudaGetDeviceProperties(&props, 0));
-    if (props.major < 7 || props.kernelExecTimeoutEnabled) {
+    CHECK(cudaDeviceGetAttribute(&watchdog, cudaDevAttrKernelExecTimeout, 0));
+    if (props.major < 7 || watchdog) {
         std::fprintf(stderr, "requires SM70+ and no kernel watchdog\n");
         return 1;
     }

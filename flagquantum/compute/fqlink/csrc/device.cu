@@ -58,8 +58,10 @@ void release(Context *ctx) {
 
 extern "C" void *fq_open(Word size, Word count, Table table) {
     cudaDeviceProp props{};
+    int watchdog = 0;
     if (cudaGetDeviceProperties(&props, 0) != cudaSuccess ||
-        !props.concurrentManagedAccess || props.major < 7 || props.kernelExecTimeoutEnabled)
+        cudaDeviceGetAttribute(&watchdog, cudaDevAttrKernelExecTimeout, 0) != cudaSuccess ||
+        !props.concurrentManagedAccess || props.major < 7 || watchdog)
         return nullptr;
     Context *ctx = nullptr;
     if (cudaMallocManaged(&ctx, sizeof(Context)) != cudaSuccess)
@@ -78,7 +80,8 @@ extern "C" void *fq_open(Word size, Word count, Table table) {
     return ctx;
 }
 
-extern "C" int fq_run(Context *ctx, const Byte *rx, Byte *tx, Word first, Word n) {
+extern "C" int fq_run(void *handle, const Byte *rx, Byte *tx, Word first, Word n) {
+    auto *ctx = static_cast<Context *>(handle);
     if (first >= ctx->count || n > ctx->count)
         return -1;
     ctx->first = first;
@@ -98,7 +101,8 @@ extern "C" int fq_run(Context *ctx, const Byte *rx, Byte *tx, Word first, Word n
     return 0;
 }
 
-extern "C" void fq_close(Context *ctx) {
+extern "C" void fq_close(void *handle) {
+    auto *ctx = static_cast<Context *>(handle);
     Signal(ctx->phase).store(stop, cuda::memory_order_release);
     cudaDeviceSynchronize();
     release(ctx);
