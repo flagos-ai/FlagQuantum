@@ -126,6 +126,31 @@ def test_repeated_review_tail_budget(n: int, p: float) -> None:
     assert 6 * 8 * risk <= 0.04
 
 
+@pytest.mark.parametrize("p", [0.05, 0.5, 0.95])
+def test_overlapping_prefix_interval_budget(p: float) -> None:
+    """Enumerate first exits without treating cumulative counts as independent."""
+    batch = 5
+    looks = 4
+    alpha = 0.04 / looks
+    limits = [
+        [strata._interval(k, n, alpha) for k in range(n + 1)]
+        for n in range(batch, batch * looks + 1, batch)
+    ]
+    mass = [
+        math.comb(batch, k) * p**k * (1 - p) ** (batch - k) for k in range(batch + 1)
+    ]
+    exits = np.zeros(looks)
+    for path in itertools.product(range(batch + 1), repeat=looks):
+        probability = math.prod(mass[k] for k in path)
+        for i, count in enumerate(itertools.accumulate(path)):
+            lo, hi = limits[i][count]
+            if not lo <= p <= hi:
+                exits[i] += probability
+                break
+    assert np.all(exits <= alpha + 1e-12)
+    assert 0 < exits.sum() <= 0.04 + 1e-12
+
+
 def test_weighted_binomial_bounds_at_tail_breakpoints() -> None:
     """Check both one-sided limits before combining unequal stratum weights."""
     sizes = (5, 8, 19)
