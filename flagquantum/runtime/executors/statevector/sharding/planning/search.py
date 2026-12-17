@@ -83,17 +83,46 @@ def _choices(
                 yield path, tuple(pads)
 
 
+# At the modeled memory and link rates, a second wave carrying
+# 3/8 to 7/16 of a shard can cover about three half-shard passes.
+_OVERLAP_TILES = 3
+
+
 @lru_cache(maxsize=64)
 def local_schedule(
-    bits: Groups, prior: Groups, model: ShardCost, missing: frozenset[int]
+    bits: Groups,
+    prior: Groups,
+    model: ShardCost,
+    missing: frozenset[int],
+    *,
+    overlap: bool = False,
 ) -> tuple[Groups, Groups]:
-    """Keep four distinct dependency frontiers and accept only a cheaper plan."""
+    """Use four dependency frontiers. Break cost ties in favor of overlap."""
     best, pads = path_schedule(bits, prior, model, missing)
     if len(best) < 3 or 9 in missing or model.local_bits < 11:
         return best, pads
+    best, pads = _search(bits, best, pads, model, missing)
+    if overlap:
+        axes = bits + pads
+        high = model.local_bits - 1
+        if any(high in axes[i] for group in best[:_OVERLAP_TILES] for i in group[:4]):
+            return _search(bits, best, pads, model, missing, independent=True)
+    return best, pads
 
+
+def _search(
+    bits: Groups,
+    best: Groups,
+    pads: Groups,
+    model: ShardCost,
+    missing: frozenset[int],
+    *,
+    independent: bool = False,
+) -> tuple[Groups, Groups]:
+    high = model.local_bits - 1
     graph = factor_frontier(bits)
     target = model.schedule(best, bits + pads, missing)
+    allow_tie = independent
     unit = model.tile(tuple(range(5, 13)))
     ready = {i for i, d in enumerate(graph.indegree) if not d}
     frontier = [_Prefix(0.0, graph.indegree, ready, (), (), 0)]
@@ -109,14 +138,21 @@ def local_schedule(
             for group, extra in _choices(bits, graph, prefix, model.local_bits):
                 axes = bits + extra
                 active = tuple(b for i in group[:4] for b in axes[i])
+                if (
+                    independent
+                    and len(prefix.groups) < _OVERLAP_TILES
+                    and (high in active or len(active) < 2)
+                ):
+                    continue
                 cost = prefix.cost + model.tile(active, bridge=len(group) == 6)
-                if cost >= target:
+                if cost > target or (cost == target and not allow_tie):
                     continue
                 step = prefix.extend(graph, group, extra, cost)
                 if not step.ready:
                     # Missing variants incur one startup charge per distinct kind.
                     total = model.schedule(step.groups, axes, missing)
-                    if total < target:
+                    if total < target or (allow_tie and total == target):
+                        allow_tie = False
                         best, pads, target = step.groups, extra, total
                 elif step.done not in pool or cost < pool[step.done].cost:
                     pool[step.done] = step

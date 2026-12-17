@@ -510,7 +510,12 @@ with half-sized messages. The latter can increase message count while
 preserving total payload and scratch capacity. The schedule is identical
 on cache hits and misses. A warmed Triton batch can run independent tiles
 on the first half during the second transfer. Tiles crossing the high bit
-and their dependents wait for both halves. Direct exchanges and smaller
+and their dependents wait for both halves. With joint slot placement
+enabled, the local scheduler can also try to keep the first three tiles
+independent of the high bit. It accepts a replacement only if the estimated
+cost of the entire local schedule does not increase. This extra search
+affects preparation time and leaves peer order, message size, and exchange
+buffers unchanged. Direct exchanges and smaller
 shards keep their original schedule. Set `FQ_STATEVECTOR_JOINT_PIPELINE=0`
 on all workers to disable this optimization independently of pairwise
 pipelining.

@@ -268,6 +268,11 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     admitted = _admit(word, sweep.partition_width)
     if admitted is None:
         return skip
+    overlap = (
+        index in sweep.swaps_before
+        and getattr(getattr(sweep, "last_exchange", None), "first_half", None)
+        is not None
+    )
     bits, groups, order = admitted
     pads: tuple[tuple[int, ...], ...] = ()
     if sweep.partition_width == 8 and len(order) >= 2:
@@ -299,9 +304,17 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
 
                 order = fused_schedule(tuple(bits), order, model, missing)
                 if paths:
+                    from .multirank import _slot_policy
                     from .search import local_schedule
 
-                    order, pads = local_schedule(tuple(bits), order, model, missing)
+                    order, pads = local_schedule(
+                        tuple(bits),
+                        order,
+                        model,
+                        missing,
+                        overlap=overlap
+                        and _slot_policy(len(sweep.plan.sharded_qubits))[0],
+                    )
         elif len(alternate) < len(order):
             order = alternate
     matrices = sweep.matrices[index:stop]
@@ -336,11 +349,7 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
             )
             for tile, group in zip(tiles, order, strict=True)
         )
-    if (
-        index in sweep.swaps_before
-        and getattr(getattr(sweep, "last_exchange", None), "first_half", None)
-        is not None
-    ):
+    if overlap:
         tiles = _half_order(tiles, local - 1)
     return Partition(stop, tiles)
 

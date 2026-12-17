@@ -132,7 +132,10 @@ def test_shared_frontier_preserves_indegrees():
 
 
 @pytest.mark.parametrize("seed", range(12))
-def test_local_search_preserves_dependencies_and_bridge_orientation(seed: int) -> None:
+@pytest.mark.parametrize("overlap", [False, True])
+def test_local_search_preserves_dependencies_and_bridge_orientation(
+    seed: int, overlap: bool
+) -> None:
     from flagquantum.runtime.executors.statevector.sharding.planning.search import (
         local_schedule,
     )
@@ -144,8 +147,11 @@ def test_local_search_preserves_dependencies_and_bridge_orientation(seed: int) -
     model = ShardCost(25, local_replay=True)
     prior = schedule(bits, 8, bridges=True)
     old, padding = path_schedule(bits, prior, model, frozenset())
-    groups, pads = local_schedule(bits, prior, model, frozenset())
-    assert local_schedule(bits, prior, model, frozenset({9})) == (prior, ())
+    groups, pads = local_schedule(bits, prior, model, frozenset(), overlap=overlap)
+    assert local_schedule(bits, prior, model, frozenset({9}), overlap=overlap) == (
+        prior,
+        (),
+    )
     axes = bits + pads
     assert model.schedule(groups, axes) <= model.schedule(old, bits + padding)
     order = [i for group in groups for i in group if i < len(bits)]
@@ -162,6 +168,25 @@ def test_local_search_preserves_dependencies_and_bridge_orientation(seed: int) -
                 x, y = axes[group[4 + j]]
                 assert x in axes[group[2 * j]]
                 assert y in axes[group[2 * j + 1]]
+
+
+def test_overlap_prefers_three_independent_tiles_at_equal_cost() -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning.search import (
+        local_schedule,
+    )
+
+    rng = Random(22)
+    bits = tuple(
+        tuple(rng.sample(range(25), rng.choice((1, 2, 2, 2, 2)))) for _ in range(16)
+    )
+    model = ShardCost(25, local_replay=True)
+    prior = schedule(bits, 8, bridges=True)
+    base, padding = local_schedule(bits, prior, model, frozenset())
+    order, pads = local_schedule(bits, prior, model, frozenset(), overlap=True)
+    assert any(24 in (bits + padding)[i] for group in base[:3] for i in group[:4])
+    assert all(24 not in (bits + pads)[i] for group in order[:3] for i in group[:4])
+    assert model.schedule(order, bits + pads) == model.schedule(base, bits + padding)
+    assert local_schedule(bits, prior, model, frozenset()) == (base, padding)
 
 
 def test_local_search_combines_two_paths_without_a_tail_pass() -> None:
