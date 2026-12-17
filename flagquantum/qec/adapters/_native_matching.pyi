@@ -23,9 +23,11 @@ class Stream:
     def submit(self, rows: NDArray[np.bool_]) -> int:
         """Copy the accepted prefix. Retain the remaining rows upstream."""
         ...
+
     def read_into(self, out: NDArray[np.bool_], wait: bool = True) -> int:
         """Write up to len(out) FIFO rows. Empty streams return zero."""
         ...
+
     def replay(
         self, rows: NDArray[np.bool_], offsets: NDArray[np.int64]
     ) -> tuple[NDArray[np.bool_], NDArray[np.int64], NDArray[np.int64], int, int]:
@@ -35,6 +37,7 @@ class Stream:
         concurrent workers and peak accepted but undelivered shot count.
         """
         ...
+
     def replay_trace(
         self, rows: NDArray[np.bool_], offsets: NDArray[np.int64]
     ) -> tuple[
@@ -55,6 +58,7 @@ class Stream:
         concurrent batches at one, two or four for <2, 2–7 or >=8 pending rows.
         """
         ...
+
     def replay_delivery(
         self, rows: NDArray[np.bool_], offsets: NDArray[np.int64]
     ) -> tuple[
@@ -72,6 +76,7 @@ class Stream:
         The remaining interval includes driver scheduling and output copying.
         """
         ...
+
     def replay_admission(
         self, rows: NDArray[np.bool_], offsets: NDArray[np.int64]
     ) -> tuple[
@@ -90,6 +95,7 @@ class Stream:
         share the first three timestamps. Return includes lock reacquisition.
         """
         ...
+
     def replay_diagnostics(
         self, rows: NDArray[np.bool_], offsets: NDArray[np.int64]
     ) -> tuple[
@@ -108,6 +114,7 @@ class Stream:
         All rows admitted in one iteration share the same measurements.
         """
         ...
+
     def close(self) -> None:
         """Stop accepting input. Completed results remain readable."""
         ...
