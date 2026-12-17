@@ -363,8 +363,8 @@ ratio of SM cycles to elapsed GPU timer nanoseconds over the measured loop
 after warm-up. This includes local validation and waiting. The two GPUs
 use independent clocks. No clock or power settings are changed.
 
-The `write`, `write_rpc`, `poll_rpc`, `staged_rpc` and `doca_rpc` modes grant
-remote write access. Use an isolated,
+The `write`, `write_rpc`, `poll_rpc`, `staged_rpc`, `doca_rpc` and collapsed
+send experiments below grant remote write access. Use an isolated,
 trusted fabric. Each process registers exactly its 64-byte receive slot for
 remote write, exchanges its address and temporary key over SSH, and releases
 the registration at teardown. No remote reads or atomics are granted. To run
@@ -387,6 +387,57 @@ GPUs or interpret MMIO timing as NIC acknowledgement latency. Profiling
 changes execution time. Compare against `rpc` on the same route. Both
 loopbacks include GPU and NIC work and do not establish a wire latency
 floor or measure a quantum controller.
+
+### Collapsed send completion experiments
+
+These opt-in variants keep the inline payload, serialized tagged RPC and
+64-byte remote write slot of `poll_rpc`. Build with `FQLINK_MLX5`. The
+three FQLink variants do not require the optional GPUNetIO library.
+
+| Mode | Send completion | Doorbell sequence | Fence scope before MMIO |
+| --- | --- | --- | --- |
+| `poll_rpc` | Ordinary CQ | Record then notify | System |
+| `collapsed_rpc` | Latest CQE | Record then notify | System |
+| `early_rpc` | Latest CQE | Notify, update record, notify again | System |
+| `gpu_fence_rpc` | Latest CQE | Notify, update record, notify again | GPU |
+
+A collapsed send CQ uses the mlx5 CQC collapsed and overrun bits. The NIC
+replaces the first entry with the latest completion. The GPU checks the
+opcode and the exact 16-bit counter for the first block of the signaled
+WQE. Each WQE uses two blocks. The single producer retires each signaled
+tail before posting the next signaled tail, including across counter
+wrap and the final partial batch. This would be unsafe with competing
+producers or a shared receive CQ. The five-second polling deadline also
+applies to a missing collapsed completion.
+
+Both early modes send the same non-cached MMIO notification twice so
+the NIC can start before the producer record update and recover after it.
+The record uses a relaxed system store. The comparison with `collapsed_rpc`
+therefore changes the whole submission sequence. Only the comparison of
+the two early modes isolates the fence scope. MMIO and completion reads
+retain system scope in both cases.
+
+The GPU-scope path is experimental and limited to SM90 and ConnectX-7
+(part 4129), with the existing native GPUDirect ordering checks, a single
+owner and GPU-resident queues. It follows the early doorbell approach in
+[NVIDIA's GPUNetIO implementation](https://github.com/NVIDIA-DOCA/gpunetio/blob/af636ddca1781162467aaa4881244bb77ad722db/include/device/doca_gpunetio_dev_verbs_qp.cuh).
+Do not infer portable device-to-NIC ordering from these measurements.
+Validate the exact GPU, NIC, firmware and driver combination. Unsupported
+queue setup fails without retrying with the ordinary CQ.
+
+On the same trusted peers as above, vary only the benchmark argument.
+Use the vendor build below to include `doca_rpc` as a separate comparator.
+
+```bash
+for mode in poll_rpc collapsed_rpc early_rpc gpu_fence_rpc; do
+    python -S -m benchmarks.fqlink.bench_rdma \
+        --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
+        --memory vram --benchmark "$mode" --samples 10000
+done
+FQLINK_TEST_RDMA=1 FQLINK_TEST_VRAM=1 FQLINK_TEST_WRITE=1 \
+    FQLINK_TEST_COLLAPSED=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
+```
 
 ### Optional NVIDIA GPUNetIO comparison
 

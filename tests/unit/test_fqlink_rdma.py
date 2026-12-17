@@ -171,7 +171,17 @@ def test_inline_rpc_requires_final_send_and_every_reply(
     )
 
 
-@pytest.mark.parametrize("mode", ["poll_rpc", "doca_rpc", "staged_rpc"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "poll_rpc",
+        "doca_rpc",
+        "staged_rpc",
+        "collapsed_rpc",
+        "early_rpc",
+        "gpu_fence_rpc",
+    ],
+)
 def test_poll_rpc_requires_arrivals_without_receive_cqes(mode: str) -> None:
     _verify_completion(f"ok vram 70001 {mode} 4380 0", "vram", 70001, mode)
     with pytest.raises(RuntimeError):
@@ -201,3 +211,21 @@ def test_vendor_peer_is_explicit_and_distinct() -> None:
     assert vendor["send_signal_interval"] == staged["send_signal_interval"] == 16
     with pytest.raises(RuntimeError):
         _verify_completion("ok vram 1 staged_rpc 5 0", "vram", 1, "doca_rpc")
+
+
+@pytest.mark.parametrize("mode", ["collapsed_rpc", "early_rpc", "gpu_fence_rpc"])
+def test_collapsed_rpc_does_not_accept_baseline(mode: str) -> None:
+    report = _report("vram", 2, [10, 15], mode)
+    assert report["transport"] == "rc_rdma_write"
+    assert report["inline_payload"] is True
+    assert report["implementation"] == "fqlink"
+    with pytest.raises(RuntimeError):
+        _verify_completion("ok vram 1 poll_rpc 5 0", "vram", 1, mode)
+    with pytest.raises(ValueError, match="require vram"):
+        measure(
+            Peer("a", "/peer", "nic", 0, 3),
+            Peer("b", "/peer", "nic", 0, 3),
+            "device",
+            1,
+            mode,
+        )

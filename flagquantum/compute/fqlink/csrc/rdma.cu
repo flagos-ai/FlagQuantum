@@ -231,6 +231,14 @@ struct Endpoint {
 };
 } // namespace
 
+static bool collapsed_rpc(const std::string &bench) {
+    return bench == "collapsed_rpc" || bench == "early_rpc" || bench == "gpu_fence_rpc";
+}
+
+static bool polling_rpc(const std::string &bench) {
+    return bench == "poll_rpc" || collapsed_rpc(bench);
+}
+
 #ifdef FQLINK_MLX5
 #include "mlx5_device.cuh"
 #include "mlx5_vram.cuh"
@@ -274,7 +282,7 @@ int main(int argc, char **argv) try {
     }
 #endif
     const bool staged = bench == "staged_rpc";
-    const bool poll = staged || bench == "poll_rpc";
+    const bool poll = staged || polling_rpc(bench);
     const bool fast = poll || bench == "inline_rpc" || bench == "write_rpc";
     check(bench == "rpc" || (vram && (fast || bench == "loopback" || bench == "write" ||
           bench == "breakdown" || bench == "doorbell")), "unsupported benchmark");
@@ -298,7 +306,18 @@ int main(int argc, char **argv) try {
                                          IBV_ACCESS_LOCAL_WRITE);
                 check(ep.stage_mr, "cannot register staged TX slots");
             }
-            queue = queues.create(ep, maps);
+            if (bench == "gpu_fence_rpc") {
+                cudaDeviceProp props{};
+                ibv_device_attr nic{};
+                gpu(cudaGetDeviceProperties(&props, 0));
+                check(props.major == 9 && props.minor == 0 &&
+                      !ibv_query_device(ep.context, &nic) && nic.vendor_id == 0x02c9 &&
+                      nic.vendor_part_id == 4129, "GPU fence experiment requires SM90 and ConnectX-7");
+            }
+            queue = queues.create(ep, maps, collapsed_rpc(bench));
+            if (bench == "gpu_fence_rpc") queue.submission = Submission::early_gpu;
+            if (bench == "early_rpc") queue.submission = Submission::early_system;
+            if (bench == "collapsed_rpc") queue.submission = Submission::collapsed;
             queues.connect(ep, index);
             if (ep.inbox) {
                 std::cout << reinterpret_cast<uintptr_t>(ep.buf->rx) << ' '

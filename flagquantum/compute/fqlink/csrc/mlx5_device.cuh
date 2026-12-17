@@ -8,6 +8,8 @@
 namespace {
 using Tick = unsigned long long;
 
+enum class Submission { ordinary, collapsed, early_system, early_gpu };
+
 struct DeviceQueue {
     volatile Byte *sq, *rq;
     volatile mlx5_cqe64 *cq;
@@ -16,6 +18,7 @@ struct DeviceQueue {
     Word sq_count, rq_count, cq_count, bf_size, number, key;
     Tick remote{};
     Word rkey{};
+    Submission submission{};
 };
 
 struct Mappings {
@@ -201,11 +204,39 @@ __global__ void prime_ring(DeviceQueue q, Buffers *buf) {
 // including at wrap. Only one outstanding call can update the inbox.
 __device__ Word round_tag(Word i) { return ((i % 65535) + 1) << 16; }
 
+// The first MMIO write starts the fetch. Repeat the same notification
+// after publishing the producer record for NIC recovery. Only one lane
+// owns the SQ, doorbell, record and GPU-resident inline payload.
+template<bool GpuScope>
+__device__ void ring_nc(Byte *reg, Tick value) {
+    if constexpr (GpuScope) {
+        asm volatile("fence.acq_rel.gpu;\n"
+                     "st.mmio.relaxed.sys.global.u64 [%0], %1;"
+                     :: "l"(reg), "l"(value) : "memory");
+    } else {
+        asm volatile("fence.acq_rel.sys;\n"
+                     "st.mmio.relaxed.sys.global.u64 [%0], %1;"
+                     :: "l"(reg), "l"(value) : "memory");
+    }
+}
+
+template<bool GpuScope>
+__device__ void early_notify(const DeviceQueue &q, Word next, Tick value) {
+    ring_nc<GpuScope>(q.doorbell, value);
+    asm volatile("st.relaxed.sys.global.u32 [%0], %1;"
+                 :: "l"(q.db + 1), "r"(network(next & 0xffff)) : "memory");
+    ring_nc<GpuScope>(q.doorbell, value);
+}
+
 __device__ void notify_send(const DeviceQueue &q, Word next, Word qp, Word op) {
+    Tick notification = (Tick(qp) << 32) | op;
+    if (q.submission == Submission::early_gpu)
+        return early_notify<true>(q, next, notification);
+    if (q.submission == Submission::early_system)
+        return early_notify<false>(q, next, notification);
     // Preserve WQE -> producer -> NC doorbell ordering. Acquire/release
     // system fences order MMIO without a sequentially consistent total order.
     publish(q.db + 1, next & 0xffff);
-    Tick notification = (Tick(qp) << 32) | op;
     asm volatile("fence.acq_rel.sys;\n"
                  "st.mmio.relaxed.sys.global.u64 [%0], %1;\n"
                  "fence.acq_rel.sys;" :: "l"(q.doorbell), "l"(notification) : "memory");
@@ -254,9 +285,41 @@ struct Progress {
     Tick cycles, elapsed;
 };
 
+// Exactly one signaled WQE can be outstanding. The previous batch
+// retired before this one was submitted, so equality suffices even at
+// 16-bit rollover. The counter is the first of two SQ blocks per frame.
+__device__ bool drain_latest(const DeviceQueue &q, Progress &p, Word sends,
+                             Word receives, Word total) {
+    if (receives || sends != p.sent + 1) { p.error = 5; return false; }
+    const Word limit = sends * signal_interval;
+    const Word expected = (2 * ((limit < total ? limit : total) - 1)) & 0xffff;
+    const Tick deadline = device_time() + 5000000000ULL;
+    do {
+        Word tail;
+        asm volatile("ld.acquire.sys.global.u32 %0, [%1];"
+                     : "=r"(tail) : "l"(&q.cq[0].wqe_counter) : "memory");
+        const Word opcode = tail >> 28;
+        if (opcode == MLX5_CQE_INVALID) continue;
+        if (opcode != MLX5_CQE_REQ || (tail & 0x0e000000u)) {
+            p.error = 256 + (tail >> 24);
+            return false;
+        }
+        if ((network(tail) >> 16) == expected) {
+            ++p.sent;
+            return true;
+        }
+    } while (device_time() < deadline);
+    p.error = 1;
+    return false;
+}
+
 template<bool Inline = false, bool Immediate = false, Word Blocks = 2>
 __device__ bool drain(const DeviceQueue &q, Progress &p, Word sends, Word receives,
                       Word total = 0) {
+    if constexpr (Inline && !Immediate && Blocks == 2) {
+        if (q.submission != Submission::ordinary)
+            return drain_latest(q, p, sends, receives, total);
+    }
     Tick deadline = device_time() + 5000000000ULL;
     while (p.sent < sends || p.received < receives) {
         Word index = p.sent + p.received;
@@ -528,7 +591,7 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
     gpu(cudaMalloc(&state, sizeof(Progress)));
     if (columns) gpu(cudaMalloc(&values, times.size() * sizeof(Tick)));
     constexpr bool staged = !std::is_same_v<Queue, DeviceQueue>;
-    const bool poll = staged || bench == "poll_rpc";
+    const bool poll = staged || polling_rpc(bench);
     if constexpr (staged)
         batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (poll)

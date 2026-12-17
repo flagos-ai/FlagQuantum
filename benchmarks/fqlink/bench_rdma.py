@@ -16,9 +16,11 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
-INLINE_MODES = ("inline_rpc", "write_rpc", "poll_rpc")
+EARLY_MODES = ("early_rpc", "gpu_fence_rpc")
+COLLAPSED_MODES = ("collapsed_rpc", *EARLY_MODES)
+INLINE_MODES = ("inline_rpc", "write_rpc", "poll_rpc", *COLLAPSED_MODES)
 BATCHED_MODES = (*INLINE_MODES, "staged_rpc", "doca_rpc")
-POLL_MODES = ("poll_rpc", "staged_rpc", "doca_rpc")
+POLL_MODES = ("poll_rpc", "staged_rpc", "doca_rpc", *COLLAPSED_MODES)
 BENCHMARKS = ("rpc", *BATCHED_MODES, "loopback", "write", "doorbell", "breakdown")
 PROFILE = ("doorbell", "breakdown")
 DEVICE_MODES = ("device", "vram")
@@ -175,6 +177,11 @@ def _report(
         if i < samples
     }
     raw = benchmark in ("loopback", "write")
+    transport = "verbs_rc_send_recv"
+    if benchmark in ("write", *POLL_MODES):
+        transport = "rc_rdma_write"
+    elif benchmark == "write_rpc":
+        transport = "rc_rdma_write_imm"
     return {
         "benchmark": benchmark,
         "implementation": (
@@ -188,13 +195,7 @@ def _report(
         "scalability_claim_allowed": False,
         "blockers": ["single outstanding request", "no quantum controller"],
         "scope": "two_peer_loopback" if raw else "two_peer_rpc",
-        "transport": {
-            "write": "rc_rdma_write",
-            "poll_rpc": "rc_rdma_write",
-            "doca_rpc": "rc_rdma_write",
-            "staged_rpc": "rc_rdma_write",
-            "write_rpc": "rc_rdma_write_imm",
-        }.get(benchmark, "verbs_rc_send_recv"),
+        "transport": transport,
         "inline_payload": benchmark in INLINE_MODES,
         "send_signal_interval": 16 if benchmark in BATCHED_MODES else 1,
         "communication": "64-byte request and reply",
@@ -277,6 +278,11 @@ def measure(
         if benchmark in BATCHED_MODES:
             report["effective_sm_mhz"] = clocks
         if benchmark in POLL_MODES:
+            report["collapsed_cq"] = benchmark in (*COLLAPSED_MODES, "doca_rpc")
+            report["early_doorbell"] = benchmark in (*EARLY_MODES, "doca_rpc")
+            report["submission_fence_scope"] = (
+                "gpu" if benchmark in ("gpu_fence_rpc", "doca_rpc") else "system"
+            )
             report["frame_encoding"] = "16 tagged halfwords, 32 logical bytes"
         if benchmark in ("write", *POLL_MODES):
             report["verified_inbox_updates_per_peer"] = samples + 64

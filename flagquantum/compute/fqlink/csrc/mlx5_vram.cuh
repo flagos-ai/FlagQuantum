@@ -77,7 +77,7 @@ struct VramQueues {
         if (uar) mlx5dv_devx_free_uar(uar);
     }
 
-    DeviceQueue create(Endpoint &ep, Mappings &maps) {
+    DeviceQueue create(Endpoint &ep, Mappings &maps, bool collapsed) {
         work.allocate(ep.context);
         completion.allocate(ep.context);
         records.allocate(ep.context);
@@ -98,6 +98,12 @@ struct VramQueues {
         c.set(0x2c0, 32, completion.umem->umem_id);
         c.set(0x2e0, 1, 1);
         c.cq(0x06, 1, 1); // doorbell record in UMEM
+        // PRM CQC.cc and CQC.oi. Only a send-only queue may overwrite
+        // the same completion. No receive events share this CQ.
+        if (collapsed) {
+            c.cq(0x0b, 1, 1);
+            c.cq(0x0e, 1, 1);
+        }
         c.cq(0x20, 32, records.umem->umem_id);
         c.cq(0x1e0, 32, 64); // second cache line
         c.cq(0x63, 5, 7); // log2(cq_depth)
