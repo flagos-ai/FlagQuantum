@@ -29,6 +29,15 @@ from .resource_generalization import (
 from .resource_model import ComponentCost
 from .symbolic_math import SymbolicInt
 
+# mypy 2.4 cannot infer Node from the ResourceCall union.
+_compose_resource_generalizer = cast(
+    Callable[
+        [Generalizer[ResourceCall] | Sequence[Generalizer[ResourceCall]] | None],
+        Callable[[ResourceCall | None], ResourceCall | None],
+    ],
+    compose_cost_generalizer,
+)
+
 
 @dataclass(frozen=True)
 class QECGateCost:
@@ -129,7 +138,7 @@ def query_qec_gate_cost(
         root,
         compute,
         QECGateCost(),
-        compose_cost_generalizer(generalizer),
+        _compose_resource_generalizer(generalizer),
         cache,
         static_costs,
         validate_static=_validate_static_gate_cost,
