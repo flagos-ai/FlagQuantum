@@ -217,3 +217,38 @@ def test_ready_connectors_are_independent_of_pair_priority() -> None:
         ([3, 2, 1, 0], (2, 3, 0, 1, 5, 4)),
     ):
         assert _path_group(bits, choices, order, [], 12) == expected
+
+
+def test_blocked_first_tile_skips_overlap_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.statevector.sharding.planning import search
+
+    # Every ready pair touches the split bit. No alternative can start early.
+    bits = tuple((24, i) for i in range(8))
+    prior = schedule(bits, 8, bridges=True)
+    model = ShardCost(25, local_replay=True)
+    expected = search.local_schedule(bits, prior, model, frozenset())
+    spy = Mock(wraps=search._search)
+    monkeypatch.setattr(search, "_search", spy)
+    search.local_schedule.cache_clear()
+    assert (
+        search.local_schedule(bits, prior, model, frozenset(), overlap=True) == expected
+    )
+    spy.assert_called_once()
+
+
+def test_single_connector_keeps_alternative_filler_pairs() -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning import search
+
+    bits = ((0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (1, 2))
+    graph = search.factor_frontier(bits)
+    start = search._Prefix(0.0, graph.indegree, set(range(5)), (), (), 0)
+    fillers = {
+        frozenset(group[2:4])
+        for group, _ in search._choices(bits, graph, start, 25)
+        if len(group) == 6
+    }
+    assert fillers == {frozenset((2, 3)), frozenset((2, 4))}
