@@ -89,7 +89,7 @@ int main() {
 These samples cover the two hashes and packed headers. They do not establish
 runtime ABI, arbitrary payload, transport or firmware compatibility.
 
-## Optional CUDA experiment
+## Host-staged CUDA service
 
 Use Linux with a recent nvcc supporting C++17 and `-arch=native`. Select one
 GPU with compute capability 7 or higher, concurrent managed access and no
@@ -107,6 +107,67 @@ python -m benchmarks.fqlink.bench_dispatch --device cuda
 Benchmark percentiles cover simulated controller calls including Python,
 IPC, copies and validation. No FPGA, network, DMA, PTP timing or physical
 feedback is involved. Do not compare these times with hardware round trips.
+
+## Device-resident controller experiment
+
+Run with one visible SM70+ GPU without a kernel watchdog. This path needs
+nvcc but neither a CUDA-Q installation nor a network. From the source root:
+
+```bash
+python -S -m benchmarks.fqlink.bench_gpu --mode forward
+python -S -m benchmarks.fqlink.bench_gpu --mode unified
+python -S -m benchmarks.fqlink.bench_gpu --mode unified --handler majority_vote --depth 7
+FQLINK_TEST_CUDA=1 python -m pytest -q tests/integration/test_fqlink_gpu.py
+```
+
+The Python entry point `flagquantum.compute.fqlink.gpu.measure` builds a
+bounded native executable. Its warm-up and measurement launches each keep
+two warps resident in one block. One lane generates requests and checks
+responses. A lane in the other warp runs a persistent service. Both use
+device memory. A release store publishes a request, the service acquires it,
+writes TX and releases the slot. The controller acquires completion and
+validates the reply before reusing the slot. The host reads only batch
+statistics and timings. This finite experiment does not change how a Python
+`Server` call is staged.
+
+- Forward copies the complete 25-byte request to TX without dispatch.
+- Unified consumes, dispatches and publishes in one service loop. Each
+  request carries a one-byte payload and a distinct sequence number. The
+  controller checks the reply header and payload, including the five-bit
+  majority against an independent population count. A mismatch fails the run.
+- The first 256 calls warm up the device. `%globaltimer` measures publication
+  to controller observation in nominal nanoseconds. The report includes
+  nearest-rank percentiles and population standard deviation. Throughput uses
+  the entire measured batch including generation and verification. Depth
+  controls outstanding calls (1–256). Depth above one includes queueing.
+  Compare like depths. Timings exclude compilation and host copies.
+- These are same-GPU measurements. They exclude network and FPGA latency,
+  and do not demonstrate physical feedback or NVQLink performance parity.
+
+## Optional CUDA-Q host interoperability
+
+Set `FQLINK_CUDAQ_ROOT` to a trusted CUDA-Q Realtime **0.17.0** SDK root
+containing `include/` and `lib/libcudaq-realtime.so`, and `CUDA_HOME` to
+the CUDA toolkit. The peer is compiled only by the opt-in integration test.
+
+```bash
+FQLINK_TEST_CUDA=1 python -m pytest -q tests/integration/test_fqlink_cudaq.py
+```
+
+The SDK writes a binary echo request through its host ring helper and checks
+the FQLink reply. In reverse, the SDK host dispatcher consumes an FQLink
+request with a full 40-byte payload, and Python checks the result and IDs.
+Frames travel through the test process. No shared NIC, ABI drop-in, CUDA-Q
+GPU dispatcher or compatibility with other SDK versions is implied.
+
+## RDMA inventory
+
+`python -S -m examples.fqlink.probe` reads local Linux sysfs attributes.
+An empty list means no visible ports. Even an active Ethernet port does
+not establish a peer route or GPUDirect support. `transport.RdmaBridge`
+describes future adapter lifecycle only. It does not register memory or
+transmit traffic. A real adapter must translate the device-only experiment's
+interleaved slots and device-scoped flags to its own DMA visibility protocol.
 
 ## Partner integration checklist
 
