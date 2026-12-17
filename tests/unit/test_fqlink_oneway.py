@@ -10,6 +10,8 @@ import pytest
 
 from benchmarks.fqlink.bench_oneway import analyze
 
+pytestmark = pytest.mark.unit
+
 
 def test_match_only_consecutive_pairs() -> None:
     rx = StringIO(
