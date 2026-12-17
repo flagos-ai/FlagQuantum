@@ -22,6 +22,7 @@ class _Columns:
     rows: list[list[tuple[_Word, bool]]]
     factor: Factor | None = None
     borrow_rows: bool = False
+    adaptive_padding: bool = False
 
 
 def _subset_transform(words: list[int], *, xor: bool) -> None:
@@ -217,8 +218,13 @@ def _row_add(
                 (max(chain) + 1, min(chain), (flag,), tuple(chain.values()), inverted)
             )
     bound = _bound(columns, start)
-    # Shorter rows first keep the running upper bound small.
-    for end, i, controls, source, inverted in sorted(rows):
+    # Process lower ends first to bound carry growth. At equal ends,
+    # shorter rows contribute less and can leave more clean high bits.
+    if columns.adaptive_padding:
+        rows.sort(key=lambda row: (row[0], -row[1]))
+    else:
+        rows.sort()
+    for end, i, controls, source, inverted in rows:
         bound += (1 << end) - (1 << i)
         high = bound.bit_length()
         word = acc[i:high]
@@ -226,17 +232,23 @@ def _row_add(
         if inverted:
             gates.append(Instruction("x", (controls[0],)))
         available = clean + (factor.carry,) if factor else clean
-        if len(source) >= 2:
-            if available:
-                gates.extend(
-                    _controlled(
-                        source, controls[0], word, available[-1], available[:-1], dirty
-                    )
-                )
-            else:
-                gates.extend(_borrowed_row(controls[0], source, word, dirty))
+        if len(source) >= 2 and available:
+            block = _controlled(
+                source, controls[0], word, available[-1], available[:-1], dirty
+            )
+        elif len(source) >= 2:
+            block = _borrowed_row(controls[0], source, word, dirty)
         else:
-            gates.extend(_increment(controls + source, word, available, dirty))
+            block = _increment(controls + source, word, available, dirty)
+        # A short row can leave a long suffix. Once clean carry slots run
+        # out, the increment uses a separate dirty ladder for each digit.
+        # Compare a padded ripple even for a single product. The final
+        # schedule must still fit the logical instruction budget.
+        if columns.adaptive_padding and source and (available or len(source) == 1):
+            padded = _borrowed_row(controls[0], source, word, dirty)
+            if _cx_cost(padded) < _cx_cost(block):
+                block = padded
+        gates.extend(block)
         if inverted:
             gates.append(Instruction("x", (controls[0],)))
         if len(gates) > limit:
@@ -453,12 +465,19 @@ def borrowed_rows_xor(
 ) -> tuple[Instruction, ...] | None:
     """Keep every clean slot for the carry windows on budget exhaustion."""
     rows = _columns(coefficients, len(output), ()).rows
-    raw = _schedule(_Columns(rows, borrow_rows=True), output, work, 2 * limit)
-    if raw is None:
-        return None
-    width = 1 + max(q for gate in raw for q in gate.wires) if raw else 1
-    gates = tuple(merge_self_inverse(CircuitIR(width, raw)).instructions)
-    return gates if len(gates) <= limit else None
+    best = None
+    # Padding can reduce CX at the expense of logical instructions.
+    # Retain the original schedule whenever the alternative exceeds budget.
+    for adaptive in (False, True):
+        columns = _Columns(rows, borrow_rows=True, adaptive_padding=adaptive)
+        raw = _schedule(columns, output, work, 2 * limit)
+        if raw is None:
+            continue
+        width = 1 + max(q for gate in raw for q in gate.wires) if raw else 1
+        gates = tuple(merge_self_inverse(CircuitIR(width, raw)).instructions)
+        if len(gates) <= limit and (best is None or _cx_cost(gates) < _cx_cost(best)):
+            best = gates
+    return best
 
 
 def windowed_xor(
