@@ -277,7 +277,7 @@ def test_native_parallel_shards_have_private_handles_and_order(
     from threading import Barrier, get_ident
 
     from flagquantum.qec._surgery.probe import _Program
-    from flagquantum.qec._surgery.strata import _Replay
+    from flagquantum.qec._surgery.strata_execution import _Replay
 
     graph = DecodingGraph(
         7, 2, tuple(DecodingGraphEdge((i, 7), 0.01, (i % 2,)) for i in range(7))
