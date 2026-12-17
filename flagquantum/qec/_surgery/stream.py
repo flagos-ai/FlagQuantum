@@ -231,11 +231,13 @@ class _Stream:
                 state.native = ext.create_graph(
                     graph.num_detectors,
                     graph.num_observables,
-                    graph.topology
-                    if isinstance(graph, _NativeGraph)
-                    else tuple(
-                        (*e.detectors, e.weight, tuple(e.observables))
-                        for e in graph.edges
+                    (
+                        graph.topology
+                        if isinstance(graph, _NativeGraph)
+                        else tuple(
+                            (*e.detectors, e.weight, tuple(e.observables))
+                            for e in graph.edges
+                        )
                     ),
                     self.cache.edge_budget,
                 )

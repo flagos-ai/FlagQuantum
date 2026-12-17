@@ -5,7 +5,7 @@ import pytest
 import torch
 from numpy.typing import NDArray
 
-from flagquantum.qec._surgery import cache, device_sampling, strata
+from flagquantum.qec._surgery import cache, device_sampling, strata, strata_execution
 from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _select
 
 pytestmark = pytest.mark.unit
@@ -324,7 +324,7 @@ def test_cuda_replay(monkeypatch, order, directed, refine):
             assert len(ids) == min(batch, n - start)
             yield ids
 
-    monkeypatch.setattr(strata, "_draw_batches", replay)
+    monkeypatch.setattr(strata_execution, "_draw_batches", replay)
     if order == 6 and not directed:
 
         def force(self, bits, rng):
@@ -506,7 +506,7 @@ def test_cuda_batch_stream_across_devices(monkeypatch):
             assert len(ids) == min(batch, n - start)
             yield ids
 
-    monkeypatch.setattr(strata, "_draw_batches", replay)
+    monkeypatch.setattr(strata_execution, "_draw_batches", replay)
     cpu = run(plan, **opts)
     assert not reference
     for k in (
@@ -649,11 +649,7 @@ def test_six_partition_matches_enumeration():
         k = (
             2
             if subset[-1] >= 7
-            else 0
-            if subset == path4
-            else 3
-            if subset == tie4
-            else 1
+            else 0 if subset == path4 else 3 if subset == tie4 else 1
         )
         four[k] += weight(subset)
     five = SimpleNamespace(

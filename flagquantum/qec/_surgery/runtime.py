@@ -93,24 +93,30 @@ def _sample(
     if hardware.window:
         from flagquantum.qec._surgery.stream import _online
 
-        return _online(
-            c,
-            shots,
-            seed,
-            hardware.window,
-            hardware.commit,
-            stats,
-            hardware.syndrome_bytes,
-        ), c.num_detectors
+        return (
+            _online(
+                c,
+                shots,
+                seed,
+                hardware.window,
+                hardware.commit,
+                stats,
+                hardware.syndrome_bytes,
+            ),
+            c.num_detectors,
+        )
     packed = torch.cat(
         [
             actual ^ prediction
             for prediction, actual in _decoded_batches(c, shots, seed, decompose=True)
         ]
     )
-    return np.unpackbits(
-        packed.numpy(), axis=1, bitorder="little", count=c.num_observables
-    ), c.num_detectors
+    return (
+        np.unpackbits(
+            packed.numpy(), axis=1, bitorder="little", count=c.num_observables
+        ),
+        c.num_detectors,
+    )
 
 
 def _apply_window(
@@ -397,18 +403,20 @@ def _run(
         shots=shots,
         seed=seed,
         wait_noise=wait_noise,
-        decoder="sliding_pymatching"
-        if hardware.window
-        else ("full_pymatching" if hardware.full_pymatching else "sparse_blossom"),
+        decoder=(
+            "sliding_pymatching"
+            if hardware.window
+            else ("full_pymatching" if hardware.full_pymatching else "sparse_blossom")
+        ),
         window_rounds=hardware.window,
         commit_rounds=hardware.commit,
         controller_cycles=hardware.feedback_cycles,
         swap_error=hardware.swap_error,
         blocked=sorted(hardware.blocked),
         tile_links=sorted(hardware.links) if hardware.links is not None else None,
-        couplings=sorted(hardware.couplings)
-        if hardware.couplings is not None
-        else None,
+        couplings=(
+            sorted(hardware.couplings) if hardware.couplings is not None else None
+        ),
         syndrome_bytes=hardware.syndrome_bytes,
         routes=routes,
         mean_transfer_cycles=float(moved.mean()),
@@ -419,9 +427,9 @@ def _run(
         mean_cycles=float(clock.mean()),
         p95_cycles=int(np.quantile(clock, 0.95, method="higher")),
         mean_state_fidelity=float(fidelity.mean()),
-        standard_error=float(fidelity.std(ddof=1) / np.sqrt(shots))
-        if shots > 1
-        else None,
+        standard_error=(
+            float(fidelity.std(ddof=1) / np.sqrt(shots)) if shots > 1 else None
+        ),
         feedback=trace,
         windows=log,
         scope="Independent histories at feedback boundaries. Ideal Pauli gates and Y seeds. No spectator noise during active gates. Routed transfers assume transversal inter-tile SWAPs. Sliding decisions approximate full matching.",
@@ -480,16 +488,20 @@ def run_surgery(
         window=window,
         commit=commit if commit is not None else (max(1, window // 3) if window else 0),
         feedback_cycles=feedback_cycles,
-        swap_error=swap_error
-        if swap_error is not None
-        else (noise if route or tile_links is not None else None),
+        swap_error=(
+            swap_error
+            if swap_error is not None
+            else (noise if route or tile_links is not None else None)
+        ),
         blocked=frozenset((x, y) for x, y in blocked),
-        links=frozenset(((x, y), (u, v)) for (x, y), (u, v) in tile_links)
-        if tile_links is not None
-        else None,
-        couplings=frozenset((a, b) for a, b in couplings)
-        if couplings is not None
-        else None,
+        links=(
+            frozenset(((x, y), (u, v)) for (x, y), (u, v) in tile_links)
+            if tile_links is not None
+            else None
+        ),
+        couplings=(
+            frozenset((a, b) for a, b in couplings) if couplings is not None else None
+        ),
         syndrome_bytes=syndrome_bytes,
     )
     return _run(

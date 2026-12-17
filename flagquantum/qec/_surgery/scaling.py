@@ -237,11 +237,15 @@ def select_surgery_distance(
             comparisons.append(
                 dict(
                     distances=[previous["distance"], d],
-                    change="decrease"
-                    if row["upper"] < previous["lower"]
-                    else "increase"
-                    if row["lower"] > previous["upper"]
-                    else "unresolved",
+                    change=(
+                        "decrease"
+                        if row["upper"] < previous["lower"]
+                        else (
+                            "increase"
+                            if row["lower"] > previous["upper"]
+                            else "unresolved"
+                        )
+                    ),
                 )
             )
         previous = row
@@ -256,11 +260,11 @@ def select_surgery_distance(
                 "over_target" if row["lower"] > target_error else "inconclusive"
             )
     return dict(
-        status="selected"
-        if winner
-        else "no_distance_confirmed"
-        if previous
-        else "insufficient_budget",
+        status=(
+            "selected"
+            if winner
+            else "no_distance_confirmed" if previous else "insufficient_budget"
+        ),
         selected_distance=winner["distance"] if winner else None,
         plan=winner,
         candidates=rows,
@@ -308,9 +312,13 @@ def select_surgery_distance(
         parallelism=slots,
         feedback_cycles=feedback_cycles,
         **({"factory_noise": factory_noise} if factory_noise is not None else {}),
-        scope="Hybrid VM output mismatch, supply exhaustion or missed controller deadline per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
-        if timing.enabled
-        else "Hybrid VM output mismatch or supply exhaustion per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
-        if factory_noise is not None
-        else "Hybrid VM output mismatch per shot. Simultaneous two-sided KL bounds over this grid. Ideal resource inputs and reference boundaries.",
+        scope=(
+            "Hybrid VM output mismatch, supply exhaustion or missed controller deadline per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
+            if timing.enabled
+            else (
+                "Hybrid VM output mismatch or supply exhaustion per shot. Simultaneous two-sided KL bounds over this grid. Twirled A inputs, ideal Y inputs and reference boundaries."
+                if factory_noise is not None
+                else "Hybrid VM output mismatch per shot. Simultaneous two-sided KL bounds over this grid. Ideal resource inputs and reference boundaries."
+            )
+        ),
     )

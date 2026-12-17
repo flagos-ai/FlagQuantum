@@ -11,8 +11,7 @@ from threading import Lock
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-import torch
-
+from flagquantum.compute.local.pytorch import cuda_set_device, cuda_synchronize
 from flagquantum.qec._surgery.multi_device import (
     _process_rank,
     _Rank,
@@ -43,7 +42,7 @@ def _worker(
         return cast(int, pipe.recv())
 
     try:
-        torch.cuda.set_device(device)
+        cuda_set_device(device)
         pipe.send(("ready", os.getpid()))
         while (request := pipe.recv()) is not None:
             dynamic = request["adaptive"] or request["target_width"] is not None
@@ -53,7 +52,7 @@ def _worker(
                 report = estimate_surgery_stratified(
                     **request, decoder_devices=(device,)
                 )
-                torch.cuda.synchronize(device)
+                cuda_synchronize(device)
             except _CudaTailError as exc:
                 pipe.send(("unreachable", str(exc)))
                 continue
@@ -105,13 +104,17 @@ def _merge(
             local_world_size=len(devices),
             node_count=1,
             distribution_semantics="data_parallel_replicated",
-            rank_ownership="one process per device, directed batches claimed on demand"
-            if dynamic
-            else "one process per device, directed batches in round-robin order",
+            rank_ownership=(
+                "one process per device, directed batches claimed on demand"
+                if dynamic
+                else "one process per device, directed batches in round-robin order"
+            ),
             memory="replicated host plan, sampling and matching tables per rank",
-            communication="shared batch cursor and host pipes for subgroup counts and reports"
-            if dynamic
-            else "host pipes for requests, subgroup failure counts and reports",
+            communication=(
+                "shared batch cursor and host pipes for subgroup counts and reports"
+                if dynamic
+                else "host pipes for requests, subgroup failure counts and reports"
+            ),
             scalability_claim_allowed=False,
             blockers=["single host", "replicated decoder", "host synchronization"],
             workers_per_rank=list(workers),

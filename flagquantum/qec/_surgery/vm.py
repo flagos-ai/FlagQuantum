@@ -558,12 +558,18 @@ def run_surgery_vm(
         commit=commit,
         cycles=plan["cycles"],
         schedule_identity=plan["schedule_identity"],
-        scope="Ideal control replay without syndrome sampling or output probabilities."
-        if mode == "control"
-        else "Parallel wire histories with joint CX decoding and ideal boundaries at CX entry, CX exit and resource readouts."
-        if parallel
-        else "Serial continuous extraction through Clifford gates, storage and transfers. Ideal resource inputs and reference boundaries at destructive readouts."
-        if mode == "continuous"
-        else "Independent encoded probes per gate. Ideal transfers, idle periods, raw resources and reference boundaries.",
+        scope=(
+            "Ideal control replay without syndrome sampling or output probabilities."
+            if mode == "control"
+            else (
+                "Parallel wire histories with joint CX decoding and ideal boundaries at CX entry, CX exit and resource readouts."
+                if parallel
+                else (
+                    "Serial continuous extraction through Clifford gates, storage and transfers. Ideal resource inputs and reference boundaries at destructive readouts."
+                    if mode == "continuous"
+                    else "Independent encoded probes per gate. Ideal transfers, idle periods, raw resources and reference boundaries."
+                )
+            )
+        ),
         **result,
     )

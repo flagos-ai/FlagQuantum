@@ -10,6 +10,8 @@ import triton
 import triton.language as tl
 from numpy.typing import NDArray
 
+from flagquantum.compute.local.pytorch import cuda_current_stream
+
 
 @triton.jit  # type: ignore[untyped-decorator]
 def _slot(values: tl.tensor, offsets: tl.tensor, slots: tl.constexpr) -> tl.tensor:
@@ -72,7 +74,7 @@ class _Decisions:
 
     def __init__(self, data: torch.Tensor, slots: int = 32768):
         self._lock = Lock()
-        self.stream = torch.cuda.current_stream(data.device)
+        self.stream = cuda_current_stream(data.device)
         self.width = data.shape[1]
         self.slots = slots
         self.block = triton.next_power_of_2(self.width)
@@ -86,7 +88,7 @@ class _Decisions:
         return self.table.nbytes + self.owners.nbytes
 
     def lookup(self, data: torch.Tensor, raw: torch.Tensor) -> None:
-        if torch.cuda.current_stream(data.device) != self.stream:
+        if cuda_current_stream(data.device) != self.stream:
             return
         with self._lock:
             _lookup[(len(data),)](
@@ -99,7 +101,7 @@ class _Decisions:
         mask: NDArray[np.uint8],
         predicted: NDArray[np.uint8],
     ) -> None:
-        if torch.cuda.current_stream(self.table.device) != self.stream:
+        if cuda_current_stream(self.table.device) != self.stream:
             return
         # The label byte is never part of the key. Cache the native bit,
         # independent of the actual frame and the requested baseline.

@@ -592,38 +592,46 @@ def estimate_surgery_importance(
         if fraction:
             allocations[0] -= path_shots
             allocations = np.append(allocations, path_shots)
-        return dict(
-            shots=count,
-            off_walk_failures=off_walk if adaptive else None,
-            off_walk_failure_share=off_walk_mass / weighted
-            if adaptive and weighted
-            else None,
-            strategy_shares=dict(
-                global_odds=float(1 - local_fraction),
-                walk=float(local_fraction * (1 - count_share)),
-                count=float(local_fraction * count_share),
-            )
-            if count_share is not None
-            else None,
-            path_shots=path_shots,
-            directed_shots=directed_shots,
-            path_lengths=sorted(lengths),
-            proposal_failures=failures,
-            underflowed_weights=underflows,
-            component_shots=allocations.tolist(),
-            mean_weight=total / count,
-            effective_sample_size=total * total / squares if squares else 0.0,
-            failure_effective_sample_size=weighted * weighted / second
-            if second
-            else 0.0,
-            failure_rate=weighted / count,
-            max_failure_share=largest / weighted if weighted else None,
-            standard_error=math.sqrt(
-                max(0.0, second - weighted * weighted / count) / (count * (count - 1))
-            )
-            if count > 1 and second > 0
-            else None,
-        ), mass
+        return (
+            dict(
+                shots=count,
+                off_walk_failures=off_walk if adaptive else None,
+                off_walk_failure_share=(
+                    off_walk_mass / weighted if adaptive and weighted else None
+                ),
+                strategy_shares=(
+                    dict(
+                        global_odds=float(1 - local_fraction),
+                        walk=float(local_fraction * (1 - count_share)),
+                        count=float(local_fraction * count_share),
+                    )
+                    if count_share is not None
+                    else None
+                ),
+                path_shots=path_shots,
+                directed_shots=directed_shots,
+                path_lengths=sorted(lengths),
+                proposal_failures=failures,
+                underflowed_weights=underflows,
+                component_shots=allocations.tolist(),
+                mean_weight=total / count,
+                effective_sample_size=total * total / squares if squares else 0.0,
+                failure_effective_sample_size=(
+                    weighted * weighted / second if second else 0.0
+                ),
+                failure_rate=weighted / count,
+                max_failure_share=largest / weighted if weighted else None,
+                standard_error=(
+                    math.sqrt(
+                        max(0.0, second - weighted * weighted / count)
+                        / (count * (count - 1))
+                    )
+                    if count > 1 and second > 0
+                    else None
+                ),
+            ),
+            mass,
+        )
 
     shares = np.full(len(factors), 1 / len(factors))
     if adaptive:
@@ -663,9 +671,9 @@ def estimate_surgery_importance(
         mixture_shares=shares.tolist(),
         expected=expected,
         noise=noise,
-        odds_multiplier=list(factors)
-        if isinstance(odds_multiplier, tuple)
-        else odds_multiplier,
+        odds_multiplier=(
+            list(factors) if isinstance(odds_multiplier, tuple) else odds_multiplier
+        ),
         nominal_fraction=nominal_fraction,
         path_fraction=fraction,
         seed=seed,

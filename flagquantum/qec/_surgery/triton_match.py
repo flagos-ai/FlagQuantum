@@ -8,6 +8,8 @@ import torch
 import triton
 import triton.language as tl
 
+from flagquantum.compute.local.pytorch import cuda_device_capability
+
 
 def _pairings(nodes: tuple[int, ...]) -> Iterator[tuple[int, ...]]:
     """List each perfect matching once by pairing the first remaining node."""
@@ -459,7 +461,7 @@ def _launch(
         block == 512
         and data.is_cuda
         and torch.version.cuda is not None
-        and torch.cuda.get_device_capability(data.device) == (9, 0)
+        and cuda_device_capability(data.device) == (9, 0)
     ):
         warps = 2
     _match_rows[grid](data, pairs, plan, patterns, out, block, False, num_warps=warps)

@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.compute.local.pytorch import cuda_current_device, cuda_current_stream
 from flagquantum.qec._surgery.byte_cache import _ByteCache
 from flagquantum.qec._surgery.five import _Five
 from flagquantum.qec._surgery.four import _Four
@@ -245,7 +246,7 @@ class _DeviceSampler:
         six: _Six | None = None,
     ):
         if device.type == "cuda" and device.index is None:
-            device = torch.device("cuda", torch.cuda.current_device())
+            device = torch.device("cuda", cuda_current_device())
         self.device = device
         self.generator = torch.Generator(device=device)
         self.records = 0
@@ -274,7 +275,7 @@ class _DeviceSampler:
             )
             # An eviction may release the last reference while a consumer's
             # kernels on another stream are still using these allocations.
-            stream = torch.cuda.current_stream(device)
+            stream = cuda_current_stream(device)
             for tensor in self.tables.tensors:
                 tensor.record_stream(stream)
 

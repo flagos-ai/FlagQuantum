@@ -16,6 +16,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.compute.local.pytorch import cuda_current_stream
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.pair_cache import (
     _decision_tables,
@@ -530,7 +531,7 @@ class _AcceleratorReplay(ABC):
                 self._table_key,
                 self.cache.edge_budget,
                 self.retry_mask.tobytes(),
-                torch.cuda.current_stream(data.device),
+                cuda_current_stream(data.device),
             )
             if create or _decision_tables.contains(key):
                 self._decisions = _decision_tables.get(key, lambda: _Decisions(data))

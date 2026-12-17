@@ -51,17 +51,20 @@ def _layout(
         else:
             path = ()
         paths.append(path)
-    return dict(
-        placement="snake" if snake else "row",
-        width=width,
-        height=height,
-        corridor_visits=sum(map(len, paths)),
-        transfer_steps=sum(
-            len(path) * (2 if op.name == "cx" else 1)
-            for op, path in zip(dag.program, paths, strict=True)
+    return (
+        dict(
+            placement="snake" if snake else "row",
+            width=width,
+            height=height,
+            corridor_visits=sum(map(len, paths)),
+            transfer_steps=sum(
+                len(path) * (2 if op.name == "cx" else 1)
+                for op, path in zip(dag.program, paths, strict=True)
+            ),
+            max_path=max(map(len, paths), default=0),
         ),
-        max_path=max(map(len, paths), default=0),
-    ), paths
+        paths,
+    )
 
 
 def _channel(p: float) -> tuple[float, float]:
@@ -254,9 +257,9 @@ def optimize_surgery_resources(
                             tile_error=exposure,
                             error_score=score,
                             time_ns=cycles * cycle_ns if cycle_ns is not None else None,
-                            status="eligible"
-                            if score <= error_budget
-                            else "over_error",
+                            status=(
+                                "eligible" if score <= error_budget else "over_error"
+                            ),
                         )
                         rank = (cycles, total, score)
                         if score <= error_budget and (key is None or rank < key):
@@ -278,12 +281,14 @@ def optimize_surgery_resources(
         )["operations"]
     minimum = min(r["physical_qubits"] for r in rows)
     return dict(
-        status="selected"
-        if winner
-        else (
-            "insufficient_budget"
-            if minimum > physical_qubit_budget
-            else "insufficient_error_budget"
+        status=(
+            "selected"
+            if winner
+            else (
+                "insufficient_budget"
+                if minimum > physical_qubit_budget
+                else "insufficient_error_budget"
+            )
         ),
         schedule_identity=dag.schedule_identity,
         selected=winner,

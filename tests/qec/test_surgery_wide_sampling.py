@@ -53,9 +53,7 @@ def test_partition_by_enumeration(d: int, backend: str) -> None:
         group = (
             2
             if len(projected) < k
-            else 0
-            if projected <= first or projected <= second
-            else 1
+            else 0 if projected <= first or projected <= second else 1
         )
         mass[group] += weight
         if group == 1:

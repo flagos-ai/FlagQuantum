@@ -83,14 +83,16 @@ def _candidates(
                             factory_distance=fd if demand else None,
                             factories=n,
                             factory_start=start,
-                            schedule="aligned"
-                            if start
-                            else ("eager" if n else "no_factory"),
+                            schedule=(
+                                "aligned" if start else ("eager" if n else "no_factory")
+                            ),
                             qubits=parts,
                             physical_qubits=total,
-                            status="pending"
-                            if total <= physical_qubit_budget
-                            else "over_budget",
+                            status=(
+                                "pending"
+                                if total <= physical_qubit_budget
+                                else "over_budget"
+                            ),
                         )
                     )
     return candidates
@@ -213,9 +215,11 @@ def optimize_surgery(
                 factory=result["factory"],
             )
     return dict(
-        status="selected"
-        if selected
-        else ("insufficient_fidelity" if trials else "insufficient_budget"),
+        status=(
+            "selected"
+            if selected
+            else ("insufficient_fidelity" if trials else "insufficient_budget")
+        ),
         target_fidelity=target_fidelity,
         physical_qubit_budget=physical_qubit_budget,
         source=ir.to_dict(),

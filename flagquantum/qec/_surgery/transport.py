@@ -126,9 +126,11 @@ def _relocate(c: stim.Circuit, origin: int, dest: int, n: int) -> stim.Circuit:
             result += _relocate(op.body_copy(), origin, dest, n) * op.repeat_count
         else:
             targets = [
-                t.value - origin + dest
-                if t.is_qubit_target and origin <= t.value < origin + n
-                else t
+                (
+                    t.value - origin + dest
+                    if t.is_qubit_target and origin <= t.value < origin + n
+                    else t
+                )
                 for t in op.targets_copy()
             ]
             result.append(op.name, targets, op.gate_args_copy(), tag=op.tag)

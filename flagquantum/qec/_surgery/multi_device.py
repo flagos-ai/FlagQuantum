@@ -15,6 +15,11 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.compute.local.pytorch import (
+    cuda_current_stream,
+    cuda_device,
+    cuda_device_count,
+)
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.accelerator import _tables, _TritonReplay
 
@@ -49,7 +54,7 @@ def _validate_devices(devices: tuple[int, ...]) -> None:
         raise ValueError(
             "decoder_devices must be a nonempty tuple of distinct nonnegative indices"
         )
-    if max(devices) >= torch.cuda.device_count():
+    if max(devices) >= cuda_device_count():
         raise CapabilityError("decoder_devices includes an unavailable CUDA device")
 
 
@@ -70,7 +75,7 @@ class _Worker:
         workers: int,
     ) -> Future[int]:
         def run() -> int:
-            with torch.cuda.device(self.matcher.device):
+            with cuda_device(self.matcher.device):
                 packed = lookup(ids)
                 assert isinstance(packed, np.ndarray)
                 # The final X frame toggles on observable 1. Keep the
@@ -135,7 +140,7 @@ class _DeviceGroup:
             sampler = samplers[matcher.device]
             pending = None
             hits = 0
-            with torch.cuda.device(matcher.device):
+            with cuda_device(matcher.device):
                 for index in indices:
                     size = min(batch, shots - index * batch)
                     packed = sampler.draw_batch(size, seed, key, index)
@@ -217,12 +222,16 @@ class _DeviceGroup:
                 node_count=1,
                 distribution_semantics="data_parallel_replicated",
                 rank_ownership="single process, disjoint directed batches in round-robin order",
-                memory="replicated sampling and matching tables on each device"
-                if samplers
-                else "replicated matching tables on each device",
-                communication="device-local batches, host summaries and native retries"
-                if samplers
-                else "host-staged batches, host reduction of failure counts",
+                memory=(
+                    "replicated sampling and matching tables on each device"
+                    if samplers
+                    else "replicated matching tables on each device"
+                ),
+                communication=(
+                    "device-local batches, host summaries and native retries"
+                    if samplers
+                    else "host-staged batches, host reduction of failure counts"
+                ),
                 scalability_claim_allowed=False,
                 blockers=[
                     "single host",
@@ -261,7 +270,7 @@ def _device_group(
     with ExitStack() as stack:
         lanes = []
         for index in devices:
-            with torch.cuda.device(index):
+            with cuda_device(index):
                 matcher = _TritonReplay(
                     graph,
                     widths,
@@ -270,7 +279,7 @@ def _device_group(
                     host_tables=host_tables,
                     retry_cache=retry_cache,
                 )
-                torch.cuda.current_stream().synchronize()
+                cuda_current_stream().synchronize()
             executor = stack.enter_context(
                 ThreadPoolExecutor(
                     max_workers=1, thread_name_prefix=f"surgery-cuda-{index}"

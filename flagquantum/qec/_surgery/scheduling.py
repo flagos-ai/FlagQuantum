@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from flagquantum.compute.local.pytorch import cuda_current_device
+from flagquantum.compute.local.registry import get_platform_runtime
 from flagquantum.errors import CapabilityError
 from flagquantum.qec._surgery.pair_cache import _pair_tables, _TableKey
 
@@ -18,13 +20,16 @@ if TYPE_CHECKING:
 
 def _candidate() -> torch.device | None:
     # Explicit providers remain available even if not benchmarked for auto.
-    if torch.cuda.is_available() and os.getenv("TRITON_INTERPRET") != "1":
+    if (
+        get_platform_runtime("cuda").is_available()
+        and os.getenv("TRITON_INTERPRET") != "1"
+    ):
         try:
             import triton.language as triton_language
         except ImportError:
             return None
         if hasattr(triton_language, "gather"):
-            return torch.device("cuda", torch.cuda.current_device())
+            return torch.device("cuda", cuda_current_device())
     if torch.backends.mps.is_available() and hasattr(torch.mps, "compile_shader"):
         return torch.device("mps", 0)
     return None
