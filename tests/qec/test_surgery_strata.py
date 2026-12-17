@@ -106,6 +106,26 @@ def test_simultaneous_pilot_limits_at_extreme_counts(cohorts: int) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("n", "p"), [(560, 0.0098), (1688, 0.954), (25912, 0.48), (2592, 0.0)]
+)
+def test_repeated_review_tail_budget(n: int, p: float) -> None:
+    """Invert each discrete tail and charge it across six rates and eight looks."""
+    from scipy.stats import binom
+
+    alpha = 0.04 / (6 * 8)
+    low = int(binom.ppf(alpha / 2, n, p))
+    high = int(binom.isf(alpha / 2, n, p))
+    assert strata._interval(low, n, alpha)[1] >= p
+    assert strata._interval(high, n, alpha)[0] <= p
+    if low:
+        assert strata._interval(low - 1, n, alpha)[1] < p
+    if high < n:
+        assert strata._interval(high + 1, n, alpha)[0] > p
+    risk = binom.cdf(low - 1, n, p) + binom.sf(high, n, p)
+    assert 6 * 8 * risk <= 0.04
+
+
 def test_weighted_binomial_bounds_at_tail_breakpoints() -> None:
     """Check both one-sided limits before combining unequal stratum weights."""
     sizes = (5, 8, 19)
