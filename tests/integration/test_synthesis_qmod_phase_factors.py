@@ -71,7 +71,10 @@ def test_mixed_cube_and_cubic_outputs_report_all_reused_workspace() -> None:
         workspace=(14, 15),
         workspace_state="fresh_zero",
     )
-    assert candidate.workspace == (14, 15)
+    # The shared prefix needs only the first of the two available qubits.
+    touched = {q for gate in candidate.circuit.instructions for q in gate.wires}
+    assert candidate.workspace == (14,)
+    assert touched.intersection({14, 15}) == set(candidate.workspace)
     registers = (tuple(range(12)), (12, 13))
     for x in range(32):
         for target in range(4):

@@ -43,6 +43,18 @@ def _ripple_add(
         raise TypeError("ripple_add wires must be Python integers")
     if min(wires) < 0 or len(set(wires)) != len(wires):
         raise ValueError("ripple_add wires must be nonnegative and disjoint")
+    forward, backward = _ripple_sweeps(a, b, carry)
+    if carry_out is None:
+        return (*forward, *backward)
+    return (*forward, Instruction("cx", (carry, carry_out)), *backward)
+
+
+def _ripple_sweeps(
+    a: tuple[int, ...],
+    b: tuple[int, ...],
+    carry: int,
+) -> tuple[tuple[Instruction, ...], tuple[Instruction, ...]]:
+    """Split a validated ripple addition where the carry controls higher bits."""
     instructions: list[Instruction] = []
     for left, right in zip(reversed(a), reversed(b), strict=True):
         instructions.extend(
@@ -52,8 +64,8 @@ def _ripple_add(
                 Instruction("ccx", (left, right, carry)),
             )
         )
-    if carry_out is not None:
-        instructions.append(Instruction("cx", (carry, carry_out)))
+    forward = tuple(instructions)
+    instructions.clear()
     for left, right in zip(a, b, strict=True):
         instructions.extend(
             (
@@ -64,7 +76,7 @@ def _ripple_add(
                 Instruction("cx", (carry, right)),
             )
         )
-    return tuple(instructions)
+    return forward, tuple(instructions)
 
 
 def multiply_accumulate(

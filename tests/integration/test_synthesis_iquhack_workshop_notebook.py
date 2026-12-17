@@ -18,7 +18,7 @@ pytestmark = pytest.mark.integration
 
 def test_unsigned_and_signed_full_complex_states() -> None:
     arithmetic = workflow.arithmetic()
-    assert (arithmetic.qubits, arithmetic.operations) == (14, 69)
+    assert (arithmetic.qubits, arithmetic.operations) == (13, 61)
     assert arithmetic.state_error < 3e-12 and arithmetic.workspace_probability == 0
     values, signed = workflow.fixed_point()
     assert values == (5, -7.5, -2.5)
@@ -104,12 +104,22 @@ def test_signed_native_execution_preserves_compact_default() -> None:
                 signed_addition,
                 **{"memory_limit_bytes": 1024**3, **limits},
             )
+    compact = synth.synthesize(
+        signed_addition,
+        max_qubits=20,
+        max_workspace=6,
+        memory_limit_bytes=1024**2,
+    )
+    assert compact.report["execution_profile"] == "exact_computational_basis_mps"
+    assert dict(
+        compact.numeric_probabilities(fq.run(compact), registers=("x", "y", "result"))
+    ) == {(5, -7.5, -2.5): 1.0}
     with pytest.raises(PlanningError, match="execution memory budget exceeded"):
         synth.synthesize(
             signed_addition,
             max_qubits=20,
             max_workspace=6,
-            memory_limit_bytes=1024**2,
+            memory_limit_bytes=32 * resources.n_qubits - 1,
         )
 
 

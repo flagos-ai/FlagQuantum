@@ -161,7 +161,11 @@ def _program(plan: ExecutionPlan) -> tuple[CircuitIR, str, str]:
         )
 
         bounds = (
-            exact_basis_mps_bond(actual),
+            exact_basis_mps_bond(
+                actual,
+                cpu_basis_controls=decision["device"] == "cpu"
+                and decision["backend"] == "torch",
+            ),
             exact_interval_mps_bond(tuple(gate.wires for gate in actual.instructions)),
         )
         if not any(

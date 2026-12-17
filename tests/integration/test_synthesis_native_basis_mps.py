@@ -15,6 +15,7 @@ from flagquantum.compiler.construction.scheduling.selection import (
 )
 from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.ecosystem._qmod.source import load_qmod
+from flagquantum.errors import PlanningError
 from flagquantum.runtime.execution_plan_contract import plan_from_dict, plan_to_dict
 from flagquantum.runtime.results.adapters import native_mps
 from flagquantum.simulation.mps.state import MPSState
@@ -242,3 +243,60 @@ def test_basis_proof_does_not_certify_custom_initial_state_or_coherent_sequence(
     assert plan.state_bytes > 2048
     # The raw Runtime plan remains inspectable; Services refuses admission
     # against the state-buffer ceiling before executing a synthesis Program.
+
+
+@pytest.mark.parametrize("op,expected,workspace", [("//", 14, 7), ("%", 7, 8)])
+def test_wide_division_executes_with_no_dense_expansion(
+    monkeypatch: pytest.MonkeyPatch,
+    op: str,
+    expected: int,
+    workspace: int,
+) -> None:
+    monkeypatch.setattr(MPSState, "to_statevector", forbid_dense)
+    entry = program_definition(
+        "from flagquantum.synth import *\n@qfunc\n"
+        "def main(x:Output[QNum],y:Output[QNum],z:Output[QNum]):\n"
+        "    allocate(8,x)\n    allocate(8,y)\n"
+        f"    x ^= 203\n    y ^= 13\n    z |= x{op}(y+1)\n"
+    )
+    program = synth.synthesize(entry, max_qubits=64, memory_limit_bytes=2048)
+    assert program.circuit.n_wires == 24 + workspace
+    assert program.report["workspace_qubits"] == workspace
+    assert program.report["execution_profile"] == "exact_computational_basis_mps"
+    result = fq.run(program)
+    native = native_mps(result)
+    assert native and native.max_bond == 1 and not native.truncation_records
+    for name, value in [("x", 203), ("y", 13), ("z", expected)]:
+        assert dict(program.probabilities(result, registers=(name,))) == {(value,): 1.0}
+    with pytest.raises(PlanningError, match="memory"):
+        synth.synthesize(
+            entry, max_qubits=64, memory_limit_bytes=32 * program.circuit.n_wires - 1
+        )
+
+
+def test_cpu_rank_one_cx_bucket_and_remote(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(MPSState, "to_statevector", forbid_dense)
+    circuit = CircuitIR(
+        40,
+        (
+            Instruction("x", (0,)),
+            Instruction("cx", (0, 1)),
+            Instruction("cx", (2, 3)),
+            Instruction("cx", (1, 39)),
+            Instruction("cx", (39, 0)),
+        ),
+    )
+    result = fq.run(
+        circuit,
+        options=fq.ExecutionOptions(
+            method="mps",
+            precision="complex128",
+            allow_approximate=False,
+            memory_limit_bytes=1280,
+        ),
+    )
+    native = native_mps(result)
+    assert native and native.max_bond == 1
+    assert [
+        i for i, t in enumerate(native.tensors) if torch.count_nonzero(t[:, :, 1, :])
+    ] == [1, 39]
