@@ -262,7 +262,7 @@ See [drawer usage and dependency matrix](../../flagquantum/drawer/README.md).
 
 ## Certified leading-order surgery sampling
 
-[Leading-order CUDA sampling](../guides/ENCODED_SURGERY.md#certifying-the-leading-order-at-distances-nine-and-eleven)
+[Leading-order CUDA sampling](../guides/ENCODED_SURGERY_SAMPLING.md#certifying-the-leading-order-at-distances-nine-and-eleven)
 requires one deterministic two-observable lane, one GPU and a fixed budget
 through the leading order (five or six) with at most one further sampled
 order (six or seven). This extension uses the full conditional law and
