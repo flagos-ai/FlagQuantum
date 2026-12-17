@@ -70,7 +70,7 @@ class Server:
         return self._size
 
     def register(self, name: str, handler: str) -> None:
-        """Assign a wire name to a compiled handler, once per entry point."""
+        """Assign a protocol name to a compiled handler, once per entry point."""
         with self._lock:
             if self._resources is not None:
                 raise RuntimeError("registration is closed while running")

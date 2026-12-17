@@ -1,4 +1,4 @@
-"""Software controller using the existing realtime wire contract."""
+"""Software controller using the existing realtime messaging contract."""
 
 from __future__ import annotations
 

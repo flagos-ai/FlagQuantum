@@ -1,5 +1,8 @@
 # FQLink developer preview
 
+Start with the [evaluation guide](EVALUATION.md) for a CPU smoke test,
+expected output and optional offline GPU → FPGA capture analysis.
+
 Run a native service from a source checkout on macOS or Linux. This
 single-device experiment owns worker lifecycle, shared-memory slot exchange
 and compiled handlers. The standard-library wire contract stays in
