@@ -14,6 +14,7 @@ from .cost import ShardCost
 
 if TYPE_CHECKING:
     from ...forward_sweep import _ShardedForwardSweep
+    from .schedule import Groups
 
 
 @dataclass(frozen=True)
@@ -39,9 +40,7 @@ def partition_width(sweep: _ShardedForwardSweep) -> int:
     return 8 if get_bool("FQ_STATEVECTOR_SHARD_TILES", True) else 4
 
 
-def schedule(
-    bits: tuple[tuple[int, ...], ...], width: int, *, bridges: bool = False
-) -> tuple[tuple[int, ...], ...]:
+def schedule(bits: Groups, width: int, *, bridges: bool = False) -> Groups:
     """Group ready factors and optionally include their immediate connectors."""
     from flagquantum.simulation.statevector.triton.cut import _bridge_candidates
 
@@ -74,7 +73,7 @@ def schedule(
 
 
 def _factors(
-    word: tuple[tuple[int, ...], ...],
+    word: Groups,
 ) -> tuple[list[tuple[int, ...]], list[list[int]]]:
     """Each unary gate joins its previous pair or waits for its first pair."""
     bits: list[tuple[int, ...]] = []
@@ -107,7 +106,7 @@ def _factors(
 def _compose(
     bits: tuple[int, ...],
     indices: list[int],
-    word: tuple[tuple[int, ...], ...],
+    word: Groups,
     matrices: tuple[torch.Tensor, ...],
     identity: torch.Tensor,
 ) -> torch.Tensor:
@@ -154,8 +153,8 @@ def _tile(
 
 
 def _admit(
-    word: tuple[tuple[int, ...], ...], width: int
-) -> tuple[list[tuple[int, ...]], list[list[int]], tuple[tuple[int, ...], ...]] | None:
+    word: Groups, width: int
+) -> tuple[list[tuple[int, ...]], list[list[int]], Groups] | None:
     """Share the exact tile eligibility rules with rank placement."""
     if (
         len(word) < 9
@@ -176,7 +175,12 @@ def _admit(
     return bits, groups, order
 
 
-def interval_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
+def _candidate_orders(axes: Groups, order: Groups) -> tuple[Groups, ...]:
+    """Keep cost estimation and execution in the same tie-breaking order."""
+    return order, schedule(axes, 8, bridges=True), schedule(axes, 6), schedule(axes, 4)
+
+
+def interval_cost(model: ShardCost, word: Groups) -> float:
     """Estimate local passes after a cut. Never inspect rank-local artifacts."""
     from ..execution.cx import inplace_length
 
@@ -188,15 +192,7 @@ def interval_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
     if admitted is not None:
         bits, _, order = admitted
         axes = tuple(bits)
-        return min(
-            model.schedule(g, axes)
-            for g in (
-                order,
-                schedule(axes, 8, bridges=True),
-                schedule(axes, 6),
-                schedule(axes, 4),
-            )
-        )
+        return min(model.schedule(g, axes) for g in _candidate_orders(axes, order))
     # The fallback dispatcher binds independent 4/2/1 rotations and
     # exchanges involutions in one pass, regardless of scratch capacity.
     cost = 0.0
@@ -274,49 +270,42 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
         is not None
     )
     bits, groups, order = admitted
-    pads: tuple[tuple[int, ...], ...] = ()
+    pads: Groups = ()
     if sweep.partition_width == 8 and len(order) >= 2:
-        alternate = schedule(tuple(bits), 8, bridges=True)
+        axes = tuple(bits)
         if get_bool("FQ_STATEVECTOR_SHARD_COST", True):
             from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
                 missing_variants,
             )
 
-            paths = (
-                sweep.auto_layout
-                and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
-                and get_bool("FQ_STATEVECTOR_SHARD_PATHS", True)
-            )
+            fusion = sweep.auto_layout and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
+            paths = fusion and get_bool("FQ_STATEVECTOR_SHARD_PATHS", True)
             model = ShardCost(local, local_replay=paths)
-            candidates = [
-                order,
-                alternate,
-                schedule(tuple(bits), 6),
-                schedule(tuple(bits), 4),
-            ]
             missing = missing_variants(sweep.matrices[index].device)
             order = min(
-                candidates,
-                key=lambda groups: model.schedule(groups, tuple(bits), missing),
+                _candidate_orders(axes, order),
+                key=lambda groups: model.schedule(groups, axes, missing),
             )
-            if sweep.auto_layout and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True):
+            if fusion:
                 from .schedule import fused_schedule
 
-                order = fused_schedule(tuple(bits), order, model, missing)
+                order = fused_schedule(axes, order, model, missing)
                 if paths:
                     from .multirank import _slot_policy
                     from .search import local_schedule
 
                     order, pads = local_schedule(
-                        tuple(bits),
+                        axes,
                         order,
                         model,
                         missing,
                         overlap=overlap
                         and _slot_policy(len(sweep.plan.sharded_qubits))[0],
                     )
-        elif len(alternate) < len(order):
-            order = alternate
+        else:
+            alternate = schedule(axes, 8, bridges=True)
+            if len(alternate) < len(order):
+                order = alternate
     matrices = sweep.matrices[index:stop]
     if any(
         m.shape != (1 << len(w),) * 2 or not m.is_contiguous()
