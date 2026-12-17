@@ -53,7 +53,7 @@ _MAX_ACTIVE_TILE_QUBITS = 3
 _MIN_TILE_STATE_PASSES = 3
 _TILE_DEPENDENCY_WINDOW = 64
 _MIN_DENSE_WORD_GATES = 4
-# The marginal first launch on A100 reached 569 ms for the shared three-wire binary.
+# The marginal first launch on A100 reached 569 ms for the shared three-qubit binary.
 _RUNTIME_TILE_COLD_US = 600_000
 # Incremental disk load once the common Triton CUDA startup is paid.
 _RUNTIME_TILE_DISK_LOAD_US = 8_000
@@ -63,7 +63,7 @@ _launched_runtime_tiles: set[tuple[torch.device, int]] = set()
 _DENSE_REGION_SETUP_US_PER_GATE = 24
 # Dense and runtime gate words use the same width-specific CUDA binary.
 _DENSE_REGION_DISK_LOAD_US = _RUNTIME_TILE_DISK_LOAD_US
-# A three-wire binary takes longer to compile than a two-wire binary.
+# A three-qubit binary takes longer to compile than a two-qubit binary.
 _DENSE_REGION_COLD_US = {2: 400_000, 3: 600_000}
 # Reserve time for CUDA BLAS initialization even on subsequent selections.
 _DENSE_MATMUL_FIRST_US = 50_000
@@ -438,12 +438,12 @@ def prepare_small_matrix_aot(
         return None
 
     def apply(
-        state: torch.Tensor, matrix: torch.Tensor, wires: tuple[int, ...]
+        state: torch.Tensor, matrix: torch.Tensor, operands: tuple[int, ...]
     ) -> torch.Tensor:
         output = torch.empty_like(state)
-        bits = tuple(n_qubits - wire - 1 for wire in wires)
+        bits = tuple(n_qubits - wire - 1 for wire in operands)
         launch_small_matrix_aot(
-            functions[len(wires)],
+            functions[len(operands)],
             state,
             matrix.resolve_conj().resolve_neg().contiguous(),
             output,
@@ -535,7 +535,7 @@ def _factor_steps(
     *,
     factor_quads: bool = False,
 ) -> Iterator[tuple[_MatrixStep, int, int]]:
-    """Choose adjacent, disjoint two-wire regions with the highest total savings."""
+    """Choose adjacent, disjoint two-qubit regions with the highest total savings."""
     kinds: tuple[_MatrixStep, ...] = ("factor_pair", "factor_triple", "factor_quad")
     sequence = tuple(steps)
     masks = []
@@ -634,7 +634,7 @@ def _staggered_order(qubits, names, start, n_qubits, offset, limit, reverse):
 @lru_cache(maxsize=16)
 def _choose_staggered(qubits, names, prefix, n, costs, original):
     """Compare cross-layer tiles and the remaining factor launches as a unit."""
-    # Warm H800 measurements for an aligned eight-wire window. Avoid the two
+    # Warm H800 measurements for an aligned eight-qubit window. Avoid the two
     # lowest address bits where the extra memory transactions erase the gain.
     tile_us = costs.staggered_us
 
@@ -662,7 +662,7 @@ def _choose_staggered(qubits, names, prefix, n, costs, original):
     ):
         return best
     minimum = price(qubits, original)
-    # At most three non-overlapping eight-wire windows per layer at 28-30 wires.
+    # At most three non-overlapping eight-qubit windows per layer at 28-30 qubits.
     for offset in (0, 1):
         for limit in (1, 2, 3):
             for reverse in (False, True):
@@ -734,7 +734,7 @@ def prepare_wide_factor_aot(
         reordered: tuple[int, ...] = ()
         original = ()
         layout = qubits
-        # Only leading two-wire dense steps are permuted, so names and step
+        # Only leading two-qubit dense steps are permuted, so names and step
         # offsets stay valid. Staggered tiles only reorder the remaining suffix.
         if table_order:
             layout = tuple(qubits[i] for i in table_order) + qubits[len(table_order) :]
@@ -883,7 +883,7 @@ def prepare_wide_factor_aot(
         optimized = resolve(_factor_steps(iter(steps), qubits, n_qubits, costs))
     if optimized is not None or factor_triples:
         return optimized
-    # Preserve the four-wire AOT first execution for older bundles.
+    # Preserve the four-qubit AOT first execution for older bundles.
     return resolve(_factor_pair_steps(iter(steps), qubits, n_qubits, costs))
 
 
@@ -1152,7 +1152,7 @@ def _dependency_words(
     max_gates: int,
     accept: Callable[[list[int], frozenset[int]], bool],
 ) -> Iterator[tuple[tuple[int, ...], tuple[int, ...]]]:
-    """Grow connected words across gates on disjoint wires within a fixed window."""
+    """Grow connected words across gates on disjoint qubits within a fixed window."""
     wires = tuple(frozenset(operands) for operands in qubits)
     scheduled = [False] * len(qubits)
     for start, active in enumerate(wires):
@@ -1179,7 +1179,7 @@ def _dependency_words(
                     if len(word) == max_gates:
                         break
                 else:
-                    # A later gate can cross skipped gates only on disjoint wires.
+                    # A later gate can cross skipped gates only on disjoint qubits.
                     blocked.update(operands)
         if accept(word, active):
             for index in word:
@@ -1215,7 +1215,7 @@ def _dependent_tile_words(
 def _pair_local_dense_execution(
     qubits: tuple[tuple[int, ...], ...],
 ) -> _DenseExecution | None:
-    """Fold unary predecessors on both operands into a two-wire gate."""
+    """Fold unary predecessors on both operands into a two-qubit gate."""
     pending: dict[int, list[int]] = {}
     order: list[int] = []
     regions: list[_DenseRegion] = []

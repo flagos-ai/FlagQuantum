@@ -32,7 +32,7 @@ class _Step(NamedTuple):
 
 class _Partition(NamedTuple):
     split: int
-    # Logical wire -> axis in the packed left/right state. Empty for identity.
+    # Logical qubit -> axis in the packed left/right state. Empty for identity.
     positions: tuple[int, ...] = ()
     limit: int = _MAX_CROSSINGS
     temporal: bool = False
@@ -66,7 +66,7 @@ def _graph_partition(n: int, edges: tuple[tuple[int, int], ...]) -> _Partition |
 def _balanced_masks(
     n: int, edges: tuple[tuple[int, int], ...]
 ) -> Iterator[tuple[int, int]]:
-    """Yield the crossing count and left-wire mask of each promising cut."""
+    """Yield the crossing count and left-qubit mask of each promising cut."""
     yield from _window_masks(n, edges, (len(edges),))
 
 
@@ -462,7 +462,7 @@ def _window_order(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:
     pending = list(steps)
     result = []
     while pending:
-        # Only the first pending operation on each wire can enter this tile.
+        # Only the first pending operation on each qubit can enter this tile.
         # Reserve at most one low address bit to keep quad loads coalesced.
         busy = set()
         selected = []
@@ -501,7 +501,7 @@ class _Frontier(NamedTuple):
 
 
 def _frontier(steps: tuple[_Step, ...]) -> _Frontier:
-    """Compile dependency counts, wire masks and bridge orientations once."""
+    """Compile dependency counts, qubit masks and bridge orientations once."""
     indegree = []
     last: dict[int, int] = {}
     successors: list[list[int]] = [[] for _ in steps]
@@ -542,7 +542,7 @@ def _ring_end(
     j: int,
     k: int,
 ) -> int | None:
-    """Close AB, BC, CD only if both outside wires feed DA directly."""
+    """Close AB, BC, CD only if both outside qubits feed DA directly."""
     for end in successors[k]:
         if remaining[end] == 2 and end in successors[i]:
             outside = set(steps[i].bits + steps[k].bits) - set(steps[j].bits)
@@ -965,7 +965,7 @@ def try_full_factors(
         device
     ) < (16 << n):
         return None
-    # Each window starts with the previous output in logical wire order.
+    # Each window starts with the previous output in logical qubit order.
     # A missing kernel discards the private state and retries the whole circuit.
     state = None
     for start in range(0, len(instructions), _FACTOR_WINDOW):

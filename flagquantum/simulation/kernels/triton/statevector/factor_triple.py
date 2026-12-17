@@ -1,4 +1,4 @@
-"""Apply three disjoint two-wire CUDA matrix factors in a single state pass."""
+"""Apply three disjoint two-qubit CUDA matrix factors in a single state pass."""
 
 from __future__ import annotations
 
@@ -62,11 +62,11 @@ def _apply_factor_triple(
 def launch_factor_triple(
     state: torch.Tensor,
     matrices: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
-    wires: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+    qubits: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]],
 ) -> torch.Tensor:
     output = torch.empty_like(state)
     n_qubits = state.numel().bit_length() - 1
-    bits = tuple(n_qubits - 1 - wire for operands in wires for wire in operands)
+    bits = tuple(n_qubits - 1 - wire for operands in qubits for wire in operands)
     groups = state.numel() // 64
     factor_bits, ordered_bits = pack_factor_bits(bits)
     first, second, third = (torch.view_as_real(matrix) for matrix in matrices)

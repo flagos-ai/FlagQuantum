@@ -74,7 +74,7 @@ def _dependencies(ir: CircuitIR, bits: int) -> _Dependencies:
         cones[i] = cone
 
     roots = [cones[(use & -use).bit_length() - 1] if use else 0 for use in uses]
-    # Wires outside the union of touched suffixes are already finished.
+    # Qubits outside the union of touched suffixes are already finished.
     touched = [
         sum(1 << w for w, use in enumerate(uses) if use & root) for root in roots
     ]
@@ -87,7 +87,7 @@ def _dependencies(ir: CircuitIR, bits: int) -> _Dependencies:
             mask |= roots[w]
             live |= touched[w]
             required += active[w]
-        # Each used rank wire contributes its own first gate to mask.
+        # Each used rank qubit contributes its own first gate to mask.
         # Only construct parent-linked states for the winning rank sets.
         pending = mask.bit_count()
         key = (required, pending, -(mask & -mask).bit_length(), ranks, mask)
@@ -133,7 +133,7 @@ def _search(
     width = _WIDTH
     if swap_budget:
         beam = graph.grouped
-        # Each round must release at least one rank wire. Bound the
+        # Each round must release at least one rank qubit. Bound the
         # depth by the incumbent route as well as the planning budget.
         for _ in range(min(8, swap_budget)):
             choices = {}
@@ -147,10 +147,10 @@ def _search(
                 while ancestor is not None:
                     spent += 1
                     ancestor = ancestor.parent
-                # Every new rank wire with pending gates will need to
+                # Every new rank qubit with pending gates will need to
                 # come back at least once before the program ends.
                 available = [w for w in range(n) if w not in state.ranks]
-                # Prefer finished wires that just arrived in the leading
+                # Prefer finished qubits that just arrived in the leading
                 # local slots. Evicting them keeps the next send contiguous.
                 previous = state.parent
                 if previous is not None:
@@ -241,7 +241,7 @@ def _search(
                     if key in choices:
                         continue
                     # Every kept head is already included in the union.
-                    # Only the outgoing wire changes the active count.
+                    # Only the outgoing qubit changes the active count.
                     repeat = (
                         reuse
                         and state.parent is not None

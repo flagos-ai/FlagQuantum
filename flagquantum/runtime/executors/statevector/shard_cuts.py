@@ -82,7 +82,7 @@ def _routes(
             active = tuple(w for w in state.ranks if heads[w])
             local = [w for w in range(len(heads)) if w not in state.ranks]
             # The second search favors joint exchanges. Permit a single
-            # swap to release the final active rank wire.
+            # swap to release the final active rank qubit.
             minimum = 2 if by_traffic and len(active) > 1 else 1
             for size in range(minimum, min(len(active), budget - spent) + 1):
                 traffic = sent + 8 - (8 >> size)
@@ -99,7 +99,9 @@ def _routes(
                     # Only bits not already blocked by retained ranks cost
                     # progress. Prefer the smallest additional dependency cones.
                     free = todo ^ blocked
-                    pool = sorted(local, key=lambda w: (heads[w] & free).bit_count())[:5]
+                    pool = sorted(local, key=lambda w: (heads[w] & free).bit_count())[
+                        :5
+                    ]
                     live = len(active) - size
                     table = buckets[index]
                     for outgoing in combinations(pool, size):
@@ -111,7 +113,7 @@ def _routes(
                             required += bool(head)
                         if remaining == todo:
                             continue
-                        # All still-live rank wires must return at least once.
+                        # All still-live rank qubits must return at least once.
                         reserve = 8 - (8 >> required) if by_traffic else required
                         if index + reserve > budget:
                             continue
@@ -125,7 +127,7 @@ def _routes(
 def _tile_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
     """Estimate local rounds using factor count and dependency depth.
 
-    A tile accepts four independent two-wire factors. Compute the earliest
+    A tile accepts four independent two-qubit factors. Compute the earliest
     legal round for each factor, subject to four slots per round. This is a
     ranking proxy, not a second invocation of the runtime tile scheduler.
     """
@@ -179,7 +181,7 @@ def _fusion_cost(
 
 
 def _reverse_routes(graph: _Dependencies, budget: int, *, by_traffic: bool = False):
-    """Search from the output and restore the original per-wire ordering."""
+    """Search from the output and restore the original per-qubit ordering."""
     count = len(graph.cones)
     full = (1 << count) - 1
     for state in _routes(graph.backward, budget, by_traffic=by_traffic):

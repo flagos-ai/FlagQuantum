@@ -379,7 +379,7 @@ class CommutationAnalysis:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class _BlockIndex(Mapping[tuple[int, int], int]):
-    """Expose (position, wire) keys without storing a tuple for every touch."""
+    """Expose (position, qubit) keys without storing a tuple for every touch."""
 
     by_wire: Mapping[int, Mapping[int, int]]
 
@@ -455,7 +455,7 @@ def _sweep_commutation(
         indices: dict[int, int] = {}
         by_wire[qubit] = MappingProxyType(indices)
         blocks: list[tuple[int, ...]] = []
-        # Global positions can shift when a different wire is rewritten.
+        # Global positions can shift when a different qubit is rewritten.
         # Reuse only local boundaries and logical counters, never positions.
         local = tuple(map(keys.__getitem__, positions)) if current is not None else ()
         saved = previous.get(qubit) if previous else None
@@ -587,7 +587,7 @@ def analyze_commutation(ir: CircuitIR) -> CommutationAnalysis:
 
     The structural sweep and logical pair counters are unchanged. Standalone
     calls compute independently. During fixed-point optimization the compiler
-    reuses unchanged wire partitions from the preceding structural sweep.
+    reuses unchanged qubit partitions from the preceding structural sweep.
     """
     memo = _COMMUTATION_MEMO.get()
     if memo is None or not memo.active:

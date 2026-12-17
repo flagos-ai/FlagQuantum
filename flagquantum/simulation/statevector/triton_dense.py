@@ -38,7 +38,7 @@ PRECOMPOSED_GATE = "_triton_dense_region"
 def dense_region_layout(
     qubits: tuple[tuple[int, ...], ...], gate_names: tuple[str, ...]
 ) -> tuple[_DenseRegion, ...]:
-    """Find long contiguous gate regions on two or three active wires."""
+    """Find long contiguous gate regions on two or three active qubits."""
     regions = []
     start = 0
     while start < len(qubits):

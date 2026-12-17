@@ -1,4 +1,4 @@
-"""Apply a CUDA two-wire matrix with one load per input amplitude."""
+"""Apply a CUDA two-qubit matrix with one load per input amplitude."""
 
 from __future__ import annotations
 

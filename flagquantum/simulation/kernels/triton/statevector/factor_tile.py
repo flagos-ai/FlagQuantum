@@ -1,4 +1,4 @@
-"""Experimental eight-wire tiles specialized by local gate order."""
+"""Experimental eight-qubit tiles specialized by local gate order."""
 
 import triton
 import triton.language as tl

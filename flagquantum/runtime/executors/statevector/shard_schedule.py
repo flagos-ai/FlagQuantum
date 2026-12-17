@@ -21,7 +21,7 @@ def factor_frontier(bits: Groups):
     """Share read-only edges across cut scoring and alternate tile widths.
 
     Each traversal copies the indegree vector before consuming its own edges.
-    Keys contain only wire positions, never parameters or device tensors.
+    Keys contain only qubit positions, never parameters or device tensors.
     """
     from flagquantum.simulation.statevector.triton_cut import _frontier, _Step
 
@@ -123,7 +123,7 @@ def rebalance(
 ) -> tuple[CircuitIR, PersistentStatevectorLayoutPlan]:
     """Move independent work across a single transpose without adding traffic.
 
-    Preserve the gate on the incoming wire as the first operation of the
+    Preserve the gate on the incoming qubit as the first operation of the
     second interval. Only shared circuit information may affect this choice.
     """
     if (
@@ -310,7 +310,7 @@ def _path_group(
     pads: list[tuple[int, ...]],
     local: int,
 ) -> tuple[int, ...]:
-    """A sole remaining parent may use an idle wire as its partner."""
+    """A sole remaining parent may use an idle qubit as its partner."""
     paths: list[tuple[int | None, int | None, int | None]] = []
     occupied: set[int] = set()
     for i in pairs:

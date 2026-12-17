@@ -49,7 +49,7 @@ def select_forward_layout(
         for wire in gate.wires:
             activity[wire] += 1
         if ir.n_wires - 1 in gate.wires and not _is_diagonal_instruction(gate):
-            # Credit contiguous same-wire composition in the canonical executor.
+            # Credit contiguous same-qubit composition in the canonical executor.
             if gate.wires != previous:
                 if gate.name == "cx":
                     cost += int(gate.wires[-1] == ir.n_wires - 1)

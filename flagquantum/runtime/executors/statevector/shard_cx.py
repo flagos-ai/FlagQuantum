@@ -34,17 +34,17 @@ def inplace_length(word: tuple[tuple[int, ...], ...], *, gather: bool) -> int:
 
 
 def try_network(
-    sweep: _ShardedForwardSweep, index: int, wires: list[tuple[int, ...]]
+    sweep: _ShardedForwardSweep, index: int, qubits: list[tuple[int, ...]]
 ) -> int | None:
     if (
         sweep.auto_cx_segment
-        and len(wires) < 4
-        and not reuse_segment(sweep, len(wires))
+        and len(qubits) < 4
+        and not reuse_segment(sweep, len(qubits))
     ):
         return None
     state = sweep.shard_state.amplitudes
     local = sweep.plan.n_qubits - len(sweep.plan.sharded_qubits)
-    word = tuple(tuple(local - 1 - w for w in pair) for pair in wires)
+    word = tuple(tuple(local - 1 - w for w in pair) for pair in qubits)
     gather = not sweep.auto_cx_segment or state.numel() * state.element_size() <= min(
         sweep.exchange_buffer_bytes, 512 << 20
     )

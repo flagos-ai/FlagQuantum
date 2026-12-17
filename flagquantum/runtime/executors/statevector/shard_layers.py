@@ -146,7 +146,7 @@ def dense_word(
 
 
 def _wide_rotations(sweep: _ShardedForwardSweep, index: int) -> LayerPlan | None:
-    """Pair independent single-wire matrices for one existing eight-bit pass."""
+    """Pair independent single-qubit matrices for one existing eight-bit pass."""
     import torch
 
     from flagquantum.simulation.kernels.triton.statevector.shard_aot import function
@@ -212,7 +212,7 @@ def _compile_layer(
     if any(m.shape != (2, 2) or not m.is_contiguous() for m in matrices):
         return None
     if len(matrices) == len(word):
-        # Independent wires commute. Keep each wire's matrix order intact.
+        # Independent qubits commute. Keep each qubit's matrix order intact.
         groups: dict[int, list[torch.Tensor]] = {}
         for (bit,), matrix in zip(word, matrices, strict=True):
             groups.setdefault(bit, []).append(matrix)

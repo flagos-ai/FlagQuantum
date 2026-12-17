@@ -19,9 +19,9 @@ if TYPE_CHECKING:
 
 
 def _path(ir: CircuitIR) -> list[tuple[int, int]]:
-    """Return (rank wire, remaining instructions) for each local interval.
+    """Return (rank qubit, remaining instructions) for each local interval.
 
-    With one nonresident wire, the blocked work is exactly the successor
+    With one nonresident qubit, the blocked work is exactly the successor
     cone of its first pending use. Executing everything else cannot delay a
     later exchange. Each possible next cone is rooted at a later gate, so
     one reverse traversal suffices for the shortest path over all evictions.
@@ -200,7 +200,7 @@ def contiguous(
     *,
     rank_order: tuple[int, ...] = (),
 ) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan]:
-    """Rename local and rank wires consistently across all layout boundaries."""
+    """Rename local and rank qubits consistently across all layout boundaries."""
     p, placed, mapped = place_slots(order, plan, rank_order=rank_order)
     if mapped is plan:
         return ir, order, plan

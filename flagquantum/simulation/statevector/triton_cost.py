@@ -13,7 +13,7 @@ import torch
 class CudaLaunchCosts:
     """Median launch costs in microseconds."""
 
-    # Matrix variants count wires mapped to the three lowest state-index bits.
+    # Matrix variants count qubits mapped to the three lowest state-index bits.
     matrix_1q: tuple[float, ...]
     matrix_2q: tuple[float, ...]
     two_local: tuple[float, ...]
@@ -26,21 +26,21 @@ class CudaLaunchCosts:
     runtime_tiles: tuple[tuple[tuple[float, float, float], ...], ...] = ()
     # One precomposed matrix launch by active width and low index-bit count.
     dense_regions: tuple[tuple[float, ...], ...] = ()
-    # CUDA matrix multiplication on the lowest two or three wires.
+    # CUDA matrix multiplication on the lowest two or three qubits.
     dense_matmul: tuple[float, ...] = ()
-    # Runtime CUDA two-wire updates when no offline matrix artifact is used.
+    # Runtime CUDA two-qubit updates when no offline matrix artifact is used.
     jit_matrix_2q: tuple[float, ...] = ()
-    # Four-wire factor pair by the number of consecutive active low bits.
+    # Four-qubit factor pair by the number of consecutive active low bits.
     factor_pair: tuple[float, ...] = ()
     factor_triple: tuple[float, ...] = ()
-    # Eight-wire factor costs for zero or one active bit among the lowest three.
+    # Eight-qubit factor costs for zero or one active bit among the lowest three.
     factor_quad: tuple[float, ...] = ()
     # Offline layer schedules require separately validated layout coverage.
     phase_layers: bool = False
     staggered_us: float = 0
     independent_tables: bool = False
     full_factors: bool = False
-    # Two four-wire paths. Index by count of active bits among bits 0..2.
+    # Two four-qubit paths. Index by count of active bits among bits 0..2.
     factor_bridge: tuple[float, ...] = ()
     # Ordered paths, worst median across low-bit subsets of each size.
     factor_chain: tuple[float, ...] = ()
@@ -76,7 +76,7 @@ class CudaLaunchCosts:
                     break
                 active |= masks[j]
                 separate += single[j]
-                # Pair/triple costs use trailing ones. Quads count low wires.
+                # Pair/triple costs use trailing ones. Quads count low qubits.
                 low = (
                     (active & 7).bit_count()
                     if j == i + 3
@@ -375,7 +375,7 @@ def cuda_ampere_factor_costs(
 # Run python -m benchmarks.statevector_triton_factor_calibration N on H800.
 # Each entry is the median across three layouts in the same address-bit bucket.
 _H800_WIDE_MATRICES = {
-    # At 22-24 wires compact branch launches can cost more than the
+    # At 22-24 qubits compact branch launches can cost more than the
     # full-state passes they replace. Enable graph cuts starting at 25.
     22: CudaLaunchCosts(
         full_factors=True,

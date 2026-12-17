@@ -1,4 +1,4 @@
-"""Apply four disjoint CUDA two-wire factors in a single state pass."""
+"""Apply four disjoint CUDA two-qubit factors in a single state pass."""
 
 from __future__ import annotations
 
@@ -136,11 +136,11 @@ def _apply_factor_quad(
 def launch_factor_quad(
     state: torch.Tensor,
     matrices: tuple[torch.Tensor, ...],
-    wires: tuple[tuple[int, ...], ...],
+    qubits: tuple[tuple[int, ...], ...],
 ) -> torch.Tensor:
     output = torch.empty_like(state)
     n_qubits = state.numel().bit_length() - 1
-    bits = tuple(n_qubits - 1 - wire for operands in wires for wire in operands)
+    bits = tuple(n_qubits - 1 - wire for operands in qubits for wire in operands)
     groups = state.numel() // 256
     _apply_factor_quad[(triton.cdiv(groups, FACTOR_QUAD_BLOCK),)](
         state.view(torch.uint64),

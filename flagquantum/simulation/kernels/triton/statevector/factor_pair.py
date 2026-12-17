@@ -1,4 +1,4 @@
-"""Apply two disjoint CUDA two-wire factors in a single state pass."""
+"""Apply two disjoint CUDA two-qubit factors in a single state pass."""
 
 from __future__ import annotations
 
@@ -82,11 +82,11 @@ def _apply_factor_pair(
 def launch_factor_pair(
     state: torch.Tensor,
     matrices: tuple[torch.Tensor, torch.Tensor],
-    wires: tuple[tuple[int, ...], tuple[int, ...]],
+    qubits: tuple[tuple[int, ...], tuple[int, ...]],
 ) -> torch.Tensor:
     output = torch.empty_like(state)
     n_qubits = state.numel().bit_length() - 1
-    a, b, c, d = (n_qubits - 1 - wire for operands in wires for wire in operands)
+    a, b, c, d = (n_qubits - 1 - wire for operands in qubits for wire in operands)
     groups = state.numel() // 16
     block = 128
     left, right = matrices

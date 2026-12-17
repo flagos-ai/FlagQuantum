@@ -291,7 +291,7 @@ def bind_joint(
     axes = sorted(
         (x.local_physical_qubit, n - 1 - x.sharded_physical_qubit) for x in swaps
     )
-    # Each selected wire becomes an index axis. Adjacent unselected
+    # Each selected qubit becomes an index axis. Adjacent unselected
     # dimensions stay collapsed, even for 30-bit shards.
     dims = []
     prev = -1

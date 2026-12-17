@@ -449,7 +449,7 @@ def launch_shared_dense_region(
 def launch_dense_region(
     state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
 ) -> torch.Tensor:
-    """Apply a precomposed matrix on sorted wires."""
+    """Apply a precomposed matrix on sorted qubits."""
     offline = try_launch_dense_tile_aot(state, matrix, qubits)
     if offline is not None:
         return offline
@@ -544,7 +544,7 @@ def launch_amplitude_tile(
     *,
     runtime_gates: bool = False,
 ) -> torch.Tensor:
-    """Apply a bounded, ordered word of matrices across two or three active wires."""
+    """Apply a bounded, ordered word of matrices across two or three active qubits."""
     n_qubits = state.numel().bit_length() - 1
     wires = {wire for operands in qubits for wire in operands}
     active = {wire: index for index, wire in enumerate(sorted(wires, reverse=True))}

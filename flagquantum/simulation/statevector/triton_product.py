@@ -231,7 +231,7 @@ def _prepare_partition(
             small = evolve_dense_vector(
                 _product_vector(factors[list(wires)]), len(wires), word
             )
-            # Broadcast in original wire order, including interleaved components.
+            # Broadcast in original qubit order, including interleaved components.
             if wires[-1] < cut:
                 shape = tuple(2 if wire in wires else 1 for wire in range(cut))
                 left = left * small.reshape(shape)
@@ -578,8 +578,8 @@ def independent_prefix(
     best = None
     longest = previous + 7
     for split in sorted(range(n_qubits - 16, 17), key=lambda k: abs(2 * k - n_qubits)):
-        # A delayed gate blocks both wires for every later dependent gate.
-        # Stable partition therefore preserves the complete order on each wire.
+        # A delayed gate blocks both qubits for every later dependent gate.
+        # Stable partition therefore preserves the complete order on each qubit.
         blocked = set()
         early = []
         late = []
@@ -612,7 +612,7 @@ def _component_vector(
         matrix = np.frombuffer(data, dtype=np.complex64).reshape(4, 4)
         a, b = wires
         if b == a + 1:
-            # Adjacent wire axes already form contiguous groups of four.
+            # Adjacent qubit axes already form contiguous groups of four.
             # Batch over higher bits without transposing the state twice.
             result = (matrix @ result.reshape(1 << a, 4, -1)).reshape(-1)
         else:
@@ -695,13 +695,13 @@ def try_finish_indexed_product(
     product: ProductPrefix | None,
     n_qubits: int,
     matrix: torch.Tensor,
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
 ) -> torch.Tensor | None:
     """Apply the last precomposed region before expanding uniform spectators."""
     if (
         not isinstance(product, _IndexedProduct)
-        or len(wires) != 3
-        or tuple(sorted(set(wires))) != wires
+        or len(qubits) != 3
+        or tuple(sorted(set(qubits))) != qubits
         or matrix.shape != (8, 8)
         or matrix.device != product.left.device
         or matrix.dtype != torch.complex64
@@ -711,7 +711,7 @@ def try_finish_indexed_product(
         or matrix.requires_grad
     ):
         return None
-    active = tuple(sorted(set(product.left_wires + product.right_wires + wires)))
+    active = tuple(sorted(set(product.left_wires + product.right_wires + qubits)))
     width = len(active)
     if width > _MAX_COMPACT_OUTPUT_WIRES or width > n_qubits - 3:
         return None
@@ -724,7 +724,7 @@ def try_finish_indexed_product(
     )
 
     local = {wire: index for index, wire in enumerate(active)}
-    bits = tuple(width - 1 - local[wire] for wire in reversed(wires))
+    bits = tuple(width - 1 - local[wire] for wire in reversed(qubits))
     kind = "inplace-strided" if bits[0] >= 3 else "inplace"
     function = runtime_tile_aot_function(matrix.device, 3, kind=kind)
     if function is None:

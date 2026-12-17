@@ -832,8 +832,8 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
                     owner.pop(member, None)
 
     for position, instruction in enumerate(output):
-        # Open pairs are disjoint. Any legal join must own the first wire,
-        # including for an ordered two-wire gate.
+        # Open pairs are disjoint. Any legal join must own the first qubit,
+        # including for an ordered two-qubit gate.
         wires = instruction.wires
         joining = owner.get(wires[0]) if wires else None
         if joining is not None and not _joins_pair(instruction, joining):
@@ -874,7 +874,7 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     def solve(
         positions: Sequence[int], pair: tuple[int, ...]
     ) -> tuple[Instruction, ...] | None:
-        # Every fixed two-wire opcode is nonidentity. Only parameterized
+        # Every fixed two-qubit opcode is nonidentity. Only parameterized
         # gates and explicit matrices need an identity test as singletons.
         if len(positions) == 1:
             gate = output[positions[0]]
@@ -901,7 +901,7 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     for pair, positions in closed_blocks:
         # Leading members are reversed once on admission and later members
         # arrive in program order. Reassemble even spectator blocks: a deletion
-        # on another wire may expose a new contiguous leading member.
+        # on another qubit may expose a new contiguous leading member.
         if stable and tuple(positions) in stable:
             continue
         block = solve(positions, pair)

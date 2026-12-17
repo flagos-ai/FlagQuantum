@@ -506,7 +506,7 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
     preserve_u3 = all(instruction.name in {"u3", "cx"} for instruction in ir)
     edits = _RUN_EDITS.get()
     # A maximal run cannot absorb a neighbour when folded: its boundaries
-    # are nonmembers on that wire and are never rewritten by this pass.
+    # are nonmembers on that qubit and are never rewritten by this pass.
     # Changing the global U3 vocabulary can affect unedited runs too.
     local = (
         edits.runs
@@ -597,7 +597,7 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
         ir, instructions=tuple(item for item in output if item is not None)
     )
     if edits is not None:
-        # Runs can interleave across wires. Count holes before each emitted
+        # Runs can interleave across qubits. Count holes before each emitted
         # gate, independent of the order in which the runs closed.
         deleted.sort()
         edits.runs = tuple(

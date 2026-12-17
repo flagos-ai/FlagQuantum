@@ -1,4 +1,4 @@
-"""Precompiled pairs of four-wire stars, chains and rings."""
+"""Precompiled pairs of four-qubit stars, chains and rings."""
 
 import triton
 import triton.language as tl

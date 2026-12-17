@@ -14,7 +14,7 @@ def _multiply(ar, ai, br, bi):
 
 @triton.jit(do_not_specialize=["bit", "split"])
 def _phase_rotation(state, tables, matrix, output, bit, split, block: tl.constexpr):
-    """Apply controlled phases on one wire immediately before its unary gate."""
+    """Apply controlled phases on one qubit immediately before its unary gate."""
     i = tl.program_id(0) * block + tl.arange(0, block)
     mask = (1 << bit) - 1
     zero = (i & mask) | ((i & ~mask) << 1)

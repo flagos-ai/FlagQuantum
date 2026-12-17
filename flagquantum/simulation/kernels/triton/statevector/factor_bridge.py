@@ -1,4 +1,4 @@
-"""Apply two independent four-wire paths in one state pass."""
+"""Apply two independent four-qubit paths in one state pass."""
 
 import triton
 import triton.language as tl
@@ -24,7 +24,7 @@ def _apply_factor_bridge(
     block: tl.constexpr,
     omitted: tl.constexpr = 0,
 ):
-    # Outer pairs AB and CD precede BC in each four-wire group.
+    # Outer pairs AB and CD precede BC in each four-qubit group.
     # Swapping nibbles brings the second group into the same lane layout.
     base = tl.program_id(0) * block + tl.arange(0, block)
     lane = tl.arange(0, 256)

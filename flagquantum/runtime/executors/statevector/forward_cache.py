@@ -70,13 +70,13 @@ def preparation_key(
     world_size: int,
     local_world_size: int,
     persistent: bool,
-    wire_layout: str,
+    qubit_layout: str,
 ) -> tuple[object, ...] | None:
     if (
         world_size <= 1
         or device.type != "cuda"
         or dtype != torch.complex64
-        or wire_layout != "canonical"
+        or qubit_layout != "canonical"
         or torch.is_grad_enabled()
         or torch.is_autocast_enabled("cuda")
         or os.getenv("FQ_STATEVECTOR_PLAN_CACHE", "1").strip().lower()

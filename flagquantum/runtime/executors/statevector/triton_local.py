@@ -321,6 +321,6 @@ def execute_local_triton(
         factor_triples=replaying,
     )
     if replay is not None:
-        # Repeated fixed-plan execution can amortize the reusable two-wire JIT.
+        # Repeated fixed-plan execution can amortize the reusable two-qubit JIT.
         replay.setdefault(target, None)
     return result

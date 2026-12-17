@@ -1,4 +1,4 @@
-"""Apply incoming-wire rotations and optional CX fan during sector assembly."""
+"""Apply incoming-qubit rotations and optional CX fan during sector assembly."""
 
 import triton
 import triton.language as tl

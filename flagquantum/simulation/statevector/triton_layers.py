@@ -74,7 +74,7 @@ def _swap_map(n, swaps):
 
 
 def _permutation_map(sources: tuple[int, ...]) -> np.ndarray:
-    """Map each output wire to the input axis holding its amplitude bit."""
+    """Map each output qubit to the input axis holding its amplitude bit."""
     n = len(sources)
     split = n // 2
     low = np.arange(1 << split, dtype=np.int32)
@@ -91,7 +91,7 @@ def _permutation_map(sources: tuple[int, ...]) -> np.ndarray:
 
 
 def _rotations(n, gates, matrices):
-    # Independently compose each wire, then spread the three least significant
+    # Independently compose each qubit, then spread the three least significant
     # bits across groups for coalesced state loads.
     operators = {}
     for gate, op in zip(gates, matrices, strict=True):
@@ -270,7 +270,7 @@ def _fanout(n: int, word: tuple[_GateKey, ...], control: int):
 
     def flush(rotation):
         if n >= 25 and len(before) % 2 and len(before) < n:
-            # One identity lane avoids a standalone single-wire state pass.
+            # One identity lane avoids a standalone single-qubit state pass.
             before[next(w for w in range(n) if w not in before)] = identity
         steps.extend(_rotation_steps(n, before))
         if phases:
