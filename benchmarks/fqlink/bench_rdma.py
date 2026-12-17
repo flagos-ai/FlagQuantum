@@ -16,7 +16,8 @@ from typing import IO
 
 from flagquantum.compute.realtime import function_id
 
-EARLY_MODES = ("early_rpc", "gpu_fence_rpc")
+PACKED_MODES = ("packed_rpc", "bf_rpc")
+EARLY_MODES = ("early_rpc", "gpu_fence_rpc", *PACKED_MODES)
 COLLAPSED_MODES = ("collapsed_rpc", *EARLY_MODES)
 INLINE_MODES = ("inline_rpc", "write_rpc", "poll_rpc", *COLLAPSED_MODES)
 BATCHED_MODES = (*INLINE_MODES, "staged_rpc", "doca_rpc")
@@ -278,10 +279,14 @@ def measure(
         if benchmark in BATCHED_MODES:
             report["effective_sm_mhz"] = clocks
         if benchmark in POLL_MODES:
+            report["blueflame"] = benchmark == "bf_rpc"
+            report["packed_frame_io"] = benchmark in PACKED_MODES
             report["collapsed_cq"] = benchmark in (*COLLAPSED_MODES, "doca_rpc")
             report["early_doorbell"] = benchmark in (*EARLY_MODES, "doca_rpc")
             report["submission_fence_scope"] = (
-                "gpu" if benchmark in ("gpu_fence_rpc", "doca_rpc") else "system"
+                "gpu"
+                if benchmark in ("gpu_fence_rpc", "doca_rpc", *PACKED_MODES)
+                else "system"
             )
             report["frame_encoding"] = "16 tagged halfwords, 32 logical bytes"
         if benchmark in ("write", *POLL_MODES):

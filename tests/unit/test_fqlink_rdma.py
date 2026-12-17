@@ -180,6 +180,8 @@ def test_inline_rpc_requires_final_send_and_every_reply(
         "collapsed_rpc",
         "early_rpc",
         "gpu_fence_rpc",
+        "packed_rpc",
+        "bf_rpc",
     ],
 )
 def test_poll_rpc_requires_arrivals_without_receive_cqes(mode: str) -> None:
@@ -213,7 +215,9 @@ def test_vendor_peer_is_explicit_and_distinct() -> None:
         _verify_completion("ok vram 1 staged_rpc 5 0", "vram", 1, "doca_rpc")
 
 
-@pytest.mark.parametrize("mode", ["collapsed_rpc", "early_rpc", "gpu_fence_rpc"])
+@pytest.mark.parametrize(
+    "mode", ["collapsed_rpc", "early_rpc", "gpu_fence_rpc", "packed_rpc", "bf_rpc"]
+)
 def test_collapsed_rpc_does_not_accept_baseline(mode: str) -> None:
     report = _report("vram", 2, [10, 15], mode)
     assert report["transport"] == "rc_rdma_write"
@@ -229,3 +233,9 @@ def test_collapsed_rpc_does_not_accept_baseline(mode: str) -> None:
             1,
             mode,
         )
+
+
+def test_blueflame_rejects_packed_fallback() -> None:
+    with pytest.raises(RuntimeError, match="completion"):
+        _verify_completion("ok vram 129 packed_rpc 13 0", "vram", 129, "bf_rpc")
+    _verify_completion("ok vram 129 bf_rpc 13 0", "vram", 129, "bf_rpc")

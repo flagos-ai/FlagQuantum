@@ -231,8 +231,12 @@ struct Endpoint {
 };
 } // namespace
 
+static bool gpu_scope_rpc(const std::string &bench) {
+    return bench == "gpu_fence_rpc" || bench == "packed_rpc" || bench == "bf_rpc";
+}
+
 static bool collapsed_rpc(const std::string &bench) {
-    return bench == "collapsed_rpc" || bench == "early_rpc" || bench == "gpu_fence_rpc";
+    return bench == "collapsed_rpc" || bench == "early_rpc" || gpu_scope_rpc(bench);
 }
 
 static bool polling_rpc(const std::string &bench) {
@@ -306,7 +310,7 @@ int main(int argc, char **argv) try {
                                          IBV_ACCESS_LOCAL_WRITE);
                 check(ep.stage_mr, "cannot register staged TX slots");
             }
-            if (bench == "gpu_fence_rpc") {
+            if (gpu_scope_rpc(bench)) {
                 cudaDeviceProp props{};
                 ibv_device_attr nic{};
                 gpu(cudaGetDeviceProperties(&props, 0));
@@ -314,8 +318,14 @@ int main(int argc, char **argv) try {
                       !ibv_query_device(ep.context, &nic) && nic.vendor_id == 0x02c9 &&
                       nic.vendor_part_id == 4129, "GPU fence experiment requires SM90 and ConnectX-7");
             }
-            queue = queues.create(ep, maps, collapsed_rpc(bench));
-            if (bench == "gpu_fence_rpc") queue.submission = Submission::early_gpu;
+            if (bench == "bf_rpc") {
+                cudaFuncAttributes attr{};
+                gpu(cudaFuncGetAttributes(&attr, batched_rpc<false, true, true, true, DeviceQueue>));
+                check(CUDA_VERSION >= 12000 && attr.binaryVersion >= 90 && attr.ptxVersion >= 90,
+                      "BlueFlame requires a CUDA 12+ SM90 build");
+            }
+            queue = queues.create(ep, maps, collapsed_rpc(bench), bench == "bf_rpc");
+            if (gpu_scope_rpc(bench)) queue.submission = Submission::early_gpu;
             if (bench == "early_rpc") queue.submission = Submission::early_system;
             if (bench == "collapsed_rpc") queue.submission = Submission::collapsed;
             queues.connect(ep, index);

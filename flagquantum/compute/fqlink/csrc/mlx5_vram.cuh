@@ -77,15 +77,17 @@ struct VramQueues {
         if (uar) mlx5dv_devx_free_uar(uar);
     }
 
-    DeviceQueue create(Endpoint &ep, Mappings &maps, bool collapsed) {
+    DeviceQueue create(Endpoint &ep, Mappings &maps, bool collapsed, bool blue) {
         work.allocate(ep.context);
         completion.allocate(ep.context);
         records.allocate(ep.context);
         // All entries start invalid until the NIC publishes an owner bit.
         gpu(cudaMemset(completion.data, 0xff, cq_depth * sizeof(mlx5_cqe64)));
         gpu(cudaDeviceSynchronize());
-        uar = mlx5dv_devx_alloc_uar(ep.context, MLX5DV_UAR_ALLOC_TYPE_NC);
-        check(uar && uar->reg_addr, "non-cached DevX UAR unavailable");
+        uar = mlx5dv_devx_alloc_uar(ep.context, blue ? MLX5DV_UAR_ALLOC_TYPE_BF
+                                                   : MLX5DV_UAR_ALLOC_TYPE_NC);
+        check(uar && uar->reg_addr, "requested DevX UAR unavailable");
+        if (blue) check(!(uintptr_t(uar->reg_addr) % 128), "unaligned BlueFlame UAR");
         Word eqn = 0;
         check(!mlx5dv_devx_query_eqn(ep.context, 0, &eqn), "DevX EQ query failed");
         mlx5dv_pd pd{};
@@ -136,7 +138,7 @@ struct VramQueues {
                 reinterpret_cast<mlx5_cqe64 *>(completion.data),
                 reinterpret_cast<Word *>(records.data),
                 reinterpret_cast<Word *>(records.data + 64),
-                maps.map<Byte>(uar->reg_addr, 8, true),
+                maps.map<Byte>(uar->reg_addr, blue ? 128 : 8, true),
                 sq_depth, rq_depth, cq_depth, 0, number, ep.mr->lkey};
     }
 

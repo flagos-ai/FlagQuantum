@@ -491,10 +491,16 @@ __device__ bool drain(const StagedQueue &queue, Progress &p, Word sends, Word re
 #endif
 
 namespace {
-template<bool Immediate, bool Poll = false, class Queue>
+#include "mlx5_push.cuh"
+
+template<bool Immediate, bool Poll = false, bool Packed = false, bool Blue = false, class Queue>
 __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
                            bool client, Tick *times, Progress *out) {
     Progress p{};
+    static_assert(!Blue || Packed);
+    static_assert(!Packed || Poll);
+    Buffers scratch{};
+    Buffers *local = Packed ? &scratch : buf;
     Byte frame[width]{};
     Tick start_ns = 0, start_cycles = 0;
     for (Word i = 0; i < total; ++i) {
@@ -504,29 +510,38 @@ __global__ void batched_rpc(Queue q, Buffers *buf, Table table, Word total,
         }
         Tick start{};
         if (client) {
-            process(buf, Step::prepare, i, table);
+            process(local, Step::prepare, i, table);
             start = device_time();
-            submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
+            if constexpr (Packed) submit_packed<Blue>(q, local->tx, i, total);
+            else submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
         }
         const Word required = signals(i + Word(client), total);
         if constexpr (Poll) {
             if (required > p.sent && !drain<true>(q, p, required, 0, total)) break;
-            if (!read_frame(buf->rx, frame, i)) { p.error = 3; break; }
+            if (!(Packed ? read_packed(buf->rx, frame, i) : read_frame(buf->rx, frame, i))) { p.error = 3; break; }
             ++p.updates;
         } else if (!drain<true, Immediate>(q, p, required, i + 1, total)) break;
         if (client) {
             Tick end = device_time();
             if (i >= warmup) times[i - warmup] = end - start;
-            process(buf, Step::verify, i, table, Poll ? frame : nullptr);
+            process(local, Step::verify, i, table, Poll ? frame : nullptr);
         } else {
-            process(buf, Step::respond, i, table, Poll ? frame : nullptr);
-            submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
+            if constexpr (Packed) {
+                // Only the first 25 bytes are meaningful. Leave the rest
+                // zero, and dispatch through the same one-byte handlers.
+                if (load(frame + 8) != 1 ||
+                    !dispatch(frame, local->tx, header + 1, table))
+                    ++local->errors;
+            } else process(local, Step::respond, i, table, Poll ? frame : nullptr);
+            if constexpr (Packed) submit_packed<Blue>(q, local->tx, i, total);
+            else submit_frame<Immediate, Poll>(q, buf, i, total, p.received);
         }
     }
     if (!client && !p.error)
         drain<true, Immediate>(q, p, signals(total, total), Poll ? 0 : total, total);
     p.cycles = clock64() - start_cycles;
     p.elapsed = device_time() - start_ns;
+    if constexpr (Packed) buf->errors = local->errors;
     *out = p;
 }
 
@@ -594,6 +609,10 @@ void run_device(Buffers *buf, Table table, Queue queue, bool client, Word count,
     const bool poll = staged || polling_rpc(bench);
     if constexpr (staged)
         batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
+    else if (bench == "bf_rpc")
+        batched_rpc<false, true, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
+    else if (bench == "packed_rpc")
+        batched_rpc<false, true, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (poll)
         batched_rpc<false, true><<<1, 1>>>(queue, buf, table, total, client, values, state);
     else if (bench == "write_rpc")

@@ -119,6 +119,17 @@ def test_vram_diagnostics(benchmark: str) -> None:
             )
             for name in ("collapsed_rpc", "early_rpc", "gpu_fence_rpc")
         ),
+        *(
+            pytest.param(
+                name,
+                marks=pytest.mark.skipif(
+                    os.getenv("FQLINK_TEST_WRITE") != "1"
+                    or os.getenv("FQLINK_TEST_PUSH") != "1",
+                    reason="requires SM90, BlueFlame and explicit write opt-in",
+                ),
+            )
+            for name in ("packed_rpc", "bf_rpc")
+        ),
         pytest.param(
             "doca_rpc",
             marks=pytest.mark.skipif(
@@ -131,7 +142,13 @@ def test_vram_diagnostics(benchmark: str) -> None:
 )
 def test_batched_rpc_wrap_and_partial_batch(benchmark: str) -> None:
     report = measure(_peer("CLIENT"), _peer("SERVER"), "vram", 70001, benchmark)
-    collapsed = benchmark in ("collapsed_rpc", "early_rpc", "gpu_fence_rpc", "doca_rpc")
+    packed = benchmark in ("packed_rpc", "bf_rpc")
+    collapsed = packed or benchmark in (
+        "collapsed_rpc",
+        "early_rpc",
+        "gpu_fence_rpc",
+        "doca_rpc",
+    )
     polling = collapsed or benchmark in ("poll_rpc", "staged_rpc")
     assert report["implementation"] == (
         "nvidia_doca_gpunetio" if benchmark == "doca_rpc" else "fqlink"
@@ -143,12 +160,14 @@ def test_batched_rpc_wrap_and_partial_batch(benchmark: str) -> None:
     clocks = report["effective_sm_mhz"]
     assert isinstance(clocks, dict) and min(clocks["client"], clocks["server"]) > 0
     if polling:
+        assert report["blueflame"] == (benchmark == "bf_rpc")
+        assert report["packed_frame_io"] == packed
         assert report["collapsed_cq"] == collapsed
         assert report["early_doorbell"] == (
-            benchmark in ("early_rpc", "gpu_fence_rpc", "doca_rpc")
+            packed or benchmark in ("early_rpc", "gpu_fence_rpc", "doca_rpc")
         )
         assert report["submission_fence_scope"] == (
-            "gpu" if benchmark in ("gpu_fence_rpc", "doca_rpc") else "system"
+            "gpu" if packed or benchmark in ("gpu_fence_rpc", "doca_rpc") else "system"
         )
         assert report["verified_inbox_updates_per_peer"] == 70065
     assert report["scope"] == "two_peer_rpc"

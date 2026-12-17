@@ -239,7 +239,7 @@ GPU payload baseline.
 | Option | Queue storage and doorbell records | Setup |
 | --- | --- | --- |
 | `--memory device` | CUDA-mapped host memory | [mlx5dv_init_obj](https://man7.org/linux/man-pages/man3/mlx5dv_init_obj.3.html) on provider queues |
-| `--memory vram` | GPU memory | DevX CQ and QP with GPU UMEM and a non-cached UAR |
+| `--memory vram` | GPU memory | DevX CQ and QP with GPU UMEM and a non-cached UAR (BlueFlame for `bf_rpc`) |
 
 The VRAM mode requires DevX access and a driver that can register GPU
 allocations with `mlx5dv_devx_umem_reg`. It uses three 64 KiB aligned
@@ -392,7 +392,7 @@ floor or measure a quantum controller.
 
 These opt-in variants keep the inline payload, serialized tagged RPC and
 64-byte remote write slot of `poll_rpc`. Build with `FQLINK_MLX5`. The
-three FQLink variants do not require the optional GPUNetIO library.
+FQLink variants do not require the optional GPUNetIO library.
 
 | Mode | Send completion | Doorbell sequence | Fence scope before MMIO |
 | --- | --- | --- | --- |
@@ -400,6 +400,8 @@ three FQLink variants do not require the optional GPUNetIO library.
 | `collapsed_rpc` | Latest CQE | Record then notify | System |
 | `early_rpc` | Latest CQE | Notify, update record, notify again | System |
 | `gpu_fence_rpc` | Latest CQE | Notify, update record, notify again | GPU |
+| `packed_rpc` | Latest CQE | Same as `gpu_fence_rpc`, packed frame I/O | GPU |
+| `bf_rpc` | Latest CQE | Push inline WQE, update record, notify for recovery | GPU |
 
 A collapsed send CQ uses the mlx5 CQC collapsed and overrun bits. The NIC
 replaces the first entry with the latest completion. The GPU checks the
@@ -410,11 +412,11 @@ wrap and the final partial batch. This would be unsafe with competing
 producers or a shared receive CQ. The five-second polling deadline also
 applies to a missing collapsed completion.
 
-Both early modes send the same non-cached MMIO notification twice so
+`early_rpc` and `gpu_fence_rpc` send the same non-cached MMIO notification twice so
 the NIC can start before the producer record update and recover after it.
 The record uses a relaxed system store. The comparison with `collapsed_rpc`
 therefore changes the whole submission sequence. Only the comparison of
-the two early modes isolates the fence scope. MMIO and completion reads
+these two modes isolates the fence scope. MMIO and completion reads
 retain system scope in both cases.
 
 The GPU-scope path is experimental and limited to SM90 and ConnectX-7
@@ -425,18 +427,32 @@ Do not infer portable device-to-NIC ordering from these measurements.
 Validate the exact GPU, NIC, firmware and driver combination. Unsupported
 queue setup fails without retrying with the ordinary CQ.
 
+`packed_rpc` uses four 16-byte loads per polling attempt and checks all
+16 tags before accepting a frame. It builds a two-block inline WQE from
+local scratch space. The responder dispatches the 24-byte header and the
+one-byte payload, with zero padding on the wire. Both handlers, the
+single outstanding request and the client timing boundary stay the same.
+
+`bf_rpc` adds a BlueFlame push to that path. Build with CUDA 12 or later
+and `-arch=sm_90`. The GPU copies the full 128-byte WQE from shared memory
+to a 128-byte aligned DevX BlueFlame register using an asynchronous bulk
+copy. It retains the send queue copy and a recovery notification. The
+network frame remains 64 bytes. Correct replies do not establish how
+often the NIC used the push or how many PCIe reads it avoided. These
+two-host measurements exclude any FPGA or quantum controller.
+
 On the same trusted peers as above, vary only the benchmark argument.
 Use the vendor build below to include `doca_rpc` as a separate comparator.
 
 ```bash
-for mode in poll_rpc collapsed_rpc early_rpc gpu_fence_rpc; do
+for mode in poll_rpc collapsed_rpc early_rpc gpu_fence_rpc packed_rpc bf_rpc; do
     python -S -m benchmarks.fqlink.bench_rdma \
         --client node-a /home/user/fqlink-bin/peer mlx5_0 0 3 \
         --server node-b /home/user/fqlink-bin/peer mlx5_0 0 3 \
         --memory vram --benchmark "$mode" --samples 10000
 done
 FQLINK_TEST_RDMA=1 FQLINK_TEST_VRAM=1 FQLINK_TEST_WRITE=1 \
-    FQLINK_TEST_COLLAPSED=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
+    FQLINK_TEST_COLLAPSED=1 FQLINK_TEST_PUSH=1 python -m pytest -q tests/integration/test_fqlink_rdma.py
 ```
 
 ### Optional NVIDIA GPUNetIO comparison
