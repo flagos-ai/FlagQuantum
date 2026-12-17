@@ -10,11 +10,11 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery._arrays import _Bits
 from flagquantum.simulation.mps.canonical import sweep_center_left
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.state import MPSState
 
-_Bits = NDArray[np.uint8]
 _Rows = NDArray[np.int64]
 
 

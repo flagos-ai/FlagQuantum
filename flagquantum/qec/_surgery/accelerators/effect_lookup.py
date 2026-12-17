@@ -11,8 +11,8 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
+from flagquantum.qec._surgery._arrays import _Bits
 
-_Bits = NDArray[np.uint8]
 _Ids = NDArray[np.int64]
 _Batch = _Bits | torch.Tensor
 _Lookup = Callable[[_Ids], _Batch]

@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
-from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._arrays import _Bits, _Floats
 from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.accelerators.effect_lookup import _effect_lookup
 from flagquantum.qec._surgery.accelerators.multi_device import _device_group
@@ -45,9 +45,6 @@ from flagquantum.qec._surgery.sampling.wide_sampling import (
 
 if TYPE_CHECKING:
     import stim
-
-_Bits = NDArray[np.uint8]
-_Floats = NDArray[np.float64]
 
 
 class _CudaTailError(ValueError):

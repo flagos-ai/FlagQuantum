@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._arrays import _Bits, _Floats
 from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.accelerators.device_sampling import _DeviceSampler
 from flagquantum.qec._surgery.accelerators.effect_lookup import _Batch, _Lookup
@@ -33,9 +34,6 @@ if TYPE_CHECKING:
     from flagquantum.qec._surgery.accelerators.multi_device import _DeviceGroup
     from flagquantum.qec._surgery.accelerators.scheduling import _Route
     from flagquantum.qec._surgery.decoding.stream import _WindowCache
-
-_Bits = NDArray[np.uint8]
-_Floats = NDArray[np.float64]
 
 
 def _interval(hits: int, n: int, alpha: float) -> tuple[float, float]:

@@ -17,7 +17,7 @@ from examples.qec.surgery_injection import _magic
 from examples.qec.surgery_plan import _lower
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.execution.feedback import _Bits as _Bits
+from flagquantum.qec._surgery._arrays import _Bits as _Bits
 from flagquantum.qec._surgery.execution.feedback import _distill as _distill
 from flagquantum.qec._surgery.execution.feedback import _fault as _fault
 from flagquantum.qec._surgery.execution.feedback import _inject as _inject

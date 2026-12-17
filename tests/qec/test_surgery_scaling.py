@@ -124,3 +124,15 @@ def test_mask_and_replay():
 def test_invalid_options(options):
     with pytest.raises(ValueError):
         _choose(**options)
+
+
+def test_grid_order_and_budget_preserve_candidate_seeds(monkeypatch):
+    _mock(monkeypatch, {3: 0, 5: 0, 7: 0})
+    full = _choose(seed=731, distances=(7, 3, 5, 3))
+    limited = _choose(seed=731, physical_qubit_budget=342)
+    assert full["selected_distance"] == 3
+    assert [row["distance"] for row in full["candidates"]] == [3, 5, 7]
+    seeds = [row["seed"] for row in full["candidates"]]
+    assert len(set(seeds)) == 3
+    assert [row["seed"] for row in limited["candidates"]] == seeds
+    assert limited["candidates"][0] == full["candidates"][0]

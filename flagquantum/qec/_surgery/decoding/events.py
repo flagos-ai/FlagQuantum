@@ -6,9 +6,7 @@ from collections import Counter
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-from numpy.typing import NDArray
-
+from flagquantum.qec._surgery._arrays import _Bits
 from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.decoding.probe import _Program
 from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
@@ -16,7 +14,6 @@ from flagquantum.qec._surgery.execution.parallel import _Parallel
 
 if TYPE_CHECKING:
     import stim
-_Bits = NDArray[np.uint8]
 
 
 def _circuit(program: _Program) -> stim.Circuit:

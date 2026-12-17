@@ -12,10 +12,10 @@ from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
+from flagquantum.qec._surgery._arrays import _Bits
 from flagquantum.qec._surgery.cache import cache_state as metrics
 from flagquantum.qec._surgery.cache.graph_cache import _cached_graph, _NativeGraph
 from flagquantum.qec._surgery.cache.template_cache import _Prepared, _Template
@@ -27,8 +27,6 @@ from flagquantum.version import __version__
 
 if TYPE_CHECKING:
     import stim
-
-_Bits = NDArray[np.uint8]
 
 
 def _native_graph(c: stim.Circuit) -> DecodingGraph:

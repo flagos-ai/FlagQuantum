@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec import DetectorErrorModel
+from flagquantum.qec._surgery._arrays import _Bits
 from flagquantum.qec._surgery.cache.graph_cache import _NativeGraph
 from flagquantum.qec.adapters.stim import stim_circuit_to_dem_text
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
 
     import stim
 
-_Bits = NDArray[np.uint8]
 _Result = TypeVar("_Result", bytes, int)
 
 

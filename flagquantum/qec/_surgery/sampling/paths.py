@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._arrays import _Bits, _Floats
+
 if TYPE_CHECKING:
     import stim
 
-_Floats = NDArray[np.float64]
-_Bits = NDArray[np.uint8]
 _Edge = tuple[int, int]
 _START = -1
 _END = -2

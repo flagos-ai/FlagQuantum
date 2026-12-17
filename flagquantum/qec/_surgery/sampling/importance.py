@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._arrays import _Bits, _Floats
 from flagquantum.qec._surgery._types import _Row
 from flagquantum.qec._surgery.decoding.events import _circuit, _DecodingVM, _model
 from flagquantum.qec._surgery.decoding.precompile import _LanePlan
@@ -29,8 +30,6 @@ from flagquantum.qec._surgery.sampling.paths import _Directed
 if TYPE_CHECKING:
     import stim
 
-_Bits = NDArray[np.uint8]
-_Floats = NDArray[np.float64]
 _POPCOUNT = np.unpackbits(np.arange(256, dtype=np.uint8)[:, None], axis=1).sum(
     axis=1, dtype=np.uint8
 )

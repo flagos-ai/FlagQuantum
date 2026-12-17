@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from flagquantum.qec._surgery._arrays import _Bits
 from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
 
@@ -28,7 +29,6 @@ def _factory_state(
 
 
 _State = NDArray[np.complex128]
-_Bits = NDArray[np.uint8]
 
 
 def _fault(state: _State, mask: int, errors: _Bits) -> None:
