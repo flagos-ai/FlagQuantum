@@ -20,7 +20,7 @@ stim = ["stim>=1.16,<2"]
 # records the boundary, the licence position, and what the comparison can and
 # cannot establish.
 pymatching = ["pymatching>=2.3,<3"]
-cuda = ["triton>=3.1,<4"]
+cuda = ["triton>=3.1,<4", "numpy>=1.24,<3"]
 azure = ["qdk[azure]>=1.32.3,<2"]
 kaiwu = ["numpy>=1.24,<3"]
 braket = ["amazon-braket-sdk>=1.117,<2; python_version >= '3.11'"]
@@ -32,7 +32,7 @@ pennylane = ["pennylane>=0.44.1,<0.46; python_version >= '3.11'"]
 examples = ["datasets>=2.20.0", "transformers>=4.40.0"]
 viz = ["matplotlib>=3.5.0", "ipython>=8,<10"]
 invertible = ["torch>=2.13,<2.14"]
-all = ["pytest>=7.0.0,<10", "pytest-cov>=4.0.0,<8", "pytest-xdist>=3.0.0,<4", "ruff>=0.16.10,<0.17", "black>=26.10.1,<27", "mypy>=2.4.1,<3", "build>=1.2.0,<2", "pre-commit>=3.7.0,<5", "tomli>=2.0,<3; python_version < '3.11'", "pyyaml>=6.0,<7", "matplotlib>=3.5.0", "ipython>=8,<10", "jax>=0.10,<0.11", "datasets>=2.20.0", "transformers>=4.40.0", "triton>=3.1,<4"]
+all = ["pytest>=7.0.0,<10", "pytest-cov>=4.0.0,<8", "pytest-xdist>=3.0.0,<4", "ruff>=0.16.10,<0.17", "black>=26.10.1,<27", "mypy>=2.4.1,<3", "build>=1.2.0,<2", "pre-commit>=3.7.0,<5", "tomli>=2.0,<3; python_version < '3.11'", "pyyaml>=6.0,<7", "matplotlib>=3.5.0", "ipython>=8,<10", "jax>=0.10,<0.11", "datasets>=2.20.0", "transformers>=4.40.0", "triton>=3.1,<4", "numpy>=1.24,<3"]
 interop-all = ["amazon-braket-sdk>=1.117,<2; python_version >= '3.11'", "cirq-core>=1.6.1,<1.8; python_version >= '3.11'", "pennylane>=0.44.1,<0.46; python_version >= '3.11'", "quafu-sdk>=0.2.7,<0.3", "quarkcircuit>=0.5.13,<0.6; python_version >= '3.12'", "qiskit[qasm3-import]>=2,<3", "qiskit-aer>=0.17,<1", "sympy>=1.13,<2"]
 
 # Isolated Python 3.12 CI tools, outside FlagQuantum package metadata.
