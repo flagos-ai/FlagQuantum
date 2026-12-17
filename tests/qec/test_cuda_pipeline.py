@@ -269,3 +269,35 @@ def test_panel_single_releases_failed_ticket_and_rejects_batch(
         bits[0, 0] = True
         result = pipe.submit(bits).result()
         assert result.valid.all() and result.predictions.all()
+
+
+@cuda
+def test_scalar_fifo_releases_slots_after_error_and_success() -> None:
+    plan = bp.prepare_bp(
+        DetectorErrorModel(17, 1, (DemError(0.1, (0, 1), (0,)),)),
+        device="cuda",
+        kernel="native",
+        fuse_checks=True,
+        max_iterations=1,
+    )
+    bits = torch.zeros((1, 17), dtype=torch.bool)
+    with CudaPipeline(plan, 1, depth=2, panel_single=True, fast_order=True) as pipe:
+        bits[0, 0] = True
+        bad = pipe.submit(bits)
+        bits[0, 1] = True
+        first = pipe.submit(bits)
+        with pytest.raises(CapabilityError, match="no set"):
+            bad.result_bit()
+        bits.zero_()
+        second = pipe.submit(bits)
+        assert first.result_bit() is True
+        with pytest.raises(RuntimeError, match="already collected"):
+            first.result_bit()
+        assert second.result_bit() is False
+        assert pipe.submit(bits).result_bit() is False
+    for count, audit in ((2, False), (1, True)):
+        with CudaPipeline(plan, count, depth=1, audit=audit) as pipe:
+            ticket = pipe.submit(bits.repeat(count, 1))
+            with pytest.raises(ValueError, match="one row"):
+                ticket.result_bit()
+            assert ticket.result().valid.all()

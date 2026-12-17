@@ -172,6 +172,28 @@ class Ticket:
     def ready(self) -> bool:
         return self._slot is None or cuda_event_query(self._slot.done)
 
+    def result_bit(self) -> bool:
+        """Collect one prediction without allocating an owned HostBatch.
+
+        A shape or audit mismatch leaves the ticket available for result().
+        Delegate exceptional statuses to the regular replay and error path.
+        """
+        slot = self._slot
+        if slot is None:
+            raise RuntimeError("ticket already collected")
+        if len(slot.buffers) != 4 or slot.buffers[0].shape != (1, 1):
+            raise ValueError(
+                "result_bit requires one row, one observable and audit=False"
+            )
+        slot.done.synchronize()
+        if slot.buffers[3].item():
+            return bool(self.result().predictions.item())
+        try:
+            return bool(slot.buffers[0].item())
+        finally:
+            self._slot = None
+            slot.busy = False
+
     def result(self) -> HostBatch:
         batch, status = self._collect()
         bad = status.nonzero().flatten()
