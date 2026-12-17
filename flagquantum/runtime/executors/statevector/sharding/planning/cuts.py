@@ -8,15 +8,15 @@ from heapq import nsmallest
 from itertools import combinations, groupby
 from typing import TYPE_CHECKING
 
-from .environment import get_bool
-from .shard_multirank import _advance, _geometry, _path, _State, _traffic
+from ...environment import get_bool
+from .multirank import _advance, _geometry, _path, _State, _traffic
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
 
-    from .layout import PersistentStatevectorLayoutPlan
-    from .shard_cost import ShardCost
-    from .shard_multirank import _Dependencies
+    from ...layout import PersistentStatevectorLayoutPlan
+    from .cost import ShardCost
+    from .multirank import _Dependencies
 
 
 def _routes(
@@ -131,7 +131,7 @@ def _tile_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
     legal round for each factor, subject to four slots per round. This is a
     ranking proxy, not a second invocation of the runtime tile scheduler.
     """
-    from .shard_partition import _factors
+    from .partition import _factors
 
     factors, _ = _factors(word)
     ready = [0] * model.local_bits
@@ -156,8 +156,8 @@ def _fusion_cost(
     model: ShardCost, word: tuple[tuple[int, ...], ...], pipeline: bool
 ) -> float:
     """Rank candidates using only shared IR and device-independent schedules."""
-    from .shard_partition import _admit, interval_cost
-    from .shard_schedule import path_schedule
+    from .partition import _admit, interval_cost
+    from .schedule import path_schedule
 
     total = 0.0
     for start in range(0, len(word), 512):
@@ -210,7 +210,7 @@ def _local_cost(
     model: ShardCost,
 ) -> float:
     """Estimate local fusion from post-cut axes without materializing another IR."""
-    from .shard_topology import joint_boundary
+    from ..communication.topology import joint_boundary
 
     order, plan = geometry
     segments = iter(plan.segments)

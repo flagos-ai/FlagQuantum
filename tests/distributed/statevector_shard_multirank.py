@@ -16,7 +16,9 @@ from flagquantum.runtime.executors.statevector.forward_cache import recent
 
 def check_joint(device, bits):
     from flagquantum.runtime.executors.statevector.layout import StatevectorLayoutSwap
-    from flagquantum.runtime.executors.statevector.shard_joint import bind_joint
+    from flagquantum.runtime.executors.statevector.sharding.communication.joint import (
+        bind_joint,
+    )
 
     rank = dist.get_rank()
     for width in range(2, bits + 1):
@@ -118,10 +120,12 @@ def check(device):
 def check_graph(device):
     from unittest.mock import patch
 
-    from flagquantum.runtime.executors.statevector.shard_graph import (
+    from flagquantum.runtime.executors.statevector.sharding.communication.joint import (
+        JointExchange,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
         distributed_graph_replay,
     )
-    from flagquantum.runtime.executors.statevector.shard_joint import JointExchange
 
     size = dist.get_world_size()
     n = 25 + size.bit_length() - 1
@@ -149,7 +153,7 @@ def check_graph(device):
             saved = captured.shard_state.amplitudes.clone()
             with (
                 patch(
-                    "flagquantum.runtime.executors.statevector.shard_replay.exchange_buffers",
+                    "flagquantum.runtime.executors.statevector.sharding.execution.replay.exchange_buffers",
                     side_effect=AssertionError("unexpected transport allocation"),
                 ),
                 patch.object(

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from .layout import PersistentStatevectorLayoutPlan
     from .models import DistributedStatevectorPlan, StatevectorTraceReport
-    from .shard_layers import LayerCache
+    from .sharding.execution.layers import LayerCache
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from .shard_schedule import (
+from .schedule import (
     Groups,
     _connectors,
     _path_group,
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from flagquantum.simulation.statevector.triton_cut import _Frontier
 
-    from .shard_cost import ShardCost
+    from .cost import ShardCost
 
 
 @dataclass

@@ -10,8 +10,8 @@ if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR, Instruction
     from flagquantum.simulation.statevector.triton_cut import _Frontier
 
-    from .layout import PersistentStatevectorLayoutPlan
-    from .shard_cost import ShardCost
+    from ...layout import PersistentStatevectorLayoutPlan
+    from .cost import ShardCost
 
 Groups = tuple[tuple[int, ...], ...]
 
@@ -132,8 +132,8 @@ def rebalance(
         or not 64 <= len(ir.instructions) <= 512
     ):
         return ir, plan
-    from .shard_cost import ShardCost
-    from .shard_partition import _factors, schedule
+    from .cost import ShardCost
+    from .partition import _factors, schedule
 
     swap = plan.swaps[0]
     before, after = plan.segments

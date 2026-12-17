@@ -9,11 +9,11 @@ import torch
 
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 
-from .environment import get_bool
-from .shard_cost import ShardCost
+from ...environment import get_bool
+from .cost import ShardCost
 
 if TYPE_CHECKING:
-    from .forward_sweep import _ShardedForwardSweep
+    from ...forward_sweep import _ShardedForwardSweep
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ def schedule(
         _bridge_candidates,
     )
 
-    from .shard_schedule import factor_frontier
+    from .schedule import factor_frontier
 
     graph = factor_frontier(bits)
     degree = graph.indegree.copy()
@@ -178,7 +178,7 @@ def _admit(word: tuple[tuple[int, ...], ...], width: int):
 
 def interval_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
     """Estimate local passes after a cut. Never inspect rank-local artifacts."""
-    from .shard_cx import inplace_length
+    from ..execution.cx import inplace_length
 
     if len(word) > 512:
         return sum(
@@ -295,11 +295,11 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
                 key=lambda groups: model.schedule(groups, tuple(bits), missing),
             )
             if sweep.auto_layout and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True):
-                from .shard_schedule import fused_schedule
+                from .schedule import fused_schedule
 
                 order = fused_schedule(tuple(bits), order, model, missing)
                 if paths:
-                    from .shard_search import local_schedule
+                    from .search import local_schedule
 
                     order, pads = local_schedule(tuple(bits), order, model, missing)
         elif len(alternate) < len(order):

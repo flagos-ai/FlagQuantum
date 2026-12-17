@@ -7,9 +7,9 @@ import math
 import os
 from collections import Counter
 
-from .environment import get_bool
-from .shard_cost import ShardCost
-from .shard_residency import contiguous
+from ...environment import get_bool
+from ..planning.cost import ShardCost
+from ..planning.residency import contiguous
 
 
 def link_times(model: ShardCost, bits: int) -> tuple[float, ...]:
@@ -112,7 +112,7 @@ def place(candidate, model: ShardCost, links: tuple[float, ...]):
         ir, order, plan = contiguous(
             ir, order, plan, rank_order=tuple(assign[w] for w in slots)
         )
-    from .shard_partition import interval_cost
+    from ..planning.partition import interval_cost
 
     cost = 0.0
     for segment in plan.segments:

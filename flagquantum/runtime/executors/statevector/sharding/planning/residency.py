@@ -7,12 +7,12 @@ from dataclasses import replace
 from itertools import groupby
 from typing import TYPE_CHECKING
 
-from .layout import (
+from ...layout import (
     PersistentStatevectorLayoutPlan,
     StatevectorLayoutSegment,
     StatevectorLayoutSwap,
 )
-from .program_cache import remap_instruction_qubits
+from ...program_cache import remap_instruction_qubits
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR

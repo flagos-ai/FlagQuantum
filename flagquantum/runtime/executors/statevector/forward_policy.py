@@ -14,7 +14,7 @@ from .layout import (
     schedule_statevector_dependency_dag,
 )
 from .program_cache import remap_instruction_qubits
-from .shard_cost import ShardCost
+from .sharding.planning.cost import ShardCost
 
 
 def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
@@ -33,7 +33,7 @@ def select_forward_layout(
 ) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan | None]:
     """Compare estimated execution costs subject to a traffic reduction. Keep canonical order on ties."""
     if world_size != 2:
-        from .shard_multirank import multi_layout
+        from .sharding.planning.multirank import multi_layout
 
         return multi_layout(ir, world_size, merge=merge)
     identity = tuple(range(ir.n_wires))
@@ -113,7 +113,7 @@ def select_forward_layout(
             for g in ir.instructions
         )
     ):
-        from .shard_residency import _paired, partition
+        from .sharding.planning.residency import _paired, partition
 
         proposal = partition(ir, len(layout.swaps))
         # Reorder commuting controls only if saving a streaming pass
@@ -134,7 +134,7 @@ def select_forward_layout(
         and get_bool("FQ_STATEVECTOR_SHARD_PARTITION", True)
         and get_bool("FQ_STATEVECTOR_SHARD_TILES", True)
     ):
-        from .shard_schedule import rebalance
+        from .sharding.planning.schedule import rebalance
 
         scheduled, layout = rebalance(scheduled, layout)
     if (
@@ -143,7 +143,7 @@ def select_forward_layout(
         and any(len(g.wires) == 2 for g in ir.instructions)
         and merge
     ):
-        from .shard_residency import contiguous
+        from .sharding.planning.residency import contiguous
 
         return contiguous(scheduled, order, layout)
     return scheduled, order, layout

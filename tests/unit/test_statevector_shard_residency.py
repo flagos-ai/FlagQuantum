@@ -7,7 +7,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.shard_residency import (
+from flagquantum.runtime.executors.statevector.sharding.planning.residency import (
     _paired,
     _path,
     contiguous,

@@ -11,13 +11,13 @@ import torch.distributed as dist
 
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 
-from .environment import get_bool
-from .forward import _ket_checkpoint_mode
+from ...environment import get_bool
+from ...forward import _ket_checkpoint_mode
 
 if TYPE_CHECKING:
-    from .forward_sweep import _ShardedForwardSweep
-    from .kernel_dispatch import KernelDecision
-    from .layout import StatevectorLayoutSwap
+    from ...forward_sweep import _ShardedForwardSweep
+    from ...kernel_dispatch import KernelDecision
+    from ...layout import StatevectorLayoutSwap
 
 
 @dataclass(frozen=True)

@@ -6,10 +6,16 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from flagquantum.runtime.executors.statevector import shard_joint
 from flagquantum.runtime.executors.statevector.layout import StatevectorLayoutSwap
-from flagquantum.runtime.executors.statevector.shard_exchange import Exchange
-from flagquantum.runtime.executors.statevector.shard_joint import bind_joint
+from flagquantum.runtime.executors.statevector.sharding.communication import (
+    joint as shard_joint,
+)
+from flagquantum.runtime.executors.statevector.sharding.communication.exchange import (
+    Exchange,
+)
+from flagquantum.runtime.executors.statevector.sharding.communication.joint import (
+    bind_joint,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -172,7 +178,9 @@ def test_both_transfers_posted_before_first_consumer(monkeypatch, bit):
 @pytest.mark.parametrize("bits", [2, 3])
 def test_fan_joint_layout(bits, monkeypatch):
     import flagquantum as fq
-    from flagquantum.runtime.executors.statevector.shard_multirank import multi_layout
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        multi_layout,
+    )
 
     circuit = fq.Circuit(28)
     for _ in range(4):
@@ -225,8 +233,12 @@ def test_sliced_high_plane(rank, cx):
 def test_auto_joint_topology(bits, monkeypatch):
     import json
 
-    from flagquantum.runtime.executors.statevector.shard_cost import ShardCost
-    from flagquantum.runtime.executors.statevector.shard_topology import joint_cost
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        joint_cost,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
+        ShardCost,
+    )
 
     monkeypatch.delenv("FQ_STATEVECTOR_JOINT_EXCHANGE", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
@@ -249,7 +261,7 @@ def test_auto_joint_topology(bits, monkeypatch):
 
 
 def test_nested_output_ownership():
-    from flagquantum.runtime.executors.statevector.shard_graph import (
+    from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
         distributed_graph_replay,
     )
 
@@ -411,7 +423,7 @@ def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank):
 
 
 def test_half_order_respects_transitive_dependencies():
-    from flagquantum.runtime.executors.statevector.shard_partition import (
+    from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
         Tile,
         _half_order,
     )

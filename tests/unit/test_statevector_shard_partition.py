@@ -7,7 +7,7 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.shard_partition import (
+from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
     _compile,
     _compose,
     _factors,
@@ -87,7 +87,9 @@ def test_partition_stops_at_barrier(reason):
 
 
 def test_two_bridges_preserve_control_order():
-    from flagquantum.runtime.executors.statevector.shard_partition import _tile
+    from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
+        _tile,
+    )
 
     generator = torch.Generator().manual_seed(71)
     matrices = [

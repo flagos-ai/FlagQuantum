@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
 
-    from .layout import PersistentStatevectorLayoutPlan
+    from ...layout import PersistentStatevectorLayoutPlan
 
 
 # A100 probe of the 2..8 bit passes. Entries are registers/thread, shared

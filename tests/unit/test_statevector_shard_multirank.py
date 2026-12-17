@@ -12,8 +12,10 @@ from flagquantum.runtime.executors.statevector.forward_policy import (
 from flagquantum.runtime.executors.statevector.layout import (
     plan_persistent_statevector_layout,
 )
-from flagquantum.runtime.executors.statevector.shard_cost import ShardCost
-from flagquantum.runtime.executors.statevector.shard_topology import link_times
+from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+    link_times,
+)
+from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
 
 pytestmark = pytest.mark.unit
 
@@ -171,7 +173,9 @@ def test_no_profile_keeps_single_beam(monkeypatch):
 
 @pytest.mark.parametrize("bits", [2, 3])
 def test_grouped_boundaries_preserve_dependencies(bits, monkeypatch):
-    from flagquantum.runtime.executors.statevector.shard_multirank import _traffic
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _traffic,
+    )
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
@@ -205,7 +209,9 @@ def test_grouped_boundaries_preserve_dependencies(bits, monkeypatch):
 def test_initial_beams_match_exhaustive_ranking(bits):
     from itertools import combinations
 
-    from flagquantum.runtime.executors.statevector.shard_multirank import _dependencies
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+    )
 
     c = fq.Circuit(11)
     rng = Random(185)
@@ -244,7 +250,7 @@ def test_initial_beams_match_exhaustive_ranking(bits):
 
 @pytest.mark.parametrize("bits", [2, 3])
 def test_deep_joint_budget(bits, monkeypatch):
-    from flagquantum.runtime.executors.statevector.shard_multirank import (
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
         _dependencies,
         _path,
         _search,
@@ -279,7 +285,9 @@ def test_deep_joint_budget(bits, monkeypatch):
 
 
 def test_local_cost_charges_for_shared_wire_dependencies():
-    from flagquantum.runtime.executors.statevector.shard_cuts import _tile_cost
+    from flagquantum.runtime.executors.statevector.sharding.planning.cuts import (
+        _tile_cost,
+    )
 
     model = ShardCost(25)
     parallel = ((0, 1), (2, 3), (4, 5), (6, 7))
@@ -290,8 +298,12 @@ def test_local_cost_charges_for_shared_wire_dependencies():
 
 @pytest.mark.parametrize("bits", [2, 3])
 def test_variable_width_sparse_cuts(bits, monkeypatch):
-    from flagquantum.runtime.executors.statevector import shard_cuts
-    from flagquantum.runtime.executors.statevector.shard_multirank import _traffic
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        cuts as shard_cuts,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _traffic,
+    )
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
@@ -335,11 +347,11 @@ def test_variable_width_sparse_cuts(bits, monkeypatch):
 
 @pytest.mark.parametrize("seed", range(6))
 def test_reverse_and_delayed_routes(seed, monkeypatch):
-    from flagquantum.runtime.executors.statevector.shard_cuts import (
+    from flagquantum.runtime.executors.statevector.sharding.planning.cuts import (
         _reverse_routes,
         _shift,
     )
-    from flagquantum.runtime.executors.statevector.shard_multirank import (
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
         _dependencies,
         _path,
         _search,
@@ -386,7 +398,9 @@ def test_reverse_and_delayed_routes(seed, monkeypatch):
 
 
 def test_overlap_credit_only_for_split_safe_tiles():
-    from flagquantum.runtime.executors.statevector.shard_cuts import _fusion_cost
+    from flagquantum.runtime.executors.statevector.sharding.planning.cuts import (
+        _fusion_cost,
+    )
 
     model = ShardCost(25, local_replay=True)
     word = tuple((i,) for i in range(8)) + ((0, 1), (2, 3), (4, 5), (6, 7))
@@ -400,7 +414,9 @@ def test_overlap_credit_only_for_split_safe_tiles():
 
 @pytest.mark.parametrize("seed", [4607, 9300, 9301])
 def test_cached_schedule_rebinds_angles_and_respects_traffic(monkeypatch, seed):
-    from flagquantum.runtime.executors.statevector import shard_multirank as multi
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as multi,
+    )
 
     def circuit(angle):
         rng = Random(seed)
@@ -429,7 +445,12 @@ def test_cached_schedule_rebinds_angles_and_respects_traffic(monkeypatch, seed):
 
 @pytest.mark.parametrize("seed", [9300, 9301, 9302, 9303])
 def test_traffic_budget_keeps_wire_order_and_reduces_bytes(seed, monkeypatch):
-    from flagquantum.runtime.executors.statevector import shard_cuts, shard_multirank
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        cuts as shard_cuts,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as shard_multirank,
+    )
 
     rng = Random(seed)
     c = fq.Circuit(28)
@@ -464,7 +485,9 @@ def test_traffic_budget_keeps_wire_order_and_reduces_bytes(seed, monkeypatch):
 def test_joint_slot_placement_preserves_direct_boundaries(bits, monkeypatch):
     from itertools import groupby
 
-    from flagquantum.runtime.executors.statevector import shard_multirank as multi
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as multi,
+    )
 
     def direct(plan):
         return {
@@ -509,7 +532,9 @@ def test_joint_slot_placement_preserves_direct_boundaries(bits, monkeypatch):
 
 @pytest.mark.parametrize("bits", [2, 3])
 def test_wider_sectors_preserve_exchanges_and_cache(monkeypatch, bits):
-    from flagquantum.runtime.executors.statevector import shard_multirank as multi
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as multi,
+    )
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "1")
@@ -545,7 +570,9 @@ def test_wider_sectors_preserve_exchanges_and_cache(monkeypatch, bits):
 
 @pytest.mark.parametrize("bits", [2, 3])
 def test_joint_slot_auto_respects_explicit_sector_policy(monkeypatch, bits):
-    from flagquantum.runtime.executors.statevector.shard_multirank import _slot_policy
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _slot_policy,
+    )
 
     monkeypatch.delenv("FQ_STATEVECTOR_JOINT_SLOTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_WIDE_SECTORS", raising=False)

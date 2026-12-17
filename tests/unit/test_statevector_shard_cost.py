@@ -3,7 +3,7 @@
 import pytest
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.shard_cost import ShardCost
+from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
 
 pytestmark = pytest.mark.unit
 

@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING
 import torch
 import torch.distributed as dist
 
-from .environment import get_bool
+from ...environment import get_bool
 
 if TYPE_CHECKING:
     from ctypes import c_void_p
 
     from flagquantum.simulation.kernels.triton.statevector.shard_batch import Batch
 
-    from .forward_sweep import _ShardedForwardSweep
-    from .layout import StatevectorLayoutSwap
+    from ...forward_sweep import _ShardedForwardSweep
+    from ...layout import StatevectorLayoutSwap
 
 
 _MIN_PIPELINE_ELEMENTS = 1 << 25

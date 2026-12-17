@@ -10,11 +10,11 @@ import torch
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 from flagquantum.simulation.kernels.triton.statevector.cx_linear import involution
 
-from .shard_layers import following_rotations
-from .shard_replay import reuse_segment
+from .layers import following_rotations
+from .replay import reuse_segment
 
 if TYPE_CHECKING:
-    from .forward_sweep import _ShardedForwardSweep
+    from ...forward_sweep import _ShardedForwardSweep
 
 
 def inplace_length(word: tuple[tuple[int, ...], ...], *, gather: bool) -> int:

@@ -5,7 +5,9 @@ from dataclasses import replace
 import pytest
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.shard_layers import layer_word
+from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
+    layer_word,
+)
 
 pytestmark = pytest.mark.unit
 

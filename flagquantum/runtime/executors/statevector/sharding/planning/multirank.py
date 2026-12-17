@@ -12,16 +12,16 @@ from itertools import combinations, groupby
 from threading import local as thread_local
 from typing import TYPE_CHECKING
 
-from .environment import get_bool
-from .layout import (
+from ...environment import get_bool
+from ...layout import (
     PersistentStatevectorLayoutPlan,
     StatevectorLayoutSegment,
     StatevectorLayoutSwap,
     plan_persistent_statevector_layout,
 )
-from .program_cache import remap_instruction_qubits
-from .shard_cost import ShardCost
-from .shard_topology import joint_cost
+from ...program_cache import remap_instruction_qubits
+from ..communication.topology import joint_cost
+from .cost import ShardCost
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
@@ -266,7 +266,7 @@ def _search(
 
 def _rotate_controls(ir: CircuitIR, bits: int, limit: int):
     """Cycle several rank bits through the same contiguous local position."""
-    from .shard_residency import commuting_runs
+    from .residency import commuting_runs
 
     runs = commuting_runs(ir)
     if runs is None:
@@ -322,7 +322,7 @@ def _traffic(
     plan: PersistentStatevectorLayoutPlan, model: ShardCost
 ) -> tuple[int, float]:
     """Outbound bytes and exchange time using the runtime boundary policy."""
-    from .shard_topology import joint_boundary
+    from ..communication.topology import joint_boundary
 
     sent = 0
     cost = 0.0
@@ -353,8 +353,8 @@ def _slot_policy(bits: int) -> tuple[bool, bool]:
 
 def _placement_key(ir: CircuitIR, bits: int):
     """Cache only dependency schedules. Never retain parameters or states."""
-    from .shard_cuts import _enabled, choose, reduce_traffic, retime
-    from .shard_topology import joint_mode
+    from ..communication.topology import joint_mode
+    from .cuts import _enabled, choose, reduce_traffic, retime
 
     if (
         "FQ_STATEVECTOR_RANK_COSTS" in os.environ
@@ -460,21 +460,21 @@ def multi_layout(
             new_bytes, new_cost = _traffic(candidate[1], model)
             if new_bytes < old_bytes and new_cost + model.launch < old_cost:
                 path, prior = route, candidate
-        from .shard_cuts import choose, reduce_traffic, retime
+        from .cuts import choose, reduce_traffic, retime
 
         path, prior = choose(ir, graph, path, prior, model)
         path, prior = retime(ir, path, prior, model)
         path, prior = reduce_traffic(ir, graph, path, prior, model, len(original.swaps))
         joint, wide = _slot_policy(bits)
         if key is not None and joint:
-            from .shard_residency import joint_slots
+            from .residency import joint_slots
 
             placed = joint_slots(*prior)
             if placed[1] is not prior[1]:
                 sent, cost = _traffic(prior[1], model)
                 payload, estimate = _traffic(placed[1], model)
                 if payload <= sent and estimate < cost:
-                    from .shard_cuts import _local_cost
+                    from .cuts import _local_cost
 
                     replay = replace(model, local_replay=True)
                     if estimate + _local_cost(ir, path, placed, replay) < (
@@ -482,11 +482,11 @@ def multi_layout(
                     ):
                         prior = placed
         if key is not None and wide:
-            from .shard_residency import widen_runs
+            from .residency import widen_runs
 
             wider = widen_runs(*prior)
             if wider[1] is not prior[1]:
-                from .shard_cuts import _local_cost
+                from .cuts import _local_cost
 
                 replay = replace(model, local_replay=True)
                 if _local_cost(ir, path, wider, replay) <= _local_cost(
@@ -496,7 +496,7 @@ def multi_layout(
         remember(path, prior)
         return _emit(ir, path, prior)
 
-    from .shard_topology import link_times, place
+    from ..communication.topology import link_times, place
 
     model = ShardCost(local)
     links = link_times(model, bits)
@@ -594,7 +594,7 @@ def _geometry(
         sum(not initial.isdisjoint(g.wires) for g in ir.instructions),
     )
     if swaps:
-        from .shard_residency import place_slots
+        from .residency import place_slots
 
         _, order, plan = place_slots(order, plan)
     return order, plan

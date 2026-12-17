@@ -8,9 +8,11 @@ import flagquantum as fq
 from flagquantum.runtime.executors.statevector.forward_policy import (
     select_forward_layout,
 )
-from flagquantum.runtime.executors.statevector.shard_cost import ShardCost
-from flagquantum.runtime.executors.statevector.shard_partition import schedule
-from flagquantum.runtime.executors.statevector.shard_schedule import (
+from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
+from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
+    schedule,
+)
+from flagquantum.runtime.executors.statevector.sharding.planning.schedule import (
     _balance_cut,
     fused_schedule,
     path_schedule,
@@ -116,7 +118,9 @@ def test_partial_bridge_requires_available_variant_and_savings():
 
 
 def test_shared_frontier_preserves_indegrees():
-    from flagquantum.runtime.executors.statevector.shard_schedule import factor_frontier
+    from flagquantum.runtime.executors.statevector.sharding.planning.schedule import (
+        factor_frontier,
+    )
 
     bits = ((1, 2), (3, 4), (2, 3), (0, 5), (1, 5), (2, 0))
     graph = factor_frontier(bits)
@@ -129,7 +133,9 @@ def test_shared_frontier_preserves_indegrees():
 
 @pytest.mark.parametrize("seed", range(12))
 def test_local_search_preserves_dependencies_and_bridge_orientation(seed: int) -> None:
-    from flagquantum.runtime.executors.statevector.shard_search import local_schedule
+    from flagquantum.runtime.executors.statevector.sharding.planning.search import (
+        local_schedule,
+    )
 
     rng = Random(seed)
     bits = tuple(
@@ -159,7 +165,9 @@ def test_local_search_preserves_dependencies_and_bridge_orientation(seed: int) -
 
 
 def test_local_search_combines_two_paths_without_a_tail_pass() -> None:
-    from flagquantum.runtime.executors.statevector.shard_search import local_schedule
+    from flagquantum.runtime.executors.statevector.sharding.planning.search import (
+        local_schedule,
+    )
 
     bits = ((9, 4), (11, 5), (11, 10), (8, 0), (7, 3), (10, 0), (2, 1), (5, 7), (3, 6))
     model = ShardCost(25, local_replay=True)
@@ -170,7 +178,7 @@ def test_local_search_combines_two_paths_without_a_tail_pass() -> None:
 
 
 def test_ready_connectors_are_independent_of_pair_priority() -> None:
-    from flagquantum.runtime.executors.statevector.shard_schedule import (
+    from flagquantum.runtime.executors.statevector.sharding.planning.schedule import (
         _connectors,
         _path_group,
         factor_frontier,

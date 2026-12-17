@@ -12,19 +12,19 @@ import torch.distributed as dist
 from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW, gate_matrix
 from flagquantum.simulation.statevector.operations import _instruction_matrix
 
-from .environment import get_bool
-from .forward_cache import recent
+from ...environment import get_bool
+from ...forward_cache import recent
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import Instruction
     from flagquantum.simulation.kernels.triton.statevector.shard_batch import Batch
 
-    from .forward_sweep import _ShardedForwardSweep
-    from .kernel_dispatch import KernelDecision
-    from .shard_exchange import Exchange
-    from .shard_graph import ShardGraph
-    from .shard_joint import JointExchange
-    from .shard_regions import Regions
+    from ...forward_sweep import _ShardedForwardSweep
+    from ...kernel_dispatch import KernelDecision
+    from ..communication.exchange import Exchange
+    from ..communication.joint import JointExchange
+    from .graph import ShardGraph
+    from .regions import Regions
 
 
 def exchange_buffers(
@@ -142,7 +142,7 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
         plan = sweep.layers.replay
         if plan is not None and plan.key != key:
             plan = None
-        from .shard_graph import prepare_storage, try_graph
+        from .graph import prepare_storage, try_graph
 
         if try_graph(sweep, plan):
             return
@@ -194,7 +194,7 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     )
     from flagquantum.simulation.kernels.triton.statevector import shard_aot
 
-    from .shard_topology import joint_mode
+    from ..communication.topology import joint_mode
 
     device = sweep.shard_state.amplitudes.device
     if not shard_aot._enabled() or aot._jit_requested():
@@ -308,7 +308,7 @@ def _execute(
             regions is not None
             and (region := regions.spans.get(sweep.index)) is not None
         ):
-            from .shard_regions import launch
+            from .regions import launch
 
             if launch(sweep, region):
                 continue

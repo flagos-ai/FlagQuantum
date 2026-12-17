@@ -6,7 +6,9 @@ import json
 import pytest
 import torch
 
-from flagquantum.runtime.executors.statevector.shard_layers import dense_word
+from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
+    dense_word,
+)
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
 from flagquantum.simulation.kernels.triton.statevector import shard_aot
 

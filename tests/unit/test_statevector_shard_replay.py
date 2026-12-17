@@ -9,8 +9,10 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.shard_layers import layer_word
-from flagquantum.runtime.executors.statevector.shard_replay import (
+from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
+    layer_word,
+)
+from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
     exchange_buffers,
     literal_matrices,
 )
@@ -127,7 +129,9 @@ def test_rebinds_both_buffers_without_retaining_amplitudes(monkeypatch):
 
 
 def test_short_network_requires_both_existing_scratch_and_artifact(monkeypatch):
-    from flagquantum.runtime.executors.statevector.shard_replay import reuse_segment
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        reuse_segment,
+    )
     from flagquantum.simulation.kernels.triton.statevector import shard_aot
 
     sweep = SimpleNamespace(
@@ -147,7 +151,10 @@ def test_partial_launch_and_exchange_are_not_recorded():
         KernelDecision,
         KernelDispatchEvidence,
     )
-    from flagquantum.runtime.executors.statevector.shard_replay import Replay, _record
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        _record,
+    )
     from flagquantum.simulation.kernels.triton.statevector.shard_batch import recording
 
     evidence = KernelDispatchEvidence()
@@ -183,7 +190,10 @@ def test_record_scope_resets_on_exception():
     from flagquantum.runtime.executors.statevector.kernel_dispatch import (
         KernelDispatchEvidence,
     )
-    from flagquantum.runtime.executors.statevector.shard_replay import Replay, _record
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        _record,
+    )
     from flagquantum.simulation.kernels.triton.statevector.shard_batch import recording
 
     def fail(index):
@@ -204,8 +214,13 @@ def test_record_scope_resets_on_exception():
 
 
 def test_region_cost_and_exchange_boundaries():
-    from flagquantum.runtime.executors.statevector.shard_regions import _spans
-    from flagquantum.runtime.executors.statevector.shard_replay import Replay, Step
+    from flagquantum.runtime.executors.statevector.sharding.execution.regions import (
+        _spans,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        Step,
+    )
 
     batch = SimpleNamespace(commands=[1])
     plan = Replay(())
@@ -227,8 +242,12 @@ def test_region_cost_and_exchange_boundaries():
 def test_bound_exchange_submits_disjoint_chunks_before_wait(
     rank, parts, fused, monkeypatch
 ):
-    from flagquantum.runtime.executors.statevector import shard_exchange
-    from flagquantum.runtime.executors.statevector.shard_exchange import Exchange
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        exchange as shard_exchange,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.communication.exchange import (
+        Exchange,
+    )
 
     events = []
 
@@ -280,7 +299,9 @@ def test_bound_exchange_submits_disjoint_chunks_before_wait(
 
 
 def test_graph_scope_releases_executable_once():
-    from flagquantum.runtime.executors.statevector.shard_graph import _Scope
+    from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
+        _Scope,
+    )
 
     events = []
     runner = SimpleNamespace(

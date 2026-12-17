@@ -13,14 +13,14 @@ import torch.distributed as dist
 
 from flagquantum.compute.local.pytorch import capture_cuda_graph, cuda_current_stream
 
-from .forward import _ket_checkpoint_mode
+from ...forward import _ket_checkpoint_mode
 
 if TYPE_CHECKING:
     from flagquantum.compute.local.pytorch import CUDAGraphReplay
 
-    from .forward_sweep import _ShardedForwardSweep
-    from .kernel_dispatch import KernelDecision
-    from .shard_replay import Replay
+    from ...forward_sweep import _ShardedForwardSweep
+    from ...kernel_dispatch import KernelDecision
+    from .replay import Replay
 
 
 @dataclass
@@ -100,12 +100,12 @@ def distributed_graph_replay(*, reuse_output: bool = False) -> Iterator[None]:
 
 def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None:
     """Borrow only private graph buffers. Rebuild caller-visible indices."""
-    from .local_execution import (
+    from ...local_execution import (
         _wrap_shard,
         initialize_statevector_shard,
         use_compact_global_indices,
     )
-    from .shard_replay import exchange_buffers
+    from .replay import exchange_buffers
 
     compact = use_compact_global_indices(
         sweep.plan,
@@ -148,7 +148,7 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
     """Agree on one action before issuing any captured NCCL operations."""
     scope = _scope.get()
     if scope is None:
-        from .shard_regions import try_regions
+        from .regions import try_regions
 
         return try_regions(sweep, plan)
     group = sweep.process_group if sweep.process_group is not None else dist.group.WORLD
@@ -230,7 +230,7 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
 def _capture(
     sweep: _ShardedForwardSweep, plan: Replay, group: dist.ProcessGroup
 ) -> ShardGraph:
-    from .shard_replay import _execute
+    from .replay import _execute
 
     state = sweep.shard_state.amplitudes
     buffers = tuple(

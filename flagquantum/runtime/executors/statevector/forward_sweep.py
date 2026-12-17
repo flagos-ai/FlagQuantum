@@ -76,14 +76,14 @@ from .local_gate_dispatch import (
 )
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
-from .shard_layers import (
+from .sharding.communication.topology import joint_mode
+from .sharding.execution.layers import (
     LayerCache,
     layer_options,
     try_shard_layers,
 )
-from .shard_partition import partition_width, try_partition
-from .shard_replay import literal_matrices, run_steps
-from .shard_topology import joint_mode
+from .sharding.execution.replay import literal_matrices, run_steps
+from .sharding.planning.partition import partition_width, try_partition
 from .transpose_dispatch import _triton_transpose_1q_tensor_decision
 
 
@@ -266,7 +266,7 @@ class _ShardedForwardSweep:
         self.local_output_in_place = not any(
             matrix.requires_grad for matrix in self.matrices
         )
-        from .shard_graph import prepare_storage
+        from .sharding.execution.graph import prepare_storage
 
         prepare_storage(self)
         state = self.shard_state.amplitudes
@@ -411,9 +411,9 @@ class _ShardedForwardSweep:
             and self.world_size in (4, 8)
             and _ket_checkpoint_mode() != "all"
         ):
-            from .shard_cost import ShardCost
-            from .shard_joint import bind_joint
-            from .shard_topology import joint_boundary
+            from .sharding.communication.joint import bind_joint
+            from .sharding.communication.topology import joint_boundary
+            from .sharding.planning.cost import ShardCost
 
             bits = self.plan.rank_address_bits
             if (
@@ -429,7 +429,7 @@ class _ShardedForwardSweep:
                 self.last_exchange.submit(self)
                 return self.last_exchange.consumed
         if self.auto_layout and len(instruction_swaps) == 1:
-            from .shard_exchange import bind
+            from .sharding.communication.exchange import bind
 
             self.last_exchange = bind(self, instruction_swaps[0], transpose_decision)
             if self.last_exchange is not None:
@@ -662,7 +662,7 @@ class _ShardedForwardSweep:
                         gathered.numel() * gathered.element_size(),
                     )
                     return segment_cursor
-                from .shard_cx import try_network
+                from .sharding.execution.cx import try_network
 
                 return try_network(self, index, segment_wires)
         return None

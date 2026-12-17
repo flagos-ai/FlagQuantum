@@ -8,6 +8,16 @@ This package owns layout, transport, replay, checkpoints, gradient reduction,
 and optimizer lifecycle. Gate and adjoint mathematics belong in Simulation;
 public use stays centered on `fq.Circuit`, `fq.plan`, and `fq.run`.
 
+## Distributed forward code map
+
+- [Planning](sharding/planning/) selects rank placement, partitions the circuit,
+  and compares candidate schedules. Start with [multirank.py](sharding/planning/multirank.py).
+- [Communication](sharding/communication/) selects exchange partners and binds
+  buffers. Start with [exchange.py](sharding/communication/exchange.py).
+- [Execution](sharding/execution/) prepares kernels and replays the chosen plan.
+  Start with [replay.py](sharding/execution/replay.py). The outer loop remains
+  in [forward_sweep.py](forward_sweep.py).
+
 ## Change the owning stage
 
 | Change | Entry point |
@@ -227,7 +237,7 @@ outbound payload per rank. Set the same policy on every rank.
 
 #### Four and eight workers
 
-[Multi-rank placement](shard_multirank.py) handles literal H, X, Y, Z,
+[Multi-rank placement](sharding/planning/multirank.py) handles literal H, X, Y, Z,
 RX, RY, RZ and CX gates. The planner starts with two or three rank
 address bits and tracks the union of the dependency cones blocked by
 those bits. Each search round releases one wire and evicts a local wire.
@@ -271,7 +281,7 @@ exceed the single-swap plan's budget.
 A grouped route must use no more swaps, send fewer bytes and save more
 than one modeled launch. The decision depends only on shared inputs.
 For fragmented layouts with at least three swaps per rank bit and at most
-24 swaps, [variable-width search](shard_cuts.py) can release any nonempty
+24 swaps, [variable-width search](sharding/planning/cuts.py) can release any nonempty
 subset of active rank wires at each boundary. It compares six candidates
 at equal swap count and retains the incumbent prefix as a fallback. Each
 subset considers the five local wires blocking the fewest additional gates.
@@ -332,7 +342,7 @@ lookups and supplies the current buffers on every launch. Use
 build with `python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot DIRECTORY --kind shard --include-sm90`
 on SM80 and point `FQ_TRITON_AOT_DIRECTORY` at that trusted directory.
 
-`shard_cost.ShardCost` scores local memory passes and half-shard exchanges
+`sharding.planning.cost.ShardCost` scores local memory passes and half-shard exchanges
 in microseconds. Its A100 priors are 1.34 TB/s for local memory, 180 GB/s
 for transfers and 28 microseconds per launch. A local pass reads and
 writes the shard once. Address stride and estimated block occupancy
@@ -404,7 +414,7 @@ changes. Extra planning work can increase the first call.
 
 ### Global residency and contiguous exchange
 
-For eligible two-rank plans with multiple exchanges, [shard_residency.py](shard_residency.py)
+For eligible two-rank plans with multiple exchanges, [Residency search](sharding/planning/residency.py)
 tracks which gates depend on the first pending use of each possible rank
 wire. Gates outside that successor set can execute before bringing the wire
 back. A reverse dynamic program compares the resulting intervals, minimizing
@@ -538,7 +548,7 @@ import torch
 from flagquantum.runtime.executors.statevector import (
     execute_torch_distributed_statevector as execute,
 )
-from flagquantum.runtime.executors.statevector.shard_graph import (
+from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
     distributed_graph_replay,
 )
 

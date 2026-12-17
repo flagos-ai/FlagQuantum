@@ -9,15 +9,15 @@ import torch
 
 from flagquantum.compute.local.pytorch import capture_cuda_graph, cuda_current_stream
 
-from .environment import get_bool
-from .forward import _ket_checkpoint_mode
-from .shard_cost import ShardCost
+from ...environment import get_bool
+from ...forward import _ket_checkpoint_mode
+from ..planning.cost import ShardCost
 
 if TYPE_CHECKING:
     from flagquantum.compute.local.pytorch import CUDAGraphReplay
 
-    from .forward_sweep import _ShardedForwardSweep
-    from .shard_replay import Replay, Step
+    from ...forward_sweep import _ShardedForwardSweep
+    from .replay import Replay, Step
 
 
 @dataclass
@@ -107,7 +107,7 @@ def try_regions(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
         runtime_tile_aot as aot,
     )
 
-    from .shard_replay import _execute
+    from .replay import _execute
 
     with aot._active_context(state.device, initialize=False):
         _execute(sweep, plan, cuda_current_stream(state.device).cuda_stream, regions)

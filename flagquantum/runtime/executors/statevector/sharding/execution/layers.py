@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 from flagquantum.simulation.statevector.operations import _compose_gate_matrices
 
-from .environment import get_bool
+from ...environment import get_bool
 
 if TYPE_CHECKING:
     import torch
 
     from flagquantum.core.ir.circuit import Instruction
 
-    from .forward_sweep import _ShardedForwardSweep
-    from .shard_partition import Partition
-    from .shard_replay import Replay
+    from ...forward_sweep import _ShardedForwardSweep
+    from ..planning.partition import Partition
+    from .replay import Replay
 
 
 @dataclass(frozen=True)
