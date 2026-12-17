@@ -1,7 +1,9 @@
 """Check native lowering against exact reversible arithmetic."""
 
-import numpy as np
+from cmath import exp
+
 import pytest
+import torch
 
 from benchmarks.synthesis.quadratic_compiler import benchmark, compile_native, measure
 from flagquantum.core.ir import CircuitIR, Instruction
@@ -29,7 +31,7 @@ def test_native_toffoli_including_phase() -> None:
     source = CircuitIR(3, (Instruction("ccx", (0, 1, 2)),))
     mapped, phase, _, _ = compile_native(source)
     # Propagate every basis input as a column, with qubit zero most significant.
-    actual = np.eye(8, dtype=complex)
+    actual = torch.eye(8, dtype=torch.complex128)
     for gate in mapped.instructions:
         q = gate.wires[0]
         if gate.name == "cx":
@@ -38,17 +40,24 @@ def test_native_toffoli_including_phase() -> None:
             continue
         if gate.name == "rz":
             angle = gate.params["theta"]
-            matrix = np.diag(np.exp(0.5j * angle * np.array([-1, 1])))
+            matrix = torch.diag(
+                torch.tensor(
+                    [exp(-0.5j * angle), exp(0.5j * angle)], dtype=actual.dtype
+                )
+            )
         elif gate.name == "sx":
-            matrix = 0.5 * np.array([[1 + 1j, 1 - 1j], [1 - 1j, 1 + 1j]])
+            matrix = 0.5 * torch.tensor(
+                [[1 + 1j, 1 - 1j], [1 - 1j, 1 + 1j]], dtype=actual.dtype
+            )
         else:
             assert gate.name == "x"
-            matrix = np.array([[0, 1], [1, 0]])
-        actual = np.kron(np.kron(np.eye(1 << q), matrix), np.eye(4 >> q)) @ actual
-    expected = np.eye(8)[[0, 1, 2, 3, 4, 5, 7, 6]]
-    np.testing.assert_allclose(
-        np.exp(1j * phase) * actual, expected, atol=1e-12, rtol=0
-    )
+            matrix = torch.tensor([[0, 1], [1, 0]], dtype=actual.dtype)
+        actual = (
+            torch.kron(torch.kron(torch.eye(1 << q), matrix), torch.eye(4 >> q))
+            @ actual
+        )
+    expected = torch.eye(8, dtype=actual.dtype)[[0, 1, 2, 3, 4, 5, 7, 6]]
+    torch.testing.assert_close(exp(1j * phase) * actual, expected, atol=1e-12, rtol=0)
 
 
 def test_dense_quadratic_native_budget() -> None:
