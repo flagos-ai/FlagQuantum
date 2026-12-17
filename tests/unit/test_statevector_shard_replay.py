@@ -30,7 +30,10 @@ def test_rank_slots_share_one_shard(rank, monkeypatch):
     monkeypatch.setenv("FQ_STATEVECTOR_OVERLAP_TRANSPOSE", "0")
     state = torch.zeros(1, 64, dtype=torch.complex64)
     sweep = SimpleNamespace(
-        auto_layout=True, rank=rank, shard_state=SimpleNamespace(amplitudes=state)
+        auto_layout=True,
+        world_size=2,
+        rank=rank,
+        shard_state=SimpleNamespace(amplitudes=state),
     )
     send, receive, slots = exchange_buffers(sweep)
     assert slots.numel() == state.numel()
@@ -198,3 +201,148 @@ def test_record_scope_resets_on_exception():
     with pytest.raises(RuntimeError, match="failed step"):
         _record(sweep, Replay(()))
     assert recording.get() is None
+
+
+def test_region_cost_and_exchange_boundaries():
+    from flagquantum.runtime.executors.statevector.shard_regions import _spans
+    from flagquantum.runtime.executors.statevector.shard_replay import Replay, Step
+
+    batch = SimpleNamespace(commands=[1])
+    plan = Replay(())
+    plan.steps = {i: Step(i + 1, batch, ()) for i in range(8)}
+    assert not _spans(plan, 16 << 20)
+    plan.steps.update({i: Step(i + 1, batch, ()) for i in range(9, 17)})
+    spans = _spans(plan, 16 << 20)
+    assert list(spans) == [0, 9]
+    assert spans[0].steps[-1].stop == 8
+    assert not _spans(plan, 128 << 20)
+    bridge = SimpleNamespace(feature="local_factor_bridge")
+    plan.steps.update({i: Step(i + 1, batch, ((bridge, 1),)) for i in range(9, 17)})
+    assert not _spans(plan, 16 << 20)
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+@pytest.mark.parametrize("parts", [1, 2])
+@pytest.mark.parametrize("fused", [True, False])
+def test_bound_exchange_submits_disjoint_chunks_before_wait(
+    rank, parts, fused, monkeypatch
+):
+    from flagquantum.runtime.executors.statevector import shard_exchange
+    from flagquantum.runtime.executors.statevector.shard_exchange import Exchange
+
+    events = []
+
+    def gather(out, source, group, async_op=False):
+        assert async_op == (parts == 2)
+        assert source.data_ptr() == out.chunk(2)[rank].data_ptr()
+        events.append("post")
+        torch.view_as_complex(out.chunk(2)[1 - rank].view(-1, 2)).copy_(
+            torch.view_as_complex(source.view(-1, 2)) + 100
+        )
+        return SimpleNamespace(wait=lambda: events.append("wait"))
+
+    monkeypatch.setattr(shard_exchange.dist, "all_gather_single", gather, raising=False)
+
+    def apply(block, incoming, matrix, *, bit_position, exchanged_bit_value):
+        assert bit_position == 1 and exchanged_bit_value == 1 - rank
+        block.view(-1, 2, 2)[:, exchanged_bit_value, :].copy_(incoming.view(-1, 2))
+        block.mul_(matrix)
+
+    swap = SimpleNamespace(
+        local_logical_qubit=0, sharded_logical_qubit=2, before_instruction=0
+    )
+    ex = Exchange(swap, 1, (4, 2, 2), 64, parts, apply if fused else None, None)
+    for offset in (0, 25):
+        state = (torch.arange(16) + offset).to(torch.complex64).view(1, -1)
+        expected = state.clone()
+        expected.view(-1, 2, 2)[:, 1 - rank, :] += 100
+        workspace = SimpleNamespace(pipeline_prefetch_count=0, pipelined_gate_count=0)
+        sweep = SimpleNamespace(
+            shard_state=SimpleNamespace(amplitudes=state),
+            rank=rank,
+            layout_slots=torch.empty((2, 8), dtype=torch.complex64),
+            process_group=None,
+            exchange_workspace=workspace,
+            matrices=(2,),
+            kernel_dispatch_evidence=SimpleNamespace(record=lambda d: None),
+            communication_bytes=0,
+            communication_count=0,
+            peak_scratch=0,
+            persistent_mapping=[0, 1, 2],
+        )
+        events.clear()
+        assert ex.submit(sweep) is fused
+        assert events == (["post"] if parts == 1 else ["post", "post", "wait", "wait"])
+        assert sweep.communication_bytes == 64 and sweep.communication_count == parts
+        assert workspace.pipeline_prefetch_count == parts - 1
+        assert sweep.persistent_mapping == [2, 1, 0]
+        torch.testing.assert_close(state, expected * 2 if fused else expected)
+
+
+def test_graph_scope_releases_executable_once():
+    from flagquantum.runtime.executors.statevector.shard_graph import _Scope
+
+    events = []
+    runner = SimpleNamespace(
+        stream=SimpleNamespace(synchronize=lambda: events.append("sync")),
+        graph=SimpleNamespace(reset=lambda: events.append("reset")),
+    )
+    owner = SimpleNamespace(graph=SimpleNamespace(runner=runner))
+    scope = _Scope(owner)
+    scope.release()
+    scope.release()
+    assert scope.owner is owner.graph is None
+    assert events == ["sync", "reset"]
+
+
+@pytest.mark.parametrize(
+    "kind", ["shard-tile2", "shard-tile5", "shard-tile8", "factor-bridge"]
+)
+def test_half_prefix_stops_at_first_cross_half_tile(monkeypatch, kind):
+    state = torch.empty(1, 1 << 16, dtype=torch.complex64)
+    batch = Batch()
+    width = 8 if kind == "factor-bridge" else int(kind[-1])
+    for i, bit in enumerate((10, 15, 11)):
+        bits = (bit, *range(width - 1))
+        batch.append(ct.c_void_p(i + 1), kind, (state,), aot.pack_quad_bits(bits), 32)
+    assert batch.half_prefix == 1
+    calls = []
+
+    def launch(fn, grid, threads, shared, stream, params):
+        calls.append((fn.value, grid, ct.c_uint64.from_address(params[0]).value))
+
+    monkeypatch.setattr(aot, "_submit", launch)
+    low, high = state.chunk(2, dim=1)
+    batch.submit_half(high, 0)
+    batch.submit_half(low, 0)
+    batch.submit(state, None, 0, skip_prefix=True)
+    assert calls == [
+        (1, 16, high.data_ptr()),
+        (1, 16, low.data_ptr()),
+        (2, 32, state.data_ptr()),
+        (3, 32, state.data_ptr()),
+    ]
+    assert batch.source.value == 0
+
+
+def test_peer_index_matches_undirected_segment_trace():
+    from flagquantum.runtime.executors.statevector.planning import (
+        plan_distributed_statevector,
+    )
+
+    c = fq.Circuit(8)
+    for i in range(8):
+        c.ry(i, 0.3).cx(i, (i + 1) % 8)
+    plan = plan_distributed_statevector(c.to_ir(), world_size=8)
+    report = plan.validate()
+    assert report.valid and any(e.peer_ranks for e in report.events)
+    for event in report.events:
+        expected = set()
+        for edge in plan.topology.edges:
+            if event.segment_index in edge.segment_indices:
+                if event.rank == edge.src_rank:
+                    expected.add(edge.dst_rank)
+                if event.rank == edge.dst_rank:
+                    expected.add(edge.src_rank)
+        assert event.peer_ranks == tuple(sorted(expected))
+    assert report.per_rank_event_counts == (len(plan.execution_segments),) * 8

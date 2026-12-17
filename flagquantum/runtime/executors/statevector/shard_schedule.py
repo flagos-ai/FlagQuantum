@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -14,6 +15,18 @@ if TYPE_CHECKING:
 Groups = tuple[tuple[int, ...], ...]
 
 
+@lru_cache(maxsize=64)
+def factor_frontier(bits: Groups):
+    """Share read-only edges across cut scoring and alternate tile widths.
+
+    Each traversal copies the indegree vector before consuming its own edges.
+    Keys contain only wire positions, never parameters or device tensors.
+    """
+    from flagquantum.simulation.statevector.triton_cut import _frontier, _Step
+
+    return _frontier(tuple(_Step(2, b, i, False) for i, b in enumerate(bits)))
+
+
 def fused_schedule(
     bits: Groups, prior: Groups, model: ShardCost, missing: frozenset[int]
 ) -> Groups:
@@ -23,11 +36,10 @@ def fused_schedule(
     Selecting adjacent parents greedily can strand a single pair for the
     rest of a layer. Explore both directions and keep the prior on ties.
     """
-    from flagquantum.simulation.statevector.triton_cut import _frontier, _Step
 
     if len(prior) < 4 or 9 in missing:
         return prior
-    graph = _frontier(tuple(_Step(2, b, i, False) for i, b in enumerate(bits)))
+    graph = factor_frontier(bits)
     if sum(bool(x) for x in graph.bridges) < 2:
         return prior
     best = prior
@@ -196,3 +208,122 @@ def rebalance(
             replace(after, start_instruction=split),
         ),
     )
+
+
+def path_schedule(
+    bits: Groups, prior: Groups, model: ShardCost, missing: frozenset[int]
+) -> tuple[Groups, Groups]:
+    """Fill two AB,CD -> BC lanes, including partially occupied paths.
+
+    Synthetic indices refer only to identity factors. They never participate
+    in the dependency graph. Score the complete interval, including all
+    padding and any newly exposed tails, before changing the plan.
+    """
+
+    if model.local_bits < 11 or 9 in missing or len(prior) < 2:
+        return prior, ()
+    graph = factor_frontier(bits)
+    best = prior, ()
+    score = model.schedule(prior, bits, missing)
+    for limit in (4, len(bits)):
+        degree = graph.indegree.copy()
+        ready = {i for i, d in enumerate(degree) if not d}
+        pads: list[tuple[int, ...]] = []
+        result = []
+        while ready:
+            pairs = sorted(
+                (i for i in ready if len(bits[i]) == 2),
+                key=lambda i: (-graph.height[i], i),
+            )
+            group = ()
+            if pairs and len(pairs) <= limit:
+                group = _path_group(bits, graph, degree, pairs, pads, model.local_bits)
+            if not group:
+                group = tuple(pairs[:4])
+                if len(group) < 4:
+                    single = min((i for i in ready if len(bits[i]) == 1), default=None)
+                    if single is not None:
+                        group += (single,)
+            result.append(group)
+            for i in group:
+                if i >= len(bits):
+                    continue
+                ready.remove(i)
+                for j in graph.successors[i]:
+                    degree[j] -= 1
+                    if not degree[j]:
+                        ready.add(j)
+        if len(result) >= len(prior):
+            continue
+        proposal = tuple(result)
+        estimate = model.schedule(proposal, bits + tuple(pads), missing)
+        if estimate < score:
+            best, score = (proposal, tuple(pads)), estimate
+    return best
+
+
+def _path_group(bits, graph, degree, pairs, pads, local):
+    """A sole remaining parent may use an idle wire as its partner."""
+    owners = {b: i for i in pairs for b in bits[i]}
+    paths = []
+    occupied = set()
+    for i in pairs:
+        if occupied.intersection(bits[i]):
+            continue
+        for child in sorted(graph.successors[i], key=lambda j: -graph.height[j]):
+            if len(bits[child]) != 2:
+                continue
+            x, y = bits[child]
+            a, b = owners.get(x), owners.get(y)
+            parents = [j for j in (a, b) if j is not None]
+            # A ready owner can be separated from the connector by
+            # another pending gate on the same wire.
+            if (
+                a == b
+                or len(parents) != degree[child]
+                or any(child not in graph.successors[j] for j in parents)
+            ):
+                continue
+            wires = {x, y}
+            for j in parents:
+                wires.update(bits[j])
+            if occupied.isdisjoint(wires):
+                paths.append((a, b, child))
+                occupied.update(wires)
+                break
+        if len(paths) == 2:
+            break
+    if not paths:
+        return ()
+    if len(paths) == 1:
+        rest = [i for i in pairs if occupied.isdisjoint(bits[i])][:2]
+        for i in rest:
+            occupied.update(bits[i])
+        paths.append((*(rest + [None] * (2 - len(rest))), None))
+
+    # Prefer aligned spectator axes and leave the split bit free for replay.
+    free = iter(
+        sorted(set(range(local)) - occupied, key=lambda b: (b == local - 1, b < 3, b))
+    )
+
+    def pad(pair):
+        pads.append(pair)
+        return len(bits) + len(pads) - 1
+
+    outer = []
+    inner = []
+    for a, b, c in paths:
+        for j, parent in enumerate((a, b)):
+            if parent is None:
+                link = bits[c][j] if c is not None else next(free)
+                other = next(free)
+                parent = pad((other, link) if j == 0 else (link, other))
+            outer.append(parent)
+        if c is None:
+
+            def axes(i):
+                return bits[i] if i < len(bits) else pads[i - len(bits)]
+
+            c = pad((axes(outer[-2])[1], axes(outer[-1])[0]))
+        inner.append(c)
+    return tuple(outer + inner)

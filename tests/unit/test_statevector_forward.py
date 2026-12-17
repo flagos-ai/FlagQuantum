@@ -614,7 +614,7 @@ def test_unsupported_gate_fails_before_state_initialization(monkeypatch):
         raise AssertionError("state must not initialize")
 
     monkeypatch.setattr(
-        "flagquantum.runtime.executors.statevector.forward_sweep.initialize_statevector_shard",
+        "flagquantum.runtime.executors.statevector.local_execution.initialize_statevector_shard",
         forbidden,
     )
     with pytest.raises(CapabilityError, match="carrying no Kraus operators"):

@@ -50,6 +50,7 @@ def apply_complex64_local_1q(
     tile_bits: tuple[int, ...] = (),
     shard_functions: Functions | None = None,
     tile_tail: tuple[torch.Tensor, ...] = (),
+    tile_omitted: int = 0,
     layer_dense: tuple[tuple[int, ...], torch.Tensor] | None = None,
     layer_word: tuple[tuple[int, ...], ...] = (),
     layer_matrices: tuple[torch.Tensor, ...] = (),
@@ -76,7 +77,13 @@ def apply_complex64_local_1q(
             raise ValueError("factor tiles require in-place local output")
         from .shard_tile import launch_tile
 
-        launch_tile(state, tile_bits, (matrix, *tile_tail), shard_functions)
+        launch_tile(
+            state,
+            tile_bits,
+            (matrix, *tile_tail),
+            shard_functions,
+            omitted=tile_omitted,
+        )
         return state
     if matrix.shape != (2, 2):
         raise ValueError("Triton local 1q requires a 2x2 matrix")
@@ -418,8 +425,9 @@ def apply_complex64_local_cx_segment(
     target_bit_positions: tuple[int, ...],
     output: torch.Tensor,
     rotations: tuple[tuple[int, torch.Tensor], ...] = (),
+    inplace: bool = False,
 ) -> torch.Tensor:
-    """Apply a compiled sequence of local CNOTs in one out-of-place pass."""
+    """Apply a CX sequence, optionally exchanging proven disjoint pairs."""
 
     _require_flat_local_address(state)
 
@@ -432,7 +440,7 @@ def apply_complex64_local_cx_segment(
         or output.dtype != state.dtype
         or output.device != state.device
         or not output.is_contiguous()
-        or output.data_ptr() == state.data_ptr()
+        or (not inplace and output.data_ptr() == state.data_ptr())
     ):
         raise ValueError("compiled CX segment requires distinct complex64 CUDA buffers")
     if not control_bit_positions or len(control_bit_positions) != len(
@@ -452,6 +460,45 @@ def apply_complex64_local_cx_segment(
     device_index = state.device.index
     if device_index is None:
         raise ValueError("compiled CX segment requires an indexed CUDA device")
+    if inplace:
+        from .cx_linear import involution
+        from .shard_aot import launch
+
+        proof = involution(control_bit_positions, target_bit_positions)
+        if (
+            proof is None
+            or output is not state
+            or rotations
+            or state.shape[0] != 1
+            or local_bits > 30
+            or local_bits < 9
+            or state.numel() != 1 << local_bits
+        ):
+            raise ValueError(
+                "in-place CX requires a single power-of-two shard and an involution"
+            )
+        parity, flip = proof
+        if flip:
+            grid = state.numel() // 512
+            if not launch("shard-parity", (state,), (parity, flip), grid):
+                from .shard_involution import _parity
+
+                _parity[(grid,)](state.view(torch.uint64), parity, flip)
+        else:
+            controls, targets = _local_cx_segment_positions(
+                device_index, control_bit_positions, target_bit_positions
+            )
+            grid = state.numel() // 256
+            length = len(control_bit_positions)
+            if not launch(
+                "shard-involution", (state, controls, targets), (length,), grid
+            ):
+                from .shard_involution import _involution
+
+                _involution[(grid,)](
+                    state.view(torch.uint64), controls, targets, length
+                )
+        return state
     controls, targets = _local_cx_segment_positions(
         device_index,
         control_bit_positions,

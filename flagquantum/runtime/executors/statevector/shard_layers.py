@@ -33,7 +33,7 @@ class LayerPlan:
 
 @dataclass
 class LayerCache:
-    """Owned by one preparation and its stream, with no references to amplitudes."""
+    """Stream-local preparation. Graph buffers are private to replay."""
 
     plans: dict[tuple[int, bool, bool, bool], LayerPlan | None] = field(
         default_factory=dict

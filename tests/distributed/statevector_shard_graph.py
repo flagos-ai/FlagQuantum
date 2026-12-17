@@ -35,8 +35,15 @@ def check(device: torch.device) -> None:
         captured = run()
         plan = recent.entry[1].layers.replay
         assert plan.graph is not None and plan.graph_replays == 1
+        assert plan.exchanges
         saved = captured.shard_state.amplitudes.clone()
-        with distributed_graph_replay():
+        with (
+            distributed_graph_replay(),
+            patch(
+                "flagquantum.runtime.executors.statevector.local_execution.initialize_statevector_shard",
+                side_effect=AssertionError("unexpected shard initialization"),
+            ),
+        ):
             replayed = run()
         assert plan.graph_replays == 2
         assert (
@@ -78,6 +85,59 @@ def check(device: torch.device) -> None:
         torch.testing.assert_close(
             run().shard_state.amplitudes, changed.shard_state.amplitudes
         )
+
+    # A failed application must release the CUDA executable even if the
+    # diagnostics object is still referenced outside the scope.
+    try:
+        with distributed_graph_replay():
+            run()
+            retained = recent.entry[1].layers.replay.graph
+            assert retained is not None
+            raise LookupError("abort")
+    except LookupError as exc:
+        assert str(exc) == "abort"
+    assert recent.entry[1].layers.replay.graph is None
+
+    # Force a long local program. Retain an alias and invalidate only one rank.
+    c = fq.Circuit(22)
+    for j in range(12):
+        for i in range(22):
+            c.ry(i, (1 + i + j) * 0.037)
+        for i in range(21):
+            c.cx(i, 21)
+    ir = c.to_ir()
+    ref = run()
+    first = run()
+    plan = recent.entry[1].layers.replay
+    assert plan.regions is not None and plan.graph is None
+    assert all(span.runner is not None for span in plan.regions.spans.values())
+    alias = first.shard_state.amplitudes.detach()
+    alias.zero_()
+    with patch(
+        "flagquantum.runtime.executors.statevector.forward_sweep._ShardedForwardSweep._apply_swaps",
+        side_effect=AssertionError("replanned an exchange"),
+    ):
+        replay = run()
+    assert plan.graph_replays == 2
+    assert torch.count_nonzero(alias) == 0
+    assert (
+        replay.kernel_dispatch_evidence.summary()
+        == ref.kernel_dispatch_evidence.summary()
+    )
+    assert replay.communication_bytes == ref.communication_bytes
+    torch.testing.assert_close(
+        replay.shard_state.amplitudes, ref.shard_state.amplitudes
+    )
+    with patch.dict(os.environ, {"FQ_STATEVECTOR_SHARD_GRAPH": "0"}):
+        eager = run()
+        assert plan.graph_replays == 2
+        torch.testing.assert_close(
+            eager.shard_state.amplitudes, ref.shard_state.amplitudes
+        )
+    if dist.get_rank() == 0:
+        recent.entry = None
+    torch.testing.assert_close(run().shard_state.amplitudes, ref.shard_state.amplitudes)
+    torch.testing.assert_close(run().shard_state.amplitudes, ref.shard_state.amplitudes)
 
 
 if __name__ == "__main__":

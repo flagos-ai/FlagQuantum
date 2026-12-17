@@ -29,9 +29,13 @@ def _place(ir: CircuitIR, rank_wire: int) -> tuple[CircuitIR, tuple[int, ...]]:
 
 
 def select_forward_layout(
-    ir: CircuitIR, *, merge: bool
+    ir: CircuitIR, *, merge: bool, world_size: int = 2
 ) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan | None]:
     """Compare estimated execution costs subject to a traffic reduction. Keep canonical order on ties."""
+    if world_size != 2:
+        from .shard_multirank import multi_layout
+
+        return multi_layout(ir, world_size, merge=merge)
     identity = tuple(range(ir.n_wires))
     baseline = (ir, identity, None)
     if ir.measurements or ir.observables or len(ir.instructions) > 4096:
@@ -99,6 +103,32 @@ def select_forward_layout(
             break
     scheduled, order, layout = best
     if (
+        merge
+        and model
+        and layout
+        and ir.n_wires >= 3
+        and len(layout.swaps) > 1
+        and all(
+            g.name in {"rx", "ry", "rz", "x", "y", "z", "h", "cx"}
+            for g in ir.instructions
+        )
+    ):
+        from .shard_residency import _paired, partition
+
+        proposal = partition(ir, len(layout.swaps))
+        # Reorder commuting controls only if saving a streaming pass
+        # can cover an extra launch on a system without the fused cubin.
+        if proposal is None and 2 * model.shard_bytes / model.memory > model.launch:
+            proposal = _paired(ir, len(layout.swaps))
+        if proposal is not None:
+            alt, placement, candidate_plan = proposal
+            if (
+                len(candidate_plan.swaps) == len(layout.swaps)
+                or model.layout(alt, len(candidate_plan.swaps), candidate_plan) < score
+            ):
+                scheduled, layout = alt, candidate_plan
+                order = placement
+    if (
         layout is not None
         and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
         and get_bool("FQ_STATEVECTOR_SHARD_PARTITION", True)
@@ -107,4 +137,13 @@ def select_forward_layout(
         from .shard_schedule import rebalance
 
         scheduled, layout = rebalance(scheduled, layout)
+    if (
+        layout
+        and layout.swaps
+        and any(len(g.wires) == 2 for g in ir.instructions)
+        and merge
+    ):
+        from .shard_residency import contiguous
+
+        return contiguous(scheduled, order, layout)
     return scheduled, order, layout

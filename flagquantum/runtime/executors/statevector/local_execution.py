@@ -105,11 +105,6 @@ def initialize_statevector_shard(
 
     shard = _shard_by_rank(plan.shards)[int(rank)]
     resolved_device = torch.device(device or "cpu")
-    global_indices = (
-        torch.empty(0, dtype=torch.long, device=resolved_device)
-        if compact_global_indices
-        else _rank_global_indices(plan, int(rank), device=resolved_device)
-    )
     amplitudes = torch.zeros(
         (plan.bsz, shard.local_amplitudes),
         dtype=dtype,
@@ -117,6 +112,22 @@ def initialize_statevector_shard(
     )
     if shard.amplitude_start == 0:
         amplitudes[:, 0] = 1
+    return _wrap_shard(plan, rank, amplitudes, compact_global_indices)
+
+
+def _wrap_shard(
+    plan: DistributedStatevectorPlan,
+    rank: int,
+    amplitudes: torch.Tensor,
+    compact_global_indices: bool,
+) -> StatevectorShardState:
+    shard = _shard_by_rank(plan.shards)[int(rank)]
+    resolved_device = amplitudes.device
+    global_indices = (
+        torch.empty(0, dtype=torch.long, device=resolved_device)
+        if compact_global_indices
+        else _rank_global_indices(plan, int(rank), device=resolved_device)
+    )
     return StatevectorShardState(
         rank=int(rank),
         shard=shard,

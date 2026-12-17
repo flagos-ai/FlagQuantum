@@ -572,21 +572,17 @@ def estimate_distributed_statevector_performance(
     )
 
 
-def _segment_peers(
+def _peer_index(
     topology: StatevectorRankTopology,
-    *,
-    segment_index: int,
-    rank: int,
-) -> tuple[int, ...]:
-    peers: set[int] = set()
+) -> dict[tuple[int, int], tuple[int, ...]]:
+    """Expand each segment incidence once, preserving sorted unique peers."""
+    by_rank: dict[tuple[int, int], set[int]] = {}
     for edge in topology.edges:
-        if segment_index not in edge.segment_indices:
-            continue
-        if edge.src_rank == rank:
-            peers.add(edge.dst_rank)
-        elif edge.dst_rank == rank:
-            peers.add(edge.src_rank)
-    return tuple(sorted(peers))
+        a, b = edge.src_rank, edge.dst_rank
+        for segment in edge.segment_indices:
+            by_rank.setdefault((segment, a), set()).add(b)
+            by_rank.setdefault((segment, b), set()).add(a)
+    return {key: tuple(sorted(peers)) for key, peers in by_rank.items()}
 
 
 def _buffer_by_segment(
@@ -680,14 +676,13 @@ def trace_distributed_statevector_plan(
     errors = _validate_distributed_statevector_plan(plan)
     buffer_by_segment = _buffer_by_segment(plan.buffer_plans)
     events: list[StatevectorTraceEvent] = []
+    peer_index = _peer_index(plan.topology)
     peak_buffers = [0] * plan.world_size
     for segment in plan.execution_segments:
         buffer_plan = buffer_by_segment.get(segment.index)
         buffer_bytes = buffer_plan.peak_bytes if buffer_plan is not None else 0
         for rank in range(plan.world_size):
-            peers = _segment_peers(
-                plan.topology, segment_index=segment.index, rank=rank
-            )
+            peers = peer_index.get((segment.index, rank), ())
             if segment.communication == "local":
                 action = "apply_local_fusion"
             elif peers:
@@ -707,10 +702,7 @@ def trace_distributed_statevector_plan(
                     buffer_bytes=buffer_bytes if peers else 0,
                 )
             )
-    per_rank_counts = tuple(
-        sum(1 for event in events if event.rank == rank)
-        for rank in range(plan.world_size)
-    )
+    per_rank_counts = (len(plan.execution_segments),) * plan.world_size
     return StatevectorTraceReport(
         valid=not errors,
         errors=errors,

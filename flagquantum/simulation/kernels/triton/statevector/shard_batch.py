@@ -31,6 +31,7 @@ class Batch:
         self.arguments: list[ct.c_uint64 | ct.c_int32] = []
         self.out_of_place = False
         self.valid = True
+        self.half_prefix = 0
 
     def launch_grid(self, kind: aot.ArtifactKind, grid: int) -> int:
         """Only program zero owns the initial nonzero amplitude.
@@ -42,7 +43,7 @@ class Batch:
         first, self.zero_start = self.zero_start, False
         if first and (
             kind in ("factor-bridge", "shard-word")
-            or kind.startswith(("shard-tile", "shard-rotate"))
+            or kind.startswith(("shard-tile", "shard-rotate", "shard-bridge"))
         ):
             return 1
         return grid
@@ -80,10 +81,43 @@ class Batch:
         slots.extend((ct.c_uint64(), ct.c_uint64()))
         self.arguments.extend(slots)
         params = (ct.c_void_p * len(slots))(*(ct.addressof(x) for x in slots))
+        # A tile grid enumerates the untouched axes in binary order.
+        # If the high axis is absent, each half is an independent grid
+        # with the same arguments except for the base pointer.
+        if (
+            self.half_prefix == len(self.commands)
+            and grid % 2 == 0
+            and (
+                kind.startswith(("shard-tile", "shard-bridge"))
+                or kind == "factor-bridge"
+            )
+        ):
+            width = (
+                8
+                if kind == "factor-bridge" or kind.startswith("shard-bridge")
+                else int(kind.removeprefix("shard-tile"))
+            )
+            high = (scalars[2 + (width - 1) // 4] >> (5 * ((width - 1) % 4))) & 31
+            if high < tensors[0].numel().bit_length() - 2:
+                self.half_prefix += 1
         self.commands.append((fn, grid, aot._FACTOR_SHARED[kind], params))
 
+    def submit_half(self, half: torch.Tensor, stream: int) -> None:
+        """Launch only the independent leading tiles on one shard half."""
+        self.source.value = half.data_ptr()
+        try:
+            for fn, grid, shared, params in self.commands[: self.half_prefix]:
+                aot._submit(fn, grid // 2, aot.THREADS, shared, stream, params)
+        finally:
+            self.source.value = 0
+
     def submit(
-        self, source: torch.Tensor, destination: torch.Tensor | None, stream: int
+        self,
+        source: torch.Tensor,
+        destination: torch.Tensor | None,
+        stream: int,
+        *,
+        skip_prefix: bool = False,
     ) -> None:
         self.source.value = source.data_ptr()
         try:
@@ -91,7 +125,10 @@ class Batch:
                 if destination is None:
                     raise ValueError("missing shard replay destination")
                 self.destination.value = destination.data_ptr()
-            for fn, grid, shared, params in self.commands:
+            commands = (
+                self.commands[self.half_prefix :] if skip_prefix else self.commands
+            )
+            for fn, grid, shared, params in commands:
                 aot._submit(fn, grid, aot.THREADS, shared, stream, params)
         finally:
             self.source.value = self.destination.value = 0

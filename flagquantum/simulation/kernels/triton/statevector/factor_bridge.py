@@ -22,6 +22,7 @@ def _apply_factor_bridge(
     order_low,
     order_high,
     block: tl.constexpr,
+    omitted: tl.constexpr = 0,
 ):
     # Outer pairs AB and CD precede BC in each four-wire group.
     # Swapping nibbles brings the second group into the same lane layout.
@@ -40,14 +41,20 @@ def _apply_factor_bridge(
         lane_offset |= ((lane >> (7 - position)) & 1) << bit
     address = lane_offset[:, None] | base[None, :]
     real, imag = _unpack_complex(tl.load(state + address))
-    real, imag = _mix_quad_factor(real, imag, fourth, 0, block, True)
-    real, imag = _mix_quad_factor(real, imag, third, 2, block, True)
-    real, imag = _mix_quad_factor(real, imag, sixth, 1, block, True)
+    if (omitted & 8) == 0:
+        real, imag = _mix_quad_factor(real, imag, fourth, 0, block, True)
+    if (omitted & 4) == 0:
+        real, imag = _mix_quad_factor(real, imag, third, 2, block, True)
+    if (omitted & 32) == 0:
+        real, imag = _mix_quad_factor(real, imag, sixth, 1, block, True)
     real = _swap_nibbles(real, block)
     imag = _swap_nibbles(imag, block)
-    real, imag = _mix_quad_factor(real, imag, second, 0, block, True)
-    real, imag = _mix_quad_factor(real, imag, first, 2, block, True)
-    real, imag = _mix_quad_factor(real, imag, fifth, 1, block, True)
+    if (omitted & 2) == 0:
+        real, imag = _mix_quad_factor(real, imag, second, 0, block, True)
+    if (omitted & 1) == 0:
+        real, imag = _mix_quad_factor(real, imag, first, 2, block, True)
+    if (omitted & 16) == 0:
+        real, imag = _mix_quad_factor(real, imag, fifth, 1, block, True)
     real = _swap_nibbles(real, block)
     imag = _swap_nibbles(imag, block)
     tl.store(output + address, _pack_complex(real, imag))

@@ -51,6 +51,23 @@ _FACTOR_SHARED = {
 TRITON_VERSION = "3.7.1"
 _module_lock = Lock()
 ArtifactKind = Literal[
+    "shard-bridge1",
+    "shard-bridge2",
+    "shard-bridge4",
+    "shard-bridge5",
+    "shard-bridge6",
+    "shard-bridge8",
+    "shard-bridge9",
+    "shard-bridge10",
+    "shard-bridge32",
+    "shard-bridge33",
+    "shard-bridge34",
+    "shard-bridge40",
+    "shard-bridge41",
+    "shard-bridge42",
+    "shard-bridge44",
+    "shard-bridge45",
+    "shard-bridge46",
     "shard-tile2",
     "shard-tile3",
     "shard-tile4",
@@ -60,8 +77,17 @@ ArtifactKind = Literal[
     "shard-tile8",
     "shard-single",
     "shard-transpose",
+    "shard-receive-cx",
+    "shard-joint2",
+    "shard-joint3",
+    "shard-sector-pack2",
+    "shard-sector-pack3",
+    "shard-sector-unpack2",
+    "shard-sector-unpack3",
     "shard-cx",
     "shard-network",
+    "shard-parity",
+    "shard-involution",
     "shard-word",
     "shard-rotate2",
     "shard-rotate4",
@@ -164,6 +190,10 @@ _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
     "wide-matrix2": ("wide_matrix_sm80_w2", "_apply_wide_small_matrix", THREADS, 2),
 }
 # Symbol, logical width, block size, dynamic shared bytes, pointer and scalar counts.
+# One missing parent per connected path. A disconnected second
+# path can also omit its connector and either or both outer slots.
+BRIDGE_MASKS = (1, 2, 4, 5, 6, 8, 9, 10, 32, 33, 34, 40, 41, 42, 44, 45, 46)
+
 SHARD_ABI: dict[str, tuple[str, int, int, int, int, int]] = {
     **{
         f"shard-tile{w}": (
@@ -179,7 +209,28 @@ SHARD_ABI: dict[str, tuple[str, int, int, int, int, int]] = {
     "shard-single": ("_single", 1, 256, 0, 2, 2),
     "shard-cx": ("_cx", 2, 256, 0, 1, 3),
     "shard-transpose": ("_transpose", 1, 256, 0, 3, 3),
+    "shard-receive-cx": ("_receive_cx", 2, 256, 0, 3, 3),
+    "shard-joint2": ("_joint2", 2, 128, 0, 5, 2),
+    "shard-joint3": ("_joint3", 3, 128, 0, 6, 2),
+    "shard-sector-pack2": ("_move_sectors", 2, 256, 0, 2, 5),
+    "shard-sector-pack3": ("_move_sectors", 3, 256, 0, 2, 5),
+    "shard-sector-unpack2": ("_move_sectors", 2, 256, 2048, 2, 5),
+    "shard-sector-unpack3": ("_move_sectors", 3, 256, 2048, 2, 5),
+    "shard-parity": ("_parity", 0, 256, 0, 1, 2),
+    "shard-involution": ("_involution", 0, 256, 2048, 3, 1),
     "shard-network": ("_network", 0, 256, 2048, 4, 1),
+    **{
+        # With the second path empty, Triton removes both lane swaps.
+        f"shard-bridge{mask}": (
+            "_apply_factor_bridge",
+            8,
+            8,
+            0 if mask & 44 == 44 else 8192,
+            8,
+            4,
+        )
+        for mask in BRIDGE_MASKS
+    },
     "shard-word": ("_dense_word", 4, 64, 10240, 2, 2),
     **{
         f"shard-{op}{w}": ("_rotations", w, 128, 0, 8, 9)
@@ -353,6 +404,19 @@ _SOURCE_FILES = {
         )
         for k in SHARD_ABI
     },
+    **{
+        f"shard-bridge{mask}": ("factor_bridge", "factor_quad", "inplace_matrix")
+        for mask in BRIDGE_MASKS
+    },
+    "shard-parity": ("shard_involution",),
+    "shard-involution": ("shard_involution",),
+    "shard-receive-cx": ("shard_receive", "program", "inplace_matrix"),
+    "shard-joint2": ("shard_joint_receive", "program", "inplace_matrix"),
+    "shard-joint3": ("shard_joint_receive", "program", "inplace_matrix"),
+    "shard-sector-pack2": ("shard_sectors",),
+    "shard-sector-pack3": ("shard_sectors",),
+    "shard-sector-unpack2": ("shard_sectors",),
+    "shard-sector-unpack3": ("shard_sectors",),
     "product-prefix": ("product_prefix",),
     "wide-product-prefix": ("product_prefix",),
     "product-expansion": ("product_prefix",),

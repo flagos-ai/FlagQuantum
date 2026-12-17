@@ -43,6 +43,46 @@ def _shard_kernel(kind: str):
     from .shard_jit import _tile
 
     symbol, width, block, _, pointers, scalars = SHARD_ABI[kind]
+    if symbol in ("_joint2", "_joint3"):
+        from . import shard_joint_receive
+
+        return getattr(shard_joint_receive, symbol), (torch.float32,) * pointers + (
+            3,
+            3,
+        )
+    if symbol == "_move_sectors":
+        from .shard_sectors import _move_sectors
+
+        return _move_sectors, (
+            torch.uint64,
+            torch.uint64,
+            13,
+            3,
+            11,
+            9,
+            5,
+            width,
+            kind.startswith("shard-sector-pack"),
+        )
+    if symbol == "_receive_cx":
+        from .shard_receive import _receive_cx
+
+        return _receive_cx, (torch.float32, torch.float32, torch.float32, 3, 3, 3)
+    if symbol == "_apply_factor_bridge":
+        from .factor_bridge import _apply_factor_bridge
+
+        mask = int(kind.removeprefix("shard-bridge"))
+        return _apply_factor_bridge, (
+            torch.uint64,
+            *([torch.float32] * 6),
+            torch.uint64,
+            3,
+            3,
+            3,
+            3,
+            block,
+            mask,
+        )
     if symbol == "_tile":
         matrices = tuple(torch.empty(16, device="cuda") for _ in range(pointers - 1))
         return _tile, (torch.uint64, matrices, 3, 3, 3, 3, width, block)
@@ -52,6 +92,12 @@ def _shard_kernel(kind: str):
             width,
             "gather" in kind,
         )
+    if symbol in ("_parity", "_involution"):
+        from .shard_involution import _involution, _parity
+
+        if symbol == "_parity":
+            return _parity, (torch.uint64, 3, 3)
+        return _involution, (torch.uint64, torch.int32, torch.int32, 3)
     if symbol == "_network":
         return pre._network, (torch.uint64, torch.uint64, torch.int32, torch.int32, 3)
     pointer = torch.uint64 if symbol == "_dense_word" else torch.float32

@@ -87,8 +87,8 @@ def preparation_key(
     program = static_program_key(ir)
     if program is None:
         return None
-    # Only stream-local reads of the matrices are allowed. No rank-local
-    # amplitudes, communicators, exchange buffers or counters live here.
+    # Only stream-local reads of the matrices are allowed. Replay storage is private
+    # to this stream and never doubles as a returned shard.
     return (
         program,
         world_size,

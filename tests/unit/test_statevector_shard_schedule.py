@@ -13,6 +13,7 @@ from flagquantum.runtime.executors.statevector.shard_partition import schedule
 from flagquantum.runtime.executors.statevector.shard_schedule import (
     _balance_cut,
     fused_schedule,
+    path_schedule,
 )
 
 pytestmark = pytest.mark.unit
@@ -77,3 +78,50 @@ def test_cut_preserves_mapping_and_moves_only_local_gates(n, monkeypatch):
     for seg in new.segments:
         for gate in result.instructions[seg.start_instruction : seg.stop_instruction]:
             assert all(seg.logical_to_physical[w] < n - 1 for w in gate.wires)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_padded_paths_preserve_each_wire(seed):
+    rng = Random(seed)
+    bits = tuple(
+        tuple(rng.sample(range(14), rng.choice((1, 2, 2, 2, 2)))) for _ in range(80)
+    )
+    prior = schedule(bits, 8, bridges=True)
+    model = ShardCost(25, local_replay=True)
+    order, pads = path_schedule(bits, prior, model, frozenset())
+    axes = bits + pads
+    assert model.schedule(order, axes) <= model.schedule(prior, bits)
+    for wire in range(14):
+        assert [
+            i for group in order for i in group if i < len(bits) and wire in bits[i]
+        ] == [i for i, b in enumerate(bits) if wire in b]
+    for group in order:
+        used = [w for i in group[:4] for w in axes[i]]
+        assert len(used) == len(set(used)) <= 8
+        if len(group) == 6:
+            for j in range(2):
+                x, y = axes[group[4 + j]]
+                assert x in axes[group[2 * j]] and y in axes[group[2 * j + 1]]
+
+
+def test_partial_bridge_requires_available_variant_and_savings():
+    bits = ((4, 3), (5, 4), (8, 9), (9, 10))
+    prior = schedule(bits, 8)
+    model = ShardCost(25, local_replay=True)
+    order, pads = path_schedule(bits, prior, model, frozenset())
+    assert len(order) == 1 and len(pads) == 2
+    assert path_schedule(bits, prior, model, frozenset({9})) == (prior, ())
+    assert path_schedule(bits, prior, ShardCost(10), frozenset()) == (prior, ())
+    assert model.tile(tuple(range(8)), bridge=True) > model.tile(tuple(range(8)))
+
+
+def test_shared_frontier_preserves_indegrees():
+    from flagquantum.runtime.executors.statevector.shard_schedule import factor_frontier
+
+    bits = ((1, 2), (3, 4), (2, 3), (0, 5), (1, 5), (2, 0))
+    graph = factor_frontier(bits)
+    original = graph.indegree.copy()
+    for width in (4, 6, 8):
+        schedule(bits, width, bridges=True)
+    assert factor_frontier(bits) is graph
+    assert graph.indegree == original

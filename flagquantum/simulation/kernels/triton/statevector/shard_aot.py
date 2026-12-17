@@ -147,3 +147,122 @@ def missing_variants(device: torch.device) -> frozenset[int]:
         for i, k in enumerate(kinds, 1)
         if not aot._artifact_present(directory, aot._artifact_name(k, arch))
     )
+
+
+def receive_slice(
+    fn: ctypes.c_void_p,
+    state: torch.Tensor,
+    incoming: torch.Tensor,
+    matrix: torch.Tensor,
+    *,
+    bit_position: int,
+    exchanged_bit_value: int,
+) -> None:
+    """Restrict the transpose grid to a slice of both amplitude planes."""
+    half = 1 << bit_position
+    if (
+        state.shape != (2, incoming.numel())
+        or state.stride() != (half, 1)
+        or incoming.numel() * 2 != half
+        or incoming.numel() % 256
+    ):
+        raise ValueError("invalid transpose plane slice")
+    aot._launch(
+        fn,
+        (state, incoming, matrix),
+        (2 * half, bit_position, exchanged_bit_value),
+        incoming.numel() // 256,
+        aot.THREADS,
+    )
+
+
+def receive_cx(
+    fn: ctypes.c_void_p,
+    state: torch.Tensor,
+    incoming: torch.Tensor,
+    matrix: torch.Tensor,
+    rank: int,
+    target: int,
+) -> None:
+    """One quartet per lane. A pipeline slice keeps the full plane stride."""
+    half = state.stride(0) if state.shape[0] == 2 else state.numel() // 2
+    if (
+        incoming.numel() * 2 != state.numel()
+        or not 0 <= target < incoming.numel().bit_length() - 1
+    ):
+        raise ValueError("receive tile crosses a CX target")
+    aot._launch(
+        fn,
+        (state, incoming, matrix),
+        (half, rank, target),
+        state.numel() // 1024,
+        aot.THREADS,
+    )
+
+
+def receive_joint(
+    fn: ctypes.c_void_p,
+    state: torch.Tensor,
+    first: torch.Tensor,
+    second: torch.Tensor,
+    matrices: tuple[torch.Tensor, ...],
+    flip: int,
+) -> None:
+    """Assemble one complete butterfly per lane from two scratch buffers."""
+    size = state.numel() >> len(matrices)
+    aot._launch(
+        fn, (state, first, second, *matrices), (size, flip), size // 128, aot.THREADS
+    )
+
+
+def move_joint_sectors(
+    state: torch.Tensor,
+    staging: torch.Tensor,
+    *,
+    count: int,
+    patterns: int,
+    positions: tuple[int, ...],
+    pack: bool,
+    cache: Functions | None = None,
+) -> bool:
+    """Move a wave of sectors in descending physical bit order."""
+    width = len(positions)
+    n = state.numel()
+    if (
+        state.device.type != "cuda"
+        or width not in (2, 3)
+        or not 0 < count < 1 << width
+        or n.bit_count() != 1
+        or n > 1 << 30
+        or n >> width < 256
+        or positions != tuple(sorted(set(positions), reverse=True))
+        or positions[-1] < 0
+        or positions[0] >= n.bit_length() - 1
+        or staging.device != state.device
+        or staging.numel() != (n >> width) * count
+        or any(
+            t.element_size() != 8 or not t.is_contiguous() or t.data_ptr() % 16
+            for t in (state, staging)
+        )
+        or patterns < 0
+        or patterns >> (3 * count)
+    ):
+        return False
+    kind = ("shard-sector-pack" if pack else "shard-sector-unpack") + str(width)
+    fn = function(state.device, kind, cache)
+    if fn is None:
+        return False
+    aot._launch(
+        fn,
+        (state, staging),
+        (
+            n.bit_length() - 1 - width,
+            patterns,
+            *positions,
+            *([0] if width == 2 else []),
+        ),
+        staging.numel() // 256,
+        aot.THREADS,
+        shared_bytes=aot._FACTOR_SHARED[kind],
+    )
+    return True

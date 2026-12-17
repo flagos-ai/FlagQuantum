@@ -21,21 +21,27 @@ if TYPE_CHECKING:
 
     from .forward_sweep import _ShardedForwardSweep
     from .kernel_dispatch import KernelDecision
+    from .shard_exchange import Exchange
     from .shard_graph import ShardGraph
+    from .shard_joint import JointExchange
+    from .shard_regions import Regions
 
 
 def exchange_buffers(
     sweep: _ShardedForwardSweep,
+    slots: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     state = sweep.shard_state.amplitudes
     shape = (state.shape[0], state.shape[1] // 2)
     if (
         sweep.auto_layout
+        and sweep.world_size == 2
         and hasattr(dist, "all_gather_single")
         and get_bool("FQ_STATEVECTOR_SHARD_COLLECTIVE", True)
         and not get_bool("FQ_STATEVECTOR_OVERLAP_TRANSPOSE", False)
     ):
-        slots = state.new_empty((2, state.numel() // 2))
+        if slots is None:
+            slots = state.new_empty((2, state.numel() // 2))
         return slots[sweep.rank].view(shape), slots[1 - sweep.rank].view(shape), slots
     return state.new_empty(shape), state.new_empty(shape), None
 
@@ -73,12 +79,26 @@ def literal_matrices(
         matrices.update(zip(indices, batch.contiguous().unbind(), strict=True))
     if not matrices:
         return ()
-    return tuple(
-        matrices[i]
-        if i in matrices
-        else _instruction_matrix(g, device=device, dtype=torch.complex64)
-        for i, g in enumerate(instructions)
-    )
+    # The same fixed CX matrix is read by every factor, independent of
+    # physical operands. Keep custom matrices and metadata on the normal path.
+    cx = None
+    for i, g in enumerate(instructions):
+        if i in matrices:
+            continue
+        fixed = (
+            g.name == "cx"
+            and len(g.wires) == 2
+            and not g.params
+            and not g.metadata
+            and g.matrix is None
+        )
+        if fixed and cx is not None:
+            matrices[i] = cx
+        else:
+            matrices[i] = _instruction_matrix(g, device=device, dtype=torch.complex64)
+            if fixed:
+                cx = matrices[i]
+    return tuple(matrices[i] for i in range(len(instructions)))
 
 
 @dataclass(frozen=True)
@@ -92,7 +112,12 @@ class Step:
 class Replay:
     key: tuple[object, ...]
     steps: dict[int, Step] = field(default_factory=dict)
+    exchanges: dict[int, Exchange | JointExchange] = field(default_factory=dict)
+    tails: dict[int, Step] = field(default_factory=dict)
     graph: ShardGraph | None = None
+    rank: int = 0
+    skip_regions: bool = False
+    regions: Regions | None = None
     graph_replays: int = 0
     complete: bool = False
 
@@ -117,13 +142,16 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
         plan = sweep.layers.replay
         if plan is not None and plan.key != key:
             plan = None
-        from .shard_graph import try_graph
+        from .shard_graph import prepare_storage, try_graph
 
         if try_graph(sweep, plan):
             return
+        if sweep.borrowed_graph:
+            # A changed key, group or a missed vote invalidates borrowed storage.
+            prepare_storage(sweep, fresh=True)
         if key is not None:
             if plan is None:
-                plan = Replay(key)
+                plan = Replay(key, rank=sweep.rank)
                 _record(sweep, plan)
                 plan.complete = (
                     plan.complete
@@ -132,6 +160,10 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
                     and sweep.distributed_count == 0
                     and sweep.communication_count
                     == sum(map(len, sweep.swaps_before.values()))
+                    + sum(
+                        x.parts - len(sweep.swaps_before[i])
+                        for i, x in plan.exchanges.items()
+                    )
                 )
                 sweep.layers.replay = plan
             else:
@@ -162,6 +194,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     )
     from flagquantum.simulation.kernels.triton.statevector import shard_aot
 
+    from .shard_topology import joint_mode
+
     device = sweep.shard_state.amplitudes.device
     if not shard_aot._enabled() or aot._jit_requested():
         return None
@@ -187,6 +221,15 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         sweep._local_cx,
         sweep.cx_segment_decision,
         sweep.auto_cx_segment,
+        sweep.exchange_buffer_bytes,
+        sweep.layout_slots is not None,
+        get_bool("FQ_STATEVECTOR_SHARD_PIPELINE", False),
+        joint_mode(),
+        get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True),
+        get_bool("FQ_STATEVECTOR_SECTOR_COPY", True),
+        sweep.process_group if sweep.process_group is not None else dist.group.WORLD,
+        get_bool("FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q", True),
+        os.getenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS"),
     )
 
 
@@ -201,9 +244,23 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
     evidence = sweep.kernel_dispatch_evidence.decisions
     while sweep.index < len(sweep.ir.instructions):
         start = sweep.index
-        if start in sweep.swaps_before:
-            sweep.index = sweep.step(start)
-            continue
+        boundary = start in sweep.swaps_before
+        if boundary:
+            if not sweep.swaps_before[start] or (
+                sweep.layout_slots is None and sweep.world_size == 2
+            ):
+                sweep.index = sweep.step(start)
+                continue
+            fused = sweep._apply_swaps(start)
+            if sweep.last_exchange is not None:
+                plan.exchanges[start] = sweep.last_exchange
+            if fused:
+                sweep.local_count += fused
+                sweep.index += fused
+                continue
+            if sweep.last_exchange is None:
+                sweep.index = sweep.after_swap(start)
+                continue
         local = sweep.local_count
         before = evidence.copy()
         # The literal program key already excludes mutable parameters,
@@ -216,7 +273,7 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
         batch = Batch(zero_start=zero_start)
         token = recording.set(batch)
         try:
-            sweep.index = sweep.step(start)
+            sweep.index = sweep.after_swap(start) if boundary else sweep.step(start)
         finally:
             recording.reset(token)
         if (
@@ -234,16 +291,46 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
         if sum(n for _, n in delta) == len(batch.commands) and all(
             d.accelerated for d, _ in delta
         ):
-            plan.steps[start] = Step(sweep.index, batch, delta)
+            target = plan.tails if boundary else plan.steps
+            target[start] = Step(sweep.index, batch, delta)
         else:
             plan.complete = False
 
 
-def _execute(sweep: _ShardedForwardSweep, plan: Replay, stream: int) -> None:
+def _execute(
+    sweep: _ShardedForwardSweep,
+    plan: Replay,
+    stream: int,
+    regions: Regions | None = None,
+) -> None:
     while sweep.index < len(sweep.ir.instructions):
-        step = plan.steps.get(sweep.index)
+        if (
+            regions is not None
+            and (region := regions.spans.get(sweep.index)) is not None
+        ):
+            from .shard_regions import launch
+
+            if launch(sweep, region):
+                continue
+        exchange = plan.exchanges.get(sweep.index)
+        step = (plan.tails if exchange else plan.steps).get(sweep.index)
+        pipelined = (
+            exchange is not None
+            and getattr(exchange, "first_half", None) is not None
+            and step is not None
+            and step.batch.half_prefix > 0
+        )
+        if pipelined:
+            exchange.submit(sweep, batch=step.batch, stream=stream)
+        elif exchange is not None and exchange.submit(sweep):
+            count = exchange.consumed
+            sweep.index += count
+            sweep.local_count += count
+            continue
         if step is None:
-            sweep.index = sweep.step(sweep.index)
+            sweep.index = (
+                sweep.after_swap(sweep.index) if exchange else sweep.step(sweep.index)
+            )
             continue
         state = sweep.shard_state.amplitudes
         if step.batch.out_of_place and sweep.cx_segment_scratch is None:
@@ -252,10 +339,15 @@ def _execute(sweep: _ShardedForwardSweep, plan: Replay, stream: int) -> None:
             except torch.OutOfMemoryError:
                 # A different segmentation can change all subsequent cursors.
                 sweep.auto_cx_segment = False
+                if exchange is not None:
+                    sweep.index = sweep.after_swap(sweep.index)
                 while sweep.index < len(sweep.ir.instructions):
                     sweep.index = sweep.step(sweep.index)
                 return
-        step.batch.submit(state, sweep.cx_segment_scratch, stream)
+        if pipelined:
+            step.batch.submit(state, sweep.cx_segment_scratch, stream, skip_prefix=True)
+        else:
+            step.batch.submit(state, sweep.cx_segment_scratch, stream)
         if step.batch.out_of_place:
             sweep.shard_state = replace(
                 sweep.shard_state, amplitudes=sweep.cx_segment_scratch

@@ -13,6 +13,8 @@ def launch_tile(
     bits: tuple[int, ...],
     matrices: tuple[torch.Tensor, ...],
     cache: Functions | None = None,
+    *,
+    omitted: int = 0,
 ):
     """Launch on whole tiles. Each program owns every lane it writes."""
     width = len(bits)
@@ -43,6 +45,18 @@ def launch_tile(
 
     kind = "factor-bridge" if bridge else f"shard-tile{width}"
     args = (state, *matrices, state) if bridge else (state, *matrices)
+    if bridge and omitted:
+        from .runtime_tile_aot import BRIDGE_MASKS
+        from .shard_aot import function
+
+        # Resolve before launch so the zero-state grid is consumed once.
+        # The dense identity operands remain valid for older bundles.
+        variant = f"shard-bridge{omitted}"
+        if (
+            omitted in BRIDGE_MASKS
+            and function(state.device, variant, cache) is not None
+        ):
+            kind = variant
     if launch(kind, args, pack_quad_bits(bits), count // (block << width), cache):
         return None
     if bridge:

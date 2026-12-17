@@ -39,6 +39,7 @@ class ShardCost:
     memory: float = 1_340_000
     link: float = 180_000
     launch: float = 28.0
+    local_replay: bool = False
 
     @property
     def shard_bytes(self) -> int:
@@ -58,6 +59,19 @@ class ShardCost:
         resident = min(16, 65536 // (128 * registers), 163840 // max(1, shared))
         pressure = max(1.0, (8 / max(1, resident)) ** 0.07)
         alignment = strided if 0 in bits else (1.12 if 1 in bits else 1.0)
+        # Warm A100 shard probes at 256 MiB and 2 GiB. Low-bit
+        # penalties shrink as streaming bandwidth saturates. Price a
+        # padded bridge at full cost, regardless of useful gate count.
+        if self.local_replay and width in (2, 4, 6, 8):
+            small = min(1.0, (256 << 20) / self.shard_bytes)
+            low = min(bits)
+            if bridge:
+                pressure = 1.03
+                alignment = 1.1 if low < 2 else 1.0
+            else:
+                penalty = {2: 0.10, 4: 0.09, 6: 0.15, 8: 0.18}[width]
+                pressure = 1.02 if width == 8 else 1.0
+                alignment = 1.0 + (penalty * small if low < 2 else 0)
         return (
             self.launch
             + 2

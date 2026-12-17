@@ -55,9 +55,19 @@ preparation cache. Set `FQ_STATEVECTOR_PLAN_CACHE=0` to disable plan caching.
 
 Within an eligible shard, Triton can apply two or four independent
 non-diagonal one-qubit gates in one pass. Layout swaps and rank-dependent
-operations end a group. Runs of at least four local CX gates can use a
-single permutation with an extra buffer capped at 512 MiB per rank and
-the exchange buffer budget. When an automatic two-rank sweep already
+operations end a group. For runs of 4 to 512 local CX gates, the automatic
+forward sweep composes the binary address map A over GF(2). If A² = I,
+each orbit is a fixed point or a disjoint pair. Only the smaller address
+exchanges the two complex64 amplitudes. A rank-one change A − I uses one
+parity mask and one flip mask. This covers common targets, fan-out and
+some mixed networks. The two kernels work in place, including above
+512 MiB, without allocating a second state. Build with `--kind shard` for
+precompiled `shard-parity` and `shard-involution` kernels, or use JIT.
+
+Other runs can use an out-of-place permutation up to the smaller of
+512 MiB and the exchange buffer budget. Above that bound the executor
+tries 32, 16, 8 and 4 gate prefixes before reverting to individual gates.
+The in-place path never crosses a layout change. When an automatic two-rank sweep already
 has scratch storage and a verified precompiled network kernel, two or
 three CX gates can also share a pass. Allocation failure falls back to individual
 gates. Set `FQ_STATEVECTOR_SHARD_FUSION=0` to disable these extensions
@@ -123,17 +133,62 @@ of wires touched by a circuit. JIT compilation and matrix composition
 can increase first-call latency. The cost estimate does not
 guarantee a speedup on every device or address pattern.
 
-### Two-rank communication policy
+Automatic placement can also pack dependent pairs into partially filled
+eight-wire bridges. Unused slots hold identity factors. The replay model
+charges for all six factors and compares complete schedules within each
+fixed-layout interval. It uses A100 bandwidth probes for the low-bit
+penalty and leaves rank placement unchanged. A missing bridge manifest
+disables partial bridges. Set `FQ_STATEVECTOR_SHARD_PATHS=0` before
+preparing a new plan to restore the previous local schedule and scoring.
+
+For automatic four- and eight-rank placement, long programs with 512 to
+2048 gates and at least 25 local bits can also move gates within a
+continuous window of local residency. The planner compares middle and
+latest legal positions without changing the exchange groups. It prices
+partial bridges and credits at most half a pass for a split-safe leading
+tile after a packed joint exchange. Eight ranks can also search backwards
+for lower-traffic cuts. These estimates assume available variants on
+every rank and never query a local artifact cache. Extra candidate
+scoring can increase cold planning latency. To restore the previous
+placement, set `FQ_STATEVECTOR_FUSION_CUTS=0` on all workers before
+preparing the plan.
+
+The forward search establishes a traffic budget. A reverse candidate must
+fit that budget and improve both estimated communication and total cost.
+Each worker thread retains at most 32 eligible layouts keyed by gate names,
+ordered wires, rank count and placement policy. A cache hit rebinds the
+current instructions and parameters. Explicit rank profiles bypass it.
+
+The shard bundle includes partial bridge specializations. A compile-time
+mask elides only identity factors inserted by the scheduler. Missing
+variants use the complete six-factor operation. To compare the two paths
+set `FQ_STATEVECTOR_BRIDGE_SPECIALIZE=0` before preparing a fresh plan.
+
+During preparation the scheduler reuses the dependency graph for up to
+64 recent factor sequences. Each traversal owns its mutable indegrees.
+Plan validation indexes peers once per trace. Literal CX gates without
+metadata or custom matrices share one read-only matrix within a batch.
+
+For noncontiguous joint exchanges, the shard bundle can gather all
+outgoing sectors in one Triton launch per wave and scatter incoming
+sectors in another. When the highest bit is free, each wave addresses
+one half of the shard. The NCCL peer order, message sizes and staging
+capacity stay unchanged. Missing binaries fall back to tensor copies.
+Set `FQ_STATEVECTOR_SECTOR_COPY=0` to compare the copy paths.
+
+### Single-node communication policy
 
 Omit `persistent_qubit_layout` in `execute_torch_distributed_statevector`
 for automatic placement. Explicit True requests persistent scheduling and
-False retains the chosen static layout. Automatic placement targets two
-local NCCL ranks, complex64, 22 to 31 qubits and no-grad execution with
+False retains the chosen static layout. Automatic placement targets
+2, 4 or 8 local NCCL ranks, complex64 and no-grad execution with
 canonical input, no preferred local wires and cross-shard fusion enabled.
+Require at least 21 local address bits, giving total widths of 22–31,
+23–32 and 24–32 qubits respectively.
 Programs over 4096 gates, custom matrices, measurements, observables,
 gate metadata and gates wider than two wires retain the original layout.
 
-Starting from zero lets the executor assign an unused wire to the rank
+For two workers, starting from zero lets the executor assign an unused wire to the rank
 address without moving any data. With every wire active it estimates
 canonical exchange volume in half-shards, counting diagonal operations
 and rank-controlled CX as local. A persistent dependency schedule groups
@@ -145,13 +200,100 @@ The result publishes the final logical-to-physical order. Use the gather
 helper when canonical output is required. The model does not measure transport contention.
 
 Set `FQ_STATEVECTOR_AUTO_LAYOUT=0` for the previous default or
-`FQ_STATEVECTOR_MERGE_EXCHANGES=0` to omit the second placement trial.
+`FQ_STATEVECTOR_MERGE_EXCHANGES=0` to omit the second placement trial,
+global residency search and contiguous relabeling.
 For fused transpose and one-qubit gates with at least 128 MiB per transfer,
 `FQ_STATEVECTOR_OVERLAP_TRANSPOSE=1` allows two aligned chunks, overlapping
 packing and Triton execution with NCCL. This is opt-in because two A100s
 showed no consistent end-to-end gain. `pipeline_pair_exchange=False`
 disables it. Communication counts include physical chunks. Bytes count
 outbound payload per rank. Set the same policy on every rank.
+
+#### Four and eight workers
+
+[Multi-rank placement](shard_multirank.py) handles literal H, X, Y, Z,
+RX, RY, RZ and CX gates. The planner starts with two or three rank
+address bits and tracks the union of the dependency cones blocked by
+those bits. Each search round releases one wire and evicts a local wire.
+A beam of eight candidates and a 64-round budget bound the search.
+The fixed-order persistent plan supplies the fallback and bounds the
+swap count. A lower swap count need not give the lowest elapsed time.
+
+Independent work can move to the next interval when all wires used by
+that work remain local. For repeated common-target CX groups, distinct
+controls can rotate through one local slot. This places a one-qubit gate
+and CX immediately after each receive. Pairwise NCCL sends target the
+process-group rank obtained by flipping the selected address bit. A
+contiguous send uses the existing shard view directly. Each worker can
+reuse bound local launches and eligible fused receive kernels. The optional
+whole-plan scope below can capture the bound exchanges with local work.
+
+When `FQ_STATEVECTOR_RANK_COSTS` is set, a second beam favors reusing the most recently released wire. For each
+eligible route the planner prices local tiles, simultaneous half-shard
+transfers, packing and receive traffic before and after deferring work.
+The model reuses the local tile admission rules, factor dependencies and
+4/6/8-wire schedules. It also estimates the cost of splitting a fusible
+CX run, using the default gather budget and ignoring rank-local caches.
+A new route must save more than one estimated streaming pass over the
+prior route. This is a heuristic and does not predict exact timing.
+The planner assigns the busiest slots to the cheapest rank bits.
+Common-target runs can use joint exchange or fused serial receives.
+Without a profile, eligible multi-bit transposes also compete against a
+bounded search over whole exchange groups. The first cut favors blocked
+suffixes that leave enough finished wires to replace every active rank
+wire. Later cuts prefer reusing incoming slots for contiguous sends.
+Both searches share dependency masks and traverse initial rank sets once.
+They update the count of active rank wires from retained and incoming
+dependencies, rank lightweight candidates and expand parent chains only
+for the selected beam. The mixed search releases each bucket after use.
+They keep the best eight starts per policy. The automatic planner compares
+exchange geometry before remapping gates, so only the winning route needs
+a rewritten circuit. The grouped search considers up to eight boundaries
+with eight candidates per round. It prunes paths when the swaps already
+spent, the incoming group and the minimum required return swaps would
+exceed the single-swap plan's budget.
+A grouped route must use no more swaps, send fewer bytes and save more
+than one modeled launch. The decision depends only on shared inputs.
+For fragmented layouts with at least three swaps per rank bit and at most
+24 swaps, [variable-width search](shard_cuts.py) can release any nonempty
+subset of active rank wires at each boundary. It compares six candidates
+at equal swap count and retains the incumbent prefix as a fallback. Each
+subset considers the five local wires blocking the fewest additional gates.
+A candidate must reduce outbound bytes and estimated exchange time.
+For up to two finalists, the planner estimates local tile rounds from
+wire dependencies and the four-factor limit per tile. The predicted
+combined savings must exceed one local streaming pass. This extra search
+can increase first-call planning time. It never changes collective order
+based on device-local data, timings or available kernel artifacts.
+
+Set `FQ_STATEVECTOR_SHARD_COST=0` to disable
+this ranking even when a profile is present. Benchmark both policies
+for the intended workload. Reducing packing can split local fusion groups
+and increase overall execution time.
+
+To calibrate once per node and rank placement, run the probe separately
+with the same visible devices and rank ordering as the application.
+
+```bash
+torchrun --standalone --nproc-per-node=8 tests/distributed/statevector_rank_costs.py > links.json
+export FQ_STATEVECTOR_RANK_COSTS="$(cat links.json)"
+```
+
+Each JSON pair gives startup microseconds and one-way decimal GB/s for
+peers differing in rank bit 0, 1, then 2 (omit bit 2 for four workers).
+The probe uses the median slowest rank over nine synchronized samples at
+1 and 128 MiB. The estimate extrapolates beyond those sizes. A changed
+profile invalidates cached placement. Never vary the profile between
+workers because this can change NCCL peer order and hang execution.
+
+Use the same settings on all workers. Explicit persistent and canonical
+requests retain their original behavior. Run the multi-rank regression
+test with four or eight processes on a single node.
+
+```bash
+torchrun --standalone --nproc-per-node=4 tests/distributed/statevector_shard_multirank.py
+torchrun --standalone --nproc-per-node=8 tests/distributed/statevector_shard_multirank.py
+```
 
 ### Offline shard kernels and cost model
 
@@ -244,8 +386,113 @@ use the existing eight-wire kernel in one pass. Set
 `FQ_STATEVECTOR_PLAN_FUSION=0` on both workers to disable these three
 changes. Extra planning work can increase the first call.
 
-CUDA Graph capture is opt-in. Use the following internal executor scope
-on both ranks after selecting each worker's CUDA device and initializing
+### Global residency and contiguous exchange
+
+For eligible two-rank plans with multiple exchanges, [shard_residency.py](shard_residency.py)
+tracks which gates depend on the first pending use of each possible rank
+wire. Gates outside that successor set can execute before bringing the wire
+back. A reverse dynamic program compares the resulting intervals, minimizing
+exchanges under fixed per-wire dependencies and a requirement that each
+gate execute locally. This is a restricted objective. The executor keeps the
+prior schedule unless the candidate also improves the estimated cost.
+
+There is a separate equal-traffic option for repeated runs of one-qubit
+gates followed by CX gates with distinct controls and one common target.
+Those CX gates commute. Alternating two eligible controls lets each incoming
+rotation and its CX execute together. A streaming pass must cost more than
+a launch in the shared model to consider this variant. Decisions affecting
+collective order use only the shared circuit and configuration.
+
+A local wire permutation puts the most frequent swap on the high local
+address bit for eligible two-wire programs. The previous kernel writes
+the outgoing half contiguously, so NCCL can read the view directly.
+Other positions retain the packing copy. A verified `shard-receive-cx`
+kernel can consume the received half with the retained half, mix the
+incoming qubit and flip the CX target in one pass. Both target values are
+owned by the same lane. The loader falls back to separate gates with older
+artifact sets. Build with `--kind shard` to include the new kernel.
+
+### Prepared exchanges and overlap
+
+A warmed two-rank plan stores the physical address bit, pack geometry,
+mapping update and optional transpose implementation for each eligible
+single swap. Replay binds the current amplitudes, exchange slots and process
+group. A recorded post-swap gate is kept separate from local graph spans so
+a span cannot cross an exchange. Ineligible joint swaps, explicit
+checkpoint retention, and two-rank point-to-point paths use the regular dispatcher.
+
+For an optional overlap experiment set `FQ_STATEVECTOR_SHARD_PIPELINE=1`
+on all workers before execution. All ranks must use the same collective
+settings. On two workers with at least 128 MiB to send and two independent halves, both
+asynchronous AllGathers are submitted before waiting for the first. The
+first half can be unpacked or transformed while the second is in flight.
+The split is determined by geometry and configuration, independent of local
+kernel availability and cache hits. It doubles the message count for a split
+exchange while keeping total bytes constant. This is off by default because
+extra launches and bandwidth contention can outweigh overlap. The older
+two-rank point-to-point pipeline uses
+`FQ_STATEVECTOR_OVERLAP_TRANSPOSE` separately.
+
+On four and eight local NCCL workers the same pipeline switch posts
+two disjoint point-to-point transfers before consuming either. Strided
+exchanges split along the outer dimension. Contiguous exchanges preserve
+the distance between amplitude planes and restrict the verified receive
+kernel to the arrived slice. A CX target spanning the cut prevents the
+split. If a contiguous consumer lacks the required cubin it can wait for
+both transfers without changing peer order. A prefetch count records
+scheduled overlap opportunities, not measured GPU concurrency.
+
+For packed joint transposes of at least 2^25 amplitudes, two NCCL waves
+complete one half of the shard at a time. When the high local bit moves,
+odd XOR patterns arrive first. Otherwise both waves contact every peer
+with half-sized messages. The latter can increase message count while
+preserving total payload and scratch capacity. The schedule is identical
+on cache hits and misses. A warmed Triton batch can run independent tiles
+on the first half during the second transfer. Tiles crossing the high bit
+and their dependents wait for both halves. Direct exchanges and smaller
+shards keep their original schedule. Set `FQ_STATEVECTOR_JOINT_PIPELINE=0`
+on all workers to disable this optimization independently of pairwise
+pipelining.
+
+On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
+considers independent swaps at one instruction with at least 25 local
+bits. For each sector the planner charges the slowest participating XOR
+link, including its startup, and adds the packing and receive traffic.
+The estimated saving over serial exchange must exceed one launch.
+Without a shared profile all dimensions use the same bandwidth estimate.
+No worker probes its local device while choosing peers. Set the switch to
+`0` for serial exchange or `1` to force eligible groups. Each worker
+sends exactly one sector to each
+other rank in the addressed subgroup. Two bits send 3/4 of a shard and
+three send 7/8, compared with 1 and 3/2 shards for serial swaps. Contiguous
+sectors use one grouped submission. Strided sectors reuse the existing
+half-shard buffers in two rounds. Repeated local or rank positions and
+full checkpoint retention keep serial execution. At 25 or more local bits
+a selected common-target run with enough independent controls alternates two sets
+of controls through the leading local positions. This may trade fused
+receive kernels for lower traffic. Both switches are optional and must
+match on all ranks.
+
+The default two-rank path can capture **local** runs of bound kernels.
+On the second call for a complete, eligible literal plan, it splits runs at
+unrecorded steps, including exchanges. Each captured run uses fixed private
+buffers on the worker's preparation stream. The rank still issues every
+collective normally, even if its peer loses the cached program. Automatic
+replay retains a private shard and optional permutation and exchange
+buffers. It clones the final result so detached views remain independent.
+Set `FQ_STATEVECTOR_SHARD_GRAPH=0` to bypass this local optimization.
+
+The admission estimate uses the A100 launch and bandwidth constants in
+`ShardCost`. It subtracts a streaming read/write time from each dispatch,
+credits no savings to bridge kernels and subtracts two launches per run.
+The total estimated saving must exceed one output copy. This heuristic
+targets repeated, launch-limited programs. Capture time can outweigh the
+savings for infrequent calls. No graph is recorded for large shards where
+one streaming pass already covers dispatch time.
+
+**Whole-plan capture including NCCL** is opt-in and takes precedence over
+local capture. Use the following internal executor scope
+on all workers (two, four or eight) after selecting each worker's CUDA device and initializing
 the NCCL group. Exit the scope before destroying the group.
 
 ```python
@@ -259,25 +506,49 @@ from flagquantum.runtime.executors.statevector.shard_graph import (
 
 with torch.no_grad(), distributed_graph_replay():
     for _ in range(20):
-        result = execute(ir, device=device, local_world_size=2)
+        result = execute(ir, device=device, local_world_size=torch.distributed.get_world_size())
 ```
 
 With an empty preparation cache the first invocation warms the literal
 plan. The next eligible call captures initialization, bound Triton work,
-layout copies and NCCL AllGather on a private stream and runs the graph.
-Subsequent calls replay it. A returned shard owns a clone, so a later
+layout copies and NCCL operations on a private stream and runs the graph.
+Four and eight workers can capture warmed grouped point-to-point traffic
+when every exchange has a bound replay step. The scope pins the send and
+receive buffers and the constant matrix operands. A replay still performs
+one host-visible readiness vote. By default a returned shard owns a clone, so a later
 replay cannot overwrite an earlier result. The graph retains private
 state, exchange storage and any permutation scratch until eviction or
-scope exit. The caller must run compatible circuits and enter the same
-scope on both workers. Use the ordinary executor outside the scope for
+scope exit. A warmed graph reuses its private shard and exchange slots
+without allocating or zeroing another input. A failed readiness vote
+restores fresh initialized storage before ordinary execution. The caller must run compatible circuits and enter the same
+scope on all workers. Use the ordinary executor outside the scope for
 training, external graph capture or changing programs.
 
-Each scoped automatic call votes on readiness with a two-int32 MIN
-AllReduce. A cache miss or disagreement runs the ordinary sweep on both
+For a serial inference loop that discards each result, use
+`distributed_graph_replay(reuse_output=True)` on all workers. Treat the
+amplitudes as a read-only view until the next call. Finish consuming them
+on the calling stream, or clone the shard before retaining it. Nested
+scopes must use the same ownership mode. The readiness vote still runs.
+
+For contiguous joint transposes with two or three incoming wires, the
+optional `shard-joint2` and `shard-joint3` kernels combine sector assembly
+with one rotation per incoming wire followed by a common-target CX fan.
+Rotations alone remain available for longer local tiles.
+Only the unsent sector is copied while transfers are outstanding. Missing
+artifacts or incompatible gates keep the same peer schedule and use the
+ordinary assembly path.
+
+The scope owns one executable. On replacement, disagreement or exit,
+including exception unwinding, the owner synchronizes its private stream
+and resets the CUDA graph before the group is destroyed. Do not retain
+or replay internal handles outside the scope.
+
+Each scoped automatic call reuses stream-local vote storage for a two-int32 MIN
+AllReduce. A cache miss or disagreement runs the ordinary sweep on all
 workers. Communication counters describe statevector payloads and omit
 this control collective. Graph capture requires verified offline shard
 kernels and eligible prepared steps. Explicit checkpoint retention and
-point-to-point layout exchange bypass this path. Capture errors propagate
+two-rank point-to-point layout exchange bypass this path. Capture errors propagate
 to the caller. The synchronization and full output copy can outweigh
 launch savings, especially for large shards. Measure repeated calls and
 peak allocation before enabling the scope in an application.

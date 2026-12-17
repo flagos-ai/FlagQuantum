@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 class Tile:
     bits: tuple[int, ...]
     matrices: tuple[torch.Tensor, ...]
+    omitted: int = 0
 
 
 @dataclass(frozen=True)
@@ -44,11 +45,11 @@ def schedule(
     """Group ready factors and optionally include their immediate connectors."""
     from flagquantum.simulation.statevector.triton_cut import (
         _bridge_candidates,
-        _frontier,
-        _Step,
     )
 
-    graph = _frontier(tuple(_Step(2, b, i, False) for i, b in enumerate(bits)))
+    from .shard_schedule import factor_frontier
+
+    graph = factor_frontier(bits)
     degree = graph.indegree.copy()
     ready = {i for i, d in enumerate(degree) if d == 0}
     passes = []
@@ -154,6 +155,96 @@ def _tile(
     return Tile(tuple(wires), (*matrices, factors[group[4]], factors[group[5]]))
 
 
+def _admit(word: tuple[tuple[int, ...], ...], width: int):
+    """Share the exact tile eligibility rules with rank placement."""
+    if (
+        len(word) < 9
+        or len({b for g in word for b in g}) < 6
+        or sum(len(g) == 2 for g in word) < 3
+    ):
+        return None
+    bits, groups = _factors(word)
+    order = schedule(tuple(bits), width)
+    # A long linear CX network already has a one-pass permutation.
+    # Require enough rotations to amortize building the dense factors.
+    if (
+        len(order) * 3 > len(word)
+        or max(len(g) for g in order) < 2
+        or sum(len(g) == 1 for g in word) < 2 * len(order)
+    ):
+        return None
+    return bits, groups, order
+
+
+def interval_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
+    """Estimate local passes after a cut. Never inspect rank-local artifacts."""
+    from .shard_cx import inplace_length
+
+    if len(word) > 512:
+        return sum(
+            interval_cost(model, word[i : i + 512]) for i in range(0, len(word), 512)
+        )
+    admitted = _admit(word, 8)
+    if admitted is not None:
+        bits, _, order = admitted
+        axes = tuple(bits)
+        return min(
+            model.schedule(g, axes)
+            for g in (
+                order,
+                schedule(axes, 8, bridges=True),
+                schedule(axes, 6),
+                schedule(axes, 4),
+            )
+        )
+    # The fallback dispatcher binds independent 4/2/1 rotations and
+    # exchanges involutions in one pass, regardless of scratch capacity.
+    cost = 0.0
+    i = 0
+    while i < len(word):
+        j = i
+        if len(word[i]) == 1:
+            used = set()
+            while (
+                j < min(i + 4, len(word))
+                and len(word[j]) == 1
+                and word[j][0] not in used
+            ):
+                used.add(word[j][0])
+                j += 1
+            width = 4 if j - i == 4 else 2 if j - i >= 2 else 1
+            cost += model.tile(tuple(w[0] for w in word[i : i + width]))
+            i += width
+            continue
+        while j < len(word) and len(word[j]) == 2:
+            j += 1
+        gather = model.shard_bytes <= 512 << 20
+        length = inplace_length(word[i:j], gather=gather)
+        if not length and gather and j - i >= 4:
+            length = j - i
+        if length:
+            cost += model.launch + 2 * model.shard_bytes / model.memory
+            i += length
+        else:
+            cost += model.tile(word[i])
+            i += 1
+    return cost
+
+
+def _half_order(tiles: tuple[Tile, ...], high: int) -> tuple[Tile, ...]:
+    """Move only tiles independent of all deferred operations to the front."""
+    early = []
+    late = []
+    blocked = {high}
+    for tile in tiles:
+        if len(tile.bits) > 1 and blocked.isdisjoint(tile.bits):
+            early.append(tile)
+        else:
+            blocked.update(tile.bits)
+            late.append(tile)
+    return (*early, *late)
+
+
 def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     instructions = sweep.ir.instructions
     local = sweep.ir.n_wires - len(sweep.plan.sharded_qubits)
@@ -174,22 +265,11 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     stop = index + len(operands)
     skip = Partition(max(index + 1, stop), ())
     word = tuple(operands)
-    if (
-        len(word) < 9
-        or len({b for g in word for b in g}) < 6
-        or sum(len(g) == 2 for g in word) < 3
-    ):
+    admitted = _admit(word, sweep.partition_width)
+    if admitted is None:
         return skip
-    bits, groups = _factors(word)
-    order = schedule(tuple(bits), sweep.partition_width)
-    # A long linear CX network already has a one-pass permutation.
-    # Require enough rotations to amortize building the dense factors.
-    if (
-        len(order) * 3 > len(word)
-        or max(len(g) for g in order) < 2
-        or sum(len(g) == 1 for g in word) < 2 * len(order)
-    ):
-        return skip
+    bits, groups, order = admitted
+    pads = ()
     if sweep.partition_width == 8 and len(order) >= 2:
         alternate = schedule(tuple(bits), 8, bridges=True)
         if get_bool("FQ_STATEVECTOR_SHARD_COST", True):
@@ -197,7 +277,12 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
                 missing_variants,
             )
 
-            model = ShardCost(local)
+            paths = (
+                sweep.auto_layout
+                and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
+                and get_bool("FQ_STATEVECTOR_SHARD_PATHS", True)
+            )
+            model = ShardCost(local, local_replay=paths)
             candidates = [
                 order,
                 alternate,
@@ -213,6 +298,10 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
                 from .shard_schedule import fused_schedule
 
                 order = fused_schedule(tuple(bits), order, model, missing)
+                if paths:
+                    from .shard_schedule import path_schedule
+
+                    order, pads = path_schedule(tuple(bits), order, model, missing)
         elif len(alternate) < len(order):
             order = alternate
     matrices = sweep.matrices[index:stop]
@@ -226,7 +315,30 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
         _compose(b, g, word, matrices, identity)
         for b, g in zip(bits, groups, strict=True)
     ]
-    return Partition(stop, tuple(_tile(g, bits, factors) for g in order))
+    if pads:
+        bits.extend(pads)
+        neutral = torch.eye(4, device=identity.device, dtype=identity.dtype)
+        factors.extend([neutral] * len(pads))
+    tiles = tuple(_tile(g, bits, factors) for g in order)
+    if pads and get_bool("FQ_STATEVECTOR_BRIDGE_SPECIALIZE", True):
+        # Only planner-created identity indices may be omitted. Repeated
+        # user matrices are real operations even when their pointers alias.
+        tiles = tuple(
+            replace(
+                tile,
+                omitted=sum(1 << i for i, j in enumerate(group) if j >= len(groups)),
+            )
+            if len(group) == 6
+            else tile
+            for tile, group in zip(tiles, order, strict=True)
+        )
+    if (
+        index in sweep.swaps_before
+        and getattr(getattr(sweep, "last_exchange", None), "first_half", None)
+        is not None
+    ):
+        tiles = _half_order(tiles, local - 1)
+    return Partition(stop, tiles)
 
 
 def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
@@ -252,6 +364,7 @@ def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
                 tile_bits=tile.bits,
                 shard_functions=sweep.shard_functions,
                 tile_tail=tile.matrices[1:],
+                tile_omitted=tile.omitted,
                 output=state,
             )
         feature = (

@@ -77,3 +77,81 @@ def test_offline_word_rebinds_state():
         assert shard_aot.launch_word(state, (3, 2, 1, 0), product, cache)
     for state, ref in zip(states, expected, strict=True):
         torch.testing.assert_close(state, ref)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("positions", [(8, 3), (9, 5, 2)])
+def test_joint_sector_pack_and_unpack(positions):
+    local = 11
+    width = len(positions)
+    count = (1 << width) - 1
+    device = torch.device("cuda:0")
+    state = (
+        torch.arange(1 << local, dtype=torch.int64, device=device)
+        .to(torch.complex64)
+        .view(1, -1)
+    )
+    if shard_aot.function(device, f"shard-sector-pack{width}") is None:
+        pytest.skip("joint sector cubin unavailable")
+    patterns = sum(sector << (3 * (sector - 1)) for sector in range(1, count + 1))
+    staging = torch.empty(
+        count,
+        (1 << local) >> width,
+        dtype=state.dtype,
+        device=device,
+    )
+    assert shard_aot.move_joint_sectors(
+        state,
+        staging.view(-1),
+        count=count,
+        patterns=patterns,
+        positions=positions,
+        pack=True,
+    )
+    expected = torch.empty_like(staging)
+    indices = torch.arange(1 << local, device=device)
+    mask = torch.zeros_like(indices)
+    for i, bit in enumerate(positions):
+        mask |= ((indices >> bit) & 1) << i
+    for slot in range(count):
+        expected[slot].copy_(state.flatten()[mask == slot + 1])
+    torch.testing.assert_close(staging, expected)
+
+    result = torch.zeros_like(state)
+    assert shard_aot.move_joint_sectors(
+        result,
+        staging.view(-1),
+        count=count,
+        patterns=patterns,
+        positions=positions,
+        pack=False,
+    )
+    for slot in range(count):
+        torch.testing.assert_close(result.flatten()[mask == slot + 1], staging[slot])
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("mask", aot.BRIDGE_MASKS)
+def test_partial_bridge_matches_unpadded_product(mask):
+    from flagquantum.simulation.kernels.triton.statevector.shard_tile import launch_tile
+
+    device = torch.device("cuda:0")
+    gen = torch.Generator(device=device).manual_seed(240 + mask)
+    state = torch.randn(
+        (1, 1 << 14), dtype=torch.complex64, device=device, generator=gen
+    )
+    cache = {}
+    if shard_aot.function(device, f"shard-bridge{mask}", cache) is None:
+        pytest.skip("requires partial bridge bundle")
+    bits = (9, 1, 4, 2, 7, 10, 6, 3)
+    neutral = torch.eye(4, dtype=state.dtype, device=device)
+    matrices = tuple(
+        neutral
+        if mask & (1 << i)
+        else torch.randn((4, 4), dtype=state.dtype, device=device, generator=gen) / 2
+        for i in range(6)
+    )
+    reference = state.clone()
+    launch_tile(reference, bits, matrices, cache)
+    launch_tile(state, bits, matrices, cache, omitted=mask)
+    torch.testing.assert_close(state, reference, atol=2e-5, rtol=2e-5)
