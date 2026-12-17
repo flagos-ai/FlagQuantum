@@ -8,8 +8,8 @@ import pytest
 import torch
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.metal import _MetalReplay, _tables
-from flagquantum.qec._surgery.stream import _Stream
+from flagquantum.qec._surgery.accelerators.metal import _MetalReplay, _tables
+from flagquantum.qec._surgery.decoding.stream import _Stream
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 pytestmark = pytest.mark.unit
@@ -258,7 +258,7 @@ def test_pipeline_requires_explicit_metal(pipeline: object) -> None:
 
 
 def test_ordered_pipeline_lookahead(monkeypatch: pytest.MonkeyPatch) -> None:
-    from flagquantum.qec._surgery.strata import _Layout
+    from flagquantum.qec._surgery.estimation.strata import _Layout
 
     layout = _Layout.__new__(_Layout)
     layout.pipeline = True

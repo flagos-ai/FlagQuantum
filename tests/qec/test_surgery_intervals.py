@@ -6,8 +6,8 @@ import math
 import numpy as np
 import pytest
 
-from flagquantum.qec._surgery import strata
-from flagquantum.qec._surgery.strata_execution import _interval
+from flagquantum.qec._surgery.estimation import strata
+from flagquantum.qec._surgery.estimation.replay import _interval
 
 pytestmark = pytest.mark.unit
 

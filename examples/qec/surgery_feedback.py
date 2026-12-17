@@ -17,11 +17,11 @@ from examples.qec.surgery_injection import _magic
 from examples.qec.surgery_plan import _lower
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.feedback import _Bits as _Bits
-from flagquantum.qec._surgery.feedback import _distill as _distill
-from flagquantum.qec._surgery.feedback import _fault as _fault
-from flagquantum.qec._surgery.feedback import _inject as _inject
-from flagquantum.qec._surgery.feedback import _State as _State
+from flagquantum.qec._surgery.execution.feedback import _Bits as _Bits
+from flagquantum.qec._surgery.execution.feedback import _distill as _distill
+from flagquantum.qec._surgery.execution.feedback import _fault as _fault
+from flagquantum.qec._surgery.execution.feedback import _inject as _inject
+from flagquantum.qec._surgery.execution.feedback import _State as _State
 from flagquantum.simulation.unitary import get_unitary
 
 
@@ -166,9 +166,9 @@ def _run(
         shots=shots,
         seed=seed,
         mean_state_fidelity=float(fidelity.mean()),
-        standard_error=float(fidelity.std(ddof=1) / np.sqrt(shots))
-        if shots > 1
-        else None,
+        standard_error=(
+            float(fidelity.std(ddof=1) / np.sqrt(shots)) if shots > 1 else None
+        ),
         factory=factory,
         channels=channels,
         trace=trace,

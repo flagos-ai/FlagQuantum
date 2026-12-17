@@ -9,7 +9,7 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import importance as imp
+from flagquantum.qec._surgery.sampling import importance as imp
 
 pytestmark = pytest.mark.unit
 stim = pytest.importorskip("stim", minversion="1.16")

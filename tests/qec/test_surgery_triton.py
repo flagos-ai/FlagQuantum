@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.accelerator import (
+from flagquantum.qec._surgery.accelerators.matching import (
     _block_size,
     _TableLimitError,
     _tables,
@@ -99,7 +99,11 @@ def test_path_delta_encoding() -> None:
 
 def _check_device(device: torch.device) -> None:
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_match import _launch, _patterns, _project
+    from flagquantum.qec._surgery.accelerators.triton_match import (
+        _launch,
+        _patterns,
+        _project,
+    )
 
     patterns = _patterns(device)
     assert len(set(map(tuple, patterns.T.cpu().tolist()))) == 105
@@ -298,7 +302,7 @@ def test_triton_device() -> None:
         pytest.skip("requires CUDA or ROCm without interpreter mode")
     _check_device(torch.device("cuda"))
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery.stream import _Stream
+    from flagquantum.qec._surgery.decoding.stream import _Stream
 
     graph = _square()
     events = np.array([[3], [5], [15], [0]], dtype=np.uint8)
@@ -350,8 +354,8 @@ def test_resident_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
     """Use the production launch and retry routing on an interpreted kernel."""
     if os.getenv("TRITON_INTERPRET") != "1":
         pytest.skip("requires Triton interpreter")
-    from flagquantum.qec._surgery.effect_lookup import _device_lookup
-    from flagquantum.qec._surgery.triton_match import _patterns
+    from flagquantum.qec._surgery.accelerators.effect_lookup import _device_lookup
+    from flagquantum.qec._surgery.accelerators.triton_match import _patterns
 
     class Interpreted(_TritonReplay):
         def _prepare(self) -> torch.device:
@@ -391,7 +395,7 @@ def test_count_transfers_only_summary_and_retries(
     class CountReplay(_TritonReplay):
         def _prepare(self) -> torch.device:
             if interpreter:
-                from flagquantum.qec._surgery.triton_match import _patterns
+                from flagquantum.qec._surgery.accelerators.triton_match import _patterns
 
                 self.patterns = _patterns(torch.device("cpu"))
             return torch.device("cpu")
@@ -444,7 +448,11 @@ def test_each_pairing_can_win(slots: int, expected: int) -> None:
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_match import _launch, _pairings, _patterns
+    from flagquantum.qec._surgery.accelerators.triton_match import (
+        _launch,
+        _pairings,
+        _patterns,
+    )
 
     matches = list(_pairings(tuple(range(slots))))
     assert len(matches) == expected
@@ -511,7 +519,7 @@ def _many_two_squares(rounds: int) -> DecodingGraph:
 
 
 def test_projection_aligns_and_remaps_component_rounds() -> None:
-    from flagquantum.qec._surgery.projection import _Projection
+    from flagquantum.qec._surgery.accelerators.projection import _Projection
 
     keep = np.zeros(16, dtype=bool)
     keep[[0, 2, 9]] = True
@@ -541,7 +549,7 @@ def test_projection_aligns_and_remaps_component_rounds() -> None:
 
 
 def test_components_follow_physical_edges_and_requested_nodes() -> None:
-    from flagquantum.qec._surgery.projection import _components
+    from flagquantum.qec._surgery.accelerators.projection import _components
 
     graph = _two_squares()
     np.testing.assert_array_equal(
@@ -552,7 +560,7 @@ def test_components_follow_physical_edges_and_requested_nodes() -> None:
 
 
 def test_projected_tables_cover_disjoint_rounds() -> None:
-    from flagquantum.qec._surgery.projection import _Projection
+    from flagquantum.qec._surgery.accelerators.projection import _Projection
 
     graph = _two_squares()
     keep = np.array([False] * 4 + [True] * 4)
@@ -630,7 +638,7 @@ def test_split_tables_share_budget_and_reject_unreachable_other_view() -> None:
 
     limits: list[int] = []
     original = _tables
-    from flagquantum.qec._surgery.projection import _Projection
+    from flagquantum.qec._surgery.accelerators.projection import _Projection
 
     def tracked(
         graph: DecodingGraph,
@@ -645,7 +653,9 @@ def test_split_tables_share_budget_and_reject_unreachable_other_view() -> None:
         return original(graph, widths, window, commit, view, limit=limit)
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr("flagquantum.qec._surgery.accelerator._tables", tracked)
+        monkeypatch.setattr(
+            "flagquantum.qec._surgery.accelerators.matching._tables", tracked
+        )
         replay._split_tables()
     assert len(limits) == 2
     assert limits[0] == 4_000_000
@@ -659,7 +669,7 @@ def test_split_tables_share_budget_and_reject_unreachable_other_view() -> None:
 
 
 def test_count_mask_tracks_components_across_windows() -> None:
-    from flagquantum.qec._surgery.accelerator import _count_mask
+    from flagquantum.qec._surgery.accelerators.matching import _count_mask
 
     graph = _two_squares()
     np.testing.assert_array_equal(
@@ -735,8 +745,8 @@ def test_split_tables_match_native_full_decode_and_counts(
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery import accelerator
-    from flagquantum.qec._surgery.pair_cache import _PairCache
+    from flagquantum.qec._surgery.accelerators import matching as accelerator
+    from flagquantum.qec._surgery.cache.pair_cache import _PairCache
 
     monkeypatch.setattr(accelerator, "_pair_tables", _PairCache())
 
@@ -773,8 +783,8 @@ def test_split_count_reuses_512_byte_decision_table(
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery import accelerator
-    from flagquantum.qec._surgery.pair_cache import _decision_tables, _PairCache
+    from flagquantum.qec._surgery.accelerators import matching as accelerator
+    from flagquantum.qec._surgery.cache.pair_cache import _decision_tables, _PairCache
 
     _decision_tables.clear()
     monkeypatch.setattr(accelerator, "_pair_tables", _PairCache())
@@ -849,7 +859,7 @@ def test_decision_table_compares_full_rows_and_isolates_streams() -> None:
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_decisions import _Decisions
+    from flagquantum.qec._surgery.accelerators.triton_decisions import _Decisions
 
     # Force every key to collide. The last writer must publish a whole
     # entry, including the last byte of a non-power-of-two detector row.
@@ -885,7 +895,7 @@ def test_count_reuses_native_bit_without_reusing_actual_or_baseline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.experimental import qec
-    from flagquantum.qec._surgery.pair_cache import _decision_tables
+    from flagquantum.qec._surgery.cache.pair_cache import _decision_tables
 
     monkeypatch.delenv("FQ_SURGERY_CACHE_DIR", raising=False)
     _decision_tables.clear()
@@ -941,7 +951,7 @@ def test_count_reuses_native_bit_without_reusing_actual_or_baseline(
 
 def test_single_cut_skips_tie_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery import triton_match
+    from flagquantum.qec._surgery.accelerators import triton_match
 
     calls: list[str] = []
 
@@ -963,7 +973,7 @@ def test_single_cut_skips_tie_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_triangle_retains_components_and_relocates_wide_ties() -> None:
-    from flagquantum.qec._surgery.accelerator import _triangle
+    from flagquantum.qec._surgery.accelerators.matching import _triangle
 
     square = np.arange(18 * 4, dtype=np.int32).reshape(18, 4)
     square[1, 3], square[2, 3], square[3, 3] = -16, -17, -1
@@ -986,7 +996,7 @@ def test_fourteen_slot_outer_partners_and_conflicting_optima() -> None:
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_match import _launch, _patterns
+    from flagquantum.qec._surgery.accelerators.triton_match import _launch, _patterns
 
     device = torch.device("cuda")
     patterns = _patterns(device)
@@ -1023,7 +1033,7 @@ def test_streaming_cycle_tie_replay(defects: int) -> None:
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_match import _launch, _patterns
+    from flagquantum.qec._surgery.accelerators.triton_match import _launch, _patterns
 
     device = torch.device("cuda")
     patterns = _patterns(device)

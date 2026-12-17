@@ -11,7 +11,7 @@ from examples.qec.surgery_benchmark import _cases, _links
 from examples.qec.surgery_runtime import run
 from flagquantum.errors import CapabilityError
 from flagquantum.experimental.qec import run_surgery
-from flagquantum.qec._surgery.stream import _Stream
+from flagquantum.qec._surgery.decoding.stream import _Stream
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 from flagquantum.simulation.unitary import get_unitary
 

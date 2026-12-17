@@ -12,9 +12,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery._types import _Row
-from flagquantum.qec._surgery.allocation import _plan_allocation
-from flagquantum.qec._surgery.checkpoint import _Checkpoint
-from flagquantum.qec._surgery.effect_lookup import _Batch, _Lookup
+from flagquantum.qec._surgery.accelerators.effect_lookup import _Batch, _Lookup
+from flagquantum.qec._surgery.accelerators.multi_device import _DeviceGroup
+from flagquantum.qec._surgery.certification.fifth_order import _Five
+from flagquantum.qec._surgery.certification.fourth_order import _Four
+from flagquantum.qec._surgery.certification.sixth_order import _Six
+from flagquantum.qec._surgery.estimation.allocation import _plan_allocation
+from flagquantum.qec._surgery.estimation.checkpoint import _Checkpoint
 from flagquantum.qec._surgery.estimation.config import _Options
 from flagquantum.qec._surgery.estimation.records import (
     _Devices,
@@ -22,20 +26,16 @@ from flagquantum.qec._surgery.estimation.records import (
     _Outcome,
     _Problem,
 )
-from flagquantum.qec._surgery.five import _Five
-from flagquantum.qec._surgery.four import _Four
-from flagquantum.qec._surgery.multi_device import _DeviceGroup
-from flagquantum.qec._surgery.paths import _Count
-from flagquantum.qec._surgery.sequential import _stages
-from flagquantum.qec._surgery.six import _Six
-from flagquantum.qec._surgery.strata_execution import (
+from flagquantum.qec._surgery.estimation.replay import (
     _count_packed,
     _directed_groups,
     _interval,
     _sample_directed,
     _stratum,
 )
-from flagquantum.qec._surgery.wide_sampling import _WideLaw
+from flagquantum.qec._surgery.estimation.sequential import _stages
+from flagquantum.qec._surgery.sampling.paths import _Count
+from flagquantum.qec._surgery.sampling.wide_sampling import _WideLaw
 
 
 def _pair_starts(size: int) -> NDArray[np.int64]:

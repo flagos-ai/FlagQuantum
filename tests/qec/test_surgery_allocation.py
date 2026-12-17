@@ -9,7 +9,7 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import strata
+from flagquantum.qec._surgery.estimation import strata
 from tests.qec._surgery_plan import _plan
 
 pytestmark = pytest.mark.unit
@@ -121,7 +121,7 @@ def test_adaptive_fallback_and_validation() -> None:
 
 
 def test_allocation_reacts_to_variance_without_starving_zero_hits() -> None:
-    from flagquantum.qec._surgery.allocation import _allocate
+    from flagquantum.qec._surgery.estimation.allocation import _allocate
 
     rows = [
         dict(mass=mass, pilot_shots=100, pilot_failures=hits)
@@ -136,7 +136,7 @@ def test_allocation_reacts_to_variance_without_starving_zero_hits() -> None:
 
 @pytest.mark.parametrize("tilted", [False, True])
 def test_bernoulli_sequence_simultaneous_crossing_probability(tilted: bool) -> None:
-    from flagquantum.qec._surgery.sequential import (
+    from flagquantum.qec._surgery.estimation.sequential import (
         _sequence,
         _tilt_grid,
         _tilted_sequence,
@@ -169,7 +169,7 @@ def test_bernoulli_sequence_simultaneous_crossing_probability(tilted: bool) -> N
 def test_sequence_likelihood_threshold_and_symmetry() -> None:
     from scipy.special import betaln
 
-    from flagquantum.qec._surgery.sequential import _sequence
+    from flagquantum.qec._surgery.estimation.sequential import _sequence
 
     for k, n in ((0, 1), (0, 1000000), (1, 300000), (49, 100), (73, 73)):
         lo, hi = _sequence(k, n, 0.01)
@@ -394,7 +394,10 @@ def test_auto_cutoff_noop_and_insufficient_budget(
 
 
 def test_tilted_limits_and_likelihood_ratios() -> None:
-    from flagquantum.qec._surgery.sequential import _tilt_grid, _tilted_sequence
+    from flagquantum.qec._surgery.estimation.sequential import (
+        _tilt_grid,
+        _tilted_sequence,
+    )
 
     grid = _tilt_grid(2_170_880)
     alpha = 0.01
@@ -435,7 +438,10 @@ def test_tilted_requires_stages_and_accepts_exact_only() -> None:
 def test_tilted_near_cancellation_rounds_outward() -> None:
     from decimal import Decimal, localcontext
 
-    from flagquantum.qec._surgery.sequential import _tilt_grid, _tilted_sequence
+    from flagquantum.qec._surgery.estimation.sequential import (
+        _tilt_grid,
+        _tilted_sequence,
+    )
 
     n = 2**53 - 1
     grid = _tilt_grid(n)

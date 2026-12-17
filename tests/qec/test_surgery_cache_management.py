@@ -7,7 +7,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import continuous, probe
+from flagquantum.qec._surgery.decoding import probe
+from flagquantum.qec._surgery.execution import continuous
 
 pytestmark = pytest.mark.unit
 stim = pytest.importorskip("stim", minversion="1.16")

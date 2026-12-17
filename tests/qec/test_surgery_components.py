@@ -6,7 +6,7 @@ pytest.importorskip("numpy")
 
 import numpy as np
 
-from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph
 from flagquantum.qec.dem.graph import DecodingGraphEdge as Edge
 

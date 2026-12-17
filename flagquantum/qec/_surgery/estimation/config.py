@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Literal
 
 from flagquantum.qec._surgery._types import _Row
-from flagquantum.qec._surgery.execution import validate_surgery_execution
-from flagquantum.qec._surgery.multi_device import _validate_devices
-from flagquantum.qec._surgery.sampling import _check_expected, _validate_budget
-from flagquantum.qec._surgery.vm import _validate_decoder
+from flagquantum.qec._surgery.accelerators.multi_device import _validate_devices
+from flagquantum.qec._surgery.execution.vm import _validate_decoder
+from flagquantum.qec._surgery.planning.schedule import validate_surgery_execution
+from flagquantum.qec._surgery.sampling.adaptive import _check_expected, _validate_budget
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

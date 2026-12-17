@@ -10,12 +10,12 @@ import pytest
 import torch
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import strata
-from flagquantum.qec._surgery.device_sampling import _DeviceSampler
-from flagquantum.qec._surgery.graph_cache import _NativeGraph
-from flagquantum.qec._surgery.paths import _END, _START, _distances
-from flagquantum.qec._surgery.stream import _Stream
-from flagquantum.qec._surgery.wide_sampling import (
+from flagquantum.qec._surgery.accelerators.device_sampling import _DeviceSampler
+from flagquantum.qec._surgery.cache.graph_cache import _NativeGraph
+from flagquantum.qec._surgery.decoding.stream import _Stream
+from flagquantum.qec._surgery.estimation import strata
+from flagquantum.qec._surgery.sampling.paths import _END, _START, _distances
+from flagquantum.qec._surgery.sampling.wide_sampling import (
     _build_wide,
     _certified_order,
     _WideLaw,
@@ -104,7 +104,7 @@ def test_real_path_and_complements(
         if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
             pytest.skip("requires CUDA or ROCm")
         pytest.importorskip("triton")
-    from flagquantum.qec._surgery.accelerator import _TritonReplay
+    from flagquantum.qec._surgery.accelerators.matching import _TritonReplay
 
     stim = pytest.importorskip("stim", minversion="1.16")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
@@ -142,7 +142,7 @@ def test_real_path_and_complements(
         vertex = law.end[edge]
         path.append(rng.choice(np.flatnonzero(law.ids == edge)))
     if cuda and window == 13 and commit == 1:
-        from flagquantum.qec._surgery.accelerator import _TableLimitError
+        from flagquantum.qec._surgery.accelerators.matching import _TableLimitError
 
         with pytest.raises(_TableLimitError, match="memory limit"):
             _TritonReplay(graph, program.detector_widths, window, commit)
@@ -219,7 +219,7 @@ def test_real_path_and_complements(
 
 
 def test_single_window_pads_only_final_detector_byte() -> None:
-    from flagquantum.qec._surgery.projection import _Projection
+    from flagquantum.qec._surgery.accelerators.projection import _Projection
 
     widths = (120,) * 23
     keep = np.tile(np.arange(120) % 2 == 0, len(widths))
@@ -235,7 +235,7 @@ def test_single_window_pads_only_final_detector_byte() -> None:
 
 
 def test_projection_masks_partial_window_end_without_moving_carry() -> None:
-    from flagquantum.qec._surgery.projection import _Projection
+    from flagquantum.qec._surgery.accelerators.projection import _Projection
 
     # Ten rounds, window seven and commit four. Only round four can
     # start another window. The first right endpoint is inside a byte.
@@ -363,8 +363,8 @@ def test_six_fault_correction_can_take_seven_edges(
     pytest.importorskip("pymatching")
     if backend == "native":
         pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery.probe import _Program
-    from flagquantum.qec._surgery.triples import _certify
+    from flagquantum.qec._surgery.certification.triples import _certify
+    from flagquantum.qec._surgery.decoding.probe import _Program
     from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
     # Three length-eleven rails connect opposite boundary labels. Bridges
@@ -417,8 +417,8 @@ def test_wide_partition_survives_reference_and_cutoff_changes(
     pytest.importorskip("pymatching")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     import flagquantum as fq
-    from flagquantum.qec._surgery import preparation
-    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from flagquantum.qec._surgery.cache import preparation
+    from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
     from tests.qec.test_surgery_paths import _plan
 
     monkeypatch.setattr(preparation, "_preparations", _ByteCache())
@@ -474,8 +474,8 @@ def test_sixth_order_rechecks_cost_certificate_after_noise_change(
     pytest.importorskip("stim", minversion="1.16")
     pytest.importorskip("pymatching")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery import preparation
-    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from flagquantum.qec._surgery.cache import preparation
+    from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
     from tests.qec.test_surgery_checkpoint import _plan
 
     monkeypatch.setattr(preparation, "_preparations", _ByteCache())
@@ -747,7 +747,7 @@ def test_hh_six_fault_crossing_with_competing_completions() -> None:
     stim = pytest.importorskip("stim", minversion="1.16")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     pytest.importorskip("pymatching")
-    from flagquantum.qec._surgery.triples import _CostCache
+    from flagquantum.qec._surgery.certification.triples import _CostCache
     from tests.qec.test_surgery_checkpoint import _plan
 
     plan = _plan(11, gates=2)

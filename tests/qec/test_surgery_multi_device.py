@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.multi_device import (
+from flagquantum.qec._surgery.accelerators.multi_device import (
     _DeviceGroup,
     _validate_devices,
     _Worker,
@@ -127,9 +127,9 @@ def test_two_device_estimate(pipeline: bool, workers: int) -> None:
 def test_cpu_retries_share_topology_per_group(monkeypatch: pytest.MonkeyPatch) -> None:
     from threading import Barrier
 
-    from flagquantum.qec._surgery.accelerator import _TritonReplay
-    from flagquantum.qec._surgery.multi_device import _device_group
-    from flagquantum.qec._surgery.stream import _WindowCache
+    from flagquantum.qec._surgery.accelerators.matching import _TritonReplay
+    from flagquantum.qec._surgery.accelerators.multi_device import _device_group
+    from flagquantum.qec._surgery.decoding.stream import _WindowCache
     from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")

@@ -18,10 +18,10 @@ from flagquantum.algorithms.logical_resources import (
 )
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.plan import _BASIS as _BASIS
-from flagquantum.qec._surgery.plan import _DURATIONS as _DURATIONS
-from flagquantum.qec._surgery.plan import _EXPAND as _EXPAND
-from flagquantum.qec._surgery.plan import _lower as _lower
+from flagquantum.qec._surgery.planning.plan import _BASIS as _BASIS
+from flagquantum.qec._surgery.planning.plan import _DURATIONS as _DURATIONS
+from flagquantum.qec._surgery.planning.plan import _EXPAND as _EXPAND
+from flagquantum.qec._surgery.planning.plan import _lower as _lower
 
 
 def _machine(width: int) -> _MachineAssumptions:
@@ -145,13 +145,15 @@ def _compile(
         "steps": steps,
         "frame_convention": "Operand-local x0,z0,... initially zero. one is true. XOR terms in order, & joins factors. Unassigned output bits persist.",
         "scope": "Static logical schedule. Independent auxiliary workspaces, verified Y availability and successful preparation assumed. Timing includes conditional work. Patch routing, extra workspaces, retries and physical failure rates excluded.",
-        "resources": None
-        if report.infeasibility
-        else {
-            "A_states": sum(s["opcode"] == "t" for s in steps),
-            "Y_states_unconditional": sum(s["opcode"] == "s" for s in steps),
-            "Y_states_conditional_max": sum(s["opcode"] == "t" for s in steps),
-        },
+        "resources": (
+            None
+            if report.infeasibility
+            else {
+                "A_states": sum(s["opcode"] == "t" for s in steps),
+                "Y_states_unconditional": sum(s["opcode"] == "s" for s in steps),
+                "Y_states_conditional_max": sum(s["opcode"] == "t" for s in steps),
+            }
+        ),
     }
 
 

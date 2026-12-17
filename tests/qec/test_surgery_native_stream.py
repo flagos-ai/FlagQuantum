@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph
 from flagquantum.qec.dem.graph import DecodingGraphEdge as Edge
 
@@ -122,7 +122,7 @@ def test_packed_vm_prefixes_and_faults(shots):
 
     pytest.importorskip("stim")
     pytest.importorskip("pymatching")
-    from flagquantum.qec._surgery.probe import _Probe, _Program
+    from flagquantum.qec._surgery.decoding.probe import _Probe, _Program
 
     program = _Program.gate("inject", 5, 0.003)
     dense = _Probe(program, shots, 812, 5, 1, Counter())

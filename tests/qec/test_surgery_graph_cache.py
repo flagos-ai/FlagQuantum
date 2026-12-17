@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from flagquantum.qec._surgery import graph_cache, probe
+from flagquantum.qec._surgery.cache import graph_cache
+from flagquantum.qec._surgery.decoding import probe
 
 pytestmark = pytest.mark.unit
 stim = pytest.importorskip("stim", minversion="1.16")
@@ -98,7 +99,7 @@ def test_restart_and_concurrent_publication(
     code = """
 import sys
 sys.path.insert(0,sys.argv[1])
-from flagquantum.qec._surgery import probe
+from flagquantum.qec._surgery.decoding import probe
 def fail(*args, **kwargs):
     raise AssertionError("unexpected recompile")
 if sys.argv[2] == "read":

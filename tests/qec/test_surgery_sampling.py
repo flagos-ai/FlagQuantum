@@ -8,7 +8,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import sampling, scaling
+from flagquantum.qec._surgery.planning import selection as scaling
+from flagquantum.qec._surgery.sampling import adaptive as sampling
 
 pytestmark = pytest.mark.unit
 

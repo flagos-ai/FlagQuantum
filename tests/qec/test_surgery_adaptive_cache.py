@@ -8,7 +8,8 @@ from threading import Event
 import pytest
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import cache_state, graph_cache, probe
+from flagquantum.qec._surgery.cache import cache_state, graph_cache
+from flagquantum.qec._surgery.decoding import probe
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("stim", minversion="1.16")

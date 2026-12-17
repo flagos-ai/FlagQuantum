@@ -9,10 +9,10 @@ from pathlib import Path
 import flagquantum as fq
 from flagquantum.core.ir import CircuitIR
 from flagquantum.experimental.qec import run_surgery as run
-from flagquantum.qec._surgery.runtime import _apply_window as _apply_window
-from flagquantum.qec._surgery.runtime import _run as _run
-from flagquantum.qec._surgery.runtime import _sample as _sample
-from flagquantum.qec._surgery.runtime import _Supply as _Supply
+from flagquantum.qec._surgery.execution.runtime import _apply_window as _apply_window
+from flagquantum.qec._surgery.execution.runtime import _run as _run
+from flagquantum.qec._surgery.execution.runtime import _sample as _sample
+from flagquantum.qec._surgery.execution.runtime import _Supply as _Supply
 
 
 def main() -> None:

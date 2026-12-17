@@ -9,8 +9,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import preparation
-from flagquantum.qec._surgery.byte_cache import _ByteCache
+from flagquantum.qec._surgery.cache import preparation
+from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
 from tests.qec._surgery_plan import _plan
 
 pytestmark = pytest.mark.unit
@@ -20,8 +20,8 @@ pytest.importorskip("pymatching")
 
 
 def test_four_partition_matches_exhaustive_weighted_subsets() -> None:
-    from flagquantum.qec._surgery.four import _Four, _successors
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.fourth_order import _Four, _successors
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     # Two shortest walks share a prefix and suffix. A selected subset
     # compatible with both must receive its mass just once.
@@ -122,9 +122,9 @@ def test_direct_four_fallback() -> None:
 
 
 def test_eight_partition_matches_all_paths_and_parallel_mechanisms() -> None:
-    from flagquantum.qec._surgery.eight import _transitions
-    from flagquantum.qec._surgery.four import _Four, _successors
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.eight_edge import _transitions
+    from flagquantum.qec._surgery.certification.fourth_order import _Four, _successors
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     # The middle rung works in either orientation. The upper and lower
     # rungs can also be skipped by a subset while still linking its edges.
@@ -239,7 +239,7 @@ def test_split_eight_budget_bounds_and_decoder_ties() -> None:
 
 
 def test_cost_support_mass_matches_weighted_enumeration() -> None:
-    from flagquantum.qec._surgery.four_bound import _support_mass
+    from flagquantum.qec._surgery.certification.four_bound import _support_mass
 
     first = np.array([1, 0, 0, 2, 3, 7, 5, 5, 6, 8, 9, 10])
     weights = np.arange(1, len(first) + 1, dtype=float)
@@ -257,9 +257,9 @@ def test_cost_support_mass_matches_weighted_enumeration() -> None:
 
 
 def test_cost_support_covers_escaping_paths_and_cancellations() -> None:
-    from flagquantum.qec._surgery.eight import _Eight, _transitions
-    from flagquantum.qec._surgery.four_bound import _Support
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.eight_edge import _Eight, _transitions
+    from flagquantum.qec._surgery.certification.four_bound import _Support
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     # Eight columns, each a shortest logical path. The first row
     # joins their physical ports and can reach the cut at detector 42.
@@ -284,7 +284,7 @@ def test_cost_support_covers_escaping_paths_and_cancellations() -> None:
 def test_bound_four_accounting_reference_and_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.qec._surgery import four
+    from flagquantum.qec._surgery.certification import fourth_order as four
 
     plan = _plan(fq.Circuit(1).h(0).h(0), 7)
     opts = dict(noise=1e-6, shots_by_order=(1, 2, 3, 4, 1024, 16), batch_shots=127)
@@ -326,12 +326,15 @@ def test_bound_four_accounting_reference_and_fallback(
 
 
 def test_bound_retains_observed_window_cut_failure() -> None:
-    from flagquantum.qec._surgery.channel import _window
-    from flagquantum.qec._surgery.four import _build_four, _projection
-    from flagquantum.qec._surgery.four_bound import _pairs
-    from flagquantum.qec._surgery.importance import _model
-    from flagquantum.qec._surgery.probe import _Program
-    from flagquantum.qec._surgery.triples import _certify
+    from flagquantum.qec._surgery.certification.four_bound import _pairs
+    from flagquantum.qec._surgery.certification.fourth_order import (
+        _build_four,
+        _projection,
+    )
+    from flagquantum.qec._surgery.certification.triples import _certify
+    from flagquantum.qec._surgery.decoding.channel import _window
+    from flagquantum.qec._surgery.decoding.probe import _Program
+    from flagquantum.qec._surgery.sampling.importance import _model
 
     program = _Program(_window(1, (("h", (0,)), ("h", (0,))), 7, 1e-6), 1e-6)
     model = _model(program)
@@ -359,9 +362,9 @@ def test_bound_retains_observed_window_cut_failure() -> None:
 
 
 def test_five_exhaustive_partition_and_conditional_draws() -> None:
-    from flagquantum.qec._surgery.five import _Five
-    from flagquantum.qec._surgery.four import _Four, _successors
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.fifth_order import _Five
+    from flagquantum.qec._surgery.certification.fourth_order import _Four, _successors
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     # Either orientation of the middle edge is legal. Completions can
     # share five selected edges, with parallel and invisible mechanisms.

@@ -9,8 +9,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import preparation
-from flagquantum.qec._surgery.byte_cache import _ByteCache
+from flagquantum.qec._surgery.cache import preparation
+from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
 from tests.qec._surgery_plan import _plan
 
 pytestmark = pytest.mark.unit
@@ -23,9 +23,9 @@ pytest.importorskip("pymatching")
 def test_anchor_weight_silent_syndromes_and_conditional_sampling(
     paired: bool, direct: bool
 ) -> None:
-    from flagquantum.qec._surgery.eight import _Eight, _transitions
-    from flagquantum.qec._surgery.four_anchor import _Anchor
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.eight_edge import _Eight, _transitions
+    from flagquantum.qec._surgery.certification.four_anchor import _Anchor
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     # Two logical paths, one sideways edge, parallel mechanisms and a
     # silent pair of starts that need not lie on a common logical path.
@@ -104,9 +104,9 @@ def test_anchor_weight_silent_syndromes_and_conditional_sampling(
 
 @pytest.mark.parametrize("paired", [False, True])
 def test_anchor_retains_paths_from_earlier_correction_windows(paired: bool) -> None:
-    from flagquantum.qec._surgery.eight import _Eight, _transitions
-    from flagquantum.qec._surgery.four_anchor import _Anchor
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.eight_edge import _Eight, _transitions
+    from flagquantum.qec._surgery.certification.four_anchor import _Anchor
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     edges = []
     for i in range(8):
@@ -217,7 +217,7 @@ def test_paired_four_partition_and_checkpoint(tmp_path: Path) -> None:
 def test_conditional_four_checkpoint_and_bounded_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from flagquantum.qec._surgery import four_anchor, four_direct
+    from flagquantum.qec._surgery.certification import four_anchor, four_direct
 
     plan = _plan(fq.Circuit(1).h(0).h(0), 7)
     opts = dict(
@@ -260,8 +260,8 @@ def test_conditional_four_checkpoint_and_bounded_fallback(
 
 
 def test_eight_cost_proof_retains_ties_escapes_and_silent_starts() -> None:
-    from flagquantum.qec._surgery.eight_bound import _Proof
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.eight_bound import _Proof
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     # Parallel seven-step chains with a sideways connector at level three.
     edges = []
@@ -287,9 +287,9 @@ def test_eight_cost_proof_retains_ties_escapes_and_silent_starts() -> None:
 def test_eight_weighted_residual_and_enumeration_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.qec._surgery import eight_bound
-    from flagquantum.qec._surgery.eight import _Eight, _transitions
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification import eight_bound
+    from flagquantum.qec._surgery.certification.eight_edge import _Eight, _transitions
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     edges = [
         (0, _START),
@@ -383,8 +383,12 @@ def test_bound_eight_transfers_only_proven_mass_and_preserves_replays() -> None:
 
 
 def test_eight_expansion_preserves_order_across_block_boundary() -> None:
-    from flagquantum.qec._surgery.eight import _Eight
-    from flagquantum.qec._surgery.eight_bound import _cdf, _products, _words
+    from flagquantum.qec._surgery.certification.eight_bound import (
+        _cdf,
+        _products,
+        _words,
+    )
+    from flagquantum.qec._surgery.certification.eight_edge import _Eight
 
     # Each of four positions accepts 17 distinct edges. The last block
     # boundary splits the children of a single three-edge prefix.
@@ -408,8 +412,8 @@ def test_eight_expansion_preserves_order_across_block_boundary() -> None:
 
 
 def test_eight_unique_earliest_detector_for_every_tie_pattern() -> None:
-    from flagquantum.qec._surgery.eight_bound import _Proof
-    from flagquantum.qec._surgery.paths import _END, _START
+    from flagquantum.qec._surgery.certification.eight_bound import _Proof
+    from flagquantum.qec._surgery.sampling.paths import _END, _START
 
     edges = [(0, _START), *((i, i + 1) for i in range(5)), (5, _END)]
     costs = np.ones(len(edges))

@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from flagquantum.qec._surgery import graph_cache, probe, template_cache
+from flagquantum.qec._surgery.cache import graph_cache, template_cache
+from flagquantum.qec._surgery.decoding import probe
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("stim", minversion="1.16")
@@ -114,7 +115,7 @@ def test_independent_gate_processes(tmp_path: Path) -> None:
     code = """
 import sys
 sys.path.insert(0,sys.argv[1])
-from flagquantum.qec._surgery import probe
+from flagquantum.qec._surgery.decoding import probe
 def build():
     if sys.argv[2] == "read":
         raise AssertionError("recompiled")

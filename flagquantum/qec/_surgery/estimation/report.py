@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 
 from flagquantum.qec._surgery._types import _Row
-from flagquantum.qec._surgery.directed_sampling import _STREAM
+from flagquantum.qec._surgery.accelerators.multi_device import _DeviceGroup
+from flagquantum.qec._surgery.certification.four_anchor import _Anchor
 from flagquantum.qec._surgery.estimation.config import _Options
 from flagquantum.qec._surgery.estimation.records import (
     _Devices,
@@ -13,8 +14,7 @@ from flagquantum.qec._surgery.estimation.records import (
     _Outcome,
     _Problem,
 )
-from flagquantum.qec._surgery.four_anchor import _Anchor
-from flagquantum.qec._surgery.multi_device import _DeviceGroup
+from flagquantum.qec._surgery.sampling.directed_sampling import _STREAM
 
 
 def _device_info(

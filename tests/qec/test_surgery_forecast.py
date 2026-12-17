@@ -5,7 +5,7 @@ import json
 import pytest
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery.sequential import _tilt_grid, _tilted_sequence
+from flagquantum.qec._surgery.estimation.sequential import _tilt_grid, _tilted_sequence
 from tests.qec.test_surgery_checkpoint import _options, _plan
 
 pytestmark = pytest.mark.unit
@@ -96,7 +96,7 @@ def test_bad_speed(speed):
 def test_legacy_resume_adds_forecast_metadata(tmp_path):
     import hashlib
 
-    from flagquantum.qec._surgery.checkpoint import _encode
+    from flagquantum.qec._surgery.estimation.checkpoint import _encode
 
     path = tmp_path / "legacy.json"
     opts = dict(_options(), checkpoint=path)

@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from flagquantum.qec._surgery import graph_cache as disk
-from flagquantum.qec._surgery.probe import _Probe, _Program
+from flagquantum.qec._surgery.cache import graph_cache as disk
+from flagquantum.qec._surgery.decoding.probe import _Probe, _Program
 
 pytestmark = pytest.mark.unit
 stim = pytest.importorskip("stim", minversion="1.16")

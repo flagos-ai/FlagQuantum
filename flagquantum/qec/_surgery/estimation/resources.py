@@ -11,13 +11,13 @@ import torch
 from flagquantum.compute.local.pytorch import cuda_device
 from flagquantum.compute.local.registry import get_platform_runtime
 from flagquantum.qec._surgery._types import _Row
-from flagquantum.qec._surgery.checkpoint import _Checkpoint
-from flagquantum.qec._surgery.device_sampling import _DeviceSampler
-from flagquantum.qec._surgery.directed_sampling import _STREAM
+from flagquantum.qec._surgery.accelerators.device_sampling import _DeviceSampler
+from flagquantum.qec._surgery.accelerators.scheduling import _select
+from flagquantum.qec._surgery.estimation.checkpoint import _Checkpoint
 from flagquantum.qec._surgery.estimation.config import _Options
 from flagquantum.qec._surgery.estimation.records import _Devices, _Laws, _Problem
-from flagquantum.qec._surgery.sampling import _validate_budget
-from flagquantum.qec._surgery.scheduling import _select
+from flagquantum.qec._surgery.sampling.adaptive import _validate_budget
+from flagquantum.qec._surgery.sampling.directed_sampling import _STREAM
 
 
 def _samplers(
@@ -55,7 +55,9 @@ def _samplers(
         )
         sampler_type = _DeviceSampler
         if options.sampling_kernel == "triton":
-            from flagquantum.qec._surgery.triton_sampling import _TritonSampler
+            from flagquantum.qec._surgery.accelerators.triton_sampling import (
+                _TritonSampler,
+            )
 
             sampler_type = _TritonSampler
         if options.decoder_devices is None:

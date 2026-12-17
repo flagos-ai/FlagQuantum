@@ -12,7 +12,7 @@ from flagquantum.experimental.qec import (
     run_surgery_vm,
     select_surgery_distance,
 )
-from flagquantum.qec._surgery.controller import _Timing
+from flagquantum.qec._surgery.execution.controller import _Timing
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("stim", minversion="1.16")

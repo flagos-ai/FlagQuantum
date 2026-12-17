@@ -9,7 +9,7 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental.qec import optimize_surgery, run_surgery
-from flagquantum.qec._surgery.optimizer import _lower_bound
+from flagquantum.qec._surgery.planning.optimizer import _lower_bound
 
 pytestmark = pytest.mark.unit
 

@@ -11,8 +11,8 @@ from typing import Any
 import torch
 
 from examples.qec.surgery_benchmark import _cases, _links
-from flagquantum.qec._surgery.runtime import _run
-from flagquantum.qec._surgery.transport import _Hardware
+from flagquantum.qec._surgery.execution.runtime import _run
+from flagquantum.qec._surgery.planning.transport import _Hardware
 from flagquantum.simulation.unitary import get_unitary
 
 _MODES = (

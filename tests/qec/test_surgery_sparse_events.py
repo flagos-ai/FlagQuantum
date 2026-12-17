@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph
 from flagquantum.qec.dem.graph import DecodingGraphEdge as Edge
 
@@ -82,7 +82,7 @@ def test_mixed_sparse_packet_and_dense_against_reference(shots):
     pytest.importorskip("stim")
     pytest.importorskip("pymatching")
     from examples.qec.surgery_throughput import _inputs
-    from flagquantum.qec._surgery.probe import _Program
+    from flagquantum.qec._surgery.decoding.probe import _Program
 
     p = _Program.gate("inject", 5, 0.003)
     rows = _inputs(p, shots, 2304)

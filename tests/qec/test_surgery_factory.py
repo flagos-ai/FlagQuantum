@@ -12,7 +12,8 @@ from flagquantum.experimental.qec import (
     run_surgery_vm,
     select_surgery_distance,
 )
-from flagquantum.qec._surgery import factory, scaling
+from flagquantum.qec._surgery.execution import factory
+from flagquantum.qec._surgery.planning import selection as scaling
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("stim", minversion="1.16")

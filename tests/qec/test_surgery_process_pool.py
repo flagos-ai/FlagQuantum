@@ -11,8 +11,8 @@ import pytest
 import torch
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import process_pool
-from flagquantum.qec._surgery.multi_device import (
+from flagquantum.qec._surgery.accelerators import process_pool
+from flagquantum.qec._surgery.accelerators.multi_device import (
     _DeviceGroup,
     _process_rank,
     _Rank,
@@ -376,7 +376,7 @@ def test_dynamic_ranges(monkeypatch):
     [(1, 32, 32, 64, 512), (1, 32, 32, 64, 256, 256), (1, 32, 32, 64, 256, 128, 128)],
 )
 def test_tail_rejected_before_certificate_or_sampling(monkeypatch, budget):
-    from flagquantum.qec._surgery import strata
+    from flagquantum.qec._surgery.estimation import strata
     from tests.qec.test_surgery_checkpoint import _plan
 
     def forbidden(*args, **kwargs):

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery.sequential import (
+from flagquantum.qec._surgery.estimation.sequential import (
     _tilt_costs,
     _tilt_grid,
     _tilted_sequence,

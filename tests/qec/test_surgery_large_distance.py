@@ -11,8 +11,8 @@ from flagquantum.experimental.qec import (
     optimize_surgery_resources,
     run_surgery_vm,
 )
-from flagquantum.qec._surgery import probe
-from flagquantum.qec._surgery.channel import _channel
+from flagquantum.qec._surgery.decoding import probe
+from flagquantum.qec._surgery.decoding.channel import _channel
 
 stim = pytest.importorskip("stim", minversion="1.16")
 pytest.importorskip("pymatching")

@@ -11,7 +11,10 @@ import torch
 
 from flagquantum.compute.local import registry
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.effect_lookup import _device_lookup, _effect_lookup
+from flagquantum.qec._surgery.accelerators.effect_lookup import (
+    _device_lookup,
+    _effect_lookup,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -36,7 +39,7 @@ def test_effect_bytes(device: str) -> None:
 
 
 def test_no_implicit_flagos_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    from flagquantum.qec._surgery.accelerator import _FlagOSReplay
+    from flagquantum.qec._surgery.accelerators.matching import _FlagOSReplay
     from tests.qec.test_surgery_triton import _square
 
     def unavailable(device: str) -> None:
@@ -174,8 +177,8 @@ def test_flagos_kernel() -> None:
     _check_device(registry.resolve_platform_device("flagos"))
 
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery.accelerator import _FlagOSReplay
-    from flagquantum.qec._surgery.stream import _Stream
+    from flagquantum.qec._surgery.accelerators.matching import _FlagOSReplay
+    from flagquantum.qec._surgery.decoding.stream import _Stream
     from tests.qec.test_surgery_triton import _square
 
     graph = _square()

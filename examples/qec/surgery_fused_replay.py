@@ -11,7 +11,7 @@ from time import perf_counter_ns
 
 import numpy as np
 
-from flagquantum.qec._surgery.probe import _Probe, _Program
+from flagquantum.qec._surgery.decoding.probe import _Probe, _Program
 
 
 def _measure(distance: int, shots: int, samples: int, warmup: int, seed: int) -> dict:

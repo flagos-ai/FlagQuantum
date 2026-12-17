@@ -10,7 +10,7 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import strata
+from flagquantum.qec._surgery.estimation import strata
 from flagquantum.qec._surgery.estimation.orders import _pair_indices, _pair_starts
 from tests.qec._surgery_plan import _plan
 
@@ -215,7 +215,7 @@ def test_full_distance_three_pairs() -> None:
 
 
 def test_odd_projection_partition() -> None:
-    from flagquantum.qec._surgery.triples import _groups
+    from flagquantum.qec._surgery.certification.triples import _groups
 
     sizes = [1, 2, 3, 5]
     labels = [0] * 4 + [1 << i for i, m in enumerate(sizes) for _ in range(m)]
@@ -229,9 +229,9 @@ def test_odd_projection_partition() -> None:
 def test_certified_chain_matches_every_triple(backend: str) -> None:
     if backend == "native":
         pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery.probe import _Program
-    from flagquantum.qec._surgery.stream import _Stream
-    from flagquantum.qec._surgery.triples import _certify, _project
+    from flagquantum.qec._surgery.certification.triples import _certify, _project
+    from flagquantum.qec._surgery.decoding.probe import _Program
+    from flagquantum.qec._surgery.decoding.stream import _Stream
     from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
     graph = DecodingGraph(

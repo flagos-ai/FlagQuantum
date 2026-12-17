@@ -9,8 +9,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import importance as imp
-from flagquantum.qec._surgery.paths import _END, _START, _Count, _shortest
+from flagquantum.qec._surgery.sampling import importance as imp
+from flagquantum.qec._surgery.sampling.paths import _END, _START, _Count, _shortest
 
 pytestmark = pytest.mark.unit
 stim = pytest.importorskip("stim", minversion="1.16")
@@ -84,7 +84,7 @@ def test_fixed_count_distribution():
 
 def test_ninth_order_conditional_masks_and_overflow() -> None:
     """Resolve a rare ninth-order event across two bytes without losing the tail."""
-    from flagquantum.qec._surgery.strata import _masses
+    from flagquantum.qec._surgery.estimation.strata import _masses
 
     p = np.zeros(16)
     active = [0, 1, 2, 4, 6, 7, 8, 10, 11, 13, 15]

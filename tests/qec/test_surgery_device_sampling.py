@@ -8,9 +8,15 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from flagquantum.qec._surgery import cache, device_sampling, strata, strata_execution
-from flagquantum.qec._surgery.device_sampling import _DeviceSampler, _select
-from flagquantum.qec._surgery.paths import _Count
+from flagquantum.qec._surgery.accelerators import device_sampling
+from flagquantum.qec._surgery.accelerators.device_sampling import (
+    _DeviceSampler,
+    _select,
+)
+from flagquantum.qec._surgery.cache import management as cache
+from flagquantum.qec._surgery.estimation import replay as strata_execution
+from flagquantum.qec._surgery.estimation import strata
+from flagquantum.qec._surgery.sampling.paths import _Count
 
 pytestmark = pytest.mark.unit
 
@@ -70,8 +76,8 @@ def test_tensor_law(monkeypatch):
         laws.append(law)
         return law
 
-    from flagquantum.qec._surgery import preparation
-    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from flagquantum.qec._surgery.cache import preparation
+    from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
 
     monkeypatch.setattr(preparation, "_preparations", _ByteCache())
     monkeypatch.setattr(strata, "_build_five", capture)
@@ -145,7 +151,7 @@ def test_wide_device_replay(d: int, monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
-    from flagquantum.qec._surgery.wide_sampling import _WideLaw
+    from flagquantum.qec._surgery.sampling.wide_sampling import _WideLaw
     from tests.qec.test_surgery_checkpoint import _plan
 
     k = (d + 1) // 2
@@ -365,7 +371,10 @@ def test_stable_device_groups_and_compaction():
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     triton = pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_sampling import _compact, _TritonSampler
+    from flagquantum.qec._surgery.accelerators.triton_sampling import (
+        _compact,
+        _TritonSampler,
+    )
 
     for values in ([2], [0, 0, 0], [2, 0, 2, 0], [1, 2, 0, 1, 2] * 53):
         kind = torch.tensor(values, device="cuda")
@@ -391,7 +400,7 @@ def test_sampling_table_lifetime(monkeypatch):
         pytest.skip("requires CUDA")
     from types import SimpleNamespace
 
-    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
 
     store = _ByteCache(limit=1)
     monkeypatch.setattr(device_sampling, "_sampling_tables", store)
@@ -548,7 +557,7 @@ def test_fused_effect_packing():
     pytest.importorskip("triton")
     from types import SimpleNamespace
 
-    from flagquantum.qec._surgery.triton_sampling import _TritonSampler
+    from flagquantum.qec._surgery.accelerators.triton_sampling import _TritonSampler
 
     for width in (1, 91, 513):
         effects = (
@@ -569,7 +578,7 @@ def test_grouped_rejection_preserves_rng_and_tail(accepted):
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery.triton_sampling import _TritonSampler
+    from flagquantum.qec._surgery.accelerators.triton_sampling import _TritonSampler
 
     class Scripted(_TritonSampler):
         def __init__(self):
@@ -602,7 +611,7 @@ def test_grouped_rejection_preserves_rng_and_tail(accepted):
 
 @pytest.mark.parametrize("order", [6, 7])
 def test_suffix_matches_host_inverse_cdf(order: int) -> None:
-    from flagquantum.qec._surgery.paths import _Count
+    from flagquantum.qec._surgery.sampling.paths import _Count
 
     p = np.array(
         [0, 0.2, 0.001, 0, 0.9, 0.1, 0.3, 0, 0.4, 0.05, 0.8, 0.2, 0.01, 0, 0, 0]
@@ -680,8 +689,8 @@ def test_six_partition_matches_enumeration():
 
 @pytest.mark.parametrize("refine", [True, "pair"])
 def test_anchor_tensor_ownership(monkeypatch, refine):
-    from flagquantum.qec._surgery import preparation
-    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from flagquantum.qec._surgery.cache import preparation
+    from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
     from tests.qec.test_surgery_checkpoint import _plan
 
     laws = []

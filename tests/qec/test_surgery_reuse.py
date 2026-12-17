@@ -13,8 +13,8 @@ from flagquantum.experimental.qec import (
     optimize_surgery_resources,
     run_surgery_vm,
 )
-from flagquantum.qec._surgery import continuous
-from flagquantum.qec._surgery.probe import _Probe, _Program, _ProgramCache
+from flagquantum.qec._surgery.decoding.probe import _Probe, _Program, _ProgramCache
+from flagquantum.qec._surgery.execution import continuous
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("stim", minversion="1.16")

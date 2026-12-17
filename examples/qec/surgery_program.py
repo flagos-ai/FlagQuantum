@@ -12,7 +12,7 @@ from examples.qec.surgery_distance import _decode
 from examples.qec.surgery_plan import _lower
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.program import _Register as _Register
+from flagquantum.qec._surgery.execution.program import _Register as _Register
 
 if TYPE_CHECKING:
     import stim

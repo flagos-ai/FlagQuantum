@@ -8,7 +8,7 @@ from functools import lru_cache
 import torch
 
 from examples.qec.surgery_injection import _instrument, _magic, _Pauli
-from flagquantum.qec._surgery.feedback import _factory_state as _factory_state
+from flagquantum.qec._surgery.execution.feedback import _factory_state as _factory_state
 from flagquantum.qec.resources.fifteen_to_one import FifteenToOneFactory
 
 

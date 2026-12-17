@@ -12,10 +12,10 @@ import numpy as np
 import pytest
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import cache_state, eight_cache, eight_disk
-from flagquantum.qec._surgery.eight import _Eight, _transitions
-from flagquantum.qec._surgery.eight_cache import _ProofCache
-from flagquantum.qec._surgery.paths import _END, _START
+from flagquantum.qec._surgery.cache import cache_state, eight_cache, eight_disk
+from flagquantum.qec._surgery.cache.eight_cache import _ProofCache
+from flagquantum.qec._surgery.certification.eight_edge import _Eight, _transitions
+from flagquantum.qec._surgery.sampling.paths import _END, _START
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 pytestmark = pytest.mark.unit

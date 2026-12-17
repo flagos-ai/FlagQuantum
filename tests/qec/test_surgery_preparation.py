@@ -12,8 +12,9 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import preparation, strata
-from flagquantum.qec._surgery.preparation import _preparations, _storage
+from flagquantum.qec._surgery.cache import preparation
+from flagquantum.qec._surgery.cache.preparation import _preparations, _storage
+from flagquantum.qec._surgery.estimation import strata
 
 pytestmark = pytest.mark.unit
 

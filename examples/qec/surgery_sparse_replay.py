@@ -12,8 +12,8 @@ from time import perf_counter_ns
 import numpy as np
 
 from examples.qec.surgery_throughput import _inputs
-from flagquantum.qec._surgery.probe import _Program
-from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.decoding.probe import _Program
+from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
 
 
 def _measure(

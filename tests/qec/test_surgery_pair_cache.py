@@ -14,8 +14,14 @@ import numpy as np
 import torch
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import accelerator, cache, cache_state
-from flagquantum.qec._surgery.pair_cache import _DeviceTables, _PairCache, _TableKey
+from flagquantum.qec._surgery.accelerators import matching as accelerator
+from flagquantum.qec._surgery.cache import cache_state
+from flagquantum.qec._surgery.cache import management as cache
+from flagquantum.qec._surgery.cache.pair_cache import (
+    _DeviceTables,
+    _PairCache,
+    _TableKey,
+)
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 pytestmark = pytest.mark.unit
@@ -115,7 +121,7 @@ def test_invalidation_during_build(fail: bool) -> None:
 def test_cross_replay_reuse_and_release(
     device: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from flagquantum.qec._surgery.metal import _MetalReplay
+    from flagquantum.qec._surgery.accelerators.metal import _MetalReplay
 
     if device == "mps" and (
         not torch.backends.mps.is_available()
@@ -169,7 +175,7 @@ def test_count_mask_is_charged_to_matching_table_budget() -> None:
 def test_decision_table_retention_and_generation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
 
     store: _ByteCache[_DeviceTables] = _ByteCache(limit=3, budget=2 * _value().size)
     monkeypatch.setattr(cache, "_decision_tables", store)
@@ -190,7 +196,7 @@ def test_decision_table_retention_and_generation(
 
 
 def test_final_only_schedule_reuses_tables(monkeypatch: pytest.MonkeyPatch) -> None:
-    from flagquantum.qec._surgery import scheduling
+    from flagquantum.qec._surgery.accelerators import scheduling
 
     class HostReplay(accelerator._TritonReplay):
         def _prepare(self) -> torch.device:

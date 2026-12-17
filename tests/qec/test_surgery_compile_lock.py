@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import cache_state, graph_cache, probe, template_cache
+from flagquantum.qec._surgery.cache import cache_state, graph_cache, template_cache
+from flagquantum.qec._surgery.decoding import probe
 
 pytestmark = [
     pytest.mark.unit,
@@ -22,7 +23,7 @@ _KEY = ("gate", "h", 3, 0.001)
 _OWNER = """
 import os,sys
 sys.path.insert(0,sys.argv[1])
-from flagquantum.qec._surgery import probe
+from flagquantum.qec._surgery.decoding import probe
 
 def pause():
     print("ready",flush=True)

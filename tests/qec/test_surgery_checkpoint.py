@@ -8,8 +8,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery import checkpoint, strata
-from flagquantum.qec._surgery.sequential import _tilt_grid, _tilted_sequence
+from flagquantum.qec._surgery.estimation import checkpoint, strata
+from flagquantum.qec._surgery.estimation.sequential import _tilt_grid, _tilted_sequence
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("stim", minversion="1.16")

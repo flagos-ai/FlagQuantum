@@ -10,10 +10,10 @@ from typing import Any
 from examples.qec.surgery_plan import _compile, _load_machine
 from flagquantum.core.ir import CircuitIR
 from flagquantum.errors import CapabilityError
-from flagquantum.qec._surgery.layout import _Cell as _Cell
-from flagquantum.qec._surgery.layout import _Grid as _Grid
-from flagquantum.qec._surgery.layout import _options as _options
-from flagquantum.qec._surgery.layout import _path as _path
+from flagquantum.qec._surgery.planning.layout import _Cell as _Cell
+from flagquantum.qec._surgery.planning.layout import _Grid as _Grid
+from flagquantum.qec._surgery.planning.layout import _options as _options
+from flagquantum.qec._surgery.planning.layout import _path as _path
 from flagquantum.qec.resources.error_model import SurfaceCodeScheme
 
 

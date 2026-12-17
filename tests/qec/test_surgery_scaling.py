@@ -10,7 +10,7 @@ from flagquantum.experimental.qec import (
     select_surgery_distance,
     validate_surgery_execution,
 )
-from flagquantum.qec._surgery import scaling
+from flagquantum.qec._surgery.planning import selection as scaling
 
 pytestmark = pytest.mark.unit
 

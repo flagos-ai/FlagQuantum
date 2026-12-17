@@ -12,8 +12,8 @@ from flagquantum.experimental.qec import (
     run_surgery_vm,
     select_surgery_distance,
 )
-from flagquantum.qec._surgery.elastic import _dispatch
-from flagquantum.qec._surgery.pipeline import _Pipeline
+from flagquantum.qec._surgery.execution.elastic import _dispatch
+from flagquantum.qec._surgery.execution.pipeline import _Pipeline
 
 pytestmark = pytest.mark.unit
 pytest.importorskip("stim", minversion="1.16")

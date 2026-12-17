@@ -5,8 +5,8 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from flagquantum.qec._surgery.probe import _Probe, _Program
-from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.decoding.probe import _Probe, _Program
+from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph
 from flagquantum.qec.dem.graph import DecodingGraphEdge as Edge
 

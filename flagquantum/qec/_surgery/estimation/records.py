@@ -10,12 +10,12 @@ import torch
 from numpy.typing import NDArray
 
 from flagquantum.qec._surgery._types import _Row
-from flagquantum.qec._surgery.device_sampling import _DeviceSampler
-from flagquantum.qec._surgery.five import _Five
-from flagquantum.qec._surgery.four import _Four
-from flagquantum.qec._surgery.six import _Six
-from flagquantum.qec._surgery.strata_execution import _Layout
-from flagquantum.qec._surgery.wide_sampling import _WideLaw
+from flagquantum.qec._surgery.accelerators.device_sampling import _DeviceSampler
+from flagquantum.qec._surgery.certification.fifth_order import _Five
+from flagquantum.qec._surgery.certification.fourth_order import _Four
+from flagquantum.qec._surgery.certification.sixth_order import _Six
+from flagquantum.qec._surgery.estimation.replay import _Layout
+from flagquantum.qec._surgery.sampling.wide_sampling import _WideLaw
 from flagquantum.qec.dem.graph import DecodingGraph
 
 

@@ -9,8 +9,8 @@ import pytest
 
 import flagquantum as fq
 from flagquantum.experimental.qec import optimize_surgery_resources as design
-from flagquantum.qec._surgery.design import _channel, _layout
-from flagquantum.qec._surgery.scale import _prepare
+from flagquantum.qec._surgery.planning.design import _channel, _layout
+from flagquantum.qec._surgery.planning.resources import _prepare
 
 pytestmark = pytest.mark.unit
 

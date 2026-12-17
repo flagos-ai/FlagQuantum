@@ -5,9 +5,9 @@ import os
 import pytest
 import torch
 
-from flagquantum.qec._surgery import scheduling
-from flagquantum.qec._surgery.accelerator import _TritonReplay
-from flagquantum.qec._surgery.pair_cache import _pair_tables
+from flagquantum.qec._surgery.accelerators import scheduling
+from flagquantum.qec._surgery.accelerators.matching import _TritonReplay
+from flagquantum.qec._surgery.cache.pair_cache import _pair_tables
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 pytestmark = pytest.mark.unit
@@ -82,7 +82,7 @@ def test_cache_routing_and_native_retry_switch(monkeypatch: pytest.MonkeyPatch) 
     pytest.importorskip("stim", minversion="1.16")
     pytest.importorskip("flagquantum.qec.decoders._sparse_blossom")
     from flagquantum.experimental import qec
-    from flagquantum.qec._surgery.metal import _MetalReplay
+    from flagquantum.qec._surgery.accelerators.metal import _MetalReplay
     from tests.qec.test_surgery_checkpoint import _plan
 
     plan = _plan(distance=7, gates=2)

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from flagquantum.qec._surgery.stream import _Stream, _WindowCache
+from flagquantum.qec._surgery.decoding.stream import _Stream, _WindowCache
 from flagquantum.qec.dem.graph import DecodingGraph, DecodingGraphEdge
 
 pytestmark = pytest.mark.unit
@@ -276,8 +276,8 @@ def test_native_parallel_shards_have_private_handles_and_order(
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier, get_ident
 
-    from flagquantum.qec._surgery.probe import _Program
-    from flagquantum.qec._surgery.strata_execution import _Replay
+    from flagquantum.qec._surgery.decoding.probe import _Program
+    from flagquantum.qec._surgery.estimation.replay import _Replay
 
     graph = DecodingGraph(
         7, 2, tuple(DecodingGraphEdge((i, 7), 0.01, (i % 2,)) for i in range(7))

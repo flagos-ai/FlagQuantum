@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from flagquantum.qec._surgery.distance import _Check as _Check
-from flagquantum.qec._surgery.distance import _decoded_batches as _decoded_batches
-from flagquantum.qec._surgery.distance import _extractor as _extractor
-from flagquantum.qec._surgery.distance import _geometry as _geometry
+from flagquantum.qec._surgery.decoding.distance import _Check as _Check
+from flagquantum.qec._surgery.decoding.distance import (
+    _decoded_batches as _decoded_batches,
+)
+from flagquantum.qec._surgery.decoding.distance import _extractor as _extractor
+from flagquantum.qec._surgery.decoding.distance import _geometry as _geometry
 
 if TYPE_CHECKING:
     import stim

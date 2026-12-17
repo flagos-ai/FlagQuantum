@@ -7,10 +7,10 @@ import pytest
 import torch
 from numpy.typing import NDArray
 
-from flagquantum.qec._surgery import strata
-from flagquantum.qec._surgery.accelerator import _TritonReplay
-from flagquantum.qec._surgery.graph_cache import _NativeGraph
-from flagquantum.qec._surgery.stream import _Stream
+from flagquantum.qec._surgery.accelerators.matching import _TritonReplay
+from flagquantum.qec._surgery.cache.graph_cache import _NativeGraph
+from flagquantum.qec._surgery.decoding.stream import _Stream
+from flagquantum.qec._surgery.estimation import strata
 from flagquantum.qec.dem.graph import DecodingGraph
 
 pytestmark = pytest.mark.unit
@@ -62,8 +62,8 @@ def test_wide_tie_uses_original_graph_then_cached_bit(
     if not torch.cuda.is_available() or os.getenv("TRITON_INTERPRET") == "1":
         pytest.skip("requires CUDA or ROCm")
     pytest.importorskip("triton")
-    from flagquantum.qec._surgery import accelerator
-    from flagquantum.qec._surgery.byte_cache import _ByteCache
+    from flagquantum.qec._surgery.accelerators import matching as accelerator
+    from flagquantum.qec._surgery.cache.byte_cache import _ByteCache
 
     monkeypatch.setattr(accelerator, "_decision_tables", _ByteCache())
     graph, widths, events = lane

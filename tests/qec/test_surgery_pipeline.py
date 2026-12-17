@@ -13,10 +13,10 @@ from flagquantum.experimental.qec import (
     run_surgery_vm,
     select_surgery_distance,
 )
-from flagquantum.qec._surgery.factory import _sample_factory
-from flagquantum.qec._surgery.feedback import _distill
-from flagquantum.qec._surgery.pipeline import _WORDS, _outcomes
-from flagquantum.qec._surgery.scaling import _interval
+from flagquantum.qec._surgery.execution.factory import _sample_factory
+from flagquantum.qec._surgery.execution.feedback import _distill
+from flagquantum.qec._surgery.execution.pipeline import _WORDS, _outcomes
+from flagquantum.qec._surgery.planning.selection import _interval
 
 pytestmark = pytest.mark.unit
 

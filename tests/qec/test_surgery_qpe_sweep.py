@@ -6,9 +6,9 @@ import pytest
 
 from examples.qec.surgery_benchmark import _links
 from examples.qec.surgery_qpe_sweep import _contrast, _summarize, _trial
-from flagquantum.qec._surgery.channel import _window
-from flagquantum.qec._surgery.program import _Register
-from flagquantum.qec._surgery.transport import _Hardware, _relocate, _transfer
+from flagquantum.qec._surgery.decoding.channel import _window
+from flagquantum.qec._surgery.execution.program import _Register
+from flagquantum.qec._surgery.planning.transport import _Hardware, _relocate, _transfer
 
 stim = pytest.importorskip("stim", minversion="1.16")
 pytestmark = pytest.mark.unit
@@ -100,7 +100,7 @@ def test_contrast_units_and_order() -> None:
 def test_factory_output_preserves_retries_and_injection_noise() -> None:
     pytest.importorskip("pymatching")
     import flagquantum as fq
-    from flagquantum.qec._surgery.runtime import _run
+    from flagquantum.qec._surgery.execution.runtime import _run
 
     def trial(ideal: bool):
         return _run(

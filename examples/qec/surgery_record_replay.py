@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from flagquantum.qec._surgery.probe import _Program
-from flagquantum.qec._surgery.stream import _read_individual_rows, _Stream
+from flagquantum.qec._surgery.decoding.probe import _Program
+from flagquantum.qec._surgery.decoding.stream import _read_individual_rows, _Stream
 
 if TYPE_CHECKING:
     import stim

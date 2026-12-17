@@ -10,7 +10,7 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from flagquantum.experimental import qec
-from flagquantum.qec._surgery.directed_sampling import _draw_batches
+from flagquantum.qec._surgery.sampling.directed_sampling import _draw_batches
 
 pytestmark = pytest.mark.unit
 

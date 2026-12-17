@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from flagquantum.qec._surgery.probe import _Probe, _Program, _round_text
+from flagquantum.qec._surgery.decoding.probe import _Probe, _Program, _round_text
 
 pytestmark = pytest.mark.unit
 stim = pytest.importorskip("stim", minversion="1.16")
