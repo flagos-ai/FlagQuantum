@@ -481,6 +481,47 @@ def test_traffic_budget_keeps_wire_order_and_reduces_bytes(seed, monkeypatch):
     assert after == _check(ir, 8)
 
 
+@pytest.mark.parametrize("seed", [170, 9527])
+def test_joint_slot_retry_limits_peer_sends(seed, monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        cuts,
+        multirank,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_WIDE_SECTORS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+    rng = Random(seed)
+    circuit = fq.Circuit(28)
+    layers = 21 if seed == 9527 else rng.randint(18, 24)
+    for _ in range(layers):
+        for w in rng.sample(range(28), 28):
+            circuit.ry(w, rng.random())
+        count = 17 if seed == 9527 else rng.randint(9, 28)
+        for _ in range(count):
+            circuit.cx(*rng.sample(range(28), 2))
+    ir = circuit.to_ir()
+    # Widening a sector alone cannot change the number of bytes sent.
+    with monkeypatch.context() as scope:
+        scope.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "0")
+        before = _check(ir, 8)
+    after = _check(ir, 8)
+    model = ShardCost(25)
+    sent, cost = multirank._traffic(before, model)
+    payload, estimate = multirank._traffic(after, model)
+    assert cuts._messages(after, model) <= cuts._messages(before, model)
+    if seed == 9527:
+        # The cheaper route would split more sectors across both halves.
+        assert payload == sent
+    else:
+        assert payload < sent and estimate < cost
+    assert _check(ir, 8) == after
+
+
 @pytest.mark.parametrize("bits", [2, 3])
 def test_joint_slot_placement_preserves_direct_boundaries(bits, monkeypatch):
     from itertools import groupby

@@ -489,6 +489,13 @@ tries wider sectors on eight. Explicit `FQ_STATEVECTOR_WIDE_SECTORS`
 settings take precedence. The policy is opt-in. An unset joint slot
 switch keeps the original placement.
 
+On eight workers with joint slots and wide sectors enabled, the planner
+can retry a rejected lower-traffic route by delaying gates within their
+local residency. It keeps the same exchange cost for that route and
+requires a lower combined estimate including local fusion. It rejects
+routes with more estimated peer sends before slot placement. This retry
+does not replace a winner from the original traffic search.
+
 For the same automatic layouts, `FQ_STATEVECTOR_WIDE_SECTORS=1` tries
 to keep the five lowest address bits out of exchanges. It moves those
 axes only to unused local slots outside the direct prefix, after any

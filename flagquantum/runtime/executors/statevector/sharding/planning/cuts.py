@@ -10,7 +10,7 @@ from itertools import combinations, groupby
 from typing import TYPE_CHECKING
 
 from ...environment import get_bool
-from .multirank import _advance, _geometry, _path, _State, _traffic
+from .multirank import _advance, _geometry, _path, _slot_policy, _State, _traffic
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
@@ -399,6 +399,23 @@ def choose(
     return path, prior
 
 
+def _messages(plan: PersistentStatevectorLayoutPlan, model: ShardCost) -> int:
+    """Estimate peer sends before slot placement on replay-sized shards."""
+    from ..communication.topology import joint_boundary
+
+    pipeline = get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+    total = 0
+    for _, swaps in groupby(plan.swaps, key=lambda x: x.before_instruction):
+        boundary = tuple(swaps)
+        if joint_boundary(model, plan.rank_bits, boundary) is None:
+            total += len(boundary)
+            continue
+        # With the high axis free, both halves visit every peer.
+        split = pipeline and all(x.local_physical_qubit != 0 for x in boundary)
+        total += ((1 << len(boundary)) - 1) * (2 if split else 1)
+    return total
+
+
 def reduce_traffic(
     ir: CircuitIR,
     graph: _Dependencies,
@@ -419,6 +436,8 @@ def reduce_traffic(
         return path, prior
     replay = replace(model, local_replay=True)
     best = None
+    incumbent = path
+    finalists = []
     routes = [_path(state) for state in _routes(graph, budget, by_traffic=True)]
     routes.extend(_reverse_routes(graph, budget, by_traffic=True))
     for route in routes:
@@ -428,6 +447,7 @@ def reduce_traffic(
         payload, cost = _traffic(geometry[1], model)
         if payload >= sent or cost >= communication:
             continue
+        finalists.append((route, geometry, cost))
         if best is None:
             best = (
                 communication
@@ -437,4 +457,17 @@ def reduce_traffic(
         score = cost + _local_cost(ir, route, geometry, replay)
         if score < best:
             path, prior, best = route, geometry, score
+    # Before discarding a lower-traffic cut, check whether delaying local
+    # gates restores fusion. Preserve any winner from the original search.
+    if best is not None and path is incumbent and all(_slot_policy(3)):
+        messages = _messages(prior[1], model)
+        for route, geometry, cost in finalists:
+            if _messages(geometry[1], model) > messages:
+                continue
+            delayed, placed = retime(ir, route, geometry, model)
+            if delayed is route:
+                continue
+            score = cost + _local_cost(ir, delayed, placed, replay)
+            if score < best:
+                path, prior, best = delayed, placed, score
     return path, prior
