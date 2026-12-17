@@ -461,19 +461,22 @@ def test_dense_quadratic_xor_at_word_budget(expr):
 
 
 @pytest.mark.parametrize(
-    "bits,width,expr",
+    "bits,width,expr,cx_limit",
     [
-        (16, 36, "3*y+6+7*x*y+6*x+3*x*x"),
-        (32, 68, "3*x*x+3*x*y+4*y*y+3*x+2*y+9"),
+        (16, 36, "3*y+6+7*x*y+6*x+3*x*x", 185_000),
+        (32, 68, "3*x*x+3*x*y+4*y*y+3*x+2*y+9", 340_000),
     ],
 )
-def test_borrowed_rows_at_word_budget(bits, width, expr):
+def test_borrowed_rows_at_word_budget(bits, width, expr, cx_limit):
     capacity = 3 * bits + width
     candidate, actual, fn = _build(expr, bits, bits, cap=bits, capacity=capacity)
     assert actual == width
     assert candidate is not None
     assert replay_allocation_trace(candidate).peak_workspace <= bits
     assert len(candidate.circuit.instructions) <= 100_000
+    # Exact CX count for level-zero decomposition without routing.
+    costs = {"x": 0, "cx": 1, "ccx": 6}
+    assert sum(costs[g.name] for g in candidate.circuit.instructions) <= cx_limit
     m = (1 << bits) - 1
     for x, y, z in [(0, 0, 1), (m, m - 1, (1 << width) - 1), (m - 2, m, 123)]:
         initial = (((x << bits) | y) << width) | z
