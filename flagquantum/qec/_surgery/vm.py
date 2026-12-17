@@ -421,7 +421,7 @@ def run_surgery_vm(
     mode always uses lanes with up to workers threads. Control mode
     replays ideal branches and frames only. Hybrid mode uses parallel
     histories with stabilizer and bounded MPS components. It returns
-    sample_counts and one_probabilities in wire order.
+    sample_counts and one_probabilities in qubit order.
     Set factory_noise for A supply in hybrid mode. Set pooled to
     dispatch accepted outputs across lanes at fixed batch deadlines.
     Elastic execution pools across batches and retimes independent gates.

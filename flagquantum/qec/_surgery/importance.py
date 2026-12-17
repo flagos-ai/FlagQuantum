@@ -419,7 +419,7 @@ def estimate_surgery_importance(
 
     Args:
         plan: Compiled execution plan with ideal resource inputs.
-        expected: Expected bits in wire order, with '*' for ignored wires.
+        expected: Expected bits in qubit order, with '*' for ignored qubits.
         noise: Physical noise defining the target model and decoder.
         odds_multiplier: Single factor, tuple of distinct factors or None for
             automatic selection from the plan's detector error models.
@@ -430,7 +430,7 @@ def estimate_surgery_importance(
         batch_shots: Maximum number of trajectories in each VM call.
         nominal_fraction: Probability of drawing a whole trajectory from the target.
         path_fraction: Share of non-nominal draws using shortest boundary paths
-            and fixed fault counts in one random wire-cycle, in [0, 1).
+            and fixed fault counts in one randomly chosen qubit and cycle, in [0, 1).
             Use "auto" to fit global, walk and count shares on pilot data.
         seed: Root seed for batch and detector sampling.
         confidence: Coverage for a single fixed-budget experiment.

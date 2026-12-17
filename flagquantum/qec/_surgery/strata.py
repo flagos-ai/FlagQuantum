@@ -193,14 +193,14 @@ def estimate_surgery_stratified(
 
     Args:
         plan: Static H, CX and Pauli execution without resource injection.
-        expected: Z output in wire order with optional '*' wildcards.
+        expected: Z output in qubit order with optional '*' wildcards.
         noise: Physical rate used for the target DEM and decoder.
         shots_by_order: Positive budgets from zero faults through the cutoff.
             Enumerate affordable strata when checked ideal outputs are certain.
         certify_triples: Attempt a sufficient graph and window proof for orders
             one through three. Fall back to the supplied budgets if inconclusive.
         direct_four: Try exact shortest-path weighting and residual sampling at order
-            four for a single-wire, single-lane plan. Also requests the triple
+            four for a single-qubit, single-lane plan. Also requests the triple
             certificate. Ineligible plans retain ordinary fourth-order draws.
         split_eight: Request direct_four and reserve one in 32 fourth-order
             draws (at least one) for eight-edge paths outside the shortest

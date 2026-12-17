@@ -192,7 +192,7 @@ def estimate_surgery_resources(
 
     Factory tuples run from raw inputs to final T states. Each stage consumes
     batches of 15 per lane, assumes acceptance and buffers the next inputs.
-    A slot reserves two work tiles. The default slot limit is the wire count.
+    A slot reserves two work tiles. The default slot limit is the qubit count.
     Times include conditional S correction on every T. A supplied budget
     classifies the requested design without changing it. Set trace to include
     per-gate start and end cycles. No fidelity or hardware routing is inferred.

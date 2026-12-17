@@ -190,7 +190,7 @@ def estimate_surgery_error(
 
     Args:
         plan: Compiled surgery execution plan.
-        expected: One 0, 1 or ignored '*' per logical wire.
+        expected: One 0, 1 or ignored '*' per logical qubit.
         absolute_precision: Maximum deviation from the estimate to either limit.
             Defaults to 0.01 when no stopping criterion is supplied.
         relative_precision: Maximum deviation as a fraction of the positive lower limit.

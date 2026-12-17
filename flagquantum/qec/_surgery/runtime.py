@@ -466,9 +466,9 @@ def run_surgery(
     Use a positive window for incremental matching. The optional syndrome_bytes
     limit caps retained detector bytes per batch, excluding simulator and graph
     memory. Set route, swap_error or undirected tile_links to enable transfers.
-    Optional couplings constrain physical CX and SWAP pairs by probe wire ID.
+    Optional couplings constrain physical CX and SWAP pairs by probe qubit ID.
     Times are in modeled QEC cycles. Results include trajectories' mean output
-    fidelity against the ideal zero-input circuit. Supports one to six wires.
+    fidelity against the ideal zero-input circuit. Supports one to six qubits.
 
     Examples:
         >>> import flagquantum as fq

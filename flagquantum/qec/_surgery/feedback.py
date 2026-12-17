@@ -15,7 +15,7 @@ from flagquantum.simulation.density_matrix import density_matrix_from_ir
 def _factory_state(
     factory: FifteenToOneFactory, p: float, scaler: float
 ) -> tuple[float, torch.Tensor]:
-    """Project all four check wires onto plus, retaining the output coherence."""
+    """Project all four check qubits onto plus, retaining the output coherence."""
     ir = factory.to_ir(physical_error=p, error_rate_scaler=scaler)
     density = density_matrix_from_ir(ir, device="cpu", dtype=torch.complex128)[0]
     # The four check bits occupy the low-order positions. Each plus bra

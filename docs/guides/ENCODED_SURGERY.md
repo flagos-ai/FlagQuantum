@@ -1471,7 +1471,7 @@ choice = optimize_surgery_resources(
 plan = compile_surgery_execution(c, choice)
 r = run_surgery_vm(
     plan, mode="continuous", trace=True, window=5, commit=2,
-    faults=[dict(cycle=2, wire=1, site=0, pauli="Z")],
+    faults=[{"cycle": 2, "wire": 1, "site": 0, "pauli": "Z"}],
 )
 assert r["counts"]["probes"] == 1
 assert r["syndrome_trace"][0]["detections"] == 0

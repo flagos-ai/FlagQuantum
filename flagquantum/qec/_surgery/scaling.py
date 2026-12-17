@@ -80,8 +80,8 @@ def select_surgery_distance(
 ) -> _Row:
     """Choose the least physical space meeting a simulated output-error target.
 
-    Use one expected character per wire, with '*' for ignored outputs.
-    Each shot fails if any checked wire differs. The target applies to
+    Use one expected character per qubit, with '*' for ignored outputs.
+    Each shot fails if any checked qubit differs. The target applies to
     the simultaneous upper confidence limit over the entire requested grid.
     With factory_noise, exhausted deliveries also count as failures.
     Scheduling uses zero proxy noise. Supply both final_lanes and retry_plans
