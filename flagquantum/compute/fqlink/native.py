@@ -40,8 +40,8 @@ def build(device: str, directory: Path) -> Path:
 def worker(
     conn: Connection,
     library: Path,
-    rx: ct.Array,
-    tx: ct.Array,
+    rx: ct.Array[ct.c_ubyte],
+    tx: ct.Array[ct.c_ubyte],
     size: int,
     count: int,
     entries: tuple[int, int, int],

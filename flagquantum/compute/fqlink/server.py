@@ -62,8 +62,8 @@ class Server:
         self._resources: ExitStack | None = None
         self._table: dict[str, int] = {}
         self._pipe: Connection
-        self._rx: ct.Array
-        self._tx: ct.Array
+        self._rx: ct.Array[ct.c_ubyte]
+        self._tx: ct.Array[ct.c_ubyte]
 
     @property
     def slot_size(self) -> int:
