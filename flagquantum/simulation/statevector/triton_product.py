@@ -171,11 +171,11 @@ def _product_partition(
     parents = list(range(n_qubits))
     sizes = [1] * n_qubits
 
-    def root(wire: int) -> int:
-        while wire != parents[wire]:
-            parents[wire] = parents[parents[wire]]
-            wire = parents[wire]
-        return wire
+    def root(qubit: int) -> int:
+        while qubit != parents[qubit]:
+            parents[qubit] = parents[parents[qubit]]
+            qubit = parents[qubit]
+        return qubit
 
     for first, *others in operands:
         component = root(first)

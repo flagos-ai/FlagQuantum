@@ -494,9 +494,9 @@ def _factor_layout_us(
 
 
 def _factor_single_us(
-    wires: tuple[int, ...], n_qubits: int, costs: CudaLaunchCosts
+    qubits: tuple[int, ...], n_qubits: int, costs: CudaLaunchCosts
 ) -> float:
-    return costs.matrix_2q[sum(wire >= n_qubits - 3 for wire in wires)]
+    return costs.matrix_2q[sum(wire >= n_qubits - 3 for wire in qubits)]
 
 
 def _factor_pair_steps(
@@ -951,8 +951,8 @@ def _calibrated_schedule_us(
     *,
     dense_matmul: bool = False,
 ) -> float:
-    def low_bits(wires: tuple[int, ...]) -> int:
-        return sum(wire >= n_qubits - 3 for wire in wires)
+    def low_bits(qubits: tuple[int, ...]) -> int:
+        return sum(wire >= n_qubits - 3 for wire in qubits)
 
     total = 0.0
     for kind, start, end in schedule.steps:
@@ -1457,7 +1457,7 @@ def _estimate_precomposed_candidate(
     *,
     dense_matmul: bool = False,
     order: tuple[int, ...] = (),
-    baseline_two_wire_layouts: frozenset[bool] = frozenset(),
+    baseline_two_qubit_layouts: frozenset[bool] = frozenset(),
     factor_triples: bool = False,
 ) -> _DenseCandidate:
     lowered_wires, lowered_names = _lower_dense_regions(
@@ -1497,7 +1497,7 @@ def _estimate_precomposed_candidate(
         startup_us=_DENSE_MATMUL_FIRST_US if dense_matmul else 0,
         execution=_DenseExecution(regions, matmul=dense_matmul, order=order),
         shares_two_wire_matrix=all(
-            (max(wires) < n_qubits - 3) in baseline_two_wire_layouts
+            (max(wires) < n_qubits - 3) in baseline_two_qubit_layouts
             for _, _, wires in regions
             if len(wires) == 2
         ),
@@ -1525,7 +1525,7 @@ def _estimate_dense_candidates(
     candidates = [
         _DenseCandidate("ordinary", _calibrated_schedule_us(baseline, n_qubits, costs))
     ]
-    baseline_two_wire_layouts = _two_wire_matrix_layouts(baseline, n_qubits)
+    baseline_two_qubit_layouts = _two_wire_matrix_layouts(baseline, n_qubits)
     tiled = _automatic_tile_schedule(
         baseline.steps,
         baseline.qubits,
@@ -1566,7 +1566,7 @@ def _estimate_dense_candidates(
                 layout.regions,
                 costs,
                 order=layout.order,
-                baseline_two_wire_layouts=baseline_two_wire_layouts,
+                baseline_two_qubit_layouts=baseline_two_qubit_layouts,
             )
         )
         contiguous = tuple(
@@ -1715,7 +1715,7 @@ def _wide_pair_candidates(
         paired.regions,
         costs,
         order=paired.order,
-        baseline_two_wire_layouts=_two_wire_matrix_layouts(baseline, n_qubits),
+        baseline_two_qubit_layouts=_two_wire_matrix_layouts(baseline, n_qubits),
         factor_triples=replaying,
     )
     _, decisions = _dense_cache_scenarios(
@@ -1841,7 +1841,7 @@ def select_precomposed_regions(
 def _launch_dense_region(
     state: torch.Tensor,
     matrix: torch.Tensor,
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     *,
     allow_inplace: bool = False,
 ) -> torch.Tensor:
@@ -1851,10 +1851,10 @@ def _launch_dense_region(
     )
 
     with torch.accelerator.device_index(state.device.index):
-        if len(wires) == 2 and state.numel() > 1 << 27:
-            return _launch(state, matrix, wires)
+        if len(qubits) == 2 and state.numel() > 1 << 27:
+            return _launch(state, matrix, qubits)
         if (
-            len(wires) == 2
+            len(qubits) == 2
             and state.numel() <= 1 << 30
             and matrix.device == state.device
             and matrix.dtype == state.dtype == torch.complex64
@@ -1870,17 +1870,17 @@ def _launch_dense_region(
             if functions is not None:
                 output = torch.empty_like(state)
                 n_qubits = state.numel().bit_length() - 1
-                bits = tuple(n_qubits - wire - 1 for wire in wires)
+                bits = tuple(n_qubits - wire - 1 for wire in qubits)
                 launch_small_matrix_aot(functions[2], state, matrix, output, bits)
                 return output
-            return _launch(state, matrix, wires)
+            return _launch(state, matrix, qubits)
         offline = try_launch_dense_tile_aot(
-            state, matrix, wires, allow_inplace=allow_inplace
+            state, matrix, qubits, allow_inplace=allow_inplace
         )
         if offline is not None:
             return offline
-        result = launch_shared_dense_region(state, matrix, wires)
-    _launched_runtime_tiles.add((state.device, len(wires)))
+        result = launch_shared_dense_region(state, matrix, qubits)
+    _launched_runtime_tiles.add((state.device, len(qubits)))
     return result
 
 

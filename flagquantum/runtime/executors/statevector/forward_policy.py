@@ -17,9 +17,9 @@ from .program_cache import remap_instruction_qubits
 from .shard_cost import ShardCost
 
 
-def _place(ir: CircuitIR, rank_wire: int) -> tuple[CircuitIR, tuple[int, ...]]:
+def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
     mapping = list(range(ir.n_wires))
-    mapping[rank_wire], mapping[-1] = mapping[-1], mapping[rank_wire]
+    mapping[rank_qubit], mapping[-1] = mapping[-1], mapping[rank_qubit]
     order = tuple(mapping)
     return replace(
         ir,

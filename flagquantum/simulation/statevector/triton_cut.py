@@ -216,17 +216,17 @@ def _score_windows(
 @lru_cache(maxsize=32)
 def _phase_prefix(
     n: int,
-    wires: tuple[tuple[int, ...], ...],
+    qubits: tuple[tuple[int, ...], ...],
     groups: tuple[tuple[bool, tuple[int, ...]], ...],
 ) -> tuple[_Partition, int, tuple[int, ...]] | None:
     """Choose complete phase and mixer levels for compact evolution."""
-    edges = tuple(w for w in wires if len(w) == 2)
+    edges = tuple(w for w in qubits if len(w) == 2)
     partition = _graph_partition(n, edges)
     if partition is None:
         # A deep circuit can exceed the whole-program crossing budget
         # even when its first phase has a narrow cut.
         first = next(indices for phase, indices in groups if phase)
-        partition = _graph_partition(n, tuple(wires[i] for i in first))
+        partition = _graph_partition(n, tuple(qubits[i] for i in first))
         if partition is None:
             return None
     positions = partition.positions or tuple(range(n))
@@ -239,13 +239,13 @@ def _phase_prefix(
     for j, (phase, indices) in enumerate(groups):
         if phase:
             for index in indices:
-                a, b = wires[index]
+                a, b = qubits[index]
                 crossings += (positions[a] < split) != (positions[b] < split)
             if crossings > partition.limit:
                 break
             passes += 1
         else:
-            passes += (len({wires[i][0] for i in indices}) + 7) // 8
+            passes += (len({qubits[i][0] for i in indices}) + 7) // 8
         selected.extend(n + i for i in indices)
         saved = passes - 1 - bool(partition.positions)
         if len(selected) * (1 << crossings) <= saved * (1 << min(split, n - split)):
@@ -325,12 +325,12 @@ def _layout(
     unary, pairs, branches, singles, products = [], [], [], [], []
     size = 0
 
-    def emit(wires: tuple[int, ...], branch: bool = False) -> int:
+    def emit(qubits: tuple[int, ...], branch: bool = False) -> int:
         nonlocal size
-        level = max(levels[w] for w in wires)
-        side = _FULL if not split or level > limit else int(wires[0] >= split)
-        bits = tuple((n if side else split) - 1 - w for w in wires)
-        for w in wires:
+        level = max(levels[w] for w in qubits)
+        side = _FULL if not split or level > limit else int(qubits[0] >= split)
+        bits = tuple((n if side else split) - 1 - w for w in qubits)
+        for w in qubits:
             levels[w] = level
             pending[w] = identity
         step = _Step(side, bits, size, branch)

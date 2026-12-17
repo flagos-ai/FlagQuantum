@@ -72,9 +72,9 @@ def dense_regions(instructions: tuple[Instruction, ...]) -> tuple[_DenseRegion, 
 
 
 def _region_word(
-    instructions: tuple[Instruction, ...], wires: tuple[int, ...]
+    instructions: tuple[Instruction, ...], qubits: tuple[int, ...]
 ) -> tuple[_GateKey, ...]:
-    local_wires = {wire: index for index, wire in enumerate(wires)}
+    local_wires = {wire: index for index, wire in enumerate(qubits)}
     return tuple(
         (
             item.name,

@@ -18,9 +18,9 @@ from .triton_binding import Evolution, factor_evolution, kron_pair
 _RotationLayout = tuple[tuple[str, tuple[int, ...]], ...]
 
 
-def _rotations(n: int, wires: Iterable[int]) -> _RotationLayout:
+def _rotations(n: int, qubits: Iterable[int]) -> _RotationLayout:
     # Use exactly the scalar planner's low-bit placement.
-    layout = layers._rotation_steps(n, dict.fromkeys(wires, np.eye(2)))
+    layout = layers._rotation_steps(n, dict.fromkeys(qubits, np.eye(2)))
     return tuple((kind, bits) for kind, _, bits in layout)
 
 

@@ -52,14 +52,14 @@ def _operators(word: tuple[_GateKey, ...]) -> list[np.ndarray]:
     return [next(batches[g[0]]) if g[0] in batches else _matrix(g) for g in word]
 
 
-def _phase_tables(n, wire, controls):
+def _phase_tables(n, qubit, controls):
     # The target is absent from the compressed pair index. Splitting the
     # remaining bits bounds each table by 2**15 entries for n <= 31.
     factors = np.ones((n - 1, 2), dtype=np.complex128)
     for gate in controls:
         a, b = gate[1]
-        other = b if a == wire else a
-        factors[other - int(other > wire), 1] *= _matrix(gate)[3, 3]
+        other = b if a == qubit else a
+        factors[other - int(other > qubit), 1] *= _matrix(gate)[3, 3]
     split = (n - 1) // 2
     return np.concatenate(
         (_product_vector(factors[-split:]), _product_vector(factors[:-split]))
@@ -317,12 +317,12 @@ def _fanout(n: int, word: tuple[_GateKey, ...], control: int):
 
 @lru_cache(maxsize=32)
 def _parity_groups(
-    n: int, wires: tuple[tuple[int, ...], ...]
+    n: int, qubits: tuple[tuple[int, ...], ...]
 ) -> tuple[tuple[bool, tuple[int, ...]], ...]:
     """Even levels contain commuting phases, odd levels contain unary gates."""
     levels = [0] * n
     buckets = {}
-    for index, operands in enumerate(wires):
+    for index, operands in enumerate(qubits):
         level = max(levels[w] for w in operands)
         if level % 2 != int(len(operands) == 1):
             level += 1
@@ -332,7 +332,7 @@ def _parity_groups(
     ordered = (i for level in sorted(buckets) for i in buckets[level])
     return tuple(
         (diagonal, tuple(run))
-        for diagonal, run in groupby(ordered, key=lambda i: len(wires[i]) == 2)
+        for diagonal, run in groupby(ordered, key=lambda i: len(qubits[i]) == 2)
     )
 
 
