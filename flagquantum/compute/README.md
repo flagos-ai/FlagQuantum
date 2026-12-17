@@ -13,6 +13,15 @@ Importing Compute alone does not load Torch or provider SDKs. See the
 [relocation ledger](../../docs/development/INDEPENDENT_STRUCTURE_MIGRATION.md)
 for compatibility ownership and removal gates.
 
+## Experimental controller service
+
+[FQLink](fqlink/README.md) owns the controller emulator, shared-memory
+transport and native RPC worker. It consumes the wire contract from
+`realtime/` without importing the platform registry in `local/`. Local
+retains platform discovery and general device management. FQLink manages
+only its own worker and buffers. The protocol package never imports the
+service. No stable Compute exports change.
+
 ## Ten-minute contributor path
 
 1. Read the implementation matching the behavior under change and its existing test.
