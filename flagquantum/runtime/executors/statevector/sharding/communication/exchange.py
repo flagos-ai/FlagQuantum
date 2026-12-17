@@ -119,13 +119,14 @@ class Exchange:
                 view = block.view(-1, 2, self.shape[2])[:, other, :]
                 pair[rank].view_as(view).copy_(view)
                 packed = torch.view_as_real(pair).view(-1)
-                work = all_gather(
+                gather_work = all_gather(
                     packed,
                     packed.chunk(2)[rank],
                     group=sweep.process_group,
                     async_op=True,
                 )
-                gathers.append((work, block, pair[other], view))
+                assert gather_work is not None
+                gathers.append((gather_work, block, pair[other], view))
             for gather, block, incoming, view in gathers:
                 gather.wait()
                 self.finish(sweep, block, incoming, view)
