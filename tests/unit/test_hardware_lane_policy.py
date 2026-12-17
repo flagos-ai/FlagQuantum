@@ -100,7 +100,7 @@ ENTRY_CPU_ROUTE = TRUSTED_CPU_ROUTE.replace(
 PORTABLE_CPU_ROUTE = TRUSTED_CPU_ROUTE.replace(
     "flagquantum-a100-cpu", "flagquantum-cpu-general"
 )
-FOCUSED_SAME_REPO_ROUTE = '${{ fromJSON((github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && (matrix.locked && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["self-hosted","linux","x64","flagquantum-cpu-general"]\') || \'["ubuntu-latest"]\') }}'
+FOCUSED_CPU_ROUTE = '${{ fromJSON((matrix.locked && needs.prepare-source.outputs.cpu-runner == \'self-hosted\') && \'["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]\' || \'["ubuntu-latest"]\') }}'
 
 
 # The files that ask a host for its device state. They cannot share the
@@ -257,6 +257,8 @@ def _allows_untrusted_code(
             and "prepare-source" in needs
         )
     ):
+        if route == FOCUSED_CPU_ROUTE:
+            return reaching != frozenset({"pull_request"})
         route = route.replace(_APPROVED_CPU_GUARD, _ORIGINAL_CPU_GUARD)
     return not (
         reaching == frozenset({"pull_request"})
@@ -266,7 +268,6 @@ def _allows_untrusted_code(
             ENTRY_CPU_ROUTE,
             TRUSTED_CPU_ROUTE.replace("flagquantum-a100-cpu", "flagquantum-bw1100-cpu"),
             PORTABLE_CPU_ROUTE,
-            FOCUSED_SAME_REPO_ROUTE,
             A800_CPU_ROUTE,
             PREINSTALLED_A800_CPU_ROUTE,
             MC550_CPU_ROUTE,
@@ -543,6 +544,7 @@ def test_cpu_route_rejects_missing_guards_and_other_untrusted_events(
 def test_dedicated_cpu_lanes_require_the_approved_source_route() -> None:
     jobs = _jobs(WORKFLOWS / "ci.yml")
     routes = {
+        "pr-focused-tests": FOCUSED_CPU_ROUTE,
         "coverage-plan": PROVISIONED_BW1100_CPU_ROUTE,
         "cpu-core": QUALIFIED_CORE_CPU_ROUTE,
         "cpu-core-3-12-tests": QUALIFIED_CORE_312_CPU_ROUTE,
