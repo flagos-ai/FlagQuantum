@@ -160,3 +160,112 @@ def test_replay_only_overflowed_shot_and_reuse_slot() -> None:
             assert actual.mechanisms is not None and expected.mechanisms is not None
             assert torch.equal(actual.mechanisms, expected.mechanisms)
             assert torch.equal(actual.predictions, expected.predictions)
+
+
+@cuda
+def test_single_row_realtime_graph_matches_padded_and_full_batches() -> None:
+    """Switch graph widths without leaving stale predictions in reused buffers."""
+    pytest.importorskip("flagquantum.qec.decoders._native_osd")
+    from flagquantum.qec.decoders._realtime import RealtimeDecoder
+
+    plan = _plan()
+    rows = torch.eye(4, dtype=torch.bool).repeat(8, 1)
+    rows[1::3] = False
+    with CudaPipeline(plan, 32, depth=1) as pipe:
+        reference = pipe.submit(rows).result().predictions
+    for small in (1, 8):
+        lane = RealtimeDecoder(plan, batch=32, small_batch=small)
+        try:
+            for start, count in ((0, 1), (0, 32), (1, 1), (3, 7), (2, 1)):
+                block = rows[start : start + count]
+                expected = reference[start : start + count]
+                out = torch.logical_not(expected)
+                assert lane.serve(block.numpy(), out.numpy(), 0, route="cuda") == (
+                    count,
+                    "cuda",
+                )
+                assert torch.equal(out, expected)
+        finally:
+            lane.close()
+
+
+@cuda
+def test_single_bp_limits() -> None:
+    with pytest.raises(ValueError, match="batch=1"):
+        CudaPipeline(_plan(), 2, fused_single=True)
+    with pytest.raises(CapabilityError, match="eight"):
+        CudaPipeline(_plan(), 1, fused_single=True)
+
+
+@cuda
+@pytest.mark.skipif(
+    not Path(gpu.__file__).with_name("_single_bp_kernels.so").exists(),
+    reason="requires the optional single BP kernel",
+)
+@pytest.mark.parametrize("degree", [2, 33, 89])
+def test_fused_single_bp_and_ticket_lifetime(degree: int) -> None:
+    from flagquantum.qec.decoders._single_bp import SingleBP
+
+    # Include an empty check and nonuniform variable degrees.
+    errors = tuple(
+        DemError(0.01 + i * 0.0001, (0, 1) if i % 2 else (0,), (i % 2,))
+        for i in range(degree)
+    )
+    plan = bp.prepare_bp(
+        DetectorErrorModel(3, 2, errors),
+        device="cuda:0",
+        kernel="native",
+        fuse_checks=True,
+        max_iterations=8,
+    )
+    kernel = SingleBP(plan)
+    rows = torch.tensor([[0, 0, 0], [1, 1, 0], [0, 1, 0], [1, 0, 0]], dtype=torch.bool)
+    bits = rows.cuda()
+    expected = bp._run_chunk(plan, bits)
+    actual = [kernel.run(row[None]) for row in bits]
+    for i, reference in enumerate(expected):
+        torch.testing.assert_close(
+            torch.cat([item[i] for item in actual]), reference, rtol=0, atol=0
+        )
+    with CudaPipeline(plan, 4, depth=1, audit=True) as base:
+        reference_batch = base.submit(rows).result()
+    with CudaPipeline(plan, 1, depth=2, audit=True, fused_single=True) as fast:
+        first = fast.submit(rows[:1])
+        second = fast.submit(rows[1:2])
+        torch.testing.assert_close(
+            first.result().predictions, reference_batch.predictions[:1]
+        )
+    got = second.result()
+    torch.testing.assert_close(got.predictions, reference_batch.predictions[1:2])
+    assert got.mechanisms is not None and reference_batch.mechanisms is not None
+    torch.testing.assert_close(got.mechanisms, reference_batch.mechanisms[1:2])
+
+
+@cuda
+@pytest.mark.parametrize("fast_order", [False, True])
+def test_panel_single_releases_failed_ticket_and_rejects_batch(
+    fast_order: bool,
+) -> None:
+    plan = bp.prepare_bp(
+        DetectorErrorModel(17, 1, (DemError(0.1, (0, 1), (0,)),)),
+        device="cuda",
+        kernel="native",
+        fuse_checks=True,
+        max_iterations=1,
+    )
+    with pytest.raises(ValueError, match="batch=1"):
+        CudaPipeline(plan, 2, panel_single=True)
+    with pytest.raises(ValueError, match="batch=1"):
+        CudaPipeline(plan, 2, fast_order=True)
+    with pytest.raises(ValueError, match="detectors"):
+        CudaPipeline(_plan(), 1, panel_single=True)
+    bits = torch.zeros((1, 17), dtype=torch.bool)
+    with CudaPipeline(
+        plan, 1, depth=1, panel_single=True, fast_order=fast_order
+    ) as pipe:
+        bits[0, 1] = True
+        with pytest.raises(CapabilityError, match="no set"):
+            pipe.submit(bits).result()
+        bits[0, 0] = True
+        result = pipe.submit(bits).result()
+        assert result.valid.all() and result.predictions.all()

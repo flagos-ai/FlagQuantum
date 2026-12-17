@@ -50,6 +50,11 @@ def _library() -> ctypes.CDLL:
         parallel_solve: list[Any] = paged_solve + [ptr]
         lib.parallel_solve.argtypes = parallel_solve
         lib.compact_forward.argtypes = hybrid_forward
+    if hasattr(lib, "detector_order"):
+        order_args: list[Any] = [ptr, ctypes.c_int, ctypes.c_int, ptr, ptr, ptr]
+        lib.detector_order.argtypes = order_args
+    if hasattr(lib, "detector_solve_small_panel"):
+        lib.detector_solve_small_panel.argtypes = detector_solve
     return lib
 
 
@@ -66,14 +71,58 @@ def solve_paged(plan: BPPlan, rows: Tensor, beliefs: Tensor) -> tuple[Tensor, Te
     return solve(plan, rows, beliefs, paged=True)
 
 
+def _single_order(beliefs: Tensor, descending: bool) -> Tensor:
+    """Stable magnitude order for one contiguous CUDA FP64 row."""
+    if (
+        not beliefs.is_cuda
+        or beliefs.dtype != torch.float64
+        or beliefs.ndim != 2
+        or beliefs.size(0) != 1
+        or not 1 <= beliefs.size(1) <= 8192
+        or not beliefs.is_contiguous()
+    ):
+        raise ValueError(
+            "fast_order requires one contiguous CUDA FP64 row of width 1..8192"
+        )
+    lib = _library()
+    if not hasattr(lib, "detector_order"):
+        raise CapabilityError("rebuild _osd_kernels.so for fast_order")
+    with cuda_device_context(beliefs.device):
+        out = torch.empty_like(beliefs, dtype=torch.int64)
+        scratch = torch.empty_like(out)
+        code = lib.detector_order(
+            cuda_current_stream_handle(beliefs.device),
+            beliefs.size(1),
+            descending,
+            beliefs.data_ptr(),
+            out.data_ptr(),
+            scratch.data_ptr(),
+        )
+        if code:
+            raise CapabilityError(f"CUDA ordering failed with code {code}")
+        return out
+
+
 def solve(
-    plan: BPPlan, rows: Tensor, beliefs: Tensor, *, paged: bool = False
+    plan: BPPlan,
+    rows: Tensor,
+    beliefs: Tensor,
+    *,
+    paged: bool = False,
+    panel_single: bool = False,
+    fast_order: bool = False,
 ) -> tuple[Tensor, Tensor]:
     """Return complete mechanism masks and per-row failure codes on CUDA."""
     from flagquantum.qec.decoders._batch_bp import _parity
 
     d, m = plan._graph.num_detectors, plan._graph.num_mechanisms
     b = len(rows)
+    if fast_order and (b != 1 or not 1 <= m <= 8192):
+        raise ValueError("fast_order requires one row and 1..8192 mechanisms")
+    if panel_single and (b != 1 or not 16 <= d < 512 or m == 0):
+        raise ValueError(
+            "panel_single requires one row, 16..511 detectors and mechanisms"
+        )
     dev = rows.device
     if (
         dev.type != "cuda"
@@ -112,7 +161,9 @@ def solve(
             compact = paged and hybrid and hasattr(lib, "parallel_solve")
             # Bound stable sort scratch without changing ties inside a shot.
             descending = plan._osd_order == "most_reliable_first"
-            if compact and b > 2:
+            if fast_order:
+                order = _single_order(beliefs, descending)
+            elif compact and b > 2:
                 order = rows.new_empty((b, m), dtype=torch.int64)
                 for first in range(0, b, 2):
                     part = slice(first, first + 2)
@@ -196,7 +247,14 @@ def solve(
                         f"CUDA OSD elimination launch failed ({code})"
                     )
                 pivots = leads.sort(dim=1, descending=True).values.contiguous()
-                code = lib.detector_solve(
+                backsolve = lib.detector_solve
+                if panel_single:
+                    if not hasattr(lib, "detector_solve_small_panel"):
+                        raise CapabilityError(
+                            "rebuild _osd_kernels.so for panel_single"
+                        )
+                    backsolve = lib.detector_solve_small_panel
+                code = backsolve(
                     stream,
                     b,
                     d,

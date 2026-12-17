@@ -552,6 +552,18 @@ extern "C" int detector_forward(cudaStream_t stream, int b, int d, int m, int ed
     return cudaGetLastError();
 }
 
+extern "C" int detector_solve_small_panel(cudaStream_t stream, int b, int d, int m, const unsigned *matrix,
+                             const int *owners, const int *pivots, const int64_t *order,
+                             const int *columns, const int *starts, const bool *rhs, bool *hard) {
+    // One short detector system. Reuse the dense triangular panel solver
+    // without changing the default crossover for other shapes or batches.
+    if (b != 1 || d < tile_rows || d >= 512) return cudaErrorInvalidValue;
+    int w = (d + 31) / 32;
+    solve_panel<false><<<1, tile_rows * 32, w * 4, stream>>>(
+        matrix, owners, pivots, order, columns, starts, rhs, hard, d, m, w);
+    return cudaGetLastError();
+}
+
 extern "C" int detector_solve(cudaStream_t stream, int b, int d, int m, const unsigned *matrix,
                              const int *owners, const int *pivots, const int64_t *order,
                              const int *columns, const int *starts, const bool *rhs, bool *hard) {
@@ -769,5 +781,97 @@ extern "C" int parallel_solve(cudaStream_t stream, int b, int d, int m, int capa
         steps, pivots, owners, order, rows, pool, packed, used, capacity, d, m);
     apply_steps<<<b, tile_rows * 32, w * 4, stream>>>(
         steps, rows, pool, used, rhs, hard, capacity, d, m, w);
+    return cudaGetLastError();
+}
+
+namespace {
+// One row, at most 32 sorted runs. Absolute IEEE-754 bit patterns are
+// monotone on nonnegative doubles. Keep all 63 magnitude bits and use the
+// original column index as a separate tie-breaker in both directions.
+constexpr int run_size = 256;
+using Magnitude = unsigned long long;
+
+__device__ Magnitude order_key(double x, bool descending) {
+    Magnitude key = __double_as_longlong(x) & 0x7fffffffffffffffULL;
+    // All NaNs belong to one bucket. The caller independently rejects
+    // nonfinite input, but the permutation must still be well formed.
+    if (key > 0x7ff0000000000000ULL) key = 0x7fffffffffffffffULL;
+    return descending ? ~key : key;
+}
+
+__device__ bool precedes(Magnitude a, int i, Magnitude b, int j) {
+    return a < b || (a == b && i < j);
+}
+
+__global__ void sorted_runs(const double *values, int m, bool descending, int64_t *out) {
+    __shared__ Magnitude keys[run_size];
+    __shared__ int ids[run_size];
+    int t = threadIdx.x, pos = blockIdx.x * run_size + t;
+    int id = pos;
+    Magnitude key = pos < m ? order_key(values[pos], descending) : ~0ULL;
+    // Padded ids exceed all valid ids, including zero keys in reverse order.
+    #pragma unroll
+    for (int span = 2; span <= run_size; span *= 2) {
+        #pragma unroll
+        for (int step = span / 2; step; step /= 2) {
+            Magnitude other;
+            int peer;
+            if (step < 32) {
+                other = __shfl_xor_sync(full, key, step);
+                peer = __shfl_xor_sync(full, id, step);
+            } else {
+                keys[t] = key;
+                ids[t] = id;
+                __syncthreads();
+                other = keys[t ^ step];
+                peer = ids[t ^ step];
+                __syncthreads();
+            }
+            bool want_min = ((t & span) == 0) == ((t & step) == 0);
+            if (precedes(other, peer, key, id) == want_min) {
+                key = other;
+                id = peer;
+            }
+        }
+    }
+    if (pos < m) out[pos] = id;
+}
+
+// Each input's merged position is its local rank plus the number of
+// strictly earlier keys in the sibling run. Unique ids prevent write ties.
+__global__ void merge_runs(const double *values, int m, bool descending,
+                           const int64_t *src, int64_t *dst, int span) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= m) return;
+    int id = src[i];
+    Magnitude key = order_key(values[id], descending);
+    int base = i & ~(span - 1);
+    int sibling = base ^ span;
+    int lo = sibling, hi = min(sibling + span, m);
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        int peer = src[mid];
+        if (precedes(order_key(values[peer], descending), peer, key, id))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    dst[min(base, sibling) + (i - base) + (lo - sibling)] = id;
+}
+}  // namespace
+
+extern "C" int detector_order(cudaStream_t stream, int m, int descending,
+                             const double *values, int64_t *out, int64_t *scratch) {
+    if (m < 1 || m > 8192) return cudaErrorInvalidValue;
+    int passes = 0;
+    for (int span = run_size; span < m; span *= 2) ++passes;
+    auto src = (passes & 1) ? scratch : out;
+    int blocks = (m + run_size - 1) / run_size;
+    sorted_runs<<<blocks, run_size, 0, stream>>>(values, m, descending, src);
+    for (int span = run_size; span < m; span *= 2) {
+        auto dst = src == out ? scratch : out;
+        merge_runs<<<blocks, run_size, 0, stream>>>(values, m, descending, src, dst, span);
+        src = dst;
+    }
     return cudaGetLastError();
 }

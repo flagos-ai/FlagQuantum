@@ -30,11 +30,22 @@ class RealtimeDecoder:
     Use one instance per consumer. Pass a CPU or CUDA FP64 BP plan. CUDA
     plans provide the same model and options to both engines. A CPU plan
     stays on CPU. Optional small_batch reserves a second CUDA graph with
-    independent latency tracking for lightly loaded queues. Warm up with representative shots before measuring.
+    independent latency tracking for lightly loaded queues. With small_batch=1,
+    fused_single opts into the experimental eight-round CUDA kernel.
+    panel_single selects 16-pivot OSD panels for 16..511 detectors on that
+    one-row path only. fast_order enables stable FP64 CUDA sorting for
+    1..8192 mechanisms on the same path. Warm up before measuring.
     """
 
     def __init__(
-        self, plan: bp.BPPlan, batch: int = 32, *, small_batch: int | None = None
+        self,
+        plan: bp.BPPlan,
+        batch: int = 32,
+        *,
+        small_batch: int | None = None,
+        fused_single: bool = False,
+        panel_single: bool = False,
+        fast_order: bool = False,
     ) -> None:
         from flagquantum.qec.decoders._native_osd import CpuLane
 
@@ -46,6 +57,12 @@ class RealtimeDecoder:
             raise ValueError("small_batch must be positive and below batch")
         if not plan.decoder.osd or plan._priors.dtype != torch.float64:
             raise CapabilityError("realtime decoding requires FP64 BP with OSD")
+        if fused_single and (small_batch != 1 or not plan._priors.is_cuda):
+            raise ValueError("fused_single requires a CUDA plan and small_batch=1")
+        if fast_order and (small_batch != 1 or not plan._priors.is_cuda):
+            raise ValueError("fast_order requires a CUDA plan and small_batch=1")
+        if panel_single and (small_batch != 1 or not plan._priors.is_cuda):
+            raise ValueError("panel_single requires a CUDA plan and small_batch=1")
         graph = plan._graph
         self.width = graph.num_detectors
         self.outputs = plan.decoder.model.num_observables
@@ -61,7 +78,14 @@ class RealtimeDecoder:
         )
         self._gpu = CudaPipeline(plan, batch, depth=1) if plan._priors.is_cuda else None
         self._small = (
-            CudaPipeline(plan, small_batch, depth=1)
+            CudaPipeline(
+                plan,
+                small_batch,
+                depth=1,
+                fused_single=fused_single,
+                panel_single=panel_single,
+                fast_order=fast_order,
+            )
             if self._gpu is not None and small_batch is not None
             else None
         )

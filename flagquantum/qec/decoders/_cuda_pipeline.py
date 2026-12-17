@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 from torch import Tensor
@@ -26,6 +26,9 @@ from flagquantum.qec.decoders._osd_cuda import solve as solve_full
 from flagquantum.qec.decoders._osd_cuda import solve_paged as solve
 from flagquantum.qec.dem.model import _count
 
+if TYPE_CHECKING:
+    from ._single_bp import SingleBP
+
 
 @dataclass(frozen=True, eq=False)
 class HostBatch:
@@ -40,12 +43,26 @@ class HostBatch:
 
 
 def _fixed(
-    plan: bp.BPPlan, bits: Tensor, audit: bool, *, retry: bool = False
+    plan: bp.BPPlan,
+    bits: Tensor,
+    audit: bool,
+    *,
+    retry: bool = False,
+    single: SingleBP | None = None,
+    panel_single: bool = False,
+    fast_order: bool = False,
 ) -> tuple[Tensor, ...]:
     # No CPU inspection or variable-length nonzero in the captured region.
     # Frozen BP decisions must win even if later rounds changed their totals.
-    pred, ok, steps, totals = bp._run_chunk(plan, bits)
-    chosen, status = (solve_full if retry else solve)(plan, bits, totals)
+    pred, ok, steps, totals = (
+        bp._run_chunk(plan, bits) if single is None else single.run(bits)
+    )
+    if panel_single or fast_order:
+        chosen, status = solve_full(
+            plan, bits, totals, panel_single=panel_single, fast_order=fast_order
+        )
+    else:
+        chosen, status = (solve_full if retry else solve)(plan, bits, totals)
     obs = bp._parity(chosen, plan._logical_sources, plan._logical_targets, pred.size(1))
     values = (torch.where(ok[:, None], pred, obs), ok, steps, status.masked_fill(ok, 0))
     return (*values, chosen & ~ok[:, None]) if audit else values
@@ -84,7 +101,17 @@ def _validate(plan: bp.BPPlan, batch: int, depth: int, *lanes: int) -> None:
 class _Slot:
     """One stream, graph-private allocation pool and pinned buffer pair."""
 
-    def __init__(self, plan: bp.BPPlan, batch: int, audit: bool) -> None:
+    def __init__(
+        self,
+        plan: bp.BPPlan,
+        batch: int,
+        audit: bool,
+        single: SingleBP | None = None,
+        panel_single: bool = False,
+        fast_order: bool = False,
+    ) -> None:
+        # Captured kernels reference the sorted edge tensor until collection.
+        self.single = single
         dev = plan._priors.device
         platform = get_platform_runtime("cuda")
         self.stream: Any = platform.stream(dev)
@@ -101,10 +128,24 @@ class _Slot:
         with cuda_stream_context(self.stream):
             self.bits = torch.zeros_like(self.host, device=dev)
             # Initialize Triton, CUDA library handles and allocator before capture.
-            _fixed(plan, self.bits, audit)
+            _fixed(
+                plan,
+                self.bits,
+                audit,
+                single=single,
+                panel_single=panel_single,
+                fast_order=fast_order,
+            )
         self.stream.synchronize()
         with cuda_graph_context(self.graph, self.stream):
-            self.outputs = _fixed(plan, self.bits, audit)
+            self.outputs = _fixed(
+                plan,
+                self.bits,
+                audit,
+                single=single,
+                panel_single=panel_single,
+                fast_order=fast_order,
+            )
         self.buffers = tuple(
             torch.empty_like(v, device="cpu", pin_memory=True) for v in self.outputs
         )
@@ -185,14 +226,36 @@ class CudaPipeline:
     """
 
     def __init__(
-        self, plan: bp.BPPlan, batch: int, *, depth: int = 2, audit: bool = False
+        self,
+        plan: bp.BPPlan,
+        batch: int,
+        *,
+        depth: int = 2,
+        audit: bool = False,
+        fused_single: bool = False,
+        panel_single: bool = False,
+        fast_order: bool = False,
     ) -> None:
         _validate(plan, batch, depth)
+        if fast_order and (batch != 1 or not 1 <= plan._graph.num_mechanisms <= 8192):
+            raise ValueError("fast_order requires batch=1 and 1..8192 mechanisms")
+        if panel_single and (batch != 1 or not 16 <= plan._graph.num_detectors < 512):
+            raise ValueError("panel_single requires batch=1 and 16..511 detectors")
+        single = None
+        if fused_single:
+            if batch != 1:
+                raise ValueError("fused_single requires batch=1")
+            from ._single_bp import SingleBP
+
+            single = SingleBP(plan)
         self._plan = plan
         self._slots: list[_Slot] = []
         self._shape = (batch, plan._graph.num_detectors)
         with cuda_device_context(plan._priors.device):
-            self._slots = [_Slot(plan, batch, audit) for _ in range(depth)]
+            self._slots = [
+                _Slot(plan, batch, audit, single, panel_single, fast_order)
+                for _ in range(depth)
+            ]
 
     def submit(self, rows: Tensor) -> Ticket:
         if not self._slots:
