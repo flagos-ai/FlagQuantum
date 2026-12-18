@@ -361,6 +361,19 @@ def test_focused_qiskit_file_uses_a_shard_with_online_sdk_installation() -> None
     assert any(row["locked"] for row in rows)
 
 
+def test_algorithm_examples_use_hosted_capacity_without_moving_locked_tests() -> None:
+    rows = pr_ci_plan.focused_matrix(
+        ["flagquantum/algorithms/chemistry/sparse/controlled_select.py"]
+    )["include"]
+    online = [row for row in rows if not row["locked"]]
+    assert any("tests/test_algorithm_examples.py" in row["files"] for row in online)
+    assert any(row["locked"] for row in rows)
+    job = JOBS[pr_ci_plan.FOCUSED_JOB]
+    guard = "matrix.locked && needs.prepare-source.outputs.cpu-runner == 'self-hosted'"
+    assert guard in job["runs-on"]
+    assert guard in job["concurrency"]["group"]
+
+
 def test_ordinary_budget_counts_matrix_children() -> None:
     # The selected jobs of any ordinary plan can only use these matrix jobs.
     for name, expected in pr_ci_plan.PR_MATRIX_SIZES.items():

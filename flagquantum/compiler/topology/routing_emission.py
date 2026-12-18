@@ -94,6 +94,8 @@ def _remap_instruction(
     strategy: str,
     source_instruction_index: int,
 ) -> Instruction:
+    if instruction.name == "classical_xor":
+        return instruction
     return Instruction(
         name=instruction.name,
         wires=qubits,
@@ -511,10 +513,26 @@ def _route_restore_after_each_gate(
                 "Routing through physical ancilla qubits outside the circuit IR "
                 "is not supported; provide an explicit layout/lowering step."
             )
-        forward_swaps = [
-            (path[index], path[index + 1]) for index in range(len(path) - 2)
-        ]
-        placement = (path[-2], path[-1])
+        # A guarded SABRE operation must undo the whole walk at its join.
+        # Meet on a correctly directed edge anywhere along the same path,
+        # moving the second operand inwards from the opposite endpoint.
+        meet = len(path) - 2
+        if (
+            strategy == "sabre"
+            and topology.is_ordered
+            and topology.link_error_rates is None
+        ):
+            for index in range(meet, -1, -1):
+                if not topology.needs_orientation_swap(
+                    instruction, (path[index], path[index + 1])
+                ):
+                    meet = index
+                    break
+        forward_swaps = [(path[i], path[i + 1]) for i in range(meet)]
+        forward_swaps.extend(
+            (path[i], path[i - 1]) for i in range(len(path) - 1, meet + 1, -1)
+        )
+        placement = (path[meet], path[meet + 1])
         orientation = topology.needs_orientation_swap(instruction, placement)
         inserted_swap_count += 2 * (len(forward_swaps) + int(orientation))
         direction_swap_count += int(orientation)
@@ -620,3 +638,53 @@ def record_post_routing_optimization(ir: CircuitIR) -> CircuitIR:
         "post_optimization_instruction_count": len(ir),
     }
     return replace(ir, metadata=metadata)
+
+
+def _route_guarded_operations(
+    ir: CircuitIR, topology: _TopologyCostModel, *, strategy: str
+) -> CircuitIR:
+    """Restore before a predicate can change and guard the entire SWAP sequence."""
+    from ...core.classical.control import (
+        instruction_condition_clauses,
+        validate_classical_control,
+    )
+
+    validate_classical_control(ir.instructions, n_qubits=ir.n_wires)
+    routed = _route_restore_after_each_gate(
+        ir, topology, strategy=strategy, path_cache_before=topology.path_cache_info()
+    )
+    instructions = []
+    for op in routed:
+        if op.name == "classical_xor":
+            instructions.append(op)
+            continue
+        index = op.metadata["source_instruction_index"]
+        source = ir.instructions[index]
+        if not instruction_condition_clauses(source) or source.metadata.get(
+            "guarded_effect"
+        ):
+            instructions.append(op)
+            continue
+        metadata = {**op.metadata, "routing_branch_anchor": index}
+        for key in ("is_dynamic", "conditions", "condition_clauses"):
+            if key in source.metadata:
+                metadata[key] = source.metadata[key]
+        if metadata.get("routing_phase") == "forward":
+            metadata["routing_phase"] = "branch_forward"
+        elif metadata.get("routing_phase") == "gate_restore":
+            metadata["routing_phase"] = "branch_restore"
+        instructions.append(replace(op, metadata=metadata))
+    validate_classical_control(instructions, n_qubits=ir.n_wires)
+    boundaries = tuple(i for i, op in enumerate(ir) if op.metadata.get("is_dynamic"))
+    routing = {
+        **routed.metadata["routing"],
+        "dynamic_boundary_count": len(boundaries),
+        "dynamic_boundary_source_indices": boundaries,
+        "dynamic_boundary_mapping_policy": "branch_entry_layout_restored_at_join",
+        "conditional_routing_semantics": "guarded_swap_sandwich",
+    }
+    return replace(
+        routed,
+        instructions=tuple(instructions),
+        metadata={**routed.metadata, "routing": routing},
+    )

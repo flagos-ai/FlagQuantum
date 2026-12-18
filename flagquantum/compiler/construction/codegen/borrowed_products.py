@@ -24,10 +24,23 @@ def _toggle(
     pivot = destinations[0]
     fanout = tuple(Instruction("cx", (pivot, t)) for t in destinations[1:])
     borrowed = tuple(w for w in output if w != pivot)
-    return (*fanout, *_dirty_mcx(controls, pivot, borrowed), *reversed(fanout))
+    if len(borrowed) >= len(controls) - 2:
+        toggle = _dirty_mcx(controls, pivot, borrowed)
+    else:
+        # A narrow output provides just one arbitrary bit b. Split the
+        # conjunction into A and B. Each half restores the other half's
+        # controls before they are read. The pivot receives
+        # (b XOR A)*B XOR b*B = A*B, and b is restored.
+        bridge = borrowed[0]
+        split = (len(controls) + 1) // 2
+        left, right = controls[:split], controls[split:]
+        compute = _dirty_mcx(left, bridge, right)
+        apply = _dirty_mcx((bridge, *right), pivot, left)
+        toggle = (*compute, *apply, *reversed(compute), *reversed(apply))
+    return (*fanout, *toggle, *reversed(fanout))
 
 
-def _cx_cost(gates: _Gates) -> int:
+def _cx_cost(gates: Sequence[Instruction]) -> int:
     """Use the six-CX exact Toffoli expansion as a local ranking heuristic."""
     return sum(6 if g.name == "ccx" else int(g.name == "cx") for g in gates)
 

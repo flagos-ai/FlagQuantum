@@ -30,9 +30,9 @@ _BUILD_EMBEDDED_STIM = os.environ.get("FQ_BUILD_EMBEDDED_STIM") == "1"
 _FROM_SDIST = Path(__file__).with_name("PKG-INFO").is_file()
 _RUST_DEFAULT = "1" if _FROM_SDIST else "0"
 _BUILD_RUST_COMPILER = os.environ.get("FQ_BUILD_RUST_COMPILER", _RUST_DEFAULT) == "1"
-_BUILD_UPSTREAM_COMPILER = (
-    os.environ.get("FQ_BUILD_UPSTREAM_COMPILER", _RUST_DEFAULT) == "1"
-)
+# The reference compiler remains available for conformance work, but it is
+# never part of a default source or wheel build.
+_BUILD_UPSTREAM_COMPILER = os.environ.get("FQ_BUILD_UPSTREAM_COMPILER", "0") == "1"
 
 rust_compiler_options: dict[str, Any] = {}
 if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
@@ -93,7 +93,7 @@ if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
             rust_extensions.append(
                 RustExtension(
                     "flagquantum.compiler._native_compiler",
-                    path="flagquantum/compiler/native_pipeline/Cargo.toml",
+                    path="tools/reference/native_pipeline/Cargo.toml",
                     cargo_manifest_args=["--locked"],
                     features=["wheel-mimalloc"],
                     rustc_flags=rustc_flags,

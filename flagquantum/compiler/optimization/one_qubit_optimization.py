@@ -187,6 +187,8 @@ def _scalar_angle(value: Any) -> float | None:
     carrying a shape does not, however few elements it holds.
     """
 
+    if type(value) is float:
+        return value
     if getattr(value, "ndim", 0) != 0:
         return None
     return static_real_angle(value)
@@ -202,9 +204,27 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     """
 
     if instruction.matrix is not None:
-        return _as_complex_matrix(
-            getattr(instruction.matrix, "tensor", instruction.matrix)
-        )
+        matrix = getattr(instruction.matrix, "tensor", instruction.matrix)
+        if getattr(matrix, "requires_grad", False):
+            return None
+        return _as_complex_matrix(matrix)
+    # Canonical built-in scalars cannot carry gradients or batch axes.
+    # Use the same Euler convention without repeated scalar extraction.
+    name = instruction.name
+    params = instruction.params
+    if type(name) is str and name in _EULER_ANGLES:
+        if not params and name in _FIXED_EULER_ANGLES:
+            angles = _FIXED_EULER_ANGLES[name]
+        elif name in _PARAMETERIZED_EULER_ANGLES and all(
+            type(value) is float for value in params.values()
+        ):
+            angles = _PARAMETERIZED_EULER_ANGLES[name](instruction)
+        else:
+            angles = None
+        if angles is not None:
+            scale = cmath.exp(1j * _convention_phase(name, params))
+            matrix = _u3_matrix(*angles)
+            return [[scale * entry for entry in row] for row in matrix]
     # A fold has to read the angles, where the passes beside it only have to add
     # them, so a batched parameter is refused here rather than left to the
     # runtime. Reading the single element of a matrix of angles would turn a
@@ -214,6 +234,8 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
         return None
     opcode = canonical_opcode(instruction.name)
     angles = _FIXED_EULER_ANGLES.get(opcode)
+    if angles is not None and instruction.params:
+        return None
     if angles is None:
         source = _PARAMETERIZED_EULER_ANGLES.get(opcode)
         if source is None:
@@ -496,7 +518,10 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
     # original positions, so spectator qubits and entanglers keep their order.
     open_runs: dict[int, tuple[list[int], list[Matrix]]] = {}
 
+    changed = False
+
     def close(qubits: Iterable[int]) -> None:
+        nonlocal changed
         for touched in qubits:
             pending = open_runs.pop(touched, None)
             if pending is None:
@@ -520,6 +545,7 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
             )
             if replacement is None:
                 continue
+            changed = True
             for offset, instruction in enumerate(replacement):
                 output[positions[offset]] = instruction
             for position in positions[len(replacement) :]:
@@ -560,6 +586,8 @@ def collapse_one_qubit_runs(ir: CircuitIR) -> CircuitIR:
             matrices.append(matrix)
         output.append(instruction)
     close(tuple(open_runs))
+    if not changed:
+        return ir
     return replace(
         ir,
         instructions=tuple(item for item in output if item is not None),

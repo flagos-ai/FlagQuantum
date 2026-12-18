@@ -56,6 +56,12 @@ Examples driven by the root-level `fq` alias use:
 
 These examples do not use that alias:
 
+The FQLink examples [echo](fqlink/echo.py), [feedback](fqlink/feedback.py),
+[FPGA emulator](fqlink/fpga_emulator.py), [GPU endpoint](fqlink/gpu_endpoint.py)
+and [probe](fqlink/probe.py) use direct
+imports so the CPU review works with site packages disabled. See the
+[FQLink evaluation guide](../flagquantum/compute/fqlink/EVALUATION.md).
+
 The Triton command-line entry points `simulation/routes/triton_cuda_statevector.py` and `simulation/routes/triton_flagos_statevector.py` call the shared statevector training example that uses the alias.
 
 The register-component and resource examples also use direct domain imports.
@@ -568,6 +574,10 @@ The workshop support scripts use their lesson-specific interfaces: `cloud_lesson
   `flagquantum.dynamic` and `flagquantum.simulation.density_matrix`, because the
   exact mixed-state route for a mid-circuit measurement is reached through
   `DynamicCircuit.density_matrix()`, while `fq.run` returns sampled trajectories.
+- [`circuits/controlled_select_levels.py`](circuits/controlled_select_levels.py)
+  imports `ControlledSelect` from the sparse chemistry module and `DynamicCircuit`
+  from `flagquantum.dynamic` to draw component, register and primitive views of
+  the same circuit.
 - [`circuits/dynamic_disjunctive_condition.py`](circuits/dynamic_disjunctive_condition.py) — it
   imports `flagquantum.dynamic` and `flagquantum.experimental.dynamic`, because a
   disjunctive condition is a `DynamicCircuit.conditional` keyword, and the two

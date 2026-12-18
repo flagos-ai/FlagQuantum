@@ -8,12 +8,12 @@ use pyo3::prelude::*;
 use std::collections::HashSet;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
 
-const SX: u8 = 3;
-const X: u8 = 4;
+pub(super) const SX: u8 = 3;
+pub(super) const X: u8 = 4;
 const CX: u8 = 5;
 const ROUND_OFF: f64 = 8.0 * f64::EPSILON;
 
-fn hadamard() -> Matrix {
+pub(super) fn hadamard() -> Matrix {
     let scale = Complex64::new(FRAC_1_SQRT_2, 0.0);
     (scale, scale, scale, -scale)
 }
@@ -27,7 +27,9 @@ fn same_up_to_phase(left: Matrix, right: Matrix) -> bool {
         return false;
     }
     let phase = overlap.conj() / magnitude;
-    left.into_iter().zip(right).all(|(a, b)| (a - b * phase).norm() <= 2e-14)
+    left.into_iter()
+        .zip(right)
+        .all(|(a, b)| (a - b * phase).norm() <= 2e-14)
 }
 
 fn commute_cx_operand(pending: &mut Vec<Matrix>, is_control: bool) -> bool {
@@ -50,7 +52,11 @@ fn commute_cx_operand(pending: &mut Vec<Matrix>, is_control: bool) -> bool {
     commutes
 }
 
-fn close_run(pending: &mut Vec<Matrix>, wire: usize, output: &mut Vec<Gate>) -> PyResult<()> {
+pub(super) fn close_run(
+    pending: &mut Vec<Matrix>,
+    wire: usize,
+    output: &mut Vec<Gate>,
+) -> PyResult<()> {
     if pending.is_empty() {
         return Ok(());
     }
@@ -99,11 +105,17 @@ fn close_run(pending: &mut Vec<Matrix>, wire: usize, output: &mut Vec<Gate>) -> 
             _ => unreachable!(),
         }));
         if same_up_to_phase(matrix, reconstructed) {
-            output.extend(recipe.into_iter().map(|(opcode, angle)| (opcode, wire, wire, angle)));
+            output.extend(
+                recipe
+                    .into_iter()
+                    .map(|(opcode, angle)| (opcode, wire, wire, angle)),
+            );
             return Ok(());
         }
     }
-    Err(PyValueError::new_err("pulse synthesis did not reproduce the wire-local operator"))
+    Err(PyValueError::new_err(
+        "pulse synthesis did not reproduce the wire-local operator",
+    ))
 }
 
 /// Move each CZ into the available CX direction and fold H into adjacent runs.
@@ -113,7 +125,11 @@ pub(super) fn lower_static_directed_cx(
     edges: Vec<(usize, usize)>,
     gates: Vec<Gate>,
 ) -> PyResult<(Vec<Gate>, Schedule)> {
-    if width == 0 || edges.iter().any(|&(a, b)| a == b || a >= width || b >= width) {
+    if width == 0
+        || edges
+            .iter()
+            .any(|&(a, b)| a == b || a >= width || b >= width)
+    {
         return Err(PyValueError::new_err("invalid directed CX topology"));
     }
     let edges: HashSet<_> = edges.into_iter().collect();
@@ -151,9 +167,9 @@ pub(super) fn lower_static_directed_cx(
     for (wire, run) in pending.iter_mut().enumerate() {
         close_run(run, wire, &mut output)?;
     }
-    let scheduling_word = output.iter().map(|&(opcode, a, b, angle)| {
-        (if opcode == CX { CZ } else { opcode }, a, b, angle)
-    });
+    let scheduling_word = output
+        .iter()
+        .map(|&(opcode, a, b, angle)| (if opcode == CX { CZ } else { opcode }, a, b, angle));
     let schedule = schedule_native(width, scheduling_word.collect::<Vec<_>>().iter());
     Ok((output, schedule))
 }

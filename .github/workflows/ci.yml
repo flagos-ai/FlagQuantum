@@ -1424,10 +1424,12 @@ jobs:
     if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'pr-focused-tests') }}
     name: Affected CPU tests
     needs: [plan, prepare-source]
+    # Online shards need a reliable package index. Only trusted, locked
+    # shards can use the qualified offline environment.
     runs-on: >-
-      ${{ fromJSON((needs.prepare-source.outputs.cpu-runner == 'self-hosted')
-      && (matrix.locked && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
-      || '["self-hosted","linux","x64","flagquantum-cpu-general"]') || '["ubuntu-latest"]') }}
+      ${{ fromJSON((matrix.locked && needs.prepare-source.outputs.cpu-runner == 'self-hosted')
+      && '["self-hosted","linux","x64","flagquantum-cpu","flagquantum-core-qualified"]'
+      || '["ubuntu-latest"]') }}
     # The ten-minute objective includes setup. Keep a separate failure deadline.
     timeout-minutes: 25
     permissions:
@@ -1435,7 +1437,7 @@ jobs:
       contents: read
       packages: read
     concurrency:
-      group: flagquantum-${{ (needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
+      group: flagquantum-${{ (matrix.locked && needs.prepare-source.outputs.cpu-runner == 'self-hosted') && format('self-hosted-{0}-pr-focused-tests-{1}', github.run_id, strategy.job-index || 0) || 'gh' }}-${{ matrix.hosted-bucket }}
       queue: max
     strategy:
       fail-fast: false
@@ -1468,9 +1470,13 @@ jobs:
         if: runner.environment != 'self-hosted' || !matrix.locked
         with:
           python-version: "3.12"
+        # A cold tool cache bootstraps pip before the job venv exists.
+        env:
+          PIP_REQUIRE_VIRTUALENV: "false"
       - uses: ./.github/actions/isolated-python
         if: runner.environment != 'self-hosted' || !matrix.locked
         with:
+          seed-wheel-responses: "true"
           self-hosted-pypi-index: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://pypi.tuna.tsinghua.edu.cn/simple' }}
       - uses: ./.github/actions/install-cpu-torch
         if: runner.environment != 'self-hosted' || !matrix.locked
@@ -1505,11 +1511,12 @@ jobs:
           case "$FQ_TEST_FILES" in
             *triton*) extras="$extras,cuda" ;;
           esac
-          if ! python -m pip install --no-build-isolation -e ".[$extras]"; then
-            if [[ "${PIP_INDEX_URL:-https://pypi.org/simple}" == https://pypi.org/simple ]]; then
-              exit 1
-            fi
-            PIP_INDEX_URL=https://pypi.org/simple python -m pip install --no-build-isolation -e ".[$extras]"
+          # A slow stream can outlive pip's read timeout. Leave time for PyPI and tests.
+          if [[ -z "${PIP_INDEX_URL:-}" || "${PIP_INDEX_URL%/}" == https://pypi.org/simple ]]; then
+            python -m pip install --no-build-isolation -e ".[$extras]"
+          elif ! timeout --kill-after=10s 300s python -m pip install --no-build-isolation -e ".[$extras]"; then
+            echo "::warning::Focused dependency mirror failed or timed out; retrying on PyPI"
+            PIP_INDEX_URL=https://pypi.org/simple timeout --kill-after=10s 480s python -m pip install --no-build-isolation -e ".[$extras]"
           fi
           python -m pip check
       - name: Run affected tests
@@ -3007,7 +3014,7 @@ jobs:
         env:
           PIP_CACHE_DIR: /tmp/fq-user-install-cache
         run: *cold_pr_wheel_smoke
-      - name: Clean-install sdist and run quick start
+      - name: Clean-install standalone sdist and run quick start
         env:
           RUSTUP_TOOLCHAIN: "1.89.0"
           CARGO_PROFILE_RELEASE_OPT_LEVEL: "s"
@@ -3021,7 +3028,23 @@ jobs:
           pushd /tmp
           /tmp/fq-sdist/bin/python -c "import flagquantum as fq; c=fq.Circuit(2).h(0).cx(0,1); assert c.state().shape[-1] == 4"
           /tmp/fq-sdist/bin/python -c "from flagquantum.simulation.numerics.conformance import run_double_single_conformance; assert run_double_single_conformance().passed"
-          /tmp/fq-sdist/bin/python "$GITHUB_WORKSPACE/tools/validation/verify_installed_native_compiler.py"
+          /tmp/fq-sdist/bin/python "$GITHUB_WORKSPACE/tools/validation/verify_installed_rust_compiler.py"
+          popd
+      - name: Clean-install reference sdist for coverage
+        if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage')
+        env:
+          FQ_BUILD_UPSTREAM_COMPILER: "1"
+          RUSTUP_TOOLCHAIN: "1.89.0"
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "s"
+          CARGO_PROFILE_RELEASE_STRIP: "symbols"
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python -m venv /tmp/fq-reference
+          /tmp/fq-reference/bin/python -m pip install setuptools wheel setuptools-rust==1.14.0
+          /tmp/fq-reference/bin/python -m pip install "torch>=2.13,<2.14" --index-url https://download.pytorch.org/whl/cpu
+          /tmp/fq-reference/bin/python -m pip install --no-build-isolation dist/*.tar.gz
+          pushd /tmp
+          /tmp/fq-reference/bin/python "$GITHUB_WORKSPACE/tools/validation/verify_installed_native_compiler.py"
           popd
       - name: Measure native compiler and feedback coverage
         if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage')
@@ -3029,11 +3052,12 @@ jobs:
         env:
           COVERAGE_FILE: ${{ runner.temp }}/.coverage.native-compiler
         run: |
-          python=/tmp/fq-sdist/bin/python
+          python=/tmp/fq-reference/bin/python
           "$python" -m pip install 'pytest>=7,<10' 'coverage>=7.10,<8'
           installed="$("$python" -c 'import sysconfig; print(sysconfig.get_path("platlib"))')"
-          # Use the binaries built from this sdist with the checkout's relative source paths.
-          cp "$installed"/flagquantum/compiler/{_native_compiler,_rust}.abi3.so flagquantum/compiler/
+          # Use the reference binaries with the checkout's relative source paths.
+          extensions="$installed/flagquantum/compiler"
+          cp "$extensions"/{_rust,_native_compiler}.abi3.so flagquantum/compiler/
           "$python" -c 'from flagquantum.compiler import _native_compiler, _rust'
           "$python" -m coverage run -m pytest -q \
             tests/team/compiler/test_upstream_targetless.py \
