@@ -612,7 +612,19 @@ CONTROL_PARTNERS: Mapping[str, str] = MappingProxyType(
 )
 
 
+# Most internal calls already carry a declared canonical string. Derive
+# the fast path from the registry and retain normalization for aliases,
+# subclasses and values with custom string conversions.
+_CANONICAL_NAMES = frozenset(
+    name
+    for name in OPERATOR_SCHEMAS
+    if name == name.strip().lower() and name not in OPERATOR_ALIASES
+)
+
+
 def canonical_opcode(name: str) -> str:
+    if type(name) is str and name in _CANONICAL_NAMES:
+        return name
     normalized = str(name).strip().lower()
     return OPERATOR_ALIASES.get(normalized, normalized)
 

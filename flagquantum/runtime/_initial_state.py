@@ -33,6 +33,33 @@ def validate_input_program(program: CircuitIR) -> None:
             "external initial_state supports statevectors and probabilities only"
         )
     for instruction in program.instructions:
+        if (
+            instruction.name == "unitary"
+            and tuple(instruction.metadata) == ("local_unitary_block",)
+            and instruction.metadata.get("local_unitary_block") is True
+            and not is_classical_control_instruction(instruction)
+            and not instruction.params
+            and len(instruction.wires) == 2
+        ):
+            # The tag identifies the representation, not a proof. Validate
+            # the actual operator again on every admission and plan replay.
+            matrix = getattr(instruction.matrix, "tensor", instruction.matrix)
+            if (
+                type(matrix) is torch.Tensor
+                and matrix.device.type == "cpu"
+                and matrix.layout == torch.strided
+                and matrix.shape == (4, 4)
+                and matrix.dtype == torch.complex128
+                and not matrix.requires_grad
+                and bool(torch.isfinite(matrix).all())
+                and torch.allclose(
+                    matrix.mH @ matrix,
+                    torch.eye(4, dtype=matrix.dtype, device=matrix.device),
+                    rtol=0,
+                    atol=1e-12,
+                )
+            ):
+                continue
         schema = get_operator_schema(instruction.name)
         if (
             schema is None

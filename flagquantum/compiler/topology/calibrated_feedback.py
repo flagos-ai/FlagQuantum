@@ -11,7 +11,7 @@ from flagquantum.core.classical.control import (
 )
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
-from ._pipeline_selection import _rust_pipeline_setting
+from ._pipeline_selection import _has_upstream_compiler, _rust_pipeline_setting
 from .routing_cost import (
     _is_routable_two_wire_gate,
     _source_routing_counts,
@@ -36,7 +36,10 @@ def _try_route_calibrated_feedback(
     ir: CircuitIR, topology: _TopologyCostModel, *, strategy: str
 ) -> CircuitIR | None:
     rates = topology.link_error_rates
-    if rates is None or _rust_pipeline_setting("FQ_RUST_DYNAMIC_PIPELINE") != "sabre":
+    if rates is None or _rust_pipeline_setting("FQ_RUST_DYNAMIC_PIPELINE") not in (
+        None,
+        "sabre",
+    ):
         return None
     if not any(
         op.name == "classical_xor"
@@ -48,10 +51,18 @@ def _try_route_calibrated_feedback(
         len(op.wires) > 2 or op.metadata.get("guarded_effect") for op in ir.instructions
     ):
         return None
-    try:
+    if _has_upstream_compiler():
         from .._native_compiler import route_calibrated_operands
-    except ImportError:
-        return None
+    else:
+        try:
+            from .._rust import route_calibrated_operands
+        except ModuleNotFoundError as error:
+            if error.name != "flagquantum.compiler._rust":
+                raise
+            from .routing_emission import _route_guarded_operations
+
+            return _route_guarded_operations(ir, topology, strategy=strategy)
+
     validate_classical_control(ir.instructions, n_qubits=ir.n_wires)
     before = topology.path_cache_info()
     guards = [instruction_condition_clauses(op) if op.metadata else () for op in ir]
