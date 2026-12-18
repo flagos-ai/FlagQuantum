@@ -58,6 +58,8 @@ def _self_inverse_table(analyses: Mapping[str, object] | None) -> frozenset[str]
 def _is_zero(value: Any, atol: float = 0.0) -> bool:
     """Use exact scalar zero unless a numerical synthesis caller supplies a tolerance."""
     try:
+        if type(value) is float:
+            return isclose(value, 0.0, abs_tol=atol)
         if bool(getattr(value, "requires_grad", False)):
             return False
         if hasattr(value, "detach"):
@@ -130,6 +132,8 @@ def remove_identity_gates(
             if param_name is not None and _is_zero(instruction.params.get(param_name)):
                 continue
         instructions.append(instruction)
+    if len(instructions) == len(ir.instructions):
+        return ir
     return replace(ir, instructions=tuple(instructions))
 
 
@@ -193,6 +197,13 @@ class _WireLocalProgram:
     def __getitem__(self, position: int) -> Instruction:
         return self._instructions[position]
 
+    def finish(self, ir: CircuitIR) -> CircuitIR:
+        # Each cancellation pops a gate and each merge consumes an input
+        # without appending it. Equal length therefore proves no edit occurred.
+        if len(self._instructions) == len(ir.instructions):
+            return ir
+        return replace(ir, instructions=tuple(self))
+
     def __iter__(self) -> Iterator[Instruction]:
         return iter(self._instructions.values())
 
@@ -205,11 +216,13 @@ def merge_self_inverse(
     self_inverse = _self_inverse_table(analyses)
     program = _WireLocalProgram()
     for instruction in ir:
+        if instruction.name not in self_inverse:
+            program.append(instruction)
+            continue
         position = program.last_touching(instruction.wires)
         previous = None if position is None else program[position]
         if (
-            instruction.name in self_inverse
-            and not (
+            not (
                 instruction.name == "cx"
                 and instruction.metadata.get("routing_phase") is not None
             )
@@ -228,7 +241,7 @@ def merge_self_inverse(
             program.pop(position)
         else:
             program.append(instruction)
-    return replace(ir, instructions=tuple(program))
+    return program.finish(ir)
 
 
 def merge_adjacent_rotations(
@@ -240,11 +253,13 @@ def merge_adjacent_rotations(
     program = _WireLocalProgram()
     for instruction in ir:
         param_name = rotations.get(instruction.name)
+        if param_name is None:
+            program.append(instruction)
+            continue
         position = program.last_touching(instruction.wires)
         previous = None if position is None else program[position]
         if (
-            param_name is not None
-            and previous is not None
+            previous is not None
             and previous.name == instruction.name
             and previous.wires == instruction.wires
             and previous.matrix is None
@@ -265,4 +280,4 @@ def merge_adjacent_rotations(
                 )
         else:
             program.append(instruction)
-    return replace(ir, instructions=tuple(program))
+    return program.finish(ir)

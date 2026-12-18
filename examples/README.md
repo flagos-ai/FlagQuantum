@@ -85,6 +85,12 @@ The lattice surgery examples import QEC APIs directly.
 - `qec/surgery_transport.py`
 - `qec/surgery_vm.py`
 
+The FQLink examples [echo](fqlink/echo.py), [feedback](fqlink/feedback.py),
+[FPGA emulator](fqlink/fpga_emulator.py), [GPU endpoint](fqlink/gpu_endpoint.py)
+and [probe](fqlink/probe.py) use direct
+imports so the CPU review works with site packages disabled. See the
+[FQLink evaluation guide](../flagquantum/compute/fqlink/EVALUATION.md).
+
 The Triton command-line entry points `simulation/routes/triton_cuda_statevector.py` and `simulation/routes/triton_flagos_statevector.py` call the shared statevector training example that uses the alias.
 
 The register-component and resource examples also use direct domain imports.

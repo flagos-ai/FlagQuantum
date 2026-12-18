@@ -625,7 +625,7 @@ Execute an ordinary static Circuit with a per-call CPU initial state and replay 
 - **Distribution semantics:** `single_device_fast_path`
 - **Start:** [quick-start guide](../../flagquantum/runtime/README.md)
 - **Documentation:** [guide](../../docs/development/EXECUTION_INITIAL_STATE_PROPOSAL.md)
-- **Known boundary:** Exact unbatched CPU PyTorch statevectors and probability outputs only; ordinary static Circuit sources only. Matching complex precision and unit norm are required. Dynamic/QEC external inputs, precompiled sources, structured/matrix operations, other engines, accelerators, distribution, noise, shots and remote loading are unsupported. Plans record input requirements, not amplitudes; caller resupplies compatible input. Marked plan-only FQX saves are refused. Minimum state-plus-copy budget is not a kernel workspace, autograd or RSS bound. No release, performance or scalability claim.
+- **Known boundary:** Exact unbatched CPU PyTorch statevectors and probability outputs only; ordinary static Circuit sources only. Matching complex precision and unit norm are required. Validated compiler-tagged static two-qubit unitary blocks are accepted in Circuit sources. Dynamic/QEC external inputs, precompiled sources, other structured/matrix operations, other engines, accelerators, distribution, noise, shots and remote loading are unsupported. Plans record input requirements, not amplitudes; caller resupplies compatible input. Marked plan-only FQX saves are refused. Minimum state-plus-copy budget is not a kernel workspace, autograd or RSS bound. No release, performance or scalability claim.
 
 ### Named runtime angle inputs
 

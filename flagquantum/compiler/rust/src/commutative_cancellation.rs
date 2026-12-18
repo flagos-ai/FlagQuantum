@@ -1,6 +1,8 @@
 // Adapted from Qiskit 2.6.2 crates/transpiler/src/passes/commutation_cancellation.rs.
 // Copyright IBM 2024. Licensed under Apache-2.0.
-// Restricted to numeric RX/RZ/CZ in FlagQuantum's static target representation.
+// Modified for FlagQuantum's static RX/RZ/CZ and packed RZ/SX/X/CX words.
+// The packed pass also adapts analyze_commutations from commutation_analysis.rs
+// at the same revision. See tools/reference/native_pipeline/vendor/qiskit/LICENSE.txt.
 // Exact full turns are retained when their scalar phase is observable.
 
 use super::static_pipeline::{Gate, Operand, CZ, RX, RZ};
@@ -64,13 +66,7 @@ pub(super) fn cancel_with_cz_order(
     let mut groups = BTreeMap::<Group, Vec<usize>>::new();
     let mut output = Vec::with_capacity(gates.len());
     for (index, &(opcode, left, right, angle)) in gates.iter().enumerate() {
-        let mut mark = |wire: usize, axis| match current[wire] {
-            Some((previous, group)) if previous == axis => group,
-            _ => {
-                current[wire] = Some((axis, index));
-                index
-            }
-        };
+        let mut mark = |q, axis| mark_axis(&mut current, q, axis, index);
         let group = if opcode == CZ {
             // Operand order is semantic for asymmetric gates, but CZ is
             // symmetric. Routing can emit both orientations of the same edge.
@@ -130,4 +126,91 @@ pub(super) fn cancel_with_cz_order(
         }
     }
     output
+}
+
+// Within these two alphabets, a wire stays in one mutually commuting
+// set exactly while its axis is unchanged (conservatively treating even
+// zero-angle rotations as gates).
+fn mark_axis(
+    current: &mut [Option<(Axis, usize)>],
+    wire: usize,
+    axis: Axis,
+    index: usize,
+) -> usize {
+    match current[wire] {
+        Some((previous, group)) if previous == axis => group,
+        _ => {
+            current[wire] = Some((axis, index));
+            index
+        }
+    }
+}
+
+/// Apply the two-wire cancellation step to the selected device word.
+/// A CX is diagonal on its control and X-like on its target. Pair the
+/// first two nodes in each ordered edge's two commutation sets, retaining
+/// the last node for odd multiplicities. No scalar correction is needed.
+#[pyfunction]
+pub(super) fn cancel_packed_cx(width: usize, word: &[u8]) -> PyResult<Option<Vec<u8>>> {
+    const SIZE: usize = 17;
+    let invalid = || PyValueError::new_err("invalid packed device word");
+    if width == 0 || word.len() % SIZE != 0 {
+        return Err(invalid());
+    }
+    // Bound scratch storage for this optional optimization, as in source replay.
+    if width > 4096 {
+        return Ok(None);
+    }
+    let mut current = vec![None; width];
+    // Commutation groups are contiguous in the subsequence touching
+    // each wire. A prior CX is in both current groups exactly when it
+    // is no earlier than either start. Keep one index per directed edge.
+    let mut small = [usize::MAX; 64];
+    let mut sparse = std::collections::HashMap::new();
+    let mut removed = None;
+    for (i, gate) in word.chunks_exact(SIZE).enumerate() {
+        let a = u32::from_le_bytes(gate[1..5].try_into().unwrap()) as usize;
+        if a >= width {
+            return Err(invalid());
+        }
+        match gate[0] {
+            b'Z' => {
+                mark_axis(&mut current, a, Axis::Diagonal, i);
+            }
+            b'S' | b'X' => {
+                mark_axis(&mut current, a, Axis::X, i);
+            }
+            b'C' => {
+                let b = u32::from_le_bytes(gate[5..9].try_into().unwrap()) as usize;
+                if b >= width || a == b {
+                    return Err(invalid());
+                }
+                let control = mark_axis(&mut current, a, Axis::Diagonal, i);
+                let target = mark_axis(&mut current, b, Axis::X, i);
+                let slot = if width <= 8 {
+                    &mut small[a * 8 + b]
+                } else {
+                    sparse.entry((a, b)).or_insert(usize::MAX)
+                };
+                if *slot != usize::MAX && *slot >= control.max(target) {
+                    let mask = removed.get_or_insert_with(|| vec![false; word.len() / SIZE]);
+                    mask[*slot] = true;
+                    mask[i] = true;
+                    *slot = usize::MAX;
+                } else {
+                    *slot = i;
+                }
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    Ok(removed.map(|mask| {
+        let mut out = Vec::with_capacity(word.len());
+        for (gate, drop) in word.chunks_exact(SIZE).zip(mask) {
+            if !drop {
+                out.extend_from_slice(gate);
+            }
+        }
+        out
+    }))
 }
