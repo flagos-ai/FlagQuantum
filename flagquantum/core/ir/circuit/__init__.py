@@ -70,6 +70,15 @@ def _operand_shape(matrix: Any) -> tuple[int, ...] | None:
 
 
 def _normalize_wires(wires: Sequence[int], *, owner: str) -> tuple[int, ...]:
+    # Packed device words already carry canonical one- and two-wire tuples.
+    if type(wires) is tuple and len(wires) in (1, 2):
+        first = wires[0]
+        if type(first) is int and first >= 0:
+            if len(wires) == 1:
+                return wires
+            second = wires[1]
+            if type(second) is int and second >= 0 and first != second:
+                return wires
     normalized = tuple(int(wire) for wire in wires)
     if not normalized:
         raise IRValidationError(f"{owner} requires at least one qubit")
@@ -181,8 +190,7 @@ def _normalize_shots(shots: Any) -> int | None:
         count = operator.index(shots)
     except TypeError:
         raise TypeError(
-            "measurement shots must be an integer or None, got "
-            f"{type(shots).__name__}"
+            f"measurement shots must be an integer or None, got {type(shots).__name__}"
         ) from None
     if count <= 0:
         raise IRValidationError("measurement shots must be a positive integer")
@@ -299,8 +307,7 @@ def _require_finite_angle(value: Any, *, owner: str) -> None:
     if isinstance(value, Real):
         raise IRValidationError(f"{owner} must be a finite real number, got {value!r}")
     raise IRValidationError(
-        f"{owner} must be a finite real number, got a non-finite "
-        f"{type(value).__name__}"
+        f"{owner} must be a finite real number, got a non-finite {type(value).__name__}"
     )
 
 
@@ -344,6 +351,8 @@ def _normalize_angle(value: Any, *, opcode: str, parameter: str) -> None:
     rules above are untouched by that: a type is static, so they hold on every path.
     """
 
+    if type(value) is float and math.isfinite(value):
+        return
     schema = get_operator_schema(opcode)
     kind = "channel" if schema is not None and schema.channel else "gate"
     owner = f"{kind} {opcode!r} parameter {parameter!r}"
@@ -362,8 +371,7 @@ def _normalize_angle(value: Any, *, opcode: str, parameter: str) -> None:
     if dtype is not None:
         if not _dtype_holds_real_numbers(dtype):
             raise TypeError(
-                f"{owner} must be a real number, got a {dtype} "
-                f"{type(value).__name__}"
+                f"{owner} must be a real number, got a {dtype} {type(value).__name__}"
             )
         _require_finite_angle(value, owner=owner)
         return
@@ -385,6 +393,42 @@ class Instruction:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        # Canonical device gates dominate materialization of routed words.
+        # Check the fixed arity and finite numeric parameter directly. Keep
+        # each instruction's parameter and metadata dictionaries independent.
+        if (
+            type(self.name) is str
+            and self.name in ("cx", "rz", "sx", "x")
+            and self.matrix is None
+            and type(self.metadata) is dict
+            and not self.metadata
+            and type(self.params) is dict
+            and type(self.wires) is tuple
+            and len(self.wires) == (2 if self.name == "cx" else 1)
+            and type(self.wires[0]) is int
+            and self.wires[0] >= 0
+            and (
+                self.name != "cx"
+                or (
+                    type(self.wires[1]) is int
+                    and self.wires[1] >= 0
+                    and self.wires[1] != self.wires[0]
+                )
+            )
+            and (
+                (self.name != "rz" and not self.params)
+                or (
+                    self.name == "rz"
+                    and len(self.params) == 1
+                    and type(self.params.get("theta")) is float
+                    and math.isfinite(self.params["theta"])
+                )
+            )
+        ):
+            object.__setattr__(self, "params", self.params.copy())
+            object.__setattr__(self, "metadata", {})
+            return
+
         name = canonical_opcode(self.name)
         if not name:
             raise IRValidationError("instruction opcode cannot be empty")
@@ -407,7 +451,7 @@ class Instruction:
             parse_classical_xor(self)
             return
 
-        schema = get_operator_schema(name)
+        schema = OPERATOR_SCHEMAS.get(name)
         is_channel = bool(self.metadata.get("is_channel"))
         is_dynamic = bool(self.metadata.get("is_dynamic"))
         if (
@@ -479,7 +523,7 @@ class Instruction:
             # operators has to define it is its parameters, so there they are
             # required -- earlier than the executor's own refusal to run one.
             materialized = schema.channel and self.matrix is not None
-            if not materialized:
+            if not materialized and schema.parameters:
                 missing = tuple(
                     key for key in schema.parameters if key not in self.params
                 )

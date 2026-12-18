@@ -8,7 +8,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
 from importlib import import_module
-from math import isfinite, pi
+from importlib.util import find_spec
+from math import isfinite, pi, remainder, tau
 from struct import Struct
 from typing import Protocol, cast
 
@@ -114,6 +115,8 @@ def _upstream_gate_operands(
         raise ArtifactCompilationError(
             f"invalid operands for upstream instruction: {instruction.name}"
         )
+    if not schema.parameters:
+        return schema.opcode, instruction.wires, ()
     angles: list[_FeedbackAngle] = []
     for name in schema.parameters:
         value = instruction.params.get(name)
@@ -280,6 +283,18 @@ def _upstream_sample_program(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _RestoredWord:
+    """Hold the routed instructions separately until the final IR is built."""
+
+    template: CircuitIR
+    instructions: tuple[Instruction, ...]
+    initial: tuple[int, ...]
+    final: tuple[int, ...]
+    phase: float
+    restoration_phase: float = 0.0
+
+
 @dataclass(frozen=True)
 class _PreparedNativeTopology:
     """Own native compiler resources independently of provider qualification."""
@@ -296,7 +311,8 @@ class _PreparedNativeTopology:
         *,
         seed: int,
         initial_layout: tuple[int, ...] | None,
-    ) -> tuple[CircuitIR, tuple[int, ...], tuple[int, ...], float, float]:
+        scalar_tail: list[Instruction] | None = None,
+    ) -> _RestoredWord:
         """Return the target word on canonical logical slots and its scalar phase."""
         source = self._source_circuit(source)
         if self.active_slots is not None and not set(range(source.n_wires)).issubset(
@@ -305,11 +321,21 @@ class _PreparedNativeTopology:
             raise ArtifactCompilationError(
                 "a canonical unitary slot is unavailable on the physical target"
             )
-        word, initial, final, phase = self._compile_word(source, seed, initial_layout)
+        word, initial, final, phase = self._compile_word(
+            source, seed, initial_layout, restore=True, scalar_tail=scalar_tail
+        )
+        # Both layouts were validated by _compile_word. A full-width identity
+        # needs neither workspace completion nor a restoration circuit.
+        if source.n_wires == self.coupling.n_qubits and initial == final == tuple(
+            range(source.n_wires)
+        ):
+            return _RestoredWord(source, tuple(word), initial, final, phase)
         physical, restore_phase = self._restore_layout_word(
             source, word, initial, final
         )
-        return physical, initial, final, phase, restore_phase
+        return _RestoredWord(
+            physical, physical.instructions, initial, final, phase, restore_phase
+        )
 
     def _restore_layout_word(
         self,
@@ -385,12 +411,28 @@ class _PreparedNativeTopology:
                     ) from error
         return native_layout
 
+    @cached_property
+    def _device_edges(self) -> frozenset[tuple[int, int]] | None:
+        # Only the concrete immutable undirected map has symmetric edges.
+        # Keep directed, remapped and large targets on their own validators.
+        if (
+            type(self.coupling) is not CouplingMap
+            or self.active_slots is not None
+            or self.coupling.n_qubits > 64
+        ):
+            return None
+        return frozenset(
+            edge for a, b in self.coupling.edges for edge in ((a, b), (b, a))
+        )
+
     def _compile_word(
         self,
         source: CircuitIR,
         seed: int,
         initial_layout: tuple[int, ...] | None,
         *,
+        restore: bool = False,
+        scalar_tail: list[Instruction] | None = None,
         prefer_entangling_depth: bool = False,
         verify_entangling_depth: bool = True,
         canonical_instructions: Sequence[Mapping[str, object]] | None = None,
@@ -399,19 +441,32 @@ class _PreparedNativeTopology:
             raise ValueError("compiler seed must be an unsigned 64-bit integer")
         slots = self.active_slots
         native_layout = self._compact_initial_layout(source.n_wires, initial_layout)
+        compile_word = self.native.compile_device_circuit
+        if restore:
+            compile_word = getattr(
+                self.native, "compile_restored_device_circuit", compile_word
+            )
+        foldable = getattr(self.native, "compile_foldable_device_circuit", None)
+        fold = (
+            restore
+            and scalar_tail is not None
+            and slots is None
+            and foldable is not None
+            and find_spec("flagquantum.compiler._rust") is not None
+        )
+        if fold:
+            compile_word = foldable
         try:
-            gates, initial_slots, final_slots, phase = (
-                self.native.compile_device_circuit(
-                    source,
-                    _UNITARY_PARAMETER_NAMES,
-                    _scalar_angle,
-                    seed,
-                    native_layout,
-                    _upstream_matrix_values,
-                    prefer_entangling_depth=prefer_entangling_depth,
-                    verify_entangling_depth=verify_entangling_depth,
-                    canonical_instructions=canonical_instructions,
-                )
+            gates, initial_slots, final_slots, phase = compile_word(
+                source,
+                _UNITARY_PARAMETER_NAMES,
+                _scalar_angle,
+                seed,
+                native_layout,
+                _upstream_matrix_values,
+                prefer_entangling_depth=prefer_entangling_depth,
+                verify_entangling_depth=verify_entangling_depth,
+                canonical_instructions=canonical_instructions,
             )
             initial = (
                 tuple(initial_slots)
@@ -448,9 +503,12 @@ class _PreparedNativeTopology:
             raise ArtifactCompilationError(
                 "upstream compiler emitted an incomplete gate"
             )
+        edges = self._device_edges
+        width = self.coupling.n_qubits
+        basis = self.basis
         for tag, left, right, angle in _DEVICE_GATE.iter_unpack(gates):
             opcode = _DEVICE_OPCODE.get(tag)
-            if opcode is None or opcode not in self.basis:
+            if opcode is None or opcode not in basis:
                 raise ArtifactCompilationError(
                     "upstream compiler emitted an unsupported gate"
                 )
@@ -459,17 +517,44 @@ class _PreparedNativeTopology:
             if opcode in ("cx", "cz"):
                 if slots is not None:
                     right = slots[right]
-                if not self.coupling.has_edge(left, right):
+                pair = (left, right)
+                if not (
+                    pair in edges
+                    if edges is not None
+                    else self.coupling.has_edge(left, right)
+                ):
                     raise ArtifactCompilationError(
                         "upstream compiler emitted an unsupported edge"
                     )
-                instructions.append(Instruction(opcode, (left, right)))
-            elif opcode in ("rx", "rz"):
-                instructions.append(
-                    Instruction(opcode, (left,), params={"theta": angle})
+                instructions.append(Instruction(opcode, pair))
+            elif left >= width:
+                raise ArtifactCompilationError(
+                    "upstream compiler emitted an invalid physical slot"
                 )
+            elif opcode in ("rx", "rz"):
+                instructions.append(Instruction(opcode, (left,), {"theta": angle}))
             else:
                 instructions.append(Instruction(opcode, (left,)))
+        if (
+            fold
+            and scalar_tail is not None
+            and remainder(phase, tau)
+            and initial == final == tuple(range(source.n_wires))
+        ):
+            from .._rust import phase_site
+
+            site = phase_site(gates, source.n_wires)
+            if site is not None:
+                index, anchor = site
+                # The suffix maps Z on the selected rotation to Z on the
+                # anchor. P(2g) RZ(-2g) there is exp(ig) times identity.
+                delta = 2 * remainder(phase, tau)
+                rotation = instructions[index]
+                instructions[index] = Instruction(
+                    "rz", rotation.wires, {"theta": rotation.params["theta"] - delta}
+                )
+                scalar_tail.append(Instruction("phase", (anchor,), {"theta": delta}))
+                phase = 0.0
         return instructions, initial, final, phase
 
 
@@ -541,12 +626,19 @@ class _PreparedUpstreamCompiler(_PreparedNativeTopology):
         TargetLegalizationResult, tuple[int, ...], tuple[int, ...], float, float
     ]:
         """Compile a restored word and verify its admission to the device."""
-        physical, initial, final, phase, restoration_phase = (
-            self._compile_restored_word(
-                source, seed=seed, initial_layout=initial_layout
-            )
+        routed = self._compile_restored_word(
+            source, seed=seed, initial_layout=initial_layout
         )
-        return self._legalize(physical), initial, final, phase, restoration_phase
+        physical = routed.template
+        if physical.instructions is not routed.instructions:
+            physical = replace(physical, instructions=routed.instructions)
+        return (
+            self._legalize(physical),
+            routed.initial,
+            routed.final,
+            routed.phase,
+            routed.restoration_phase,
+        )
 
     def compile_samples(
         self,
@@ -668,6 +760,26 @@ def _restore_word_with_phase(
     instructions = []
     phase_quarter_turns = 0
     pulse = "sx" in basis
+    if swaps and not pulse and "cx" not in basis and "cz" in basis and "rx" in basis:
+        from importlib.util import find_spec
+
+        from ..topology._pipeline_selection import _has_upstream_compiler
+
+        if (
+            not _has_upstream_compiler()
+            and find_spec("flagquantum.compiler._rust") is not None
+        ):
+            from .._rust import cz_swap
+
+            # The compact word corrects its own phase with a full RX turn.
+            for left, right in swaps:
+                for opcode, a, b, theta in cz_swap(left, right):
+                    instructions.append(
+                        Instruction("rx", (a,), {"theta": theta})
+                        if opcode == 0
+                        else Instruction("cz", (a, b))
+                    )
+            return instructions, 0.0
     for left, right in swaps:
         for control, target in ((left, right), (right, left), (left, right)):
             if "cx" not in basis:
@@ -820,12 +932,6 @@ def _native_topology_resources(
     optimization_level: int = 2,
 ) -> tuple[CouplingMap, _NativePreparedTarget, tuple[int, ...] | None]:
     directed = isinstance(coupling, DirectedCouplingMap)
-    try:
-        extension = import_module("flagquantum.compiler._native_compiler")
-    except ImportError as error:
-        raise ArtifactCompilationError(
-            "the upstream compiler extension is unavailable"
-        ) from error
     weak = (
         CouplingMap(coupling.n_qubits, coupling.edges)
         if isinstance(coupling, DirectedCouplingMap)
@@ -858,6 +964,23 @@ def _native_topology_resources(
             )
         edges = tuple((indices[left], indices[right]) for left, right in edges)
         width = len(slots)
+    from ..topology._pipeline_selection import _has_upstream_compiler
+
+    if not _has_upstream_compiler():
+        from .local_target import LocalTarget
+
+        return (
+            weak,
+            LocalTarget(
+                width,
+                edges,
+                basis,
+                link_errors=error_probabilities,
+                optimization_level=optimization_level,
+            ),
+            slots,
+        )
+    extension = import_module("flagquantum.compiler._native_compiler")
     native = extension.PreparedTarget(
         width,
         edges,

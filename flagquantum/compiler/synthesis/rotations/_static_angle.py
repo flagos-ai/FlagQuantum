@@ -3,6 +3,8 @@
 
 def static_real_angle(value: object) -> float | None:
     """Return a scalar angle if selecting a rewrite can preserve gradients."""
+    if type(value) is float:
+        return value
     if bool(getattr(value, "requires_grad", False)):
         return None
     item = getattr(value, "item", None)

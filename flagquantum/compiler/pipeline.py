@@ -66,7 +66,7 @@ from .optimization.pass_registry import default_pass_registry as _default_pass_r
 from .optimization.zero_state_reset import (
     remove_zero_state_resets as remove_zero_state_resets,
 )
-from .topology._pipeline_selection import _rust_pipeline_setting
+from .topology._pipeline_selection import _has_upstream_compiler, _rust_pipeline_setting
 from .topology.directed_topology import DirectedCouplingMap
 
 
@@ -85,6 +85,7 @@ def _use_native_pipeline() -> bool:
     return (
         default_pass_registry is _BUILTIN_REGISTRY_FACTORY
         and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre"
+        and _has_upstream_compiler()
     )
 
 
@@ -92,7 +93,57 @@ def _optimize_to_fixed_point(
     circuit_or_ir: Any,
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
     passes: Mapping[str, PassBinding] | None = None,
+    *,
+    compact: bool = False,
+    consolidate: bool = False,
 ) -> CircuitIR:
+    # A classical write invalidates earlier predicates even on disjoint wires.
+    if optimization_level and default_pass_registry is _BUILTIN_REGISTRY_FACTORY:
+        source = ensure_circuit_ir(circuit_or_ir)
+        if any(
+            op.name == "classical_xor"
+            or op.metadata.get("conditions")
+            or op.metadata.get("condition_clauses")
+            for op in source
+        ):
+            from .optimization.feedback_regions import optimize_regions
+
+            return _optimize_lowered_native(
+                source,
+                optimization_level,
+                passes,
+                config=get_runtime_config(),
+                transform=optimize_regions,
+            )
+        if (
+            optimization_level == 2
+            and not passes
+            and not _has_upstream_compiler()
+            and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") is None
+        ):
+            from .optimization.local_reduction import (
+                reduce_bound_source,
+                reduce_phase_layers,
+            )
+
+            if consolidate and len(source) and source.instructions[0].name == "h":
+                layered = reduce_phase_layers(source)
+                if layered is not None:
+                    return _optimization_pipeline._with_recorded_level(
+                        layered, optimization_level
+                    )
+
+            reduced = reduce_bound_source(
+                source, compact=compact, capture_source=consolidate
+            )
+            if reduced is not None:
+                if consolidate:
+                    from .optimization.local_reduction import consolidate_targetless
+
+                    reduced = consolidate_targetless(reduced)
+                return _optimization_pipeline._with_recorded_level(
+                    reduced, optimization_level
+                )
     # Bind the public registry factory for optimize and post-routing optimization.
     return _optimization_pipeline._optimize_to_fixed_point(
         circuit_or_ir,
@@ -220,7 +271,11 @@ def compile(
             config=config,
             optimization_level=optimization_level,
         )
-    optimize_program = _optimize_to_fixed_point
+    optimize_program = partial(
+        _optimize_to_fixed_point,
+        compact=coupling_map is None or isinstance(coupling_map, CouplingMap),
+        consolidate=coupling_map is None,
+    )
     optimize_routed_program = None
     if use_native:
         from .optimization.manual_topology import (
@@ -250,6 +305,30 @@ def compile(
             )
 
         optimize_routed_program = optimize_native_route
+    elif (
+        optimize
+        and optimization_level == 2
+        and not passes
+        and routing_strategy == "auto"
+        and isinstance(coupling_map, CouplingMap)
+        and default_pass_registry is _BUILTIN_REGISTRY_FACTORY
+        and not _has_upstream_compiler()
+        and _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") is None
+    ):
+        from .optimization.local_reduction import reduce_routed_swaps
+
+        def optimize_static_route(
+            program: CircuitIR,
+            coupling: CouplingMap | DirectedCouplingMap | LinkErrorRates,
+            level: int,
+            admitted: Mapping[str, PassBinding] | None,
+        ) -> CircuitIR:
+            reduced = reduce_routed_swaps(program)
+            if reduced is not None:
+                return reduced
+            return optimize_program(program, level, admitted)
+
+        optimize_routed_program = optimize_static_route
 
     return _compile_circuit(
         circuit_or_ir,
@@ -273,6 +352,13 @@ def _compile_targetless(
     optimization_level: int = DEFAULT_OPTIMIZATION_LEVEL,
 ) -> CircuitIR:
     """Run the native optimizer through existing source lowering."""
+    if not _has_upstream_compiler():
+        return compile(
+            circuit_or_ir,
+            passes=passes,
+            config=config,
+            optimization_level=optimization_level,
+        )
     from .optimization.upstream_targetless import _optimized_instructions
 
     optimization_level_stages(optimization_level)

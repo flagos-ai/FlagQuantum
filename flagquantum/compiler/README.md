@@ -27,11 +27,11 @@ product-formula schedules are implemented in [`lowering/`](lowering/).
 
 ## Rust compiler wheel
 
-FlagQuantum composes its Rust compilation stages and adapts CircuitIR in
-[native_pipeline/src/](native_pipeline/src/). The pinned upstream Rust
-crates live in [native_pipeline/vendor/qiskit/](native_pipeline/vendor/qiskit/).
-See the [upstream provenance notes](../../docs/development/COMPILER_UPSTREAM_REUSE.md)
-for the source revision and license.
+A standalone build uses one Rust extension, [`_rust`](rust/).
+[LocalTarget](artifacts/local_target.py) lowers bound circuits to the selected
+basis, routes interactions with FlagQuantum SABRE and restores the caller's
+layout at feedback joins. Calibrated targets use link-error routing. The
+Python planner supports checkouts without a compiled extension.
 
 The single-qubit run pass in [`optimization/`](optimization/) can multiply a
 run's matrices through the private PyO3 extension built from [`rust/`](rust/).
@@ -46,10 +46,10 @@ their two wires. Measurements, controls, and custom annotations are boundaries.
 The versioned emission and the noisy execution use the verified target program
 so their instruction lineage and channels describe the emitted gates.
 
-Release wheels build both Rust compiler extensions and the C/C++ extensions
-through `cibuildwheel`. The installed-wheel smoke test exercises the default
-compiler with static routing, mid-circuit measurement, and classical feedback
-in a runtime without Qiskit or Cirq.
+Release wheels build the standalone Rust compiler extension and the C/C++
+extensions through `cibuildwheel`. The installed-wheel smoke test exercises the
+default compiler in a runtime without Qiskit or Cirq. The reference
+`_native_compiler` extension is not a release member.
 
 To build a wheel from the source distribution, install Rust 1.89 and the
 Python build dependencies. Use the same Torch build floor as the release
@@ -60,15 +60,40 @@ uv pip install 'torch>=2.10,<2.11' 'setuptools>=77.0.3' setuptools-rust==1.14.0 
 uv build --no-build-isolation --wheel flagquantum-0.4.0.tar.gz
 ```
 
-The upstream extension statically links mimalloc for its Rust allocations.
-On macOS the wheel build selects dynamic pthread keys so the extension can
-share a process with Qiskit. Direct Cargo builds use the system allocator
-unless the `wheel-mimalloc` feature is enabled.
+## Standalone compiler build
 
-On macOS arm64, the mixed `cp310-abi3` wheel has been exercised on CPython
-3.10, 3.11, and 3.12 with PyTorch 2.10. The verification loaded both Rust and
-both C++ extensions and covered static sampling and dynamic feedback,
-including device text readback and execution.
+Standalone is the default build in a clean checkout and an unpacked source
+distribution. Build it with the dependencies listed above.
+
+```bash
+uv build --no-build-isolation --wheel
+```
+
+The standalone crate owns calibrated routing, feedback dataflow, guarded
+inverse cancellation and bounded interaction search. At optimization level
+two, the standalone compiler
+reduces canonical scalar gates on wire stacks and prices forward and reverse
+SABRE routes including output restoration. Equal-cost routes are ranked by
+scheduled depth. Targetless compilation and undirected coupling maps can
+also combine adjacent interactions into standard gates and share an exact
+scalar phase correction across local unitary runs. These rewrites stop at
+measurements, classical controls, parameter bindings and matrix inputs.
+Feedback keeps the current
+placement across unconditional operations and restores it at guarded joins.
+RX/CZ targets use a phase-correct nine-gate SWAP. Source archives retain the
+reference build inputs for conformance work. See the
+[provenance notes](../../docs/development/COMPILER_UPSTREAM_REUSE.md).
+
+An explicit reference build uses
+`FQ_BUILD_UPSTREAM_COMPILER=1` and produces `_native_compiler`. That extension
+statically links mimalloc for its Rust allocations. On macOS the reference
+wheel build selects dynamic pthread keys so the extension can share a process
+with Qiskit. Direct Cargo builds use the system allocator unless the
+`wheel-mimalloc` feature is enabled.
+
+On macOS arm64, the historical mixed `cp310-abi3` wheel was exercised on
+CPython 3.10, 3.11, and 3.12 with PyTorch 2.10. Those measurements remain
+reference evidence, not a claim about the standalone release wheel.
 
 The target snapshot supplies the native gate descriptors. This path can emit
 `rx`, `rz`, `sx`, `x`, `cx`, and `cz`. It requires `rz`, either `rx`
@@ -94,7 +119,7 @@ toolchain. Run the following from the checkout with the same build
 dependencies installed.
 
 ```bash
-python flagquantum/compiler/native_pipeline/tools/build_pgo_wheel.py \
+python tools/reference/native_pipeline/tools/build_pgo_wheel.py \
   --out-dir dist --llvm-profdata /path/to/llvm-profdata
 ```
 
@@ -105,7 +130,7 @@ compiler directly and uses no external quantum SDK. The profiling workloads
 are independent of the fixed performance fixtures. Both phases run with
 temporary host build directories.
 
-Use `native_pipeline/tools/audit_qualification.py` to check reports from the
+Use `tools/reference/native_pipeline/tools/audit_qualification.py` to check reports from the
 fixed static, feedback, sampling, and source-recompilation runs. The auditor
 cross-checks fixture hashes, case coverage, physical payloads, replay
 receipts, and performance stages. Its summary records the public handoff
@@ -122,26 +147,26 @@ environment without Qiskit or Cirq.
 
 FlagQuantum owns the compiler entry points, CircuitIR integration, wire and
 readout semantics, and artifact contracts. The Rust pipeline and its binding
-live in `native_pipeline/src/` and build into the private `_native_compiler`
+for the comparison build live in `tools/reference/native_pipeline/src/` and build into the private `_native_compiler`
 extension. Selected Rust sources from Qiskit 2.6.2 are bundled under
-`native_pipeline/vendor/qiskit/` with their license and pinned source revision.
+`tools/reference/native_pipeline/vendor/qiskit/` with their license and pinned source revision.
 The native compiler uses those sources at build time and runs without the
 Qiskit or Cirq Python SDK. See the repository NOTICE for attribution.
 
 ## Static Rust target pipeline
 
-Set `FQ_RUST_STATIC_PIPELINE=1` with a mixed wheel to exercise the static
-pipeline through the existing target legalization and circuit-artifact compiler.
+Set `FQ_RUST_STATIC_PIPELINE=1` with an explicit reference build to exercise the
+static pipeline through the existing target legalization and circuit-artifact
+compiler.
 The initial profile accepts fully bound H, X, RX, RY, RZ, U3, CX, CZ, and SWAP
 instructions on same-width undirected coupling maps, with automatic routing
 and identity initial placement. The Rust call routes the circuit, lowers the
 routed operations to RX/RZ/CZ, compacts each source-local rotation recipe, and
 schedules the final instructions.
 
-A build containing `_native_compiler` uses native compilation by default
-through the existing compiler entry. Published wheels and source distributions include
-the extension by default. A development checkout uses the existing Rust build
-flags to include it. The native pipeline routes a wire-dependency
+An explicit build containing `_native_compiler` uses the reference compiler
+through the existing compiler entry. Published wheels and default source
+installs do not include it. The reference pipeline routes a wire-dependency
 graph with the Qiskit
 2.6.2 SABRE decay preset (seed 19, up to 20 trials). The private routing
 probe ranks forward SWAP count to reproduce the upstream trace. The device
@@ -2097,3 +2122,121 @@ outside that subset. The integration tests compare both branch outcomes and
 classical destinations, check read-before-overwrite ordering, and verify the
 sealed OpenQASM 3 deployment package for an admitted target. The branch-local
 search compares shared routing with routing each guarded gate independently.
+
+In standalone level-two compilation, target-free bound words can use exact
+two-wire matrix products. Blocks need at least four instructions with two
+interactions or five with one interaction, up to 32 instructions. Device
+compilation validates and decomposes these products. Count a matrix as one
+IR instruction only when comparing IR size. Compare physical cost after
+lowering both outputs to the same basis and topology. On routed words the
+local reducer can conjugate CX by target Hadamards across disjoint work,
+retaining the physical pair and routing metadata.
+
+For a consolidated program, `local_product_word` in the program metadata
+records the ordered bound gates before matrix fusion. This adds storage
+proportional to the input gate count. A standalone level-two device compile
+with automatic placement, equal logical and physical widths, symmetric edges,
+no link errors and the RZ/SX/X/CX basis can replay that word. The compiler
+compares the entire replayed instruction sequence and exact matrix entries
+with the current program before considering it. Missing or stale records
+leave the matrix path available. The two candidates are ranked by CX count,
+then depth including scalar phase correction, then gate count. Both routes
+are compiled, so the search can increase compilation time.
+
+The closed Rust route lowers bound U3 and Pauli rotations, moves X and SX
+through CX targets, and propagates exact Pauli factors in both directions.
+It tracks scalar phase separately. The offline target places the final
+scalar on the least occupied wire for this automatic standalone route.
+
+When the target-free reducer accepts a static source with a two-wire
+interaction and at most 256 supported bound operations, it can also save
+`local_source_word`. This record precedes reduction and can be present
+without matrix fusion. On the same automatic device route, the compiler
+replays reduction and checks the ordered gate names, wires and angles
+against the current named program. If the program has fused matrices, it
+also requires successful matrix replay. A distinct direct route competes
+with the existing candidates using the same CX, depth and size ordering.
+An absent or stale record leaves the existing paths available.
+
+The replay cache holds up to 64 immutable operand pairs. A prepared target
+retains one decomposition for blocks up to 256 operations, keyed by gate
+parameters and matrix entries. The compiler repeats placement and routing
+for each request. Serialized source records increase IR storage and the
+first compile can pay for additional validation and routing.
+
+For closed symmetric RZ/SX/X/CX targets, the standalone compiler can replay
+validated product records and synthesize selected two-qubit blocks in either
+CX direction. It compares routed candidates by CX count, depth and size.
+On complete graphs it also tries reversing up to eight individual CZ gates
+to move basis changes. Local pulse folding tracks absolute phase, including
+the minus sign of a full RZ turn. Missing or invalid records leave the
+ordinary matrix compilation path available.
+
+For two-qubit synthesis, the Rust KAK kernel returns the three Weyl
+coordinates, absolute phase and four local SU(2) factors. It follows the
+scalar IR's complex multiplication convention and rotates both sides of
+the Jacobi matrix independently to preserve the gauge near degeneracies.
+The scalar implementation remains available without the extension and
+when native precision or factorization checks fail. Python selects the
+entangler count. For two or three CX gates the Rust template kernel compares
+the pulse count and length against the ordinary decomposition. The caller
+checks the complete operator before accepting a shorter word. The scalar
+template is retained for installations without the kernel.
+
+When all logical pairs are already adjacent, closed routing emits the
+first trial's FIFO schedule directly from the dependency graph. Other
+placements retain the seeded search and restoration candidates.
+
+For the restored RZ/SX/X/CX candidate, Rust translates bound Euler gates
+and Pauli rotations in one batch, verifies local phases, and collects
+bounded pairs of wires before proposing a shorter pulse word. Python
+still supplies matrix decompositions and verifies each proposed reduction.
+Unsupported inputs use the instruction-based implementation. The direct
+named route remains a separate candidate with its own gate order.
+
+For RZ/SX/X/CX blocks, Rust constructs the two-qubit product and checks
+the phase and residual of a proposed replacement. Weyl coordinates let
+it skip a second synthesis when two or three CX gates are already minimal.
+Near a reduction boundary or if the coordinates are unavailable, the
+compiler still attempts synthesis. Rust also builds and routes both
+orientations of eligible recorded products.
+
+For immutable product records, Rust recomputes each matrix at its last
+interaction and compares it and all untouched operations to the current
+bound circuit. Only an exact match may route the recorded gates directly.
+The IR path remains available for mutable or unsupported records. Local
+and two-qubit pulse verification share the native phase calculation and
+retain their separate acceptance thresholds.
+
+During closed routing the compiler scans identical packed pulse candidates
+only once within a frame update. Equal scores retain the first phase.
+Device scoring includes the two additional gates on the least occupied
+wire when the selected candidate needs a scalar correction.
+
+On the closed RZ/SX/X/CX path, matrix-free canonical operands can be
+routed directly after native cancellation of adjacent involutions and
+inverse phases. Unsupported words still use the IR passes. Each prepared
+target shares its canonical adjacency lists and path order across candidates.
+Distance matrices are retained only through width 256. Each different
+operation order receives its own dependency graph and trial state.
+
+Closed routing stops sampling seeds when every swap decision has a unique
+minimum. Tied choices still use the full trial sequence. A prepared standalone
+target retains up to 32 recently used closed routes with a total packed gate
+budget of 512 KiB. Keys and layouts are outside this byte budget.
+Under eviction pressure, new entries start at the least recently used end
+except for every eighth insertion. A hit always promotes the entry.
+Each entry is limited to 256 bound operations and 128 KiB of packed gates. Reuse requires the same seed, bound operand values,
+matrix entries and both consolidation and source records. Mutable records
+bypass reuse. Every lookup reads live matrix entries and bound angles.
+An exact hit reuses the validated route before constructing bound instructions.
+On a miss, matrices outside the tighter Rust synthesis tolerance still go
+through the standard IR unitarity check. Explicit placement, calibrated links and open layouts do
+not use this cache. The stored result contains packed bytes, an immutable
+layout and an absolute phase. Returned layout lists are independent copies.
+
+For immutable source records, the standalone Rust compiler replays the bound
+reduction and block edits against the complete ordered named program. Only an
+exact match can supply source indices for a direct route. Adjacent self-inverse
+operations cancel before complementary S phases. Mutable records, phase
+networks and reductions requiring further IR passes use the full replay path.

@@ -56,7 +56,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, canonical_opcode
 
 from ...core.ir import CircuitIR, Instruction
 
@@ -160,7 +160,7 @@ _TARGET_PAULI: Mapping[str, tuple[int, frozenset[str]]] = MappingProxyType(
 
 #: Every opcode the structural rules below can answer "yes" for. An opcode outside
 #: this set still commutes by disjointness, and still commutes with the same
-#: opcode on the same qubits through `_is_same_operator_family`; what it cannot do
+#: opcode on the same qubits through the same-family check; what it cannot do
 #: is commute with a *different* operator it touches. Stating the set here keeps
 #: the reach of the rule source a readable fact rather than something to be
 #: reconstructed from the branches of `commute`.
@@ -179,57 +179,19 @@ _RULE_OPCODES = frozenset(
 )
 
 
-def _parameters(opcode: str) -> tuple[str, ...] | None:
-    """The declared parameter names of ``opcode``, or None when it has no schema.
-
-    None covers the three instruction names that are not operators at all --
-    `measure`, `reset`, and `barrier` -- and every opcode that is not declared.
-    Both are declined rather than read as an empty parameter list, which would
-    make an unknown instruction look like a fixed gate.
-    """
-
-    schema = get_operator_schema(opcode)
-    return None if schema is None else schema.parameters
+# These sets are invariant across all pairs in every sweep.
+_DIAGONAL = _DIAGONAL_ONE_QUBIT | _DIAGONAL_ENTANGLER
+_PAULI_PAIRS = frozenset(
+    (left, right) for family in _PAULI_FAMILIES for left in family for right in family
+)
 
 
-def _is_declared(instruction: Instruction) -> bool:
-    """Whether ``instruction`` is an operator this module is allowed to read.
-
-    A `matrix` override replaces the opcode's matrix with caller-supplied content,
-    so the opcode name stops describing what runs and no rule may be applied to
-    it. This is the same refusal `one_qubit_optimization` makes, for the same
-    reason.
-    """
-
-    return (
-        instruction.matrix is None
-        and _parameters(canonical_opcode(instruction.name)) is not None
-    )
-
-
-def _is_same_operator_family(left: Instruction, right: Instruction) -> bool:
-    """Whether both are one opcode on the same qubits that commutes with itself.
-
-    Two instructions of one opcode on one set of qubits commute when the opcode is
-    fixed -- an operator always commutes with itself -- or when it is
-    `exp(-i theta/2 G)`, because two such exponentials add their angles whichever
-    order they are applied in. Nothing else qualifies: two different `u3` triples
-    share an opcode and generally do not commute, so `u3` is absent from
-    `_SINGLE_GENERATOR` and a pair of them is a barrier.
-    """
-
-    opcode = canonical_opcode(left.name)
-    if opcode != canonical_opcode(right.name) or left.wires != right.wires:
-        return False
-    if opcode in _SINGLE_GENERATOR:
-        return True
-    declared = _parameters(opcode)
-    return (
-        declared is not None and not declared and not left.params and not right.params
-    )
-
-
-def _one_against_controlled(single: Instruction, controlled: Instruction) -> bool:
+def _one_against_controlled(
+    single: Instruction,
+    controlled: Instruction,
+    single_opcode: str,
+    controlled_opcode: str,
+) -> bool:
     """Whether the single-qubit ``single`` commutes with ``controlled``.
 
     ``controlled`` has to be the multi-qubit operator and ``single`` the gate
@@ -242,8 +204,6 @@ def _one_against_controlled(single: Instruction, controlled: Instruction) -> boo
     if single.wires[0] not in controlled.wires:
         return False
 
-    single_opcode = canonical_opcode(single.name)
-    controlled_opcode = canonical_opcode(controlled.name)
     position = controlled.wires.index(single.wires[0])
 
     if single_opcode in _DIAGONAL_ONE_QUBIT:
@@ -264,15 +224,30 @@ def commute(left: Instruction, right: Instruction) -> bool:
     commutation barriers.
     """
 
-    if set(left.wires).isdisjoint(right.wires):
+    # Avoid allocating a set for the dominant one- and two-wire cases.
+    if len(left.wires) == 1:
+        if left.wires[0] not in right.wires:
+            return True
+    elif len(left.wires) == 2:
+        if left.wires[0] not in right.wires and left.wires[1] not in right.wires:
+            return True
+    elif set(left.wires).isdisjoint(right.wires):
         return True
-    if not _is_declared(left) or not _is_declared(right):
+    if left.matrix is not None or right.matrix is not None:
         return False
-    if _is_same_operator_family(left, right):
-        return True
 
     left_opcode = canonical_opcode(left.name)
     right_opcode = canonical_opcode(right.name)
+    declared = OPERATOR_SCHEMAS.get(left_opcode)
+    if declared is None or right_opcode not in OPERATOR_SCHEMAS:
+        return False
+    # Identical fixed gates and exponentials of a single generator
+    # commute on the same wires. Parameterized U3 gates generally do not.
+    if left_opcode == right_opcode and left.wires == right.wires:
+        if left_opcode in _SINGLE_GENERATOR or (
+            not declared.parameters and not left.params and not right.params
+        ):
+            return True
 
     # A pair no rule can answer "yes" for is answered here, which keeps the reach
     # of the rule source the readable fact `_RULE_OPCODES` states rather than
@@ -285,9 +260,7 @@ def commute(left: Instruction, right: Instruction) -> bool:
     # whatever qubits they sit on and whichever order the qubits are named in, so
     # this one branch covers a single-qubit `rz` against another, a single-qubit
     # `rz` against a `cz`, and a `cz` against a `cphase`.
-    if left_opcode in _DIAGONAL_ONE_QUBIT | _DIAGONAL_ENTANGLER and (
-        right_opcode in _DIAGONAL_ONE_QUBIT | _DIAGONAL_ENTANGLER
-    ):
+    if left_opcode in _DIAGONAL and right_opcode in _DIAGONAL:
         return True
     if left_opcode in _ISING_ENTANGLER and right_opcode in _ISING_ENTANGLER:
         # One opcode twice commutes on any qubits, and two different opcodes commute
@@ -303,13 +276,12 @@ def commute(left: Instruction, right: Instruction) -> bool:
             return True
         if right_opcode == "swap" and left_opcode in _WIRE_EXCHANGE_SYMMETRIC:
             return True
-        if any(
-            left_opcode in family and right_opcode in family
-            for family in _PAULI_FAMILIES
-        ):
+        if (left_opcode, right_opcode) in _PAULI_PAIRS:
             return True
 
-    return _one_against_controlled(left, right) or _one_against_controlled(right, left)
+    if len(left.wires) == 1:
+        return _one_against_controlled(left, right, left_opcode, right_opcode)
+    return _one_against_controlled(right, left, right_opcode, left_opcode)
 
 
 @dataclass(frozen=True)

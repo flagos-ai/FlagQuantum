@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
+from functools import cache
 from os import getpid
 from threading import local
 from typing import Protocol, cast
@@ -209,18 +211,23 @@ def _emit_refined_trace(
     offsets: list[int] = []
     anchors: list[int] = []
 
-    def place_local() -> None:
-        while True:
-            local = {
-                index: wires
-                for index in sorted(ready)
-                if len(wires := tuple(physical[q] for q in instructions[index].wires))
-                == 1
-                or coupling.has_edge(*wires)
-            }
-            if not local:
-                return
-            for index, wires in local.items():
+    # Only operations on a moved logical wire can become executable.
+    # Keep each ready wave sorted to preserve the original source anchors.
+    logical = list(identity)
+    blocked: dict[int, int] = {}
+
+    def place_local(wave: set[int]) -> None:
+        while wave:
+            following: set[int] = set()
+            for index in sorted(wave):
+                operands = instructions[index].wires
+                wires = tuple(physical[q] for q in operands)
+                if len(wires) == 2 and not coupling.has_edge(*wires):
+                    for q in operands:
+                        blocked[q] = index
+                    continue
+                for q in operands:
+                    blocked.pop(q, None)
                 ready.remove(index)
                 sequence.append(index)
                 placements[index] = wires
@@ -228,19 +235,21 @@ def _emit_refined_trace(
                     pending[successor] -= 1
                     if not pending[successor]:
                         ready.add(successor)
+                        following.add(successor)
+            wave = following
 
+    place_local(ready.copy())
     for left, right in swaps:
         if not coupling.has_edge(left, right):
             raise RuntimeError(
                 "native routing refinement emitted a SWAP outside the topology"
             )
-        place_local()
         offsets.append(len(sequence))
         anchors.append(min(ready, default=sequence[-1] if sequence else 0))
-        logical_left = physical.index(left)
-        logical_right = physical.index(right)
-        physical[logical_left], physical[logical_right] = right, left
-    place_local()
+        a, b = logical[left], logical[right]
+        physical[a], physical[b] = right, left
+        logical[left], logical[right] = b, a
+        place_local({blocked[q] for q in (a, b) if q in blocked})
     if len(sequence) != len(instructions):
         raise RuntimeError("native routing refinement did not place all instructions")
     return SabrePlan(
@@ -353,10 +362,242 @@ def _fixed_route_from_output(
     return _retain_terminal_restore(_reverse_trace(restored), coupling)
 
 
+def _shorter_trace(
+    program: CircuitIR,
+    graph: CouplingMap,
+    incumbent: int,
+    fixed: bool,
+    search: Callable[[list[tuple[int, int]], int, bool], list[tuple[int, int]] | None],
+) -> SabrePlan | None:
+    """Search from the fixed end and replay with all source instructions."""
+    instructions = (
+        program.instructions if fixed else tuple(reversed(program.instructions))
+    )
+    pairs = [(op.wires[0], op.wires[1]) for op in instructions if len(op.wires) == 2]
+    swaps = search(pairs, incumbent, fixed)
+    if swaps is None:
+        return None
+    identity = tuple(range(program.n_wires))
+    trace = _emit_refined_trace(instructions, graph, identity, swaps)
+    if not fixed:
+        trace = _reverse_trace(trace)
+    if trace.final_logical_to_physical != identity or len(swaps) >= incumbent:
+        raise RuntimeError(
+            "native routing refinement exceeded its layout or cost bound"
+        )
+    return _retain_terminal_restore(trace, graph)
+
+
+@cache
+def _layout_random_streams() -> tuple[bytes, ...]:
+    """One high byte per draw preserves Random.shuffle's small-list tie order."""
+    from random import Random
+
+    streams = []
+    for seed in range(3):
+        rng = Random(seed)
+        streams.append(bytes(rng.getrandbits(8) for _ in range(512)))
+    return tuple(streams)
+
+
+def _compact_layout_plan(
+    program: CircuitIR, graph: CouplingMap, fixed: bool
+) -> SabrePlan | None:
+    """Select a restored layout without rerouting the winning placement."""
+    from .._rust import manual_layout_trials
+    from .sabre import SABRE_LAYOUT_ROUNDS, _plan_sabre_trial, _restored_swap_count
+
+    if not 2 <= program.n_wires <= 10 or len(program) > 64:
+        return None
+    trials = manual_layout_trials(
+        program.n_wires,
+        graph.edges,
+        [op.wires for op in program],
+        _layout_random_streams(),
+        0 if fixed else SABRE_LAYOUT_ROUNDS,
+    )
+    if trials is None:
+        return None
+    winner = None
+    best = None
+    for cost, order, placement, swaps, offsets, anchors, initial, final in trials:
+        plan = SabrePlan(
+            tuple(order),
+            tuple(map(tuple, placement)),
+            tuple(swaps),
+            tuple(offsets),
+            tuple(anchors),
+            tuple(initial),
+            tuple(final),
+        )
+        # The layered lookahead is the last trial in the original ordering.
+        # It may improve the incumbent but never changes the next sweep.
+        if swaps:
+            layered = _plan_sabre_trial(
+                program,
+                graph,
+                initial_layout=plan.initial_logical_to_physical,
+                committed_swap_limit=cost,
+                layer_lookahead=True,
+            )
+            if layered is not None:
+                score = _restored_swap_count(layered, graph)
+                if score < cost:
+                    plan, cost = layered, score
+        if best is None or cost < best:
+            best, winner = cost, plan
+    return winner
+
+
+def _plan_local_manual(
+    program: CircuitIR, topology: _TopologyCostModel, strategy: str
+) -> SabrePlan | None:
+    """Refine an explicit SABRE request without the reference extension."""
+    from importlib.util import find_spec
+
+    from .routing_strategy import _plan_sabre_for_topology
+    from .sabre import plan_sabre_layout
+
+    if (
+        topology.link_error_rates is not None
+        or find_spec("flagquantum.compiler._rust") is None
+        or not program.instructions
+        or not all(map(_supports_static_operand, program.instructions))
+    ):
+        return None
+    width = program.n_wires
+    coupling = topology.weak_coupling
+    graph = _planning_coupling(coupling, width)
+    identity = tuple(range(width))
+    fixed = strategy != "sabre_layout"
+    constrained = topology.is_ordered or bool(_ordering_barriers(program))
+    plan = None if constrained else _compact_layout_plan(program, graph, fixed)
+    if plan is None:
+        initial = identity if fixed else plan_sabre_layout(program, coupling)
+        plan = _plan_sabre_for_topology(program, topology, initial)
+    if constrained:
+        return plan
+    bound = len(plan.swaps) + len(plan_restore_swaps(plan, coupling))
+    if not bound:
+        return plan
+    from .._rust import restore_static_layout, route_static_sabre, shorten_manual_route
+
+    # Route from the output. With a fixed input, undo the residual layout
+    # before reversing so the correction becomes a physical prefix.
+    backward = tuple(reversed(program.instructions))
+    events, layout = route_static_sabre(
+        [graph.neighbors(q) for q in identity],
+        [op.wires for op in backward],
+        19,
+        16,
+    )
+    swaps = [(w[0], w[1]) for index, w in events if index is None]
+    if fixed and len(swaps) <= bound:
+        restore = restore_static_layout(layout, graph.edges, len(swaps))
+        swaps.extend(swaps[::-1] if restore is None else restore)
+    if len(swaps) <= bound:
+        reverse = _emit_refined_trace(backward, graph, identity, swaps)
+        forward = _reverse_trace(reverse)
+        if fixed and forward.initial_logical_to_physical != identity:
+            raise RuntimeError("reverse SABRE failed to restore the fixed input")
+        candidate = _retain_terminal_restore(forward, coupling)
+        depth = _planned_depth(candidate, coupling)
+        previous = _planned_depth(plan, coupling)
+        if depth < previous or (depth == previous and len(swaps) < bound):
+            plan, bound = candidate, len(swaps)
+    if fixed and width <= 6:
+        closed = _plan_local_closed_route(program, topology)
+        if closed is not None:
+            cost = len(closed.swaps) + len(plan_restore_swaps(closed, coupling))
+            if cost <= bound and _planned_depth(closed, coupling) < _planned_depth(
+                plan, coupling
+            ):
+                plan, bound = closed, cost
+    if width > 10 or bound < 2:
+        return plan
+
+    def search(
+        pairs: list[tuple[int, int]], limit: int, restore: bool
+    ) -> list[tuple[int, int]] | None:
+        return shorten_manual_route(width, graph.edges, pairs, limit, restore)
+
+    # Avoid a second exponential search for long closed routes already
+    # handled by the bounded placement frontier.
+    shorter = (
+        _shorter_trace(program, coupling, bound, fixed, search)
+        if width <= 6 and not (fixed and 12 <= bound <= 24 and len(program) <= 32)
+        else None
+    )
+    depth = _planned_depth(plan, coupling)
+    if shorter is not None and _planned_depth(shorter, coupling) <= depth:
+        plan = shorter
+        depth = _planned_depth(plan, coupling)
+        bound = len(plan.swaps) + len(plan_restore_swaps(plan, coupling))
+    if not 2 <= bound <= 32 or len(program) > 32:
+        return plan
+    return _refine_manual_frontier(program, coupling, graph, fixed, plan, bound, depth)
+
+
+def _refine_manual_frontier(
+    program: CircuitIR,
+    coupling: CouplingMap,
+    graph: CouplingMap,
+    fixed: bool,
+    plan: SabrePlan,
+    bound: int,
+    depth: int,
+) -> SabrePlan:
+    """Replay bounded alternatives on the induced graph and price the complete route."""
+    from .._rust import manual_frontier
+
+    width = program.n_wires
+    identity = tuple(range(width))
+    max_depth = depth + (1 if fixed else 3)
+    for reverse in (True, False) if fixed else (True,):
+        source = (
+            tuple(reversed(program.instructions)) if reverse else program.instructions
+        )
+        result = manual_frontier(
+            width, graph.edges, [op.wires for op in source], fixed, bound, max_depth
+        )
+        if result is None:
+            continue
+        path, timing = result
+        trace = _emit_refined_trace(source, graph, identity, path)
+        if timing is not None:
+            order, placements, offsets, anchors = timing
+            trace = replace(
+                trace,
+                sequence=tuple(order),
+                placements=tuple(map(tuple, placements)),
+                swap_placements=tuple(offsets),
+                swap_anchors=tuple(anchors),
+            )
+        if reverse:
+            trace = _reverse_trace(trace)
+        if trace.final_logical_to_physical != identity or (
+            fixed and trace.initial_logical_to_physical != identity
+        ):
+            raise RuntimeError("manual frontier changed a fixed endpoint")
+        candidate = _retain_terminal_restore(trace, coupling)
+        height = _planned_depth(candidate, coupling)
+        # Charge at most three layers (one decomposed SWAP) for free inputs.
+        # Fixed inputs share a one-layer allowance across both directions.
+        if height > max_depth or (height > depth and len(path) >= bound):
+            continue
+        if (len(path), height) < (bound, depth):
+            plan, bound, depth = candidate, len(path), height
+    return plan
+
+
 def _plan_upstream_sabre_candidate(
     program: CircuitIR, topology: _TopologyCostModel, strategy: str
 ) -> SabrePlan | None:
     """Rank native layouts by the emitted SWAPs, including output restoration."""
+    from ._pipeline_selection import _has_upstream_compiler
+
+    if not _has_upstream_compiler():
+        return _plan_local_manual(program, topology, strategy)
     coupling = topology.weak_coupling
     identity = tuple(range(program.n_wires))
     prepared = _prepare_static_sabre(program, coupling)
@@ -428,26 +669,16 @@ def _plan_upstream_sabre_candidate(
         and not topology.is_ordered
         and not barriers
     ):
-        target, _ = prepared
-        instructions = (
-            program.instructions
-            if fixed_output_search
-            else tuple(reversed(program.instructions))
+        refined = _shorter_trace(
+            program,
+            coupling,
+            best_cost,
+            fixed_output_search,
+            prepared[0].shorten_manual_route,
         )
-        pairs = [
-            (op.wires[0], op.wires[1]) for op in instructions if len(op.wires) == 2
-        ]
-        swaps = target.shorten_manual_route(pairs, best_cost, fixed_output_search)
-        if swaps is not None:
-            refined = _emit_refined_trace(instructions, coupling, identity, swaps)
-            if not fixed_output_search:
-                refined = _reverse_trace(refined)
-            if refined.final_logical_to_physical != identity or len(swaps) >= best_cost:
-                raise RuntimeError(
-                    "native routing refinement exceeded its layout or cost bound"
-                )
-            best = _retain_terminal_restore(refined, coupling)
-            best_cost = len(swaps)
+        if refined is not None:
+            best = refined
+            best_cost = cost(best)
     if fixed_output_search and not topology.is_ordered:
         from_output = _fixed_route_from_output(
             prepared, identity, coupling, barriers, cost_ceiling=best_cost + 1
@@ -462,3 +693,57 @@ def _plan_upstream_sabre_candidate(
             ):
                 best = from_output
     return best
+
+
+def _plan_local_closed_route(
+    program: CircuitIR, topology: _TopologyCostModel
+) -> SabrePlan | None:
+    """Use a closed Rust route for automatic undirected, static placement."""
+    from importlib.util import find_spec
+
+    if (
+        topology.is_ordered
+        or topology.link_error_rates is not None
+        or find_spec("flagquantum.compiler._rust") is None
+        or not all(
+            _supports_static_operand(op) and not is_ordering_barrier(op)
+            for op in program
+        )
+    ):
+        return None
+    pairs = [op.wires for op in program if len(op.wires) == 2]
+    coupling = topology.weak_coupling
+    if not pairs or all(coupling.has_edge(*pair) for pair in pairs):
+        return None
+    from .._rust import restored_candidates, retime_closed_trace
+
+    graph = _planning_coupling(coupling, program.n_wires)
+    # Include local gates when scoring tied routes. Materialize the full
+    # placement and source anchors only for the selected closed route.
+    operands = [op.wires for op in program]
+    candidates = restored_candidates(program.n_wires, graph.edges, operands)
+    if not candidates:
+        return None
+    identity = tuple(range(program.n_wires))
+    swaps = candidates[0]
+    timing = (
+        retime_closed_trace(program.n_wires, graph.edges, operands, swaps)
+        if swaps and len(pairs) < len(operands)
+        else None
+    )
+    if timing is None:
+        trace = _emit_refined_trace(program.instructions, graph, identity, swaps)
+    else:
+        sequence, placements, offsets, anchors = timing
+        trace = SabrePlan(
+            tuple(sequence),
+            tuple(tuple(wires) for wires in placements),
+            tuple(swaps),
+            tuple(offsets),
+            tuple(anchors),
+            identity,
+            identity,
+        )
+    if trace.final_logical_to_physical != identity:
+        raise RuntimeError("Rust routing did not restore the output layout")
+    return _retain_terminal_restore(trace, coupling)

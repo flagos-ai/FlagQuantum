@@ -259,6 +259,15 @@ def _fixed_matrix(opcode: str) -> Matrix:
     raise AssertionError(f"{opcode!r} is not a parameter-free family")
 
 
+# Compare against the fixed vocabulary in the declared preference order.
+# These private templates are read only. Matrix readers still return new lists.
+_FIXED_PRODUCTS = {
+    name: _fixed_matrix(name)
+    for name in _FAMILIES
+    if not OPERATOR_SCHEMAS[name].parameters
+}
+
+
 def _rotation_matrix(opcode: str, theta: float) -> Matrix:
     """The runtime matrix of one rotation family at ``theta``.
 
@@ -423,9 +432,10 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     """
 
     if instruction.matrix is not None:
-        return _as_complex_matrix(
-            getattr(instruction.matrix, "tensor", instruction.matrix)
-        )
+        matrix = getattr(instruction.matrix, "tensor", instruction.matrix)
+        if getattr(matrix, "requires_grad", False):
+            return None
+        return _as_complex_matrix(matrix)
     # A fold has to read the angle, where the passes beside it only have to add it,
     # so a batched parameter is refused here rather than left to the runtime.
     # Reading one element of a batch of angles would turn a program the runtime
@@ -641,29 +651,35 @@ def _replacement(
         return ()
     if len(instructions) == 1:
         return None
-    for opcode in _FAMILIES:
-        if _declines_vocabulary(instructions, opcode):
-            continue
-        schema = get_operator_schema(opcode)
-        if schema is None:  # pragma: no cover - the assertion above guards this
-            continue
-        if not schema.parameters:
-            if _same(product, _fixed_matrix(opcode)):
-                return (Instruction(opcode, pair, metadata=metadata),)
-            continue
-        for theta in (
-            _principal_angle(opcode, product) + step * 2.0 * math.pi
-            for step in _PERIOD_STEPS
+    for opcode, fixed in _FIXED_PRODUCTS.items():
+        # The diagonal cheaply rejects most products. Always verify all
+        # entries at the same tolerance before replacing a block.
+        if (
+            abs(product[0][0] - fixed[0][0]) <= _MATCH_EPS
+            and abs(product[3][3] - fixed[3][3]) <= _MATCH_EPS
+            and _same(product, fixed)
         ):
-            if _same(product, _rotation_matrix(opcode, theta)):
-                return (
-                    Instruction(
-                        opcode,
-                        pair,
-                        params={schema.parameters[0]: theta},
-                        metadata=metadata,
-                    ),
-                )
+            return (Instruction(opcode, pair, metadata=metadata),)
+    # Only a homogeneous run may be replaced by a rotation of its own
+    # family. A leading single-qubit gate also rules out that case.
+    opcode = canonical_opcode(instructions[0].name)
+    if opcode not in _FAMILIES or opcode in _FIXED_PRODUCTS:
+        return None
+    if _declines_vocabulary(instructions, opcode):
+        return None
+    schema = OPERATOR_SCHEMAS[opcode]
+    principal = _principal_angle(opcode, product)
+    for step in _PERIOD_STEPS:
+        theta = principal + step * 2.0 * math.pi
+        if _same(product, _rotation_matrix(opcode, theta)):
+            return (
+                Instruction(
+                    opcode,
+                    pair,
+                    params={schema.parameters[0]: theta},
+                    metadata=metadata,
+                ),
+            )
     return None
 
 
@@ -775,25 +791,21 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     #: computes.
     claimed: set[int] = set()
 
-    def close_interfering(touched: Sequence[int], keep: tuple[int, ...] | None) -> None:
-        """End every open block this instruction reaches, except `keep`.
-
-        A block on a pair this instruction does not touch commutes with it and stays
-        open. `keep` is the pair this instruction is joining, which must survive its
-        own arrival.
-        """
-
-        arriving = set(touched)
-        for pair in [p for p in open_blocks if p != keep and arriving & set(p)]:
-            closed_blocks.append((pair, open_blocks.pop(pair)))
-
+    # Open pairs are disjoint. Only the owner of a touched wire can
+    # extend or close here, even when many unrelated pairs remain open.
+    owner: dict[int, tuple[int, ...]] = {}
     for instruction in ir:
         joining: tuple[int, ...] | None = None
-        for pair in open_blocks:
+        for wire in instruction.wires:
+            pair = owner.get(wire)
+            if pair is None or pair == joining:
+                continue
             if _joins_pair(instruction, pair):
                 joining = pair
-                break
-        close_interfering(instruction.wires, joining)
+            else:
+                closed_blocks.append((pair, open_blocks.pop(pair)))
+                for q in pair:
+                    del owner[q]
         if joining is not None:
             open_blocks[joining].append(len(output))
             claimed.add(len(output))
@@ -809,12 +821,14 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
             members.reverse()
             members.append(len(output))
             open_blocks[pair] = members
+            for q in pair:
+                owner[q] = pair
             claimed.update(members)
         output.append(instruction)
     for pair, members in open_blocks.items():
         closed_blocks.append((pair, members))
 
-    replaced: list[Instruction | None] = list(output)
+    replaced: list[Instruction | None] | None = None
     # A phase/arithmetic lowering repeats the same local blocks on many pairs.
     # Reuse the exact solver result only within this pass; no program, mutable
     # parameter or matrix survives into a later compilation through this cache.
@@ -823,8 +837,27 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     def solve(
         positions: Sequence[int], pair: tuple[int, ...]
     ) -> tuple[Instruction, ...] | None:
+        if len(positions) == 1:
+            single = output[positions[0]]
+            if single.matrix is None:
+                if single.name in _FIXED_PRODUCTS:
+                    # No fixed two-qubit family is the identity.
+                    return None
+                if single.name in {"rxx", "ryy", "rzz"}:
+                    angle = single.params.get("theta")
+                    # The off-diagonal sine or diagonal phase rules out
+                    # identity on this interval, well outside _MATCH_EPS.
+                    if type(angle) is float and 1e-6 < abs(angle) <= math.tau:
+                        return None
         instructions = [output[position] for position in positions]
         metadata = instructions[0].metadata
+        # A leading local gate describes just one logical operand. Use the
+        # routed pair as the provenance anchor, including on cache hits.
+        if "layout_mapped" in metadata and len(instructions[0].wires) == 1:
+            for member in instructions:
+                if member.wires == pair and "layout_mapped" in member.metadata:
+                    metadata = member.metadata
+                    break
         key = _block_key(instructions, pair)
         if key is not None and key in replacements:
             cached = replacements[key]
@@ -842,9 +875,11 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
         # Program order: the assembly appends members in the order the program puts
         # them in and the sub-run splitter reads that order, so an out-of-order member
         # list would split a block into the wrong sub-runs rather than fail.
-        positions = sorted(members)
+        positions = members
         block = solve(positions, pair)
         if block is not None:
+            if replaced is None:
+                replaced = list(output)
             _write_replacement(replaced, positions, block)
             continue
         for run in _two_qubit_sub_runs(positions, output):
@@ -853,7 +888,11 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
                 continue
             narrower = solve(run, pair)
             if narrower is not None:
+                if replaced is None:
+                    replaced = list(output)
                 _write_replacement(replaced, run, narrower)
+    if replaced is None:
+        return ir
     return replace(
         ir,
         instructions=tuple(item for item in replaced if item is not None),

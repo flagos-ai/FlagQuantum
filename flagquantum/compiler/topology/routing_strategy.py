@@ -375,7 +375,20 @@ def _plan_sabre_candidate(
         Callable[[CircuitIR, _TopologyCostModel, tuple[int, ...]], SabrePlan] | None
     ) = None,
 ) -> SabrePlan:
-    if _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE") == "sabre":
+    # At level two rank full, closed routes. Explicit SABRE and automatic
+    # selection must price and emit exactly the same candidate.
+    setting = _rust_pipeline_setting("FQ_RUST_STATIC_PIPELINE")
+    if (
+        setting is None
+        and strategy == "sabre"
+        and ir.metadata.get("optimization") == {"level": 2}
+    ):
+        from .upstream_sabre import _plan_local_closed_route
+
+        local_plan = _plan_local_closed_route(ir, topology)
+        if local_plan is not None:
+            return local_plan
+    if setting == "sabre":
         from .upstream_sabre import _plan_upstream_sabre_candidate
 
         native_plan = _plan_upstream_sabre_candidate(ir, topology, strategy)
@@ -400,6 +413,31 @@ def _estimate_routing_cost(
     """Retain a planner's work beside its price for one compilation only."""
     if topology.n_qubits < ir.n_wires:
         raise ValueError("Coupling map has fewer qubits than the circuit.")
+
+    if (
+        strategy == "sabre"
+        and topology.is_ordered
+        and topology.link_error_rates is None
+        and (
+            any(op.name == "classical_xor" for op in ir)
+            or (
+                _rust_pipeline_setting("FQ_RUST_DYNAMIC_PIPELINE") == "sabre"
+                and any(
+                    op.metadata.get("conditions")
+                    or op.metadata.get("condition_clauses")
+                    for op in ir
+                )
+            )
+        )
+    ):
+        # Branch-local swaps must be charged at both ends of the guard.
+        from .calibrated_feedback import _estimate_calibrated_feedback
+        from .directed_topology import DirectedCouplingMap
+        from .routing import route_to_topology
+
+        device = DirectedCouplingMap(topology.n_qubits, topology.edges)
+        routed = route_to_topology(ir, device, strategy=strategy)
+        return _estimate_calibrated_feedback(ir, routed), None
 
     if (
         topology.link_error_rates is not None

@@ -193,6 +193,23 @@ def route_to_topology(
         calibrated = _try_route_calibrated_feedback(ir, topology, strategy=strategy)
         if calibrated is not None:
             return calibrated
+    if (
+        strategy == "sabre"
+        and topology.link_error_rates is None
+        and any(
+            op.name == "classical_xor"
+            or op.metadata.get("conditions")
+            or op.metadata.get("condition_clauses")
+            for op in ir
+        )
+        and (
+            _rust_pipeline_setting("FQ_RUST_DYNAMIC_PIPELINE") == "sabre"
+            or any(op.name == "classical_xor" for op in ir)
+        )
+    ):
+        from .routing_emission import _route_guarded_operations
+
+        return _route_guarded_operations(ir, topology, strategy=strategy)
     if strategy == "persistent_layout":
         return _route_persistent_layout(
             ir,

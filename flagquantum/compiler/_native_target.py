@@ -14,6 +14,7 @@ from .artifacts.upstream_feedback_compilation import _compile_upstream_feedback
 from .artifacts.upstream_static_compilation import (
     _prepare_native_topology,
     _PreparedNativeTopology,
+    _RestoredWord,
 )
 from .lowering.pipeline import _lower_source
 from .optimization.optimization_levels import DEFAULT_OPTIMIZATION_LEVEL
@@ -78,42 +79,92 @@ def compile_native_target(
         source = manager._to_fixed_point(
             logical, admitted, equivalent=_same_round_value
         )
-    physical, initial, final, phase = _compile_native_word(
+    scalar_tail: list[Instruction] = []
+    fold = (
+        manager is None
+        and optimization_level == 2
+        and isinstance(coupling, CouplingMap)
+        and layout is None
+        and source.n_wires == coupling.n_qubits
+        and source.n_wires <= 8
+        and set(basis) == {"rz", "sx", "x", "cx"}
+    )
+    routed = _compile_native_word(
         source,
         coupling,
         basis,
         layout,
         optimization_level,
         preserve_branch_anchors=bool(passes),
+        scalar_tail=scalar_tail if fold else None,
     )
+    physical = routed.template
+    instructions = routed.instructions
+    phase = routed.phase + routed.restoration_phase
     placement = {
         "logical_qubits": tuple(range(source.n_wires)),
         "workspace_qubits": tuple(range(source.n_wires, physical.n_wires)),
         "workspace_initial_state": "standard_zero",
-        "routed_initial_layout": initial,
-        "routed_final_layout": final,
-        "native_operation_count": len(physical.instructions),
+        "routed_initial_layout": routed.initial,
+        "routed_final_layout": routed.final,
+        "native_operation_count": len(instructions),
     }
 
     if manager is not None:
         physical = replace(
             physical,
+            instructions=instructions,
             observables=source.observables,
             metadata={**physical.metadata, "native_topology_compilation": placement},
         )
         physical, added_phase = _optimize_routed_program(
             physical, coupling, basis, manager, admitted, optimization_level
         )
+        instructions = physical.instructions
         phase += added_phase
         placement = {**placement, "native_operation_count": len(physical.instructions)}
 
-    correction: tuple[Instruction, ...] = ()
+    correction: tuple[Instruction, ...] = tuple(scalar_tail)
     if phase and (not passes or not _is_feedback(physical)):
-        correction = scalar_phase_ir(0, remainder(phase, tau))
+        anchor = 0
+        compact = False
+        # Feedback routing returns zero phase without physical passes.
+        if (
+            manager is None
+            and optimization_level == 2
+            and isinstance(coupling, CouplingMap)
+            and layout is None
+            and source.n_wires == physical.n_wires
+            and set(basis) == {"rz", "sx", "x", "cx"}
+        ):
+            from .pipeline import _has_upstream_compiler
+
+            if not _has_upstream_compiler():
+                # The scalar acts identically on every qubit, including
+                # entangled inputs. Place it off the critical path.
+                compact = True
+                depths = [0] * physical.n_wires
+                for op in instructions:
+                    # The packed basis contains only one-wire gates and CX.
+                    if len(op.wires) == 1:
+                        depths[op.wires[0]] += 1
+                    else:
+                        a, b = op.wires
+                        depths[a] = depths[b] = max(depths[a], depths[b]) + 1
+                anchor = min(range(len(depths)), key=depths.__getitem__)
+        angle = remainder(phase, tau)
+        if compact and angle:
+            # P(2γ) RZ(-2γ) = exp(iγ) I on either basis state.
+            correction = (
+                Instruction("rz", (anchor,), {"theta": -2 * angle}),
+                Instruction("phase", (anchor,), {"theta": 2 * angle}),
+            )
+        else:
+            correction = scalar_phase_ir(anchor, angle)
 
     output = replace(
         physical,
-        instructions=physical.instructions + correction,
+        instructions=instructions + correction,
         observables=physical.observables if passes else source.observables,
         metadata={**physical.metadata, "native_topology_compilation": placement},
     )
@@ -124,7 +175,7 @@ def compile_native_target(
 
 def _is_feedback(source: CircuitIR) -> bool:
     return any(
-        is_classical_control_instruction(instruction)
+        (bool(instruction.metadata) and is_classical_control_instruction(instruction))
         or instruction.name in {"measure", "reset", "classical_xor"}
         for instruction in source.instructions
     )
@@ -138,7 +189,8 @@ def _compile_native_word(
     optimization_level: int,
     *,
     preserve_branch_anchors: bool = False,
-) -> tuple[CircuitIR, tuple[int, ...], tuple[int, ...], float]:
+    scalar_tail: list[Instruction] | None = None,
+) -> _RestoredWord:
     feedback = _is_feedback(source)
     key = (getpid(), coupling, basis, feedback, optimization_level)
     if getattr(_prepared, "key", None) != key:
@@ -159,12 +211,14 @@ def _compile_native_word(
         physical, _ = compiler._restore_layout_word(
             source, compiled.program.instructions, initial, final
         )
-        return physical, initial, final, 0.0
+        return _RestoredWord(physical, physical.instructions, initial, final, 0.0)
 
-    physical, initial, final, phase, restore_phase = compiler._compile_restored_word(
-        replace(source, observables=()), seed=19, initial_layout=layout
+    return compiler._compile_restored_word(
+        replace(source, observables=()) if source.observables else source.validate(),
+        seed=19,
+        initial_layout=layout,
+        scalar_tail=scalar_tail,
     )
-    return physical, initial, final, phase + restore_phase
 
 
 def _optimize_routed_program(
@@ -189,7 +243,7 @@ def _optimize_routed_program(
             return program
         # Input operands already refer to physical slots. A fresh automatic
         # placement here could invalidate the published logical placement.
-        restored, _, _, phase = _compile_native_word(
+        restored = _compile_native_word(
             program,
             coupling,
             basis,
@@ -198,8 +252,12 @@ def _optimize_routed_program(
             preserve_branch_anchors=True,
         )
         legal_instructions = restored.instructions
-        added_phase += phase
-        return replace(restored, observables=program.observables)
+        added_phase += restored.phase + restored.restoration_phase
+        return replace(
+            restored.template,
+            instructions=legal_instructions,
+            observables=program.observables,
+        )
 
     optimized = manager._to_fixed_point(
         physical,

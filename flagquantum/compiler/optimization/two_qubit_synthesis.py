@@ -81,6 +81,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from importlib.util import find_spec
 from types import MappingProxyType
 from typing import Any
 
@@ -215,7 +216,7 @@ def _kron(left: Matrix, right: Matrix) -> Matrix:
                 for inner_column in range(columns_right):
                     out[row * rows_right + inner_row][
                         column * columns_right + inner_column
-                    ] = (left[row][column] * right[inner_row][inner_column])
+                    ] = left[row][column] * right[inner_row][inner_column]
     return out
 
 
@@ -504,6 +505,17 @@ class _Weyl:
 
 
 def _weyl_decomposition(unitary: Matrix) -> _Weyl:
+    """Use the native KAK kernel when the input meets synthesis precision."""
+    if find_spec("flagquantum.compiler._rust") is not None:
+        from .._rust import kak_decomposition
+
+        result = kak_decomposition(unitary, _FUSED_PRODUCT)
+        if result is not None:
+            return _Weyl(*result)
+    return _scalar_weyl_decomposition(unitary)
+
+
+def _scalar_weyl_decomposition(unitary: Matrix) -> _Weyl:
     """Return the Weyl decomposition of one 4x4 unitary in the low-control basis."""
 
     det_u = _determinant(unitary)
@@ -820,6 +832,34 @@ def _is_unitary(matrix: Matrix) -> bool:
     )
 
 
+def _device_cx_word(
+    matrix: Matrix, limit: int
+) -> tuple[list[tuple[str, list[int], list[float]]], complex] | None:
+    """Return a verified relative-wire proposal for a native pulse block."""
+    from .._rust import verified_cx_word
+
+    target = _weyl_decomposition(_swap_register(matrix))
+    basis = _prepared_basis("cx")
+    count = basis.entangler_count(target)
+    if count >= limit:
+        return None
+    factors = basis.decomposition(target, count)
+    mirrored = None
+    if count == 3:
+        reflected = replace(
+            target, k1l=target.k1r, k1r=target.k1l, k2l=target.k2r, k2r=target.k2l
+        )
+        mirrored = basis.decomposition(reflected, count)
+    return verified_cx_word(
+        matrix,
+        factors,
+        mirrored,
+        _FIXED_PULSES["sx"],
+        _FIXED_PULSES["x"],
+        _FUSED_PRODUCT,
+    )
+
+
 def synthesize_two_qubit(
     matrix: Any,
     *,
@@ -894,17 +934,9 @@ def synthesize_two_qubit(
             )
             pulse_factors = decomposer.decomposition(mirrored, count)
             pulse_qubits = qubit_list[::-1]
-        candidate = _cx_pulse_leaves(pulse_factors, pulse_qubits, annotations)
-        baseline_recipes = [
-            recipe
-            for factor in factors
-            for recipe in _matrix_leaves(factor, z_rotation="rz", pulse_opcode="sx")
-        ]
-        if (
-            sum(item.name == "sx" for item in candidate)
-            <= sum(opcode == "sx" for opcode, _ in baseline_recipes)
-            and len(candidate) < count + len(baseline_recipes)
-            and _verified_cx_pulses(target_matrix, candidate, (left_qubit, right_qubit))
+        candidate = _cx_pulse_leaves(pulse_factors, factors, pulse_qubits, annotations)
+        if candidate and _verified_cx_pulses(
+            target_matrix, candidate, (left_qubit, right_qubit)
         ):
             return candidate
     entangler_params: Mapping[str, Any] = (
@@ -981,6 +1013,51 @@ def _local_leaves(
     )
 
 
+def _cx_pulse_leaves(
+    pulse_factors: tuple[Matrix, ...],
+    factors: tuple[Matrix, ...],
+    qubits: Sequence[int],
+    metadata: Mapping[str, Any],
+) -> tuple[Instruction, ...]:
+    """Propose a shorter word without increasing the number of SX pulses."""
+    if find_spec("flagquantum.compiler._rust") is not None:
+        from .._rust import cx_pulse_template
+
+        raw = cx_pulse_template(
+            pulse_factors, None if len(factors) == 6 else factors, _FUSED_PRODUCT
+        )
+        if raw is not None:
+            return tuple(
+                Instruction(
+                    name,
+                    tuple(qubits[q] for q in wires),
+                    params={"theta": params[0]} if params else {},
+                    metadata=metadata,
+                )
+                for name, wires, params in raw
+            )
+    return _scalar_cx_template(pulse_factors, factors, qubits, metadata)
+
+
+def _scalar_cx_template(
+    pulse_factors: tuple[Matrix, ...],
+    factors: tuple[Matrix, ...],
+    qubits: Sequence[int],
+    metadata: Mapping[str, Any],
+) -> tuple[Instruction, ...]:
+    candidate = _scalar_cx_leaves(pulse_factors, qubits, metadata)
+    baseline = [
+        recipe
+        for factor in factors
+        for recipe in _matrix_leaves(factor, z_rotation="rz", pulse_opcode="sx")
+    ]
+    if sum(item.name == "sx" for item in candidate) <= sum(
+        opcode == "sx" for opcode, _ in baseline
+    ) and len(candidate) < len(factors) // 2 - 1 + len(baseline):
+        return candidate
+    return ()
+
+
 # Adapted from Qiskit 2.6.2 basis_decomposer.rs, get_sx_vz_{2,3}cx_efficient_euler.
 # The caller retains the general factor sequence unless the bounded proposal is
 # shorter and passes complete-operator verification. Global phase stays quotiented.
@@ -994,7 +1071,7 @@ def _zxz_angles(matrix: Matrix) -> tuple[float, float, float]:
     return lam - _PI2, theta, phi + _PI2
 
 
-def _cx_pulse_leaves(
+def _scalar_cx_leaves(
     factors: tuple[Matrix, ...],
     qubits: Sequence[int],
     metadata: Mapping[str, Any],
@@ -1146,9 +1223,57 @@ def _cx_pulse_leaves(
     return tuple(leaves)
 
 
+# The exact real part is -2**-54. An unfused multiplication rounds
+# the first product to 1 before the subtraction.
+_FUSED_PRODUCT = (complex(1 + 2**-27, 1) * complex(1 - 2**-27, 1)).real != 0
+_FIXED_PULSES = {
+    name: _one_qubit_matrix(Instruction(name, (0,))) for name in ("sx", "x")
+}
+
+
+def _pulse_factors(
+    gates: Sequence[Instruction],
+) -> list[tuple[tuple[int, ...], Matrix | None]] | None:
+    """Supply the IR's exact U3 factors to the native pair kernel."""
+    factors = []
+    for op in gates:
+        if op.matrix is not None:
+            return None
+        if op.name == "rz":
+            theta = op.params["theta"]
+            if type(theta) is not float:
+                return None
+            # Keep both exponentials: using the conjugate instead changes
+            # the last bits and can select a different KAK decomposition.
+            scale = cmath.exp(-0.5j * theta)
+            factor = [[scale, 0j], [0j, scale * cmath.exp(1j * theta)]]
+        elif op.name == "cx" and not op.params:
+            factor = None
+        elif op.name in _FIXED_PULSES and not op.params:
+            factor = _FIXED_PULSES[op.name]
+        else:
+            return None
+        factors.append((op.wires, factor))
+    return factors
+
+
 def _verified_cx_pulses(
     source: Matrix, candidate: Sequence[Instruction], pair: tuple[int, int]
 ) -> bool:
+    if find_spec("flagquantum.compiler._rust") is not None:
+        from .._rust import pulse_witness
+
+        factors = _pulse_factors(candidate)
+        if factors is not None:
+            try:
+                result = pulse_witness(source, pair, factors, _FUSED_PRODUCT)
+            except OverflowError:
+                # The public synthesis API permits arbitrary integer labels.
+                result = None
+            if result is not None:
+                ratio, error = result
+                return abs(abs(ratio) - 1) <= 1e-12 and error <= 1e-12
+
     product = _IDENTITY
     for instruction in candidate:
         if len(instruction.wires) == 1:
