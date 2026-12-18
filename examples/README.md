@@ -56,6 +56,35 @@ Examples driven by the root-level `fq` alias use:
 
 These examples do not use that alias:
 
+The lattice surgery examples import QEC APIs directly.
+
+- `qec/encoded_surgery.py`
+- `qec/surgery_boundary.py`
+- `qec/surgery_calibrate.py`
+- `qec/surgery_channel.py`
+- `qec/surgery_design.py`
+- `qec/surgery_distance.py`
+- `qec/surgery_distillation.py`
+- `qec/surgery_execution.py`
+- `qec/surgery_extraction.py`
+- `qec/surgery_fused_replay.py`
+- `qec/surgery_injection.py`
+- `qec/surgery_layout.py`
+- `qec/surgery_optimize.py`
+- `qec/surgery_phase.py`
+- `qec/surgery_plan_check.py`
+- `qec/surgery_qpe_sweep.py`
+- `qec/surgery_readout.py`
+- `qec/surgery_record_replay.py`
+- `qec/surgery_scan.py`
+- `qec/surgery_sequence.py`
+- `qec/surgery_sparse_replay.py`
+- `qec/surgery_stream.py`
+- `qec/surgery_throughput.py`
+- `qec/surgery_tiles.py`
+- `qec/surgery_transport.py`
+- `qec/surgery_vm.py`
+
 The FQLink examples [echo](fqlink/echo.py), [feedback](fqlink/feedback.py),
 [FPGA emulator](fqlink/fpga_emulator.py), [GPU endpoint](fqlink/gpu_endpoint.py)
 and [probe](fqlink/probe.py) use direct

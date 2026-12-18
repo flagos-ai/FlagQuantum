@@ -95,7 +95,11 @@ from flagquantum.ecosystem.pennylane import run as run_pennylane
 from flagquantum.ecosystem.qcis import import_qcis
 from flagquantum.ecosystem.qiskit import run as run_qiskit
 from flagquantum.ecosystem.simulators import recommend as recommend_simulator
-from flagquantum.experimental.qec import run_stim_matching_experiment
+from flagquantum.experimental.qec import (
+    estimate_surgery_resources,
+    run_stim_matching_experiment,
+    run_surgery,
+)
 from flagquantum.qec import (
     BeliefPropagationOsdDecoder,
     CssCode,
@@ -257,7 +261,9 @@ ENTRIES = (
     fq.save,
     fq.load,
     run_memory_experiment,
+    estimate_surgery_resources,
     run_stim_matching_experiment,
+    run_surgery,
     convert_measurement_records,
     compile_m2d_converter,
     CompiledMeasurementsToDetectionEventsConverter,
