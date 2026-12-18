@@ -5,7 +5,8 @@ This example shows the intended FlagQuantum train-to-deploy flow:
 1. Train a parameterized circuit with PyTorch autograd on the native runtime.
 2. Bind the optimized values into a named-parameter circuit template.
 3. Compile/package the bound circuit for a quantum-cloud target.
-4. Execute it through the in-memory provider contract for inference.
+4. Check the bound state and compare compiled energies across four simulators.
+5. Execute it through the in-memory provider contract for inference.
 
 The local CPU sampling draw is reproducible. Its finite-shot energy estimate is
 reported separately from the variational energy used to assess training.
@@ -17,13 +18,10 @@ from pathlib import Path
 import torch
 from flagquantum_validation import InMemoryRemoteTarget
 
-from flagquantum.algorithms.optimization.vqe import run_vqe
-from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
+from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
 from flagquantum.compiler import CouplingMap
-from flagquantum.runtime import (
-    create_deployment_package,
-    hamiltonian_expectation_from_counts,
-)
+from flagquantum.experimental.workflows import Workflow
+from flagquantum.runtime import hamiltonian_expectation_from_counts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -56,32 +54,8 @@ def ansatz(parameters: torch.Tensor) -> fq.Circuit:
 
 
 def main() -> None:
-    initial_parameters = torch.tensor([0.2, -0.1, 0.3], requires_grad=True)
-    hamiltonian = Hamiltonian(
-        [
-            pauli_term(1.0, "ZZ", (0, 1)),
-            pauli_term(0.2, "Z", (0,)),
-        ]
-    )
-
-    training_result = run_vqe(
-        ansatz,
-        initial_parameters,
-        hamiltonian,
-        steps=200,
-        lr=0.1,
-    )
-
-    # This is the key deployment step: bind the optimized values into the same
-    # named-parameter template before exporting/submitting to a real backend.
-    optimized_parameters = training_result.parameters
-    trained_circuit = circuit_template().bind_parameters(
-        {
-            parameter: value
-            for parameter, value in zip(PARAMETERS, optimized_parameters, strict=True)
-        }
-    )
-
+    observable = (fq.Z(0) @ fq.Z(1)) + 0.2 * fq.Z(0)
+    hamiltonian = Hamiltonian.from_observable(observable)
     provider = InMemoryRemoteTarget()
     backend = fqd_package.CloudBackendProfile(
         provider="local",
@@ -90,16 +64,21 @@ def main() -> None:
         coupling_map=CouplingMap.line(2),
         is_simulator=True,
     )
-    package = create_deployment_package(
-        trained_circuit,
+    result = Workflow(circuit_template(), observable).run(
+        initial={"theta_0": 0.2, "theta_1": -0.1, "theta_2": 0.3},
+        steps=200,
+        lr=0.1,
         backend=backend,
         name="trained_parameterized_inference",
         shots=1024,
-        metadata={
-            "optimized_parameters": optimized_parameters.tolist(),
-            "training_energy": float(training_result.energy),
-        },
     )
+    training_result = result.training
+    assert training_result is not None
+    optimized_parameters = training_result.parameters
+    package = result.package
+    print("compiled_state_fidelity:", result.fidelity)
+    for method, replay in result.verification.items():
+        print(f"compiled_{method}_energy:", float(replay.expectation()))
     sampling_generator = torch.Generator(device="cpu").manual_seed(7)
     with torch.random.fork_rng(devices=[]):
         torch.random.set_rng_state(sampling_generator.get_state())

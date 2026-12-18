@@ -20,6 +20,7 @@ from torch.utils.cpp_extension import BuildExtension, CppExtension
 
 _EMBEDDED_STIM_NAME = "flagquantum.simulation.stabilizer._embedded_stim"
 _NATIVE_CPU_NAME = "flagquantum.simulation.kernels.native_cpu._C"
+_SPARSE_OSD_NAME = "flagquantum.qec.decoders._sparse_osd"
 _SPARSE_BLOSSOM_NAME = "flagquantum.qec.decoders._sparse_blossom"
 _EMBEDDED_STIM_CSRCDIR = Path("flagquantum/simulation/stabilizer/csrc")
 _SPARSE_BLOSSOM_CSRCDIR = Path("flagquantum/qec/decoders/csrc")
@@ -381,7 +382,7 @@ class ReproducibleBuildExtension(BuildExtension):
             # build chose. Removing only the linked output forces the link this
             # build configured and leaves the object files to be reused.
             Path(self.get_ext_fullpath(ext.name)).unlink(missing_ok=True)
-        if os.name == "nt" and ext.name == _SPARSE_BLOSSOM_NAME:
+        if os.name == "nt" and ext.name in (_SPARSE_BLOSSOM_NAME, _SPARSE_OSD_NAME):
             # This MSVC build path reads CL even when setuptools drops the
             # extension's compiler post-arguments.
             original = os.environ.get("CL")
@@ -473,6 +474,18 @@ setup(
             py_limited_api=True,
         ),
         _sparse_blossom_extension(),
+        Extension(
+            _SPARSE_OSD_NAME,
+            ["flagquantum/qec/decoders/csrc/sparse_osd.cpp"],
+            extra_compile_args=(
+                ["/std:c++20", "/O2", "/fp:strict"]
+                if os.name == "nt"
+                else ["-std=c++20", "-O3", "-g0", "-ffp-contract=off"]
+            ),
+            define_macros=[("Py_LIMITED_API", "0x030A0000")],
+            language="c++",
+            py_limited_api=True,
+        ),
         *_embedded_stim_extensions(),
     ],
     cmdclass={

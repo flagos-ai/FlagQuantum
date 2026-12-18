@@ -180,6 +180,10 @@ jobs:
           python -m pytest
           tests/unit/test_density_matrix_output.py::test_noisy_density_keeps_accelerator_and_gradient
           tests/unit/test_mps_site_kernels.py::test_eager_two_site_contraction_preserves_precision_with_tf32_enabled
+          tests/integration/test_circuit_pauli.py::test_sparse_cuda_placement
+          tests/integration/test_circuit_pauli.py::test_batched_tail_matches_full_order
+          tests/integration/test_unified_runtime.py::test_offline_report
+          tests/qec/test_surface_discovery.py::test_tensor_train_surface
           -q
       - name: Run GPU tier with raw log
         run: |

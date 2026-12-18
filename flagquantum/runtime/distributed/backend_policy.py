@@ -11,7 +11,9 @@ production deployments to use different distributed backends:
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -171,6 +173,21 @@ def _auto_profile(env: Mapping[str, str] | None = None) -> str:
     return "development"
 
 
+_LOCAL_REPLAY: ContextVar[bool] = ContextVar("local_replay", default=False)
+
+
+@contextmanager
+def _local_replay_after_training(*, resident: bool = False) -> Iterator[None]:
+    """Ignore stale launcher rank counts only during post-training CPU replay."""
+    if dist.is_initialized() and not (resident or _LOCAL_REPLAY.get()):
+        raise RuntimeError("Close the training process group before local replay")
+    token = _LOCAL_REPLAY.set(True)
+    try:
+        yield
+    finally:
+        _LOCAL_REPLAY.reset(token)
+
+
 def resolve_distributed_backend_policy(
     *,
     profile: str | None = None,
@@ -178,6 +195,12 @@ def resolve_distributed_backend_policy(
 ) -> DistributedBackendPolicy:
     """Resolve development/production distributed backend policy from env."""
 
+    if _LOCAL_REPLAY.get() and env is None and profile is None:
+        env = {
+            "WORLD_SIZE": "1",
+            _LOCAL_WORLD_SIZE_ENV: "1",
+            _PROFILE_ENV: "development",
+        }
     requested = _normalize_profile(profile or _env(_PROFILE_ENV, env))
     resolved_profile = _auto_profile(env) if requested == "auto" else requested
     local_world_size = max(

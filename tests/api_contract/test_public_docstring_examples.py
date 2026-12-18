@@ -145,6 +145,7 @@ from flagquantum.qec.execution.shot_data import (
 from flagquantum.runtime import planner
 from flagquantum.runtime.evolution import plan as plan_lindblad_evolution
 from flagquantum.runtime.executors.statevector import gather_distributed_statevector
+from flagquantum.runtime.workflow import Workflow
 from flagquantum.simulation.dynamics.lindblad.adjoint import adjoint_gradient
 from flagquantum.simulation.dynamics.lindblad.evolution import evolve_density_matrix
 from flagquantum.simulation.pauli import exponential_pauli_operator
@@ -328,6 +329,7 @@ ENTRIES = (
     fq.run,
     fq.train,
     gather_distributed_statevector,
+    Workflow,
     get_unitary,
     import_openqasm,
     import_openqasm_to_ir,
