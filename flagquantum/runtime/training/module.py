@@ -990,9 +990,7 @@ class Module(torch.nn.Module):
                 value = (
                     values.sum(dim=-1)
                     if self.policy.observable == "z_sum"
-                    else values
-                    if len(qubits) > 1
-                    else values[..., 0]
+                    else values if len(qubits) > 1 else values[..., 0]
                 )
             if self.policy.method == "tensor_network":
                 # Snapshot after the observable runs, so the recorded execution

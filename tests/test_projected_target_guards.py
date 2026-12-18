@@ -95,8 +95,7 @@ def test_projected_markers_fail_closed_before_runtime_modules_are_loaded() -> No
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(root), env.get("PYTHONPATH")) if part
     )
-    script = textwrap.dedent(
-        """
+    script = textwrap.dedent("""
         import sys
 
         import flagquantum as fq
@@ -142,8 +141,7 @@ def test_projected_markers_fail_closed_before_runtime_modules_are_loaded() -> No
                     continue
                 raise AssertionError(f"projected marker bypassed: {marker}")
             assert all(name not in sys.modules for name in RUNTIME_MODULES)
-        """
-    )
+        """)
     completed = subprocess.run(
         [sys.executable, "-c", script],
         cwd=root,

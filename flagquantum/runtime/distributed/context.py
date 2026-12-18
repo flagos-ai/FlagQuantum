@@ -184,9 +184,7 @@ def init_torch_distributed(
     local_rank = int(
         local_rank
         if local_rank is not None
-        else env_local_rank
-        if env_local_rank is not None
-        else rank
+        else env_local_rank if env_local_rank is not None else rank
     )
     local_world_size = _placement.resolve_local_world_size(world_size)
     node_rank = _resolve_node_rank(rank, local_world_size)
