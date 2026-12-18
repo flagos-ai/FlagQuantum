@@ -86,6 +86,8 @@ from typing import Any
 
 from flagquantum.core.ir.circuit import Instruction
 
+from ..topology._pipeline_selection import _has_rust_compiler
+from ._jacobi import _M2_ATOL, _eigenvalues, _jacobi_eigh, _reconstruct
 from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 from .one_qubit_synthesis import (
     HALF_PI_PULSE_OPCODES,
@@ -100,7 +102,7 @@ from .two_qubit_optimization import _IDENTITY, _lifted_matrix
 __all__ = ("SUPERCONTROLLED_ENTANGLERS", "synthesize_two_qubit")
 
 Matrix = list[list[complex]]
-RealMatrix = list[list[float]]
+
 
 _PI = math.pi
 _PI2 = 0.5 * _PI
@@ -147,7 +149,7 @@ _UNITARY_ATOL = 1.0e-9
 
 #: ``P diag(D) P^T`` must reproduce ``M2`` to this accuracy before ``P`` is
 #: accepted, matching the tolerance Qiskit uses.
-_M2_ATOL = 1.0e-13
+
 _M2_TRIALS = 100
 
 #: Resolve exact entangler classes in radians without squaring small offsets
@@ -306,90 +308,6 @@ def _rotation_entangler_matrix(opcode: str, angle: float) -> Matrix:
     ]
 
 
-def _eigenvalues(matrix: Matrix, vectors: RealMatrix) -> list[complex]:
-    return [
-        sum(
-            vectors[row][column] * matrix[row][item] * vectors[item][column]
-            for row in range(4)
-            for item in range(4)
-        )
-        for column in range(4)
-    ]
-
-
-def _reconstruct(vectors: RealMatrix, diagonal: Sequence[complex]) -> Matrix:
-    return [
-        [
-            sum(
-                vectors[row][column] * diagonal[column] * vectors[item][column]
-                for column in range(4)
-            )
-            for item in range(4)
-        ]
-        for row in range(4)
-    ]
-
-
-def _jacobi_eigh(matrix: RealMatrix) -> tuple[list[float], RealMatrix]:
-    """Eigen-decomposition of a real symmetric 4x4 matrix, ascending.
-
-    Cyclic Jacobi rotations: deterministic, no LAPACK, so the result does not
-    depend on which BLAS is installed. Returns the eigenvalues and the
-    eigenvectors *by column*, so ``vectors[row][column]`` is one entry.
-    """
-
-    size = len(matrix)
-    work = [list(row) for row in matrix]
-    vectors = [
-        [1.0 if row == column else 0.0 for column in range(size)] for row in range(size)
-    ]
-    for _ in range(60):
-        off_diagonal = sum(
-            work[row][column] ** 2
-            for row in range(size)
-            for column in range(row + 1, size)
-        )
-        # This is a squared norm: 1e-16 would permit entries near 1e-8,
-        # well above the subsequent M2 reconstruction tolerance. Leave room
-        # for reconstruction roundoff without loosening that acceptance gate.
-        if off_diagonal <= (_M2_ATOL * 0.01) ** 2:
-            break
-        for row in range(size - 1):
-            for column in range(row + 1, size):
-                entry = work[row][column]
-                if abs(entry) < 1e-300:
-                    continue
-                theta = (work[column][column] - work[row][row]) / (2.0 * entry)
-                tangent = math.copysign(1.0, theta) / (
-                    abs(theta) + math.sqrt(theta * theta + 1.0)
-                )
-                cosine = 1.0 / math.sqrt(tangent * tangent + 1.0)
-                sine = tangent * cosine
-                for item in range(size):
-                    if item in (row, column):
-                        continue
-                    left, right = work[item][row], work[item][column]
-                    work[item][row] = cosine * left - sine * right
-                    work[item][column] = sine * left + cosine * right
-                for item in range(size):
-                    if item in (row, column):
-                        continue
-                    left, right = work[row][item], work[column][item]
-                    work[row][item] = cosine * left - sine * right
-                    work[column][item] = sine * left + cosine * right
-                diagonal_row, diagonal_column = work[row][row], work[column][column]
-                work[row][row] = diagonal_row - tangent * entry
-                work[column][column] = diagonal_column + tangent * entry
-                work[row][column] = work[column][row] = 0.0
-                for item in range(size):
-                    left, right = vectors[item][row], vectors[item][column]
-                    vectors[item][row] = cosine * left - sine * right
-                    vectors[item][column] = sine * left + cosine * right
-    order = sorted(range(size), key=lambda index: work[index][index])
-    values = [work[index][index] for index in order]
-    return values, [[vectors[row][index] for index in order] for row in range(size)]
-
-
 def _diagonalize_m2(m2: Matrix) -> tuple[Matrix, list[complex]]:
     """Return ``P`` in SO(4) and the diagonal ``D`` with ``M2 == P D P^T``.
 
@@ -504,6 +422,17 @@ class _Weyl:
 
 
 def _weyl_decomposition(unitary: Matrix) -> _Weyl:
+    """Use the native KAK kernel when the input meets synthesis precision."""
+    if _has_rust_compiler():
+        from .._rust import kak_decomposition
+
+        result = kak_decomposition(unitary, _FUSED_PRODUCT)
+        if result is not None:
+            return _Weyl(*result)
+    return _scalar_weyl_decomposition(unitary)
+
+
+def _scalar_weyl_decomposition(unitary: Matrix) -> _Weyl:
     """Return the Weyl decomposition of one 4x4 unitary in the low-control basis."""
 
     det_u = _determinant(unitary)
@@ -820,6 +749,37 @@ def _is_unitary(matrix: Matrix) -> bool:
     )
 
 
+def _device_cx_word(
+    matrix: Matrix, limit: int
+) -> tuple[list[tuple[str, list[int], list[float]]], complex] | None:
+    """Return a verified relative-qubit proposal for a native pulse block."""
+    from .._rust import verified_cx_word
+
+    target = _weyl_decomposition(_swap_register(matrix))
+    basis = _prepared_basis("cx")
+    count = basis.entangler_count(target)
+    if count >= limit:
+        return None
+    factors = basis.decomposition(target, count)
+    mirrored = None
+    if count == 3:
+        reflected = replace(
+            target, k1l=target.k1r, k1r=target.k1l, k2l=target.k2r, k2r=target.k2l
+        )
+        mirrored = basis.decomposition(reflected, count)
+    proposal: tuple[list[tuple[str, list[int], list[float]]], complex] | None = (
+        verified_cx_word(
+            matrix,
+            factors,
+            mirrored,
+            _FIXED_PULSES["sx"],
+            _FIXED_PULSES["x"],
+            _FUSED_PRODUCT,
+        )
+    )
+    return proposal
+
+
 def synthesize_two_qubit(
     matrix: Any,
     *,
@@ -894,17 +854,9 @@ def synthesize_two_qubit(
             )
             pulse_factors = decomposer.decomposition(mirrored, count)
             pulse_qubits = qubit_list[::-1]
-        candidate = _cx_pulse_leaves(pulse_factors, pulse_qubits, annotations)
-        baseline_recipes = [
-            recipe
-            for factor in factors
-            for recipe in _matrix_leaves(factor, z_rotation="rz", pulse_opcode="sx")
-        ]
-        if (
-            sum(item.name == "sx" for item in candidate)
-            <= sum(opcode == "sx" for opcode, _ in baseline_recipes)
-            and len(candidate) < count + len(baseline_recipes)
-            and _verified_cx_pulses(target_matrix, candidate, (left_qubit, right_qubit))
+        candidate = _cx_pulse_leaves(pulse_factors, factors, pulse_qubits, annotations)
+        if candidate and _verified_cx_pulses(
+            target_matrix, candidate, (left_qubit, right_qubit)
         ):
             return candidate
     entangler_params: Mapping[str, Any] = (
@@ -981,6 +933,51 @@ def _local_leaves(
     )
 
 
+def _cx_pulse_leaves(
+    pulse_factors: tuple[Matrix, ...],
+    factors: tuple[Matrix, ...],
+    qubits: Sequence[int],
+    metadata: Mapping[str, Any],
+) -> tuple[Instruction, ...]:
+    """Propose a shorter word without increasing the number of SX pulses."""
+    if _has_rust_compiler():
+        from .._rust import cx_pulse_template
+
+        raw = cx_pulse_template(
+            pulse_factors, None if len(factors) == 6 else factors, _FUSED_PRODUCT
+        )
+        if raw is not None:
+            return tuple(
+                Instruction(
+                    name,
+                    tuple(qubits[q] for q in wires),
+                    params={"theta": params[0]} if params else {},
+                    metadata=metadata,
+                )
+                for name, wires, params in raw
+            )
+    return _scalar_cx_template(pulse_factors, factors, qubits, metadata)
+
+
+def _scalar_cx_template(
+    pulse_factors: tuple[Matrix, ...],
+    factors: tuple[Matrix, ...],
+    qubits: Sequence[int],
+    metadata: Mapping[str, Any],
+) -> tuple[Instruction, ...]:
+    candidate = _scalar_cx_leaves(pulse_factors, qubits, metadata)
+    baseline = [
+        recipe
+        for factor in factors
+        for recipe in _matrix_leaves(factor, z_rotation="rz", pulse_opcode="sx")
+    ]
+    if sum(item.name == "sx" for item in candidate) <= sum(
+        opcode == "sx" for opcode, _ in baseline
+    ) and len(candidate) < len(factors) // 2 - 1 + len(baseline):
+        return candidate
+    return ()
+
+
 # Adapted from Qiskit 2.6.2 basis_decomposer.rs, get_sx_vz_{2,3}cx_efficient_euler.
 # The caller retains the general factor sequence unless the bounded proposal is
 # shorter and passes complete-operator verification. Global phase stays quotiented.
@@ -994,7 +991,7 @@ def _zxz_angles(matrix: Matrix) -> tuple[float, float, float]:
     return lam - _PI2, theta, phi + _PI2
 
 
-def _cx_pulse_leaves(
+def _scalar_cx_leaves(
     factors: tuple[Matrix, ...],
     qubits: Sequence[int],
     metadata: Mapping[str, Any],
@@ -1146,9 +1143,57 @@ def _cx_pulse_leaves(
     return tuple(leaves)
 
 
+# The exact real part is -2**-54. An unfused multiplication rounds
+# the first product to 1 before the subtraction.
+_FUSED_PRODUCT = (complex(1 + 2**-27, 1) * complex(1 - 2**-27, 1)).real != 0
+_FIXED_PULSES = {
+    name: _one_qubit_matrix(Instruction(name, (0,))) for name in ("sx", "x")
+}
+
+
+def _pulse_factors(
+    gates: Sequence[Instruction],
+) -> list[tuple[tuple[int, ...], Matrix | None]] | None:
+    """Supply the IR's exact U3 factors to the native pair kernel."""
+    factors = []
+    for op in gates:
+        if op.matrix is not None:
+            return None
+        if op.name == "rz":
+            theta = op.params["theta"]
+            if type(theta) is not float:
+                return None
+            # Keep both exponentials: using the conjugate instead changes
+            # the last bits and can select a different KAK decomposition.
+            scale = cmath.exp(-0.5j * theta)
+            factor = [[scale, 0j], [0j, scale * cmath.exp(1j * theta)]]
+        elif op.name == "cx" and not op.params:
+            factor = None
+        elif op.name in _FIXED_PULSES and not op.params:
+            factor = _FIXED_PULSES[op.name]
+        else:
+            return None
+        factors.append((op.wires, factor))
+    return factors
+
+
 def _verified_cx_pulses(
     source: Matrix, candidate: Sequence[Instruction], pair: tuple[int, int]
 ) -> bool:
+    if _has_rust_compiler():
+        from .._rust import pulse_witness
+
+        factors = _pulse_factors(candidate)
+        if factors is not None:
+            try:
+                result = pulse_witness(source, pair, factors, _FUSED_PRODUCT)
+            except OverflowError:
+                # The public synthesis API permits arbitrary integer labels.
+                result = None
+            if result is not None:
+                ratio, error = result
+                return bool(abs(abs(ratio) - 1) <= 1e-12 and error <= 1e-12)
+
     product = _IDENTITY
     for instruction in candidate:
         if len(instruction.wires) == 1:

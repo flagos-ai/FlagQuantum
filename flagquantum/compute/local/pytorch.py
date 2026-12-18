@@ -6,8 +6,8 @@ import ctypes
 import os
 import sys
 from _thread import LockType
-from collections.abc import Callable, Iterable
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
@@ -348,19 +348,44 @@ _CUDA_GRAPH_PAGEABLE_COPY = (
 )
 
 
-def cuda_current_stream(device: torch.device) -> torch.cuda.Stream:
+def cuda_device_count() -> int:
+    """Return the visible CUDA device count through the platform adapter."""
+    count_devices: Callable[[], int] = torch.cuda.device_count
+    return count_devices()
+
+
+def cuda_current_device() -> int:
+    return int(torch.cuda.current_device())
+
+
+def cuda_set_device(device: torch.device | int) -> None:
+    torch.cuda.set_device(device)
+
+
+@contextmanager
+def cuda_device(device: torch.device | int) -> Iterator[None]:
+    with torch.cuda.device(device):
+        yield
+
+
+def cuda_synchronize(device: torch.device | int) -> None:
+    torch.cuda.synchronize(device)
+
+
+def cuda_device_capability(device: torch.device | int) -> tuple[int, int]:
+    major, minor = torch.cuda.get_device_capability(device)
+    return int(major), int(minor)
+
+
+def cuda_current_stream(device: torch.device | None = None) -> torch.cuda.Stream:
+    if device is None:
+        return torch.cuda.current_stream()
     return torch.cuda.current_stream(device)
 
 
 def cuda_stream_is_capturing(device: torch.device) -> bool:
     with torch.cuda.device(device):
         return torch.cuda.is_current_stream_capturing()
-
-
-def cuda_device_count() -> int:
-    """Return the visible CUDA device count through the platform adapter."""
-    count_devices: Callable[[], int] = torch.cuda.device_count
-    return count_devices()
 
 
 def cuda_device_context(device: torch.device) -> AbstractContextManager[None]:

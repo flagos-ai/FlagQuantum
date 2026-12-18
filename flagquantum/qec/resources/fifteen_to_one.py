@@ -76,11 +76,13 @@ class FifteenToOneFactory(MagicStateFactory):
             )
         )
 
-    def _factory_ir(self, logical_error: LogicalErrorModel) -> CircuitIR:
+    def _factory_ir(
+        self, logical_error: LogicalErrorModel, *, raw_inputs: bool = True
+    ) -> CircuitIR:
         dx, dz, dm = self.x_distance, self.z_distance, self.measurement_distance
         physical_error = logical_error.physical_error
         px, pz, pm = (logical_error(distance) for distance in (dx, dz, dm))
-        injection = physical_error / 3
+        injection = physical_error / 3 if raw_inputs else 0.0
         storage_x = 0.5 * (dz / dx) * px * dm
         storage_z = 0.5 * (dx / dz) * pz * dm
         output_storage = 0.5 * px * dm

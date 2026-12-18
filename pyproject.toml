@@ -22,9 +22,6 @@ license-files = [
     "third_party/openfermion/LICENSE",
     "third_party/openfermion/NOTICE",
     "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE",
-    "flagquantum/compiler/native_pipeline/LICENSE",
-    "flagquantum/compiler/native_pipeline/LICENSE-mimalloc.txt",
-    "flagquantum/compiler/native_pipeline/vendor/qiskit/LICENSE.txt",
     "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE",
 ]
 readme = "README.md"
@@ -194,7 +191,6 @@ include = ["flagquantum*"]
 exclude = [
     "tests*", "docs*", "scripts*", "examples*",
     "flagquantum.compiler.rust", "flagquantum.compiler.rust.*",
-    "flagquantum.compiler.native_pipeline", "flagquantum.compiler.native_pipeline.*",
     "flagquantum.qec.decoders.csrc", "flagquantum.qec.decoders.csrc.*",
     "flagquantum.simulation.kernels.native_cpu.csrc",
     "flagquantum.simulation.kernels.native_cpu.csrc.*",
@@ -204,7 +200,7 @@ exclude = [
 # Keep native build inputs in the sdist. The wheel records their licenses in
 # dist-info and carries only the compiled extensions and runtime resources.
 [tool.setuptools.exclude-package-data]
-"flagquantum.compiler" = ["rust/*", "native_pipeline/*"]
+"flagquantum.compiler" = ["rust/*"]
 "flagquantum.qec.decoders" = ["csrc/*"]
 "flagquantum.simulation.kernels.native_cpu" = ["csrc/*"]
 "flagquantum.simulation.stabilizer" = ["csrc/*"]
@@ -242,18 +238,18 @@ before-build = [
 before-test = "python -m pip install 'torch>=2.14,<2.15'"
 test-requires = ["stim>=1.16,<2"]
 test-sources = [
-    "tools/validation/verify_installed_native_compiler.py",
+    "tools/validation/verify_installed_rust_compiler.py",
     "tools/validation/verify_installed_sparse_blossom.py",
 ]
 test-command = [
     "python -c \"import flagquantum as fq; from flagquantum.simulation.kernels.native_cpu import adjoint; assert adjoint.native_cpu_adjoint_available(), repr(adjoint._EXTENSION_ERROR); assert fq.Circuit(2).h(0).cx(0, 1).state().shape[-1] == 4\"",
-    "python tools/validation/verify_installed_native_compiler.py",
+    "python tools/validation/verify_installed_rust_compiler.py",
     "python tools/validation/verify_installed_sparse_blossom.py",
 ]
 
 [tool.cibuildwheel.environment]
 FQ_BUILD_RUST_COMPILER = "1"
-FQ_BUILD_UPSTREAM_COMPILER = "1"
+FQ_BUILD_UPSTREAM_COMPILER = "0"
 RUSTUP_TOOLCHAIN = "1.89.0"
 CARGO_PROFILE_RELEASE_OPT_LEVEL = "s"
 CARGO_PROFILE_RELEASE_STRIP = "symbols"

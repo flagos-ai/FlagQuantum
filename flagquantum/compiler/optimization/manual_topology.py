@@ -37,6 +37,12 @@ def _logical_instructions(program: CircuitIR, level: int) -> tuple[Instruction, 
     # A bare coupling graph has no entangling basis. Keep explicit two-qubit
     # operations visible to the router and later device translation.
     optimized = _optimized_instructions(program, level, synthesize_two_qubit=False)
+    return _restore_writes(program, optimized)
+
+
+def _restore_writes(
+    program: CircuitIR, optimized: tuple[Instruction, ...]
+) -> tuple[Instruction, ...]:
     if optimized is program.instructions:
         return optimized
 
