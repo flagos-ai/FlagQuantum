@@ -13,6 +13,8 @@ import flagquantum as fq
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.errors import CapabilityError
 
+pytestmark = pytest.mark.integration
+
 _SAMPLING_VIEW = "org.flagquantum.target-sampling-compilation-v1"
 _UNITARY_VIEW = "org.flagquantum.target-unitary-compilation-v1"
 _FEEDBACK_VIEW = "org.flagquantum.target-feedback-compilation-v1"

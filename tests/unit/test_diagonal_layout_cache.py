@@ -1,4 +1,8 @@
+import pytest
+
 from flagquantum.simulation.statevector import diagonal_matrix_dispatch as dispatch
+
+pytestmark = pytest.mark.unit
 
 
 def test_diagonal_layout_cache_is_bounded() -> None:

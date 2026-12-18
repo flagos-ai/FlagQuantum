@@ -4,6 +4,8 @@ import pytest
 
 from flagquantum.runtime._env import env_int, first_env_int, optional_env_int
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("value", [None, "", "   "])
 def test_integer_environment_treats_blank_values_as_missing(
