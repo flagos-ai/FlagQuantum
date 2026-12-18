@@ -111,9 +111,9 @@ def test_ci_editable_installs_reuse_the_cpu_torch_environment() -> None:
         if not editable:
             continue
 
-        assert all(
-            "--no-build-isolation" in arguments for _, arguments in editable
-        ), name
+        assert all("--no-build-isolation" in arguments for _, arguments in editable), (
+            name
+        )
         assert any(CPU_TORCH_INDEX in command for command in commands), name
         cpu_install = next(
             index
@@ -332,11 +332,11 @@ def test_build_backend_supports_spdx_license_metadata() -> None:
         "third_party/openfermion/LICENSE",
         "third_party/openfermion/NOTICE",
         "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE",
-        "flagquantum/compiler/native_pipeline/LICENSE",
-        "flagquantum/compiler/native_pipeline/LICENSE-mimalloc.txt",
-        "flagquantum/compiler/native_pipeline/vendor/qiskit/LICENSE.txt",
         "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE",
     ]
+    manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+    assert "include tools/reference/native_pipeline/LICENSE" in manifest
+    assert "graft tools/reference/native_pipeline/vendor/qiskit" in manifest
     package_data = project["tool"]["setuptools"]["package-data"]["flagquantum"]
     assert "drawer/_assets/*.pl" in package_data
     assert "drawer/_assets/*.metadata" in package_data

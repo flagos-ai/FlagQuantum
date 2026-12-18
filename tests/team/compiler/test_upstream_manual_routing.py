@@ -30,12 +30,19 @@ from flagquantum.runtime.options import ExecutionOptions
 pytestmark = pytest.mark.unit
 
 
+def _require_sabre_backend() -> None:
+    from flagquantum.compiler.topology._pipeline_selection import _has_upstream_compiler
+
+    if not _has_upstream_compiler():
+        pytest.importorskip("flagquantum.compiler._rust")
+
+
 @pytest.mark.parametrize("strategy", ["sabre", "sabre_layout", "auto"])
 @pytest.mark.parametrize("ordered", [False, True])
 def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
     monkeypatch: pytest.MonkeyPatch, strategy: str, ordered: bool
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._native_compiler")
+    _require_sabre_backend()
     topology = (
         DirectedCouplingMap(4, ((0, 1), (2, 1), (2, 3)))
         if ordered
@@ -65,8 +72,10 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
         ) as planner,
         patch.object(
             pipeline,
-            "_optimize_to_fixed_point",
-            side_effect=AssertionError("legacy optimizer"),
+            "_optimize_to_fixed_point"
+            if pipeline._has_upstream_compiler()
+            else "_optimize_lowered_native",
+            side_effect=AssertionError("unexpected optimizer backend"),
         ),
     ):
         compiled = compile(
@@ -110,7 +119,6 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
 def test_post_routing_native_synthesis_keeps_predicates_and_swap_trace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     source = CircuitIR(
@@ -164,7 +172,7 @@ def test_post_routing_native_synthesis_keeps_predicates_and_swap_trace(
 def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._native_compiler")
+    _require_sabre_backend()
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     topology = DirectedCouplingMap(2, ((0, 1),))
     source = fq.Circuit(2, dtype=torch.complex128).h(1).cx(1, 0).to_ir()
@@ -193,7 +201,7 @@ def test_native_layout_keeps_an_adjacent_reversed_gate_on_the_initial_wires(
 def test_reverse_native_route_preserves_all_input_basis_states(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._native_compiler")
+    _require_sabre_backend()
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     topology = CouplingMap.line(4)
     source = CircuitIR(
@@ -317,7 +325,7 @@ def test_native_refinement_preserves_fixed_output_and_terminal_restore(
     interactions: tuple[tuple[int, int], ...],
     expected: int,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._native_compiler")
+    _require_sabre_backend()
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     width = topology.n_qubits
     identity = tuple(range(width))
@@ -361,7 +369,7 @@ def test_native_refinement_preserves_fixed_output_and_terminal_restore(
 def test_native_sabre_keeps_barrier_dependencies_without_routing_the_barrier(
     monkeypatch: pytest.MonkeyPatch, ordered: bool, strategy: str
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._native_compiler")
+    _require_sabre_backend()
     monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "sabre")
     edges = ((0, 1), (1, 2), (2, 3))
     topology = DirectedCouplingMap(4, edges) if ordered else CouplingMap(4, edges)

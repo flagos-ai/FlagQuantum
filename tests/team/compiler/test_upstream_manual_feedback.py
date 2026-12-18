@@ -23,7 +23,6 @@ pytestmark = pytest.mark.unit
 def test_upstream_manual_feedback_keeps_classical_writes_and_restores_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     store = ClassicalXor((0, 1), 2).instruction()
     guarded_store = ClassicalXor((2,), 2, True).instruction()
@@ -83,7 +82,6 @@ def test_upstream_manual_feedback_guards_direction_repairs(
 ) -> None:
     from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 
-    pytest.importorskip("flagquantum.compiler._native_compiler")
     monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
     coupling = DirectedCouplingMap(3, ((0, 1), (1, 2)))
     guard = {0: 1}
@@ -121,3 +119,44 @@ def test_upstream_manual_feedback_guards_direction_repairs(
     actual = fq.run(CircuitIR.from_json(routed.to_json()), options=options, shots=64)
     assert torch.equal(expected.samples, actual.samples)
     assert torch.equal(expected.measurements[1].value, actual.measurements[1].value)
+
+
+def test_guarded_sabre_meets_on_interior_directed_edge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
+    from flagquantum.compiler.topology.routing_strategy import estimate_routing_cost
+
+    monkeypatch.setenv("FQ_RUST_DYNAMIC_PIPELINE", "sabre")
+    # Exercise the independent path even in reference-enabled builds.
+    monkeypatch.setattr(
+        "flagquantum.compiler.topology.upstream_feedback_sabre._upstream_sabre_target",
+        lambda coupling: None,
+    )
+    device = DirectedCouplingMap(4, ((1, 0), (1, 2), (3, 2)))
+    source = CircuitIR(
+        4,
+        (
+            Instruction("x", (0,)),
+            Instruction("h", (1,)),
+            measurement_instruction(1, classical_bit=0),
+            conditional_instruction("cx", (0, 3), conditions={0: 1}),
+            measurement_instruction(3, classical_bit=1),
+        ),
+        dtype="complex128",
+    )
+    result = compile(
+        source, coupling_map=device, routing_strategy="sabre", optimize=False
+    )
+    branch = [op for op in result if op.metadata.get("routing_branch_anchor") == 3]
+    assert [op.wires for op in branch] == [(0, 1), (3, 2), (1, 2), (3, 2), (0, 1)]
+    assert all(instruction_condition_clauses(op) == (((0, 1),),) for op in branch)
+    estimate = estimate_routing_cost(source, device, strategy="sabre")
+    assert estimate.planned_inserted_swap_count == 4
+    assert result.metadata["routing"]["inserted_swap_count"] == 4
+    assert estimate.direction_swap_count == 0
+    opts = ExecutionOptions(seed=19)
+    assert torch.equal(
+        fq.run(source, options=opts, shots=64).samples,
+        fq.run(result, options=opts, shots=64).samples,
+    )
