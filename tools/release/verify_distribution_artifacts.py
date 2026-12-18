@@ -65,6 +65,8 @@ RELEASE_PLATFORMS = (
 # missing source fails the build itself.
 NATIVE_EXTENSION_DIRECTORY = "flagquantum/simulation/kernels/native_cpu/"
 NATIVE_EXTENSION_SUFFIXES = (".so", ".pyd")
+COMPILER_EXTENSION_DIRECTORY = "flagquantum/compiler/"
+COMPILER_EXTENSION_SUFFIXES = (".so", ".pyd")
 REQUIRED_MEMBER_SUFFIXES = (
     "flagquantum/drawer/_assets/resource_flame_graph.pl",
     "flagquantum/drawer/_assets/resource_flame_graph.metadata",
@@ -98,6 +100,46 @@ def _is_native_extension(member: str) -> bool:
         and path.suffix in NATIVE_EXTENSION_SUFFIXES
         and (path.stem == "_C" or path.name.startswith("_C."))
     )
+
+
+def _is_compiler_extension(member: str) -> bool:
+    """Whether `member` is the standalone Rust compiler extension."""
+
+    path = PurePosixPath(member)
+    return (
+        path.parent.as_posix() + "/" == COMPILER_EXTENSION_DIRECTORY
+        and path.suffix in COMPILER_EXTENSION_SUFFIXES
+        and (path.stem == "_rust" or path.name.startswith("_rust."))
+    )
+
+
+def standalone_compiler_errors(members: tuple[str, ...]) -> tuple[str, ...]:
+    """Validate the compiler boundary inside a built wheel.
+
+    The source distribution intentionally retains the reference implementation
+    for conformance work. The wheel is the standalone runtime artifact and must
+    carry only the independently implemented Rust extension.
+    """
+
+    errors: list[str] = []
+    for member in members:
+        path = PurePosixPath(member)
+        normalized = f"/{member}"
+        if "native_pipeline" in path.parts:
+            errors.append(f"native pipeline member is forbidden in wheel: {member}")
+        if "/vendor/qiskit/" in normalized:
+            errors.append(f"vendored Qiskit member is forbidden in wheel: {member}")
+        if member.startswith("flagquantum/compiler/rust/") and path.suffix == ".rs":
+            errors.append(f"Rust source member is forbidden in wheel: {member}")
+        if path.name in {"Cargo.toml", "Cargo.lock"}:
+            errors.append(f"Cargo metadata is forbidden in wheel: {member}")
+        if path.name == "_native_compiler" or path.name.startswith("_native_compiler."):
+            errors.append(f"reference compiler extension is forbidden: {member}")
+    if not any(_is_compiler_extension(member) for member in members):
+        errors.append(
+            "standalone Rust compiler extension is missing: flagquantum.compiler._rust"
+        )
+    return tuple(errors)
 
 
 def _members(path: Path) -> tuple[str, ...]:
@@ -241,6 +283,7 @@ def artifact_errors(path: Path) -> tuple[str, ...]:
     if path.suffix == ".whl":
         invalid_roots = [name for name in members if not _allowed_wheel_member(name)]
         errors.extend(f"unexpected wheel member: {name}" for name in invalid_roots)
+        errors.extend(standalone_compiler_errors(members))
         errors.extend(
             f"PyTorch runtime library must remain external: {name}"
             for name in members

@@ -5,6 +5,7 @@
 //! https://github.com/Qiskit/qiskit/tree/2.6.2/crates/synthesis/src/two_qubit_decompose
 
 use super::static_pipeline::{Gate, CZ, RX, RZ};
+use super::two_qubit_blocks::{pulse_div, pulse_mul};
 use super::{rotation_matrix, Matrix};
 use num_complex::Complex64 as C;
 use pyo3::exceptions::PyValueError;
@@ -52,10 +53,24 @@ fn kron(left: Matrix2, right: Matrix2) -> Matrix4 {
 }
 
 fn determinant2(m: Matrix2) -> C {
-    m[0][0] * m[1][1] - m[0][1] * m[1][0]
+    pair_det(m, false)
 }
 
-fn determinant4(m: Matrix4) -> C {
+fn pair_det(m: Matrix2, fused: bool) -> C {
+    pulse_mul(m[0][0], m[1][1], fused) - pulse_mul(m[0][1], m[1][0], fused)
+}
+
+fn ordered_product(left: Matrix4, right: Matrix4, fused: bool) -> Matrix4 {
+    from_fn(|r| {
+        from_fn(|c| {
+            (0..4)
+                .map(|k| pulse_mul(left[r][k], right[k][c], fused))
+                .sum()
+        })
+    })
+}
+
+fn determinant4(m: Matrix4, fused: bool) -> C {
     const MINOR_COLUMNS: [[usize; 3]; 4] = [[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]];
     (0..4)
         .map(|column| {
@@ -63,38 +78,60 @@ fn determinant4(m: Matrix4) -> C {
             let minor: [[C; 3]; 3] = from_fn(|r| from_fn(|c| m[r + 1][cols[c]]));
             let det = (0..3)
                 .map(|c| {
-                    minor[0][c]
-                        * (minor[1][(c + 1) % 3] * minor[2][(c + 2) % 3]
-                            - minor[1][(c + 2) % 3] * minor[2][(c + 1) % 3])
+                    let sub = from_fn(|r| from_fn(|k| minor[r + 1][(c + k + 1) % 3]));
+                    pulse_mul(minor[0][c], pair_det(sub, fused), fused)
                 })
                 .sum::<C>();
-            m[0][column] * det * if column % 2 == 0 { 1.0 } else { -1.0 }
+            pulse_mul(m[0][column], det, fused) * if column % 2 == 0 { 1.0 } else { -1.0 }
         })
         .sum()
 }
 
-fn jacobi(mut work: [[f64; 4]; 4]) -> Matrix4 {
+// The pulse templates depend on the exact gauge of degenerate eigenspaces.
+// IR=true follows the scalar IR calculation, including the sweep stopping
+// rule and accumulation order. Keep the existing static CZ gauge separate.
+fn jacobi<const IR: bool>(mut work: [[f64; 4]; 4]) -> Matrix4 {
     let mut vectors: [[f64; 4]; 4] = from_fn(|r| from_fn(|c| f64::from(r == c)));
     for _ in 0..60 {
+        if IR {
+            let mut residual = 0.;
+            for (i, row) in work.iter().enumerate() {
+                for x in &row[i + 1..] {
+                    residual += x * x;
+                }
+            }
+            if residual <= (M2_TOL * 0.01).powi(2) {
+                break;
+            }
+        }
         let mut continued = false;
         for row in 0..3 {
             for column in row + 1..4 {
                 let entry = work[row][column];
-                if entry.abs() <= 1e-16 {
+                if (IR && entry.abs() < 1e-300) || (!IR && entry.abs() <= 1e-16) {
                     continue;
                 }
                 continued = true;
                 let theta = (work[column][column] - work[row][row]) / (2.0 * entry);
-                let tangent = 1.0_f64.copysign(theta) / (theta.abs() + theta.hypot(1.0));
-                let cosine = tangent.hypot(1.0).recip();
+                let norm = |x: f64| if IR { (x * x + 1.).sqrt() } else { x.hypot(1.) };
+                let tangent = 1.0_f64.copysign(theta) / (theta.abs() + norm(theta));
+                let cosine = norm(tangent).recip();
                 let sine = tangent * cosine;
                 for item in 0..4 {
                     if item != row && item != column {
                         let (left, right) = (work[item][row], work[item][column]);
                         work[item][row] = cosine * left - sine * right;
                         work[item][column] = sine * left + cosine * right;
-                        work[row][item] = work[item][row];
-                        work[column][item] = work[item][column];
+                        if IR {
+                            // Fused complex products can differ by one ulp across
+                            // the diagonal. Rotate both sides independently.
+                            let (left, right) = (work[row][item], work[column][item]);
+                            work[row][item] = cosine * left - sine * right;
+                            work[column][item] = sine * left + cosine * right;
+                        } else {
+                            work[row][item] = work[item][row];
+                            work[column][item] = work[item][column];
+                        }
                     }
                     let (left, right) = (vectors[item][row], vectors[item][column]);
                     vectors[item][row] = cosine * left - sine * right;
@@ -115,16 +152,28 @@ fn jacobi(mut work: [[f64; 4]; 4]) -> Matrix4 {
     vectors.map(|row| order.map(|index| C::from(row[index])))
 }
 
-fn diagonalize(m2: Matrix4) -> Option<(Matrix4, [C; 4])> {
+fn diagonalize<const IR: bool>(m2: Matrix4) -> Option<(Matrix4, [C; 4])> {
     for attempt in 0..100 {
         let (imag, real) = if attempt == 0 {
             (0.22317849046722027, 1.2602066112249388)
         } else {
             (f64::from(attempt) * 2.399963229728653).sin_cos()
         };
-        let vectors = jacobi(m2.map(|row| row.map(|v| real * v.re + imag * v.im)));
-        let transformed = product(product(transpose(vectors), m2), vectors);
-        let diagonal: [C; 4] = from_fn(|q| transformed[q][q]);
+        let vectors = jacobi::<IR>(m2.map(|row| row.map(|v| real * v.re + imag * v.im)));
+        let diagonal: [C; 4] = if IR {
+            from_fn(|q| {
+                let mut sum = O;
+                for r in 0..4 {
+                    for k in 0..4 {
+                        sum += vectors[r][q] * m2[r][k] * vectors[k][q];
+                    }
+                }
+                sum
+            })
+        } else {
+            let transformed = product(product(transpose(vectors), m2), vectors);
+            from_fn(|q| transformed[q][q])
+        };
         let rebuilt = product(
             from_fn(|r| from_fn(|c| vectors[r][c] * diagonal[c])),
             transpose(vectors),
@@ -144,28 +193,55 @@ fn max_error<const N: usize>(left: Square<N>, right: Square<N>) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn split_product(matrix: Matrix4) -> Option<(Matrix2, Matrix2)> {
+// Divide by the principal square root using a scaled complex quotient.
+// Multiplying by a rounded reciprocal can change the pulse Euler angles.
+fn normalize_factor(matrix: Matrix2, det: C, fused: bool) -> Matrix2 {
+    let s = ((det.re.abs() + det.norm()) * 0.5).sqrt();
+    let t = det.im.abs() / (2.0 * s);
+    let (a, b) = if det.re >= 0.0 {
+        (s, t.copysign(det.im))
+    } else {
+        (t, s.copysign(det.im))
+    };
+    matrix.map(|row| row.map(|z| pulse_div(z, C::new(a, b), fused)))
+}
+
+fn split_product<const IR: bool>(matrix: Matrix4, fused: bool) -> Option<(Matrix2, Matrix2, f64)> {
+    let normalize = |m, d: C| {
+        if IR {
+            normalize_factor(m, d, fused)
+        } else {
+            scaled(m, E / d.sqrt())
+        }
+    };
     let leading = [[matrix[0][0], matrix[0][1]], [matrix[1][0], matrix[1][1]]];
     let trailing = [[matrix[2][0], matrix[2][1]], [matrix[3][0], matrix[3][1]]];
-    let right = if determinant2(leading).norm() >= 0.1 {
+    let right = if pair_det(leading, fused).norm() >= 0.1 {
         leading
     } else {
         trailing
     };
-    let det = determinant2(right);
+    let det = pair_det(right, fused);
     if det.norm() < 0.1 {
         return None;
     }
-    let right = scaled(right, E / det.sqrt());
-    let residual = product(matrix, kron(ID, dagger(right)));
+    let right = normalize(right, det);
+    let residual = ordered_product(matrix, kron(ID, dagger(right)), fused);
     let left = [
         [residual[0][0], residual[0][2]],
         [residual[2][0], residual[2][2]],
     ];
-    let det = determinant2(left);
-    (det.norm() >= 0.9).then(|| (scaled(left, E / det.sqrt()), right))
+    let det = pair_det(left, fused);
+    (det.norm() >= 0.9).then(|| {
+        (
+            normalize(left, det),
+            right,
+            if IR { det.arg() / 2. } else { 0. },
+        )
+    })
 }
 
+#[derive(Clone)]
 struct Weyl {
     a: f64,
     b: f64,
@@ -199,14 +275,48 @@ const CZ_BASIS: Weyl = {
 };
 
 fn weyl(matrix: Matrix4) -> Option<Weyl> {
-    let det = determinant4(matrix);
+    decompose::<false>(matrix, false).map(|(w, _)| w)
+}
+
+type Kak = (f64, f64, f64, f64, Matrix2, Matrix2, Matrix2, Matrix2);
+
+/// Low-control KAK factors in the order consumed by the IR pulse templates.
+/// Defer to scalar synthesis outside native precision.
+#[pyfunction]
+pub(super) fn kak_decomposition(matrix: Matrix4, fused: bool) -> Option<Kak> {
+    if !is_unitary_operator(matrix) {
+        return None;
+    }
+    let (w, phase) = decompose::<true>(matrix, fused)?;
+    Some((w.a, w.b, w.c, phase, w.k1l, w.k1r, w.k2l, w.k2r))
+}
+
+fn decompose<const IR: bool>(matrix: Matrix4, fused: bool) -> Option<(Weyl, f64)> {
+    let det = determinant4(matrix, fused);
     if det.norm() < 1e-10 {
         return None;
     }
-    let transform_in = |m| scaled(product(product(dagger(MAGIC), m), MAGIC), C::from(0.5));
-    let transform_out = |m| scaled(product(product(MAGIC, m), dagger(MAGIC)), C::from(0.5));
-    let magic = transform_in(scaled(matrix, det.powf(-0.25)));
-    let (vectors, eigenvalues) = diagonalize(product(transpose(magic), magic))?;
+    let basis = if IR {
+        scaled(MAGIC, C::from(2.0_f64.sqrt().recip()))
+    } else {
+        MAGIC
+    };
+    let matmul = |a, b| ordered_product(a, b, fused);
+    let change_basis = |m, b| {
+        let result = matmul(matmul(b, m), dagger(b));
+        if IR {
+            result
+        } else {
+            scaled(result, C::from(0.5))
+        }
+    };
+    let mut phase = if IR { det.arg() / 4. } else { 0. };
+    let scale = det.powf(-0.25);
+    let magic = change_basis(
+        matrix.map(|row| row.map(|x| pulse_mul(x, scale, fused))),
+        dagger(basis),
+    );
+    let (vectors, eigenvalues) = diagonalize::<IR>(matmul(transpose(magic), magic))?;
     let mut angles = eigenvalues.map(|value| -value.arg() / 2.0);
     angles[3] = -angles[..3].iter().sum::<f64>();
     let mut coords: [f64; 3] = from_fn(|q| ((angles[q] + angles[3]) / 2.0).rem_euclid(TAU));
@@ -220,22 +330,29 @@ fn weyl(matrix: Matrix4) -> Option<Weyl> {
     coords = from_fn(|q| coords[order[q]]);
     let angles = order.map(|q| C::from_polar(1.0, angles[q]));
     let mut vectors = vectors.map(|row| order.map(|q| row[q]));
-    if determinant4(vectors).re < 0.0 {
+    if determinant4(vectors, fused).re < 0.0 {
         for row in &mut vectors {
             row[3] = -row[3];
         }
     }
-    let rhs = product(magic, vectors);
-    let (mut k1l, mut k1r) = split_product(transform_out(from_fn(|r| {
-        from_fn(|c| rhs[r][c] * angles[c])
-    })))?;
-    let (k2l, mut k2r) = split_product(transform_out(transpose(vectors)))?;
+    let rhs = matmul(magic, vectors);
+    let (mut k1l, mut k1r, left_phase) = split_product::<IR>(
+        change_basis(
+            from_fn(|r| from_fn(|c| pulse_mul(rhs[r][c], angles[c], fused))),
+            basis,
+        ),
+        fused,
+    )?;
+    let (k2l, mut k2r, right_phase) =
+        split_product::<IR>(change_basis(transpose(vectors), basis), fused)?;
+    phase += left_phase + right_phase;
 
     for (q, pauli) in [IY, IX].into_iter().enumerate() {
         if coords[q] > FRAC_PI_2 {
             coords[q] -= 3.0 * FRAC_PI_2;
             k1l = product(k1l, pauli);
             k1r = product(k1r, pauli);
+            phase += FRAC_PI_2;
         }
     }
     let mut reflected = 0;
@@ -245,32 +362,49 @@ fn weyl(matrix: Matrix4) -> Option<Weyl> {
             k1l = product(k1l, pauli);
             k2r = product(pauli, k2r);
             reflected += 1;
+            if q == 0 {
+                phase -= FRAC_PI_2;
+            } else {
+                phase += FRAC_PI_2;
+                if reflected == 1 {
+                    phase -= PI;
+                }
+            }
         }
     }
     if coords[2] > FRAC_PI_2 {
         coords[2] -= 3.0 * FRAC_PI_2;
         k1l = product(k1l, IZ);
         k1r = product(k1r, IZ);
+        phase += FRAC_PI_2;
+        if reflected == 1 {
+            phase -= PI;
+        }
     }
     if reflected == 1 {
         coords[2] = FRAC_PI_2 - coords[2];
         k1l = product(k1l, IZ);
         k2r = product(IZ, k2r);
+        phase += FRAC_PI_2;
     }
     if coords[2] > FRAC_PI_4 {
         coords[2] -= FRAC_PI_2;
         k1l = product(k1l, IZ);
         k1r = product(k1r, IZ);
+        phase -= FRAC_PI_2;
     }
-    Some(Weyl {
-        a: coords[1],
-        b: coords[0],
-        c: coords[2],
-        k1l,
-        k1r,
-        k2l,
-        k2r,
-    })
+    Some((
+        Weyl {
+            a: coords[1],
+            b: coords[0],
+            c: coords[2],
+            k1l,
+            k1r,
+            k2l,
+            k2r,
+        },
+        phase,
+    ))
 }
 
 fn as_square((a, b, c, d): Matrix) -> Matrix2 {
@@ -409,7 +543,82 @@ fn verify(matrix: Matrix4, word: &[Gate]) -> Option<f64> {
     (max_error(matrix, scaled(actual, C::from_polar(1.0, phase))) <= 2e-12).then_some(phase)
 }
 
-pub(super) fn synthesize(matrix: Matrix4) -> Option<(Vec<Gate>, f64)> {
+type Synthesis = (Vec<Gate>, f64);
+type MatrixKey = [[(u64, u64); 4]; 4];
+
+fn matrix_key(matrix: &Matrix4) -> MatrixKey {
+    matrix.map(|row| row.map(|x| (x.re.to_bits(), x.im.to_bits())))
+}
+
+// The reduction screen and the subsequent CZ synthesis require the
+// same factorization in low-control order. Keep a single verified input
+// per worker. Never mix this with the IR decomposition or fused arithmetic.
+fn synthesis_factors(matrix: Matrix4) -> Option<Weyl> {
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(MatrixKey, Weyl)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let key = matrix_key(&matrix);
+    LAST.with_borrow_mut(|last| {
+        if let Some((_, factors)) = last.as_ref().filter(|(stored, _)| *stored == key) {
+            return Some(factors.clone());
+        }
+        if !is_unitary_operator(matrix) {
+            return None;
+        }
+        let factors = weyl(product(product(SWAP_MATRIX, matrix), SWAP_MATRIX))?;
+        *last = Some((key, factors.clone()));
+        Some(factors)
+    })
+}
+
+pub(super) fn synthesize(matrix: Matrix4) -> Option<Synthesis> {
+    // Cache verified decompositions in local wire order only. An exact key
+    // preserves signed zeros, global phase and arbitrarily small angles.
+    thread_local! {
+        static WORDS: std::cell::RefCell<std::collections::HashMap<MatrixKey,Synthesis>> = std::cell::RefCell::default();
+    }
+    let key = matrix_key(&matrix);
+    WORDS.with(|cache| {
+        let mut words = cache.borrow_mut();
+        if let Some(word) = words.get(&key) {
+            return Some(word.clone());
+        }
+        let word = synthesize_uncached(matrix)?;
+        if words.len() >= 128 {
+            words.clear();
+        }
+        words.insert(key, word.clone());
+        Some(word)
+    })
+}
+
+/// A local operator has Weyl coordinates (0,0,0), a single CX has
+/// (pi/4,0,0), and at most two CX require c=0. Stay far outside the
+/// decomposition tolerance before discarding a potential improvement.
+pub(super) fn cannot_reduce_cx(matrix: Matrix4, count: usize) -> bool {
+    if !matches!(count, 2 | 3) {
+        return false;
+    }
+    let Some(target) = synthesis_factors(matrix) else {
+        return false;
+    };
+    // Coordinate extraction is only certified by the full synthesis
+    // tolerance. Keep a wide no-skip band around every reducible boundary.
+    const GUARD: f64 = 1e-8;
+    if count == 3 {
+        target.c.abs() > GUARD
+    } else {
+        target.b.abs() > GUARD
+            || target.c.abs() > GUARD
+            || target.a.abs().min((target.a - FRAC_PI_4).abs()) > GUARD
+    }
+}
+
+/// A sufficient test at synthesis precision. The caller can still accept
+/// a matrix at the wider IR tolerance if this check fails.
+#[pyfunction]
+pub(super) fn is_unitary_operator(matrix: Matrix4) -> bool {
     if matrix
         .iter()
         .flatten()
@@ -420,10 +629,13 @@ pub(super) fn synthesize(matrix: Matrix4) -> Option<(Vec<Gate>, f64)> {
             .any(|value| value.norm() > 1.0 + EULER_TOL)
         || max_error(product(dagger(matrix), matrix), kron(ID, ID)) > EULER_TOL
     {
-        return None;
+        return false;
     }
-    // The KAK closed forms number operands least significant first.
-    let target = weyl(product(product(SWAP_MATRIX, matrix), SWAP_MATRIX))?;
+    true
+}
+
+fn synthesize_uncached(matrix: Matrix4) -> Option<Synthesis> {
+    let target = synthesis_factors(matrix)?;
     let count = if target.a.abs().max(target.b.abs()).max(target.c.abs()) <= M2_TOL {
         0
     } else if (target.a - FRAC_PI_4)
@@ -499,4 +711,63 @@ pub(super) fn synthesize_static_cz(
             })
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cx() -> Matrix4 {
+        [[E, O, O, O], [O, E, O, O], [O, O, O, E], [O, O, E, O]]
+    }
+
+    #[test]
+    fn synthesis_factors_require_an_exact_unitary_key() {
+        let first = cx();
+        let mut invalid = first;
+        invalid[0][0].re += 0.1;
+        for matrix in [first, first, SWAP_MATRIX, first] {
+            let cached = synthesis_factors(matrix).unwrap();
+            let direct = weyl(product(product(SWAP_MATRIX, matrix), SWAP_MATRIX)).unwrap();
+            assert_eq!(
+                [cached.a, cached.b, cached.c],
+                [direct.a, direct.b, direct.c]
+            );
+            assert_eq!(
+                [cached.k1l, cached.k1r, cached.k2l, cached.k2r],
+                [direct.k1l, direct.k1r, direct.k2l, direct.k2r]
+            );
+            assert!(synthesis_factors(invalid).is_none());
+        }
+        let mut signed = first;
+        signed[0][1].re = -0.;
+        assert_ne!(matrix_key(&first), matrix_key(&signed));
+    }
+
+    #[test]
+    fn cx_screen_keeps_every_reducible_boundary() {
+        let identity = kron(ID, ID);
+        let single = cx();
+        let local = kron(ID, rz(1e-10));
+        let two = product(single, product(kron(ID, rz(0.7)), single));
+        assert!(!cannot_reduce_cx(identity, 2));
+        assert!(!cannot_reduce_cx(identity, 3));
+        assert!(!cannot_reduce_cx(single, 2));
+        assert!(!cannot_reduce_cx(single, 3));
+        assert!(!cannot_reduce_cx(local, 2));
+        assert!(cannot_reduce_cx(two, 2));
+        assert!(!cannot_reduce_cx(two, 3));
+        // SWAP lies in the interior of the three-entangler Weyl region.
+        assert!(cannot_reduce_cx(SWAP_MATRIX, 3));
+
+        let phase = C::from_polar(1.0, 0.37);
+        assert_eq!(
+            cannot_reduce_cx(scaled(two, phase), 2),
+            cannot_reduce_cx(two, 2)
+        );
+
+        let mut perturbed = single;
+        perturbed[0][0].re += 1e-9;
+        assert!(!cannot_reduce_cx(perturbed, 2));
+    }
 }

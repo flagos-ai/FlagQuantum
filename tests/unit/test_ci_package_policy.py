@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DIST_INFO = "flagquantum-0.2.0.dist-info"
 NATIVE_EXTENSION = "flagquantum/simulation/kernels/native_cpu/_C.abi3.so"
+COMPILER_EXTENSION = "flagquantum/compiler/_rust.abi3.so"
 
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "cd.yml"
 
@@ -57,6 +58,7 @@ def _fake_wheel(
 
     members = [
         "flagquantum/__init__.py",
+        COMPILER_EXTENSION,
         "flagquantum/simulation/kernels/native_cpu/adjoint.py",
         f"{DIST_INFO}/licenses/LICENSE",
         *REQUIRED_MEMBER_SUFFIXES,
@@ -113,10 +115,20 @@ def test_clean_install_checks_do_not_import_the_checkout() -> None:
     assert workflow.rfind("pushd /tmp", 0, sdist_check) > wheel_check
 
 
-def test_coverage_gate_consumes_the_sdist_native_compiler_test_data() -> None:
+def test_coverage_gate_consumes_the_reference_sdist_native_compiler_test_data() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     package = workflow["jobs"]["package-installed"]
     coverage = workflow["jobs"]["coverage"]
+    standalone = next(
+        step
+        for step in package["steps"]
+        if step.get("name") == "Clean-install standalone sdist and run quick start"
+    )
+    reference = next(
+        step
+        for step in package["steps"]
+        if step.get("name") == "Clean-install reference sdist for coverage"
+    )
     measure = next(
         step
         for step in package["steps"]
@@ -134,6 +146,15 @@ def test_coverage_gate_consumes_the_sdist_native_compiler_test_data() -> None:
     )
     assert "package-installed" in coverage["needs"]
     assert "coverage" in measure["if"] and upload["if"] == measure["if"]
+    assert standalone["env"].get("FQ_BUILD_UPSTREAM_COMPILER") is None
+    assert "/tmp/fq-sdist/bin/python" in standalone["run"]
+    assert "verify_installed_rust_compiler.py" in standalone["run"]
+    assert "verify_installed_native_compiler.py" not in standalone["run"]
+    assert reference["if"] == measure["if"]
+    assert reference["env"]["FQ_BUILD_UPSTREAM_COMPILER"] == "1"
+    assert "/tmp/fq-reference/bin/python" in reference["run"]
+    assert "verify_installed_native_compiler.py" in reference["run"]
+    assert "/tmp/fq-reference/bin/python" in measure["run"]
     assert "from flagquantum.compiler import _native_compiler, _rust" in measure["run"]
     assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["if-no-files-found"] == "error"

@@ -89,7 +89,7 @@ from importlib import import_module
 from typing import Any, cast
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, canonical_opcode
 
 from ..synthesis.rotations._static_angle import static_real_angle
 from .canonicalization import _RUN_EDITS
@@ -189,6 +189,8 @@ def _scalar_angle(value: Any) -> float | None:
     carrying a shape does not, however few elements it holds.
     """
 
+    if type(value) is float:
+        return value
     if getattr(value, "ndim", 0) != 0:
         return None
     return static_real_angle(value)
@@ -199,7 +201,11 @@ def _has_scalar_parameters(instruction: Instruction) -> bool:
     if instruction.matrix is not None:
         return False
     params = instruction.params
-    required = OPERATOR_SCHEMAS[instruction.name].parameters
+    opcode = canonical_opcode(instruction.name)
+    schema = OPERATOR_SCHEMAS.get(opcode)
+    if schema is None:
+        return False
+    required = schema.parameters
     return len(params) == len(required) and all(
         type(params.get(name)) in (float, int) for name in required
     )
@@ -215,9 +221,27 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     """
 
     if instruction.matrix is not None:
-        return _as_complex_matrix(
-            getattr(instruction.matrix, "tensor", instruction.matrix)
-        )
+        matrix = getattr(instruction.matrix, "tensor", instruction.matrix)
+        if getattr(matrix, "requires_grad", False):
+            return None
+        return _as_complex_matrix(matrix)
+    # Canonical built-in scalars cannot carry gradients or batch axes.
+    # Use the same Euler convention without repeated scalar extraction.
+    name = instruction.name
+    params = instruction.params
+    if type(name) is str and name in _EULER_ANGLES:
+        if not params and name in _FIXED_EULER_ANGLES:
+            angles = _FIXED_EULER_ANGLES[name]
+        elif name in _PARAMETERIZED_EULER_ANGLES and all(
+            type(value) is float for value in params.values()
+        ):
+            angles = _PARAMETERIZED_EULER_ANGLES[name](instruction)
+        else:
+            angles = None
+        if angles is not None:
+            scale = cmath.exp(1j * _convention_phase(name, params))
+            matrix = _u3_matrix(*angles)
+            return [[scale * entry for entry in row] for row in matrix]
     # A fold has to read the angles, where the passes beside it only have to add
     # them, so a batched parameter is refused here rather than left to the
     # runtime. Reading the single element of a matrix of angles would turn a
@@ -225,8 +249,10 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     # every batch entry -- a silent result change, not a simplification.
     if any(_scalar_angle(value) is None for value in instruction.params.values()):
         return None
-    opcode = instruction.name
+    opcode = canonical_opcode(instruction.name)
     angles = _FIXED_EULER_ANGLES.get(opcode)
+    if angles is not None and instruction.params:
+        return None
     if angles is None:
         source = _PARAMETERIZED_EULER_ANGLES.get(opcode)
         if source is None:
@@ -376,7 +402,7 @@ def _is_foldable(instruction: Instruction) -> bool:
     if instruction.matrix is not None:
         matrix = _instruction_matrix(instruction)
         return matrix is not None and _is_unitary(matrix)
-    return instruction.name in _EULER_ANGLES
+    return canonical_opcode(instruction.name) in _EULER_ANGLES
 
 
 def _single_basis_pair(instructions: list[Instruction]) -> tuple[str, str] | None:
@@ -394,7 +420,7 @@ def _single_basis_pair(instructions: list[Instruction]) -> tuple[str, str] | Non
     consults.
     """
 
-    opcodes = [item.name for item in instructions]
+    opcodes = [canonical_opcode(item.name) for item in instructions]
     if any(item.matrix is not None for item in instructions):
         return None
     if any(

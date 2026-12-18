@@ -1,4 +1,4 @@
-"""Verify that the installed mixed wheel compiles and simulates without SDKs."""
+"""Verify that the standalone installed wheel compiles and simulates without SDKs."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ def main() -> None:
 
     rust = import_module("flagquantum.compiler._rust")
     sparse_blossom = import_module("flagquantum.qec.decoders._sparse_blossom")
+    assert find_spec("flagquantum.compiler._native_compiler") is None
     assert native_cpu_adjoint_available()
     assert one_qubit_optimization._rust_run_product is rust.multiply_one_qubit_run
 

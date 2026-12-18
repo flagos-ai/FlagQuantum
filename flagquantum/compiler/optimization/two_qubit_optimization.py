@@ -90,6 +90,7 @@ from typing import Any, Protocol, cast
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
+    canonical_opcode,
     get_operator_schema,
 )
 
@@ -263,6 +264,16 @@ def _fixed_matrix(opcode: str) -> Matrix:
     raise AssertionError(f"{opcode!r} is not a parameter-free family")
 
 
+# Compare against the fixed vocabulary in the declared preference order.
+# These private templates are read only. Matrix readers still return new lists.
+_FIXED_PRODUCTS = {
+    name: _fixed_matrix(name)
+    for name in _FAMILIES
+    if not OPERATOR_SCHEMAS[name].parameters
+}
+_ROTATION_FAMILIES = tuple(name for name in _FAMILIES if name not in _FIXED_PRODUCTS)
+
+
 def _rotation_matrix(opcode: str, theta: float) -> Matrix:
     """The runtime matrix of one rotation family at ``theta``.
 
@@ -427,9 +438,10 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     """
 
     if instruction.matrix is not None:
-        return _as_complex_matrix(
-            getattr(instruction.matrix, "tensor", instruction.matrix)
-        )
+        matrix = getattr(instruction.matrix, "tensor", instruction.matrix)
+        if getattr(matrix, "requires_grad", False):
+            return None
+        return _as_complex_matrix(matrix)
     # A fold has to read the angle, where the passes beside it only have to add it,
     # so a batched parameter is refused here rather than left to the runtime.
     # Reading one element of a batch of angles would turn a program the runtime
@@ -437,8 +449,8 @@ def _instruction_matrix(instruction: Instruction) -> Matrix | None:
     # silent result change, not a simplification.
     if any(_scalar_angle(value) is None for value in instruction.params.values()):
         return None
-    opcode = instruction.name
-    schema = OPERATOR_SCHEMAS.get(opcode)
+    opcode = canonical_opcode(instruction.name)
+    schema = get_operator_schema(opcode)
     if schema is None or opcode not in _FAMILIES:
         return None
     if not schema.parameters:
@@ -537,8 +549,9 @@ def _is_foldable(instruction: Instruction) -> bool:
         return False
     if len(instruction.wires) != 2:
         return False
+    opcode = canonical_opcode(instruction.name)
     if instruction.matrix is None:
-        if instruction.name not in _DECLARED_TWO_QUBIT:
+        if opcode not in _FAMILIES:
             return False
         if _has_scalar_parameters(instruction):
             return True
@@ -562,7 +575,8 @@ def _draws_in_as_leading_member(
         return False
 
     return (
-        instruction.name in _EULER_ANGLES and _has_scalar_parameters(instruction)
+        canonical_opcode(instruction.name) in _EULER_ANGLES
+        and _has_scalar_parameters(instruction)
     ) or _one_qubit_matrix(instruction) is not None
 
 
@@ -604,26 +618,12 @@ def _declines_vocabulary(instructions: Sequence[Instruction], opcode: str) -> bo
     larger than it found it.
     """
 
-    schema = OPERATOR_SCHEMAS.get(opcode)
+    schema = get_operator_schema(opcode)
     if schema is None:  # pragma: no cover - guarded by the caller
         return True
     if not schema.parameters:
         return False
-    return any(item.name != opcode for item in instructions)
-
-
-# Preserve the declared preference order. These matrices are private comparison
-# targets only, never returned to callers or handed to a product implementation.
-_FIXED_TARGETS = tuple(
-    (name, _fixed_matrix(name))
-    for name in _FAMILIES
-    if not OPERATOR_SCHEMAS[name].parameters
-)
-_ROTATION_TARGETS = tuple(
-    (name, OPERATOR_SCHEMAS[name].parameters[0])
-    for name in _FAMILIES
-    if OPERATOR_SCHEMAS[name].parameters
-)
+    return any(canonical_opcode(item.name) != opcode for item in instructions)
 
 
 def _replacement(
@@ -657,22 +657,30 @@ def _replacement(
         return ()
     if len(instructions) == 1:
         return None
-    for opcode, target in _FIXED_TARGETS:
-        if abs(product[0][0] - target[0][0]) <= _MATCH_EPS and _same(product, target):
+    for opcode, fixed in _FIXED_PRODUCTS.items():
+        # The diagonal cheaply rejects most products. Always verify all
+        # entries at the same tolerance before replacing a block.
+        if (
+            abs(product[0][0] - fixed[0][0]) <= _MATCH_EPS
+            and abs(product[3][3] - fixed[3][3]) <= _MATCH_EPS
+            and _same(product, fixed)
+        ):
             return (Instruction(opcode, pair, metadata=metadata),)
-    for opcode, parameter in _ROTATION_TARGETS:
+    # Keep the vocabulary policy as the sole authority for rotations.
+    # Only admitted families need angle extraction and matrix verification.
+    for opcode in _ROTATION_FAMILIES:
         if _declines_vocabulary(instructions, opcode):
             continue
-        for theta in (
-            _principal_angle(opcode, product) + step * 2.0 * math.pi
-            for step in _PERIOD_STEPS
-        ):
+        schema = OPERATOR_SCHEMAS[opcode]
+        principal = _principal_angle(opcode, product)
+        for step in _PERIOD_STEPS:
+            theta = principal + step * 2.0 * math.pi
             if _same(product, _rotation_matrix(opcode, theta)):
                 return (
                     Instruction(
                         opcode,
                         pair,
-                        params={parameter: theta},
+                        params={schema.parameters[0]: theta},
                         metadata=metadata,
                     ),
                 )
@@ -760,7 +768,7 @@ def _block_key(
     for instruction in instructions:
         if instruction.matrix is not None:
             return None
-        members.append(instruction.name)
+        members.append(canonical_opcode(instruction.name))
         members.append(len(instruction.wires))
         for wire in instruction.wires:
             members.append(pair.index(wire))
@@ -874,14 +882,28 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     def solve(
         positions: Sequence[int], pair: tuple[int, ...]
     ) -> tuple[Instruction, ...] | None:
-        # Every fixed two-qubit opcode is nonidentity. Only parameterized
-        # gates and explicit matrices need an identity test as singletons.
         if len(positions) == 1:
-            gate = output[positions[0]]
-            if gate.matrix is None and not OPERATOR_SCHEMAS[gate.name].parameters:
-                return None
+            single = output[positions[0]]
+            if single.matrix is None:
+                opcode = canonical_opcode(single.name)
+                if opcode in _FIXED_PRODUCTS:
+                    # No fixed two-qubit family is the identity.
+                    return None
+                if opcode in {"rxx", "ryy", "rzz"}:
+                    angle = single.params.get("theta")
+                    # The off-diagonal sine or diagonal phase rules out
+                    # identity on this interval, well outside _MATCH_EPS.
+                    if type(angle) is float and 1e-6 < abs(angle) <= math.tau:
+                        return None
         instructions = [output[position] for position in positions]
         metadata = instructions[0].metadata
+        # A leading local gate describes just one logical operand. Use the
+        # routed pair as the provenance anchor, including on cache hits.
+        if "layout_mapped" in metadata and len(instructions[0].wires) == 1:
+            for member in instructions:
+                if member.wires == pair and "layout_mapped" in member.metadata:
+                    metadata = member.metadata
+                    break
         key = _block_key(instructions, pair)
         if key is not None and key in replacements:
             cached = replacements[key]
@@ -1027,7 +1049,7 @@ def _split_instruction(
     # what it computes, `collapse_two_qubit_blocks` is the pass that re-spells those,
     # and two one-qubit instructions carrying the same opcode would contradict the
     # arity the schema declares.
-    if get_operator_schema(instruction.name) is not None:
+    if get_operator_schema(canonical_opcode(instruction.name)) is not None:
         return None
     matrix = _instruction_matrix(instruction)
     if matrix is None:

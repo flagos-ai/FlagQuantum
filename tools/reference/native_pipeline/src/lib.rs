@@ -4,9 +4,13 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[path = "../../../../flagquantum/compiler/rust/src/calibrated_routing.rs"]
 mod calibrated_routing;
 mod control_flow;
 mod feedback;
+#[path = "../../../../flagquantum/compiler/rust/src/feedback_word.rs"]
+mod feedback_word;
+#[path = "../../../../flagquantum/compiler/rust/src/feedback_dataflow.rs"]
 mod feedback_dataflow;
 mod feedback_predicate;
 mod feedback_routing;
