@@ -17,7 +17,11 @@ from ...core.artifacts._feedback import (
     _ValidatedUpstreamFeedbackDevice,
 )
 from ...core.classical.control import validate_classical_control
-from ...core.ir.circuit import CircuitIR
+from ...core.ir.circuit import (
+    _PROJECTED_FEEDBACK_VIEW,
+    CircuitIR,
+    _is_projected_feedback_view,
+)
 from ...core.parameters import parameter_names_in_value
 from ...core.target_capabilities import TargetCapabilitySnapshot
 from ...errors import CapabilityError
@@ -39,7 +43,7 @@ if TYPE_CHECKING:
     from ..results import ExecutionResult
     from .remote_sealing import _ProjectedFeedbackTopology
 
-_FEEDBACK_VIEW = "org.flagquantum.target-feedback-compilation-v1"
+_FEEDBACK_VIEW = _PROJECTED_FEEDBACK_VIEW
 
 
 class _ProjectedDynamicAdapter(Protocol):
@@ -168,7 +172,7 @@ class _ProjectedDeploymentPackage(DeploymentPackage):
 def _projected_feedback_source(
     circuit: CircuitIR, target: _ProjectedDynamicTarget
 ) -> CircuitIR:
-    if _FEEDBACK_VIEW not in circuit.metadata:
+    if not _is_projected_feedback_view(circuit):
         return circuit
     envelope = circuit.metadata[_FEEDBACK_VIEW]
     if (
@@ -184,7 +188,7 @@ def _projected_feedback_source(
         raise CapabilityError(
             "compiled feedback circuit has invalid source evidence"
         ) from exc
-    if _FEEDBACK_VIEW in source.metadata:
+    if _is_projected_feedback_view(source):
         raise CapabilityError("compiled feedback circuit has nested source evidence")
     return source
 

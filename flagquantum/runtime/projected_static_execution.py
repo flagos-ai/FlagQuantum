@@ -13,6 +13,12 @@ from typing import TYPE_CHECKING, Protocol
 from ..core._artifacts import ProgramArtifactV2
 from ..core.artifacts._topology import PROJECTED_TOPOLOGY
 from ..core.ir import CircuitIR
+from ..core.ir.circuit import (
+    _PROJECTED_SAMPLING_VIEW,
+    _PROJECTED_UNITARY_VIEW,
+    _is_projected_sampling_view,
+    _is_projected_unitary_view,
+)
 from ..core.measurement import OutputRequest
 from ..errors import CapabilityError
 from .projected_outputs import _project_execution_result, _projected_output
@@ -110,16 +116,8 @@ def _resolve_qualified_projected_static_target(
     return None
 
 
-_STATIC_SAMPLE_VIEW = "org.flagquantum.target-sampling-compilation-v1"
-_STATIC_UNITARY_VIEW = "org.flagquantum.target-unitary-compilation-v1"
-
-
-def _is_projected_sampling_view(program: object) -> bool:
-    return isinstance(program, CircuitIR) and _STATIC_SAMPLE_VIEW in program.metadata
-
-
-def _is_projected_unitary_view(program: object) -> bool:
-    return isinstance(program, CircuitIR) and _STATIC_UNITARY_VIEW in program.metadata
+_STATIC_SAMPLE_VIEW = _PROJECTED_SAMPLING_VIEW
+_STATIC_UNITARY_VIEW = _PROJECTED_UNITARY_VIEW
 
 
 def _projected_static_source(

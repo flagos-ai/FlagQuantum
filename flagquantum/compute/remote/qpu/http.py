@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from http.client import HTTPResponse
 from typing import Any, Protocol, cast
 from typing import get_type_hints as _class_type_hints
 from urllib import parse, request
+from urllib.error import HTTPError, URLError
 
 from flagquantum.compute.remote.package import (
     CloudBackendProfile,
@@ -197,48 +198,105 @@ class HttpQuantumProvider(QuantumProvider):
                 self._headers(),
                 self.timeout,
             )
-        except Exception:
-            return (
-                CloudBackendProfile(
-                    provider=self.provider,
-                    name=self.default_backend,
-                    n_qubits=n_qubits or self.default_n_qubits,
-                    metadata={"source": "fallback"},
-                ),
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
+            raise RuntimeError(
+                f"{self.provider} backend discovery failed: {exc}"
+            ) from exc
+
+        if not isinstance(payload, Mapping):
+            raise RuntimeError(
+                f"{self.provider} backend discovery response must be a JSON object"
             )
-        rows = payload.get("backends", payload.get("data", []))
+        if "backends" in payload:
+            rows = payload["backends"]
+        elif "data" in payload:
+            rows = payload["data"]
+        else:
+            raise RuntimeError(
+                f"{self.provider} backend discovery response is missing a backends list"
+            )
+        if not isinstance(rows, Sequence) or isinstance(
+            rows, (str, bytes, bytearray, memoryview)
+        ):
+            raise RuntimeError(
+                f"{self.provider} backend discovery response backends must be a sequence"
+            )
+        if not rows:
+            raise RuntimeError(
+                f"{self.provider} backend discovery returned no backends"
+            )
+
         profiles = []
-        for row in rows:
+        for index, row in enumerate(rows):
             if not isinstance(row, Mapping):
-                continue
-            qubits = int(
-                row.get(
-                    "n_wires",
-                    row.get(
-                        "nqubits", row.get("qubits", n_qubits or self.default_n_qubits)
-                    ),
+                raise RuntimeError(
+                    f"{self.provider} backend discovery row {index} must be an object"
                 )
+            if "name" in row:
+                name = row["name"]
+            elif "backend" in row:
+                name = row["backend"]
+            else:
+                name = self.default_backend
+            if not isinstance(name, str) or not name.strip():
+                raise RuntimeError(
+                    f"{self.provider} backend discovery row {index} name must be a non-empty string"
+                )
+
+            width_key = next(
+                (key for key in ("n_wires", "nqubits", "qubits") if key in row),
+                None,
             )
+            if width_key is None:
+                qubits = n_qubits if n_qubits is not None else self.default_n_qubits
+                width_label = "requested width"
+            else:
+                qubits = row[width_key]
+                width_label = width_key
+            if type(qubits) is not int or qubits <= 0:
+                raise RuntimeError(
+                    f"{self.provider} backend {name!r} {width_label} must be a positive integer"
+                )
+
+            if "basis_gates" in row:
+                raw_gates = row["basis_gates"]
+                if (
+                    not isinstance(raw_gates, Sequence)
+                    or isinstance(raw_gates, (str, bytes, bytearray, memoryview))
+                    or any(not isinstance(gate, str) for gate in raw_gates)
+                ):
+                    raise RuntimeError(
+                        f"{self.provider} backend {name!r} basis_gates must be a sequence of strings"
+                    )
+                basis_gates = tuple(raw_gates)
+            else:
+                basis_gates = ()
+
+            if "is_simulator" in row:
+                is_simulator = row["is_simulator"]
+                if type(is_simulator) is not bool:
+                    raise RuntimeError(
+                        f"{self.provider} backend {name!r} is_simulator must be a boolean"
+                    )
+            else:
+                is_simulator = False
+
             if n_qubits is not None and qubits < n_qubits:
                 continue
             profiles.append(
                 CloudBackendProfile(
                     provider=self.provider,
-                    name=str(row.get("name", row.get("backend", self.default_backend))),
+                    name=name,
                     n_qubits=qubits,
-                    basis_gates=tuple(row.get("basis_gates", ())),
-                    is_simulator=bool(row.get("is_simulator", False)),
+                    basis_gates=basis_gates,
+                    is_simulator=is_simulator,
                     metadata=dict(row),
                 )
             )
         if not profiles:
-            profiles.append(
-                CloudBackendProfile(
-                    provider=self.provider,
-                    name=self.default_backend,
-                    n_qubits=n_qubits or self.default_n_qubits,
-                    metadata={"source": "empty-list-fallback"},
-                )
+            raise RuntimeError(
+                f"{self.provider} backend discovery returned no backends with at least "
+                f"{n_qubits} qubits"
             )
         return tuple(profiles)
 

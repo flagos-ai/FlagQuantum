@@ -1,6 +1,7 @@
 """Tests for generic cloud providers and Quafu's retained read-only bridge."""
 
 from types import SimpleNamespace
+from urllib.error import URLError
 
 import pytest
 from flagquantum_validation import InMemoryRemoteTarget
@@ -43,6 +44,16 @@ class FakeTransport:
         if url.endswith("/result"):
             return {"counts": {"00": 3, "11": 5}}
         return {}
+
+
+class StaticGetTransport(FakeTransport):
+    def __init__(self, payload: object) -> None:
+        super().__init__()
+        self.payload = payload
+
+    def get_json(self, url, headers, timeout):
+        self.gets.append((url, headers, timeout))
+        return self.payload
 
 
 class QuafuSdkReadClient:
@@ -100,10 +111,10 @@ def test_http_provider_submit_status_and_result() -> None:
     assert transport.posts[0][2]["Authorization"] == "Bearer secret"
 
 
-def test_http_provider_discovery_fallback_without_network() -> None:
+def test_http_provider_discovery_fails_without_network() -> None:
     class FailingTransport:
         def get_json(self, url, headers, timeout):
-            raise RuntimeError("offline")
+            raise URLError("offline")
 
         def post_json(self, url, payload, headers, timeout):
             raise RuntimeError("offline")
@@ -115,10 +126,111 @@ def test_http_provider_discovery_fallback_without_network() -> None:
         default_backend="offline_sim",
     )
 
-    backends = provider.list_devices(n_qubits=3)
+    with pytest.raises(RuntimeError, match="offline backend discovery failed") as error:
+        provider.list_devices(n_qubits=3)
 
-    assert backends[0].name == "offline_sim"
-    assert backends[0].n_qubits == 3
+    assert isinstance(error.value.__cause__, URLError)
+
+
+def test_http_provider_discovery_reads_data_and_width_aliases() -> None:
+    transport = StaticGetTransport(
+        {
+            "data": [
+                {
+                    "name": "named_chip",
+                    "backend": "ignored_name",
+                    "nqubits": 7,
+                    "basis_gates": ["rx", "cx"],
+                    "is_simulator": True,
+                },
+                {
+                    "backend": "legacy_chip",
+                    "qubits": 3,
+                },
+            ]
+        }
+    )
+    provider = HttpQuantumProvider(
+        provider="example",
+        base_url="https://example.test",
+        transport=transport,
+    )
+
+    first, second = provider.list_devices()
+
+    assert (first.name, first.n_qubits) == ("named_chip", 7)
+    assert first.basis_gates == ("rx", "cx")
+    assert first.is_simulator is True
+    assert (second.name, second.n_qubits) == ("legacy_chip", 3)
+    assert second.basis_gates == ()
+    assert second.is_simulator is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        "not-an-object",
+        {},
+        {"other": []},
+        {"backends": None},
+        {"backends": "chip"},
+        {"backends": []},
+        {"data": []},
+    ],
+)
+def test_http_provider_discovery_rejects_malformed_envelopes(payload: object) -> None:
+    provider = HttpQuantumProvider(
+        provider="strict",
+        base_url="https://strict.test",
+        transport=StaticGetTransport(payload),
+    )
+
+    with pytest.raises(RuntimeError, match="strict"):
+        provider.list_devices()
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "not-an-object",
+        {"name": "", "backend": "valid", "n_wires": 4},
+        {"name": None, "backend": "valid", "n_wires": 4},
+        {"name": "   ", "n_wires": 4},
+        {"backend": 12, "n_wires": 4},
+        {"name": "bad_width", "n_wires": True},
+        {"name": "bad_width", "n_wires": 0},
+        {"name": "bad_width", "nqubits": -2},
+        {"name": "bad_width", "qubits": 4.0},
+        {"name": "bad_gates", "n_wires": 4, "basis_gates": "rx"},
+        {"name": "bad_gates", "n_wires": 4, "basis_gates": ["rx", 1]},
+        {"name": "bad_simulator", "n_wires": 4, "is_simulator": 1},
+        {"name": "bad_simulator", "n_wires": 4, "is_simulator": None},
+    ],
+)
+def test_http_provider_discovery_rejects_malformed_rows(row: object) -> None:
+    provider = HttpQuantumProvider(
+        provider="strict",
+        base_url="https://strict.test",
+        transport=StaticGetTransport({"backends": [row]}),
+    )
+
+    with pytest.raises(RuntimeError, match="strict"):
+        provider.list_devices()
+
+
+def test_http_provider_discovery_rejects_empty_filtered_result() -> None:
+    provider = HttpQuantumProvider(
+        provider="strict",
+        base_url="https://strict.test",
+        transport=StaticGetTransport(
+            {"backends": [{"name": "small_chip", "n_wires": 2}]}
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="at least 3 qubits"):
+        provider.list_devices(n_qubits=3)
 
 
 def test_discover_backends_remains_a_list_devices_alias() -> None:
