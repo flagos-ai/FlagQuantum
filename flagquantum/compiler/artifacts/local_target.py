@@ -6,8 +6,8 @@ from cmath import phase
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import cached_property, lru_cache, partialmethod
-from importlib.util import find_spec
-from math import fsum, isfinite, pi, remainder, tau
+from math import fsum, isfinite, pi
+from typing import cast
 
 from ...core.ir.circuit import CircuitIR, Instruction
 from ..lowering.basis_translation import translate
@@ -36,11 +36,21 @@ from ..optimization.two_qubit_synthesis import (
     synthesize_two_qubit,
 )
 from ..optimization.two_qubit_synthesis import _is_unitary as pair_unitary
+from ..topology._pipeline_selection import _has_rust_compiler
 from ..topology.coupling import CouplingMap
 from ..topology.layout import remove_layout_restore
 from ..topology.layout_planning import plan_dense_layout
 from ..topology.link_error_rates import LinkErrorRates
 from ..topology.routing import route_to_topology
+from ._closed_routes import (
+    _finish_closed,
+    _immutable_record,
+    _Operand,
+    _PackedRoute,
+    _Word,
+)
+from ._closed_routes import _packed_cost as _packed_cost
+from ._closed_routes import _reverse_repeated_products as _reverse_repeated_products
 from .upstream_static_compilation import (
     _DEVICE_GATE,
     _DEVICE_OPCODE,
@@ -61,11 +71,7 @@ def _local_phase(op: Instruction, leaves: tuple[Instruction, ...]) -> float:
     """Recover the scalar discarded by Euler synthesis, including matrix inputs."""
     source = _instruction_matrix(op)
     factors = _pulse_factors(leaves)
-    if (
-        source is not None
-        and factors is not None
-        and find_spec("flagquantum.compiler._rust") is not None
-    ):
+    if source is not None and factors is not None and _has_rust_compiler():
         from .._rust import local_witness
 
         witness = local_witness(source, factors, _FUSED_PRODUCT)
@@ -86,32 +92,6 @@ def _local_phase(op: Instruction, leaves: tuple[Instruction, ...]) -> float:
     ):
         raise ValueError("local synthesis changed the operator")
     return phase(ratio)
-
-
-def _reverse_repeated_products(word: _Word) -> _Word | None:
-    """Orient repeated symmetric interactions for a different CX expansion."""
-    counts: dict[tuple[int, ...], int] = {}
-    for name, wires, _ in word:
-        if name in {"rxx", "ryy"}:
-            pair = tuple(sorted(wires))
-            counts[pair] = counts.get(pair, 0) + 1
-    if max(counts.values(), default=0) < 2:
-        return None
-    return tuple(
-        (name, wires[::-1], angles)
-        if name in {"rxx", "ryy"} and counts[tuple(sorted(wires))] > 1
-        else (name, wires, angles)
-        for name, wires, angles in word
-    )
-
-
-def _packed_cost(
-    word: bytes, width: int, *, scalar: float | None = None
-) -> tuple[int, int, int]:
-    from .._rust import packed_cost
-
-    extra = None if scalar is None else (2 if remainder(scalar, tau) else 0)
-    return packed_cost(word, width, extra)
 
 
 def _verified_named_word(
@@ -152,7 +132,7 @@ def _verified_named_word(
     blocks = targetless_blocks(width, word)
     if not blocks:
         return None
-    projected: list[tuple | None] = list(word)
+    projected: list[tuple[object, ...] | None] = list(word)
     for a, b, members, matrix in blocks:
         anchor = next(i for i in reversed(members) if len(word[i][1]) == 2)
         for i in members:
@@ -179,9 +159,6 @@ def _verified_named_word(
     )
 
 
-_Operand = tuple[str, tuple[int, ...], tuple[float, ...]]
-_Word = tuple[_Operand, ...]
-_PackedRoute = tuple[bytes, list[int], float]
 _Block = tuple[int, int, list[int], _MatrixValues]
 
 
@@ -190,10 +167,13 @@ def _pulse_witness(
 ) -> tuple[complex, float] | None:
     """Recover the scalar after lowering, retaining the general IR fallback."""
     factors = _pulse_factors(leaves)
-    if factors is not None and find_spec("flagquantum.compiler._rust") is not None:
+    if factors is not None and _has_rust_compiler():
         from .._rust import pulse_witness
 
-        return pulse_witness(matrix, pair, factors, _FUSED_PRODUCT)
+        witness: tuple[complex, float] | None = pulse_witness(
+            matrix, pair, factors, _FUSED_PRODUCT
+        )
+        return witness
     product = _product(leaves, pair, matrix_reader=_numeric_matrix)
     return None if product is None else _equivalence_witness(matrix, product)
 
@@ -256,7 +236,7 @@ def _direct_candidate(
         try:
             indices = source_candidate_indices(reference.n_wires, receipt, expected)
         except (OverflowError, UnicodeError):
-            # Invalid wire numbers and unencodable names are not candidates.
+            # Invalid qubit numbers and unencodable names are not candidates.
             return None
         if indices is not None:
             direct = tuple(receipt[i] for i in indices)
@@ -291,29 +271,6 @@ def _direct_candidate(
     ):
         return None
     return direct
-
-
-def _immutable_record(value: object) -> bool:
-    """Only retain compiler-produced, deeply immutable operand tuples."""
-    if value is None:
-        return True
-    if type(value) is not tuple or len(value) > 4096:
-        return False
-    for item in value:
-        if type(item) is not tuple or len(item) != 3:
-            return False
-        name, wires, angles = item
-        if (
-            type(name) is not str
-            or type(wires) is not tuple
-            or type(angles) is not tuple
-            or len(wires) > 2
-            or len(angles) > 3
-            or any(type(q) is not int for q in wires)
-            or any(type(a) is not float for a in angles)
-        ):
-            return False
-    return True
 
 
 _ROUTE_LIMIT = 32
@@ -471,7 +428,7 @@ class LocalTarget:
         source = CircuitIR(len(layout), ops)
         if self.level:
             source = merge_inverse_pairs(merge_self_inverse(source))
-        mapped = []
+        mapped: list[Instruction] = []
         phases = []
         for op in source:
             gates, angle = self._decompose(op)
@@ -482,10 +439,7 @@ class LocalTarget:
         final = list(layout)
         program = CircuitIR(self.graph.n_qubits, tuple(mapped))
         if any(len(g.wires) == 2 and not self.graph.has_edge(*g.wires) for g in mapped):
-            if (
-                self.rates is None
-                and find_spec("flagquantum.compiler._rust") is not None
-            ):
+            if self.rates is None and _has_rust_compiler():
                 from .._rust import restore_static_layout, route_static_sabre
 
                 events, placement = route_static_sabre(
@@ -495,9 +449,11 @@ class LocalTarget:
                     (1, 2, 4, 8)[self.level],
                 )
                 routed = [
-                    Instruction("swap", tuple(wires))
-                    if index is None
-                    else replace(mapped[index], wires=tuple(wires))
+                    (
+                        Instruction("swap", tuple(wires))
+                        if index is None
+                        else replace(mapped[index], wires=tuple(wires))
+                    )
                     for index, wires in events
                 ]
                 if restore:
@@ -689,9 +645,11 @@ class LocalTarget:
                     op.name,
                     op.wires,
                     tuple(op.params.items()),
-                    None
-                    if op.matrix is None
-                    else tuple(tuple(row) for row in op.matrix),
+                    (
+                        None
+                        if op.matrix is None
+                        else tuple(tuple(row) for row in op.matrix)
+                    ),
                 )
                 for op in block
             )
@@ -730,9 +688,11 @@ class LocalTarget:
         if any(len(operands[i][1]) != 2 for i in matrices):
             return None
         actual = [
-            (name, wires, (), matrices[i])
-            if i in matrices
-            else (name, wires, params, None)
+            (
+                (name, wires, (), matrices[i])
+                if i in matrices
+                else (name, wires, params, None)
+            )
             for i, (name, wires, params) in enumerate(operands)
         ]
         try:
@@ -749,344 +709,6 @@ class LocalTarget:
             return None
         gates, mapping, angle = route
         return products, (bytes(gates), mapping, angle + 0.0)
-
-    def _finish_closed(
-        self,
-        route: _PackedRoute,
-        raw: _Word | None,
-        replay: tuple[_Word, _PackedRoute] | None,
-        seed: int,
-        reduced: _Word | None = None,
-        fold_phase: bool = False,
-    ) -> _PackedRoute:
-        """Cancel commuting CXs and compare optional pre-routing reductions."""
-        from .._rust import (
-            cancel_packed_cx,
-            compact_schedule,
-            compact_swaps,
-            compile_sx_cx_word,
-            consolidated_routes,
-            optimize_level_two,
-        )
-
-        width = self.graph.n_qubits
-
-        def cancel(gates: bytes) -> bytes:
-            shorter = cancel_packed_cx(width, gates)
-            return gates if shorter is None else bytes(shorter)
-
-        packed, placement, angle = route
-        packed = cancel(packed)
-
-        def improve(
-            candidate: bytes,
-            mapping: list[int],
-            scalar: float,
-            *,
-            limit_length: bool = False,
-        ) -> bool:
-            nonlocal packed, placement, angle
-            best = _packed_cost(packed, width, scalar=angle)
-            score = _packed_cost(candidate, width, scalar=scalar)
-            if (
-                score >= best
-                or score[1] > best[1]
-                or (limit_length and score[2] > best[2])
-            ):
-                return False
-            packed, placement, angle = candidate, mapping, scalar
-            return True
-
-        if replay is not None and replay[1] is not route:
-            direct, (other, mapping, scalar) = replay
-            # A losing replay can overtake the selected schedule only if
-            # commutation removes gates. A change of winner warrants the
-            # reference 20-trial budget (pipeline.rs, route_operand_dag_with_cost).
-            shorter = cancel_packed_cx(width, other)
-            if shorter is not None and improve(bytes(shorter), mapping, scalar):
-                extra = compile_sx_cx_word(
-                    width, self._topology, direct, seed, 20, True
-                )
-                if extra is not None:
-                    gates, mapping, scalar = extra
-                    improve(cancel(bytes(gates)), mapping, scalar)
-        rotation_routes = []
-        chain = None
-        if raw is not None:
-            try:
-                if width == 6 and len(self.graph.edges) == 5 and 24 <= len(raw) <= 64:
-                    from .._rust import chain_routes
-
-                    alternatives, exact, option = chain_routes(
-                        self._topology, seed, raw
-                    )
-                    chain = (exact, option)
-                else:
-                    alternatives = consolidated_routes(self._topology, seed, raw)
-            except ValueError as exc:
-                # Only the incumbent may have removed a disconnected interaction.
-                if str(exc) != "interaction spans disconnected components":
-                    raise
-                alternatives = []
-            if alternatives and any(op[0] in {"rxx", "ryy"} for op in raw):
-                # Compare rotation products only after the existing route
-                # has received its full scheduling and cancellation passes.
-                rotation_routes = alternatives
-            else:
-                for (gates, mapping, scalar), phases in alternatives:
-                    improve(cancel(bytes(gates)), mapping, scalar + fsum(phases))
-        original = raw if raw is not None else replay[0] if replay else None
-        if (
-            original is not None
-            and 4 <= width <= 6
-            and len(self.graph.edges) == width - 1
-        ):
-            from .._rust import exact_path_word
-
-            exact = (
-                chain[0]
-                if chain is not None
-                else exact_path_word(self._topology, original)
-            )
-            if exact is not None:
-                gates, mapping, scalar = exact
-                won = improve(cancel(bytes(gates)), mapping, scalar, limit_length=True)
-                if not won and width > 4:
-                    if chain is not None:
-                        option = chain[1]
-                    elif (
-                        alternate := _reverse_repeated_products(original)
-                    ) is not None:
-                        option = compile_sx_cx_word(
-                            width, self._topology, alternate, seed, 8, True
-                        )
-                    else:
-                        option = None
-                    if option is not None:
-                        gates, mapping, scalar = option
-                        improve(
-                            cancel(bytes(gates)), mapping, scalar, limit_length=True
-                        )
-
-        scheduled = compact_schedule(
-            self._topology, packed, 2 if remainder(angle, tau) else 0
-        )
-        if scheduled is not None:
-            packed = bytes(scheduled)
-        if (
-            original is not None
-            and 4 <= width <= 8
-            and len(self.graph.edges) * 2 < width * (width - 1)
-        ):
-            from .._rust import layout_word
-
-            ceiling = _packed_cost(packed, width, scalar=angle)[0]
-            refined = layout_word(self._topology, original, seed, ceiling)
-            if refined is not None:
-                rotation_routes.append((refined, ()))
-        product_word = reduced if reduced is not None else original
-        # Two full product orientations already consume the route budget
-        # on longer sparse words. A layout-only candidate costs one slot.
-        if (
-            product_word
-            and width <= 8
-            and (width < 6 or len(product_word) < 24 or len(rotation_routes) < 2)
-        ):
-            from .._rust import short_product_routes
-
-            rotation_routes.extend(
-                short_product_routes(self._topology, seed, product_word)
-            )
-        for (gates, mapping, scalar), phases in rotation_routes:
-            scalar += fsum(phases)
-            candidate = cancel(bytes(gates))
-            scheduled = compact_schedule(
-                self._topology, candidate, 2 if remainder(scalar, tau) else 0
-            )
-            if scheduled is not None:
-                candidate = bytes(scheduled)
-            improve(candidate, mapping, scalar, limit_length=True)
-        if 3 <= width <= 8 and len(self.graph.edges) * 2 < width * (width - 1):
-            moved = compact_swaps(
-                self._topology, packed, 2 if remainder(angle, tau) else 0
-            )
-            if moved is not None:
-                packed = bytes(moved)
-        optimized = optimize_level_two(self._topology, packed, angle)
-        if optimized is not None:
-            gates, scalar = optimized
-            improve(bytes(gates), placement, scalar, limit_length=True)
-        prepared = None
-        reflection_ceiling: int | None = None
-        retry: tuple[tuple[int, int, int], tuple[bytes, float] | None] | None = None
-        if (
-            original is not None
-            and 3 <= width <= 8
-            and len(self.graph.edges) * 2 < width * (width - 1)
-        ):
-            from .._rust import restored_placement
-
-            ceiling, depth, size = _packed_cost(packed, width, scalar=angle)
-            if fold_phase and 4 <= width <= 6 and len(original) <= 25:
-                reflection_ceiling = ceiling
-            if (
-                reflection_ceiling is not None
-                and width == 4
-                and len(self.graph.edges) == 3
-                and 12 <= ceiling < 16
-                and len(original) >= 16
-                and sum(op[0] in {"cz", "rxx", "ryy"} for op in original) >= 6
-            ):
-                from .._rust import placement_pair
-
-                placed, prepared = placement_pair(
-                    self._topology, original, seed, (ceiling, depth, size)
-                )
-            else:
-                placed = restored_placement(
-                    self._topology, original, seed, ceiling, (depth, size)
-                )
-            if placed is not None:
-                gates, mapping, scalar = placed
-                candidate = bytes(gates)
-                cost = _packed_cost(candidate, width, scalar=scalar)
-                if cost[:2] <= (ceiling, depth) and cost[1] <= depth:
-                    if cost < (ceiling, depth, size) and cost[2] <= size:
-                        packed, placement, angle = candidate, mapping, scalar
-                    elif (
-                        fold_phase
-                        and cost[:2] < (ceiling, depth)
-                        and cost[2] == size + 1
-                        and remainder(scalar, tau)
-                    ):
-                        # The final decoder uses this same site to remove
-                        # exactly one gate without increasing the depth.
-                        from .._rust import phase_site
-
-                        if phase_site(candidate, width) is not None:
-                            packed, placement, angle = candidate, mapping, scalar
-                if (
-                    fold_phase
-                    and candidate != packed
-                    and cost[0] < ceiling
-                    and mapping == list(range(width))
-                    and placement == mapping
-                ):
-                    retry = ((ceiling, depth, size), (candidate, scalar))
-            elif (
-                fold_phase
-                and len(self.graph.edges) == width - 1
-                and len(original) <= 32
-                and ceiling > 2 * len(original)
-                and placement == list(range(width))
-            ):
-                # A failed forward placement with more than two CXs per
-                # source operation can justify one reverse search.
-                retry = ((ceiling, depth, size), None)
-        elif original is not None and 2 <= width <= 8:
-            from .._rust import symmetric_decompositions
-
-            alternative = symmetric_decompositions(
-                self._topology,
-                original,
-                seed,
-                _packed_cost(packed, width, scalar=angle),
-            )
-            if alternative is not None:
-                gates, mapping, scalar = alternative
-                improve(bytes(gates), mapping, scalar, limit_length=True)
-        if fold_phase:
-            from .._rust import bidirectional_schedule
-
-            repair = bool(remainder(angle, tau))
-            scheduled = bidirectional_schedule(packed, width, repair)
-            if scheduled is not None:
-                packed = bytes(scheduled)
-            if retry is not None and original is not None:
-                from .._rust import retry_restored
-
-                bound, rejected = retry
-                improved = retry_restored(
-                    self._topology,
-                    original,
-                    seed,
-                    bound,
-                    (packed, repair),
-                    rejected,
-                    prepared,
-                )
-                if improved is not None:
-                    packed, angle = bytes(improved[0]), improved[1]
-            if 4 <= width <= 8:
-                from .._rust import compact_path_windows
-
-                shorter = compact_path_windows(
-                    self._topology, packed, bool(remainder(angle, tau))
-                )
-                if shorter is not None:
-                    packed = bytes(shorter)
-            if (
-                reflection_ceiling is not None
-                and original is not None
-                and placement == list(range(width))
-            ):
-                if width == 4:
-                    from .._rust import finish_sparse
-
-                    result = finish_sparse(
-                        self._topology,
-                        original,
-                        seed,
-                        reflection_ceiling,
-                        packed,
-                        angle,
-                    )
-                    if result is not None:
-                        packed, angle = bytes(result[0]), result[1]
-                    return packed, placement, angle
-                from .._rust import reflected_placement
-
-                reflected = reflected_placement(
-                    self._topology,
-                    original,
-                    seed,
-                    reflection_ceiling,
-                    (packed, bool(remainder(angle, tau))),
-                )
-                if reflected is not None:
-                    packed, angle = bytes(reflected[0]), reflected[1]
-            if 4 <= width <= 6:
-                from .._rust import resynthesize_schedule
-
-                final = resynthesize_schedule(self._topology, packed, angle)
-                if final is not None:
-                    packed, angle = bytes(final[0]), final[1]
-                if original is None or len(original) > 64:
-                    return packed, placement, angle
-                threshold = width * (width + 2)
-                if len(original) <= 32:
-                    threshold = 10 if width == 4 else 4 * width
-                    if (
-                        width == 4
-                        and len(self.graph.edges) == 6
-                        and len(original) <= 24
-                    ):
-                        threshold = 4
-                if (
-                    (width == 4 and len(original) <= 16 and len(self.graph.edges) == 3)
-                    or packed[::17].count(b"C") >= threshold
-                ) and placement == list(range(width)):
-                    from .._rust import retry_closed_route
-
-                    retried = retry_closed_route(
-                        self._topology,
-                        original,
-                        seed,
-                        (packed, bool(remainder(angle, tau))),
-                    )
-                    if retried is not None:
-                        packed, angle = bytes(retried[0]), retried[1]
-        return packed, placement, angle
 
     def _packed_candidate(
         self,
@@ -1233,12 +855,12 @@ class LocalTarget:
             and self.rates is None
             and set(self.basis) == {"rz", "sx", "x", "cx"}
             and all((b, a) in self.edges for a, b in self.edges)
-            and find_spec("flagquantum.compiler._rust") is not None
+            and _has_rust_compiler()
         )
         # Read live tensor values and canonical angles once. A hit proves the
         # exact matrix values already passed the unitary check on insertion.
         # Never retain caller-owned tensors or mutable matrix rows.
-        operands = []
+        operands: list[tuple[str, tuple[int, ...], tuple[object, ...]]] = []
         matrices: dict[int, _MatrixValues] = {}
         for index, op in enumerate(source):
             if op.metadata and not (
@@ -1258,7 +880,8 @@ class LocalTarget:
                 operands.append(_upstream_gate_operands(op, scalar_angle=scalar_angle))
 
         key = None
-        word = tuple(operands) if closed and not matrices else None
+        # No matrix payload or deferred angle slots occur in a bound word.
+        word = cast(_Word, tuple(operands)) if closed and not matrices else None
         if packed_target and closed and len(operands) <= 256:
             product_record = source.metadata.get("local_product_word")
             source_record = source.metadata.get("local_source_word")
@@ -1457,8 +1080,15 @@ class LocalTarget:
                 packed, placement, angle = packed_result
                 if closed:
                     raw = word if key is not None and key[2:4] == (None, None) else None
-                    packed, placement, angle = self._finish_closed(
-                        packed_result, raw, source_route, seed, named_word, fold_phase
+                    packed, placement, angle = _finish_closed(
+                        self.graph,
+                        self._topology,
+                        packed_result,
+                        raw,
+                        source_route,
+                        seed,
+                        named_word,
+                        fold_phase,
                     )
                 final_slots = tuple(placement[q] for q in start)
                 if key is not None and len(packed) <= 128 * 1024:
@@ -1488,7 +1118,7 @@ class LocalTarget:
                 initial_layout,
                 [g.wires for g in bound if len(g.wires) == 2],
             )
-        word, angle, _, final = self._block(tuple(bound), layout, seed, restore=False)
+        leaves, angle, _, slots = self._block(tuple(bound), layout, seed, restore=False)
         packed = b"".join(
             _DEVICE_GATE.pack(
                 _TAGS[g.name],
@@ -1496,9 +1126,9 @@ class LocalTarget:
                 g.wires[1] if len(g.wires) == 2 else 0,
                 g.params.get("theta", 0.0),
             )
-            for g in word
+            for g in leaves
         )
-        return packed, list(layout), final, angle
+        return packed, list(layout), slots, angle
 
     compile_foldable_device_circuit = partialmethod(
         compile_device_circuit, restore=True, fold_phase=True
@@ -1544,7 +1174,7 @@ class LocalTarget:
                     self.level
                     and self.entangler == "cz"
                     and self.pulse == "rx"
-                    and find_spec("flagquantum.compiler._rust") is not None
+                    and _has_rust_compiler()
                     and all(g.name in ("rx", "rz", "cz") for g in gates)
                 ):
                     from .._rust import compact_physical_rotations

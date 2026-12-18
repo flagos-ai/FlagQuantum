@@ -224,7 +224,7 @@ def commute(left: Instruction, right: Instruction) -> bool:
     commutation barriers.
     """
 
-    # Avoid allocating a set for the dominant one- and two-wire cases.
+    # Avoid allocating a set for the dominant one- and two-qubit cases.
     if len(left.wires) == 1:
         if left.wires[0] not in right.wires:
             return True
@@ -242,7 +242,7 @@ def commute(left: Instruction, right: Instruction) -> bool:
     if declared is None or right_opcode not in OPERATOR_SCHEMAS:
         return False
     # Identical fixed gates and exponentials of a single generator
-    # commute on the same wires. Parameterized U3 gates generally do not.
+    # commute on the same qubits. Parameterized U3 gates generally do not.
     if left_opcode == right_opcode and left.wires == right.wires:
         if left_opcode in _SINGLE_GENERATOR or (
             not declared.parameters and not left.params and not right.params

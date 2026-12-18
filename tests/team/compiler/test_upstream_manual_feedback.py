@@ -160,3 +160,21 @@ def test_guarded_sabre_meets_on_interior_directed_edge(
         fq.run(source, options=opts, shots=64).samples,
         fq.run(result, options=opts, shots=64).samples,
     )
+
+
+def test_fragment_optimization_does_not_admit_conditional_measurement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.compiler import optimize
+    from flagquantum.errors import ValidationError
+
+    monkeypatch.setenv("FQ_RUST_STATIC_PIPELINE", "off")
+    measurement = Instruction(
+        "measure",
+        (0,),
+        metadata={"is_dynamic": True, "classical_bit": 0, "conditions": ((0, 1),)},
+    )
+    fragment = CircuitIR(1, (Instruction("z", (0,)), measurement))
+    assert optimize(fragment).instructions == fragment.instructions
+    with pytest.raises(ValidationError, match="conditional measure"):
+        compile(fragment)

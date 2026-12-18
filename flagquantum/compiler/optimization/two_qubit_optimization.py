@@ -266,6 +266,7 @@ _FIXED_PRODUCTS = {
     for name in _FAMILIES
     if not OPERATOR_SCHEMAS[name].parameters
 }
+_ROTATION_FAMILIES = tuple(name for name in _FAMILIES if name not in _FIXED_PRODUCTS)
 
 
 def _rotation_matrix(opcode: str, theta: float) -> Matrix:
@@ -660,26 +661,24 @@ def _replacement(
             and _same(product, fixed)
         ):
             return (Instruction(opcode, pair, metadata=metadata),)
-    # Only a homogeneous run may be replaced by a rotation of its own
-    # family. A leading single-qubit gate also rules out that case.
-    opcode = canonical_opcode(instructions[0].name)
-    if opcode not in _FAMILIES or opcode in _FIXED_PRODUCTS:
-        return None
-    if _declines_vocabulary(instructions, opcode):
-        return None
-    schema = OPERATOR_SCHEMAS[opcode]
-    principal = _principal_angle(opcode, product)
-    for step in _PERIOD_STEPS:
-        theta = principal + step * 2.0 * math.pi
-        if _same(product, _rotation_matrix(opcode, theta)):
-            return (
-                Instruction(
-                    opcode,
-                    pair,
-                    params={schema.parameters[0]: theta},
-                    metadata=metadata,
-                ),
-            )
+    # Keep the vocabulary policy as the sole authority for rotations.
+    # Only admitted families need angle extraction and matrix verification.
+    for opcode in _ROTATION_FAMILIES:
+        if _declines_vocabulary(instructions, opcode):
+            continue
+        schema = OPERATOR_SCHEMAS[opcode]
+        principal = _principal_angle(opcode, product)
+        for step in _PERIOD_STEPS:
+            theta = principal + step * 2.0 * math.pi
+            if _same(product, _rotation_matrix(opcode, theta)):
+                return (
+                    Instruction(
+                        opcode,
+                        pair,
+                        params={schema.parameters[0]: theta},
+                        metadata=metadata,
+                    ),
+                )
     return None
 
 
@@ -791,7 +790,7 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     #: computes.
     claimed: set[int] = set()
 
-    # Open pairs are disjoint. Only the owner of a touched wire can
+    # Open pairs are disjoint. Only the owner of a touched qubit can
     # extend or close here, even when many unrelated pairs remain open.
     owner: dict[int, tuple[int, ...]] = {}
     for instruction in ir:

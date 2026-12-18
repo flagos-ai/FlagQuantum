@@ -8,7 +8,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property
 from importlib import import_module
-from importlib.util import find_spec
 from math import isfinite, pi, remainder, tau
 from struct import Struct
 from typing import Protocol, cast
@@ -35,6 +34,7 @@ from ..lowering.target_legalization import (
     _finalize_target_legalization,
 )
 from ..optimization.one_qubit_optimization import _scalar_angle
+from ..topology._pipeline_selection import _has_rust_compiler
 from ..topology.coupling import CouplingMap
 from ..topology.directed_topology import DirectedCouplingMap
 from ..topology.layout_restore import restore_swaps
@@ -452,9 +452,9 @@ class _PreparedNativeTopology:
             and scalar_tail is not None
             and slots is None
             and foldable is not None
-            and find_spec("flagquantum.compiler._rust") is not None
+            and _has_rust_compiler()
         )
-        if fold:
+        if fold and foldable is not None:
             compile_word = foldable
         try:
             gates, initial_slots, final_slots, phase = compile_word(
@@ -761,14 +761,10 @@ def _restore_word_with_phase(
     phase_quarter_turns = 0
     pulse = "sx" in basis
     if swaps and not pulse and "cx" not in basis and "cz" in basis and "rx" in basis:
-        from importlib.util import find_spec
 
         from ..topology._pipeline_selection import _has_upstream_compiler
 
-        if (
-            not _has_upstream_compiler()
-            and find_spec("flagquantum.compiler._rust") is not None
-        ):
+        if not _has_upstream_compiler() and _has_rust_compiler():
             from .._rust import cz_swap
 
             # The compact word corrects its own phase with a full RX turn.

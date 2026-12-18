@@ -72,9 +72,11 @@ def test_upstream_manual_routing_preserves_ir_and_pass_boundary(
         ) as planner,
         patch.object(
             pipeline,
-            "_optimize_to_fixed_point"
-            if pipeline._has_upstream_compiler()
-            else "_optimize_lowered_native",
+            (
+                "_optimize_to_fixed_point"
+                if pipeline._has_upstream_compiler()
+                else "_optimize_lowered_native"
+            ),
             side_effect=AssertionError("unexpected optimizer backend"),
         ),
     ):

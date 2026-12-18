@@ -111,9 +111,9 @@ def test_ci_editable_installs_reuse_the_cpu_torch_environment() -> None:
         if not editable:
             continue
 
-        assert all("--no-build-isolation" in arguments for _, arguments in editable), (
-            name
-        )
+        assert all(
+            "--no-build-isolation" in arguments for _, arguments in editable
+        ), name
         assert any(CPU_TORCH_INDEX in command for command in commands), name
         cpu_install = next(
             index

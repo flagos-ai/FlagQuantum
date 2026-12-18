@@ -96,8 +96,9 @@ def _optimize_to_fixed_point(
     *,
     compact: bool = False,
     consolidate: bool = False,
+    allow_fragments: bool = False,
 ) -> CircuitIR:
-    # A classical write invalidates earlier predicates even on disjoint wires.
+    # A classical write invalidates earlier predicates even on disjoint qubits.
     if optimization_level and default_pass_registry is _BUILTIN_REGISTRY_FACTORY:
         source = ensure_circuit_ir(circuit_or_ir)
         if any(
@@ -113,7 +114,7 @@ def _optimize_to_fixed_point(
                 optimization_level,
                 passes,
                 config=get_runtime_config(),
-                transform=optimize_regions,
+                transform=partial(optimize_regions, allow_fragments=allow_fragments),
             )
         if (
             optimization_level == 2
@@ -211,7 +212,9 @@ def optimize(
             config=get_runtime_config(),
             transform=_optimized_targetless_instructions,
         )
-    return _optimize_to_fixed_point(circuit_or_ir, optimization_level, passes)
+    return _optimize_to_fixed_point(
+        circuit_or_ir, optimization_level, passes, allow_fragments=True
+    )
 
 
 # Bounded construction prices and validates transformations on registered

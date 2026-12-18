@@ -137,7 +137,7 @@ def compile_native_target(
             and source.n_wires == physical.n_wires
             and set(basis) == {"rz", "sx", "x", "cx"}
         ):
-            from .pipeline import _has_upstream_compiler
+            from .topology._pipeline_selection import _has_upstream_compiler
 
             if not _has_upstream_compiler():
                 # The scalar acts identically on every qubit, including
@@ -145,7 +145,7 @@ def compile_native_target(
                 compact = True
                 depths = [0] * physical.n_wires
                 for op in instructions:
-                    # The packed basis contains only one-wire gates and CX.
+                    # The packed basis contains only one-qubit gates and CX.
                     if len(op.wires) == 1:
                         depths[op.wires[0]] += 1
                     else:

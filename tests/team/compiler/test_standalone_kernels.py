@@ -495,9 +495,9 @@ def test_routed_conjugation_keeps_both_logical_operands_on_cache_hits() -> None:
                     metadata={
                         "layout_mapped": a == 0,
                         "source_instruction_index": len(ops),
-                        "logical_wires": tuple(1 - i for i in wires)
-                        if a == 0
-                        else wires,
+                        "logical_wires": (
+                            tuple(1 - i for i in wires) if a == 0 else wires
+                        ),
                     },
                 )
             )
@@ -586,9 +586,11 @@ def test_named_candidate_requires_exact_replay() -> None:
     restored = fq.CircuitIR.from_dict(fused.to_dict())
     receipt = restored.metadata["local_product_word"]
     bound = [
-        replace(op, matrix=_upstream_matrix_values(op), metadata={})
-        if op.matrix is not None
-        else op
+        (
+            replace(op, matrix=_upstream_matrix_values(op), metadata={})
+            if op.matrix is not None
+            else op
+        )
         for op in restored
     ]
 
@@ -1239,7 +1241,7 @@ def test_local_phase_matches_ir_product(theta: float, monkeypatch) -> None:
     leaves = lt.synthesize_one_qubit(op, z_rotation="rz", pulse_opcode="sx")
     assert leaves is not None
     actual = lt._local_phase(op, leaves)
-    monkeypatch.setattr(lt, "find_spec", lambda _: None)
+    monkeypatch.setattr(lt, "_has_rust_compiler", lambda: False)
     assert actual == pytest.approx(lt._local_phase(op, leaves), abs=1e-14, rel=0)
 
 

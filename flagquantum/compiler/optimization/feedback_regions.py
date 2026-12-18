@@ -1,7 +1,6 @@
 """Optimize runs under one unchanged predicate without crossing classical writes."""
 
 from dataclasses import replace
-from importlib.util import find_spec
 from itertools import groupby
 
 from ...core.classical.control import (
@@ -9,7 +8,9 @@ from ...core.classical.control import (
     validate_classical_control,
 )
 from ...core.ir.circuit import CircuitIR, Instruction
+from ...errors import ValidationError
 from ..artifacts.upstream_feedback_compilation import _is_measurement_marker
+from ..topology._pipeline_selection import _has_rust_compiler
 from .canonicalization import merge_self_inverse
 from .diagonal_before_measure import remove_diagonal_gates_before_measure
 from .inverse_cancellation import merge_inverse_pairs
@@ -35,16 +36,29 @@ def _region(op: Instruction) -> object:
     return instruction_condition_clauses(op), op.metadata.get("routing_branch_anchor")
 
 
-def optimize_regions(source: CircuitIR, level: int) -> tuple[Instruction, ...]:
+def optimize_regions(
+    source: CircuitIR, level: int, *, allow_fragments: bool = False
+) -> tuple[Instruction, ...]:
     """Keep measurements, assignments and routing evidence in the original order."""
-    width = validate_classical_control(
-        (op for op in source if not _is_measurement_marker(op)), n_qubits=source.n_wires
-    )
+    try:
+        width = validate_classical_control(
+            (op for op in source if not _is_measurement_marker(op)),
+            n_qubits=source.n_wires,
+        )
+    except ValidationError:
+        # Standalone optimization can receive a fragment whose predicates
+        # depend on an enclosing program. Never lower it as executable feedback.
+        if not allow_fragments or not any(
+            op.metadata.get("conditions") or op.metadata.get("condition_clauses")
+            for op in source
+        ):
+            raise
+        return _optimize_to_fixed_point(source, level).instructions
     # Keep trainable angles and opaque matrices on the Python side. Only
     # immutable scalar operands and classical state cross the Rust boundary.
     if (
         "routing" not in source.metadata
-        and find_spec("flagquantum.compiler._rust") is not None
+        and _has_rust_compiler()
         and any(
             op.name == "classical_xor"
             or op.name in {"csx", "csxdg", "iswap", "iswapdg"}

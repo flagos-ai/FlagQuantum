@@ -18,6 +18,7 @@ from flagquantum.core.operators.schema import get_operator_schema
 
 from ..lowering.operand_semantics import _operand_symmetry
 from ..optimization.ordering_barrier import is_ordering_barrier
+from ..topology._pipeline_selection import _has_rust_compiler
 from .coupling import CouplingMap
 from .routing_cost import _count_sabre_orientation_swaps, _TopologyCostModel
 from .sabre import (
@@ -211,7 +212,7 @@ def _emit_refined_trace(
     offsets: list[int] = []
     anchors: list[int] = []
 
-    # Only operations on a moved logical wire can become executable.
+    # Only operations on a moved logical qubit can become executable.
     # Keep each ready wave sorted to preserve the original source anchors.
     logical = list(identity)
     blocked: dict[int, int] = {}
@@ -453,14 +454,13 @@ def _plan_local_manual(
     program: CircuitIR, topology: _TopologyCostModel, strategy: str
 ) -> SabrePlan | None:
     """Refine an explicit SABRE request without the reference extension."""
-    from importlib.util import find_spec
 
     from .routing_strategy import _plan_sabre_for_topology
     from .sabre import plan_sabre_layout
 
     if (
         topology.link_error_rates is not None
-        or find_spec("flagquantum.compiler._rust") is None
+        or not _has_rust_compiler()
         or not program.instructions
         or not all(map(_supports_static_operand, program.instructions))
     ):
@@ -519,7 +519,10 @@ def _plan_local_manual(
     def search(
         pairs: list[tuple[int, int]], limit: int, restore: bool
     ) -> list[tuple[int, int]] | None:
-        return shorten_manual_route(width, graph.edges, pairs, limit, restore)
+        result: list[tuple[int, int]] | None = shorten_manual_route(
+            width, graph.edges, pairs, limit, restore
+        )
+        return result
 
     # Avoid a second exponential search for long closed routes already
     # handled by the bounded placement frontier.
@@ -699,12 +702,11 @@ def _plan_local_closed_route(
     program: CircuitIR, topology: _TopologyCostModel
 ) -> SabrePlan | None:
     """Use a closed Rust route for automatic undirected, static placement."""
-    from importlib.util import find_spec
 
     if (
         topology.is_ordered
         or topology.link_error_rates is not None
-        or find_spec("flagquantum.compiler._rust") is None
+        or not _has_rust_compiler()
         or not all(
             _supports_static_operand(op) and not is_ordering_barrier(op)
             for op in program

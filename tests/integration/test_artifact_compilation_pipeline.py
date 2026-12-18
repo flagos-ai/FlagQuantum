@@ -185,9 +185,8 @@ def test_artifact_compilation_closes_verified_target_handoff() -> None:
     assert first.physical_plan.plan_identity == second.physical_plan.plan_identity
     assert first.physical_plan.mapping_transitions
     assert first.emission.text == executable.payload
-    assert (
-        first.conformance.conformance_identity
-        == (executable.compilation["conformance_identity"])
+    assert first.conformance.conformance_identity == (
+        executable.compilation["conformance_identity"]
     )
     replayed = build_target_artifact(
         first.legalization,

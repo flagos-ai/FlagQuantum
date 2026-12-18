@@ -70,7 +70,7 @@ def _operand_shape(matrix: Any) -> tuple[int, ...] | None:
 
 
 def _normalize_wires(wires: Sequence[int], *, owner: str) -> tuple[int, ...]:
-    # Packed device words already carry canonical one- and two-wire tuples.
+    # Packed device words already carry canonical one- and two-qubit tuples.
     if type(wires) is tuple and len(wires) in (1, 2):
         first = wires[0]
         if type(first) is int and first >= 0:

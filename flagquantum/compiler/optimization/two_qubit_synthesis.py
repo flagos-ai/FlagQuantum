@@ -81,12 +81,13 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from importlib.util import find_spec
 from types import MappingProxyType
 from typing import Any
 
 from flagquantum.core.ir.circuit import Instruction
 
+from ..topology._pipeline_selection import _has_rust_compiler
+from ._jacobi import _M2_ATOL, _eigenvalues, _jacobi_eigh, _reconstruct
 from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 from .one_qubit_synthesis import (
     HALF_PI_PULSE_OPCODES,
@@ -101,7 +102,7 @@ from .two_qubit_optimization import _IDENTITY, _lifted_matrix
 __all__ = ("SUPERCONTROLLED_ENTANGLERS", "synthesize_two_qubit")
 
 Matrix = list[list[complex]]
-RealMatrix = list[list[float]]
+
 
 _PI = math.pi
 _PI2 = 0.5 * _PI
@@ -148,7 +149,7 @@ _UNITARY_ATOL = 1.0e-9
 
 #: ``P diag(D) P^T`` must reproduce ``M2`` to this accuracy before ``P`` is
 #: accepted, matching the tolerance Qiskit uses.
-_M2_ATOL = 1.0e-13
+
 _M2_TRIALS = 100
 
 #: Resolve exact entangler classes in radians without squaring small offsets
@@ -216,7 +217,7 @@ def _kron(left: Matrix, right: Matrix) -> Matrix:
                 for inner_column in range(columns_right):
                     out[row * rows_right + inner_row][
                         column * columns_right + inner_column
-                    ] = left[row][column] * right[inner_row][inner_column]
+                    ] = (left[row][column] * right[inner_row][inner_column])
     return out
 
 
@@ -305,90 +306,6 @@ def _rotation_entangler_matrix(opcode: str, angle: float) -> Matrix:
         [0j, second_block, cosine, 0j],
         [off_diagonal, 0j, 0j, cosine],
     ]
-
-
-def _eigenvalues(matrix: Matrix, vectors: RealMatrix) -> list[complex]:
-    return [
-        sum(
-            vectors[row][column] * matrix[row][item] * vectors[item][column]
-            for row in range(4)
-            for item in range(4)
-        )
-        for column in range(4)
-    ]
-
-
-def _reconstruct(vectors: RealMatrix, diagonal: Sequence[complex]) -> Matrix:
-    return [
-        [
-            sum(
-                vectors[row][column] * diagonal[column] * vectors[item][column]
-                for column in range(4)
-            )
-            for item in range(4)
-        ]
-        for row in range(4)
-    ]
-
-
-def _jacobi_eigh(matrix: RealMatrix) -> tuple[list[float], RealMatrix]:
-    """Eigen-decomposition of a real symmetric 4x4 matrix, ascending.
-
-    Cyclic Jacobi rotations: deterministic, no LAPACK, so the result does not
-    depend on which BLAS is installed. Returns the eigenvalues and the
-    eigenvectors *by column*, so ``vectors[row][column]`` is one entry.
-    """
-
-    size = len(matrix)
-    work = [list(row) for row in matrix]
-    vectors = [
-        [1.0 if row == column else 0.0 for column in range(size)] for row in range(size)
-    ]
-    for _ in range(60):
-        off_diagonal = sum(
-            work[row][column] ** 2
-            for row in range(size)
-            for column in range(row + 1, size)
-        )
-        # This is a squared norm: 1e-16 would permit entries near 1e-8,
-        # well above the subsequent M2 reconstruction tolerance. Leave room
-        # for reconstruction roundoff without loosening that acceptance gate.
-        if off_diagonal <= (_M2_ATOL * 0.01) ** 2:
-            break
-        for row in range(size - 1):
-            for column in range(row + 1, size):
-                entry = work[row][column]
-                if abs(entry) < 1e-300:
-                    continue
-                theta = (work[column][column] - work[row][row]) / (2.0 * entry)
-                tangent = math.copysign(1.0, theta) / (
-                    abs(theta) + math.sqrt(theta * theta + 1.0)
-                )
-                cosine = 1.0 / math.sqrt(tangent * tangent + 1.0)
-                sine = tangent * cosine
-                for item in range(size):
-                    if item in (row, column):
-                        continue
-                    left, right = work[item][row], work[item][column]
-                    work[item][row] = cosine * left - sine * right
-                    work[item][column] = sine * left + cosine * right
-                for item in range(size):
-                    if item in (row, column):
-                        continue
-                    left, right = work[row][item], work[column][item]
-                    work[row][item] = cosine * left - sine * right
-                    work[column][item] = sine * left + cosine * right
-                diagonal_row, diagonal_column = work[row][row], work[column][column]
-                work[row][row] = diagonal_row - tangent * entry
-                work[column][column] = diagonal_column + tangent * entry
-                work[row][column] = work[column][row] = 0.0
-                for item in range(size):
-                    left, right = vectors[item][row], vectors[item][column]
-                    vectors[item][row] = cosine * left - sine * right
-                    vectors[item][column] = sine * left + cosine * right
-    order = sorted(range(size), key=lambda index: work[index][index])
-    values = [work[index][index] for index in order]
-    return values, [[vectors[row][index] for index in order] for row in range(size)]
 
 
 def _diagonalize_m2(m2: Matrix) -> tuple[Matrix, list[complex]]:
@@ -506,7 +423,7 @@ class _Weyl:
 
 def _weyl_decomposition(unitary: Matrix) -> _Weyl:
     """Use the native KAK kernel when the input meets synthesis precision."""
-    if find_spec("flagquantum.compiler._rust") is not None:
+    if _has_rust_compiler():
         from .._rust import kak_decomposition
 
         result = kak_decomposition(unitary, _FUSED_PRODUCT)
@@ -835,7 +752,7 @@ def _is_unitary(matrix: Matrix) -> bool:
 def _device_cx_word(
     matrix: Matrix, limit: int
 ) -> tuple[list[tuple[str, list[int], list[float]]], complex] | None:
-    """Return a verified relative-wire proposal for a native pulse block."""
+    """Return a verified relative-qubit proposal for a native pulse block."""
     from .._rust import verified_cx_word
 
     target = _weyl_decomposition(_swap_register(matrix))
@@ -850,14 +767,17 @@ def _device_cx_word(
             target, k1l=target.k1r, k1r=target.k1l, k2l=target.k2r, k2r=target.k2l
         )
         mirrored = basis.decomposition(reflected, count)
-    return verified_cx_word(
-        matrix,
-        factors,
-        mirrored,
-        _FIXED_PULSES["sx"],
-        _FIXED_PULSES["x"],
-        _FUSED_PRODUCT,
+    proposal: tuple[list[tuple[str, list[int], list[float]]], complex] | None = (
+        verified_cx_word(
+            matrix,
+            factors,
+            mirrored,
+            _FIXED_PULSES["sx"],
+            _FIXED_PULSES["x"],
+            _FUSED_PRODUCT,
+        )
     )
+    return proposal
 
 
 def synthesize_two_qubit(
@@ -1020,7 +940,7 @@ def _cx_pulse_leaves(
     metadata: Mapping[str, Any],
 ) -> tuple[Instruction, ...]:
     """Propose a shorter word without increasing the number of SX pulses."""
-    if find_spec("flagquantum.compiler._rust") is not None:
+    if _has_rust_compiler():
         from .._rust import cx_pulse_template
 
         raw = cx_pulse_template(
@@ -1260,7 +1180,7 @@ def _pulse_factors(
 def _verified_cx_pulses(
     source: Matrix, candidate: Sequence[Instruction], pair: tuple[int, int]
 ) -> bool:
-    if find_spec("flagquantum.compiler._rust") is not None:
+    if _has_rust_compiler():
         from .._rust import pulse_witness
 
         factors = _pulse_factors(candidate)
@@ -1272,7 +1192,7 @@ def _verified_cx_pulses(
                 result = None
             if result is not None:
                 ratio, error = result
-                return abs(abs(ratio) - 1) <= 1e-12 and error <= 1e-12
+                return bool(abs(abs(ratio) - 1) <= 1e-12 and error <= 1e-12)
 
     product = _IDENTITY
     for instruction in candidate:

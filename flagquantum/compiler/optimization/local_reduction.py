@@ -1,10 +1,10 @@
 """Fuse exact local reductions before the more expensive matrix passes."""
 
 from dataclasses import replace
-from importlib.util import find_spec
 from math import pi
 
 from ...core.ir.circuit import CircuitIR, Instruction
+from ..topology._pipeline_selection import _has_rust_compiler
 from .one_qubit_optimization import collapse_one_qubit_runs
 from .one_qubit_synthesis import is_identity_one_qubit
 from .two_qubit_optimization import collapse_two_qubit_blocks
@@ -30,7 +30,7 @@ def reduce_phase_layers(source: CircuitIR) -> CircuitIR | None:
         or source.observables
         or "routing" in source.metadata
         or not 2 <= source.n_wires <= 16
-        or find_spec("flagquantum.compiler._rust") is None
+        or not _has_rust_compiler()
     ):
         return None
     n = source.n_wires
@@ -93,7 +93,7 @@ def reduce_bound_source(
         or source.observables
         or "routing" in source.metadata
         or not source.instructions
-        or find_spec("flagquantum.compiler._rust") is None
+        or not _has_rust_compiler()
     ):
         return None
     from .._rust import compact_phase_word, reduce_bound_word, reduce_local_word
@@ -343,7 +343,7 @@ def reduce_routed_swaps(program: CircuitIR) -> CircuitIR | None:
         ):
             return None
     if reordered:
-        if find_spec("flagquantum.compiler._rust") is None:
+        if not _has_rust_compiler():
             return None
         from .._rust import routed_conjugations
 
