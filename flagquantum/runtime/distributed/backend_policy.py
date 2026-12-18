@@ -18,6 +18,8 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from .._env import env_int, first_env_int
+
 _PROFILE_ENV = "FQ_DISTRIBUTED_PROFILE"
 _JAX_BACKEND_ENV = "FQ_JAX_DISTRIBUTED_BACKEND"
 _TORCH_BACKEND_ENV = "FQ_TORCH_DISTRIBUTED_BACKEND"
@@ -43,7 +45,7 @@ class DistributedBackendPolicy:
         if self.profile == "production":
             if dist.is_available() and dist.is_initialized():
                 return max(1, int(dist.get_world_size()))
-            return max(1, int(self.source.get("WORLD_SIZE") or "1"))
+            return max(1, env_int("WORLD_SIZE", 1, env=self.source))
         return max(1, int(self.local_world_size))
 
     def summary(self) -> dict[str, Any]:
@@ -143,7 +145,7 @@ class LocalTensor:
 
 
 def _env(name: str, env: Mapping[str, str] | None) -> str | None:
-    return (env or os.environ).get(name)
+    return (os.environ if env is None else env).get(name)
 
 
 def _normalize_profile(value: str | None) -> str:
@@ -162,8 +164,8 @@ def _normalize_profile(value: str | None) -> str:
     return profile
 
 
-def _auto_profile(world_size_text: str | None) -> str:
-    world_size = int(world_size_text or "1")
+def _auto_profile(env: Mapping[str, str | None] | None = None) -> str:
+    world_size = env_int("WORLD_SIZE", 1, env=env)
     if world_size > 1 or (dist.is_available() and dist.is_initialized()):
         return "production"
     return "development"
@@ -192,13 +194,21 @@ def resolve_distributed_backend_policy(
     # Keep one consistent snapshot per call, including the evidence fields.
     profile_text = profile or _env(_PROFILE_ENV, env)
     requested = _normalize_profile(profile_text)
-    world = _env("WORLD_SIZE", env)
-    local = _env(_LOCAL_WORLD_SIZE_ENV, env)
-    resolved_profile = _auto_profile(world) if requested == "auto" else requested
-    local_world_size = max(1, int(local or world or "1"))
+    snapshot = {
+        _PROFILE_ENV: profile_text,
+        _JAX_BACKEND_ENV: _env(_JAX_BACKEND_ENV, env),
+        _TORCH_BACKEND_ENV: _env(_TORCH_BACKEND_ENV, env),
+        _LOCAL_WORLD_SIZE_ENV: _env(_LOCAL_WORLD_SIZE_ENV, env),
+        "WORLD_SIZE": _env("WORLD_SIZE", env),
+    }
+    resolved_profile = _auto_profile(snapshot) if requested == "auto" else requested
+    local_world_size = max(
+        1,
+        first_env_int(_LOCAL_WORLD_SIZE_ENV, "WORLD_SIZE", default=1, env=snapshot),
+    )
 
-    jax_override = _env(_JAX_BACKEND_ENV, env)
-    torch_override = _env(_TORCH_BACKEND_ENV, env)
+    jax_override = snapshot[_JAX_BACKEND_ENV]
+    torch_override = snapshot[_TORCH_BACKEND_ENV]
     if resolved_profile == "development":
         jax_backend = jax_override or "pmap_local_cpu"
         torch_backend = torch_override or "local_tensor"
@@ -217,13 +227,7 @@ def resolve_distributed_backend_policy(
         local_world_size=local_world_size,
         requires_torchrun=requires_torchrun,
         requires_gpu=requires_gpu,
-        source={
-            _PROFILE_ENV: profile_text,
-            _JAX_BACKEND_ENV: jax_override,
-            _TORCH_BACKEND_ENV: torch_override,
-            _LOCAL_WORLD_SIZE_ENV: local,
-            "WORLD_SIZE": world,
-        },
+        source=snapshot,
     )
 
 
@@ -267,7 +271,7 @@ def _should_use_torch_distributed(
         return False
     if dist.is_available() and dist.is_initialized():
         return True
-    env_world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    env_world_size = env_int("WORLD_SIZE", 1)
     return (
         policy.profile == "production"
         and policy.torch_backend == "torch_distributed"

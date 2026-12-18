@@ -112,6 +112,73 @@ def test_distributed_backend_policy_allows_explicit_backend_overrides(monkeypatc
     assert policy.torch_backend == "local_tensor"
 
 
+def test_distributed_backend_policy_empty_mapping_is_isolated(monkeypatch):
+    monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "production")
+    monkeypatch.setenv("FQ_LOCAL_WORLD_SIZE", "8")
+    monkeypatch.setenv("WORLD_SIZE", "8")
+
+    policy = resolve_distributed_backend_policy(env={})
+
+    assert policy.profile == "development"
+    assert policy.local_world_size == 1
+    assert policy.source["FQ_DISTRIBUTED_PROFILE"] is None
+    assert policy.source["FQ_LOCAL_WORLD_SIZE"] is None
+    assert policy.source["WORLD_SIZE"] is None
+
+
+def test_distributed_backend_policy_skips_whitespace_local_world_size():
+    policy = resolve_distributed_backend_policy(
+        env={
+            "FQ_DISTRIBUTED_PROFILE": "auto",
+            "FQ_LOCAL_WORLD_SIZE": "   ",
+            "WORLD_SIZE": " 4 ",
+        }
+    )
+
+    assert policy.profile == "production"
+    assert policy.local_world_size == 4
+
+
+def test_distributed_backend_policy_prefers_local_world_size_override():
+    policy = resolve_distributed_backend_policy(
+        env={
+            "FQ_DISTRIBUTED_PROFILE": "production",
+            "FQ_LOCAL_WORLD_SIZE": "2",
+            "WORLD_SIZE": "8",
+        }
+    )
+
+    assert policy.local_world_size == 2
+    assert policy.effective_world_size == 8
+
+
+@pytest.mark.parametrize(
+    ("environment", "variable"),
+    [
+        (
+            {
+                "FQ_DISTRIBUTED_PROFILE": "production",
+                "WORLD_SIZE": "not-an-int",
+            },
+            "WORLD_SIZE",
+        ),
+        (
+            {
+                "FQ_DISTRIBUTED_PROFILE": "production",
+                "FQ_LOCAL_WORLD_SIZE": "not-an-int",
+                "WORLD_SIZE": "4",
+            },
+            "FQ_LOCAL_WORLD_SIZE",
+        ),
+    ],
+)
+def test_distributed_backend_policy_rejects_invalid_integer_environment(
+    environment: dict[str, str], variable: str
+):
+    with pytest.raises(ValueError, match=variable):
+        resolve_distributed_backend_policy(env=environment)
+
+
 def test_local_tensor_simulates_rank_sharded_pytorch_tensor():
     tensor = torch.arange(12, dtype=torch.float32).reshape(6, 2)
 

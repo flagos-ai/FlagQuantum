@@ -108,6 +108,30 @@ def test_reference_partitions_restore_after_native_partitions(
         transport._select(records, 2, RUN, HEAD, SOURCE)
 
 
+def test_rerun_duplicates_select_latest_artifact_per_shard() -> None:
+    payloads = [_zip(f".coverage.{i}", b"measured lines") for i in range(2)]
+    older = _records(payloads)
+    newer = [
+        {
+            **record,
+            "id": record["id"] + 1000,
+            "digest": "sha256:" + hashlib.sha256(f"new-{i}".encode()).hexdigest(),
+        }
+        for i, record in enumerate(_records(payloads))
+    ]
+
+    selected = transport._select([*newer, *older], 2, RUN, HEAD, SOURCE)
+
+    assert [artifact.identifier for artifact in selected] == [1100, 1101]
+    assert [artifact.digest for artifact in selected] == [
+        record["digest"] for record in newer
+    ]
+
+    newer[0]["expired"] = True
+    with pytest.raises(ValueError, match="identity"):
+        transport._select([*newer, *older], 2, RUN, HEAD, SOURCE)
+
+
 def test_roundtrip_preserves_original_sqlite_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

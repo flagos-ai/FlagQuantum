@@ -22,6 +22,7 @@ from ..core.runtime_config import (
     runtime_config,
 )
 from ..errors import CapabilityError, ExecutionError
+from ._env import env_int
 from ._run import run
 from .backend_registry import resolve_device, resolve_dtype
 from .distributed.backend_policy import (
@@ -61,16 +62,6 @@ def _peek_policy_from_options(options: dict[str, Any]) -> DistributedBackendPoli
         jax_backend=str(jax_backend or policy.jax_backend),
         torch_backend=str(torch_backend or policy.torch_backend),
     )
-
-
-def _env_int(name: str, default: int = 0) -> int:
-    raw = os.environ.get(name)
-    if raw is None or raw == "":
-        return int(default)
-    try:
-        return int(raw)
-    except ValueError:
-        return int(default)
 
 
 def _resolve_execution_precision(
@@ -156,7 +147,7 @@ def _distributed_world_size_from_options(
         return max(1, int(options["world_size"]))
     if "world_sz" in options:
         return max(1, int(options["world_sz"]))
-    env_world_size = _env_int("WORLD_SIZE", 0)
+    env_world_size = env_int("WORLD_SIZE", 0)
     if backend_policy.profile == "production" and env_world_size > 0:
         return max(1, env_world_size)
     if backend_policy.profile == "development" and backend_policy.local_world_size > 1:

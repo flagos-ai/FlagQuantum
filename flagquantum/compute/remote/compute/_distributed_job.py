@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
 import sys
 import time
 from dataclasses import replace
@@ -15,6 +14,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.runtime._env import env_int
 from flagquantum.runtime.distributed import (
     destroy_torch_distributed,
     init_torch_distributed,
@@ -65,7 +65,7 @@ def _response(request: dict[str, Any], *, device: torch.device) -> dict[str, Any
         execution_program,
         device=device,
         dtype=precision,
-        local_world_size=int(os.environ["LOCAL_WORLD_SIZE"]),
+        local_world_size=env_int("LOCAL_WORLD_SIZE"),
     )
     gathered = gather_distributed_statevector(sharded)
     elapsed_seconds = time.perf_counter() - started
@@ -122,10 +122,10 @@ def main() -> None:
     target = request.get("target")
     if not isinstance(target, str) or not target.startswith("jiuding:gpu/"):
         raise ValueError("distributed Jiuding jobs require a concrete GPU target")
-    expected = int(os.environ.get("LOCAL_WORLD_SIZE", "0"))
+    expected = env_int("LOCAL_WORLD_SIZE", 0)
     if (
         expected < 2
-        or int(os.environ.get("WORLD_SIZE", "0")) != expected
+        or env_int("WORLD_SIZE", 0) != expected
         or request.get("devices") != expected
     ):
         raise RuntimeError("distributed Jiuding jobs require one multi-device node")

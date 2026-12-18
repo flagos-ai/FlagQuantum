@@ -27,6 +27,64 @@ if TYPE_CHECKING:
     from .synth import Program as SynthesisProgram
 
 
+def _projected_view(ir: CircuitIR) -> str | None:
+    from .core.ir.circuit import (
+        _is_projected_feedback_view,
+        _is_projected_sampling_view,
+        _is_projected_unitary_view,
+    )
+
+    detected = [
+        view
+        for view, flagged in (
+            ("feedback", _is_projected_feedback_view(ir)),
+            ("sampling", _is_projected_sampling_view(ir)),
+            ("unitary", _is_projected_unitary_view(ir)),
+        )
+        if flagged
+    ]
+    if len(detected) > 1:
+        from .errors import CapabilityError
+
+        raise CapabilityError(
+            "compiled circuit has conflicting projected target evidence"
+        )
+    return detected[0] if detected else None
+
+
+def _require_qualified_projected_target(
+    *,
+    view: str,
+    compiler: str | None,
+    target: str | Mapping[str, Any] | None,
+) -> tuple[Any, Any]:
+    from .errors import CapabilityError
+
+    if compiler not in (None, "flagquantum"):
+        raise CapabilityError(
+            f"compiled {view} circuit requires the native FlagQuantum compiler"
+        )
+    if not isinstance(target, str):
+        raise CapabilityError(f"compiled {view} circuit requires its qualified target")
+
+    module_name = (
+        "flagquantum.runtime.dynamic.projected_execution"
+        if view == "feedback"
+        else "flagquantum.runtime.projected_static_execution"
+    )
+    projected = sys.modules.get(module_name)
+    if projected is None:
+        raise CapabilityError(f"compiled {view} circuit requires its qualified target")
+    qualified = (
+        projected._resolve_qualified_projected_target(target)
+        if view == "feedback"
+        else projected._resolve_qualified_projected_static_target(target)
+    )
+    if qualified is None:
+        raise CapabilityError(f"compiled {view} circuit requires its qualified target")
+    return projected, qualified
+
+
 def compile(
     program: Any,
     *,
@@ -49,7 +107,21 @@ def compile(
         2
     """
 
-    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
+    circuit_ir = import_module(".core.ir.circuit", __package__)
+    ir = circuit_ir.ensure_circuit_ir(program)
+    view = _projected_view(ir)
+    if view is not None:
+        projected, qualified = _require_qualified_projected_target(
+            view=view, compiler=compiler, target=target
+        )
+        if view == "feedback":
+            if getattr(program, "_inputs", None) is not None:
+                raise ValueError(
+                    "dynamic hardware deployment requires the default |0...0> initial state"
+                )
+            return projected._compile_projected_dynamic(ir, qualified, target_qubits)
+        return projected._compile_projected_static(ir, qualified, target_qubits)
+
     if compiler is None or compiler == "flagquantum":
         dynamic = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
         if dynamic is not None and isinstance(target, str):
@@ -57,7 +129,7 @@ def compile(
             if prepared is not None:
                 from .core.classical.control import is_classical_control_instruction
 
-                if dynamic._is_projected_feedback_view(ir) or any(
+                if any(
                     instruction.metadata
                     and is_classical_control_instruction(instruction)
                     for instruction in ir.instructions
@@ -69,12 +141,6 @@ def compile(
                     return dynamic._compile_projected_dynamic(
                         ir, prepared, target_qubits
                     )
-        if dynamic is not None and dynamic._is_projected_feedback_view(ir):
-            from .errors import CapabilityError
-
-            raise CapabilityError(
-                "compiled feedback circuit requires its qualified target"
-            )
         projected = sys.modules.get("flagquantum.runtime.projected_static_execution")
         qualified = (
             None
@@ -83,22 +149,6 @@ def compile(
         )
         if projected is not None and qualified is not None:
             return projected._compile_projected_static(ir, qualified, target_qubits)
-        if projected is not None and projected._is_projected_sampling_view(ir):
-            from .errors import CapabilityError
-
-            raise CapabilityError(
-                "compiled sampling circuit requires its qualified target"
-            )
-        if (
-            target is not None
-            and projected is not None
-            and projected._is_projected_unitary_view(ir)
-        ):
-            from .errors import CapabilityError
-
-            raise CapabilityError(
-                "compiled unitary circuit requires its qualified target"
-            )
         if (
             isinstance(target, Mapping)
             and {"coupling_map", "basis_gates"} <= target.keys()
@@ -350,9 +400,21 @@ def run(
     # The module-presence test above excludes every LindbladPlan without importing
     # dynamics on the ordinary circuit path; express that lazy narrowing for typing.
     program_or_plan = cast("Circuit | CircuitIR | ExecutionPlan", program_or_plan)
-    import_module(".core.ir.circuit", __package__)._reject_native_circuit_input(
-        program_or_plan
-    )
+    circuit_ir = import_module(".core.ir.circuit", __package__)
+    circuit_ir._reject_native_circuit_input(program_or_plan)
+    feedback_view = False
+    sampling_view = False
+    unitary_view = False
+    if not isinstance(program_or_plan, ExecutionPlan):
+        guarded_ir = circuit_ir.ensure_circuit_ir(program_or_plan)
+        view = _projected_view(guarded_ir)
+        feedback_view = view == "feedback"
+        sampling_view = view == "sampling"
+        unitary_view = view == "unitary"
+        if view is not None:
+            _require_qualified_projected_target(
+                view=view, compiler=compiler, target=target
+            )
 
     remote_requested = (
         compiler is not None or target is not None or target_qubits is not None
@@ -450,11 +512,8 @@ def run(
     projected = sys.modules.get("flagquantum.runtime.dynamic.projected_execution")
     qualified_target = (
         None
-        if projected is None
+        if projected is None or not isinstance(target, str)
         else projected._resolve_qualified_projected_target(target)
-    )
-    feedback_view = projected is not None and projected._is_projected_feedback_view(
-        program_or_plan
     )
     if feedback_view and qualified_target is None:
         from .errors import CapabilityError
@@ -558,15 +617,11 @@ def run(
                 ),
             )
 
-    if static_projected is not None and static_projected._is_projected_sampling_view(
-        program_or_plan
-    ):
+    if sampling_view:
         from .errors import CapabilityError
 
         raise CapabilityError("compiled sampling circuit requires its qualified target")
-    if static_projected is not None and static_projected._is_projected_unitary_view(
-        program_or_plan
-    ):
+    if unitary_view:
         from .errors import CapabilityError
 
         raise CapabilityError("compiled unitary circuit requires its qualified target")
@@ -892,7 +947,18 @@ def plan(
         from .runtime._ising_plan import plan_ising
 
         return plan_ising(program, options=options, outputs=outputs)
-    ir = import_module(".core.ir.circuit", __package__).ensure_circuit_ir(program)
+    circuit_ir_module = import_module(".core.ir.circuit", __package__)
+    ir = circuit_ir_module.ensure_circuit_ir(program)
+    if (
+        circuit_ir_module._is_projected_sampling_view(ir)
+        or circuit_ir_module._is_projected_unitary_view(ir)
+        or circuit_ir_module._is_projected_feedback_view(ir)
+    ):
+        from .errors import CapabilityError
+
+        raise CapabilityError(
+            "compiled target-specific circuit requires its qualified target and cannot be replanned"
+        )
     measurements = import_module(".core.measurement", __package__).lower_outputs(
         outputs,
         n_qubits=ir.n_wires,

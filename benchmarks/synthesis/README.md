@@ -221,3 +221,18 @@ case remains timed out, and seven diagnostic configurations are incomplete.
 Use `performance_bundle --initial ... --line-correction ... --output ...` to
 rebuild selection and deterministic compressed receipts. The reader checks the
 recorded Git source, rather than assuming current verifier bytes produced old data.
+
+## Native quadratic compilation
+
+With the FlagQuantum native compiler extension built, run
+`python -m benchmarks.synthesis.quadratic_compiler` from the repository root.
+This local diagnostic synthesizes the 32-bit unsigned XOR update for
+`3*x*x + 3*x*y + 4*y*y + 3*x + 2*y + 9` with at most 32 clean scratch
+qubits and 100,000 logical operations. It requires no Python Qiskit package.
+
+The Rust pipeline uses an all-to-all target, identity layout, seed 17 and
+level 0 with the rz, sx, x, cx basis. Depth includes single-qubit gates.
+Global phase is reported separately. The digest covers the ordered logical
+gate names and operands. Setup, compilation (including Python instruction
+materialization) and metric collection have separate wall times in seconds.
+These timings exclude synthesis and do not measure device execution.

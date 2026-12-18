@@ -22,6 +22,9 @@ from flagquantum.core.parameters import Parameter, ParameterExpression
 from flagquantum.errors import SerializationError, ValidationError
 
 IR_VERSION = "1.0"
+_PROJECTED_SAMPLING_VIEW = "org.flagquantum.target-sampling-compilation-v1"
+_PROJECTED_UNITARY_VIEW = "org.flagquantum.target-unitary-compilation-v1"
+_PROJECTED_FEEDBACK_VIEW = "org.flagquantum.target-feedback-compilation-v1"
 _CIRCUIT_IR_PAYLOAD_FIELDS = frozenset(
     {
         "kind",
@@ -1116,6 +1119,24 @@ def ensure_circuit_ir(program: Any) -> CircuitIR:
             "FlagQuantum executors require CircuitIR or an object exposing to_ir()"
         )
     return candidate.validate()
+
+
+def _is_projected_sampling_view(program: object) -> bool:
+    return (
+        isinstance(program, CircuitIR) and _PROJECTED_SAMPLING_VIEW in program.metadata
+    )
+
+
+def _is_projected_unitary_view(program: object) -> bool:
+    return (
+        isinstance(program, CircuitIR) and _PROJECTED_UNITARY_VIEW in program.metadata
+    )
+
+
+def _is_projected_feedback_view(program: object) -> bool:
+    return (
+        isinstance(program, CircuitIR) and _PROJECTED_FEEDBACK_VIEW in program.metadata
+    )
 
 
 __all__ = [

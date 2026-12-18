@@ -134,7 +134,6 @@ def _select(
         identifier, digest = record.get("id"), record.get("digest")
         if (
             name not in expected
-            or name in found
             or type(identifier) is not int
             or identifier <= 0
             or identifier in identifiers
@@ -151,7 +150,12 @@ def _select(
                 "Coverage artifact identity, uniqueness or integrity metadata differs"
             )
         identifiers.add(identifier)
-        found[name] = _Artifact(identifier, expected[name], digest)
+        artifact = _Artifact(identifier, expected[name], digest)
+        previous = found.get(name)
+        if previous is None or identifier > previous.identifier:
+            # Reruns retain artifacts from earlier attempts under the same name.
+            # The highest GitHub artifact ID is the latest complete upload.
+            found[name] = artifact
     if set(found) != set(expected):
         raise ValueError("Coverage artifact set is incomplete")
     return sorted(found.values(), key=lambda artifact: artifact.index)

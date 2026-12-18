@@ -15,14 +15,16 @@ from flagquantum.compiler.registers.arithmetic._arithmetic_kernels import _rippl
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 _Word = tuple[int, ...]
+_Rows = list[list[tuple[_Word, bool]]]
 
 
 @dataclass(frozen=True)
 class _Columns:
-    rows: list[list[tuple[_Word, bool]]]
+    rows: _Rows
     factor: Factor | None = None
     borrow_rows: bool = False
     adaptive_padding: bool = False
+    original: _Rows | None = None
 
 
 def _subset_transform(words: list[int], *, xor: bool) -> None:
@@ -92,6 +94,8 @@ def _seed(
 def _bound(columns: _Columns, stop: int) -> int:
     """Upper bound on incoming carry, counting every term once."""
     maximum = sum(len(col) << i for i, col in enumerate(columns.rows[:stop]))
+    if columns.original is not None:
+        maximum += sum(len(col) << i for i, col in enumerate(columns.original[:stop]))
     factor = columns.factor
     if factor is not None:
         for word, shift in factor.tails:
@@ -192,6 +196,7 @@ def _row_add(
     dirty: _Word,
     limit: int,
     dirty_top: bool,
+    bound: int,
 ) -> list[Instruction]:
     """Pack consecutive products sharing a control into reversible additions."""
     factor = columns.factor
@@ -217,7 +222,6 @@ def _row_add(
             rows.append(
                 (max(chain) + 1, min(chain), (flag,), tuple(chain.values()), inverted)
             )
-    bound = _bound(columns, start)
     # Process lower ends first to bound carry growth. At equal ends,
     # shorter rows contribute less and can leave more clean high bits.
     if columns.adaptive_padding:
@@ -268,10 +272,26 @@ def _add(
 ) -> list[Instruction]:
     """Add selected columns modulo the accumulator width, high bits first."""
     factor = columns.factor
-    gates = list(factor.prepare) if factor else []
+    gates: list[Instruction] = []
     bound = _bound(columns, start)
+    if columns.original is not None:
+        # Both bases share the accumulator and its incoming carry. Include
+        # the first contribution in the bound before lending any high bits.
+        square = _Columns(
+            columns.original, factor, borrow_rows=True, adaptive_padding=True
+        )
+        gates.extend(_row_add(square, start, stop, acc, dirty, limit, dirty_top, bound))
+        bound += sum(
+            len(col) << j for j, col in enumerate(columns.original[start:stop])
+        )
+    if factor:
+        gates.extend(factor.prepare)
     if factor is not None or columns.borrow_rows:
-        gates.extend(_row_add(columns, start, stop, acc, dirty, limit, dirty_top))
+        gates.extend(
+            _row_add(
+                columns, start, stop, acc, dirty, limit - len(gates), dirty_top, bound
+            )
+        )
         bound += sum(len(col) << j for j, col in enumerate(columns.rows[start:stop]))
     else:
         for offset, row in enumerate(columns.rows[start:stop]):
@@ -390,7 +410,7 @@ def _factored_rows(
     terms: dict[_Word, int], width: int
 ) -> list[list[tuple[_Word, bool]]]:
     """Represent signed products by complementing only the row control."""
-    rows: list[list[tuple[_Word, bool]]] = [[] for _ in range(width)]
+    rows: _Rows = [[] for _ in range(width)]
 
     def put(c: _Word, v: int, negative: bool) -> None:
         for i in range(width):
@@ -428,6 +448,7 @@ def factored_xor(
     limit: int,
 ) -> tuple[Instruction, ...] | None:
     """Schedule an exact quadratic form and its restored linear terms."""
+    best = None
     for transform in (True, False):
         result = factor_form(coefficients, inputs, work, transform=transform)
         if result is None:
@@ -437,8 +458,16 @@ def factored_xor(
         # A change of basis may consume too many carry slots. Retry the
         # original variables only when the first plan changed them.
         if candidate is not None or not factor.prepare:
-            return candidate
-    return None
+            best = candidate
+            break
+    split = factor_form(coefficients, inputs, work, split_square=True)
+    if split is not None:
+        candidate = _factored_schedule(*split, output, limit)
+        if candidate is not None and (
+            best is None or _cx_cost(candidate) < _cx_cost(best)
+        ):
+            best = candidate
+    return best
 
 
 def _factored_schedule(
@@ -448,9 +477,19 @@ def _factored_schedule(
     # A carry cleanup may end by undoing exactly the transform needed
     # by the next window. Keep copy gates in the tape so no cancellation
     # can cross a readout. Bound temporary expansion before compaction.
-    raw = _schedule(_Columns(rows, factor), output, spare, 2 * limit)
+    before = factor.original_square
+    original = _factored_rows(before, len(output)) if before is not None else None
+    columns = _Columns(
+        rows,
+        factor,
+        adaptive_padding=original is not None,
+        original=original,
+    )
+    raw = _schedule(columns, output, spare, 2 * limit)
     if raw is None:
         return None
+    if original is not None:
+        return _compact_rows(raw, limit)
     compact: list[Instruction] = []
     for gate in raw:
         if compact and compact[-1] == gate:
@@ -460,22 +499,35 @@ def _factored_schedule(
     return tuple(compact) if len(compact) <= limit else None
 
 
-def borrowed_rows_xor(
-    coefficients: Mapping[_Word, int], output: _Word, work: _Word, limit: int
+def _compact_rows(
+    raw: tuple[Instruction, ...], limit: int
 ) -> tuple[Instruction, ...] | None:
-    """Keep every clean slot for the carry windows on budget exhaustion."""
+    width = 1 + max((q for gate in raw for q in gate.wires), default=0)
+    gates = tuple(merge_self_inverse(CircuitIR(width, raw)).instructions)
+    return gates if len(gates) <= limit else None
+
+
+def borrowed_rows_xor(
+    coefficients: Mapping[_Word, int],
+    output: _Word,
+    work: _Word,
+    limit: int,
+    *,
+    fallback: bool = True,
+) -> tuple[Instruction, ...] | None:
+    """Reserve all scratch for carry windows and compare both orders on fallback."""
     rows = _columns(coefficients, len(output), ()).rows
     best = None
     # Padding can reduce CX at the expense of logical instructions.
     # Retain the original schedule whenever the alternative exceeds budget.
-    for adaptive in (False, True):
+    orders = (False, True) if fallback else (True,)
+    for adaptive in orders:
         columns = _Columns(rows, borrow_rows=True, adaptive_padding=adaptive)
         raw = _schedule(columns, output, work, 2 * limit)
         if raw is None:
             continue
-        width = 1 + max(q for gate in raw for q in gate.wires) if raw else 1
-        gates = tuple(merge_self_inverse(CircuitIR(width, raw)).instructions)
-        if len(gates) <= limit and (best is None or _cx_cost(gates) < _cx_cost(best)):
+        gates = _compact_rows(raw, limit)
+        if gates is not None and (best is None or _cx_cost(gates) < _cx_cost(best)):
             best = gates
     return best
 

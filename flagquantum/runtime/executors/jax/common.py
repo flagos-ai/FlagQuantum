@@ -2,19 +2,10 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Sequence
 from typing import Any
 
-
-def env_int(name: str, default: int = 0) -> int:
-    raw = os.environ.get(name)
-    if raw is None or raw == "":
-        return int(default)
-    try:
-        return int(raw)
-    except ValueError:
-        return int(default)
+from ..._env import env_int as env_int
 
 
 def communication_tier(

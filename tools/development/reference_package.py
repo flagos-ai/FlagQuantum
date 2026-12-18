@@ -126,8 +126,10 @@ class _PackageWalker:
                 self.seen.add(obj.canonical_path)
             elif preferred in MAJOR_CLASSES:
                 assert isinstance(obj, (griffe.Class, griffe.Alias))
+                page_obj = obj.final_target if obj.is_alias else obj
+                assert isinstance(page_obj, griffe.Class)
                 class_page = MajorClassPage(
-                    obj=obj,
+                    obj=page_obj,
                     section=".".join(parent.split(".")[:2]),
                     pref_path=preferred,
                 )

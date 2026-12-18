@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import os
+from .._env import first_env_int
 
 
 def resolve_local_world_size(world_size: int, *, subgroup: bool = False) -> int:
@@ -22,10 +22,10 @@ def resolve_local_world_size(world_size: int, *, subgroup: bool = False) -> int:
     world_size = max(1, int(world_size))
     if subgroup:
         return world_size
-    raw = os.environ.get("LOCAL_WORLD_SIZE") or os.environ.get("NPROC_PER_NODE")
-    if raw is None:
+    local_world_size = first_env_int("LOCAL_WORLD_SIZE", "NPROC_PER_NODE")
+    if local_world_size is None:
         return world_size
-    return max(1, min(world_size, int(raw)))
+    return max(1, min(world_size, local_world_size))
 
 
 def resolve_node_count(world_size: int, local_world_size: int) -> int:

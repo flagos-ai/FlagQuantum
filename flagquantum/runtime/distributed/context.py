@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import os
 import socket
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ import torch.distributed as dist
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.runtime.distributed import placement as _placement
 
+from .._env import env_int, first_env_int, optional_env_int
 from .flagos_runtime import activate_flagos_device, is_flagos_request
 from .identity import DistributedIdentity, build_distributed_identity
 
@@ -99,9 +99,9 @@ def _normalized_active_backend() -> str:
 
 
 def _resolve_node_rank(rank: int, local_world_size: int) -> int:
-    raw = os.environ.get("GROUP_RANK") or os.environ.get("NODE_RANK")
-    if raw is not None:
-        return max(0, int(raw))
+    node_rank = first_env_int("GROUP_RANK", "NODE_RANK")
+    if node_rank is not None:
+        return max(0, node_rank)
     return int(rank) // max(1, int(local_world_size))
 
 
@@ -176,12 +176,16 @@ def init_torch_distributed(
 
     if not dist.is_available():
         raise RuntimeError("torch.distributed is not available in this PyTorch build.")
-    env_world_size = int(os.environ.get("WORLD_SIZE", "1"))
-    env_rank = int(os.environ.get("RANK", "0"))
-    env_local_rank = int(os.environ.get("LOCAL_RANK", env_rank))
+    env_world_size = env_int("WORLD_SIZE", 1)
+    env_rank = env_int("RANK", 0)
+    env_local_rank = optional_env_int("LOCAL_RANK")
     world_size = int(world_size if world_size is not None else env_world_size)
     rank = int(rank if rank is not None else env_rank)
-    local_rank = int(local_rank if local_rank is not None else env_local_rank)
+    local_rank = int(
+        local_rank
+        if local_rank is not None
+        else env_local_rank if env_local_rank is not None else rank
+    )
     local_world_size = _placement.resolve_local_world_size(world_size)
     node_rank = _resolve_node_rank(rank, local_world_size)
     node_count = _placement.resolve_node_count(world_size, local_world_size)

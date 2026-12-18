@@ -17,6 +17,7 @@ class Factor:
     prepare: tuple[Instruction, ...]
     tails: tuple[tuple[_Word, int], ...]
     carry: int
+    original_square: dict[_Word, int] | None = None
 
 
 def _pair(x: int, y: int) -> _Word:
@@ -63,19 +64,21 @@ def _changes(form: _Form) -> Iterator[tuple[_Form, _Step]]:
                 yield ((u, v, square) if dst else (square, v, u)), (dst, m, k)
 
 
+def _product_count(f: _Form) -> int:
+    """Count triangular product tables, charging two for a full rectangle."""
+    return f[0].bit_count() + 2 * f[1].bit_count() + f[2].bit_count()
+
+
 def _plan(form: _Form) -> tuple[_Form, tuple[_Step, ...]]:
     """Compare up to two triangular changes by partial-product count."""
 
-    def cost(f: _Form) -> int:
-        return f[0].bit_count() + 2 * f[1].bit_count() + f[2].bit_count()
-
     best: tuple[_Form, tuple[_Step, ...]] = (form, ())
-    rank = (cost(form), 0, 0)
+    rank = (_product_count(form), 0, 0)
     for f, step in _changes(form):
         candidates: list[tuple[_Form, tuple[_Step, ...]]] = [(f, (step,))]
         candidates.extend((h, (step, t)) for h, t in _changes(f))
         for g, steps in candidates:
-            score = (cost(g), len(steps), sum(m + k for _, m, k in steps))
+            score = (_product_count(g), len(steps), sum(m + k for _, m, k in steps))
             if score < rank:
                 best = (g, steps)
                 rank = score
@@ -165,6 +168,7 @@ def factor_form(
     work: _Word,
     *,
     transform: bool = True,
+    split_square: bool = False,
 ) -> tuple[dict[_Word, int], Factor, _Word] | None:
     """Validate the entire coefficient map before using word-level identities."""
     if len(inputs) != 2 or min(map(len, inputs)) < 4 or len(work) < 2:
@@ -183,6 +187,15 @@ def factor_form(
         expected[()] = coefficients[()]
     if expected != coefficients:
         return None
+    tails = tuple(
+        (word, i)
+        for word, weight in ((x, d), (y, e))
+        for i in range(weight.bit_length())
+        if weight >> i & 1
+    )
+    constant = coefficients.get((), 0)
+    if split_square:
+        return _split_product(form, x, y, work, constant, tails)
     reduced, steps = _plan(form) if transform else (form, ())
     words = [x, y]
     transformed = _transform(words, steps, work)
@@ -190,11 +203,41 @@ def factor_form(
         return None
     spare, prepare = transformed
     terms = _expand(words[0], words[1], reduced)
-    terms[()] = coefficients.get((), 0)
-    tails = tuple(
-        (word, i)
-        for word, weight in ((x, d), (y, e))
-        for i in range(weight.bit_length())
-        if weight >> i & 1
-    )
+    terms[()] = constant
     return terms, Factor(prepare, tails, work[0]), spare
+
+
+def _split_product(
+    form: _Form,
+    x: _Word,
+    y: _Word,
+    work: _Word,
+    constant: int,
+    tails: tuple[tuple[_Word, int], ...],
+) -> tuple[dict[_Word, int], Factor, _Word] | None:
+    """Add c*y^2 first, then x*(b*y + a*x), or the mirrored form."""
+    a, b, c = form
+    if not (1 <= b <= 8 and a and c and len(x) == len(y) <= len(work)):
+        return None
+    # Leave the cheaper square in the original basis. Only try a second
+    # schedule when it removes partial products from the best single basis.
+    if c.bit_count() > a.bit_count():
+        x, y = y, x
+        a, c = c, a
+    if a > 8 or 2 + c.bit_count() >= _product_count(_plan(form)[0]):
+        return None
+    words = [x, y]
+    transformed = _transform(words, ((1, b, a),), work)
+    if transformed is None:
+        return None
+    spare, prepare = transformed
+    original = _expand(x, y, (0, 0, c))
+    original[()] = constant
+    # Keep each multiplier row together even after qubit permutation. The
+    # two words are disjoint, so each pair occurs exactly once.
+    terms: dict[_Word, int] = {
+        (flag, source): 1 << (i + j)
+        for i, flag in enumerate(x)
+        for j, source in enumerate(words[1])
+    }
+    return terms, Factor(prepare, tails, work[0], original), spare

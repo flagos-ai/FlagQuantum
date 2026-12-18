@@ -284,6 +284,37 @@ def test_alias_filters_preference_and_source_boundaries(
             )
 
 
+def test_alias_members_do_not_replace_resolved_page_objects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import griffe
+
+    from tools.development import reference_package as native
+
+    monkeypatch.setattr(native, "MAJOR_CLASSES", ["alias_docs.section.Circuit"])
+    root = griffe.Module("alias_docs", filepath=Path("alias_docs/__init__.py"))
+    section = griffe.Module(
+        "section",
+        filepath=Path("alias_docs/section.py"),
+        parent=root,
+    )
+    circuit = griffe.Class("Circuit", parent=section)
+    section.set_member("Circuit", circuit)
+    root.set_member("Circuit", griffe.Alias("Circuit", target=circuit))
+    root.set_member("section", section)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        pages, aliases, links = native.get_pages(root)
+
+    page = next(
+        page for page in pages if page.pref_path == "alias_docs.section.Circuit"
+    )
+    assert page.obj is circuit
+    assert aliases["alias_docs.Circuit"] == "alias_docs.section.Circuit"
+    assert links["alias_docs.section.Circuit"][0] is page
+
+
 @pytest.mark.parametrize("minimal", [False, True])
 def test_skip_policies_and_mutable_walker_state(
     source: Any, package: Path, monkeypatch: pytest.MonkeyPatch, minimal: bool
