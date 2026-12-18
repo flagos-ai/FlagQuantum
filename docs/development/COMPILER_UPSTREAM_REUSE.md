@@ -5,6 +5,20 @@ compiler must reuse useful upstream work while preserving FlagQuantum IR,
 dependency direction, layout contracts, and independent correctness checks.
 Naming a paper or a corresponding upstream pass is not evidence of a code port.
 
+## Distribution boundary
+
+Release wheels contain only the independent `flagquantum.compiler._rust`
+extension. The crate under `flagquantum/compiler/rust` owns the routing,
+optimization, synthesis, and feedback kernels used by the published compiler.
+The reference backend under `tools/reference/native_pipeline` and its vendored
+Qiskit sources remain in the source distribution for conformance testing, but
+they are not runtime package members and are disabled by default.
+
+Set `FQ_BUILD_UPSTREAM_COMPILER=1` only for an explicit reference build. This
+does not change the release artifact contract. The historical measurements
+below predate the standalone release boundary and do not qualify the current
+wheel.
+
 ## Native compiler integration in PR #1400
 
 ### December 9 local qualification
@@ -140,13 +154,13 @@ FlagQuantum owns CircuitIR semantics, wire order, layout, and readout mapping.
 The code in native_pipeline/src orchestrates the Rust compilation stages and
 converts circuit data internally. Applications use the FlagQuantum compiler API
 and CircuitIR throughout. The native path runs without either Python SDK.
-[Native pipeline](../../flagquantum/compiler/native_pipeline/src)
+[Native pipeline](../../tools/reference/native_pipeline/src)
 
 The build bundles selected Qiskit 2.6.2 Rust crates in vendor/qiskit. The pinned
 revision and NOTICE document their source and license. Adapted components,
 including SABRE routing and CZ-basis synthesis, retain source attribution.
-[Vendored sources](../../flagquantum/compiler/native_pipeline/vendor/qiskit)
-· [Pinned revision](../../flagquantum/compiler/native_pipeline/vendor/qiskit/UPSTREAM_REVISION)
+[Vendored sources](../../tools/reference/native_pipeline/vendor/qiskit)
+· [Pinned revision](../../tools/reference/native_pipeline/vendor/qiskit/UPSTREAM_REVISION)
 · [NOTICE](../../NOTICE)
 
 The following audit covers earlier changes and their validation. Its dependency
@@ -354,3 +368,391 @@ lower compilation time or parity with either upstream compiler. Those require
 separate unchanged SDKBench runs and prospective held-out tasks. In particular,
 source-CZ optimization and restored versus free final permutations remain
 separate comparison factors.
+
+### Bidirectional layout refinement
+
+The standalone SABRE kernel adapts the interaction projection and reversal in
+`crates/transpiler/src/passes/sabre/dag.rs` and the forward/backward loop in
+`layout.rs` from the pinned Qiskit 2.6.2 reference (IBM, Apache-2.0).
+The compact DAG keeps parallel dependencies and original group indices.
+Two forward/backward iterations update each placement before routing the
+complete word. For connected sparse targets of width 4–8 the candidate
+budget is one identity and two seeded shuffled starts, with duplicate refined
+layouts omitted. The search is skipped on words longer than 256 operations
+or with fewer than six excess CX over the estimated logical cost.
+Both endpoint permutations are synthesized. The incumbent is retained unless
+the scheduled candidate improves at least one of CX, depth and length without
+increasing the others. This is a bounded adaptation of layout search, without
+the reference runtime or a guarantee of identical placement.
+
+### Short products and layout search budget
+
+The standalone kernel applies the basis-cost criterion from Qiskit 2.6.2
+ConsolidateBlocks to runs with two or three logical CXs. It collects the
+wire-local runs from a verified named word before mapping, checks the full
+partition, and uses the existing Weyl screen and matrix-verified synthesis.
+Both orientations must save logical CXs to be eligible individually. Scalar
+corrections from phase gates and synthesis follow each emitted route.
+This optional pass preserves the public targetless IR and its replay records.
+For six to eight wires and at least 24 operations, skip the extra products
+when two orientation candidates are already available.
+
+Repeated forward/backward sweeps stop at a fixed placement because the same
+seed is reused. After adjacent cancellations, skip pulse refinement if every
+new layout exceeds the incumbent CX count by more than the width (twice the
+width on paths where linear windows can recover more gates). This heuristic
+can miss improvements. The final decision still compares all three scheduled
+costs and retains the incumbent on a tie.
+
+### Reusing routing decisions and moving pulses through SWAPs
+
+The exact restored search caches up to 32 shortest exchange plans per thread.
+The key includes ordered graph adjacency and the sequence of undirected
+interactions. Each hit checks the SWAP budget and rebuilds the events from
+the current directed operands and local operations. No angles or output
+words are cached. Closed SABRE trials on a single DAG skip seeds only if
+they reproduce every candidate index drawn by a prior search, including
+singleton choices. This keeps the first occurrence of each route.
+
+After selecting a physical word, the standalone compiler tries moving single
+wire pulses through complete CX(a,b), CX(b,a), CX(a,b) triples. Exchanging
+pending pulse lists preserves their wire order and scalar phase. All other CX
+boundaries flush their two slots. The normal cancellation and scheduling
+passes then run on each direction, with the existing three-cost acceptance
+rule. No new reference code or runtime dependencies are used.
+
+### Linear windows containing local pulses
+
+The independent physical-word pass now considers up to 16 consecutive gates
+on at most four neighboring slots of a path. It records the input Pauli
+string of each local pulse. For a prefix with binary map A, rows of A give
+the Z masks and rows of its inverse transpose give the X masks. A CX adds
+the control row into the target in A and performs the opposite update on
+the dual map. This handles RZ, X and SX without changing scalar phases.
+
+A breadth-first table supplies one shortest CX sequence for the final
+linear map on the path. The rewrite must replay all pulses in their original
+order, with identical masks and angles. If any mask is unavailable, the
+candidate is discarded. The pass tries both scheduling directions on the
+selected physical word, keeping only improvements with no regression in CX,
+depth or gate count. The greedy window choice and a single shortest witness
+do not ensure global optimality. Extra device edges can occur in the input.
+Output CXs of the replacement use only path edges. For small devices with
+extra edges the topology caches a spanning path or a failed search.
+
+### Alternative CX sequences in physical windows
+
+When the first shortest sequence cannot accommodate all local pulses,
+the independent compiler can traverse predecessor states from the final
+binary map. Each step uses a legal path edge and leaves enough budget for
+the remaining distance to identity. Match the last pending pulse at the
+latest position with its exact input Pauli string. Keep its original angle
+and reverse the scratch sequence only after a complete match.
+
+Try the shortest distance first. A second budget of two more CXs is allowed
+only if the replacement would still strictly reduce the window cost. Each
+attempt visits at most 32 states. For paths that close into a cycle, the
+compiler can also cut the cycle at a different, lightly used physical edge.
+Existing phase-preserving pulse merges run after successful rewrites. All
+candidates must pass the existing CX, depth and total gate comparison.
+This bounded search does not certify optimality.
+
+### Restored lookahead scheduling
+
+The standalone Rust router builds its logical lookahead only for a blocked
+front. Physical swaps rescore that same ordered horizon against the current
+layout until an operation runs. Successor storage preserves both dependencies
+when a pair shares two wires. The breadth-first traversal, 20-interaction
+limit, distance decay and lexicographic tie order are unchanged. Scratch
+storage belongs to one routing call and does not cache compiled circuits.
+
+### Restored level-two device optimization
+
+The automatic, fully restored RZ/SX/X/CX path adapts the level-two branch
+of `tools/reference/native_pipeline/src/pipeline.rs::optimize_with_synthesis`
+after route selection. The two-qubit analysis and replacement sequence
+follows Qiskit 2.6.2 `crates/transpiler/src/passes/two_qubit_peephole.rs`
+(IBM 2024, Apache-2.0). The implementation in `device_word.rs` uses local
+physical pulse blocks of at most 24 operations, the independent KAK kernel,
+CZ-to-CX lowering, and an absolute-phase witness on the translated block.
+It only admits a strict CX saving without increasing block size.
+
+Single-qubit folding, axis merging and commuting CX cancellation then run
+until depth and size stabilize or eight rounds finish. The scalar repair
+cost participates in that comparison. Each round may offer a scheduled
+candidate, with the original selected route retained unless CX count,
+depth and size are all nonincreasing and at least one improves. The pass
+is optional for up to eight wires and 512 pulses. These bounds, native
+basis, numerical checks and candidate rules differ from the general DAG
+pipeline. This does not port level three or control-flow transformations.
+
+### Restored placement and routing
+
+The independent restored level-two device path now also follows the
+direct-embedding / SABRE decision in the reference pipeline's
+`layout_for_level`. The interaction graph and unweighted feasibility
+test adapt Qiskit 2.6.2's `vf2/vf2_layout.rs` (IBM 2022, Apache-2.0).
+A local bounded frontier matcher tries up to 512 states and ranks
+embeddings by summed physical travel. Both boundary permutations are
+materialized. An embedding with no internal swaps can still be too
+expensive after those boundary swaps.
+
+The alternative uses two restoration-aware SABRE policies, trying reverse
+order when forward search yields no admitted candidate. Paths use parallel
+restoration and other connected graphs compare spanning-tree and cycle
+plans. After native lowering and cancellation, the surviving route also
+receives level-two device optimization before comparison to the incumbent.
+The branch is limited to symmetric, connected, noncomplete targets with
+3–8 wires, validated named words of at most 256 operations and an incumbent
+with at least four CXs. It does not implement calibrated VF2 scoring,
+unbounded matching or the full upstream trial budget.
+
+### Admission and pre-layout reduction of restored candidates
+
+The initial bounded search still screens raw routes. The intermediate
+CX-only cutoff after lowering has been removed. It could discard a
+restoration before scheduling and two-qubit synthesis removed its extra
+CXs. Candidate selection compares complete routes, including the cost of
+scalar repair, against the incumbent's CX count, depth and size.
+
+For the optional restored placement, the level-two initialization order
+in `tools/reference/native_pipeline/src/pipeline.rs` is also applied to
+the expanded logical word. The existing independent reduction pass removes
+zero rotations, cancels inverse pairs and merges commuting rotations.
+A changed word gets its own placement search. Unsupported reductions leave
+the initial candidate available. This handles a static subset of the
+reference pass and preserves the phase of a full turn. Identical physical
+event streams share one restoration within a trial pair. Small packed
+words use a directed edge table for commuting CX cancellation.
+
+Within one restored placement call, identical ordered pairs in the two
+logical words allow reuse of the embedding result and its return swaps.
+A failed embedding can also be reused. Routing and lowering still use the
+individual words.
+
+On complete graphs with 2 to 8 qubits and at most 256 named operations,
+the independent compiler also explores equivalent decompositions before
+two-qubit block synthesis. It exchanges the operands of all CZ, RXX and
+RYY gates together, then tries up to three individual RXX or RYY reversals.
+Directed CX gates keep their operands. Phase gates lowered to RZ contribute
+half the angle to the scalar. These bounded alternatives are a local search
+strategy, not an upstream pass. Selection includes scalar repair and requires
+non-increasing CX count, depth and total gate count with a strict improvement.
+
+The symmetric alternatives share an expansion within one invocation. Each
+symmetric gate records its actual output range. Reflecting this range updates
+both the operands and routing wires, including the outer RZ gates of RYY.
+The route and schedule are recomputed for each alternative. Level-two block
+synthesis can reuse a result (including its scalar or a failed attempt) only
+for the same ordered pair and byte-identical packed pulses in that invocation.
+
+For the static SABRE dependency order, disjoint ready gates have distinct
+first operands. A 64-bit ready set therefore gives the same ordered-wire
+priority as the reference heap for one- and two-wire gates up to 64 qubits.
+The heap remains available for larger widths and other arities. Duplicate
+dependencies across both wires of a pair are counted separately.
+
+For already adjacent closed routes, check the coupling graph before
+calculating distances. Each group can have at most two direct successors,
+one per wire. The compact schedule stores group membership in one linked
+index array and visits successors in reverse insertion order, matching
+the first SABRE trial. Classical dependencies retain the general DAG.
+
+For non-path restored placements, keep the first policy's random draws
+when both forward policies produce the same events. If no finalized
+placement improves the caller's limits, replay draws for the next eight
+seeds, including singleton draws. Select the earliest divergence, breaking
+ties by seed offset. At most one additional forward search runs, using the
+same distance matrix and the original cost limits. This local extension
+does not change the reference trial count or require a reference backend.
+
+The restored-placement retry owns the first forward trial's validated
+wire list, initial operations and dependency groups. Only the same word
+can consume this snapshot, with fresh random and layout state. Original
+and reduced words keep distinct snapshots.
+
+On a path, after the usual candidates fail the caller's limits, try a
+different odd-even restoration on the original routed events if it changes
+the swap sequence. Otherwise allow a reverse traversal if the selected
+word has not already been routed backwards. Only one fallback is considered.
+Both keep the input and output wire order and use the same final cost test.
+
+The level-two pulse loop keeps a bounded, invocation-local table of exact
+single-wire runs. Keys include all pulse tags and angle bits. A hit reuses
+the verified shorter recipe with its scalar adjustment, or the decision
+to keep the original run. Collisions replace entries after a full key
+comparison. Nothing is retained between compiler calls.
+
+The odd-start restoration reuses the first event buffer. Before changing
+the suffix it resets the inserted SWAP operands to SABRE order, so the
+second orientation pass starts from the same events as a fresh copy.
+Small-device scoring and RZ motion use inline storage up to eight wires.
+
+For local device blocks, the standalone compiler passes Weyl factors directly
+to the Rust CX template and Euler emitter. The emitter reconstructs the pulse
+product using the device basis and returns its phase only after a matrix check.
+Rejected candidates retain the existing IR synthesis path. The independent
+IR comparison tests cover zero through three CX gates.
+
+The standalone path router also tries a bounded reverse search when restored
+placement has not improved the incumbent. It enumerates meeting edges for
+each pair in reverse source order, tracking parallel swap depth and inversion
+count in path coordinates. It keeps eight distinct permutations and lowers
+up to three routes. The heuristic only selects candidates. Acceptance uses
+the final CX count, depth and gate count including scalar repair. This
+search is local to FlagQuantum and does not require the reference backend.
+
+For an automatically placed, full-width level-two word on up to eight
+wires, the independent decoder may combine scalar repair with an existing
+RZ. A reverse scan tracks the output Z string of each wire through CX and
+RZ. A non-diagonal local gate invalidates that wire's image. Only a known
+single-wire image with a free output layer qualifies. The decoder subtracts
+twice the scalar angle from the original RZ and appends the corresponding
+phase gate on the output wire. The native prefix stays in the device basis.
+The same test can admit a restored candidate that otherwise exceeds the
+size limit by one gate. Unfolded and folded routes have separate cache keys.
+
+The standalone scheduler ranks device pulses by the longest remaining
+chain of conflicting axes. CX controls use the Z axis and targets use the
+X axis. Equal axes may commute but still require separate time slots.
+Both traversal orders are compared with the incumbent after accounting
+for scalar repair on the resulting suffix. The placement search can also
+reschedule a rejected CX reduction whose depth exceeded the limit.
+The linear window reducer keeps sixteen future suffix costs plus the
+current cost and reconstructs only improving segments. Forward and reflected placement
+can share a layout when both the physical adjacency and logical interaction
+masks match. This lookup keeps two entries per worker, including failed
+matches. Routing events still use the current directed operands.
+
+Each worker retains at most 128 two-wire synthesis entries (24 packed
+pulses each) and 32 single-wire runs (64 pulses each) across compilations.
+Keys include exact pulse tags and angle bits. Pair keys also include width
+and physical endpoints. Negative synthesis results are reusable. Individual
+entries are discarded on replacement or worker exit. Every device word
+still passes its own validation and final phase-aware scoring. The CX
+reduction screen and CZ synthesis also share the last non-fused Weyl
+factorization by exact complex matrix bits, isolated from IR conventions.
+
+The bidirectional adapter may reverse all three CX directions of a SWAP
+after scheduling. Each triple must be consecutive on both endpoints, even
+when unrelated wires have intervening gates. Triples never overlap. The
+adapter tries one simultaneous reversal, plus each individual reversal
+when there are exactly two triples. Each trial runs commutative cancellation
+and critical-path scheduling and includes the new phase tail in its cost.
+The ordinary scheduler retains the original directions. Both paths share
+the scoring implementation in the independent Rust final_schedule module.
+
+The target-independent canonicalization and block passes reuse the input
+CircuitIR when no edit occurs. Cancellation and rotation merging strictly
+reduce the instruction count on every edit. The numerical folds track
+actual replacements, including any that preserve length. No equality
+comparison reads tensor values and no decision survives the pass. A later
+compile checks the current angle and gradient state again.
+
+The standalone final scheduler also handles CX cancellation across a
+linear network. This is a local extension of commutative cancellation.
+Write the pending gate as (I + Z)/2 + (I - Z)X/2, with Z on its control
+and X on its target. Under conjugation by CX(a,b), a Z string containing
+b toggles a, and an X string containing a toggles b. Both updates retain
+the sign. An RZ must miss the X string and SX or X must miss the Z string.
+A matching physical CX cancels exactly when both strings are singletons
+on its ordered endpoints. No intermediate string is emitted as a gate.
+
+The scan uses disjoint spans of at most 24 following gates, then rescans
+accepted schedules up to a total of three rounds. Every round checks
+depth and size with the scalar repair included. The scheduler validates
+the input wire range before using eight-bit masks.
+
+The same bounded conjugation scan transports one local generator after
+CX cancellation. For RZ the mask follows Z, while X and SX follow X.
+A pulse on the other axis stops the scan when its wire intersects the
+mask. A fold requires a single matching wire and opcode. Two SX gates
+give X, two X gates cancel, and two bounded RZ angles add without any
+modulo reduction. In particular, a sum of 2 pi retains the minus sign.
+
+The scheduler tries forward and backward folds and revisits forward
+folds after an accepted backward change. When the route contains a
+SWAP triple it can also move a pulse to the first different wire where
+its generator becomes local again. This works through partially
+overlapping restoration steps. Each candidate returns to chronological
+order before scheduling and comparison of all three emitted costs.
+
+The critical-path scheduler assigns gates directly from rank buckets to
+idle layers. Both scheduling paths share the same axis and occupancy
+rules. The critical path uses the validated 512-gate bound for its local
+arrays. Each link is reused only after its successor has been read. The
+emitter preserves within-layer ties in both directions. The same wire
+depths serve the schedule score and scalar repair search. Backward pulse
+scans index the original word and allocate output only on a match.
+
+For a restored full-width identity layout, the compiler keeps the
+validated source template separate from the decoded instruction tuple
+until the final phase correction and placement metadata are available.
+Physical passes and artifact legalization materialize their input before
+use. The ordinary output still uses CircuitIR construction and validation.
+Small concrete undirected maps with no slot remapping prepare a frozen
+set of legal ordered edges. Directed and remapped targets keep their own
+edge checks. No decoded instruction or mutable output mapping is cached.
+
+For closed, phase-foldable routes with identity boundary layouts, a
+restored placement with fewer CX gates can miss a depth or size limit
+before final scheduling. The adapter preserves the ordinary winner and
+reconsiders this placement after scheduling, counting the emitted phase
+tail on both sides. Acceptance requires a strict improvement with no
+increase in CX count, depth or size.
+
+A path with at most 32 source operations permits one transposed
+placement trial during this retry. With a forward placement the search
+is limited to four wires. If no forward placement was available,
+the trial is limited to routes exceeding two CX gates per source operation.
+The local implementation transposes the logical word before placement.
+RY negates its angle, U3 negates theta and exchanges phi and lambda, and
+an odd number of Y gates contributes a scalar pi. Unknown operations
+decline the trial. Every gate in the packed output basis is symmetric,
+so reversing that word transposes it back without conjugating the scalar.
+Only an identity final mapping is eligible.
+
+When a rejected forward placement is available, schedule it before
+budgeting a transposed retry. Each CX occupies two wire slots and each
+single-wire operation occupies one. The final score includes the scalar
+repair, so the occupied slot count is the emitted size plus the CX count.
+For a nonempty schedule on at most four wires, keep the extra search
+below 32 emitted CX gates. At or above 32 CX gates, run it only when
+at least one third of the slots are idle. This heuristic can miss a
+better route on an unseen circuit. It does not change admission of a
+forward result or the separate fallback for missing forward placements.
+
+The standalone final schedule also projects the packed word onto
+three- and four-wire sections of a physical path. Disjoint operations
+keep their relative order outside the projection. Every CX crossing a
+section boundary closes the current segment. This lets the existing
+bounded parity synthesis see interactions separated by spectator gates.
+Each replacement reproduces the linear map and the ordered Pauli masks
+of local pulses. The pass reschedules the result and accepts a strict
+improvement only if the emitted CX count, depth and size, including
+scalar repair, are all no worse. The original layout stays fixed.
+
+Critical scheduling uses the incumbent emitted depth to bound both
+directions before materializing a reordered word. Each occupied layer
+after the first has a dependency or a wire conflict with the previous
+layer. That chain remains present in either output order. Reordering
+preserves the CX count and the uncorrected gate count. With scalar
+repair, an equal-depth trial remains eligible if it could replace a
+two-gate tail with a single gate. All surviving trials still use the
+full emitted cost, including the actual phase folding site.
+
+On sparse devices the standalone adapter can reconsider an automatically
+placed, fully restored word by reversing the operands of CZ, RXX and
+RYY before expansion. These matrices are invariant under exchange of
+their two wires. The directed decompositions can take different routes.
+The search keeps the original placement ceiling, then compares the
+scheduled result with the final incumbent including scalar repair. Both
+outputs must have identity layout. Ties keep the incumbent.
+
+This optional search covers four to six wires and at most 25 operations.
+It requires at least two symmetric operations and four more emitted CXs
+than the logical estimate (two per RXX or RYY and one per other pair).
+Above four wires it skips ceilings exceeding twice the input length.
+On four-wire paths with a ceiling of at least 32 it uses the bounded
+meeting frontier directly. Otherwise it runs placement without replay or
+additional fallback trials. These heuristics can miss improvements.
