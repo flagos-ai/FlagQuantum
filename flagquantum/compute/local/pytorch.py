@@ -352,6 +352,33 @@ _CUDA_GRAPH_PAGEABLE_COPY = (
 )
 
 
+def cuda_device_count() -> int:
+    return int(torch.cuda.device_count())
+
+
+def cuda_current_device() -> int:
+    return int(torch.cuda.current_device())
+
+
+def cuda_set_device(device: torch.device | int) -> None:
+    torch.cuda.set_device(device)
+
+
+@contextmanager
+def cuda_device(device: torch.device | int) -> Iterator[None]:
+    with torch.cuda.device(device):
+        yield
+
+
+def cuda_synchronize(device: torch.device | int) -> None:
+    torch.cuda.synchronize(device)
+
+
+def cuda_device_capability(device: torch.device | int) -> tuple[int, int]:
+    major, minor = torch.cuda.get_device_capability(device)
+    return int(major), int(minor)
+
+
 def _can_prepare_cuda(index: int) -> bool:
     return (
         not torch.cuda.memory_reserved(index)
@@ -443,7 +470,9 @@ def cuda_warmup_stream(stream: CUDAStream) -> Iterator[None]:
         yield
 
 
-def cuda_current_stream(device: torch.device) -> torch.cuda.Stream:
+def cuda_current_stream(device: torch.device | None = None) -> torch.cuda.Stream:
+    if device is None:
+        return torch.cuda.current_stream()
     return torch.cuda.current_stream(device)
 
 

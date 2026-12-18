@@ -1,6 +1,9 @@
 // FlagQuantum's private CPython bridge to the pinned Stim measurement sampler.
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
+#include "frame_bridge.h"
+#include <cstdio>
+#include <vector>
 
 #include <algorithm>
 #include <cstring>
@@ -1089,7 +1092,115 @@ PyObject *write_dem(PyObject *, PyObject *args) {
     }
 }
 
+constexpr char plan_name[] = "flagquantum.stim.rounds.v1";
+
+struct FramePlan {
+    std::vector<stim::Circuit> rounds;
+    std::vector<stim::CircuitStats> stats;
+    size_t detectors = 0;
+    size_t observables = 0;
+    uint32_t lookback = 0;
+};
+using PlanPtr = std::shared_ptr<const FramePlan>;
+
+struct LiveFrame {
+    PlanPtr plan;
+    stim::FrameSimulator<width> sim;
+    fq_frame::Cursor cursor;
+    char error[256]{};
+
+    LiveFrame(PlanPtr source, size_t shots, uint64_t seed)
+        : plan(std::move(source)),
+          sim({}, stim::FrameSimulatorMode::STORE_EVERYTHING_TO_MEMORY, shots,
+              std::mt19937_64(seed ^ stim::INTENTIONAL_VERSION_SEED_INCOMPATIBILITY)),
+          cursor{this, step, shots, plan->rounds.size(), plan->detectors, plan->observables} {
+        sim.m_record.max_lookback = plan->lookback;
+        sim.reset_all();
+    }
+
+    static const char* step(void* state, size_t index, const fq_frame::Fault* faults,
+                            size_t count, fq_frame::Rows& rows) noexcept {
+        auto& self = *static_cast<LiveFrame*>(state);
+        try {
+            auto& sim = self.sim;
+            sim.det_record.clear();
+            sim.ensure_safe_to_do_circuit_with_stats(self.plan->stats.at(index));
+            sim.do_circuit(self.plan->rounds[index]);
+            // Apply faults after the extraction tick, in the original order.
+            for (size_t i = 0; i < count; ++i) {
+                stim::Circuit fault;
+                fault.safe_append_ua(std::string(1, faults[i].axis) + "_ERROR", {faults[i].qubit}, 1);
+                sim.safe_do_circuit(fault);
+            }
+            if (sim.m_record.max_lookback) {
+                sim.m_record.mark_all_as_written();
+            } else {
+                sim.m_record.clear();
+            }
+            rows = {sim.det_record.storage.data.u8, sim.obs_record.data.u8, sim.det_record.stored,
+                    sim.det_record.storage.num_minor_u8_padded(), sim.obs_record.num_minor_u8_padded()};
+            return nullptr;
+        } catch (const std::exception& e) {
+            std::snprintf(self.error, sizeof(self.error), "%s", e.what());
+            return self.error;
+        } catch (...) {
+            return "Unexpected Stim frame failure.";
+        }
+    }
+};
+
+PyObject* prepare_rounds(PyObject*, PyObject* args) {
+    PyObject* fragments;
+    if (!PyArg_ParseTuple(args, "O!", &PyTuple_Type, &fragments)) return nullptr;
+    try {
+        auto plan = std::make_shared<FramePlan>();
+        for (Py_ssize_t i = 0; i < PyTuple_Size(fragments); ++i) {
+            Py_ssize_t size;
+            auto text = PyUnicode_AsUTF8AndSize(PyTuple_GetItem(fragments, i), &size);
+            if (!text) return nullptr;
+            plan->rounds.emplace_back(std::string_view(text, size));
+            auto stats = plan->rounds.back().compute_stats();
+            plan->stats.push_back(stats);
+            plan->detectors = checked_add(plan->detectors, stats.num_detectors);
+            plan->observables = std::max<size_t>(plan->observables, stats.num_observables);
+            plan->lookback = std::max(plan->lookback, stats.max_lookback);
+        }
+        auto owner = std::make_unique<PlanPtr>(std::move(plan));
+        auto result = PyCapsule_New(owner.get(), plan_name, [](PyObject* obj) {
+            delete static_cast<PlanPtr*>(PyCapsule_GetPointer(obj, plan_name));
+        });
+        if (result) owner.release();
+        return result;
+    } catch (const std::exception& e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
+PyObject* start_frame(PyObject*, PyObject* args) {
+    PyObject *capsule, *seed;
+    Py_ssize_t shots;
+    if (!PyArg_ParseTuple(args, "OnO", &capsule, &shots, &seed)) return nullptr;
+    auto plan = static_cast<PlanPtr*>(PyCapsule_GetPointer(capsule, plan_name));
+    if (!plan) return nullptr;
+    auto value = PyLong_AsUnsignedLongLong(seed);
+    if (PyErr_Occurred()) return nullptr;
+    if (shots < 1) return PyErr_Format(PyExc_ValueError, "Expected positive shot count.");
+    try {
+        auto live = std::make_unique<LiveFrame>(*plan, shots, value);
+        auto result = PyCapsule_New(&live->cursor, fq_frame::capsule, [](PyObject* obj) {
+            auto cursor = static_cast<fq_frame::Cursor*>(PyCapsule_GetPointer(obj, fq_frame::capsule));
+            delete static_cast<LiveFrame*>(cursor->state);
+        });
+        if (result) live.release();
+        return result;
+    } catch (const std::exception& e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
 PyMethodDef methods[] = {
+    {"prepare_rounds", prepare_rounds, METH_VARARGS, nullptr},
+    {"start_frame", start_frame, METH_VARARGS, nullptr},
     {"prepare_dem", prepare_dem, METH_VARARGS, nullptr},
     {"sample_dem", sample_dem, METH_VARARGS, nullptr},
     {"write_dem", write_dem, METH_VARARGS, nullptr},

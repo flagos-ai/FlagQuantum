@@ -1,0 +1,431 @@
+# An ideal encoded CNOT and a missed readout error
+
+Run these commands from a source checkout with the Stim extra and pytest.
+The [example](../../examples/qec/encoded_surgery.py) uses FlagQuantum code
+definitions and the QEC sampler with Stim 1.16 projective measurements.
+It is a local CPU reference (single_device_fast_path). It adds no SDK API.
+
+```sh
+python -m examples.qec.encoded_surgery
+python -m pytest -q tests/qec/test_encoded_surgery.py
+```
+
+The input is logical plus on control and logical zero on target.
+After CNOT, both Bell stabilizers have expectation +1. The sampler reports
+flips relative to its noiseless reference. The independent tableau check
+fixes the absolute signs.
+
+| Auxiliary Z readout | Shots | Final detector events | ZZ flips | XX flips |
+|---|---:|---:|---:|---:|
+| Ideal | 64 | 0 | 0 | 0 |
+| Always inverted | 64 | 0 | 64 | 0 |
+
+An inverted readout changes a logical X correction. It commutes with all
+output code checks and reverses the Bell ZZ sign. Every shot is retained.
+This deterministic counterexample rules out a single-fault tolerance claim.
+It does not estimate an error rate.
+
+## More encoded surgery guides
+
+- [Compile Clifford+T programs and run SDK examples](ENCODED_SURGERY_PROGRAMS.md)
+- [Benchmark algorithms, choose resources and export plans](ENCODED_SURGERY_PLANNING.md)
+- [Execute timed plans and sample logical errors](ENCODED_SURGERY_EXECUTION.md)
+- [Stratify faults and select CPU or accelerator backends](ENCODED_SURGERY_SAMPLING.md)
+- [Certify low orders, allocate shots and resume estimates](ENCODED_SURGERY_CERTIFICATION.md)
+- [Schedule factories and model decoder deadlines](ENCODED_SURGERY_FACTORIES.md)
+- [Stream detector records and replay native windows](ENCODED_SURGERY_REPLAY.md)
+- [Reuse compiled histories and manage disk caches](ENCODED_SURGERY_CACHES.md)
+
+## Protocol and record order
+
+Each distance-three patch uses local index 3y+x. Control, auxiliary plus and
+target start at offsets 0, 9 and 18. The logical Z representative is the
+first row and logical X is the first column. Qubits 27 through 29 form a
+reusable bridge. These 30 wires exclude any check extraction ancillas.
+Initialization uses ideal stabilizer states.
+
+For ZZ, stack patch A over patch B, initialize the bridge in plus, and
+project four commuting Z products. The subscripts below are local indices.
+
+| Record | A | Bridge | B |
+|---|---|---|---|
+| 0 | 6,7 | 0,1 | |
+| 1 | 8 | 2 | |
+| 2 | | 0 | 0 |
+| 3 | | 1,2 | 1,2 |
+
+Multiplying the four checks cancels every bridge factor and gives the
+bottom Z row of A times the top Z row of B. These represent logical ZZ
+on the code space. Bit 1 denotes eigenvalue minus one. XOR the four bits
+to obtain parity. Equal computational inputs give zero, unequal inputs
+give one. Individual seam bits carry additional random gauge outcomes.
+
+Split by reading the bridge in X order 0,1,2, giving bits u,v,w. Apply Z
+on A8 for v XOR w and on B1,B2 for u XOR v. These clear the two truncated
+X check signs. Apply logical Z on B for u to restore the conjugate logical
+correlation through bridge column zero. XX exchanges X and Z and rotates
+each patch by (x,y) to (2-y,x). Reset the bridge before reuse.
+
+For CNOT measure ZZ on control and auxiliary (p), then XX on auxiliary
+and target (q), then auxiliary logical Z (r). In the 15-bit record p uses
+bits 0–3, q uses 7–10 and r uses 14. Apply target X for p XOR r and control
+Z for q. All corrections are applied immediately. No pending frame survives.
+
+## Verification boundary
+
+The [tests](../../tests/qec/test_encoded_surgery.py) exhaust 128 outcomes
+for each complementary input (++ for ZZ and 00 for XX). Each next bit is
+unbiased given its predecessors. Each branch therefore has weight 1/128.
+Tests check both patches and the conjugate correlation after the split.
+A separate test entangles the two inputs with reference qubits and checks
+the four CNOT Pauli images over 96 samples covering all eight logical
+feedback triples. This is sampled coverage of the composed gate.
+
+The example rejects overlapping or unknown patch offsets, unsupported
+bases and unknown input labels. Only the fixed distance-three layout is
+implemented. There is no circuit-level syndrome schedule, repeated noisy
+extraction, time-boundary decoding, magic-state injection or hardware run.
+
+## Correcting isolated readout flips
+
+Run `python -m examples.qec.surgery_readout` with Stim and the compiled
+Sparse Blossom extension. This second example retains ideal projections
+and gates. Each of the 15 measurements is repeated three times before
+moving to the next observable. These 45 results yield 30 temporal detectors.
+No shot is discarded. The original single-readout example remains available.
+
+For outcomes a,b,c the detector pair is (a XOR b, b XOR c). In the live
+tableau simulation only 01 flips the last bit before conditional gates,
+equivalent to majority vote. The last auxiliary readout occupies slots
+42 through 44. A flip anywhere in that triple is corrected. Two flips
+produce the wrong majority. Three flips evade both temporal checks.
+Tests inject one fault at each of the 45 locations, check its exact detector
+pattern and verify both output patches and all four reference correlations.
+
+The offline experiment uses the last raw bit for each conditional operation.
+Sparse Blossom predicts the final Bell observable flips from the temporal
+detectors on those same shots. This corrects the reported observables only.
+With independent 1% record flips, seed 42, Stim 1.16 and one batch of 10,000
+shots, 1,045 shots had either Bell parity wrong before matching and 35 after.
+Counts can vary with the sampler version and batch partition. These are
+observations for the stated noise model. Neither experiment protects against
+faulty gates, data errors or correlated measurement failures.
+
+## Gate-level extraction and space-time decoding
+
+From a checkout with the Stim extra, choose a new output path and run
+
+```sh
+python -m examples.qec.surgery_extraction --faults surgery-faults.csv
+```
+
+The CSV is optional. The example uses a local CPU. It expands the eight
+seam products and the final auxiliary Z product in the three-readout
+schedule. Every Z product resets ancilla 32 to zero, applies data-to-ancilla
+CNOTs and measures Z. Every X product prepares plus, reverses those CNOTs
+and measures X. The split bridge measurements stay direct. Feedback uses
+the last raw readout of each triple. There is no online majority vote in
+this experiment.
+
+Three sequential rounds of output checks follow the surgery. D0 through
+D29 compare the repeated surgery measurements. D30 through D45 compare the
+first 16 output checks with the expected positive stabilizers, first on
+control then target. The next two sets of 16 compare each check with the
+same check one round earlier. Each extraction CNOT carries an independent
+two-qubit depolarizing channel of total probability 0.001. The 81 surgery
+and 144 output-check gates are the only noisy locations. Preparation,
+reset, single-qubit measurements, classical control, corrections and the
+terminal joint Bell measurements are ideal. There is no idle noise.
+
+Up to four detectors can fire from one fault. The example uses strict
+Stim detector error model conversion and FlagQuantum BP with ordered
+statistics (BP-OSD) to retain these correlations. The decoder only sees
+detector indices and the model. Repeated syndromes reuse a prediction.
+It corrects reported Bell parities offline. A failure means either parity
+differs from the expected Bell pair. No shots are discarded.
+
+| Population | Raw failures | Silent raw failures | Corrected | Newly wrong | Residual |
+|---|---:|---:|---:|---:|---:|
+| All 3,375 single gate faults | 1,296 | 160 | 808 | 163 | 651 |
+| 10,000 independent-noise shots | 778 | 100 | 461 | 104 | 421 |
+
+These local results used Stim 1.16 and seed 42 for one batch. The first
+row enumerates each nonidentity Pauli pair once per gate, with all other
+noise disabled. The second allows zero or multiple faults per shot.
+Silent failures are included in raw failures. Residual equals raw minus
+corrected plus newly wrong. Neither row estimates general CNOT fidelity.
+
+Gate indices are zero-based in extraction order. The CSV lists Pauli
+letters in control-target order. For instance, lane 41 applies Z on
+bridge 27 immediately after its interaction with ancilla 32 at gate 2.
+It reverses XX with no detector event. Of the 160 silent faults, 106
+occur during surgery and 54 during the last output round. Further work
+should check complementary stabilizers during the merge and close the
+final measurement boundary. Changing the decoder alone cannot distinguish
+these events from a clean shot.
+
+Tests verify the noiseless CNOT on entangled references, replay 90 fault
+locations and Pauli combinations using independent explicit error circuits,
+and check detector indices across time and between surgery and output.
+
+## Flagged merge and closed readout boundaries
+
+Run the follow-up with a fresh optional CSV path.
+
+```sh
+python -m examples.qec.surgery_boundary --faults flagged-faults.csv
+python -m pytest -q tests/qec/test_encoded_surgery.py
+```
+
+The earlier experiment remains a reproducible counterexample. This variant
+changes the schedule, terminal measurement and decoder together.
+
+* In each of three cycles per merge, measure the four seam products and
+  both patches' 16 checks. Compare seam outcomes across cycles. Extend the
+  two complementary checks that terminate at the seam onto the adjacent
+  bridge pairs. Their positive input signs persist throughout the merge.
+* For each weight-four product, bracket the middle two interactions with
+  two CNOTs between syndrome ancilla 32 and flag 33. For a Z check, the
+  flag starts in plus, controls both CNOTs and is measured in X. The dual
+  check exchanges bases and direction. The flag reports propagation from
+  the syndrome ancilla that could otherwise resemble a different data fault.
+* Check the auxiliary patch before measuring logical Z. Measure all nine
+  auxiliary data wires in Z after the three parity readings. Check its Z
+  stabilizers and compare the logical row with the last reported parity.
+* After three output rounds, apply nine transversal CNOTs, then measure
+  control in X and target in Z. Compute eight terminal check parities
+  and the two logical correlations from the 18 outcomes. This consumes
+  both blocks. It does not deliver a corrected quantum state for reuse.
+
+Every one of the 770 extraction, flag and terminal CNOTs has an independent
+two-qubit depolarizing channel of probability 0.001. Initial encoding,
+reset, measurement, idle time and classical feedback are ideal. This is
+a local CPU experiment. The previous schedule had 225 noisy CNOTs.
+
+### Verification and limits
+
+The lookup table comes from FlagQuantum's strict detector error model
+conversion. The fault sweep separately propagates the 15 nonidentity
+Pauli pairs at every gate using Stim's flip simulator. Unknown signatures
+leave the raw bits unchanged and count toward the denominator. The optional
+second pass tries unordered pairs of independent mechanisms for unmatched
+signatures, summing products of probability odds per predicted frame.
+It prefers the smaller frame mask on ties. This bounded decoder can
+miscorrect multiple faults that imitate simpler ones.
+
+| Population | Raw Bell failures | Residual | Unmatched |
+|---|---:|---:|---:|
+| 11,550 single faults | 3,192 | 0 | 0 |
+| 10,000 shots, single signatures | 1,865 | 827 | 1,685 |
+| Same shots, add pair search | 1,865 | 231 | 369 |
+
+The sampled rows use Stim 1.16, seed 42 and one batch. Pair search
+corrected 1,639 failures and introduced five. These are observations for
+the whole configuration. They do not isolate the effect of any one change.
+
+The test maps the original gate order by seam axis, check, cycle and
+interaction order, then checks both operands against all 225 original
+locations. All 160 formerly silent cases produced detector events. Of
+these, 146 required a Bell correction and 14 preserved both parities.
+For a separate channel diagnostic, two independent references replace
+the Bell input. Ideal final checks and four joint Pauli observables
+replace destructive readout. All 11,415 single faults on the remaining
+761 noisy CNOTs have the predicted observable flips. The diagnostic
+does not test noisy reference preparation or arbitrary hardware faults.
+
+## Chaining logical CNOTs without measuring the data
+
+Run `python -m examples.qec.surgery_sequence` to swap logical plus and
+logical zero. The fixed distance-three example appends CNOTs with control
+blocks 0, 1 and 0. The second operation exchanges the wire labels of the
+two patches and assumes both connectivities are available. No layout or
+routing cost is included. Neither data block is reset or directly read
+between gates.
+
+Each operation prepares auxiliary wires 9 through 17 in plus, projects
+the four Z checks, clears each negative sign with a corner X and verifies
+all eight checks. Split corrections stay immediate. Logical byproducts
+remain as parity expressions over absolute measurement indices. Given
+control c, target t, ZZ parity p, XX parity q and auxiliary result r, update
+
+```text
+X[t] ^= X[c] ^ p ^ r
+Z[c] ^= Z[t] ^ q
+```
+
+Other frame bits are unchanged. This rule is for CNOT. It cannot carry
+a Pauli correction unchanged through a non-Clifford operation.
+
+The noiseless demonstration applies pending corrections once after the
+third gate and checks both output signs without measuring the data.
+The noisy experiment instead measures block 0 in Z and block 1 in X
+and XORs the appropriate frame bits into the observables. These are
+separate runs. Syndrome decoding corrects terminal results offline.
+No inter-gate hardware decoder or real-time recovery is assumed.
+
+### Checks and observed limits
+
+Tests compare six successive prefixes against independent ideal Pauli
+propagation on entangled references. Two single-fault sweeps cover the
+same 2,427 noisy CNOTs, including the repeated auxiliary preparation.
+Each uses all 36,405 nonidentity gate and Pauli combinations. One reads
+the two output signs, the other uses ideal terminal stabilizer checks
+and four reference correlations. For both boundaries every single fault
+has a known signature and the predicted observable flips agree with
+the simulated flips. This verifies the stated observations under the
+restricted CNOT noise model. It does not certify hardware fault tolerance.
+
+With seed 42 and Stim 1.16, the same 2,000 shots at independent CNOT
+depolarization probability 0.001 produced 665 incorrect raw outputs.
+One or both measured logical signs counted as a single failure per shot.
+
+| Offline search | Corrected | Newly wrong | Unmatched | Residual |
+|---|---:|---:|---:|---:|
+| Up to two mechanisms globally | 276 | 3 | 770 | 392 |
+| Also try separate connected groups | 570 | 6 | 150 | 101 |
+
+For previously unmatched syndromes, connect active detectors sharing
+a model mechanism. Try the same bounded search within each connected
+component, then XOR the predictions. If any component fails to match,
+keep the whole raw result. Every shot counts. Inactive detectors can
+hide cancellations between faults, so this grouping is a heuristic.
+Preparation of the initial data, resets, measurements, single-qubit
+feedback and idling remain ideal. Results depend on sampler version,
+noise assumptions and batch size.
+
+## Logical T injection with a resolved Pauli frame
+
+Run the following from the checkout with Stim and PyTorch.
+
+```sh
+python -m examples.qec.surgery_injection
+python -m pytest -q tests/qec/test_surgery_injection.py
+```
+
+This local CPU example consumes one logical resource vector
+`|A> = (|0> + exp(i pi/4)|1>)/sqrt(2)` per injection. It assumes the
+resource is available. No physical factory, encoding of a noisy resource
+or distillation circuit is simulated.
+
+### Recovering the conditional operators
+
+The data and resource code blocks each start entangled with a reference.
+Stim executes a sampled ideal Clifford surgery CNOT with the data as
+control. The example retains both possible raw logical Z readouts of the
+resource and checks the parity against the nine measured data wires.
+It samples the internal surgery records, so the two reported branches
+cover the final logical measurement for that trajectory.
+
+The physical input convention is X^x Z^z times the logical data state.
+Resolve the incoming frame against the preceding measurement log. Let a
+be the new target X byproduct and b the new control Z byproduct from the
+CNOT, computed without the incoming frame. All sums below are XOR.
+
+```text
+m       = raw XOR a
+apply S = m XOR x
+x_out   = x
+z_out   = z XOR b XOR (x AND NOT m)
+```
+
+The default conditional S consumes a checked Y resource as described below.
+The direct reference path computes the first row's Z parity onto wire 2,
+applies S there, then reverses the parity gates. For x=1 and m=0 the
+identity S T = Z T-dagger accounts for the extra outgoing Z. The output
+code checks must all retain positive sign.
+
+For each raw outcome the remaining logical data and two references
+define a three-qubit Choi state. All 64 Pauli expectations reconstruct
+its density matrix. The code checks purity and extracts a vector with
+one common phase. PyTorch contracts the resource leg with the supplied
+complex amplitudes, preserving the relative phase of the input columns.
+The factor sqrt(2) accounts for two normalized Bell pairs and the
+one-half probability of the projected Choi branch. The resulting map K
+retains its weight. For input v the branch probability is ||K v||^2.
+No branch is discarded, including zero-weight outcomes for other inputs.
+
+### Verification boundary
+
+The tests check all four incoming frames and both raw outcomes against
+the full T matrix up to a common phase per branch. For the ideal resource
+each corrected operator has K-dagger K = I/2. Two physical branch maps
+compose to S/2 after resolving only the outer frames. A separate test
+uses the recorded SWAP frame. The transfer between these experiments is
+at the logical operator level. Stim does not propagate a physical magic
+state through a non-Clifford statevector circuit.
+
+Two negative controls expose the limits. A logical Z on the resource
+changes the output to Z T. On the direct path a Z on wire 2 just after S
+propagates through uncomputation to Z0 Z1 Z2, a logical Z invisible to
+the output checks. The ideal injection is therefore a correctness
+reference. The preceding CNOT single-fault results do not extend to T.
+
+## Verified conditional S and noisy 15-to-1 resources
+
+Run the two CPU examples from the source checkout with Stim and PyTorch.
+
+```sh
+python -m examples.qec.surgery_phase
+python -m examples.qec.surgery_distillation
+python -m pytest -q tests/qec/test_surgery_distillation.py
+```
+
+### Rejecting a bad Y state before its first data interaction
+
+The S branch reuses auxiliary wires 9 through 17. It prepares encoded
+plus, computes the row parity onto wire 11, phases it and uncomputes.
+Eight code checks and a flagged logical Y measurement verify this resource.
+A Z on the parity wire after S propagates to a logical Z on the auxiliary
+block. The logical Y sign now catches it. The injected fault raises an
+explicit rejection in the T example. The lower-level test retries with a
+fresh auxiliary and verifies that the same data and reference survive.
+
+Nine transversal CNOTs couple data to the accepted Y block. Measure all
+nine auxiliary wires in Z. Vote across the three row parities and apply
+logical Z to the data for an odd majority. This completes S on the data.
+The direct parity circuit remains available for the negative control.
+
+| Injected slot | Rejected before coupling | Clean | Ideal recovery needed | Failed |
+|---|---:|---:|---:|---:|
+| Preparation and verification | 1,374 | 180 | 45 | 0 |
+| Transfer and readout | 0 | 54 | 108 | 0 |
+
+These are counts of isolated Pauli insertions, not physical rejection
+probabilities. The sweep varies every nonidentity Pauli on each operation's
+quantum operands after gates and resets or before measurements. For a
+classically controlled slot it inserts the data error regardless of the
+control value. Some insertions have identical or trivial effects. It uses
+a seeded stabilizer trajectory per case, ideal classical processing and
+ideal final Z feedforward. Recovery selects a weight-one correction using
+only ideal output stabilizer signs, then verifies both reference correlations.
+This diagnostic recovery is separate from the running injection circuit.
+It excludes correlated multi-location faults and noisy recovery.
+
+### From a factory density matrix to the T channel
+
+The independent Z model enumerates the 32,768 binary patterns with columns
+1 through 15 of the four-bit parity check matrix. Keep zero XOR syndrome,
+and count odd accepted weight as a logical Z. There are 2,048 accepted
+patterns, none of weight one or two and 35 of weight three. At 1% independent
+input Z probability the perfect-check acceptance is 0.86009033 and conditional
+logical Z probability is 0.0000360877.
+
+The separate native model uses FifteenToOneFactory.to_ir, the CPU complex128
+density-matrix executor and error-rate scaler 0.1. Project the four low-order
+check wires onto plus and divide the retained output by its acceptance.
+This preserves the two-by-two density matrix, including off-diagonal terms.
+For each occupied eigenstate, sum the unnormalized injection maps over both
+measurement outcomes and weight the resulting Choi matrix by its eigenvalue.
+Tests compare acceptance and conditional infidelity with the native factory
+estimate and verify trace preservation of the injected channel.
+
+| Factory distances (X, Z, measurement) | Physical error | Acceptance | T entanglement infidelity |
+|---|---:|---:|---:|
+| (7, 3, 3) | 0.0001 | 0.99694626 | 4.3941e-8 |
+| (9, 3, 3) | 0.001 | 0.75919017 | 2.6099e-4 |
+| (17, 7, 7) | 0.001 | 0.98511277 | 4.5065e-8 |
+
+The factory model includes its own effective injection and storage noise.
+Downstream surgery, the verified S and the interface between factory and
+data are ideal in this table. The S fault sweep is a separate experiment.
+These figures cannot be interpreted as end-to-end physical T error rates.

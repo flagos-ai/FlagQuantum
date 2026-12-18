@@ -16,6 +16,7 @@ from flagquantum.compiler.synthesis.rotations._rotation_math import (
     MathConfig,
     NumpyConfig,
     isclose,
+    real_abs,
     with_dps,
 )
 from flagquantum.compiler.synthesis.rotations._rotation_types import Real, is_int
@@ -158,3 +159,18 @@ def test_custom_backend_constructor_retains_source_keyword_names(
     assert native.sqrt(x=3) == source.sqrt(x=3)
     assert native.arccos(x=4) == source.arccos(x=4)
     assert hash(native) == hash(source)
+
+
+def test_real_abs_keeps_backend_and_precision() -> None:
+    for value in (-1.25, np.float32(-1.25), np.float64(-1.25)):
+        assert type(real_abs(value)) is type(value)
+        assert real_abs(value) == abs(value)
+
+
+@pytest.mark.ftqc_reference
+def test_real_abs_keeps_arbitrary_precision() -> None:
+    import mpmath as mp
+
+    with mp.workdps(80):
+        value = mp.mpf("-1.000000000000000000000000000001")
+        assert real_abs(value) == -value > 1
