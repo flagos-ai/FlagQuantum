@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from flagquantum.runtime.device_benchmark import (
         evaluate_device,
     )
-    from flagquantum.runtime.distributed import (
+    from flagquantum.runtime.distributed.context import (
         destroy_torch_distributed,
         init_torch_distributed,
     )
