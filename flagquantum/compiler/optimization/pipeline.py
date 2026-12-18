@@ -134,13 +134,14 @@ def _optimize_to_fixed_point(
                 for gate in ir
             )
         )
+        manager = PassManager(registry)
         if reuse:
             from .canonicalization import _track_run_edits
 
             scope.enter_context(_track_run_edits())
-        optimized = PassManager(registry)._to_fixed_point(
-            ir, sequence, reuse_unchanged=reuse
-        )
+            optimized = manager._to_fixed_point(ir, sequence, reuse_unchanged=True)
+        else:
+            optimized = manager.to_fixed_point(ir, sequence)
     return _with_recorded_level(optimized, optimization_level, admitted)
 
 
