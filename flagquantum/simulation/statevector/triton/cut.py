@@ -13,7 +13,6 @@ from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
 if TYPE_CHECKING:
     from ctypes import c_void_p
 
-    import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -81,48 +80,54 @@ def _window_masks(
     n: int, edges: tuple[tuple[int, int], ...], windows: tuple[int, ...]
 ) -> Iterator[tuple[int, int]]:
     """Grow all prefix graphs together, retaining window, seed and width order."""
-    import numpy as np
-
     if not windows:
         return
     widths = range(max(10, n - 16), min(n - 10, 16) + 1)
-    pairs = np.asarray(edges[: max(windows)], dtype=np.intp).reshape(-1, 2)
+    pairs = torch.tensor(edges[: max(windows)], dtype=torch.long, device="cpu").reshape(
+        -1, 2
+    )
     indices = pairs[:, 0] * n + pairs[:, 1]
-    directed = np.stack(
-        [np.bincount(indices[:end], minlength=n * n).reshape(n, n) for end in windows]
+    directed = torch.stack(
+        [
+            torch.bincount(indices[:end], minlength=n * n).reshape(n, n)
+            for end in windows
+        ]
     )
     adjacency = directed + directed.swapaxes(1, 2)
-    degree = adjacency.sum(axis=2)
+    degree = adjacency.sum(dim=2)
     # Keep natural and spectral orders alongside one cluster per seed.
     laplacian = -adjacency
-    seeds = np.arange(n)
+    seeds = torch.arange(n, device="cpu")
     laplacian[:, seeds, seeds] += degree
-    _, vectors = np.linalg.eigh(laplacian)
-    orders = np.empty((len(windows), n + 2, 16), dtype=np.intp)
-    orders[:, 0] = np.arange(16)
-    orders[:, 1] = np.argsort(vectors[:, :, 1], axis=1)[:, :16]
+    # Solve each window independently to preserve the single-window ordering.
+    vectors = torch.stack(
+        [torch.linalg.eigh(graph)[1][:, 1] for graph in laplacian.double()]
+    )
+    orders = torch.empty((len(windows), n + 2, 16), dtype=torch.long, device="cpu")
+    orders[:, 0] = torch.arange(16, device="cpu")
+    orders[:, 1] = torch.argsort(vectors, dim=1)[:, :16]
     clusters = orders[:, 2:]
     clusters[:, :, 0] = seeds
-    batch = np.arange(len(windows))[:, None]
-    delta = np.broadcast_to(degree[:, None, :], adjacency.shape).copy()
-    sentinel = 4 * np.asarray(windows)[:, None]
+    batch = torch.arange(len(windows), device="cpu")[:, None]
+    delta = torch.broadcast_to(degree[:, None, :], adjacency.shape).clone()
+    sentinel = 4 * torch.tensor(windows, device="cpu")[:, None]
     for col in range(1, 16):
         last = clusters[:, :, col - 1]
         delta -= 2 * adjacency[batch, last]
         delta[batch, seeds, last] = sentinel
-        clusters[:, :, col] = delta.argmin(axis=2)
+        clusters[:, :, col] = delta.argmin(dim=2)
     # Each new vertex adds its degree minus twice its edges to earlier vertices.
     weights = adjacency[
         batch[:, :, None, None], orders[:, :, :, None], orders[:, :, None, :]
     ]
-    delta = degree[batch[:, :, None], orders] - 2 * np.tril(weights, -1).sum(axis=3)
+    delta = degree[batch[:, :, None], orders] - 2 * torch.tril(weights, -1).sum(dim=3)
     columns = slice(widths.start - 1, widths.stop - 1)
-    cuts = delta.cumsum(axis=2)[:, :, columns]
+    cuts = delta.cumsum(dim=2)[:, :, columns]
     valid = cuts <= 11
     if not valid.any():
         return
-    masks = (1 << orders).cumsum(axis=2)[:, :, columns][valid]
-    masks = np.where(masks & (1 << (n - 1)), masks ^ ((1 << n) - 1), masks)
+    masks = (1 << orders).cumsum(dim=2)[:, :, columns][valid]
+    masks = torch.where((masks & (1 << (n - 1))) != 0, masks ^ ((1 << n) - 1), masks)
     yield from zip(cuts[valid].tolist(), masks.tolist(), strict=True)
 
 
@@ -401,25 +406,23 @@ def _layout(
 
 def _lower(
     n: int, word: tuple[_GateKey, ...], split: int, limit: int = _MAX_CROSSINGS
-) -> tuple[tuple[_Step, ...], np.ndarray]:
+) -> tuple[tuple[_Step, ...], torch.Tensor]:
     """Bind fresh matrices to the cached schedule, including the no-cut case."""
-    import numpy as np
-
     plan = _layout(n, tuple((g[0], g[1]) for g in word), split, limit)
     ops = _operators(word)
-    identity = np.eye(2, dtype=np.complex128)
+    identity = torch.eye(2, dtype=torch.complex128, device="cpu")
     ops.append(identity)
     for i, prev in plan.unary:
         ops[i] = ops[i] @ ops[prev]
-    packed = np.zeros((plan.size, 16), dtype=np.complex128)
+    packed = torch.zeros((plan.size, 16), dtype=torch.complex128, device="cpu")
     matrices = packed.reshape(-1, 4, 4)
     if plan.pairs:
         gates, left_indices, right_indices, dest_indices = zip(*plan.pairs, strict=True)
-        a = np.asarray([ops[i] for i in left_indices], dtype=np.complex128)
-        b = np.asarray([ops[i] for i in right_indices], dtype=np.complex128)
+        a = torch.stack([ops[i] for i in left_indices])
+        b = torch.stack([ops[i] for i in right_indices])
         # Batched Kronecker products preserve the original operand order.
         local = a[:, :, None, :, None] * b[:, None, :, None, :]
-        matrices[list(dest_indices)] = np.asarray(
+        matrices[list(dest_indices)] = torch.stack(
             [ops[i] for i in gates]
         ) @ local.reshape(-1, 4, 4)
     small = packed[:, :4].reshape(-1, 2, 2)
@@ -427,7 +430,7 @@ def _lower(
         op = ops[i]
         if word[i][0] == "rxx":
             small[dest] = ops[left]
-            small[dest + 1] = ops[left][::-1]
+            small[dest + 1] = ops[left].flip(0)
             small[dest + 3] = op[:2, 2:] @ ops[right]
         else:
             small[dest, 0] = ops[left][0]
@@ -439,16 +442,16 @@ def _lower(
     for dest, index, single, reverse in plan.products:
         update = matrices[index]
         if single:
-            update = np.kron(small[index], identity)
+            update = torch.kron(small[index], identity)
         if reverse:
-            update = update.reshape(2, 2, 2, 2).transpose(1, 0, 3, 2).reshape(4, 4)
+            update = update.reshape(2, 2, 2, 2).permute(1, 0, 3, 2).reshape(4, 4)
         matrices[dest] = update @ matrices[dest]
-    return plan.steps, packed.astype(np.complex64)
+    return plan.steps, packed.to(torch.complex64)
 
 
 @lru_cache(maxsize=16)
 def _permutation(positions: tuple[int, ...], device: torch.device) -> torch.Tensor:
-    return torch.from_numpy(_permutation_map(positions)).to(device)
+    return _permutation_map(positions).to(device)
 
 
 @lru_cache(maxsize=4)
@@ -465,7 +468,7 @@ def _prepare(
             )
             permutation = _permutation(positions, device)
         steps, packed = _lower(n, word, partition.split, partition.limit)
-        return steps, torch.from_numpy(packed).to(device).unbind(), permutation
+        return steps, packed.to(device).unbind(), permutation
 
 
 def _window_order(steps: tuple[_Step, ...]) -> tuple[_Step, ...]:

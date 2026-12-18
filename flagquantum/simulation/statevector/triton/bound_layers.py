@@ -26,9 +26,10 @@ _RotationLayout = tuple[tuple[WideArtifactKind, tuple[int, ...]], ...]
 
 def _rotations(n: int, qubits: Iterable[int]) -> _RotationLayout:
     # Use exactly the scalar planner's low-bit placement.
-    import numpy as np
 
-    layout = layers._rotation_steps(n, dict.fromkeys(qubits, np.eye(2)))
+    layout = layers._rotation_steps(
+        n, dict.fromkeys(qubits, torch.eye(2, device="cpu"))
+    )
     return tuple((kind, bits) for kind, _, bits in layout)
 
 
@@ -56,13 +57,11 @@ def _phase_layer(
     n: int, edges: list[tuple[int, tuple[int, ...]]], device: torch.device
 ) -> Evolution | None:
     """Precompute sign maps and the fixed part of the parity kernel payload."""
-    import numpy as np
-
     split = n // 2
     widths = (split, n - split)
     local: tuple[list[tuple[int, int, int]], ...] = ([], [])
     crossing: list[int] = []
-    header = np.zeros(98, dtype=np.float32)
+    header = torch.zeros(98, dtype=torch.float32, device="cpu")
     header[2:96:6] = header[4:96:6] = 1
     header[96] = split
     for i, (a, b) in edges:
@@ -74,9 +73,9 @@ def _phase_layer(
             if len(crossing) == 16:
                 return None
             j = 6 * len(crossing)
-            header[j : j + 2] = (a, b)
+            header[j], header[j + 1] = a, b
             crossing.append(i)
-    base = torch.from_numpy(header).to(device)
+    base = header.to(device)
     blocks = []
     for width, items in zip(widths, local, strict=True):
         groups = []
@@ -87,7 +86,7 @@ def _phase_layer(
             groups.append(
                 (
                     tuple(i for i, _, _ in chunk),
-                    torch.tensor(codes, dtype=torch.long, device=device),
+                    codes.to(device),
                 )
             )
         blocks.append(
@@ -277,11 +276,7 @@ def _star(program: CircuitIR, control: int, device: torch.device) -> Evolution |
             before[next(w for w in range(n) if w not in before)] = ()
         layout = _rotations(n, before)
         kinds.update(k for k, _ in layout)
-        table = (
-            torch.from_numpy(layers._phase_tables(n, control, phases)).to(device)
-            if phases
-            else None
-        )
+        table = layers._phase_tables(n, control, phases).to(device) if phases else None
         steps.append((layout, dict(before), table, mixer))
         before.clear()
         phases.clear()

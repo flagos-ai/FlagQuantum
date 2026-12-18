@@ -5,12 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 import torch
-
-if TYPE_CHECKING:
-    import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -63,10 +60,8 @@ class _ProductPartition:
 
 
 @lru_cache(maxsize=64)
-def _product_factors(n_qubits: int, word: ProductWord) -> np.ndarray:
-    import numpy as np
-
-    factors = np.zeros((n_qubits, 2), dtype=np.complex128)
+def _product_factors(n_qubits: int, word: ProductWord) -> torch.Tensor:
+    factors = torch.zeros((n_qubits, 2), dtype=torch.complex128, device="cpu")
     factors[:, 0] = 1
     with torch.inference_mode(False), torch.no_grad():
         for wire, name, params in word:
@@ -76,37 +71,30 @@ def _product_factors(n_qubits: int, word: ProductWord) -> np.ndarray:
                 device="cpu",
                 dtype=torch.complex64,
             ).reshape(2, 2)
-            factors[wire] = matrix.resolve_conj().numpy() @ factors[wire]
-    factors.setflags(write=False)
+            factors[wire] = matrix.to(torch.complex128) @ factors[wire]
     return factors
 
 
-def _product_vector(factors: Iterable[np.ndarray]) -> np.ndarray:
-    import numpy as np
-
-    values = np.ones(1, dtype=np.complex128)
+def _product_vector(factors: Iterable[torch.Tensor]) -> torch.Tensor:
+    values = torch.ones(1, dtype=torch.complex128, device="cpu")
     for factor in factors:
         values = (values[:, None] * factor[None, :]).reshape(-1)
     return values
 
 
-def _device_vector(values: np.ndarray, device: torch.device) -> torch.Tensor:
-    import numpy as np
-
-    return torch.from_numpy(values.astype(np.complex64)).to(device)
+def _device_vector(values: torch.Tensor, device: torch.device) -> torch.Tensor:
+    return values.to(torch.complex64).to(device)
 
 
 @lru_cache(maxsize=64)
 def prepare_product_tables(
     n_qubits: int, word: ProductWord, device: torch.device
 ) -> ProductPrefix:
-    import numpy as np
-
     factors = _product_factors(n_qubits, word)
-    if np.all(factors[:, 0] == factors[:, 1]):
-        return complex(np.prod(factors[:, 0]))
+    if torch.all(factors[:, 0] == factors[:, 1]):
+        return complex(torch.prod(factors[:, 0]))
     # The high-address table is the outer index in row-major state order.
-    left, right = np.array_split(factors, 2)
+    left, right = torch.tensor_split(factors, 2)
     with torch.inference_mode(False), torch.no_grad():
         return (
             _device_vector(_product_vector(left), device),
@@ -151,11 +139,9 @@ def _prepare_subsystem(
     tail: tuple[_GateKey, ...],
     device: torch.device,
 ) -> ProductSubsystem | None:
-    import numpy as np
-
     factors = _product_factors(n_qubits, prefix)
-    spectators = np.delete(factors, active, axis=0)
-    uniform = np.all(spectators[:, 0] == spectators[:, 1])
+    spectators = factors[[w for w in range(n_qubits) if w not in active]]
+    uniform = torch.all(spectators[:, 0] == spectators[:, 1])
     first_low = n_qubits - len(active)
     if not uniform and active != tuple(range(first_low, n_qubits)):
         return None
@@ -166,7 +152,7 @@ def _prepare_subsystem(
         if uniform:
             shape = tuple(2 if wire in active else 1 for wire in range(n_qubits))
             return _ExpandedSubsystem(
-                _device_vector(small * np.prod(spectators[:, 0]), device), shape
+                _device_vector(small * torch.prod(spectators[:, 0]), device), shape
             )
         middle = min(n_qubits // 2, first_low)
         left = _product_vector(factors[:middle])
@@ -235,12 +221,10 @@ def _prepare_partition(
     words: tuple[tuple[_GateKey, ...], ...],
     device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    import numpy as np
-
     factors = _product_factors(n_qubits, prefix)
     cut = partition.cut
-    left = np.ones((1,) * cut, dtype=np.complex128)
-    right = np.ones((1,) * (n_qubits - cut), dtype=np.complex128)
+    left = torch.ones((1,) * cut, dtype=torch.complex128, device="cpu")
+    right = torch.ones((1,) * (n_qubits - cut), dtype=torch.complex128, device="cpu")
     with torch.inference_mode(False), torch.no_grad():
         for wires, word in zip(partition.components, words, strict=True):
             small = evolve_dense_vector(
@@ -305,16 +289,15 @@ def _prepare_expanded_prefix(
     indexed: tuple[int, frozenset[int]] | None = None,
     wide_words: tuple[tuple[tuple[int, ...], tuple[_GateKey, ...]], ...] = (),
 ) -> _ExpandedSubsystem | _IndexedProduct | None:
-    import numpy as np
-
     factors = _product_factors(n_qubits, prefix)
-    spectators = np.delete(factors, sorted(w for c in components for w in c), axis=0)
-    if not np.all(spectators[:, 0] == spectators[:, 1]):
+    occupied = {w for c in components for w in c}
+    spectators = factors[[w for w in range(n_qubits) if w not in occupied]]
+    if not torch.all(spectators[:, 0] == spectators[:, 1]):
         return None
 
     entries = tuple(zip(components, words, strict=True))
     with torch.inference_mode(False), torch.no_grad():
-        scale = complex(np.prod(spectators[:, 0]))
+        scale = complex(torch.prod(spectators[:, 0]))
         if indexed is None:
             table, active = _combine_prefix_table(factors, entries, scale, device)
             shape = tuple(2 if wire in active else 1 for wire in range(n_qubits))
@@ -339,16 +322,16 @@ def _prepare_expanded_prefix(
 
 
 def _combine_prefix_table(
-    factors: np.ndarray,
+    factors: torch.Tensor,
     entries: tuple[tuple[tuple[int, ...], tuple[_GateKey, ...]], ...],
     scale: complex,
     device: torch.device,
     wide_words: tuple[tuple[tuple[int, ...], tuple[_GateKey, ...]], ...] = (),
 ) -> tuple[torch.Tensor, tuple[int, ...]]:
-    import numpy as np
-
     active = tuple(sorted(wire for wires, _ in entries for wire in wires))
-    combined = np.full((2,) * len(active), scale, dtype=np.complex128)
+    combined = torch.full(
+        (2,) * len(active), scale, dtype=torch.complex128, device="cpu"
+    )
     for wires, word in entries:
         width = len(wires)
         initial = _product_vector(factors[list(wires)])
@@ -375,12 +358,12 @@ def _indexed_product_map(
     n_qubits: int, left: tuple[int, ...], right: tuple[int, ...], device: torch.device
 ) -> torch.Tensor:
     """Pack both table offsets for each half of the state index."""
-    import numpy as np
-
     low_bits = n_qubits // 2
-    low_index = np.arange(1 << low_bits, dtype=np.int32)
-    high_index = np.arange(1 << (n_qubits - low_bits), dtype=np.int32)
-    low, high = np.zeros_like(low_index), np.zeros_like(high_index)
+    low_index = torch.arange(1 << low_bits, dtype=torch.int32, device="cpu")
+    high_index = torch.arange(
+        1 << (n_qubits - low_bits), dtype=torch.int32, device="cpu"
+    )
+    low, high = torch.zeros_like(low_index), torch.zeros_like(high_index)
     for offset, wires in ((0, left), (16, right)):
         for dest, wire in enumerate(reversed(wires), start=offset):
             bit = n_qubits - 1 - wire
@@ -389,7 +372,7 @@ def _indexed_product_map(
             else:
                 high |= ((high_index >> (bit - low_bits)) & 1) << dest
     with torch.inference_mode(False), torch.no_grad():
-        return torch.from_numpy(np.concatenate((low, high))).to(device)
+        return torch.cat((low, high)).to(device)
 
 
 def _split_prefix_tables(
@@ -628,15 +611,13 @@ def independent_prefix(
 
 @lru_cache(maxsize=16)
 def _component_vector(
-    width: int, word: tuple[tuple[tuple[int, ...], bytes], ...]
-) -> np.ndarray:
-    import numpy as np
-
-    initial = np.zeros(1 << width, dtype=np.complex128)
+    width: int, word: tuple[tuple[tuple[int, ...], tuple[complex, ...]], ...]
+) -> torch.Tensor:
+    initial = torch.zeros(1 << width, dtype=torch.complex128, device="cpu")
     initial[0] = 1
     result = initial
     for wires, data in word:
-        matrix = np.frombuffer(data, dtype=np.complex64).reshape(4, 4)
+        matrix = torch.tensor(data, dtype=torch.complex128, device="cpu").reshape(4, 4)
         a, b = wires
         if b == a + 1:
             # Adjacent qubit axes already form contiguous groups of four.
@@ -644,7 +625,6 @@ def _component_vector(
             result = (matrix @ result.reshape(1 << a, 4, -1)).reshape(-1)
         else:
             result = evolve_local_vector(result, width, ((wires, matrix),))
-    result.setflags(write=False)
     return result
 
 
@@ -652,24 +632,22 @@ def _wide_component_states(
     matrices: tuple[torch.Tensor, ...],
     qubits: tuple[tuple[int, ...], ...],
     groups: tuple[tuple[int, ...], ...],
-) -> tuple[np.ndarray, ...]:
-    import numpy as np
-
+) -> tuple[torch.Tensor, ...]:
     factors = []
     for group in groups:
         local = {wire: index for index, wire in enumerate(group)}
         if len(group) > _MAX_PREFIX_COMPONENT_WIRES:
             packed = tuple(
-                (tuple(local[w] for w in pair), matrix.numpy().tobytes())
+                (tuple(local[w] for w in pair), tuple(matrix.flatten().tolist()))
                 for pair, matrix in zip(qubits, matrices, strict=True)
                 if pair[0] in local
             )
             factors.append(_component_vector(len(group), packed))
             continue
-        initial = np.zeros(1 << len(group), dtype=np.complex128)
+        initial = torch.zeros(1 << len(group), dtype=torch.complex128, device="cpu")
         initial[0] = 1
         word = (
-            (tuple(local[wire] for wire in pair), matrix.numpy())
+            (tuple(local[wire] for wire in pair), matrix.to(torch.complex128))
             for pair, matrix in zip(qubits, matrices, strict=True)
             if pair[0] in local
         )
@@ -687,8 +665,6 @@ def materialize_wide_basis_prefix(
     partition: _WideBasisPartition | None = None,
 ) -> torch.Tensor:
     """Evaluate a zero-state prefix in compact tables before writing the full state."""
-    import numpy as np
-
     with torch.inference_mode(False), torch.no_grad():
         if partition is None:
             pivot = len(qubits) // 2
@@ -699,10 +675,10 @@ def materialize_wide_basis_prefix(
             left = frozenset(range(pivot)) | frozenset(
                 range(len(qubits), len(qubits) + min(len(idle), 16 - 2 * pivot))
             )
-            zero_wire = np.array([1, 0], dtype=np.complex128)
-            factors = tuple(matrix[:, 0].numpy() for matrix in matrices) + (
-                zero_wire,
-            ) * len(idle)
+            zero_wire = torch.tensor([1, 0], dtype=torch.complex128, device="cpu")
+            factors = tuple(matrix[:, 0] for matrix in matrices) + (zero_wire,) * len(
+                idle
+            )
         else:
             groups, left = partition.groups, partition.left
             factors = _wide_component_states(matrices, qubits, groups)

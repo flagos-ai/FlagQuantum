@@ -21,7 +21,6 @@ CPU = torch.device("cpu")
 
 @pytest.mark.parametrize("split", [0, 2, 3])
 def test_dynamic_binding_matches_scalar_lowering(split):
-    np = pytest.importorskip("numpy")
     program = CircuitIR(
         5,
         (
@@ -52,7 +51,9 @@ def test_dynamic_binding_matches_scalar_lowering(split):
             for i in program.instructions
         )
         for op, gate in zip(ops, word, strict=True):
-            np.testing.assert_allclose(op.numpy(), layers._matrix(gate), atol=1e-6)
+            torch.testing.assert_close(
+                op, layers._matrix(gate).to(op.dtype), rtol=1e-7, atol=1e-6
+            )
         bound = bind_factors(
             plan,
             tuple(i.name for i in program.instructions),
@@ -62,14 +63,13 @@ def test_dynamic_binding_matches_scalar_lowering(split):
         steps, packed = cut._lower(5, word, split, 2)
         for step in steps:
             for offset in range(step.offset, step.offset + 1 + int(step.branch)):
-                actual = bound[offset].flatten().numpy()
-                np.testing.assert_allclose(
-                    actual, packed[offset, : actual.size], atol=1e-6
+                actual = bound[offset].flatten()
+                torch.testing.assert_close(
+                    actual, packed[offset, : actual.numel()], rtol=1e-7, atol=1e-6
                 )
 
 
 def test_dynamic_parity_refresh():
-    np = pytest.importorskip("numpy")
     edges = [(i, j) for i in range(5) for j in range(i)] + [(0, 7), (9, 6)]
     payload = _phase_layer(10, list(enumerate(edges)), CPU)
     assert payload is not None
@@ -77,14 +77,13 @@ def test_dynamic_parity_refresh():
         word = tuple(
             ("rzz", pair, (("theta", angle / (i + 1)),)) for i, pair in enumerate(edges)
         )
-        actual = payload([torch.from_numpy(m) for m in layers._operators(word)])
-        np.testing.assert_allclose(
-            actual.numpy(), layers._parity_terms(10, word), atol=1e-6
+        actual = payload([m.to(torch.complex64) for m in layers._operators(word)])
+        torch.testing.assert_close(
+            actual, layers._parity_terms(10, word), rtol=1e-7, atol=1e-6
         )
 
 
 def test_shared_control_prefix_respects_projection_limit():
-    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     items = tuple(
         i
         for _ in range(9)
@@ -100,9 +99,7 @@ def test_shared_control_prefix_respects_projection_limit():
     expected_stop, left, right = layers._fanout_prefix(5, word, 2)
     assert stop == expected_stop < len(items)
     torch.testing.assert_close(
-        execute(
-            [torch.tensor(m, dtype=torch.complex64) for m in layers._operators(word)]
-        ),
+        execute([m.to(torch.complex64) for m in layers._operators(word)]),
         (left.T @ right).reshape(1, -1),
         atol=1e-6,
         rtol=1e-5,
@@ -192,7 +189,6 @@ def _ring(depth, shift=0.0):
 
 @pytest.mark.parametrize("depth", [3, 6])
 def test_phase_cut_budget(monkeypatch, depth):
-    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     from flagquantum.simulation.statevector.triton import bound_layers as bound
 
     program = _ring(depth)

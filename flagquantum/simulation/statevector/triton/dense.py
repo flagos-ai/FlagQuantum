@@ -4,12 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from functools import lru_cache
-from typing import TYPE_CHECKING
 
 import torch
-
-if TYPE_CHECKING:
-    import numpy as np
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -89,42 +85,34 @@ def _region_word(
 
 
 @lru_cache(maxsize=1024)
-def _embedded_matrix(width: int, gate: _GateKey) -> np.ndarray:
-    import numpy as np
-
+def _embedded_matrix(width: int, gate: _GateKey) -> torch.Tensor:
     name, wires, params = gate
-    operator = (
-        gate_matrix(
-            Instruction(name, wires, params=dict(params)),
-            bsz=1,
-            device="cpu",
-            dtype=torch.complex64,
-        )
-        .reshape(1 << len(wires), -1)
-        .numpy()
-    )
-    lanes = np.arange(1 << width)
-    local = np.zeros_like(lanes)
+    operator = gate_matrix(
+        Instruction(name, wires, params=dict(params)),
+        bsz=1,
+        device="cpu",
+        dtype=torch.complex64,
+    ).reshape(1 << len(wires), -1)
+    if wires == tuple(range(width)):
+        return operator.to(torch.complex128)
+    lanes = torch.arange(1 << width, device="cpu")
+    local = torch.zeros_like(lanes)
     mask = 0
     for wire in wires:
         bit = width - wire - 1
         local = (local << 1) | ((lanes >> bit) & 1)
         mask |= 1 << bit
     unaffected = lanes & ~mask
-    result = np.where(
+    return torch.where(
         unaffected[:, None] == unaffected[None, :],
         operator[local[:, None], local[None, :]],
         0,
-    ).astype(np.complex128)
-    result.setflags(write=False)
-    return result
+    ).to(torch.complex128)
 
 
-def _precompose_dense_array(width: int, word: tuple[_GateKey, ...]) -> np.ndarray:
-    import numpy as np
-
+def _precompose_dense_array(width: int, word: tuple[_GateKey, ...]) -> torch.Tensor:
     with torch.inference_mode(False), torch.no_grad():
-        product = np.eye(1 << width, dtype=np.complex128)
+        product = torch.eye(1 << width, dtype=torch.complex128, device="cpu")
         for gate in word:
             product = _embedded_matrix(width, gate) @ product
         return product
@@ -132,17 +120,13 @@ def _precompose_dense_array(width: int, word: tuple[_GateKey, ...]) -> np.ndarra
 
 def precompose_dense_matrix(width: int, word: tuple[_GateKey, ...]) -> torch.Tensor:
     """Build the gate product in application order and return a complex64 matrix."""
-    import numpy as np
-
     with torch.inference_mode(False), torch.no_grad():
-        return torch.from_numpy(
-            _precompose_dense_array(width, word).astype(np.complex64)
-        )
+        return _precompose_dense_array(width, word).to(torch.complex64)
 
 
 def evolve_dense_vector(
-    vector: np.ndarray, width: int, word: tuple[_GateKey, ...]
-) -> np.ndarray:
+    vector: torch.Tensor, width: int, word: tuple[_GateKey, ...]
+) -> torch.Tensor:
     """Apply a local gate word to a known input using complex128 preparation."""
     for gate in word:
         vector = _embedded_matrix(width, gate) @ vector
@@ -150,21 +134,18 @@ def evolve_dense_vector(
 
 
 def evolve_local_vector(
-    vector: np.ndarray,
+    vector: torch.Tensor,
     width: int,
-    regions: Iterable[tuple[tuple[int, ...], np.ndarray]],
-) -> np.ndarray:
+    regions: Iterable[tuple[tuple[int, ...], torch.Tensor]],
+) -> torch.Tensor:
     """Apply small region matrices to a component without embedding them."""
-    import numpy as np
-
     shape = (2,) * width
     for wires, matrix in regions:
         arity = len(wires)
         leading = tuple(range(arity))
-        columns = np.moveaxis(vector.reshape(shape), wires, leading)
-        # A small contraction avoids dispatching a threaded BLAS multiply.
-        result = np.einsum("ij,jk->ik", matrix, columns.reshape(1 << arity, -1))
-        vector = np.moveaxis(result.reshape(shape), leading, wires).reshape(-1)
+        columns = torch.movedim(vector.reshape(shape), wires, leading)
+        result = matrix.to(vector.dtype) @ columns.reshape(1 << arity, -1)
+        vector = torch.movedim(result.reshape(shape), leading, wires).reshape(-1)
     return vector
 
 

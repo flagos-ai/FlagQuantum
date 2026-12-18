@@ -11,11 +11,8 @@ import torch
 from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
 
 if TYPE_CHECKING:
-    import numpy as np
-
-    HostStep = tuple[WideArtifactKind, tuple[np.ndarray, ...], tuple[int, ...]]
-    LayerPlan = tuple[list[HostStep], np.ndarray | None]
-    DeviceStep = tuple[WideArtifactKind, tuple[torch.Tensor, ...], tuple[int, ...]]
+    LayerStep = tuple[WideArtifactKind, tuple[torch.Tensor, ...], tuple[int, ...]]
+    LayerPlan = tuple[list[LayerStep], torch.Tensor | None]
 
 from flagquantum.core.ir.circuit import Instruction
 
@@ -25,12 +22,12 @@ from .dense import _can_precompose, _embedded_matrix, _GateKey
 from .product import _product_vector, materialize_product_prefix, prepare_product_tables
 
 
-def _matrix(gate: _GateKey) -> np.ndarray:
+def _matrix(gate: _GateKey) -> torch.Tensor:
     name, wires, params = gate
     return _embedded_matrix(len(wires), (name, tuple(range(len(wires))), params))
 
 
-def _operators(word: tuple[_GateKey, ...]) -> list[np.ndarray]:
+def _operators(word: tuple[_GateKey, ...]) -> list[torch.Tensor]:
     """Batch repeated parameterized operators with the standard CPU builders."""
     builders = {
         "rx": rx_mat,
@@ -49,47 +46,44 @@ def _operators(word: tuple[_GateKey, ...]) -> list[np.ndarray]:
             rows.setdefault(name, []).append(tuple(values[k] for k in keys))
     batches = {
         name: iter(
-            builders[name](
-                torch.tensor(values, device="cpu", dtype=torch.float32)
-            ).numpy()
+            builders[name](torch.tensor(values, device="cpu", dtype=torch.float32)).to(
+                torch.complex128
+            )
         )
         for name, values in rows.items()
     }
     return [next(batches[g[0]]) if g[0] in batches else _matrix(g) for g in word]
 
 
-def _phase_tables(n: int, qubit: int, controls: list[_GateKey]) -> np.ndarray:
+def _phase_tables(n: int, qubit: int, controls: list[_GateKey]) -> torch.Tensor:
     # The target is absent from the compressed pair index. Splitting the
     # remaining bits bounds each table by 2**15 entries for n <= 31.
-    import numpy as np
 
-    factors = np.ones((n - 1, 2), dtype=np.complex128)
+    factors = torch.ones((n - 1, 2), dtype=torch.complex128, device="cpu")
     for gate in controls:
         a, b = gate[1]
         other = b if a == qubit else a
         factors[other - int(other > qubit), 1] *= _matrix(gate)[3, 3]
     split = (n - 1) // 2
-    return np.concatenate(
+    return torch.cat(
         (_product_vector(factors[-split:]), _product_vector(factors[:-split]))
-    ).astype(np.complex64)
+    ).to(torch.complex64)
 
 
-def _swap_map(n: int, swaps: list[_GateKey]) -> np.ndarray:
+def _swap_map(n: int, swaps: list[_GateKey]) -> torch.Tensor:
     sources = list(range(n))
     for _, (a, b), _ in swaps:
         sources[a], sources[b] = sources[b], sources[a]
     return _permutation_map(tuple(sources))
 
 
-def _permutation_map(sources: tuple[int, ...]) -> np.ndarray:
+def _permutation_map(sources: tuple[int, ...]) -> torch.Tensor:
     """Map each output qubit to the input axis holding its amplitude bit."""
-    import numpy as np
-
     n = len(sources)
     split = n // 2
-    low = np.arange(1 << split, dtype=np.int32)
-    high = np.arange(1 << (n - split), dtype=np.int32) << split
-    output = np.zeros(len(low) + len(high), dtype=np.int32)
+    low = torch.arange(1 << split, dtype=torch.int32, device="cpu")
+    high = torch.arange(1 << (n - split), dtype=torch.int32, device="cpu") << split
+    output = torch.zeros(len(low) + len(high), dtype=torch.int32, device="cpu")
     for wire, source in enumerate(sources):
         bit = n - 1 - wire
         indices = low if bit < split else high
@@ -101,11 +95,11 @@ def _permutation_map(sources: tuple[int, ...]) -> np.ndarray:
 
 
 def _rotations(
-    n: int, gates: tuple[_GateKey, ...], matrices: tuple[np.ndarray, ...]
-) -> list[HostStep] | None:
+    n: int, gates: tuple[_GateKey, ...], matrices: tuple[torch.Tensor, ...]
+) -> list[LayerStep] | None:
     # Independently compose each qubit, then spread the three least significant
     # bits across groups for coalesced state loads.
-    operators: dict[int, np.ndarray] = {}
+    operators: dict[int, torch.Tensor] = {}
     for gate, op in zip(gates, matrices, strict=True):
         wire = gate[1][0]
         operators[wire] = op @ operators[wire] if wire in operators else op
@@ -114,7 +108,7 @@ def _rotations(
     return _rotation_steps(n, operators)
 
 
-def _rotation_steps(n: int, operators: dict[int, np.ndarray]) -> list[HostStep]:
+def _rotation_steps(n: int, operators: dict[int, torch.Tensor]) -> list[LayerStep]:
     wires = sorted(operators)
     low = [w for w in wires if w >= n - 3]
     high = [w for w in wires if w < n - 3]
@@ -122,7 +116,7 @@ def _rotation_steps(n: int, operators: dict[int, np.ndarray]) -> list[HostStep]:
     remaining = len(wires) % 8
     if remaining:
         sizes.append(remaining)
-    result: list[HostStep] = []
+    result: list[LayerStep] = []
     for size in sizes:
         group = [low.pop()] if low else []
         while len(group) < size:
@@ -150,36 +144,31 @@ def _rotation_steps(n: int, operators: dict[int, np.ndarray]) -> list[HostStep]:
     return result
 
 
-def _as_complex(matrix: np.ndarray) -> np.ndarray:
-    import numpy as np
-
-    return np.ascontiguousarray(matrix, dtype=np.complex64)
+def _as_complex(matrix: torch.Tensor) -> torch.Tensor:
+    return matrix.to(torch.complex64).contiguous()
 
 
 @lru_cache(maxsize=128)
-def _parity_index(width: int, edges: tuple[tuple[int, int], ...]) -> np.ndarray:
-    """Encode up to eight edge parities in one byte per amplitude."""
-    import numpy as np
-
-    indices = np.arange(1 << width)
-    codes = np.zeros(len(indices), dtype=np.uint8)
+def _parity_index(width: int, edges: tuple[tuple[int, int], ...]) -> torch.Tensor:
+    """Encode up to eight edge parities as a table index."""
+    indices = torch.arange(1 << width, device="cpu")
+    codes = torch.zeros(len(indices), dtype=torch.long, device="cpu")
     for a, b in edges:
         codes <<= 1
-        codes |= (((indices >> a) ^ (indices >> b)) & 1).astype(np.uint8)
-    codes.setflags(write=False)
+        codes |= ((indices >> a) ^ (indices >> b)) & 1
     return codes
 
 
 def _parity_terms(
-    n: int, gates: tuple[_GateKey, ...], matrices: tuple[np.ndarray, ...] | None = None
-) -> np.ndarray | None:
+    n: int,
+    gates: tuple[_GateKey, ...],
+    matrices: tuple[torch.Tensor, ...] | None = None,
+) -> torch.Tensor | None:
     """Evaluate each block of local RZZ edges with one cached index lookup."""
-    import numpy as np
-
     split = n // 2
     widths = (split, n - split)
-    local: tuple[list[tuple[tuple[int, int], tuple[complex, complex]]], ...] = ([], [])
-    terms = np.zeros((16, 6), dtype=np.float32)
+    local: tuple[list[tuple[tuple[int, int], torch.Tensor]], ...] = ([], [])
+    terms = torch.zeros((16, 6), dtype=torch.float32, device="cpu")
     terms[:, 2] = terms[:, 4] = 1
     row = 0
     if matrices is None:
@@ -189,35 +178,36 @@ def _parity_terms(
         if (a < split) == (b < split):
             part = int(a >= split)
             shift = part * split
-            local[part].append(((a - shift, b - shift), (m[0, 0], m[1, 1])))
+            local[part].append(((a - shift, b - shift), m.diagonal()[:2]))
         else:
             if row == len(terms):
                 return None
-            terms[row] = (a, b, m[0, 0].real, m[0, 0].imag, m[1, 1].real, m[1, 1].imag)
+            terms[row, 0], terms[row, 1] = a, b
+            terms[row, 2:] = torch.view_as_real(m.diagonal()[:2]).flatten()
             row += 1
     tables = []
     for width, items in zip(widths, local, strict=True):
-        table = np.ones(1 << width, dtype=np.complex128)
+        table = torch.ones(1 << width, dtype=torch.complex128, device="cpu")
         for start in range(0, len(items), 8):
             edges, values = zip(*items[start : start + 8], strict=True)
-            table *= _product_vector(np.asarray(values))[_parity_index(width, edges)]
+            table *= _product_vector(values).index_select(
+                0, _parity_index(width, edges)
+            )
         tables.append(table)
-    return np.concatenate(
+    return torch.cat(
         (
             terms.ravel(),
-            np.array([split, 0], dtype=np.float32),
-            _as_complex(np.concatenate(tables)).view(np.float32),
+            torch.tensor([split, 0], dtype=torch.float32, device="cpu"),
+            _as_complex(torch.cat(tables)).view(torch.float32),
         )
     )
 
 
 def _fanout_vectors(
     n: int, word: tuple[_GateKey, ...], control: int, limit: int = 7
-) -> tuple[int, np.ndarray]:
+) -> tuple[int, torch.Tensor]:
     """Expand one binary history per control mixer, shared by all its targets."""
-    import numpy as np
-
-    factors = np.zeros((n, 1, 2), dtype=np.complex128)
+    factors = torch.zeros((n, 1, 2), dtype=torch.complex128, device="cpu")
     factors[:, :, 0] = 1
     rank = 0
     projected = False
@@ -236,7 +226,7 @@ def _fanout_vectors(
             if rank >= 1 << limit:
                 stop = index
                 break
-            factors = np.concatenate((factors, factors), axis=1)
+            factors = torch.cat((factors, factors), dim=1)
             factors[control, :rank, 1] = 0
             factors[control, rank:, 0] = 0
             projected = True
@@ -256,17 +246,16 @@ def _fanout_prefix(
     device: torch.device | str = "cpu",
 ) -> tuple[int, torch.Tensor, torch.Tensor]:
     """Transfer compact half-products and build the large outer products locally."""
-
     stop, factors = _fanout_vectors(n, word, control, limit)
 
-    def product(group: np.ndarray) -> torch.Tensor:
-        def half(rows: np.ndarray) -> torch.Tensor:
+    def product(group: torch.Tensor) -> torch.Tensor:
+        def half(rows: torch.Tensor) -> torch.Tensor:
             values = rows[0]
             for vector in rows[1:]:
                 values = (values[:, :, None] * vector[:, None, :]).reshape(
                     len(values), -1
                 )
-            return torch.from_numpy(_as_complex(values)).to(device)
+            return _as_complex(values).to(device)
 
         if len(group) == 1:
             return half(group)
@@ -287,16 +276,14 @@ def _prepare_fanout(
 
 def _fanout(n: int, word: tuple[_GateKey, ...], control: int) -> LayerPlan | None:
     """Factor shared-control gates into local bases and one diagonal pass."""
-    import numpy as np
-
-    identity = np.eye(2, dtype=np.complex128)
+    identity = torch.eye(2, dtype=torch.complex128, device="cpu")
     h = _matrix(("h", (0,), ()))
-    pending: dict[int, np.ndarray] = {}
-    before: dict[int, np.ndarray] = {}
+    pending: dict[int, torch.Tensor] = {}
+    before: dict[int, torch.Tensor] = {}
     phases: list[_GateKey] = []
-    steps: list[HostStep] = []
+    steps: list[LayerStep] = []
 
-    def flush(rotation: np.ndarray) -> None:
+    def flush(rotation: torch.Tensor) -> None:
         if n >= 25 and len(before) % 2 and len(before) < n:
             # One identity lane avoids a standalone single-qubit state pass.
             before[next(w for w in range(n) if w not in before)] = identity
@@ -365,7 +352,7 @@ def _parity_groups(
 
 
 def _lower(n: int, word: tuple[_GateKey, ...]) -> LayerPlan | None:
-    steps: list[HostStep] = []
+    steps: list[LayerStep] = []
     mapping = list(range(n))
     swaps = []
     gates = []
@@ -429,9 +416,7 @@ def _lower(n: int, word: tuple[_GateKey, ...]) -> LayerPlan | None:
 @lru_cache(maxsize=4)
 def _prepare(
     n: int, word: tuple[_GateKey, ...], device: torch.device, control: int | None = None
-) -> tuple[tuple[DeviceStep, ...], torch.Tensor | None] | None:
-    import numpy as np
-
+) -> tuple[tuple[LayerStep, ...], torch.Tensor | None] | None:
     with torch.no_grad(), torch.inference_mode(False):
         plan = _lower(n, word) if control is None else _fanout(n, word, control)
         if plan is None:
@@ -442,31 +427,30 @@ def _prepare(
         # Use float lanes for both complex matrices and real parity tables.
         arrays = [a for _, group, _ in steps for a in group]
         if not arrays:
-            return (), (
-                None
-                if permutation is None
-                else torch.from_numpy(permutation).to(device)
-            )
+            return (), (None if permutation is None else permutation.to(device))
         # Preserve 16-byte pointer alignment for AOT kernels following a table.
-        lanes = [a.reshape(-1).view(np.float32) for a in arrays]
-        packed = np.concatenate(
-            [v if len(v) % 4 == 0 else np.pad(v, (0, -len(v) % 4)) for v in lanes]
+        lanes = [a.reshape(-1).view(torch.float32) for a in arrays]
+        packed = torch.cat(
+            [
+                v if len(v) % 4 == 0 else torch.nn.functional.pad(v, (0, -len(v) % 4))
+                for v in lanes
+            ]
         )
-        payload = torch.from_numpy(packed).to(device)
+        payload = packed.to(device)
         offset = 0
 
-        def view(array: np.ndarray) -> torch.Tensor:
+        def view(array: torch.Tensor) -> torch.Tensor:
             nonlocal offset
             size = array.nbytes // 4
             result = payload.narrow(0, offset, size)
             offset += (size + 3) & ~3
-            if array.dtype == np.complex64:
+            if array.dtype == torch.complex64:
                 result = result.view(torch.complex64)
             return result.reshape(array.shape)
 
         return tuple(
             (kind, tuple(map(view, group)), bits) for kind, group, bits in steps
-        ), (None if permutation is None else torch.from_numpy(permutation).to(device))
+        ), (None if permutation is None else permutation.to(device))
 
 
 def try_layers(

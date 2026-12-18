@@ -1,6 +1,7 @@
 """Numerical invariants for diagonal and staggered statevector schedules."""
 
 import pytest
+import torch
 
 from flagquantum.simulation.statevector.triton import layers, product
 from flagquantum.simulation.statevector.triton import schedule as program
@@ -10,7 +11,6 @@ pytestmark = pytest.mark.unit
 
 def test_controlled_phase_tables_and_deferred_swaps():
     # Defer two noncommuting swaps and consume each phase at its first mixer.
-    np = pytest.importorskip("numpy")
     word = (
         ("cz", (0, 3), ()),
         ("swap", (0, 2), ()),
@@ -23,15 +23,18 @@ def test_controlled_phase_tables_and_deferred_swaps():
     assert kind == "phase-rotation"
     assert bits == (3, 1)
     expected = [(-1) ** ((i & 1) + (i >> 2)) for i in range(8)]
-    np.testing.assert_allclose(np.kron(table[2:], table[:2]), expected)
-    np.testing.assert_allclose(matrix, np.array([[1, 1], [1, -1]]) / np.sqrt(2))
+    torch.testing.assert_close(
+        torch.kron(table[2:], table[:2]), torch.tensor(expected, dtype=table.dtype)
+    )
+    torch.testing.assert_close(
+        matrix, torch.tensor([[1, 1], [1, -1]], dtype=matrix.dtype) / 2**0.5
+    )
     for i in range(16):
         a, b, c, d = f"{i:04b}"
         assert permutation[i & 3] | permutation[4 + (i >> 2)] == int(d + b + a + c, 2)
 
 
 def test_phases_cannot_move_across_mixer_on_control():
-    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     word = (("cz", (1, 3), ()), ("h", (1,), ()), ("cz", (1, 3), ()), ("h", (3,), ()))
     steps, _ = layers._lower(4, word)
     assert [s[2][0] for s in steps] == [2, 0]
@@ -46,7 +49,7 @@ def test_parity_tables_match_direct_phases():
     )
     packed = layers._parity_terms(5, gates)
     terms = packed[:96].reshape(16, 6)
-    tables = packed[98:].view(np.complex64)
+    tables = packed[98:].view(torch.complex64)
     for i in range(32):
         z = tables[i & 3] * tables[4 + (i >> 2)]
         for a, b, er, ei, orr, oi in terms:
@@ -61,7 +64,6 @@ def test_parity_tables_match_direct_phases():
 
 
 def test_interleaved_parity_layers_respect_per_wire_order():
-    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     edge = ("rzz", (0, 1), (("theta", 0.4),))
     mixers = tuple(("h", (i,), ()) for i in range(8))
     edges = tuple(("rzz", (i, i + 1), edge[2]) for i in range(0, 8, 2))
@@ -102,7 +104,6 @@ def test_staggered_schedule_rejects_overlapping_first_layer():
 @pytest.mark.triton
 @pytest.mark.parametrize("kind", ["phase-rotation", "parity-phases", "staggered"])
 def test_layer_kernel_matches_sequential_updates(kind):
-    import torch
 
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
@@ -131,8 +132,7 @@ def test_layer_kernel_matches_sequential_updates(kind):
             word = (("cz", (3, 5), ()), ("cz", (5, 10), ()), ("h", (5,), ()))
         wires = tuple(g[1] for g in word)
         matrices = tuple(
-            torch.tensor(layers._matrix(g), device=device, dtype=torch.complex64)
-            for g in word
+            layers._matrix(g).to(device=device, dtype=torch.complex64) for g in word
         )
         steps, _ = layers._prepare(12, word, device)
         ((_, args, bits),) = steps
@@ -167,9 +167,8 @@ def test_independent_prefix_requires_savings():
 
 
 def test_component_cache_tracks_gate_values_and_wire_order():
-    np = pytest.importorskip("numpy")
-    gate = np.eye(4, dtype=np.complex64)[[2, 3, 0, 1]]
-    identity = np.eye(4, dtype=np.complex64)
+    identity = torch.eye(4, dtype=torch.complex64)
+    gate = identity[[2, 3, 0, 1]]
     for pair, matrix, index in (
         ((0, 1), gate, 256),
         ((7, 8), gate, 2),
@@ -177,11 +176,12 @@ def test_component_cache_tracks_gate_values_and_wire_order():
         ((8, 0), gate, 1),
         ((8, 0), identity, 0),
     ):
-        state = product._component_vector(9, ((pair, matrix.tobytes()),))
-        assert not state.flags.writeable
-        expected = np.zeros(512)
+        state = product._component_vector(
+            9, ((pair, tuple(matrix.flatten().tolist())),)
+        )
+        expected = torch.zeros(512, dtype=torch.complex128)
         expected[index] = 1
-        np.testing.assert_array_equal(state, expected)
+        assert torch.equal(state, expected)
 
 
 def test_cut_bounds_and_fallback():
@@ -232,14 +232,14 @@ def test_cut_matches_full_state_with_reversed_controls(split, limit, rotation):
     word.extend([("h", (2,), ()), ("s", (3,), ())])
     steps, packed = _lower(6, tuple(word), split, limit)
     widths = (split, 6 - split)
-    states = [np.eye(1, 1 << w, dtype=complex) for w in widths]
+    states = [torch.eye(1, 1 << w, dtype=torch.complex128) for w in widths]
     for side, bits, offset, branch in steps:
         if side == 2 and len(states) == 2:
             states.append((states[0].T @ states[1]).reshape(1, -1))
         width = 6 if side == 2 else widths[side]
         wires = tuple(width - 1 - b for b in bits)
         dim = 1 << len(bits)
-        states[side] = np.stack(
+        states[side] = torch.stack(
             [
                 evolve_local_vector(
                     row, width, ((wires, m[: dim * dim].reshape(dim, dim)),)
@@ -250,14 +250,15 @@ def test_cut_matches_full_state_with_reversed_controls(split, limit, rotation):
         )
     assert states[0].shape[0] == states[1].shape[0] == 1 << limit
     expected = evolve_local_vector(
-        np.eye(1, 64)[0], 6, ((g[1], layers._matrix(g)) for g in word)
+        torch.eye(1, 64, dtype=torch.complex128)[0],
+        6,
+        ((g[1], layers._matrix(g)) for g in word),
     )
     actual = states[2] if limit < 4 else states[0].T @ states[1]
     np.testing.assert_allclose(actual.ravel(), expected, atol=2e-6)
 
 
 def test_graph_cut_separates_interleaved_clusters_and_rejects_dense_graph():
-    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
     from itertools import combinations
 
     from flagquantum.simulation.statevector.triton.cut import _graph_partition
@@ -287,7 +288,6 @@ def test_graph_cut_finds_relabelled_chain(n):
 
 def test_cut_restores_logical_order_after_packed_execution():
     np = pytest.importorskip("numpy")
-    import torch
 
     from flagquantum.simulation.statevector.triton.cut import _Partition, _prepare
     from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
@@ -303,15 +303,18 @@ def test_cut_restores_logical_order_after_packed_execution():
         ("cx", (2, 0), ()),
     )
     steps, matrices, permutation = _prepare(5, word, plan, torch.device("cpu"))
-    states = [np.eye(1, 4, dtype=complex), np.eye(1, 8, dtype=complex)]
+    states = [
+        torch.eye(1, 4, dtype=torch.complex128),
+        torch.eye(1, 8, dtype=torch.complex128),
+    ]
     for side, bits, index, branch in steps:
         width = (2, 3)[side]
         wires = tuple(width - 1 - b for b in bits)
         dim = 1 << len(bits)
-        states[side] = np.stack(
+        states[side] = torch.stack(
             [
                 evolve_local_vector(
-                    row, width, ((wires, m.numpy()[: dim * dim].reshape(dim, dim)),)
+                    row, width, ((wires, m[: dim * dim].reshape(dim, dim)),)
                 )
                 for m in matrices[index : index + 1 + int(branch)]
                 for row in states[side]
@@ -320,7 +323,9 @@ def test_cut_restores_logical_order_after_packed_execution():
     packed = (states[0].T @ states[1]).ravel()
     indices = permutation.numpy()
     expected = evolve_local_vector(
-        np.eye(1, 32)[0], 5, ((g[1], layers._matrix(g)) for g in word)
+        torch.eye(1, 32, dtype=torch.complex128)[0],
+        5,
+        ((g[1], layers._matrix(g)) for g in word),
     )
     np.testing.assert_allclose(
         packed[(indices[4:, None] | indices[:4]).ravel()], expected, atol=2e-6
@@ -394,7 +399,7 @@ def test_full_state_pair_composition_respects_intervening_operations(intervening
     assert len(full) == (1 if intervening == (0, 1) else 3)
     assert all(len(s.bits) == 2 for s in full)
     rng = np.random.default_rng(379)
-    initial = rng.normal(size=64) + 1j * rng.normal(size=64)
+    initial = torch.from_numpy(rng.normal(size=64) + 1j * rng.normal(size=64))
     expected = evolve_local_vector(
         initial, 6, ((g[1], layers._matrix(g)) for g in word)
     )
@@ -426,7 +431,7 @@ def test_full_factors_without_cut_preserve_mixed_pairs():
     steps, packed = _lower(4, word, split=0)
     assert len(steps) == 3 and all(s.side == _FULL and not s.branch for s in steps)
     rng = np.random.default_rng(563)
-    state = rng.normal(size=16) + 1j * rng.normal(size=16)
+    state = torch.from_numpy(rng.normal(size=16) + 1j * rng.normal(size=16))
     expected = evolve_local_vector(state, 4, ((g[1], layers._matrix(g)) for g in word))
     actual = evolve_local_vector(
         state,
@@ -454,13 +459,13 @@ def test_fanout_flushes_repeated_targets_and_control_mixers():
     steps, _ = layers._fanout(4, word, 2)
     assert sum(k == "phase-rotation" for k, _, _ in steps) == 3
     rng = np.random.default_rng(889)
-    state = rng.normal(size=16) + 1j * rng.normal(size=16)
+    state = torch.from_numpy(rng.normal(size=16) + 1j * rng.normal(size=16))
     expected = evolve_local_vector(state, 4, ((g[1], layers._matrix(g)) for g in word))
     for kind, matrices, bits in steps:
         if kind == "phase-rotation":
             table, op = matrices
             wire, split = bits
-            indices = np.arange(16)
+            indices = torch.arange(16)
             compressed = (indices & ((1 << wire) - 1)) | (
                 (indices >> (wire + 1)) << wire
             )
@@ -468,7 +473,7 @@ def test_fanout_flushes_repeated_targets_and_control_mixers():
                 table[compressed % (1 << split)]
                 * table[(1 << split) + (compressed >> split)]
             )
-            state = state * np.where(indices & (1 << wire), phases, 1)
+            state = state * torch.where((indices & (1 << wire)) != 0, phases, 1)
             state = evolve_local_vector(state, 4, (((3 - wire,), op),))
         else:
             width = 1 if kind == "matrix1" else 2
@@ -502,7 +507,9 @@ def test_fanout_prefix_shares_projection_until_next_control_mixer(control, limit
     assert stop == {1: 7, 2: 10, 7: len(word)}[limit]
     assert left.shape[0] == right.shape[0] == 1 << min(limit, 3)
     expected = evolve_local_vector(
-        np.eye(1, 32)[0], 5, ((g[1], layers._matrix(g)) for g in word[:stop])
+        torch.eye(1, 32, dtype=torch.complex128)[0],
+        5,
+        ((g[1], layers._matrix(g)) for g in word[:stop]),
     )
     np.testing.assert_allclose((left.T @ right).ravel(), expected, atol=2e-6)
 
@@ -534,7 +541,6 @@ def test_sparse_windows_keep_shared_control_and_diagonal_layers_separate():
 
 
 def test_structure_reuse_rebinds_parameters_without_changing_prior_output():
-    np = pytest.importorskip("numpy")
     from flagquantum.simulation.statevector.triton.cut import _lower
     from flagquantum.simulation.statevector.triton.dense import evolve_local_vector
 
@@ -552,21 +558,25 @@ def test_structure_reuse_rebinds_parameters_without_changing_prior_output():
         if previous is not None:
             old_steps, old_packed, snapshot = previous
             assert old_steps is steps
-            np.testing.assert_array_equal(old_packed, snapshot)
-            assert not np.shares_memory(packed, old_packed)
+            assert torch.equal(old_packed, snapshot)
+            assert packed.data_ptr() != old_packed.data_ptr()
         assert len(steps) == 1
         expected = evolve_local_vector(
-            np.eye(1, 4)[0], 2, ((g[1], layers._matrix(g)) for g in word)
+            torch.eye(1, 4, dtype=torch.complex128)[0],
+            2,
+            ((g[1], layers._matrix(g)) for g in word),
         )
-        np.testing.assert_allclose(
-            packed[steps[0].offset].reshape(4, 4)[:, 0], expected, atol=2e-6
+        torch.testing.assert_close(
+            packed[steps[0].offset].reshape(4, 4)[:, 0],
+            expected.to(packed.dtype),
+            atol=2e-6,
+            rtol=1e-7,
         )
-        previous = steps, packed, packed.copy()
+        previous = steps, packed, packed.clone()
 
 
 def test_parity_index_rebinds_more_than_eight_local_edges():
     np = pytest.importorskip("numpy")
-    import torch
 
     edges = [(i, j) for i in range(5) for j in range(i)] + [(3, 9), (7, 8)]
     for angle in (0.14, -0.8):
@@ -583,7 +593,7 @@ def test_parity_index_rebinds_more_than_eight_local_edges():
             a, b = (9 - w for w in gate[1])
             if (a < 5) == (b < 5):
                 odd = ((indices >> a) ^ (indices >> b)) & 1
-                expected *= layers._matrix(gate).diagonal()[odd]
+                expected *= layers._matrix(gate).diagonal().numpy()[odd]
         np.testing.assert_allclose(
             table[indices & 31] * table[32 + (indices >> 5)], expected, atol=2e-6
         )
@@ -654,8 +664,6 @@ def test_bridge_can_wait_for_a_disjoint_path_in_the_next_layer():
 def test_bridge_uses_live_artifacts_and_costs(monkeypatch):
     from dataclasses import replace
 
-    import torch
-
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
     )
@@ -694,7 +702,6 @@ def test_bridge_uses_live_artifacts_and_costs(monkeypatch):
 
 
 def test_bridge_rejects_out_of_range_and_unrelated_bits():
-    import torch
 
     from flagquantum.simulation.kernels.triton.statevector.aot.launch import (
         _bridge_operands,
@@ -743,7 +750,6 @@ def test_ordered_chain_respects_pending_dependencies() -> None:
 
 
 def test_chain_schedule_requires_live_artifact(monkeypatch) -> None:
-    import torch
 
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
@@ -811,7 +817,6 @@ def test_ring_cannot_cross_an_intervening_gate() -> None:
 
 
 def test_ring_keeps_previous_schedule_for_older_packages(monkeypatch) -> None:
-    import torch
 
     from flagquantum.simulation.kernels.triton.statevector import (
         runtime_tile_aot as aot,
@@ -881,8 +886,6 @@ def test_shared_search_matches_isolated_policies() -> None:
 
 @pytest.mark.parametrize("length", [1200, 1201, 2401, 6001])
 def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
-    pytest.importorskip("numpy", reason="CUDA host-side matrix preparation")
-    import torch
 
     from flagquantum.core.ir.circuit import Instruction
     from flagquantum.simulation.kernels.triton.statevector import (

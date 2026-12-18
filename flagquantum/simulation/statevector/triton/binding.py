@@ -70,8 +70,7 @@ def matrix_binder(
     fixed = {}
     for item in program.instructions:
         if item.name not in _BUILDERS and item.name not in fixed:
-            fixed[item.name] = torch.tensor(
-                _matrix((item.name, item.wires, ())),
+            fixed[item.name] = _matrix((item.name, item.wires, ())).to(
                 device=device,
                 dtype=torch.complex64,
             )
