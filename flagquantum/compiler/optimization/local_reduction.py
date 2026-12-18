@@ -343,6 +343,8 @@ def reduce_routed_swaps(program: CircuitIR) -> CircuitIR | None:
         ):
             return None
     if reordered:
+        if find_spec("flagquantum.compiler._rust") is None:
+            return None
         from .._rust import routed_conjugations
 
         edits = routed_conjugations(
