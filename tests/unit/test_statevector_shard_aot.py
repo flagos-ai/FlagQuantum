@@ -64,6 +64,8 @@ def test_next_sweep_rechecks_policy(monkeypatch):
     assert shard_aot.missing_variants(device) == frozenset(range(1, 10))
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_offline_word_rebinds_state():
     device = torch.device("cuda:0")
@@ -82,6 +84,8 @@ def test_offline_word_rebinds_state():
         torch.testing.assert_close(state, ref)
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("positions", [(8, 3), (9, 5, 2)])
 def test_joint_sector_pack_and_unpack(positions):
@@ -133,6 +137,8 @@ def test_joint_sector_pack_and_unpack(positions):
         torch.testing.assert_close(result.flatten()[mask == slot + 1], staging[slot])
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("mask", catalog.BRIDGE_MASKS)
 def test_partial_bridge_matches_unpadded_product(mask):

@@ -426,51 +426,12 @@ to eligible single-device, unbatched, gradient-free plans with the widths,
 precision and gate set below. Other plans continue on their usual path.
 Public named inputs still use Python floats or scalar CPU tensors.
 
-#### Explicit replay with GPU angles
+#### Reusing a statevector plan
 
-The experimental local executor can capture a fixed circuit once on an H800
-and run it with a different CUDA float32 vector each time. Use an existing
-single-device Triton statevector plan with no noise or measurements.
-
-```python
-import torch
-from flagquantum.runtime.execution_plan_contract import plan_execution_program
-from flagquantum.runtime.executors.statevector.graphs.parameters import (
-    prepare_parameter_graph,
-)
-
-program = plan_execution_program(plan)
-runner = prepare_parameter_graph(program, "cuda:0")
-angles = torch.tensor(
-    [program.instructions[i].params[key] for i, key in runner.slots],
-    device="cuda:0",
-    dtype=torch.float32,
-)
-first = runner.replay(angles)
-angles[0].add_(0.01)
-second = runner.replay(angles)
-```
-
-The slots refer to compiled instructions. Compilation may merge, reorder
-or remove source gates. Rebuild the runner if the compiled structure
-changes. Replays start in the zero state and return independent complex64
-outputs. The runner captures on a private stream. Calls on the stream
-that prepared the runner can replay directly there. Other streams use the
-private stream with ordered handoffs. The runner serializes access to its
-buffers and clones the output before the next update, so earlier results
-remain valid. It retains device memory until released.
-
-The H800 factorized path described above requires 25–27 qubits and
-32–1,200 instructions. A100-SXM4-40GB also supports calibrated factor
-schedules at 22–27 qubits. For short programs with 1–16 qubits and fewer
-than 12 instructions, explicit replay requires a compatible precompiled
-matrix kernel for every step. See the [parameter sweep example](examples/simulation/README.md#stream-parameter-sweeps-on-one-cuda-gpu)
-for automatic admission on A100. All paths require the highest float32
-matmul precision. The runner accepts H, CX, CZ and scalar RX,
-RY, RZ, U3, RXX, RZZ and controlled phase gates. At least one angle must
-be present. Preparation includes a warmup and graph capture. Unsupported
-inputs raise an error. Use the ordinary executor for one-off runs and
-the existing training path for gradients.
+For repeated angle updates, pass the plan returned by the first execution
+to `fq.run` with new named inputs. The executor selects compatible CUDA
+graph replay automatically. See the [parameter sweep example](examples/simulation/README.md#stream-parameter-sweeps-on-one-cuda-gpu)
+for a complete run and the hardware requirements.
 
 For a single-GPU process on a multi-GPU host, use the scheduler's device mask
 or set `CUDA_VISIBLE_DEVICES` before starting Python if you control the device

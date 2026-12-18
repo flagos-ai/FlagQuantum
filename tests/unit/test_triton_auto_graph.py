@@ -138,6 +138,7 @@ def test_graph_count_is_bounded(policy):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.parametrize("width", [22, 25])
 def test_public_plan_replays_changing_named_parameters(monkeypatch, width):
     import flagquantum as fq
@@ -248,6 +249,7 @@ def test_short_capture_amortizes_setup_and_rechecks_kernels(policy, monkeypatch)
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.parametrize("width", [2, 16])
 def test_short_named_graph_rebinds_all_slots(monkeypatch, width):
     import flagquantum as fq

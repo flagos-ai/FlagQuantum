@@ -29,6 +29,7 @@ def test_failed_begin_does_not_end_another_capture():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_parameter_replay_orders_unread_results_across_streams():
     import torch
 
@@ -62,6 +63,7 @@ def test_parameter_replay_orders_unread_results_across_streams():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_direct_upload_recovers_after_failed_launch(monkeypatch):
     import torch
 

@@ -90,6 +90,14 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Clear sparse checkout state from a previous job
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+            git config --local remote.origin.url "https://github.com/${{ github.repository }}"
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_REF }}
@@ -162,6 +170,14 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Clear sparse checkout state from a previous job
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+            git config --local remote.origin.url "https://github.com/${{ github.repository }}"
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_REF }}

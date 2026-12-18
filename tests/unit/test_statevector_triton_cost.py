@@ -406,6 +406,7 @@ def test_automatic_tiles_keep_baseline_when_gain_is_small(
     )
 
 
+@pytest.mark.triton
 def test_runtime_tiles_use_matching_disk_binary_before_any_tile_launch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

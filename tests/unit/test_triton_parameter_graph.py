@@ -125,6 +125,7 @@ def test_invalid_graph_inputs():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_parameter_graph_replay_across_streams():
     from flagquantum.runtime.executors.statevector.graphs.parameters import (
         parameter_graph_profile,
@@ -225,6 +226,7 @@ def test_phase_cut_budget(monkeypatch, depth):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_phase_prefix_and_suffix_rebind():
     from flagquantum.runtime.executors.statevector.graphs.parameters import (
         parameter_graph_profile,
@@ -254,6 +256,7 @@ def test_phase_prefix_and_suffix_rebind():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 def test_graph_failure_restores_nondefault_caller_stream(monkeypatch):
     from flagquantum.compute.local.pytorch import CUDAGraphReplay
 

@@ -200,6 +200,8 @@ def test_fan_joint_layout(bits, monkeypatch):
         assert len({x.sharded_physical_qubit for x in swaps}) == bits
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("rank", [0, 1])
 @pytest.mark.parametrize("cx", [False, True])
@@ -277,6 +279,8 @@ def test_nested_output_ownership():
         pass
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("width", [2, 3])
 @pytest.mark.parametrize("flip", [0, 1, 128])

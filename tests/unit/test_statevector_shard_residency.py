@@ -97,6 +97,8 @@ def test_commuting_controls_and_invalid_runs():
     assert _paired(c.to_ir(), 5) is None
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("rank", [0, 1])
 @pytest.mark.parametrize("target", [0, 4, 10])
