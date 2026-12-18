@@ -22,6 +22,9 @@ from flagquantum.core.parameters import Parameter, ParameterExpression
 from flagquantum.errors import SerializationError, ValidationError
 
 IR_VERSION = "1.0"
+_PROJECTED_SAMPLING_VIEW = "org.flagquantum.target-sampling-compilation-v1"
+_PROJECTED_UNITARY_VIEW = "org.flagquantum.target-unitary-compilation-v1"
+_PROJECTED_FEEDBACK_VIEW = "org.flagquantum.target-feedback-compilation-v1"
 _CIRCUIT_IR_PAYLOAD_FIELDS = frozenset(
     {
         "kind",
@@ -181,8 +184,7 @@ def _normalize_shots(shots: Any) -> int | None:
         count = operator.index(shots)
     except TypeError:
         raise TypeError(
-            "measurement shots must be an integer or None, got "
-            f"{type(shots).__name__}"
+            f"measurement shots must be an integer or None, got {type(shots).__name__}"
         ) from None
     if count <= 0:
         raise IRValidationError("measurement shots must be a positive integer")
@@ -299,8 +301,7 @@ def _require_finite_angle(value: Any, *, owner: str) -> None:
     if isinstance(value, Real):
         raise IRValidationError(f"{owner} must be a finite real number, got {value!r}")
     raise IRValidationError(
-        f"{owner} must be a finite real number, got a non-finite "
-        f"{type(value).__name__}"
+        f"{owner} must be a finite real number, got a non-finite {type(value).__name__}"
     )
 
 
@@ -362,8 +363,7 @@ def _normalize_angle(value: Any, *, opcode: str, parameter: str) -> None:
     if dtype is not None:
         if not _dtype_holds_real_numbers(dtype):
             raise TypeError(
-                f"{owner} must be a real number, got a {dtype} "
-                f"{type(value).__name__}"
+                f"{owner} must be a real number, got a {dtype} {type(value).__name__}"
             )
         _require_finite_angle(value, owner=owner)
         return
@@ -1057,6 +1057,24 @@ def ensure_circuit_ir(program: Any) -> CircuitIR:
             "FlagQuantum executors require CircuitIR or an object exposing to_ir()"
         )
     return candidate.validate()
+
+
+def _is_projected_sampling_view(program: object) -> bool:
+    return (
+        isinstance(program, CircuitIR) and _PROJECTED_SAMPLING_VIEW in program.metadata
+    )
+
+
+def _is_projected_unitary_view(program: object) -> bool:
+    return (
+        isinstance(program, CircuitIR) and _PROJECTED_UNITARY_VIEW in program.metadata
+    )
+
+
+def _is_projected_feedback_view(program: object) -> bool:
+    return (
+        isinstance(program, CircuitIR) and _PROJECTED_FEEDBACK_VIEW in program.metadata
+    )
 
 
 __all__ = [

@@ -62,10 +62,9 @@ def _resolve_qualified_projected_target(
 
 
 def _is_projected_feedback_view(circuit: object) -> bool:
-    from ...core.ir.circuit import CircuitIR
-    from .projected_deployment import _FEEDBACK_VIEW
+    from ...core.ir.circuit import _is_projected_feedback_view as _is_view
 
-    return isinstance(circuit, CircuitIR) and _FEEDBACK_VIEW in circuit.metadata
+    return _is_view(circuit)
 
 
 def _compile_projected_dynamic(
