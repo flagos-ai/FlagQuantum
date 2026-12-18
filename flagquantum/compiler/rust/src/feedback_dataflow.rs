@@ -1,8 +1,6 @@
 //! Classical constant propagation and store liveness on the native feedback word.
 
-use crate::feedback::{FeedbackOp, FeedbackWord};
-use crate::feedback_predicate::Predicate;
-use crate::feedback_store::Assignment;
+use crate::feedback_word::{Assignment, FeedbackOp, FeedbackWord, Predicate};
 
 fn predicate_value(
     predicate: Option<&Predicate>,
@@ -30,7 +28,11 @@ fn predicate_value(
             _ => {}
         }
     }
-    if possible { None } else { Some(false) }
+    if possible {
+        None
+    } else {
+        Some(false)
+    }
 }
 
 fn fold_predicate(predicate: Predicate, known: &[Option<bool>]) -> Option<Predicate> {

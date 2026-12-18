@@ -3,9 +3,6 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
-use anyhow::{Result, ensure};
-use qiskit_transpiler::target::Target;
-
 const MAX_WIRES: usize = 6;
 const MAX_INTERACTIONS: usize = u64::BITS as usize;
 const MAX_EXPANSIONS: usize = 2048;
@@ -78,24 +75,23 @@ impl Search {
 }
 
 pub fn search(
-    target: &Target,
-    width: u32,
-    pairs: Vec<(u32, u32)>,
+    neighbors: &[Vec<usize>],
+    pairs: Vec<Edge>,
     incumbent: usize,
     identity_output: bool,
-) -> Result<Option<Vec<Edge>>> {
-    let width = width as usize;
+) -> Result<Option<Vec<Edge>>, &'static str> {
+    let width = neighbors.len();
     if !(2..=MAX_WIRES).contains(&width) || pairs.len() > MAX_INTERACTIONS || incumbent < 2 {
         return Ok(None);
     }
-    let graph = target.coupling_graph()?;
     let mut edges = Vec::new();
     let mut distances = [[MAX_WIRES; MAX_WIRES]; MAX_WIRES];
-    for a in graph.node_indices() {
-        let left = a.index();
+    for (left, row) in neighbors.iter().enumerate() {
         distances[left][left] = 0;
-        for b in graph.neighbors(a) {
-            let right = b.index();
+        for &right in row {
+            if right >= width || left == right {
+                return Err("invalid manual routing edge");
+            }
             distances[left][right] = 1;
             if left < right {
                 edges.push((left as u32, right as u32));
@@ -115,10 +111,9 @@ pub fn search(
     let mut masks = [[0_u64; MAX_WIRES]; MAX_WIRES];
     for (index, &(a, b)) in pairs.iter().enumerate() {
         let (a, b) = (a as usize, b as usize);
-        ensure!(
-            a < width && b < width && a != b,
-            "invalid manual routing interaction"
-        );
+        if a >= width || b >= width || a == b {
+            return Err("invalid manual routing interaction");
+        }
         let bit = 1_u64 << index;
         wire_masks[a] |= bit;
         wire_masks[b] |= bit;
