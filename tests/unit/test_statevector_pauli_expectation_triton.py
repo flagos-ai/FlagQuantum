@@ -6,7 +6,7 @@ import torch
 pytest.importorskip("triton")
 
 import flagquantum.simulation.kernels.triton.statevector.readout.pauli as statevector_measurement
-from flagquantum.simulation.kernels.triton.statevector.measurement import (
+from flagquantum.simulation.kernels.triton.statevector.readout.pauli import (
     statevector_pauli_expectation,
 )
 from flagquantum.simulation.pauli import pauli_product_statevector_expectation

@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Literal
 import torch
 import triton.language as tl
 
-from ..runtime_tile_aot import launch_runtime_tile_aot, runtime_tile_aot_function
+from ..aot.launch import launch_runtime_tile_aot
+from ..runtime_tile_aot import runtime_tile_aot_function
 
 if TYPE_CHECKING:
     from ..._jit import jit
@@ -405,7 +406,7 @@ def try_launch_dense_tile_aot(
                 )
                 inplace = runtime_tile_aot_function(state.device, 3, kind=kind)
                 if inplace is not None:
-                    from ..runtime_tile_aot import launch_inplace_tile_aot
+                    from ..aot.launch import launch_inplace_tile_aot
 
                     launch_inplace_tile_aot(
                         inplace, state, matrix, bits, state.numel() // 512, kind=kind
@@ -419,7 +420,7 @@ def try_launch_dense_tile_aot(
         )
         dense_aot = strided or runtime_tile_aot_function(state.device, 3, kind="dense")
         if dense_aot is not None:
-            from ..runtime_tile_aot import launch_dense_tile_aot
+            from ..aot.launch import launch_dense_tile_aot
 
             output = torch.empty_like(state)
             launch_dense_tile_aot(

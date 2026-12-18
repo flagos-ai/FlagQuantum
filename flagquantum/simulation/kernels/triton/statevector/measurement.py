@@ -14,12 +14,6 @@ if TYPE_CHECKING:
 else:
     from triton import jit
 from .readout import _supported, _validate
-from .readout.marginal import (
-    statevector_marginal_probabilities,
-)
-from .readout.pauli import (
-    statevector_pauli_expectation,
-)
 
 
 class _ProbabilityContext(Protocol):
@@ -142,8 +136,4 @@ def statevector_probabilities(state: torch.Tensor) -> torch.Tensor:
     return result
 
 
-__all__ = [
-    "statevector_marginal_probabilities",
-    "statevector_pauli_expectation",
-    "statevector_probabilities",
-]
+__all__ = ["statevector_probabilities"]

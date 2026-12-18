@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 
 from ..aot.catalog import artifact_kind
-from ..runtime_tile_aot import pack_quad_bits
+from ..aot.launch import pack_quad_bits
 from .aot import Functions
 
 

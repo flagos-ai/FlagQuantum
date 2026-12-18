@@ -488,6 +488,7 @@ def try_layers(
     if available_state_bytes(device) < 2 * (8 << n) + (40 << 20):
         return None
     from ...kernels.triton.statevector import runtime_tile_aot as aot
+    from ...kernels.triton.statevector.aot import launch as cuda_launch
 
     word = tuple(
         (i.name, i.wires, tuple(sorted(i.params.items()))) for i in instructions
@@ -525,8 +526,12 @@ def try_layers(
         )
         state = materialize_product_prefix(prefix, n, str(device))
     for kind, matrices, bits in steps:
-        state = aot.launch_wide_matrix_aot(functions[kind], kind, state, matrices, bits)
+        state = cuda_launch.launch_wide_matrix_aot(
+            functions[kind], kind, state, matrices, bits
+        )
     if expansion is not None:
         assert permutation is not None
-        state = aot.launch_product_expansion_aot(expansion, state, permutation, n)
+        state = cuda_launch.launch_product_expansion_aot(
+            expansion, state, permutation, n
+        )
     return state

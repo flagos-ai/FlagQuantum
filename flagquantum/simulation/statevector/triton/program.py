@@ -185,8 +185,8 @@ def _launch_dense_region(
             and matrix.is_contiguous()
             and not (matrix.is_conj() or matrix.is_neg())
         ):
+            from ...kernels.triton.statevector.aot.launch import launch_small_matrix_aot
             from ...kernels.triton.statevector.runtime_tile_aot import (
-                launch_small_matrix_aot,
                 small_matrix_aot_functions,
             )
 

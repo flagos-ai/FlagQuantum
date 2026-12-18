@@ -13,7 +13,7 @@ from ...environment import get_bool
 if TYPE_CHECKING:
     from ctypes import c_void_p
 
-    from flagquantum.simulation.kernels.triton.statevector.sharding.batch import Batch
+    from flagquantum.simulation.statevector.triton.sharding import Batch
 
     from ...forward_sweep import _ShardedForwardSweep
     from ...layout import StatevectorLayoutSwap
@@ -102,9 +102,9 @@ def _consumer(
     if not width <= target < local:
         return None
     flip = 1 << (local - 1 - target)
-    from flagquantum.simulation.kernels.triton.statevector.sharding.aot import function
+    from flagquantum.simulation.statevector.triton.sharding import resolve_shard_kernel
 
-    fn = function(
+    fn = resolve_shard_kernel(
         state.device,
         "shard-joint2" if width == 2 else "shard-joint3",
         sweep.shard_functions,
@@ -177,7 +177,7 @@ class JointExchange:
             wave = self.sectors[start : start + len(slots)]
             packed = False
             if not direct and self.position_bits and state.device.type == "cuda":
-                from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
+                from flagquantum.simulation.statevector.triton.sharding import (
                     move_joint_sectors,
                 )
 
@@ -232,7 +232,7 @@ class JointExchange:
             if fusion:
                 from dataclasses import replace
 
-                from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
+                from flagquantum.simulation.statevector.triton.sharding import (
                     receive_joint,
                 )
 

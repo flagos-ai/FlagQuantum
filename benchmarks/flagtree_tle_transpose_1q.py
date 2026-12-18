@@ -95,7 +95,7 @@ def _case(
     from flagquantum.simulation.kernels.flagtree import (
         apply_complex64_transpose_1q_tle_inplace,
     )
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
         apply_complex64_transpose_1q_inplace,
     )
 

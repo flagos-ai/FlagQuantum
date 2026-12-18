@@ -870,7 +870,7 @@ def _evolve_factors(
     functions: dict[WideArtifactKind, c_void_p],
     device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    from ...kernels.triton.statevector import runtime_tile_aot as aot
+    from ...kernels.triton.statevector.aot import launch as cuda_launch
 
     states = [
         torch.zeros((1, 1 << w), device=device, dtype=torch.complex64)
@@ -881,11 +881,11 @@ def _evolve_factors(
     for side, bits, i, branch in prefix:
         kind: WideArtifactKind = "matrix1" if len(bits) == 1 else "matrix2"
         state = states[side]
-        first = aot.launch_wide_matrix_aot(
+        first = cuda_launch.launch_wide_matrix_aot(
             functions[kind], kind, state, (matrices[i],), bits
         )
         if branch:
-            second = aot.launch_wide_matrix_aot(
+            second = cuda_launch.launch_wide_matrix_aot(
                 functions[kind], kind, state, (matrices[i + 1],), bits
             )
             first = torch.cat((first, second))
@@ -920,6 +920,7 @@ def try_cut(
     if available_state_bytes(device) < (16 << n) + (1 << 30):
         return None
     from ...kernels.triton.statevector import runtime_tile_aot as aot
+    from ...kernels.triton.statevector.aot import launch as cuda_launch
 
     split = partition.split
     expansion = None
@@ -954,11 +955,13 @@ def try_cut(
     # Sum outer products without complex conjugation, then finish in packed order.
     result = (states[0].T @ states[1]).reshape(1, -1)
     for kernel, offsets, bits in suffix:
-        result = aot.launch_wide_matrix_aot(
+        result = cuda_launch.launch_wide_matrix_aot(
             functions[kernel], kernel, result, tuple(matrices[i] for i in offsets), bits
         )
     if expansion is not None and permutation is not None:
-        return aot.launch_product_expansion_aot(expansion, result, permutation, n)
+        return cuda_launch.launch_product_expansion_aot(
+            expansion, result, permutation, n
+        )
     return result
 
 
@@ -978,6 +981,7 @@ def try_full_factors(
     if sum(len(i.wires) == 2 for i in instructions) < 8:
         return None
     from ...kernels.triton.statevector import runtime_tile_aot as aot
+    from ...kernels.triton.statevector.aot import launch as cuda_launch
 
     if available_state_bytes(device) < (16 << n):
         return None
@@ -1002,7 +1006,7 @@ def try_full_factors(
             state = torch.zeros((1, 1 << n), device=device, dtype=torch.complex64)
             state[0, :1].fill_(1)
         for kind, offsets, bits in schedule:
-            state = aot.launch_wide_matrix_aot(
+            state = cuda_launch.launch_wide_matrix_aot(
                 functions[kind], kind, state, tuple(matrices[i] for i in offsets), bits
             )
     return state

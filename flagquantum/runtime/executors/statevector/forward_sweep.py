@@ -87,7 +87,7 @@ from .sharding.planning.policy import select_forward_layout
 from .transpose_dispatch import _triton_transpose_1q_tensor_decision
 
 if TYPE_CHECKING:
-    from flagquantum.simulation.kernels.triton.statevector.sharding.aot import Functions
+    from flagquantum.simulation.statevector.triton.sharding import Functions
 
     from .models import StatevectorShardState
     from .sharding.communication.exchange import Exchange

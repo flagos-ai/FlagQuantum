@@ -14,6 +14,7 @@ import torch
 import flagquantum as fq
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
 from flagquantum.simulation.kernels.triton.statevector.aot import catalog, validation
+from flagquantum.simulation.kernels.triton.statevector.aot import launch as cuda_launch
 from flagquantum.simulation.kernels.triton.statevector.sharding import aot as shard_aot
 
 
@@ -27,14 +28,14 @@ def check_fusion(options: fq.ExecutionOptions) -> None:
             entangle(wire, wire + 1)
 
     # Count launches without retaining references to intermediate statevectors.
-    launch = aot.launch_wide_matrix_aot
+    launch = cuda_launch.launch_wide_matrix_aot
     families = set()
 
     def record(function, kind, state, matrices, bits):
         families.add(kind)
         return launch(function, kind, state, matrices, bits)
 
-    with torch.no_grad(), patch.object(aot, "launch_wide_matrix_aot", record):
+    with torch.no_grad(), patch.object(cuda_launch, "launch_wide_matrix_aot", record):
         state = fq.run(fq.plan(circuit, options=options)).statevector()
         norm = torch.linalg.vector_norm(state).item()
     if not any(kind.startswith("factor-") for kind in families):

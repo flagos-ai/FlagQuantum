@@ -3,6 +3,7 @@
 import pytest
 import torch
 
+from flagquantum.simulation.kernels.triton.statevector.aot import launch as cuda_launch
 from flagquantum.simulation.statevector.triton import layers, product
 from flagquantum.simulation.statevector.triton import schedule as program
 
@@ -139,7 +140,9 @@ def test_layer_kernel_matches_sequential_updates(kind):
     expected = state
     for op, pair in zip(matrices, wires, strict=True):
         expected = launch_matrix(expected, op, pair)
-    actual = aot.launch_wide_matrix_aot(functions[kind], kind, state, args, bits)
+    actual = cuda_launch.launch_wide_matrix_aot(
+        functions[kind], kind, state, args, bits
+    )
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-5)
 
 
@@ -919,7 +922,7 @@ def test_full_factor_windows_keep_state_and_gate_order(monkeypatch, length):
             .reshape(1, -1)
         )
 
-    monkeypatch.setattr(aot, "launch_wide_matrix_aot", launch)
+    monkeypatch.setattr(cuda_launch, "launch_wide_matrix_aot", launch)
     result = cut.try_full_factors(gates, 22, device)
     assert calls == ["grouped-matrix"] * (length // 1200) + ["matrix1"] * (
         length % 1200

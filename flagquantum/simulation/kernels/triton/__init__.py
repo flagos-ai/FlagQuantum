@@ -32,11 +32,9 @@ if TYPE_CHECKING:
     from .statevector.hva_forward_tangent import (
         heisenberg_hva_forward_tangents,
     )
-    from .statevector.measurement import (
-        statevector_marginal_probabilities,
-        statevector_pauli_expectation,
-        statevector_probabilities,
-    )
+    from .statevector.measurement import statevector_probabilities
+    from .statevector.readout.marginal import statevector_marginal_probabilities
+    from .statevector.readout.pauli import statevector_pauli_expectation
     from .statevector.single_qubit_loop import (
         repeated_rx_rz,
         repeated_rx_rz_tangents,
@@ -60,11 +58,11 @@ def __getattr__(name: str) -> Any:
         module = import_module(".statevector.gates", __name__)
     elif name in ("repeated_rx_rz", "repeated_rx_rz_tangents"):
         module = import_module(".statevector.single_qubit_loop", __name__)
-    elif name in (
-        "statevector_marginal_probabilities",
-        "statevector_pauli_expectation",
-        "statevector_probabilities",
-    ):
+    elif name == "statevector_marginal_probabilities":
+        module = import_module(".statevector.readout.marginal", __name__)
+    elif name == "statevector_pauli_expectation":
+        module = import_module(".statevector.readout.pauli", __name__)
+    elif name == "statevector_probabilities":
         module = import_module(".statevector.measurement", __name__)
     elif name == "repeated_rxx_ryy_rzz_tangents":
         module = import_module(".statevector.two_qubit_pauli_tangent", __name__)

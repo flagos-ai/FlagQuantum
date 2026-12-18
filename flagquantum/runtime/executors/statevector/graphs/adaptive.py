@@ -22,7 +22,7 @@ from flagquantum.compute.local.pytorch import (
 )
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.core.parameters import Parameter
-from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
+from flagquantum.simulation.statevector.triton import artifacts as aot
 from flagquantum.simulation.statevector.triton.binding import Slots, parameter_slots
 from flagquantum.simulation.statevector.triton.cost import (
     cuda_ampere_factor_costs,

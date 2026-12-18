@@ -11,6 +11,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.core.ir.circuit import Instruction
+from flagquantum.simulation.kernels.triton.statevector.aot import launch as cuda_launch
 from flagquantum.simulation.statevector.triton.product import (
     _product_partition,
     absorb_product_prefix_regions,
@@ -196,7 +197,7 @@ def test_indexed_product_prefix_preserves_interleaved_wire_order(
         matrix = dense[0].matrix
         assert matrix is not None
         launched_sizes: list[int] = []
-        launch = runtime_tile_aot.launch_inplace_tile_aot
+        launch = cuda_launch.launch_inplace_tile_aot
 
         def track(
             function: c_void_p,
@@ -210,7 +211,7 @@ def test_indexed_product_prefix_preserves_interleaved_wire_order(
             launched_sizes.append(state.numel())
             launch(function, state, matrix, bits, grid, kind=kind)
 
-        monkeypatch.setattr(runtime_tile_aot, "launch_inplace_tile_aot", track)
+        monkeypatch.setattr(cuda_launch, "launch_inplace_tile_aot", track)
         with torch.cuda.stream(stream):
             finished = evolve_matrix_program(
                 (matrix,),

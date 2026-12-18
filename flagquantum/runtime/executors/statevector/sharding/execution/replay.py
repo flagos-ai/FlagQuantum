@@ -17,7 +17,7 @@ from .cache import recent
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import Instruction
-    from flagquantum.simulation.kernels.triton.statevector.sharding.batch import Batch
+    from flagquantum.simulation.statevector.triton.sharding import Batch
 
     from ...forward_sweep import _ShardedForwardSweep
     from ...kernel_dispatch import KernelDecision
@@ -126,10 +126,10 @@ def reuse_segment(sweep: _ShardedForwardSweep, length: int) -> bool:
     """A short CX network may reuse a buffer and a generic precompiled kernel."""
     if length < 2 or not sweep.auto_layout or sweep.cx_segment_scratch is None:
         return False
-    from flagquantum.simulation.kernels.triton.statevector.sharding.aot import function
+    from flagquantum.simulation.statevector.triton.sharding import resolve_shard_kernel
 
     return (
-        function(
+        resolve_shard_kernel(
             sweep.cx_segment_scratch.device, "shard-network", sweep.shard_functions
         )
         is not None
@@ -168,12 +168,10 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
                 sweep.layers.replay = plan
             else:
                 from flagquantum.compute.local.pytorch import cuda_current_stream
-                from flagquantum.simulation.kernels.triton.statevector import (
-                    runtime_tile_aot as aot,
-                )
+                from flagquantum.simulation.statevector.triton import artifacts as aot
 
                 device = sweep.shard_state.amplitudes.device
-                with aot._active_context(device, initialize=False):
+                with aot.active_context(device, initialize=False):
                     _execute(sweep, plan, cuda_current_stream(device).cuda_stream)
             return
     while sweep.index < len(sweep.ir.instructions):
@@ -189,30 +187,15 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     ):
         return None
     from flagquantum.compute.local.pytorch import cuda_current_stream
-    from flagquantum.simulation.kernels.triton.statevector import (
-        runtime_tile_aot as aot,
-    )
-    from flagquantum.simulation.kernels.triton.statevector.aot import validation
-    from flagquantum.simulation.kernels.triton.statevector.sharding import (
-        aot as shard_aot,
-    )
+    from flagquantum.simulation.statevector.triton.sharding import replay_identity
 
     from ..communication.topology import joint_mode
 
     device = sweep.shard_state.amplitudes.device
-    if not shard_aot._enabled() or aot._jit_requested():
+    identity = replay_identity(device)
+    if identity is None:
         return None
-    arch = aot._device_arch(device)
-    directory = validation._artifact_directory(os.getenv("FQ_TRITON_AOT_DIRECTORY"))
-    if arch is None or not validation._artifact_present(
-        directory, validation._artifact_name("shard-single", arch)
-    ):
-        return None
-    if not (aot._can_skip_triton_import() or aot._triton_allows_aot()):
-        return None
-    context = aot.matrix_context(device)
-    if context is None:
-        return None
+    directory, context = identity
     return (
         directory,
         context,
@@ -238,7 +221,7 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
 
 def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
     """Admit only complete local steps. Partial AOT hits run normally."""
-    from flagquantum.simulation.kernels.triton.statevector.sharding.batch import (
+    from flagquantum.simulation.statevector.triton.sharding import (
         Batch,
         recording,
     )

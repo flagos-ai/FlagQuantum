@@ -526,9 +526,7 @@ def _materialize_indexed_product(
     left: tuple[int, ...],
     right: tuple[int, ...],
 ) -> torch.Tensor:
-    from ...kernels.triton.statevector.runtime_tile_aot import (
-        launch_indexed_product_aot,
-    )
+    from ...kernels.triton.statevector.aot.launch import launch_indexed_product_aot
 
     index_map = _indexed_product_map(n_qubits, left, right, product.left.device)
     return launch_indexed_product_aot(
@@ -723,9 +721,11 @@ def try_finish_indexed_product(
     if width > _MAX_COMPACT_OUTPUT_WIRES or width > n_qubits - 3:
         return None
 
-    from ...kernels.triton.statevector.runtime_tile_aot import (
+    from ...kernels.triton.statevector.aot.launch import (
         launch_inplace_tile_aot,
         launch_product_expansion_aot,
+    )
+    from ...kernels.triton.statevector.runtime_tile_aot import (
         product_expansion_aot_function,
         runtime_tile_aot_function,
     )

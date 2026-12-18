@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...kernels.triton.statevector import runtime_tile_aot as aot
+from ...kernels.triton.statevector.aot import launch as cuda_launch
 from . import cut, layers
 from .binding import Evolution, factor_evolution, kron_pair
 
@@ -49,7 +50,9 @@ def _rotate(
                 kron_pair(a, b) for a, b in zip(gates[::2], gates[1::2], strict=True)
             )
         )
-        state = aot.launch_wide_matrix_aot(functions[kind], kind, state, matrices, bits)
+        state = cuda_launch.launch_wide_matrix_aot(
+            functions[kind], kind, state, matrices, bits
+        )
     return state
 
 
@@ -185,7 +188,7 @@ def _ising(program: CircuitIR, device: torch.device) -> Evolution | None:
         )
         for payload, layout, group in steps:
             if payload is not None:
-                state = aot.launch_wide_matrix_aot(
+                state = cuda_launch.launch_wide_matrix_aot(
                     functions["parity-phases"],
                     "parity-phases",
                     state,
@@ -323,11 +326,11 @@ def _star(program: CircuitIR, control: int, device: torch.device) -> Evolution |
             state = _rotate(state, n, layout, compose(groups), functions)
             mixer = identity if index is None else ops[index]
             if table is None:
-                state = aot.launch_wide_matrix_aot(
+                state = cuda_launch.launch_wide_matrix_aot(
                     functions["matrix1"], "matrix1", state, (mixer,), (bit,)
                 )
             else:
-                state = aot.launch_wide_matrix_aot(
+                state = cuda_launch.launch_wide_matrix_aot(
                     functions["phase-rotation"],
                     "phase-rotation",
                     state,

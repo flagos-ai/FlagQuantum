@@ -19,8 +19,8 @@ import torch
 import triton
 
 import flagquantum as fq
+import flagquantum.simulation.statevector.triton.schedule as scheduling
 from flagquantum.runtime.execution_plan_contract import plan_program
-from flagquantum.simulation.statevector.triton import schedule as scheduling
 from flagquantum.simulation.statevector.triton.cost import cuda_launch_costs
 
 
@@ -223,12 +223,15 @@ def run_case(case: Case, device: torch.device, repeats: int) -> dict[str, object
         "weighted_selected": weighted_name,
         "offline_fastest": fastest,
         "calibrated_profile_available": costs is not None,
-        "estimated_launch_ms": None
-        if costs is None or case.gradients
-        else {
-            mode: scheduling._calibrated_schedule_us(item, case.qubits, costs) / 1000
-            for mode, item in candidates.items()
-        },
+        "estimated_launch_ms": (
+            None
+            if costs is None or case.gradients
+            else {
+                mode: scheduling._calibrated_schedule_us(item, case.qubits, costs)
+                / 1000
+                for mode, item in candidates.items()
+            }
+        ),
         "estimated_scans": {mode: item.scans for mode, item in candidates.items()},
         "cold_schedule_plus_execute_ms": cold_ms,
         "warm_execute_ms": warm_ms,

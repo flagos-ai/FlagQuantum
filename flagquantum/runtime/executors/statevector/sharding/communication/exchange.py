@@ -224,12 +224,14 @@ def bind(
             and gate.wires[1] != swap.local_logical_qubit
             and sweep.persistent_mapping[gate.wires[1]] < local
         ):
-            from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
-                function,
+            from flagquantum.simulation.statevector.triton.sharding import (
                 receive_cx,
+                resolve_shard_kernel,
             )
 
-            fn = function(state.device, "shard-receive-cx", sweep.shard_functions)
+            fn = resolve_shard_kernel(
+                state.device, "shard-receive-cx", sweep.shard_functions
+            )
             if fn is not None:
                 target = local - 1 - sweep.persistent_mapping[gate.wires[1]]
 
@@ -266,12 +268,14 @@ def bind(
     ):
         from functools import partial
 
-        from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
-            function,
+        from flagquantum.simulation.statevector.triton.sharding import (
             receive_slice,
+            resolve_shard_kernel,
         )
 
-        transpose = function(state.device, "shard-transpose", sweep.shard_functions)
+        transpose = resolve_shard_kernel(
+            state.device, "shard-transpose", sweep.shard_functions
+        )
         if transpose is not None:
             apply = partial(receive_slice, transpose)
             sliced = True

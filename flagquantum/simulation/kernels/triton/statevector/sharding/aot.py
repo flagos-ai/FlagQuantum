@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from .. import runtime_tile_aot as aot
 from ..aot import catalog, validation
+from ..aot import launch as cuda_launch
 from ..aot.launch import _launch
 from .batch import recording
 
@@ -140,7 +141,7 @@ def launch_word(
     return launch(
         "shard-word",
         (state, product),
-        aot.pack_factor_bits(bits),
+        cuda_launch.pack_factor_bits(bits),
         state.numel() // 1024,
         cache,
     )

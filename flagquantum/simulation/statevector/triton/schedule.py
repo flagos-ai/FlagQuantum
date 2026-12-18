@@ -228,8 +228,8 @@ def prepare_small_matrix_aot(
         if end != start + 1 or kind not in ("matrix", "single_qubit_region"):
             return None
 
+    from ...kernels.triton.statevector.aot.launch import launch_small_matrix_aot
     from ...kernels.triton.statevector.runtime_tile_aot import (
-        launch_small_matrix_aot,
         small_matrix_aot_functions,
     )
 
@@ -530,9 +530,9 @@ def prepare_wide_factor_aot(
         return None
 
     from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
+    from ...kernels.triton.statevector.aot.launch import launch_wide_matrix_aot
     from ...kernels.triton.statevector.runtime_tile_aot import (
         indexed_product_aot_function,
-        launch_wide_matrix_aot,
         wide_matrix_aot_functions,
     )
 

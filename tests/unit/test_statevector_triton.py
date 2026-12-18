@@ -15,7 +15,7 @@ from flagquantum.simulation.kernels.triton.statevector.adjoint import (
     fused_complex64_local_1q_vjp_adjoint,
     fused_complex64_sharded_1q_vjp_adjoint,
 )
-from flagquantum.simulation.kernels.triton.statevector.gates import (
+from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
     apply_complex64_local_1q,
     apply_complex64_transpose_1q_inplace,
 )
@@ -208,7 +208,7 @@ def test_local_cx_reaches_the_flat_local_address_limit():
     """
 
     from flagquantum.simulation.kernels.triton import FLAT_LOCAL_MAX_AMPLITUDES
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         apply_complex64_local_cx_inplace,
     )
 

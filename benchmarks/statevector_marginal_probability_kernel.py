@@ -119,7 +119,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.statevector.measurement import (
+    from flagquantum.simulation.kernels.triton.statevector.readout.marginal import (
         statevector_marginal_probabilities,
     )
 

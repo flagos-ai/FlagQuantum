@@ -11,6 +11,7 @@ from flagquantum.compute.local.pytorch import cuda_stream_is_capturing
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.provenance import require_nvidia_triton_target
+from flagquantum.simulation.statevector.triton.artifacts import has_dense_aot
 from flagquantum.simulation.statevector.triton.cost import (
     cuda_ampere_factor_costs,
     cuda_launch_costs,
@@ -63,30 +64,15 @@ class _PreparedTritonReplay:
 
     def is_available(self, target: torch.device) -> bool:
         if isinstance(self.product, _IndexedProduct):
-            from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
+            from flagquantum.simulation.statevector.triton.artifacts import (
                 indexed_product_aot_function,
             )
 
             if indexed_product_aot_function(target) != self.product.function:
                 return False
-        return not self.matrices or _has_dense_aot(
+        return not self.matrices or has_dense_aot(
             target, {len(wires) for wires in self.qubits}
         )
-
-
-def _has_dense_aot(target: torch.device, widths: set[int]) -> bool:
-    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
-        runtime_tile_aot_function,
-        small_matrix_aot_functions,
-    )
-
-    return (
-        2 not in widths or small_matrix_aot_functions(target, (2,)) is not None
-    ) and (
-        3 not in widths
-        or runtime_tile_aot_function(target, 3, kind="dense") is not None
-        or runtime_tile_aot_function(target, 3) is not None
-    )
 
 
 @lru_cache(maxsize=1024)
@@ -267,7 +253,7 @@ def execute_local_triton(
             and widths <= {2, 3}
             and not (2 in widths and program.n_wires > 27)
         ):
-            dense_offline = _has_dense_aot(target, widths)
+            dense_offline = has_dense_aot(target, widths)
             offline = dense_offline
         if not offline:
             require_nvidia_triton_target(target)

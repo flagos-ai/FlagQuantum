@@ -235,3 +235,10 @@ def apply_complex64_transpose_1q_inplace(
         num_stages=2,
     )
     return state
+
+
+__all__ = [
+    "apply_complex64_local_1q",
+    "apply_complex64_local_2q",
+    "apply_complex64_transpose_1q_inplace",
+]

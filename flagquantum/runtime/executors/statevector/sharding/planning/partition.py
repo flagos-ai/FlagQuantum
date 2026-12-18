@@ -278,7 +278,7 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     if sweep.partition_width == 8 and len(order) >= 2:
         axes = tuple(bits)
         if get_bool("FQ_STATEVECTOR_SHARD_COST", True):
-            from flagquantum.simulation.kernels.triton.statevector.sharding.aot import (
+            from flagquantum.simulation.statevector.triton.sharding import (
                 missing_variants,
             )
 

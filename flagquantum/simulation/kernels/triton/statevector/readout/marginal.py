@@ -313,3 +313,6 @@ def statevector_marginal_probabilities(
             "Statevector marginal probability autograd must return a tensor"
         )
     return result
+
+
+__all__ = ["statevector_marginal_probabilities"]

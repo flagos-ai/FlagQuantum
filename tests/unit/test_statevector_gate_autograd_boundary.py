@@ -138,18 +138,23 @@ def test_the_flat_local_address_contract_names_the_rejected_size(
         _require_flat_local_address(state)
 
 
-def test_a_launcher_refuses_an_unaddressable_state_before_any_device_check(
-    gate_module: ModuleType,
-) -> None:
+def test_a_launcher_refuses_an_unaddressable_state_before_any_device_check() -> None:
     """The defect is an addressing overflow, so it must be refused, not attempted."""
+
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
+        apply_complex64_local_cx_inplace,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
+        apply_complex64_local_1q,
+    )
 
     limit = FLAT_LOCAL_MAX_AMPLITUDES
     state = _oversized_state(limit + 1)
     matrix = torch.eye(2, dtype=torch.complex64)
 
     with pytest.raises(ValueError, match="amplitudes"):
-        gate_module.apply_complex64_local_1q(state, matrix, bit_position=0)
+        apply_complex64_local_1q(state, matrix, bit_position=0)
     with pytest.raises(ValueError, match="amplitudes"):
-        gate_module.apply_complex64_local_cx_inplace(
+        apply_complex64_local_cx_inplace(
             state, control_bit_position=1, target_bit_position=0
         )

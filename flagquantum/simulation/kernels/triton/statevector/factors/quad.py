@@ -9,7 +9,7 @@ import triton
 import triton.language as tl
 
 from ..aot.catalog import FACTOR_QUAD_BLOCK
-from ..runtime_tile_aot import pack_quad_bits
+from ..aot.launch import pack_quad_bits
 from ..tiles.inplace import _pack_complex, _unpack_complex
 
 if TYPE_CHECKING:

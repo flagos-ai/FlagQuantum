@@ -116,7 +116,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-001-A",
         "statevector.apply.matrix_1q.local",
-        "statevector.gates",
+        "statevector.sharding.local",
         "apply_complex64_local_1q",
         layouts=("flat_statevector",),
         directions=("forward",),
@@ -133,7 +133,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-002-A",
         "statevector.apply.cnot.local",
-        "statevector.gates",
+        "statevector.sharding.control",
         "apply_complex64_local_cx_inplace",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -141,7 +141,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-003-A",
         "statevector.apply.cnot_sequence.local",
-        "statevector.gates",
+        "statevector.sharding.control",
         "apply_complex64_local_cx_segment",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -176,7 +176,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-006-A",
         "statevector.distributed.transpose_apply_1q",
-        "statevector.gates",
+        "statevector.sharding.local",
         "apply_complex64_transpose_1q_inplace",
         layouts=("sharded_statevector",),
         addressing=("distributed", "transpose"),
@@ -185,7 +185,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-007-A",
         "statevector.transport.control_subspace_pack",
-        "statevector.gates",
+        "statevector.sharding.control",
         "pack_complex64_control_one",
         layouts=("flat_statevector", "packed_subspace"),
         addressing=("distributed", "control_subspace"),
@@ -194,7 +194,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-008-A",
         "statevector.transport.control_subspace_unpack",
-        "statevector.gates",
+        "statevector.sharding.control",
         "unpack_complex64_control_one",
         layouts=("packed_subspace", "flat_statevector"),
         addressing=("distributed", "control_subspace"),
@@ -203,7 +203,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-SV-009-A",
         "statevector.apply.matrix_2q.local",
-        "statevector.gates",
+        "statevector.sharding.local",
         "apply_complex64_local_2q",
         layouts=("flat_statevector",),
         maturity="provisional",
@@ -387,7 +387,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MEAS-002-A",
         "measurement.expectation.pauli_product.statevector",
-        "statevector.measurement",
+        "statevector.readout.pauli",
         "statevector_pauli_expectation",
         layouts=("flat_statevector",),
         directions=("forward", "backward"),
@@ -397,7 +397,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
     _triton(
         "FQKI-TRITON-MEAS-003-A",
         "measurement.probabilities.marginal.statevector",
-        "statevector.measurement",
+        "statevector.readout.marginal",
         "statevector_marginal_probabilities",
         layouts=("flat_statevector", "selected_wire_order"),
         directions=("forward", "backward"),

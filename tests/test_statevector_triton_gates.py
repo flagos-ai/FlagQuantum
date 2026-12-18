@@ -90,7 +90,7 @@ def _reference_local_2q(
 
 def test_generic_local_2q_matches_layout_reference_and_exact_alias() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
         apply_complex64_local_2q,
     )
 
@@ -133,7 +133,7 @@ def test_generic_local_2q_matches_layout_reference_and_exact_alias() -> None:
 
 def test_generic_local_2q_rejects_unsupported_contracts() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
         apply_complex64_local_2q,
     )
 
@@ -260,7 +260,7 @@ def test_public_local_2q_gradient_request_preserves_reference(monkeypatch) -> No
 
 def test_control_one_pack_unpack_matches_index_reference() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         pack_complex64_control_one,
         unpack_complex64_control_one,
     )
@@ -298,7 +298,7 @@ def test_control_one_pack_unpack_matches_index_reference() -> None:
 
 def test_local_cx_inplace_matches_index_reference() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         apply_complex64_local_cx_inplace,
     )
 

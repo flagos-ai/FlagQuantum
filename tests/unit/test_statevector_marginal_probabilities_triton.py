@@ -6,7 +6,7 @@ import torch
 pytest.importorskip("triton")
 
 import flagquantum.simulation.kernels.triton.statevector.readout.marginal as statevector_measurement
-from flagquantum.simulation.kernels.triton.statevector.measurement import (
+from flagquantum.simulation.kernels.triton.statevector.readout.marginal import (
     statevector_marginal_probabilities,
 )
 

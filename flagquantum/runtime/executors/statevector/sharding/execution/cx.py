@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
-from flagquantum.simulation.kernels.triton.statevector.cx_linear import involution
+from flagquantum.simulation.statevector.triton.sharding import involution
 
 from .layers import following_rotations
 from .replay import reuse_segment

@@ -8,7 +8,7 @@ import torch
 import triton
 import triton.language as tl
 
-from ..runtime_tile_aot import pack_factor_bits
+from ..aot.launch import pack_factor_bits
 from ..tiles.inplace import _pack_complex, _unpack_complex
 
 if TYPE_CHECKING:

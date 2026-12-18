@@ -330,3 +330,6 @@ def statevector_pauli_expectation(
     if not isinstance(result, torch.Tensor):
         raise TypeError("Statevector Pauli expectation autograd must return a tensor")
     return result
+
+
+__all__ = ["statevector_pauli_expectation"]

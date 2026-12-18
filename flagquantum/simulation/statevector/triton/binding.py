@@ -9,6 +9,7 @@ import torch
 from flagquantum.core.ir.circuit import CircuitIR
 
 from ...kernels.triton.statevector import runtime_tile_aot as aot
+from ...kernels.triton.statevector.aot import launch as cuda_launch
 from ...kernels.triton.statevector.aot.catalog import WideArtifactKind
 from ...matrices import cphase_mat, rx_mat, rxx_mat, ry_mat, rz_mat, rzz_mat, u3_mat
 from . import cut
@@ -183,11 +184,13 @@ def factor_evolution(
             state = torch.zeros((1, 1 << n), device=device, dtype=torch.complex64)
             state[0, :1].fill_(1)
         for kind, offsets, bits in suffix:
-            state = aot.launch_wide_matrix_aot(
+            state = cuda_launch.launch_wide_matrix_aot(
                 functions[kind], kind, state, tuple(matrices[i] for i in offsets), bits
             )
         if expansion is not None and permutation is not None:
-            state = aot.launch_product_expansion_aot(expansion, state, permutation, n)
+            state = cuda_launch.launch_product_expansion_aot(
+                expansion, state, permutation, n
+            )
         return state
 
     return evolve

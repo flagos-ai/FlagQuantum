@@ -103,13 +103,11 @@ def try_regions(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
     if len(regions.buffers) == 2:
         sweep.cx_segment_scratch = regions.buffers[1]
 
-    from flagquantum.simulation.kernels.triton.statevector import (
-        runtime_tile_aot as aot,
-    )
+    from flagquantum.simulation.statevector.triton import artifacts as aot
 
     from .replay import _execute
 
-    with aot._active_context(state.device, initialize=False):
+    with aot.active_context(state.device, initialize=False):
         _execute(sweep, plan, cuda_current_stream(state.device).cuda_stream, regions)
     sweep.shard_state = replace(
         sweep.shard_state, amplitudes=sweep.shard_state.amplitudes.clone()

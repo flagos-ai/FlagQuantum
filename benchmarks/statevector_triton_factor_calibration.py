@@ -9,9 +9,10 @@ from statistics import median
 import torch
 import triton
 
+import flagquantum.simulation.kernels.triton.statevector.aot.launch as cuda_launch
+import flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot as aot
+import flagquantum.simulation.statevector.triton.program as program
 from benchmarks.statevector_triton_cost_calibration import measure
-from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
-from flagquantum.simulation.statevector.triton import program
 
 
 def main() -> None:
@@ -87,7 +88,7 @@ def main() -> None:
                     low,
                     bits,
                     partial(
-                        aot.launch_wide_matrix_aot,
+                        cuda_launch.launch_wide_matrix_aot,
                         functions[one],
                         one,
                         state,
@@ -109,7 +110,7 @@ def main() -> None:
                     low,
                     bits,
                     partial(
-                        aot.launch_wide_matrix_aot,
+                        cuda_launch.launch_wide_matrix_aot,
                         functions[kind],
                         kind,
                         state,
@@ -144,7 +145,7 @@ def main() -> None:
                         low,
                         packed,
                         partial(
-                            aot.launch_wide_matrix_aot,
+                            cuda_launch.launch_wide_matrix_aot,
                             functions[kind],
                             kind,
                             state,

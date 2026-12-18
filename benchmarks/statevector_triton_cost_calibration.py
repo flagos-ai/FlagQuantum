@@ -12,7 +12,7 @@ from time import perf_counter
 import torch
 import triton
 
-from flagquantum.simulation.statevector.triton import program
+import flagquantum.simulation.statevector.triton.program as program
 
 
 def launches(state: torch.Tensor) -> Iterator[tuple[str, int, Callable[[], object]]]:
@@ -185,9 +185,7 @@ def main() -> None:
             generate = (
                 dense_launches
                 if args.dense_only
-                else tile_launches
-                if args.tiles_only
-                else launches
+                else tile_launches if args.tiles_only else launches
             )
             for family, variant, launch in generate(state):
                 samples.setdefault((family, variant), []).append(

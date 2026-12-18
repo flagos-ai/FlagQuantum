@@ -15,6 +15,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.core.ir.circuit import Instruction
+from flagquantum.simulation.kernels.triton.statevector.aot import launch as cuda_launch
 from flagquantum.simulation.statevector.triton.dense import (
     dense_regions,
     prepare_dense_instructions,
@@ -105,9 +106,11 @@ def test_wide_matrix_aot_matches_cuda_runtime(kind, wires) -> None:
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.aot.launch import (
+        launch_wide_matrix_aot,
+    )
     from flagquantum.simulation.kernels.triton.statevector.program import launch_matrix
     from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
-        launch_wide_matrix_aot,
         wide_matrix_aot_functions,
     )
 
@@ -352,6 +355,7 @@ def test_dense_region_kernel_matches_arbitrary_matrix_application(
     torch.testing.assert_close(actual, expected, atol=4e-6, rtol=4e-6)
 
 
+@pytest.mark.triton
 @pytest.mark.gpu
 @pytest.mark.parametrize("wires", [(7, 8), (6, 7, 8)])
 def test_contiguous_dense_matmul_matches_arbitrary_matrix_application(
@@ -579,7 +583,6 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
     if not directory or not torch.cuda.is_available():
         pytest.skip("requires a built SM80 tile artifact")
     triton = pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot
     from flagquantum.simulation.kernels.triton.statevector.aot.catalog import (
         ARTIFACT_NAME,
         DENSE_ARTIFACT_NAME,
@@ -607,13 +610,13 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
             ),
         )
     dense_launches = []
-    original = runtime_tile_aot.launch_dense_tile_aot
+    original = cuda_launch.launch_dense_tile_aot
 
     def launch(*args, **kwargs):
         dense_launches.append(kwargs["strided"])
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(runtime_tile_aot, "launch_dense_tile_aot", launch)
+    monkeypatch.setattr(cuda_launch, "launch_dense_tile_aot", launch)
     launches = []
     monkeypatch.setattr(triton_tiles, "_launched_runtime_tiles", set())
     monkeypatch.setattr(
@@ -656,6 +659,7 @@ def test_offline_runtime_tile_uses_current_stream_without_compiling(
         (21, 12, False),
     ],
 )
+@pytest.mark.unit
 def test_short_matrix_aot_requires_unfused_schedule(
     monkeypatch, n_qubits, gates, eligible
 ) -> None:
@@ -691,6 +695,7 @@ def test_short_matrix_aot_requires_unfused_schedule(
         ("unknown", 9, None),
     ],
 )
+@pytest.mark.unit
 def test_cuda_aot_matches_model_and_architecture(monkeypatch, model, major, expected):
     from types import SimpleNamespace
 
@@ -704,6 +709,7 @@ def test_cuda_aot_matches_model_and_architecture(monkeypatch, model, major, expe
     assert aot._device_arch(torch.device("cpu")) is None
 
 
+@pytest.mark.unit
 def test_cuda_aot_rejects_cross_architecture_manifest(tmp_path):
     from flagquantum.simulation.kernels.triton.statevector.aot import validation as aot
 
@@ -726,12 +732,12 @@ def test_programmable_tile_matches_ordered_matrices() -> None:
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.statevector.aot.launch import (
+        pack_quad_bits,
+    )
     from flagquantum.simulation.kernels.triton.statevector.factors.tile import (
         _apply_tile,
         _program,
-    )
-    from flagquantum.simulation.kernels.triton.statevector.runtime_tile_aot import (
-        pack_quad_bits,
     )
 
     # A star, a ring and a cross-group gate. The final gate repeats an edge.

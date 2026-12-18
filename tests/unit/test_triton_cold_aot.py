@@ -114,6 +114,7 @@ def test_packaged_wide_launch_without_triton_import():
         import sys
         import torch
         from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
+        from flagquantum.simulation.kernels.triton.statevector.aot import launch as cuda_launch
         from flagquantum.simulation.kernels.triton.statevector.aot import catalog, validation
         device=torch.device("cuda:0")
         kinds=catalog.wide_artifact_kinds(aot._device_arch(device))
@@ -122,7 +123,7 @@ def test_packaged_wide_launch_without_triton_import():
         state=torch.ones((1,1<<16),device=device,dtype=torch.complex64)
         identity=torch.eye(4,device=device,dtype=torch.complex64)
         for kind,count in (("factor-triple",3),("factor-quad",4)):
-            out=aot.launch_wide_matrix_aot(funcs[kind],kind,state,(identity,)*count,tuple(range(2*count)))
+            out=cuda_launch.launch_wide_matrix_aot(funcs[kind],kind,state,(identity,)*count,tuple(range(2*count)))
             assert torch.equal(out,state)
         assert "triton" not in sys.modules
     """)

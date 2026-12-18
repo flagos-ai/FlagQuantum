@@ -14,8 +14,10 @@ from flagquantum.simulation.kernels.triton.statevector.adjoint import (
     _complex64_local_1q_vjp_adjoint_kernel,
     fused_complex64_local_1q_vjp_adjoint,
 )
-from flagquantum.simulation.kernels.triton.statevector.gates import (
+from flagquantum.simulation.kernels.triton.statevector.gate_jit import (
     _complex64_local_1q_kernel,
+)
+from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
     apply_complex64_local_1q,
 )
 

@@ -13,7 +13,7 @@ from flagquantum.runtime.executors.statevector.sharding.planning.partition impor
     interval_cost,
 )
 from flagquantum.simulation.kernels.triton.statevector.cx_linear import involution
-from flagquantum.simulation.kernels.triton.statevector.gates import (
+from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
     apply_complex64_local_cx_segment,
 )
 
@@ -61,6 +61,8 @@ def test_partition_counts_inplace_and_rejects_chain():
     assert inplace_length(fan[:8] + ((0, 1),), gather=True) == 0
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("aot", [False, True])
 @pytest.mark.parametrize(

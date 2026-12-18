@@ -19,12 +19,10 @@ import torch
 import triton
 
 import flagquantum as fq
+import flagquantum.runtime.executors.statevector.triton_local as triton_local
+import flagquantum.simulation.kernels.triton.statevector.tiles.amplitude as amplitude_tile
+import flagquantum.simulation.statevector.triton.program as triton_program
 from flagquantum.runtime.execution_plan_contract import plan_program
-from flagquantum.runtime.executors.statevector import triton_local
-from flagquantum.simulation.kernels.triton.statevector.tiles import (
-    amplitude as amplitude_tile,
-)
-from flagquantum.simulation.statevector.triton import program as triton_program
 
 
 @dataclass(frozen=True)
@@ -394,9 +392,7 @@ def main() -> None:
     cases = (
         (*_CASES, *_HOLDOUT_CASES)
         if args.case is not None
-        else _HOLDOUT_CASES
-        if args.holdout
-        else _CASES
+        else _HOLDOUT_CASES if args.holdout else _CASES
     )
     seen_binaries: set[str] = set()
     device = torch.device(args.device)

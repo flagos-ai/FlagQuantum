@@ -8,17 +8,6 @@ from typing import Protocol
 import torch
 
 from ._flat import _cdiv, _require_flat_local_address
-from .sharding.control import (
-    apply_complex64_local_cx_inplace,
-    apply_complex64_local_cx_segment,
-    pack_complex64_control_one,
-    unpack_complex64_control_one,
-)
-from .sharding.local import (
-    apply_complex64_local_1q,
-    apply_complex64_local_2q,
-    apply_complex64_transpose_1q_inplace,
-)
 
 
 class _GateContext(Protocol):
@@ -301,14 +290,7 @@ def cx_sequence(
 
 
 __all__ = [
-    "apply_complex64_local_1q",
-    "apply_complex64_local_2q",
-    "apply_complex64_local_cx_inplace",
-    "apply_complex64_local_cx_segment",
-    "apply_complex64_transpose_1q_inplace",
     "cx_sequence",
-    "pack_complex64_control_one",
     "ry_rz_pair",
     "single_qubit_matrix",
-    "unpack_complex64_control_one",
 ]

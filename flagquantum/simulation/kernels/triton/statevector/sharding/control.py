@@ -287,3 +287,11 @@ def apply_complex64_local_cx_segment(
         num_stages=2,
     )
     return output
+
+
+__all__ = [
+    "pack_complex64_control_one",
+    "unpack_complex64_control_one",
+    "apply_complex64_local_cx_inplace",
+    "apply_complex64_local_cx_segment",
+]
