@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -98,10 +97,11 @@ def test_inconsistent_replay_is_refused_before_sampling(
     feedback: DynamicCircuit, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = fq.plan(feedback, options=fq.ExecutionOptions(shots=8), outputs=fq.samples())
-    ir = plan_program(plan)
+    payload, ir = plan_execution.inspect_plan_for_execution(plan)
+    assert ir is not None
     malformed = replace(ir, measurements=(replace(ir.measurements[0], shots=9),))
     monkeypatch.setattr(
-        plan_execution, "CircuitIR", SimpleNamespace(from_dict=lambda _: malformed)
+        plan_execution, "inspect_plan_for_execution", lambda _: (payload, malformed)
     )
 
     def must_not_run() -> None:
