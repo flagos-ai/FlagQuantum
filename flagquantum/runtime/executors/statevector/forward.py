@@ -13,6 +13,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.runtime._env import env_int
 from flagquantum.simulation.kernels.dispatch import (
     _load_cataloged_kernel,
     _load_cataloged_tensor_kernel,
@@ -81,7 +82,7 @@ def _local_block_fusion_enabled() -> bool:
 
 
 def _local_block_fusion_width() -> int:
-    value = int(os.getenv("FQ_STATEVECTOR_LOCAL_BLOCK_FUSION_WIDTH", "3"))
+    value = env_int("FQ_STATEVECTOR_LOCAL_BLOCK_FUSION_WIDTH", 3)
     if value not in {2, 3, 4}:
         raise ValueError("FQ_STATEVECTOR_LOCAL_BLOCK_FUSION_WIDTH must be 2, 3, or 4")
     return value

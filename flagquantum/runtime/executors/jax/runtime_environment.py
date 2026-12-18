@@ -7,9 +7,10 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
+from ..._env import env_int as _env_int
+from ..._env import first_env_int, optional_env_int
 from ...distributed import backend_policy as _backend_policy
 from ...distributed.backend_policy import DistributedBackendPolicy
-from .common import env_int as _env_int
 
 
 def _resolve_policy(
@@ -92,13 +93,6 @@ def _jax_available_local_devices() -> tuple[Any, ...]:
     return tuple(jax.local_devices())
 
 
-def _env_optional_int(name: str) -> int | None:
-    value = os.environ.get(name)
-    if value is None or str(value).strip() == "":
-        return None
-    return int(value)
-
-
 def _parse_device_ids(value: Any) -> int | tuple[int, ...] | None:
     if value is None or value == "":
         return None
@@ -163,9 +157,7 @@ def initialize_jax_distributed(
     resolved_num_processes = (
         int(num_processes)
         if num_processes is not None
-        else _env_optional_int("FQ_JAX_NUM_PROCESSES")
-        or _env_optional_int("JAX_NUM_PROCESSES")
-        or _env_optional_int("WORLD_SIZE")
+        else first_env_int("FQ_JAX_NUM_PROCESSES", "JAX_NUM_PROCESSES", "WORLD_SIZE")
     )
     if resolved_num_processes is None or int(resolved_num_processes) <= 1:
         return {
@@ -180,9 +172,7 @@ def initialize_jax_distributed(
     resolved_process_id = (
         int(process_id)
         if process_id is not None
-        else _env_optional_int("FQ_JAX_PROCESS_ID")
-        or _env_optional_int("JAX_PROCESS_ID")
-        or _env_optional_int("RANK")
+        else first_env_int("FQ_JAX_PROCESS_ID", "JAX_PROCESS_ID", "RANK")
     )
     if resolved_process_id is None:
         raise RuntimeError(
@@ -194,11 +184,9 @@ def initialize_jax_distributed(
     )
     if resolved_coordinator is None:
         master_addr = _env_first("MASTER_ADDR")
-        master_port = _env_optional_int("FQ_JAX_COORDINATOR_PORT") or _env_optional_int(
-            "JAX_COORDINATOR_PORT"
-        )
+        master_port = first_env_int("FQ_JAX_COORDINATOR_PORT", "JAX_COORDINATOR_PORT")
         if master_addr is not None and master_port is None:
-            torch_port = _env_optional_int("MASTER_PORT")
+            torch_port = optional_env_int("MASTER_PORT")
             master_port = int(torch_port) + 1000 if torch_port is not None else 12355
         if master_addr is not None and master_port is not None:
             resolved_coordinator = f"{master_addr}:{int(master_port)}"
@@ -307,7 +295,9 @@ def _resolve_jax_device(device: str | None = None) -> Any | None:
     platform = (
         "gpu"
         if requested.startswith(("cuda", "gpu"))
-        else "cpu" if requested == "cpu" else requested
+        else "cpu"
+        if requested == "cpu"
+        else requested
     )
     devices = jax.devices(platform)
     if not devices:

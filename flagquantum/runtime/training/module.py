@@ -16,12 +16,8 @@ from torch.utils.hooks import RemovableHandle
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
 from ...circuit import Circuit
-from ...errors import (
-    CapabilityError,
-    ExecutionError,
-    FlagQuantumError,
-    ValidationError,
-)
+from ...errors import CapabilityError, ExecutionError, FlagQuantumError, ValidationError
+from .._env import env_int
 from ..builder_compilation import (
     BuilderBindings,
     _bind_current_builder,
@@ -932,7 +928,7 @@ class Module(torch.nn.Module):
                     "distributed_statevector currently supports one Z observable; "
                     "observable batching must use explicit term groups"
                 )
-            if not dist.is_initialized() and int(os.getenv("WORLD_SIZE", "1")) > 1:
+            if not dist.is_initialized() and env_int("WORLD_SIZE", 1) > 1:
                 raise ExecutionError(
                     "distributed_statevector requires an initialized process group"
                 )
@@ -994,7 +990,9 @@ class Module(torch.nn.Module):
                 value = (
                     values.sum(dim=-1)
                     if self.policy.observable == "z_sum"
-                    else values if len(qubits) > 1 else values[..., 0]
+                    else values
+                    if len(qubits) > 1
+                    else values[..., 0]
                 )
             if self.policy.method == "tensor_network":
                 # Snapshot after the observable runs, so the recorded execution
