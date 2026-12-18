@@ -28,7 +28,7 @@ _MAX_AMPLITUDES_PER_STATE = 1 << 24
 _EVIDENCED_BATCHES = frozenset((1, 4))
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=512)
 def _diagonal_layout(
     n_qubits: int, qubits: tuple[int, ...]
 ) -> tuple[tuple[int, ...], tuple[int, ...]]:
