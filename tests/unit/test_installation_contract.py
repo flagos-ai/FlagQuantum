@@ -544,6 +544,7 @@ def test_the_load_check_follows_the_inplace_flag(
     assert checked == [
         (True, "flagquantum.simulation.kernels.native_cpu._C"),
         (True, "flagquantum.qec.decoders._sparse_blossom"),
+        (True, "flagquantum.qec.decoders._sparse_osd"),
     ]
 
 
@@ -575,7 +576,8 @@ def test_msvc_parallel_request_builds_extensions_serially(monkeypatch) -> None:
         windows.setattr(os, "name", "nt")
         windows.setattr(sys, "platform", "win32")
         command.build_extensions()
-    assert observed == [original_flags.split(), ["/O2", "/Brepro", "/std:c++20"]]
+    cpp20 = ["/O2", "/Brepro", "/std:c++20"]
+    assert observed == [original_flags.split(), cpp20, cpp20]
     assert os.environ["CL"] == original_flags
 
 

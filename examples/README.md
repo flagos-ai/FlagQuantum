@@ -56,6 +56,51 @@ Examples driven by the root-level `fq` alias use:
 
 These examples do not use that alias:
 
+The QEC and device-snapshot workflows use direct domain imports:
+
+- [`qec/adaptive_memory.py`](qec/adaptive_memory.py) compares adaptive and full
+  tensor-train decoding on identical records.
+- [`qec/correlation_sweep.py`](qec/correlation_sweep.py) reruns the device grid
+  with learned joint faults and exact references.
+- [`qec/device_sweep.py`](qec/device_sweep.py) runs the pinned Pittsburgh
+  snapshot and an explicit correlated stress test.
+- [`qec/extract_pittsburgh.py`](qec/extract_pittsburgh.py) extracts the first
+  nine connected wires from the checksum-pinned IBM snapshot.
+- [`qec/hybrid_sweep.py`](qec/hybrid_sweep.py) runs independent training and
+  paired evaluation streams per code and seed.
+- [`qec/logical_sweep.py`](qec/logical_sweep.py) sweeps synthetic Twin memory
+  experiments on CPU and emits JSON lines.
+- [`qec/pauli_threshold.py`](qec/pauli_threshold.py) runs a finite-size
+  circuit-noise sweep for both CSS readout bases.
+- [`qec/sparse_batch_sweep.py`](qec/sparse_batch_sweep.py) compares decoder
+  batch sizes on fixed memory records with Stim and PyMatching.
+- [`qec/sparse_decode.py`](qec/sparse_decode.py) measures a reusable full-channel
+  decoder on fresh rotated memory records.
+- [`qec/sparse_scaling.py`](qec/sparse_scaling.py) runs a single-node
+  strong-scaling diagnostic for the sparse memory stage.
+- [`qec/surface_discovery.py`](qec/surface_discovery.py) searches for a hidden
+  X pair and evaluates a bounded tensor train.
+- [`qec/twin_predecoder.py`](qec/twin_predecoder.py) trains and compares a
+  neural predecoder on a synthetic or saved Twin.
+
+The placement scheduling and unified-training workflows use direct entry
+points:
+
+- [`training/_placement_probe.py`](training/_placement_probe.py) runs a bounded
+  one-device sparse timing probe for the scheduled workflow.
+- [`training/_placement_recovery.py`](training/_placement_recovery.py) checks
+  whether a formerly faster width recovers under balanced CUDA placement.
+- [`training/_probe_history.py`](training/_probe_history.py) compares past
+  placement forecasts with subsequent verified worker timings.
+- [`training/_unified_args.py`](training/_unified_args.py) defines the shared
+  CLI arguments for training, routing and calibrated memory studies.
+- [`training/placement_benchmark.py`](training/placement_benchmark.py) compares
+  automatic calibration with disabled probing in alternating pairs.
+- [`training/placement_gate.py`](training/placement_gate.py) audits paired
+  placement traces without starting workers or requiring CUDA.
+- [`training/scheduled_runtime.py`](training/scheduled_runtime.py) schedules a
+  homogeneous CUDA batch before creating a torchrun group.
+
 The lattice surgery examples import QEC APIs directly.
 
 - `qec/encoded_surgery.py`
