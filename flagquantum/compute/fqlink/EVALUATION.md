@@ -92,3 +92,10 @@ FPGA feedback, QPU control, NVQLink compatibility or a 3 µs deadline.
 
 See the [developer guide](README.md) for optional CUDA, two-host RDMA and
 CUDA-Q host echo experiments. Those require separate environments.
+
+## 4. Optional online test with two GPUs
+
+Follow the [GPU endpoint guide](README.md#gpu-endpoints-for-application-data)
+to send application slots or request GPU replies. Use the offline steps above
+for receivers without a matching RoCEv2 RC interface. The hardware tests
+use two GPUs and leave physical FPGA compatibility unverified.

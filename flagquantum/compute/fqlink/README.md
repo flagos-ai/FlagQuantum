@@ -9,6 +9,8 @@ and compiled handlers. The standard-library wire contract stays in
 [compute.realtime](../realtime/README.md). No root API, quantum execution
 mode or device capability is registered.
 
+For network transport, see [GPU endpoints for application data](#gpu-endpoints-for-application-data).
+
 ## Run locally
 
 Use Python 3.10–3.12 and a C++17 compiler named `c++`. Both backends use
@@ -740,6 +742,126 @@ ordering. It does not run the vendor's standalone latency example, the
 full SDK, an FPGA or NVQLink. Use `FQLINK_TEST_DOCA=1` with the write and
 VRAM test flags above and matching peer binaries to include the vendor
 rollover case. A non-vendor peer rejects `doca_rpc`.
+
+## GPU endpoints for application data
+
+Use [the GPU example](../../../examples/fqlink/gpu_endpoint.py) for a
+user-supplied batch over RoCEv2 RC SEND/RECV. The second GPU can act as a
+capture target or as a responding controller. Both peers need the
+[mlx5 build](#optional-gpu-initiated-mlx5-path) from this revision, with
+CUDA-mapped host queues, GPU payload registration and a trusted
+Linux environment. Use GNU timeout and passwordless SSH for remote peers.
+No Python service, Torch or CUDA-Q is needed on the peer.
+
+### Try two GPUs
+
+Provision two different hosts. Set the SSH alias, absolute peer executable
+path, NIC, GPU index in PCI bus order and RoCEv2 GID index for each.
+Replace the values below with your allocation. Run from the checkout root.
+
+```bash
+export FQLINK_RDMA_CLIENT="node-a /home/user/fqlink-bin/peer mlx5_0 0 3"
+export FQLINK_RDMA_SERVER="node-b /home/user/fqlink-bin/peer mlx5_0 0 3"
+python3 -S -m examples.fqlink.gpu_endpoint --count 1024 --tx-csv tx.csv
+python3 -S -m examples.fqlink.gpu_endpoint --rpc --count 1024
+FQLINK_TEST_ENDPOINT=1 python3 -m pytest -q tests/integration/test_fqlink_endpoint.py
+```
+
+Each example reports 1024 completions and verifies every captured slot.
+The RPC run also checks every majority result. Choose a new CSV path for
+each run. The optional hardware tests include 16-bit queue counter wrap
+and a pair of control callbacks backed by GPUs.
+
+### Send application data
+
+```python
+from flagquantum.compute.fqlink import Controller, GpuEndpoint, GpuSender
+
+a = GpuEndpoint("/home/user/fqlink-bin/peer", "mlx5_0", 0, 3, host="node-a")
+b = GpuEndpoint("/home/user/fqlink-bin/peer", "mlx5_0", 0, 3, host="node-b")
+with GpuSender(a, b) as tx:
+    tx.send(b"hello")
+    tx.send_slots([bytes(64), bytes(range(64))])
+    assert tx.completed == 3
+    assert tx.peer_samples[1].slot == bytes(range(64))
+    print(tx.statistics())
+
+with GpuSender(a, b, rpc=True) as tx:
+    client = Controller(tx)
+    assert client.call("echo", b"hello", request_id=0) == b"hello"
+    assert client.call("majority_decode", b"\x07", request_id=1) == b"\x01"
+```
+
+Omit `host` to run that peer locally on Linux. The default one-way
+`send` builds one FQLink echo request with a zero-based session ID and
+up to 40 bytes of payload. `send_slots` transmits exact 64-byte slots
+without inserting headers. Use `Controller.replay` for batches of
+[framed requests](../realtime/README.md) in RPC mode. The GPU responder
+recognizes `echo` and `majority_decode`. Handler rejections carry a
+negative status. Malformed frames can terminate the session.
+
+A session owns one QP per endpoint. Use one caller and one batch at a
+time. Submit 1–65536 slots per batch, up to 2147483647 per session.
+Python stages data and collects reports over pipes or SSH. Each batch
+launches a GPU loop that posts one message at a time and polls completions.
+No CPU is needed between messages within that loop. Generation, staging,
+barriers, kernel launch and result transfer contribute to application wall
+time. A five-second device polling deadline and a 300-second **whole
+native process** lifetime bound experiments. Reconnect before expiry.
+Control hooks must implement their own deadlines. A transport error closes
+the session. Check remote state before any retry.
+
+### Connect a compatible FPGA
+
+First confirm **RoCEv2 reliable connected SEND/RECV**, 64-byte messages,
+port 1, path MTU 256, initial SQ/RQ PSNs zero, matching address family
+and sufficient receive credits. An RC receiver must return transport ACKs
+even when there is no application reply. A passive Ethernet capture,
+custom UDP receiver or RDMA WRITE-only endpoint cannot serve this role.
+No board firmware, HSB adapter or automatic NVQLink negotiation is included.
+
+Supply two board-specific callbacks. The following function expects a board
+driver from the integrator. Its `connect` must consume our `RoceAddress`
+(IPv6 GID including IPv4-mapped GIDs, integer QPN), provision the board,
+and return its own `RoceAddress`. The board owner handles teardown.
+
+```python
+from flagquantum.compute.fqlink import FpgaEndpoint, GpuSender
+
+def send_to_board(gpu, board):
+    peer = FpgaEndpoint("receive", board.connect, board.arm_receive)
+    with GpuSender(gpu, peer) as tx:
+        tx.send(b"hello")
+        return tx.statistics()
+```
+
+| FPGA role | GPU session | Board start hook called once per batch |
+| --- | --- | --- |
+| `receive` | `GpuSender(gpu, peer)` | Arm RX for count slots and return before GPU sends |
+| `serve` | `GpuSender(gpu, peer, rpc=True)` | Arm RX and reply once to each request |
+| `send` | `GpuReceiver(gpu, peer)` | Trigger count sends after GPU RX is armed |
+| `rpc` | `GpuReceiver(gpu, peer, serve=True)` | Trigger requests serially and consume GPU replies |
+
+For the last two roles call `rx.receive(count)` inside the context to
+return raw received slots. A transmitting board must respect receiver
+flow control. Keep real output actuation disabled during initial replay.
+
+### Interpret timing
+
+`completed` counts successful transport operations across batches.
+`samples` and `statistics()` describe the latest batch with no discarded
+warmup. `peer_samples` is only available for a managed GPU peer.
+Each GPU records its own nominal nanoseconds with the device global timer.
+
+- Sender start precedes WQE posting. End follows send completion or, in
+  RPC mode, both send and response completions. One-way send completion
+  cannot establish FPGA application receipt or absolute one-way latency.
+- Receiver start follows completion observation. End includes copying,
+  rearming where needed and optional dispatch and reply submission.
+  The last reply also waits for send completion.
+- Match submission and reception **gaps** by sequence number as in the
+  [capture guide](EVALUATION.md). Never subtract unsynchronized GPU and
+  board clocks. A GPU peer run measures no physical quantum feedback.
 
 ## Partner integration checklist
 
