@@ -312,6 +312,7 @@ static void require_gpu_scope(Endpoint &ep, const std::string &bench) {
     }
 }
 #include "selection.cuh"
+#include "endpoint.cuh"
 #endif
 
 int main(int argc, char **argv) try {
@@ -331,6 +332,14 @@ int main(int argc, char **argv) try {
     vram = memory == "vram";
     device = vram || memory == "device";
     if (device) gpu(cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync));
+#endif
+#ifdef FQLINK_MLX5
+    if (argc == 9 && bench == "endpoint") {
+        check(memory == "device" && index >= 0 && index <= 255 && count == 1,
+              "bad endpoint parameters");
+        endpoint_session(argv[3], index, {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3}, role);
+        return 0;
+    }
 #endif
     check((role == "client" || role == "server") && (memory == "host" || memory == "gpu" || device)
           && index >= 0 && index <= 255 && count >= 1 && count <=
