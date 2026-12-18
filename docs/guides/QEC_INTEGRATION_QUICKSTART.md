@@ -151,3 +151,8 @@ For exact source/refusal and lifecycle semantics, see the
 [report contract](../development/QEC_STIM_TEXT_EXPERIMENT_CONTRACT.md). For
 current delivery and pending acceptance, see the
 [central ledger](../roadmap/QEC_STIM_PYMATCHING_DELIVERY_PLAN.md).
+
+## Encoded Bell example
+
+The [ideal surgery example](ENCODED_SURGERY.md) shows how a single auxiliary
+readout error can change logical ZZ while all final code checks pass.

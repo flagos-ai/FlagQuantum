@@ -262,6 +262,22 @@ chains or split detailed circuits when needed. Arbitrary branching graphs,
 automatic PyTorch tracing and model execution are not provided.
 See [drawer usage and dependency matrix](../../flagquantum/drawer/README.md).
 
+## Certified leading-order surgery sampling
+
+[Leading-order CUDA sampling](../guides/ENCODED_SURGERY_SAMPLING.md#certifying-the-leading-order-at-distances-nine-and-eleven)
+requires one deterministic two-observable lane, one GPU and a fixed budget
+through the leading order (five or six) with at most one further sampled
+order (six or seven). This extension uses the full conditional law and
+does not extend the proof. Certification depends on costs and window cuts.
+The split CUDA decoder also requires both projected views and ambiguity
+metadata to fit 4,000,000 rows. Triangular storage fits the distance-eleven
+two-Hadamard example at window 13 with commit 3. Commit 1 at the same
+window still exceeds the budget. Each host build also requires a square
+scratch table. Components above fourteen defects and unresolved frame
+conflicts can still require native decoding.
+Native retries can transfer packed rows back to the CPU. The residual
+interval and unsampled tail remain relevant even with no observed failures.
+
 ## Experimental AI QEC comparison
 
 The private CPU MLP can explicitly opt into visible independent hyperedges;

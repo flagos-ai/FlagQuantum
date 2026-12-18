@@ -165,7 +165,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -e '.[dev,jax,cuda,stim]'
+      - run: python -m pip install -e '.[dev,jax,cuda,stim,pymatching]' 'numpy>=1.24,<3'
+      - name: Run QEC device regressions outside the Triton tier
+        run: >-
+          python -m pytest
+          tests/qec/test_surgery_device_sampling.py::test_sampling_table_lifetime
+          tests/qec/test_surgery_wide_sampling.py::test_cuda_partition_by_enumeration
+          tests/qec/test_surgery_metal.py
+          tests/qec/test_surgery_flagos.py::test_effect_estimator
+          tests/qec/test_surgery_scheduling.py::test_cache_routing_and_native_retry_switch
+          -q -rs
       - name: Run single-device runtime regressions
         run: >-
           python -m pytest
