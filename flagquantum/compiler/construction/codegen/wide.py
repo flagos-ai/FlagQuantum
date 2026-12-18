@@ -227,6 +227,41 @@ def _affine_xor(
     return None
 
 
+def _quadratic_alternative(
+    coefficients: Mapping[_Word, int],
+    inputs: tuple[_Word, ...],
+    out: _Word,
+    scratch: _Word,
+    limit: int,
+    windowed: _Gates | None,
+) -> _Plan | None:
+    """Compare factorizations and borrowed rows against the windowed schedule."""
+    best = None
+    cost = _cx_cost(windowed) if windowed is not None else None
+    factored = factored_xor(coefficients, inputs, out, scratch, limit)
+    if factored is not None:
+        candidate_cost = _cx_cost(factored)
+        if cost is None or candidate_cost < cost:
+            best = _Plan("factored_polynomial", scratch, (), factored)
+            cost = candidate_cost
+
+    if not scratch or sum(map(len, inputs)) <= 12:
+        return best
+    if cost is not None:
+        # Estimate four passes over each partial product (carry computation,
+        # cleanup and their inverses). A controlled ripple digit uses three
+        # CCX and four CX. Only prune optional searches, never the fallback.
+        products = sum(
+            v.bit_count() for key, v in coefficients.items() if len(key) == 2
+        )
+        if len(scratch) < max(map(len, inputs)) or cost <= 4 * (3 * 6 + 4) * products:
+            return best
+    rows = borrowed_rows_xor(coefficients, out, scratch, limit, fallback=cost is None)
+    if rows is not None and (cost is None or _cx_cost(rows) < cost):
+        return _Plan("borrowed_rows_xor", scratch, (), rows)
+    return best
+
+
 def _polynomial(
     ops: Sequence[Operation],
     roots: Mapping[ValueId, _Word],
@@ -282,17 +317,16 @@ def _polynomial(
             windowed_xor(coefficients, out, scratch, borrow_limit) if scratch else None
         )
         if quadratic and width > 16:
-            factored = factored_xor(
-                coefficients, tuple(roots.values()), out, scratch, borrow_limit
+            better = _quadratic_alternative(
+                coefficients,
+                tuple(roots.values()),
+                out,
+                scratch,
+                borrow_limit,
+                schedule,
             )
-            if factored is not None and (
-                schedule is None or _cx_cost(factored) < _cx_cost(schedule)
-            ):
-                return _Plan("factored_polynomial", scratch, (), factored)
-            if schedule is None and len(qubits) > 12 and scratch:
-                rows = borrowed_rows_xor(coefficients, out, scratch, borrow_limit)
-                if rows is not None:
-                    return _Plan("borrowed_rows_xor", scratch, (), rows)
+            if better is not None:
+                return better
         if len(qubits) <= 12:
             values = [0] * (1 << len(qubits))
             for controls, coefficient in coefficients.items():

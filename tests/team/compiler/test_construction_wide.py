@@ -464,10 +464,12 @@ def test_dense_quadratic_xor_at_word_budget(expr):
     "bits,width,expr,cx_limit",
     [
         (16, 36, "3*y+6+7*x*y+6*x+3*x*x", 185_000),
-        (32, 68, "3*x*x+3*x*y+4*y*y+3*x+2*y+9", 340_000),
+        (16, 36, "5*x+40+5*x*y+6*y*y+x*x+7*y", 135_000),
+        (32, 68, "3*x*x+3*x*y+4*y*y+3*x+2*y+9", 250_000),
+        (32, 68, "4*x*x+3*x*y+3*y*y+2*x+3*y+9", 250_000),
     ],
 )
-def test_borrowed_rows_at_word_budget(bits, width, expr, cx_limit):
+def test_quadratic_rows_at_word_budget(bits, width, expr, cx_limit):
     capacity = 3 * bits + width
     candidate, actual, fn = _build(expr, bits, bits, cap=bits, capacity=capacity)
     assert actual == width
@@ -478,7 +480,12 @@ def test_borrowed_rows_at_word_budget(bits, width, expr, cx_limit):
     costs = {"x": 0, "cx": 1, "ccx": 6}
     assert sum(costs[g.name] for g in candidate.circuit.instructions) <= cx_limit
     m = (1 << bits) - 1
-    for x, y, z in [(0, 0, 1), (m, m - 1, (1 << width) - 1), (m - 2, m, 123)]:
+    for x, y, z in [
+        (0, 0, 1),
+        (m, m - 1, (1 << width) - 1),
+        (m - 2, m, 123),
+        (m // 3, m // 5, 0xA55A),
+    ]:
         initial = (((x << bits) | y) << width) | z
         assert (
             _image(candidate.circuit, initial << bits) == (initial ^ fn(x, y)) << bits
