@@ -32,16 +32,10 @@ mechanisms, which per-variable beliefs do not carry.
 is exact on a tree and approximate on a graph with cycles, which is what a
 two-dimensional code's syndrome history is, so the exchange can fail to settle and
 the hard decision can fail to explain the syndrome. When that happens the decoder
-does not return the last iterate: it ranks the mechanisms by how far the beliefs
-have moved from the prior -- the larger the magnitude of a posterior, the more the
-beliefs commit to that mechanism's value -- takes the most confident columns that
-are linearly independent over GF(2) as an information set, fixes every other
-mechanism at its own belief decision, and solves the information set exactly. That
-is ordered-statistics decoding of order zero, the fallback upstream's
-belief-propagation decoders carry, and it is visible in the result's ``converged``
-flag rather than hidden: ``converged`` is ``False`` exactly when the fallback was
-used, so a caller who needs the exact posterior can refuse that case instead of
-trusting it.
+ranks candidate pivot columns by absolute posterior log odds in the historical
+most-reliable-first order. It fixes nonpivot mechanisms at their hard decisions
+and solves the remaining linear system over GF(2). Batch backends may request a
+different private pivot order. The result reports whether BP converged before OSD.
 
 **Refusals.** A model that states mechanisms are alternatives is refused, because
 "at most one of these fires" is a correlation this factor graph cannot carry: the
@@ -69,6 +63,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from numbers import Integral, Real
+from typing import Literal
 
 from flagquantum.errors import CapabilityError
 from flagquantum.qec.dem import DemError, DetectorErrorModel
@@ -327,16 +322,25 @@ def _weight(graph: _FactorGraph, selected: int) -> float:
     )
 
 
-def _ordered_statistics(
-    graph: _FactorGraph, syndrome: int, posteriors: list[float]
-) -> int:
-    """Solve for the most confident independent columns that explain the syndrome.
+_OSDOrder = Literal["most_reliable_first", "least_reliable_first"]
 
-    The mechanisms are ranked by how far their posterior has moved from their
-    prior, and the most confident columns that are linearly independent over GF(2)
-    become the information set. Every other mechanism is fixed at its own belief
-    decision, and the information set is then solved exactly, so the result
-    explains the syndrome whenever any set of mechanisms does.
+
+def _pivot_order(posteriors: list[float], order: _OSDOrder) -> list[int]:
+    """Keep mechanism IDs ascending within each absolute LLR tie."""
+    return sorted(
+        range(len(posteriors)),
+        key=lambda i: abs(posteriors[i]),
+        reverse=order == "most_reliable_first",
+    )
+
+
+def _ordered_statistics(
+    graph: _FactorGraph,
+    syndrome: int,
+    posteriors: list[float],
+    osd_order: _OSDOrder = "most_reliable_first",
+) -> int:
+    """Solve for independent pivots while fixing other bits at hard decisions.
 
     Raises:
         CapabilityError: No set of mechanisms explains the syndrome, which the
@@ -344,10 +348,7 @@ def _ordered_statistics(
             others and whose syndrome bit disagrees with the values already fixed.
     """
 
-    order = sorted(
-        range(graph.num_mechanisms),
-        key=lambda mechanism: (-abs(posteriors[mechanism]), mechanism),
-    )
+    order = _pivot_order(posteriors, osd_order)
     rows = [
         [row, (syndrome >> check) & 1] for check, row in enumerate(graph.check_rows)
     ]

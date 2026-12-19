@@ -1332,3 +1332,50 @@ itemizes the retained bindings.
 
 Internal algorithms use defining helper owners even when a frozen historical
 namespace must retain the same helper for serialized or published compatibility.
+
+## Experimental FIFO decoding
+
+Run the [ordered decoder example](../../examples/qec/decoder_fifo.py) from
+the repository root with Stim 1.16 and PyMatching 2.4 installed. The CPU
+example preserves the decomposed detector error model for correlated
+matching, feeds a bounded worker queue and checks every delivered block
+against direct batch decoding.
+
+```sh
+python -m examples.qec.decoder_fifo
+```
+
+The expected output is `256 FIFO predictions matched the batch reference`.
+The optional native CPU matching extension requires the unpacked
+`pymatching-2.4.0` and `stim-1.16.0` source distributions under a common
+directory. Run `python flagquantum/qec/adapters/csrc/build_matching.py /path/to/sources`
+to build against those sources. No third-party source is bundled here.
+
+The CUDA example uses a separate BP+OSD reference with the same pivot order
+as the single-row pipeline. On an A800 with CUDA PyTorch, Triton and nvcc,
+build the optional kernels from the checkout before running the example.
+
+```sh
+base=flagquantum/qec/decoders
+python "$base/csrc/build_osd.py" build_ext --inplace
+nvcc -std=c++17 -arch=sm_80 -O3 --shared -Xcompiler -fPIC "$base/csrc/osd_cuda.cu" -o "$base/_osd_kernels.so"
+nvcc -arch=sm_80 -O3 --fmad=false --shared -Xcompiler -fPIC "$base/csrc/single_bp.cu" -o "$base/_single_bp_kernels.so"
+python -m examples.qec.decoder_fifo --cuda
+```
+
+The four independent slots use eight fused FP64 BP rounds, 16-pivot OSD
+panels for 16–511 detectors and stable magnitude sorting for 1–8192
+mechanisms. Equal magnitudes retain the original mechanism order.
+Collect tickets in submission order. The private `result_bit()` method
+consumes one unaudited ticket with one shot and one observable. Use
+`result()` for batches or audit data. Do not collect a ticket twice.
+These options leave the default decoder unchanged. The example checks
+prediction agreement and makes no timing guarantee.
+
+For a timed pilot run `python -m examples.qec.decoder_fifo --cuda --paced`.
+This uses one polling thread and a seeded pool of 250,000 simulated rows.
+After 512 warmups, the source schedules 300,000 requests 200 microseconds
+apart. The last 50,000 repeat the beginning of the pool. The pilot checks
+FIFO IDs and predictions, then reports latency from original due times
+and the count above 1 ms. A passing minute permits at most 30 misses.
+Repeated hours and burst workloads require separate evaluation.
