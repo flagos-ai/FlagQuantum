@@ -10,7 +10,7 @@ import torch
 
 from .provenance import triton_compiler_provenance
 
-_TLE_BACKEND_ALIASES = {"cuda": "nvidia"}
+_TLE_BACKEND_ALIASES = {"cuda": "nvidia", "npu": "ascend"}
 
 
 def _active_flagtree_tle_backend(tle: Any) -> str:
@@ -28,11 +28,12 @@ def _active_flagtree_tle_backend(tle: Any) -> str:
 def require_flagtree_tle_primitive(primitive: str, *, backend: str) -> str:
     """Require one TLE primitive and return its FlagTree registry backend.
 
-    FlagTree's runtime target calls the NVIDIA backend ``cuda``, while its TLE
-    language is selected for ``nvidia``. Resolving that alias here keeps
-    provider-specific naming out of the semantic catalog. Builds that expose
-    ``require_tle`` retain that stricter validation; current builds expose the
-    active backend marker and concrete primitive in ``tle.language``.
+    FlagTree's runtime target calls the NVIDIA backend ``cuda`` and Ascend
+    ``npu``, while its TLE language is selected for ``nvidia`` and ``ascend``.
+    Resolving those aliases here keeps provider-specific naming out of the
+    semantic catalog. Builds that expose ``require_tle`` retain that stricter
+    validation; current builds expose the active backend marker and concrete
+    primitive in ``tle.language``.
     """
 
     distribution, version, integration_path, status = triton_compiler_provenance()

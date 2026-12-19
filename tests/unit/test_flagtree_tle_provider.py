@@ -69,6 +69,29 @@ def test_tle_capability_accepts_language_primitive_without_require_tle(
     )
 
 
+def test_tle_capability_maps_ascend_target_to_ascend_language(
+    monkeypatch,
+) -> None:
+    modules = {
+        "triton.experimental.tle": SimpleNamespace(BACKEND="ascend"),
+        "triton.experimental.tle.language": SimpleNamespace(
+            load=lambda *_args, **_kwargs: None
+        ),
+    }
+    monkeypatch.setattr(
+        provider,
+        "triton_compiler_provenance",
+        lambda: ("flagtree", "0.7.0+ascend3.5", "flagtree", "resolved"),
+    )
+    monkeypatch.setattr(
+        provider,
+        "import_module",
+        lambda module, package=None: modules[module],
+    )
+
+    assert provider.require_flagtree_tle_primitive("load", backend="npu") == "ascend"
+
+
 def test_tle_capability_resolves_active_backend_from_backends_module(
     monkeypatch,
 ) -> None:
