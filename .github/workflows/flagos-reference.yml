@@ -8,7 +8,7 @@ on:
       platform:
         description: Provisioned native hardware lane
         type: choice
-        options: [cuda, ascend-910c]
+        options: [cuda, ascend]
         default: cuda
 
 permissions:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   statevector-local-p0:
-    if: ${{ inputs.platform != 'ascend-910c' }}
+    if: ${{ inputs.platform != 'ascend' }}
     runs-on: [self-hosted, linux, gpu, flagos-cuda-reference]
     # This job holds device 0, which the local gate benchmarks and the scheduled
     # lane sweeps, so it joins the same group. The label it waits on may name a
@@ -85,7 +85,7 @@ jobs:
           path: hardware-run/
 
   prepare-ascend-source:
-    if: ${{ github.event_name == 'schedule' || inputs.platform == 'ascend-910c' }}
+    if: ${{ github.event_name == 'schedule' || inputs.platform == 'ascend' }}
     runs-on: ubuntu-latest
     concurrency:
       group: flagquantum-gh-2
@@ -109,12 +109,12 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  ascend-910c-native:
-    if: ${{ github.event_name == 'schedule' || inputs.platform == 'ascend-910c' }}
+  ascend-native:
+    if: ${{ github.event_name == 'schedule' || inputs.platform == 'ascend' }}
     needs: prepare-ascend-source
-    runs-on: [self-hosted, linux, ARM64, ascend-910c, flagquantum-ascend-910c]
+    runs-on: [self-hosted, linux, ARM64, ascend, flagquantum-ascend]
     concurrency:
-      group: flagquantum-ascend-910c
+      group: flagquantum-ascend
       queue: max
     timeout-minutes: 45
     env:
@@ -147,13 +147,13 @@ jobs:
         run: python -m pip install --no-deps --no-build-isolation -e .
       - name: Native Triton-TLE, circuit, training, QEC and dynamics regressions
         run: >-
-          python tools/ci/run_ascend_910c.py
-          --output-dir "${RUNNER_TEMP}/ascend-910c"
+          python tools/ci/run_ascend.py
+          --output-dir "${RUNNER_TEMP}/ascend"
           --expected-devices 1
       - name: Retain native environment, watchdog and per-case reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ascend-910c-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ascend-910c/
+          name: ascend-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ascend/
           retention-days: 14

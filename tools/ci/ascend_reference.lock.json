@@ -1,9 +1,9 @@
 {
-  "schema": "flagquantum_ascend_910c_environment_lock_v1",
-  "purpose": "ascend_910c_triton_tle_statevector_regression",
+  "schema": "flagquantum_ascend_environment_lock_v1",
+  "purpose": "ascend_triton_tle_statevector_regression",
   "production_install_supported": false,
   "hardware": {
-    "model": "Ascend910C",
+    "family": "Ascend",
     "architecture": "aarch64"
   },
   "container_image": {
@@ -81,7 +81,7 @@
     "repeated_execution_max_abs_error": 1e-06
   },
   "runtime_environment": {
-    "FLAGQUANTUM_TEST_ASCEND_910C": "1",
+    "FLAGQUANTUM_TEST_ASCEND": "1",
     "GEMS_VENDOR": "ascend",
     "FQ_SV_RUNTIME_MODE": "portable",
     "ASCEND_RT_VISIBLE_DEVICES": "0",

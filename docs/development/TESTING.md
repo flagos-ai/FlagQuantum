@@ -424,7 +424,7 @@ the device and run the file directly.
 | `FLAGQUANTUM_DOMESTIC_ATTESTATION` | `tests/test_domestic_single_card_certification.py` | `tools/validation/validate_domestic_single_card.py --attestation <value>` over the P0-P5 phases |
 | `FLAGQUANTUM_TEST_TORCH_FL_FP64` | `tests/unit/test_statevector_ry_fp64.py`, `tests/unit/test_statevector_cx_fp64.py` | Direct FP64 RY/CX conformance on a provisioned Torch-FL GPU. Set to `1`, import `torch_fl` before pytest, and use the vendor configuration from `benchmarks/torch_fl_fp64/README.md`. These tests fail if the opted-in environment is missing; a stock CUDA FlagTree lane skips them and does not certify Torch-FL. |
 | `FLAGQUANTUM_TEST_FLAGOS_CUDA` | `tests/test_flagos_cuda_reference.py` | `tools/validation/validate_flagos_cuda_reference.py` |
-| `FLAGQUANTUM_TEST_ASCEND_910C` | `tests/test_ascend_910c_training.py`, `tests/unit/test_split_real_imag_statevector.py` | the pinned 910C stack and public-interface SGD example in `docs/guides/ASCEND_910C.md` |
+| `FLAGQUANTUM_TEST_ASCEND` | `tests/test_ascend_910c_training.py`, `tests/integration/test_ascend_*.py`, `tests/unit/test_split_real_imag_statevector.py` | an opted-in Ascend Torch-FL stack and public-interface SGD example in `docs/guides/ASCEND_910C.md`; the CI runner records the actual model |
 | `FLAGQUANTUM_TEST_FLAGOS_DISTRIBUTED` | `tests/test_flagos_distributed_conformance.py` | `tools/validation/validate_flagos_distributed_conformance.py` |
 | `FLAGQUANTUM_TEST_FLAGOS_TRANSPORT` | `tests/test_flagos_transport_observability.py` | `tools/validation/observe_flagos_transport.py` |
 | `FLAGQUANTUM_TEST_SPLIT_DEVICE_DOUBLE_SINGLE_FLAGOS` | `tests/test_split_real_imag_device_double_single_flagos.py` | `tools/validation/validate_split_real_imag_device_double_single_flagos.py` |
@@ -1610,9 +1610,11 @@ Promote accelerator pools only after a vendor-matched immutable image passes
 exact device-count checks, native complex arithmetic and gradients, FlagQuantum
 circuit execution and, for multi-card lanes, the actual collective/sharded tests.
 A100 CUDA evidence does not qualify MXC550, DCU, Ascend, MThreads, Kunlun,
-Enflame or Iluvatar. Ascend 910C evidence does not qualify the offered 910B.
-Keep unqualified vendor tests manual and outside required checks. Do not add
-nightly matrices for unavailable devices or claim support based on catalog entries.
+Enflame or Iluvatar. Ascend is qualified by model: historical Ascend910C
+evidence does not qualify the offered 910B, and the generic CI lane must record
+and validate the actual model it runs. Keep unqualified vendor tests manual and
+outside required checks. Do not add nightly matrices for unavailable devices or
+claim support based on catalog entries.
 
 Compare the same workload tier, interpreter and hardware when assessing speed:
 

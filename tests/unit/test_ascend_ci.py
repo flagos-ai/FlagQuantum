@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tools.ci.run_ascend_910c import (
+from tools.ci.run_ascend import (
     DEFAULT_LOCK,
     TESTS,
     build_run_environment,
     load_environment_lock,
     locked_package_versions,
+    validate_accelerator_identity,
     validate_environment,
     validate_report,
 )
@@ -23,8 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_ascend_lock_pins_the_qualified_single_device_stack() -> None:
     lock = load_environment_lock()
-    assert lock["schema"] == "flagquantum_ascend_910c_environment_lock_v1"
-    assert lock["hardware"]["model"] == "Ascend910C"
+    assert lock["schema"] == "flagquantum_ascend_environment_lock_v1"
+    assert lock["hardware"]["family"] == "Ascend"
     assert lock["hardware"]["architecture"] == "aarch64"
     image = lock["container_image"]
     assert image["tag"] == "tk-flagos-train-env:cann901-flagtree-20261010"
@@ -120,7 +121,7 @@ def test_ascend_run_environment_overrides_inherited_triton_cache(
             "PYTHONPATH": "/existing/python/path",
         },
     )
-    assert environment["FLAGQUANTUM_TEST_ASCEND_910C"] == "1"
+    assert environment["FLAGQUANTUM_TEST_ASCEND"] == "1"
     assert environment["GEMS_VENDOR"] == "ascend"
     assert environment["FQ_SV_RUNTIME_MODE"] == "portable"
     assert environment["ASCEND_RT_VISIBLE_DEVICES"] == "0"
@@ -201,28 +202,58 @@ def test_ascend_runner_includes_the_triton_tle_statevector_regression() -> None:
     assert "tests/integration/test_ascend_flagos_statevector.py" in TESTS
 
 
-def test_ascend_dispatch_preserves_cuda_default_and_requires_its_own_runner() -> None:
-    document = yaml.safe_load(
-        (ROOT / ".github/workflows/flagos-reference.yml").read_text()
-    )
+@pytest.mark.parametrize(
+    ("observed", "expected"),
+    [
+        ("Ascend910B", "Ascend910B"),
+        ("Ascend910C", "Ascend910C"),
+        (" Huawei-Ascend910B ", "Huawei-Ascend910B"),
+    ],
+)
+def test_ascend_hardware_identity_accepts_the_ascend_family(
+    observed: str, expected: str
+) -> None:
+    lock = load_environment_lock()
+    assert validate_accelerator_identity(lock, observed) == expected
+
+
+@pytest.mark.parametrize("observed", (None, "", "NVIDIA A100", "CUDA A800"))
+def test_ascend_hardware_identity_rejects_other_vendors(
+    observed: str | None,
+) -> None:
+    lock = load_environment_lock()
+    with pytest.raises(RuntimeError, match="must declare an Ascend model"):
+        validate_accelerator_identity(lock, observed)
+
+
+def test_ascend_dispatch_preserves_cuda_default_and_uses_generic_runner() -> None:
+    workflow = (ROOT / ".github/workflows/flagos-reference.yml").read_text()
+    assert "910c" not in workflow.casefold()
+    document = yaml.safe_load(workflow)
     events = document.get("on", document.get(True))
     assert set(events) == {"schedule", "workflow_dispatch"}
     assert len(events["schedule"]) == 1
     assert events["schedule"][0]["cron"].split()[-1] == "1"
     choice = events["workflow_dispatch"]["inputs"]["platform"]
     assert choice["default"] == "cuda"
-    assert set(choice["options"]) == {"cuda", "ascend-910c"}
+    assert set(choice["options"]) == {"cuda", "ascend"}
     cuda = document["jobs"]["statevector-local-p0"]
-    assert cuda["if"] == "${{ inputs.platform != 'ascend-910c' }}"
-    native = document["jobs"]["ascend-910c-native"]
+    assert cuda["if"] == "${{ inputs.platform != 'ascend' }}"
+    native = document["jobs"]["ascend-native"]
     assert native["needs"] == "prepare-ascend-source"
     scheduled_or_ascend = (
-        "${{ github.event_name == 'schedule' || inputs.platform == 'ascend-910c' }}"
+        "${{ github.event_name == 'schedule' || inputs.platform == 'ascend' }}"
     )
     assert native["if"] == scheduled_or_ascend
     assert document["jobs"][native["needs"]]["if"] == scheduled_or_ascend
-    assert "ascend-910c" in native["runs-on"]
-    assert native["concurrency"]["group"] == "flagquantum-ascend-910c"
+    assert set(native["runs-on"]) == {
+        "self-hosted",
+        "linux",
+        "ARM64",
+        "ascend",
+        "flagquantum-ascend",
+    }
+    assert native["concurrency"]["group"] == "flagquantum-ascend"
     transfer = next(
         step
         for step in native["steps"]
@@ -236,13 +267,11 @@ def test_ascend_dispatch_preserves_cuda_default_and_requires_its_own_runner() ->
     )
     assert 'test "$sha" = "$GITHUB_SHA"' in restore
     assert 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"' in restore
-    assert any(
-        "tools/ci/run_ascend_910c.py" in step.get("run", "") for step in native["steps"]
-    )
     run_ascend = next(
         step["run"]
         for step in native["steps"]
-        if "tools/ci/run_ascend_910c.py" in step.get("run", "")
+        if "tools/ci/run_ascend.py" in step.get("run", "")
     )
     assert "--expected-devices 1" in run_ascend
     assert "--expected-devices 2" not in run_ascend
+    assert '--output-dir "${RUNNER_TEMP}/ascend"' in run_ascend

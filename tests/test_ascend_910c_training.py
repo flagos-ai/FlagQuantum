@@ -26,9 +26,9 @@ def test_explicit_parameter_shift_sgd_matches_analytic_solution() -> None:
 
 @pytest.mark.gpu
 @pytest.mark.distributed_accel
-def test_documented_training_runs_on_ascend_910c() -> None:
-    if os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1":
-        pytest.skip("set FLAGQUANTUM_TEST_ASCEND_910C=1 on the documented 910C stack")
+def test_documented_training_runs_on_ascend() -> None:
+    if os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1":
+        pytest.skip("set FLAGQUANTUM_TEST_ASCEND=1 on the documented Ascend stack")
     completed = subprocess.run(
         [
             sys.executable,

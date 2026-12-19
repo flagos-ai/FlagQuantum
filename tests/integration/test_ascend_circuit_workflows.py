@@ -1,4 +1,4 @@
-"""Opt-in native circuit and training acceptance on the pinned 910C stack."""
+"""Opt-in native circuit and training acceptance on the pinned Ascend stack."""
 
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ NOISE_FACTORIES = {
 
 @pytest.fixture(scope="module", autouse=True)
 def activate_ascend() -> Iterator[None]:
-    if os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1":
-        pytest.skip("set FLAGQUANTUM_TEST_ASCEND_910C=1 on the documented stack")
+    if os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1":
+        pytest.skip("set FLAGQUANTUM_TEST_ASCEND=1 on the documented Ascend stack")
     importlib.import_module("torch_fl")
     previous = torch.get_float32_matmul_precision()
     torch.set_float32_matmul_precision("highest")

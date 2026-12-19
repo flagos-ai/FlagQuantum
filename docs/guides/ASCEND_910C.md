@@ -1,10 +1,12 @@
-# Huawei Ascend 910C through Torch-FL
+# Huawei Ascend through Torch-FL
 
-FlagQuantum supports native PyTorch quantum workflows on Huawei Ascend 910C
-through Torch-FL's `flagos` device. The automated single-device Triton-TLE
-statevector gate uses the exact Torch-FL, FlagTree, FlagGems, container and
-runtime configuration in
-[`ascend_910c_reference.lock.json`](../../tools/ci/ascend_910c_reference.lock.json).
+FlagQuantum supports native PyTorch quantum workflows on Huawei Ascend through
+Torch-FL's `flagos` device. The recorded hardware measurements below were
+collected on Ascend 910C and remain historical evidence for that model; they do
+not certify Ascend 910B. The automated single-device Triton-TLE statevector gate
+targets the Ascend family and uses the exact Torch-FL, FlagTree, FlagGems,
+container and runtime configuration in
+[`ascend_reference.lock.json`](../../tools/ci/ascend_reference.lock.json).
 Distributed communication and restart acceptance retains the separately pinned
 patched FlagCX configuration below.
 
@@ -40,7 +42,7 @@ capacity expansion or speedup.
 
 | Component | Qualified configuration |
 | --- | --- |
-| Hardware | Huawei Ascend 910C, Linux aarch64 |
+| Hardware | Huawei Ascend family, Linux aarch64; provisioner reports the actual model |
 | Container image | `tk-flagos-train-env:cann901-flagtree-20261010` |
 | Immutable image ID | `sha256:b27809be3dfba2dc79141ebc1912bff8c7c41c600cbf80c30445f4361333ad59` |
 | Python / PyTorch | 3.11.17 / 2.10.0+cpu |
@@ -193,7 +195,7 @@ for _ in range(3):
 
 ## Experimental FlagTree statevector kernel
 
-On Ascend 910C, FlagQuantum automatically selects FlagTree for eligible gates
+On eligible Ascend targets, FlagQuantum automatically selects FlagTree for eligible gates
 when FlagTree `0.7.0+ascend3.5` and a Torch-FL build advertising selected-stream
 blocking copies are installed. See [Torch-FL #1057](https://github.com/flagos-ai/Torch-FL/pull/1057).
 
@@ -279,7 +281,7 @@ still needs a build with the fix and capability probe to select this path
 automatically.
 
 ```bash
-FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=dispatch,fallback \
+FLAGQUANTUM_TEST_ASCEND=1 FLAGOS_LOG=dispatch,fallback \
   python -m pytest -q tests/integration/test_ascend_flagtree_statevector.py
 ```
 
@@ -312,11 +314,11 @@ Run the checked-in accelerator tests in a fresh process:
 
 ```bash
 python -m pip install pytest
-FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=dispatch,fallback \
+FLAGQUANTUM_TEST_ASCEND=1 FLAGOS_LOG=dispatch,fallback \
   python -c "import sys, torch_fl, pytest; raise SystemExit(pytest.main(sys.argv[1:]))" \
   tests/integration/test_ascend_flagos_statevector.py -q
 
-FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=dispatch,fallback \
+FLAGQUANTUM_TEST_ASCEND=1 FLAGOS_LOG=dispatch,fallback \
   python -m pytest tests/test_ascend_910c_training.py \
   tests/integration/test_ascend_circuit_workflows.py \
   tests/integration/test_ascend_native_dynamics.py -q
@@ -348,18 +350,21 @@ other host-side utilities remain host operations.
 
 ## Repeatable native regression
 
-The **FlagOS Hardware Regression** workflow has an explicit `ascend-910c`
+The **FlagOS Hardware Regression** workflow has an explicit `ascend`
 selection. Its default remains the existing CUDA reference lane. A maintainer
 can dispatch the Ascend selection on the revision being reviewed; it uses the
-dedicated `flagquantum-ascend-910c` runner and concurrency group. The workflow is
-also scheduled weekly. The dispatch default remains the CUDA reference lane.
+generic `ascend` and `flagquantum-ascend` runner labels and the
+`flagquantum-ascend` concurrency group. The workflow is also scheduled weekly.
+The dispatch default remains the CUDA reference lane.
 
 For the single-device lane, the provisioned Linux ARM64 environment must expose
-one logical NPU device, declare
-`FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910C`, and install the locked Torch-FL
-wheel in its active Python environment. FlagCX is neither installed nor
-required by this entry point. The distributed ladder above keeps its separate
-FlagCX requirement and source compatibility pin.
+one logical NPU device, declare its actual Ascend model through
+`FLAGQUANTUM_ACCELERATOR_MODEL` (for example `Ascend910B` or `Ascend910C`), and
+install the locked Torch-FL wheel in its active Python environment. Each run
+records that declared model in `environment.log`; 910C evidence does not
+qualify 910B until the generic lane completes on a 910B host. FlagCX is neither
+installed nor required by this entry point. The distributed ladder above keeps
+its separate FlagCX requirement and source compatibility pin.
 
 `docker/ascend/Dockerfile.ci` builds the runner environment from a qualified
 ARM64 CANN/PyTorch base. Supply a dedicated build directory containing
@@ -377,8 +382,8 @@ checkout in that environment:
 
 ```bash
 python -m pip install --no-deps --no-build-isolation -e .
-FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910C \
-  python tools/ci/run_ascend_910c.py \
+FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910B \
+  python tools/ci/run_ascend.py \
   --expected-devices 1 --output-dir /tmp/ascend-native-regression
 ```
 

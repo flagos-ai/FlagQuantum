@@ -105,16 +105,19 @@ def test_cpu_and_gradient_operands_do_not_load_accelerator(monkeypatch):
     ("owner", "version", "backend", "arch", "index", "stream", "accepted"),
     [
         ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 42, True),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910B", 0, 42, True),
+        ("flagtree", "0.7.0+ascend3.5", "ascend", "Ascend910C", 0, 42, True),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend950", 0, 42, True),
         ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 0, False),
         ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 43, False),
         ("flagtree", "0.7.0+ascend3.5", "cuda", "Ascend910_9382", 0, 42, False),
-        ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910B", 0, 42, False),
+        ("flagtree", "0.7.0+ascend3.5", "npu", "CUDA90", 0, 42, False),
         ("flagtree", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 1, 42, False),
         ("flagtree", "0.7.0", "npu", "Ascend910_9382", 0, 42, False),
         ("triton", "0.7.0+ascend3.5", "npu", "Ascend910_9382", 0, 42, False),
     ],
 )
-def test_ascend_910c_target_gate(
+def test_ascend_family_target_gate(
     monkeypatch: pytest.MonkeyPatch,
     owner: str,
     version: str,
@@ -144,7 +147,7 @@ def test_ascend_910c_target_gate(
         "triton_compiler_provenance",
         lambda: (owner, version, owner, "resolved"),
     )
-    assert dispatch._matches_ascend_910c(torch.device("privateuseone:0")) is (
+    assert dispatch._matches_ascend(torch.device("privateuseone:0")) is (
         accepted and blocking_copy_capability is True
     )
 
@@ -179,7 +182,7 @@ def test_flagos_matrix_dispatch(
 
         return launch
 
-    monkeypatch.setattr(dispatch, "_matches_ascend_910c", lambda _: matches_target)
+    monkeypatch.setattr(dispatch, "_matches_ascend", lambda _: matches_target)
     monkeypatch.setattr(dispatch, "is_supported_matrix", valid_inputs)
     monkeypatch.setattr(dispatch, "_load_cataloged_tensor_kernel", load)
     with caplog.at_level("DEBUG", logger=dispatch.__name__):

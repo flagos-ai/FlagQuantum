@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Ascend 910C Triton-TLE statevector regression on Torch-FL."""
+"""Run the Ascend Triton-TLE statevector regression on Torch-FL."""
 
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LOCK = ROOT / "tools" / "ci" / "ascend_910c_reference.lock.json"
-LOCK_SCHEMA = "flagquantum_ascend_910c_environment_lock_v1"
+DEFAULT_LOCK = ROOT / "tools" / "ci" / "ascend_reference.lock.json"
+LOCK_SCHEMA = "flagquantum_ascend_environment_lock_v1"
 LOCKED_PACKAGE_COMPONENTS = ("torch", "torch_fl", "flagtree", "flag_gems")
 TESTS = (
     "tests/integration/test_ascend_flagos_statevector.py",
@@ -76,6 +76,24 @@ def validate_environment(
             )
     if mismatches:
         raise RuntimeError("Ascend environment lock mismatch: " + "; ".join(mismatches))
+
+
+def validate_accelerator_identity(lock: Mapping[str, Any], observed: str | None) -> str:
+    """Require a provisioned Huawei Ascend model without pinning one SKU."""
+
+    family = str(lock["hardware"]["family"])
+    normalized_family = "".join(
+        character for character in family.casefold() if character.isalnum()
+    )
+    normalized_observed = "".join(
+        character for character in (observed or "").casefold() if character.isalnum()
+    )
+    if not normalized_family or normalized_family not in normalized_observed:
+        raise RuntimeError(
+            "The provisioner must declare an "
+            f"{family} model via FLAGQUANTUM_ACCELERATOR_MODEL, observed {observed!r}"
+        )
+    return str(observed).strip()
 
 
 def _validate_container_identity(
@@ -216,12 +234,10 @@ def _probe(expected_devices: int, output: Path) -> None:
             f"not {expected_devices}"
         )
     if platform.system() != "Linux" or platform.machine() not in ("aarch64", "arm64"):
-        raise RuntimeError("This lane requires the provisioned Linux ARM64 910C host")
-    hardware_model = str(lock["hardware"]["model"])
-    if os.environ.get("FLAGQUANTUM_ACCELERATOR_MODEL") != hardware_model:
-        raise RuntimeError(
-            f"The provisioner must declare {hardware_model} hardware identity"
-        )
+        raise RuntimeError("This lane requires the provisioned Linux ARM64 Ascend host")
+    hardware_model = validate_accelerator_identity(
+        lock, os.environ.get("FLAGQUANTUM_ACCELERATOR_MODEL")
+    )
     container_image = _validate_container_identity(
         lock, os.environ.get("FLAGQUANTUM_FLAGOS_CONTAINER_IMAGE")
     )
@@ -301,6 +317,7 @@ def _probe(expected_devices: int, output: Path) -> None:
         f"container_image={container_image or 'unreported'}",
         flush=True,
     )
+    print(f"accelerator_model={hardware_model}", flush=True)
     manifest = Path(sys.prefix) / "wheels.sha256"
     if manifest.is_file():
         print(manifest.read_text(encoding="utf-8"), end="", flush=True)

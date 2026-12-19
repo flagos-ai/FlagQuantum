@@ -25,6 +25,7 @@ RUN echo "${RUNNER_SHA256}  /tmp/runner.tar.gz" | sha256sum -c - \
     && rm -f /tmp/debug_kernel_input.mlir
 
 # FlagCX is retained for distributed acceptance, not the single-device lane.
+# The provisioner supplies FLAGQUANTUM_ACCELERATOR_MODEL for the actual host.
 ENV PATH=/opt/ascend-ci-env/bin:${PATH} \
     LD_LIBRARY_PATH=/opt/ascend-ci-env/lib/python3.11/site-packages/torch_fl/lib:${LD_LIBRARY_PATH} \
     PYTHONPATH="" \
@@ -35,7 +36,6 @@ ENV PATH=/opt/ascend-ci-env/bin:${PATH} \
     TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
     FLAGCX_TORCH_BACKEND=flagos \
     FLAGOS_DIST_STAGED_GLOO=0 \
-    FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910C \
     ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE=/opt/action-cache
 
 WORKDIR /opt/actions-runner
