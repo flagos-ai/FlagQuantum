@@ -116,7 +116,7 @@ jobs:
     concurrency:
       group: flagquantum-ascend-910c
       queue: max
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       PYTHONPATH: ${{ github.workspace }}
       TORCH_DEVICE_BACKEND_AUTOLOAD: "0"
@@ -145,11 +145,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Install this checkout in the provisioned Python environment
         run: python -m pip install --no-deps --no-build-isolation -e .
-      - name: Native circuit, training, QEC and dynamics regressions
+      - name: Native Triton-TLE, circuit, training, QEC and dynamics regressions
         run: >-
           python tools/ci/run_ascend_910c.py
           --output-dir "${RUNNER_TEMP}/ascend-910c"
-          --expected-devices 2
+          --expected-devices 1
       - name: Retain native environment, watchdog and per-case reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

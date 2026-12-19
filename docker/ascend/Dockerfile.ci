@@ -1,4 +1,5 @@
-# The operator supplies the qualified ARM64 CANN/PyTorch image and wheel files.
+# The operator supplies the ARM64 CANN/PyTorch image and qualified wheels:
+# Torch-FL for the single-device lane, plus FlagCX for distributed acceptance.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
@@ -23,6 +24,7 @@ RUN echo "${RUNNER_SHA256}  /tmp/runner.tar.gz" | sha256sum -c - \
     && rm -rf /tmp/ascend-wheels /tmp/runner.tar.gz /tmp/wheels.sha256 \
     && rm -f /tmp/debug_kernel_input.mlir
 
+# FlagCX is retained for distributed acceptance, not the single-device lane.
 ENV PATH=/opt/ascend-ci-env/bin:${PATH} \
     LD_LIBRARY_PATH=/opt/ascend-ci-env/lib/python3.11/site-packages/torch_fl/lib:${LD_LIBRARY_PATH} \
     PYTHONPATH="" \

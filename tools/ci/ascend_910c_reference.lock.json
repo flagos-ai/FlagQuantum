@@ -1,0 +1,106 @@
+{
+  "schema": "flagquantum_ascend_910c_environment_lock_v1",
+  "purpose": "ascend_910c_triton_tle_statevector_regression",
+  "production_install_supported": false,
+  "hardware": {
+    "model": "Ascend910C",
+    "architecture": "aarch64"
+  },
+  "container_image": {
+    "tag": "tk-flagos-train-env:cann901-flagtree-20261010",
+    "immutable_id": "sha256:b27809be3dfba2dc79141ebc1912bff8c7c41c600cbf80c30445f4361333ad59",
+    "registry_digest": null,
+    "repo_digests": []
+  },
+  "python": "3.11.17",
+  "torch": {
+    "distribution": "torch",
+    "package": "2.10.0+cpu",
+    "distribution_variant": "cpu_control"
+  },
+  "torch_fl": {
+    "distribution": "torch-fl",
+    "repository": "https://github.com/flagos-ai/Torch-FL.git",
+    "commit": "1dbc538f1078e1cc911b722c136b750e15d04b34",
+    "package": "2.10.1+cann9.0.0",
+    "install_mode": "source_wheel",
+    "qualified_wheel": {
+      "path": "/public-flash/lvyufeng/torch-fl-ascend-1dbc538/dist/torch_fl-2.10.1+cann9.0.0-cp311-cp311-linux_aarch64.whl",
+      "sha256": "c9277a535ae540e6a2c09029af58167bb44a733482d44b8c05f67220fc3b137e"
+    },
+    "direct_url_sha256_required": true
+  },
+  "flagtree": {
+    "distribution": "flagtree",
+    "package": "0.7.0+ascend3.5"
+  },
+  "flag_gems": {
+    "distribution": "flag_gems",
+    "package": "5.4.0"
+  },
+  "cann": "9.0.1",
+  "flagcx": {
+    "required": false,
+    "qualified_environment_presence": "absent",
+    "scope": "single_device_local_statevector_lane",
+    "distributed_acceptance_requirement": true
+  },
+  "runtime_contract": {
+    "import_order": [
+      "torch_fl",
+      "torch",
+      "flagquantum"
+    ],
+    "logical_device": "flagos:0",
+    "visible_device_count": 1,
+    "execution_backend": "triton",
+    "simulation_engine": "triton_tle_statevector",
+    "compiler_distribution": "flagtree",
+    "compiler_target": "ascend",
+    "device_precision": "complex64",
+    "reference_precision": "complex128",
+    "view_as_real_dispatch_target": "ascend",
+    "qubit_counts": [
+      2,
+      4,
+      8,
+      12,
+      16
+    ],
+    "layered_qubit_counts": [
+      4,
+      8,
+      12,
+      16
+    ],
+    "layers": 2
+  },
+  "correctness_gate": {
+    "state_max_abs_error": 2e-05,
+    "probability_max_abs_error": 2e-05,
+    "repeated_execution_max_abs_error": 1e-06
+  },
+  "runtime_environment": {
+    "FLAGQUANTUM_TEST_ASCEND_910C": "1",
+    "GEMS_VENDOR": "ascend",
+    "FQ_SV_RUNTIME_MODE": "portable",
+    "ASCEND_RT_VISIBLE_DEVICES": "0",
+    "FLAGOS_LOG": "dispatch,fallback",
+    "TORCH_DEVICE_BACKEND_AUTOLOAD": "0",
+    "PYTHONUNBUFFERED": "1"
+  },
+  "triton_cache": {
+    "policy": "fresh_per_run",
+    "relative_path": "triton-cache",
+    "override_inherited": true
+  },
+  "claim_boundary": {
+    "artifact_class": "development_reference",
+    "hardware_certification": false,
+    "production_readiness": false,
+    "scalability_claim_allowed": false,
+    "peak_performance_claim_allowed": false,
+    "route_fallback_certification": false,
+    "distributed_communication_certification": false
+  }
+}
