@@ -353,18 +353,19 @@ other host-side utilities remain host operations.
 The **FlagOS Hardware Regression** workflow has an explicit `ascend`
 selection. Its default remains the existing CUDA reference lane. A maintainer
 can dispatch the Ascend selection on the revision being reviewed; it uses the
-generic `ascend` and `flagquantum-ascend` runner labels and the
-`flagquantum-ascend` concurrency group. The workflow is also scheduled weekly.
-The dispatch default remains the CUDA reference lane.
+`flagquantum-ascend` Scale Set runner label and the same-named concurrency
+group. The workflow is also scheduled weekly. The dispatch default remains the
+CUDA reference lane.
 
 For the single-device lane, the provisioned Linux ARM64 environment must expose
-one logical NPU device, declare its actual Ascend model through
-`FLAGQUANTUM_ACCELERATOR_MODEL` (for example `Ascend910B` or `Ascend910C`), and
-install the locked Torch-FL wheel in its active Python environment. Each run
-records that declared model in `environment.log`; 910C evidence does not
-qualify 910B until the generic lane completes on a 910B host. FlagCX is neither
-installed nor required by this entry point. The distributed ladder above keeps
-its separate FlagCX requirement and source compatibility pin.
+one logical NPU device, install the locked Torch-FL wheel in its active Python
+environment, and report an Ascend model from the active runtime. The runner
+queries the Ascend Triton driver first, then `torch.flagos`; an explicit
+`FLAGQUANTUM_ACCELERATOR_MODEL` overrides automatic detection. Each run records
+the observed model in `environment.log`; 910C evidence does not qualify 910B
+until the generic lane completes on a 910B host. FlagCX is neither installed
+nor required by this entry point. The distributed ladder above keeps its
+separate FlagCX requirement and source compatibility pin.
 
 `docker/ascend/Dockerfile.ci` builds the runner environment from a qualified
 ARM64 CANN/PyTorch base. Supply a dedicated build directory containing
@@ -382,7 +383,6 @@ checkout in that environment:
 
 ```bash
 python -m pip install --no-deps --no-build-isolation -e .
-FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910B \
   python tools/ci/run_ascend.py \
   --expected-devices 1 --output-dir /tmp/ascend-native-regression
 ```

@@ -90,10 +90,78 @@ def validate_accelerator_identity(lock: Mapping[str, Any], observed: str | None)
     )
     if not normalized_family or normalized_family not in normalized_observed:
         raise RuntimeError(
-            "The provisioner must declare an "
-            f"{family} model via FLAGQUANTUM_ACCELERATOR_MODEL, observed {observed!r}"
+            "The hardware lane must declare an "
+            f"{family} model via the runtime or FLAGQUANTUM_ACCELERATOR_MODEL, "
+            f"observed {observed!r}"
         )
     return str(observed).strip()
+
+
+def _ascend_triton_arch() -> str | None:
+    """Return the SoC name reported by the Ascend Triton driver."""
+
+    try:
+        driver = importlib.import_module("triton.backends.ascend.driver")
+    except (ImportError, OSError):
+        return None
+    npu_utils = getattr(driver, "NPUUtils", None)
+    if not callable(npu_utils):
+        return None
+    try:
+        observed = npu_utils().get_arch()
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        return None
+    if observed is None:
+        return None
+    model = str(observed).strip()
+    return model or None
+
+
+def _torch_flagos_model(torch_module: Any) -> str | None:
+    flagos = getattr(torch_module, "flagos", None)
+    if flagos is None:
+        return None
+    name_getter = getattr(flagos, "get_device_name", None)
+    if callable(name_getter):
+        try:
+            observed = name_getter(0)
+        except (AttributeError, OSError, RuntimeError, TypeError):
+            observed = None
+        if observed is not None:
+            model = str(observed).strip()
+            if model:
+                return model
+    properties_getter = getattr(flagos, "get_device_properties", None)
+    if not callable(properties_getter):
+        return None
+    try:
+        observed = getattr(properties_getter(0), "name", None)
+    except (AttributeError, OSError, RuntimeError, TypeError):
+        return None
+    if observed is None:
+        return None
+    model = str(observed).strip()
+    return model or None
+
+
+def _runtime_accelerator_model(torch_module: Any) -> str | None:
+    return _ascend_triton_arch() or _torch_flagos_model(torch_module)
+
+
+def resolve_accelerator_identity(
+    lock: Mapping[str, Any],
+    torch_module: Any,
+    *,
+    environment: Mapping[str, str] | None = None,
+) -> str:
+    """Use an explicit model override, otherwise query the active runtime."""
+
+    selected_environment = os.environ if environment is None else environment
+    if "FLAGQUANTUM_ACCELERATOR_MODEL" in selected_environment:
+        observed: str | None = selected_environment["FLAGQUANTUM_ACCELERATOR_MODEL"]
+    else:
+        observed = _runtime_accelerator_model(torch_module)
+    return validate_accelerator_identity(lock, observed)
 
 
 def _validate_container_identity(
@@ -235,9 +303,6 @@ def _probe(expected_devices: int, output: Path) -> None:
         )
     if platform.system() != "Linux" or platform.machine() not in ("aarch64", "arm64"):
         raise RuntimeError("This lane requires the provisioned Linux ARM64 Ascend host")
-    hardware_model = validate_accelerator_identity(
-        lock, os.environ.get("FLAGQUANTUM_ACCELERATOR_MODEL")
-    )
     container_image = _validate_container_identity(
         lock, os.environ.get("FLAGQUANTUM_FLAGOS_CONTAINER_IMAGE")
     )
@@ -292,6 +357,8 @@ def _probe(expected_devices: int, output: Path) -> None:
     if fq.__file__ is None or not Path(fq.__file__).is_relative_to(ROOT):
         raise RuntimeError("FlagQuantum must be imported from this exact checkout")
     torch.flagos.set_device(0)
+    hardware_model = resolve_accelerator_identity(lock, torch)
+    print(f"accelerator_model={hardware_model}", flush=True)
     x = torch.tensor(
         [0.2 + 0.1j, -0.3 + 0.4j],
         dtype=torch.complex128,
@@ -317,7 +384,6 @@ def _probe(expected_devices: int, output: Path) -> None:
         f"container_image={container_image or 'unreported'}",
         flush=True,
     )
-    print(f"accelerator_model={hardware_model}", flush=True)
     manifest = Path(sys.prefix) / "wheels.sha256"
     if manifest.is_file():
         print(manifest.read_text(encoding="utf-8"), end="", flush=True)

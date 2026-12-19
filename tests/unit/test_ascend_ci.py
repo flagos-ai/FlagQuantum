@@ -3,16 +3,19 @@
 import json
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
+import tools.ci.run_ascend as run_ascend_module
 from tools.ci.run_ascend import (
     DEFAULT_LOCK,
     TESTS,
     build_run_environment,
     load_environment_lock,
     locked_package_versions,
+    resolve_accelerator_identity,
     validate_accelerator_identity,
     validate_environment,
     validate_report,
@@ -166,8 +169,7 @@ def test_native_cases_require_clean_logs_and_preserve_all_suites(
         '<testsuite><testcase name="dynamics"/></testsuite></testsuites>'
     )
     log.write_text(
-        "[flagos dispatch] view_as_real -> ascend\n"
-        "native gradient and replay passed\n"
+        "[flagos dispatch] view_as_real -> ascend\nnative gradient and replay passed\n"
     )
     assert validate_report(report, (log,)) == 2
     log.write_text("[flagos cpu_fallback] unexpected storage copy\n")
@@ -226,7 +228,78 @@ def test_ascend_hardware_identity_rejects_other_vendors(
         validate_accelerator_identity(lock, observed)
 
 
-def test_ascend_dispatch_preserves_cuda_default_and_uses_generic_runner() -> None:
+def test_explicit_ascend_model_override_takes_precedence() -> None:
+    lock = load_environment_lock()
+    assert (
+        resolve_accelerator_identity(
+            lock,
+            object(),
+            environment={"FLAGQUANTUM_ACCELERATOR_MODEL": "Ascend910C"},
+        )
+        == "Ascend910C"
+    )
+
+
+def test_explicit_empty_ascend_override_does_not_fall_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock = load_environment_lock()
+    monkeypatch.setattr(run_ascend_module, "_ascend_triton_arch", lambda: "Ascend910B")
+    with pytest.raises(RuntimeError, match="must declare an Ascend model"):
+        resolve_accelerator_identity(
+            lock,
+            object(),
+            environment={"FLAGQUANTUM_ACCELERATOR_MODEL": ""},
+        )
+
+
+@pytest.mark.parametrize("observed", ("Ascend910B", "Ascend910C", "Ascend910_9382"))
+def test_ascend_model_is_detected_from_the_triton_driver(
+    monkeypatch: pytest.MonkeyPatch, observed: str
+) -> None:
+    lock = load_environment_lock()
+    monkeypatch.setattr(run_ascend_module, "_ascend_triton_arch", lambda: observed)
+    assert resolve_accelerator_identity(lock, object(), environment={}) == observed
+
+
+def test_ascend_model_falls_back_to_torch_flagos_device_properties(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock = load_environment_lock()
+    monkeypatch.setattr(run_ascend_module, "_ascend_triton_arch", lambda: None)
+    runtime = SimpleNamespace(
+        flagos=SimpleNamespace(
+            get_device_properties=lambda index: SimpleNamespace(name="Ascend910B")
+        )
+    )
+    assert resolve_accelerator_identity(lock, runtime, environment={}) == "Ascend910B"
+
+
+def test_ascend_model_falls_back_to_torch_flagos_device_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock = load_environment_lock()
+    monkeypatch.setattr(run_ascend_module, "_ascend_triton_arch", lambda: None)
+    runtime = SimpleNamespace(
+        flagos=SimpleNamespace(get_device_name=lambda index: "Ascend910B")
+    )
+    assert resolve_accelerator_identity(lock, runtime, environment={}) == "Ascend910B"
+
+
+def test_missing_runtime_ascend_model_fails_explicitly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock = load_environment_lock()
+    monkeypatch.setattr(run_ascend_module, "_ascend_triton_arch", lambda: None)
+    with pytest.raises(RuntimeError, match="must declare an Ascend model"):
+        resolve_accelerator_identity(
+            lock,
+            SimpleNamespace(flagos=SimpleNamespace()),
+            environment={},
+        )
+
+
+def test_ascend_dispatch_preserves_cuda_default_and_matches_scale_set() -> None:
     workflow = (ROOT / ".github/workflows/flagos-reference.yml").read_text()
     assert "910c" not in workflow.casefold()
     document = yaml.safe_load(workflow)
@@ -246,13 +319,7 @@ def test_ascend_dispatch_preserves_cuda_default_and_uses_generic_runner() -> Non
     )
     assert native["if"] == scheduled_or_ascend
     assert document["jobs"][native["needs"]]["if"] == scheduled_or_ascend
-    assert set(native["runs-on"]) == {
-        "self-hosted",
-        "linux",
-        "ARM64",
-        "ascend",
-        "flagquantum-ascend",
-    }
+    assert native["runs-on"] == "flagquantum-ascend"
     assert native["concurrency"]["group"] == "flagquantum-ascend"
     transfer = next(
         step

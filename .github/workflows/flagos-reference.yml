@@ -112,7 +112,7 @@ jobs:
   ascend-native:
     if: ${{ github.event_name == 'schedule' || inputs.platform == 'ascend' }}
     needs: prepare-ascend-source
-    runs-on: [self-hosted, linux, ARM64, ascend, flagquantum-ascend]
+    runs-on: flagquantum-ascend
     concurrency:
       group: flagquantum-ascend
       queue: max
