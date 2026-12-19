@@ -718,3 +718,20 @@ def test_unreadable_angle_separates_deferred_fixed_runs(angle: torch.Tensor) -> 
         )
         < 1e-12
     )
+
+
+def test_scalar_singletons_defer_matrix_until_a_run_forms(monkeypatch):
+    first = Instruction("RY", (0,), params={"theta": 0.25})
+    other = Instruction("rz", (1,), params={"theta": 0.5})
+    last = Instruction("ry", (0,), params={"theta": -0.25})
+    reads = []
+
+    def read(item):
+        reads.append(item)
+        return _instruction_matrix(item)
+
+    monkeypatch.setattr(one_qubit, "_instruction_matrix", read)
+    result = collapse_one_qubit_runs(CircuitIR(2, (first, other, last)))
+    assert result.instructions == (other,)
+    assert reads.count(first) == reads.count(last) == 1
+    assert other not in reads

@@ -2,7 +2,8 @@
 
 import math
 from collections.abc import Callable
-from typing import Any
+from threading import RLock
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -29,7 +30,7 @@ def _real_dtype() -> torch.dtype:
 
 def _fixed_gate(matrix: Any) -> torch.Tensor:
     """Create a complex128 master matrix for lossless execution-time casting."""
-    return torch.as_tensor(matrix, dtype=torch.complex128)
+    return torch.as_tensor(matrix, dtype=torch.complex128, device="cpu")
 
 
 # ============================================================================
@@ -149,10 +150,8 @@ def _ensure_batch_dim(params: torch.Tensor, n_params: int) -> torch.Tensor:
 
     logger = logging.getLogger(__name__)
 
-    # Log input information
-    logger.debug(
-        f"_ensure_batch_dim input: params={params}, type={type(params)}, n_params={n_params}"
-    )
+    # Reading CUDA tensor values here would synchronize during graph capture.
+    logger.debug("Parameter type %s, expected width %d", type(params), n_params)
 
     # Handle scalar or Python numeric input
     if not isinstance(params, torch.Tensor):
@@ -433,80 +432,99 @@ def rzz_mat(params: torch.Tensor) -> torch.Tensor:
 # Fixed Gate Matrices
 # ============================================================================
 
-I_MATRIX = _fixed_gate([[1, 0], [0, 1]])
-X_MATRIX = _fixed_gate([[0, 1], [1, 0]])
-Y_MATRIX = _fixed_gate([[0, -1j], [1j, 0]])
-Z_MATRIX = _fixed_gate([[1, 0], [0, -1]])
-H_MATRIX = _fixed_gate([[1, 1], [1, -1]]) / math.sqrt(2)
-S_MATRIX = _fixed_gate([[1, 0], [0, 1j]])
-T_MATRIX = _fixed_gate(
-    [[1, 0], [0, complex(math.cos(math.pi / 4), math.sin(math.pi / 4))]]
-)
-SDAG_MATRIX = _fixed_gate([[1, 0], [0, -1j]])
-TDAG_MATRIX = _fixed_gate(
-    [[1, 0], [0, complex(math.cos(math.pi / 4), -math.sin(math.pi / 4))]]
-)
-SX_MATRIX = _fixed_gate([[0.5 + 0.5j, 0.5 - 0.5j], [0.5 - 0.5j, 0.5 + 0.5j]])
-SXDAG_MATRIX = _fixed_gate([[0.5 - 0.5j, 0.5 + 0.5j], [0.5 + 0.5j, 0.5 - 0.5j]])
-CX_MATRIX = _fixed_gate([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]])
-CY_MATRIX = _fixed_gate([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, -1j], [0, 0, 1j, 0]])
-CZ_MATRIX = _fixed_gate([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, -1]])
-SWAP_MATRIX = _fixed_gate([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
-ISWAP_MATRIX = _fixed_gate([[1, 0, 0, 0], [0, 0, 1j, 0], [0, 1j, 0, 0], [0, 0, 0, 1]])
-ISWAPDG_MATRIX = ISWAP_MATRIX.mH.contiguous()
-CH_MATRIX = _fixed_gate(
-    [
-        [1, 0, 0, 0],
-        [0, 1, 0, 0],
-        [0, 0, 1 / math.sqrt(2), 1 / math.sqrt(2)],
-        [0, 0, 1 / math.sqrt(2), -1 / math.sqrt(2)],
-    ]
-)
-CSX_MATRIX = _fixed_gate(
-    [
-        [1, 0, 0, 0],
-        [0, 1, 0, 0],
-        [0, 0, 0.5 + 0.5j, 0.5 - 0.5j],
-        [0, 0, 0.5 - 0.5j, 0.5 + 0.5j],
-    ]
-)
-CSXDG_MATRIX = CSX_MATRIX.mH.contiguous()
-DCX_MATRIX = _fixed_gate([[1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [0, 1, 0, 0]])
-ECR_MATRIX = _fixed_gate(
-    [
-        [0, 0, 1 / math.sqrt(2), 1j / math.sqrt(2)],
-        [0, 0, 1j / math.sqrt(2), 1 / math.sqrt(2)],
-        [1 / math.sqrt(2), -1j / math.sqrt(2), 0, 0],
-        [-1j / math.sqrt(2), 1 / math.sqrt(2), 0, 0],
-    ]
-)
-CPHASE_MATRIX = _fixed_gate([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, -1]])
-TOFFOLI_MATRIX = torch.eye(8, dtype=torch.complex128)
-TOFFOLI_MATRIX[6:8, 6:8] = _fixed_gate([[0, 1], [1, 0]])
-FREDKIN_MATRIX = torch.eye(8, dtype=torch.complex128)
-FREDKIN_MATRIX[5:7, 5:7] = _fixed_gate([[0, 1], [1, 0]])
+
+def _swap_basis_pair(offset: int) -> torch.Tensor:
+    matrix = torch.eye(8, dtype=torch.complex128, device="cpu")
+    matrix[offset : offset + 2, offset : offset + 2] = _fixed_gate([[0, 1], [1, 0]])
+    return matrix
 
 
-# ============================================================================
-# Gate Dictionary
-# ============================================================================
+_FIXED_FACTORIES: dict[str, Callable[[], torch.Tensor]] = {
+    "I_MATRIX": lambda: _fixed_gate([[1, 0], [0, 1]]),
+    "X_MATRIX": lambda: _fixed_gate([[0, 1], [1, 0]]),
+    "Y_MATRIX": lambda: _fixed_gate([[0, -1j], [1j, 0]]),
+    "Z_MATRIX": lambda: _fixed_gate([[1, 0], [0, -1]]),
+    "H_MATRIX": lambda: _fixed_gate([[1, 1], [1, -1]]) / math.sqrt(2),
+    "S_MATRIX": lambda: _fixed_gate([[1, 0], [0, 1j]]),
+    "T_MATRIX": lambda: _fixed_gate(
+        [[1, 0], [0, complex(math.cos(math.pi / 4), math.sin(math.pi / 4))]]
+    ),
+    "SDAG_MATRIX": lambda: _fixed_gate([[1, 0], [0, -1j]]),
+    "TDAG_MATRIX": lambda: _fixed_gate(
+        [[1, 0], [0, complex(math.cos(math.pi / 4), -math.sin(math.pi / 4))]]
+    ),
+    "SX_MATRIX": lambda: _fixed_gate(
+        [[0.5 + 0.5j, 0.5 - 0.5j], [0.5 - 0.5j, 0.5 + 0.5j]]
+    ),
+    "SXDAG_MATRIX": lambda: _fixed_gate(
+        [[0.5 - 0.5j, 0.5 + 0.5j], [0.5 + 0.5j, 0.5 - 0.5j]]
+    ),
+    "CX_MATRIX": lambda: _fixed_gate(
+        [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]]
+    ),
+    "CY_MATRIX": lambda: _fixed_gate(
+        [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, -1j], [0, 0, 1j, 0]]
+    ),
+    "CZ_MATRIX": lambda: _fixed_gate(
+        [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, -1]]
+    ),
+    "SWAP_MATRIX": lambda: _fixed_gate(
+        [[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]]
+    ),
+    "ISWAP_MATRIX": lambda: _fixed_gate(
+        [[1, 0, 0, 0], [0, 0, 1j, 0], [0, 1j, 0, 0], [0, 0, 0, 1]]
+    ),
+    "ISWAPDG_MATRIX": lambda: _FIXED_FACTORIES["ISWAP_MATRIX"]().mH.contiguous(),
+    "CH_MATRIX": lambda: _fixed_gate(
+        [
+            [1, 0, 0, 0],
+            [0, 1, 0, 0],
+            [0, 0, 1 / math.sqrt(2), 1 / math.sqrt(2)],
+            [0, 0, 1 / math.sqrt(2), -1 / math.sqrt(2)],
+        ]
+    ),
+    "CSX_MATRIX": lambda: _fixed_gate(
+        [
+            [1, 0, 0, 0],
+            [0, 1, 0, 0],
+            [0, 0, 0.5 + 0.5j, 0.5 - 0.5j],
+            [0, 0, 0.5 - 0.5j, 0.5 + 0.5j],
+        ]
+    ),
+    "CSXDG_MATRIX": lambda: _FIXED_FACTORIES["CSX_MATRIX"]().mH.contiguous(),
+    "DCX_MATRIX": lambda: _fixed_gate(
+        [[1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [0, 1, 0, 0]]
+    ),
+    "ECR_MATRIX": lambda: _fixed_gate(
+        [
+            [0, 0, 1 / math.sqrt(2), 1j / math.sqrt(2)],
+            [0, 0, 1j / math.sqrt(2), 1 / math.sqrt(2)],
+            [1 / math.sqrt(2), -1j / math.sqrt(2), 0, 0],
+            [-1j / math.sqrt(2), 1 / math.sqrt(2), 0, 0],
+        ]
+    ),
+    "CPHASE_MATRIX": lambda: _fixed_gate(
+        [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, -1]]
+    ),
+    "TOFFOLI_MATRIX": lambda: _swap_basis_pair(6),
+    "FREDKIN_MATRIX": lambda: _swap_basis_pair(5),
+}
+_GateEntry = torch.Tensor | Callable[[torch.Tensor], torch.Tensor]
+if TYPE_CHECKING:
+    GATE_MAT_DICT: dict[str, _GateEntry]
 
-GATE_MAT_DICT: dict[str, torch.Tensor | Callable[[torch.Tensor], torch.Tensor]] = {
-    # Identity and Pauli
-    "i": I_MATRIX,
-    "x": X_MATRIX,
-    "y": Y_MATRIX,
-    "z": Z_MATRIX,
-    # Clifford
-    "h": H_MATRIX,
-    "s": S_MATRIX,
-    "sdg": SDAG_MATRIX,
-    "t": T_MATRIX,
-    "tdg": TDAG_MATRIX,
-    # SX
-    "sx": SX_MATRIX,
-    "sxdg": SXDAG_MATRIX,
-    # Parameterized single-qubit
+_GATE_ENTRIES: dict[str, str | Callable[[torch.Tensor], torch.Tensor]] = {
+    "i": "I_MATRIX",
+    "x": "X_MATRIX",
+    "y": "Y_MATRIX",
+    "z": "Z_MATRIX",
+    "h": "H_MATRIX",
+    "s": "S_MATRIX",
+    "sdg": "SDAG_MATRIX",
+    "t": "T_MATRIX",
+    "tdg": "TDAG_MATRIX",
+    "sx": "SX_MATRIX",
+    "sxdg": "SXDAG_MATRIX",
     "rx": rx_mat,
     "ry": ry_mat,
     "rz": rz_mat,
@@ -515,7 +533,6 @@ GATE_MAT_DICT: dict[str, torch.Tensor | Callable[[torch.Tensor], torch.Tensor]] 
     "u1": u1_mat,
     "u2": u2_mat,
     "u3": u3_mat,
-    # Parameterized two-qubit
     "crx": crx_mat,
     "cry": cry_mat,
     "crz": crz_mat,
@@ -523,27 +540,65 @@ GATE_MAT_DICT: dict[str, torch.Tensor | Callable[[torch.Tensor], torch.Tensor]] 
     "rxx": rxx_mat,
     "ryy": ryy_mat,
     "rzz": rzz_mat,
-    # Fixed two-qubit
-    "cx": CX_MATRIX,
-    "cy": CY_MATRIX,
-    "cz": CZ_MATRIX,
-    "swap": SWAP_MATRIX,
-    "iswap": ISWAP_MATRIX,
-    "iswapdg": ISWAPDG_MATRIX,
-    "ch": CH_MATRIX,
-    "csx": CSX_MATRIX,
-    "csxdg": CSXDG_MATRIX,
-    "dcx": DCX_MATRIX,
-    "ecr": ECR_MATRIX,
-    # Fixed three-qubit
-    "ccx": TOFFOLI_MATRIX,
-    "cswap": FREDKIN_MATRIX,
-    # Aliases
-    "hadamard": H_MATRIX,
-    "cnot": CX_MATRIX,
-    "toffoli": TOFFOLI_MATRIX,
-    "fredkin": FREDKIN_MATRIX,
+    "cx": "CX_MATRIX",
+    "cy": "CY_MATRIX",
+    "cz": "CZ_MATRIX",
+    "swap": "SWAP_MATRIX",
+    "iswap": "ISWAP_MATRIX",
+    "iswapdg": "ISWAPDG_MATRIX",
+    "ch": "CH_MATRIX",
+    "csx": "CSX_MATRIX",
+    "csxdg": "CSXDG_MATRIX",
+    "dcx": "DCX_MATRIX",
+    "ecr": "ECR_MATRIX",
+    "ccx": "TOFFOLI_MATRIX",
+    "cswap": "FREDKIN_MATRIX",
+    "hadamard": "H_MATRIX",
+    "cnot": "CX_MATRIX",
+    "toffoli": "TOFFOLI_MATRIX",
+    "fredkin": "FREDKIN_MATRIX",
 }
+_REGISTRY_LOCK = RLock()
+
+
+def _fixed_matrix(name: str) -> torch.Tensor:
+    matrix = globals().get(name)
+    if matrix is None:
+        with _REGISTRY_LOCK:
+            matrix = globals().get(name)
+            if matrix is None:
+                # The master may later be used by an autograd-enabled call.
+                with torch.inference_mode(False), torch.no_grad():
+                    matrix = _FIXED_FACTORIES[name]()
+                globals()[name] = matrix
+    return matrix
+
+
+def gate_entry(name: str) -> _GateEntry:
+    """Look up the gate and initialize only its fixed master when needed."""
+    registry: dict[str, _GateEntry] | None = globals().get("GATE_MAT_DICT")
+    if registry is not None:
+        return registry[name]
+    entry = _GATE_ENTRIES[name]
+    return _fixed_matrix(entry) if isinstance(entry, str) else entry
+
+
+def __getattr__(name: str) -> Any:
+    if name in _FIXED_FACTORIES:
+        return _fixed_matrix(name)
+    if name == "GATE_MAT_DICT":
+        # Legacy callers receive the same mutable dictionary as before.
+        with _REGISTRY_LOCK:
+            registry = globals().get(name)
+            if registry is None:
+                registry = {key: gate_entry(key) for key in _GATE_ENTRIES}
+                globals()[name] = registry
+            return registry
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | _FIXED_FACTORIES.keys() | {"GATE_MAT_DICT"})
 
 
 # ============================================================================

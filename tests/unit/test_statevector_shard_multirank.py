@@ -1,0 +1,680 @@
+"""Multi-bit layout legality is independent of the local GPU and artifact cache."""
+
+from collections import Counter
+from random import Random
+
+import pytest
+
+import flagquantum as fq
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
+from flagquantum.runtime.executors.statevector.layout import (
+    plan_persistent_statevector_layout,
+)
+from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+    link_times,
+)
+from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
+from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
+    select_forward_layout,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _check(ir, size, *, commuting=False):
+    out, order, plan = select_forward_layout(ir, merge=True, world_size=size)
+    assert plan is not None
+    assert plan.rank_bits == size.bit_length() - 1
+    assert (
+        plan.layout_swap_count
+        <= plan_persistent_statevector_layout(ir, world_size=size).layout_swap_count
+    )
+    n = ir.n_wires
+    local = n - plan.rank_bits
+    mapping = list(range(n))
+    assert sorted(order) == mapping
+    assert len(out.instructions) == len(ir.instructions)
+    if not commuting:
+        for w in range(n):
+            before = [
+                (g.name, tuple(order[b] for b in g.wires), g.params)
+                for g in ir.instructions
+                if w in g.wires
+            ]
+            after = [
+                (g.name, g.wires, g.params)
+                for g in out.instructions
+                if order[w] in g.wires
+            ]
+            assert before == after
+    stop = 0
+    for segment in plan.segments:
+        assert segment.start_instruction == stop
+        for swap in plan.swaps:
+            if swap.before_instruction != stop:
+                continue
+            a, b = swap.local_logical_qubit, swap.sharded_logical_qubit
+            assert mapping[a] == swap.local_physical_qubit < local
+            assert mapping[b] == swap.sharded_physical_qubit >= local
+            mapping[a], mapping[b] = mapping[b], mapping[a]
+        assert tuple(mapping) == segment.logical_to_physical
+        for gate in out.instructions[stop : segment.stop_instruction]:
+            assert all(mapping[w] < local for w in gate.wires)
+        stop = segment.stop_instruction
+    assert stop == len(ir.instructions)
+    assert tuple(mapping) == plan.final_logical_to_physical
+    return plan
+
+
+@pytest.mark.parametrize("size", [4, 8])
+@pytest.mark.parametrize("seed", range(16))
+def test_dependencies(size, seed):
+    rng = Random(seed)
+    c = fq.Circuit(12)
+    for w in range(12):
+        c.ry(w, rng.random())
+    for _ in range(70):
+        c.cx(*rng.sample(range(12), 2))
+    _check(c.to_ir(), size)
+
+
+@pytest.mark.parametrize("size", [4, 8])
+def test_alternating_rank_controls(size):
+    c = fq.Circuit(24)
+    for j in range(4):
+        for w in range(24):
+            c.ry(w, (1 + w + j) * 0.03)
+        for w in range(23):
+            c.cx(w, 23)
+    plan = _check(c.to_ir(), size, commuting=True)
+    assert len(plan.swaps) == 4 * plan.rank_bits
+    assert {s.sharded_physical_qubit for s in plan.swaps} == set(
+        range(24 - plan.rank_bits, 24)
+    )
+    assert all(s.local_physical_qubit == 0 for s in plan.swaps)
+
+
+@pytest.mark.parametrize("size", [4, 8])
+def test_empty_rank_wires_and_unsupported_gate(size):
+    local = fq.Circuit(24).rz(23, 0.4).cx(23, 1).to_ir()
+    assert select_forward_layout(local, merge=True, world_size=size)[2] is None
+    c = fq.Circuit(24).h(23).cx(23, 22)
+    assert not _check(c.to_ir(), size).swaps
+    ir = c.bit_flip(23, 0.1).to_ir()
+    assert select_forward_layout(ir, merge=True, world_size=size) == (
+        ir,
+        tuple(range(24)),
+        None,
+    )
+
+
+@pytest.mark.parametrize("size", [4, 8])
+def test_registered_one_and_two_qubit_unitaries_keep_their_dependencies(size):
+    c = fq.Circuit(12)
+    for i, gate in enumerate(OPERATOR_SCHEMAS.values()):
+        if gate.unitary and gate.arity in (1, 2):
+            wires = (11, i % 11)[: gate.arity]
+            getattr(c, gate.opcode)(*wires, *[0.2] * len(gate.parameters))
+    _check(c.to_ir(), size)
+
+
+@pytest.mark.parametrize("size", [2, 4, 8])
+def test_three_qubit_gates_fit_only_when_three_local_qubits_are_available(size):
+    c = fq.Circuit(12).h(11).ccx(11, 1, 2).cswap(10, 11, 0)
+    assert select_forward_layout(c.to_ir(), merge=True, world_size=size)[1] != tuple(
+        range(12)
+    )
+    width = size.bit_length() + 1
+    ir = fq.Circuit(width).ccx(0, 1, width - 1).to_ir()
+    assert select_forward_layout(ir, merge=True, world_size=size) == (
+        ir,
+        tuple(range(width)),
+        None,
+    )
+
+
+@pytest.mark.parametrize("size", [2, 4, 8])
+def test_diagonal_rank_gates_require_no_exchange(size):
+    c = fq.Circuit(24).phase(23, 0.2).p(23, 0.3).u1(23, 0.4)
+    c.cz(0, 23).cphase(23, 22, 0.1).crz(0, 23, 0.3).rzz(22, 23, 0.7)
+    ir = c.to_ir()
+    assert select_forward_layout(ir, merge=True, world_size=size) == (
+        ir,
+        tuple(range(24)),
+        None,
+    )
+
+
+@pytest.mark.parametrize("size", [4, 8])
+def test_non_cx_pairs_cannot_use_the_rank_control_shortcut(size):
+    ir = fq.Circuit(24).swap(23, 0).to_ir()
+    assert not _check(ir, size).swaps
+
+
+def test_two_qubit_operations_are_not_independent_control_rotations():
+    from flagquantum.runtime.executors.statevector.sharding.planning.residency import (
+        commuting_runs,
+    )
+
+    c = fq.Circuit(6).cphase(0, 1, 0.2).ry(1, 0.3).h(2).x(3)
+    for w in range(4):
+        c.cx(w, 5)
+    assert commuting_runs(c.to_ir()) is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "null",
+        "[]",
+        "[[1,0],[0,1]]",
+        "[[1,2],[-1,4]]",
+        "[[0,NaN],[1,4]]",
+        "[[0,true],[0,4]]",
+    ],
+)
+def test_invalid_profile(monkeypatch, raw):
+    monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", raw)
+    with pytest.raises(ValueError, match="RANK_COSTS"):
+        link_times(ShardCost(26), 2)
+
+
+def test_payload_changes_preferred_link(monkeypatch):
+    monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", "[[1,50],[500,200]]")
+    small, large = (link_times(ShardCost(k), 2) for k in (21, 30))
+    assert small[0] < small[1]
+    assert large[0] > large[1]
+
+
+@pytest.mark.parametrize(
+    "size,profile,fastest",
+    [
+        (4, "[[5,200],[5,20]]", [11, 10]),
+        (8, "[[5,20],[5,200],[5,50]]", [10, 9, 11]),
+    ],
+)
+def test_hot_address_slots(monkeypatch, size, profile, fastest):
+    monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", profile)
+    skew = False
+    for seed in range(8):
+        rng = Random(seed)
+        circuit = fq.Circuit(12)
+        for w in range(12):
+            circuit.rx(w, 0.2)
+        for _ in range(80):
+            circuit.cx(*rng.sample(range(12), 2))
+        plan = _check(circuit.to_ir(), size)
+        counts = Counter(x.sharded_physical_qubit for x in plan.swaps)
+        traffic = [counts[w] for w in fastest]
+        assert traffic == sorted(traffic, reverse=True)
+        skew |= traffic[0] > traffic[-1]
+    assert skew
+
+
+def test_no_profile_keeps_single_beam(monkeypatch):
+    rng = Random(417)
+    circuit = fq.Circuit(12)
+    for _ in range(60):
+        circuit.cx(*rng.sample(range(12), 2))
+    ir = circuit.to_ir()
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+    default = select_forward_layout(ir, merge=True, world_size=8)
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "0")
+    monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", "[[1,1],[1,5],[1,100]]")
+    assert select_forward_layout(ir, merge=True, world_size=8) == default
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_grouped_boundaries_preserve_dependencies(bits, monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _traffic,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    savings = 0
+    for seed in range(10):
+        rng = Random(seed)
+        c = fq.Circuit(28)
+        for _ in range(5 + seed % 4):
+            wires = rng.sample(range(28), 28)
+            for w in wires:
+                c.ry(w, rng.random())
+            for a, b in zip(wires[::2], wires[1::2], strict=True):
+                c.cx(a, b)
+        ir = c.to_ir()
+        monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "0")
+        old = _check(ir, 1 << bits)
+        monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+        new = _check(ir, 1 << bits)
+        model = ShardCost(28 - bits)
+        assert len(new.swaps) <= len(old.swaps)
+        if new != old:
+            old_bytes, old_time = _traffic(old, model)
+            new_bytes, new_time = _traffic(new, model)
+            assert new_bytes < old_bytes
+            assert new_time + model.launch < old_time
+            savings += 1
+    assert savings > 0
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_initial_beams_match_exhaustive_ranking(bits):
+    from itertools import combinations
+
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+    )
+
+    c = fq.Circuit(11)
+    rng = Random(185)
+    for _ in range(22):
+        c.cx(*rng.sample(range(9), 2))
+    ir = c.to_ir()
+    graph = _dependencies(ir, bits)
+    serial = []
+    grouped = []
+    for ranks in combinations(range(11), bits):
+        affected = set(ranks)
+        touched = set()
+        mask = 0
+        for j, g in enumerate(ir.instructions):
+            if not affected.isdisjoint(g.wires):
+                affected.update(g.wires)
+                touched.update(g.wires)
+                mask |= 1 << j
+        serial.append(
+            (
+                len(touched.intersection(ranks)),
+                mask.bit_count(),
+                -(mask & -mask).bit_length(),
+                ranks,
+                mask,
+            )
+        )
+        grouped.append(
+            (max(0, bits + len(touched) - 11), mask.bit_count(), ranks, mask)
+        )
+    for beam, expected in ((graph.serial, serial), (graph.grouped, grouped)):
+        assert [(x.ranks, x.remaining) for x in beam] == [
+            x[-2:] for x in sorted(expected)[:8]
+        ]
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_deep_joint_budget(bits, monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+        _path,
+        _search,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+    found = False
+    for seed in range(8):
+        rng = Random(523 + seed)
+        c = fq.Circuit(28)
+        for _ in range(22):
+            wires = rng.sample(range(28), 28)
+            for w in wires:
+                c.rx(w, rng.random())
+            for a, b in zip(wires[::2], wires[1::2], strict=True):
+                c.cx(a, b)
+        ir = c.to_ir()
+        graph = _dependencies(ir, bits)
+        assert _search(ir, graph, swap_budget=bits - 1) is None
+        serial = _path(_search(ir, graph))
+        route = _path(_search(ir, graph, swap_budget=len(serial) - 1))
+        assert len(route) <= len(serial)
+        if len({x.remaining for x in route}) > 4:
+            assert not route[-1].remaining
+            plan = _check(ir, 1 << bits)
+            assert len(plan.swaps) <= len(serial) - 1
+            found = True
+            break
+    assert found
+
+
+def test_local_cost_charges_for_shared_wire_dependencies():
+    from flagquantum.runtime.executors.statevector.sharding.planning.cuts import (
+        _tile_cost,
+    )
+
+    model = ShardCost(25)
+    parallel = ((0, 1), (2, 3), (4, 5), (6, 7))
+    chain = ((0, 1), (1, 2), (2, 3), (3, 4))
+    assert _tile_cost(model, parallel) < _tile_cost(model, chain)
+    assert _tile_cost(model, ((0,), (0, 1), (1,))) == _tile_cost(model, ((0, 1),))
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_variable_width_sparse_cuts(bits, monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        cuts as shard_cuts,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _traffic,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    # Isolate the swap-count search from the subsequent byte-budget pass.
+    monkeypatch.setattr(
+        shard_cuts,
+        "reduce_traffic",
+        lambda ir, graph, path, prior, model, swap_limit: (path, prior),
+    )
+    model = ShardCost(28 - bits)
+    changed = False
+    for seed in range(8):
+        rng = Random(9300 + seed)
+        c = fq.Circuit(28)
+        for _ in range(21):
+            for w in rng.sample(range(28), 28):
+                c.ry(w, rng.random())
+            for _ in range(17):
+                c.cx(*rng.sample(range(28), 2))
+        ir = c.to_ir()
+        with monkeypatch.context() as scope:
+            scope.setattr(
+                shard_cuts,
+                "choose",
+                lambda ir, graph, path, prior, model: (path, prior),
+            )
+            before = _check(ir, 1 << bits)
+        after = _check(ir, 1 << bits)
+        if before == after:
+            continue
+        assert len(after.swaps) <= len(before.swaps)
+        a, b = _traffic(before, model)
+        x, y = _traffic(after, model)
+        assert x < a and y < b
+        assert after == _check(ir, 1 << bits)
+        changed = True
+        break
+    assert changed
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_reverse_and_delayed_routes(seed, monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning.cuts import (
+        _reverse_routes,
+        _shift,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+        _path,
+        _search,
+    )
+
+    rng = Random(seed + 44301)
+    c = fq.Circuit(28)
+    for _ in range(16):
+        for w in rng.sample(range(28), 28):
+            c.ry(w, rng.random())
+        for _ in range(16):
+            c.cx(*rng.sample(range(28), 2))
+    ir = c.to_ir()
+    graph = _dependencies(ir, 3)
+    forward = _path(_search(ir, graph))
+    assert "backward" not in vars(graph)
+    reverse = list(_reverse_routes(graph, 20))
+    backward = graph.backward
+    list(_reverse_routes(graph, 28, by_traffic=True))
+    assert graph.backward is backward
+    assert backward.ir.instructions == ir.instructions[::-1]
+    assert reverse
+    for path in [forward, *reverse]:
+        for route in (path, _shift(ir, path, False), _shift(ir, path, True)):
+            prev = (1 << len(ir.instructions)) - 1
+            emitted = []
+            for stage in route:
+                assert stage.remaining & prev == stage.remaining
+                ready = prev ^ stage.remaining
+                assert all(not ready & graph.uses[w] for w in stage.ranks)
+                while ready:
+                    bit = ready & -ready
+                    emitted.append(bit.bit_length() - 1)
+                    ready ^= bit
+                prev = stage.remaining
+            assert not prev
+            for mask in graph.uses:
+                indices = [i for i in emitted if (1 << i) & mask]
+                assert indices == sorted(indices)
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    chosen = _check(ir, 8)
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_PATHS", "0")
+    assert chosen == _check(ir, 8)
+
+
+def test_overlap_credit_only_for_split_safe_tiles():
+    from flagquantum.runtime.executors.statevector.sharding.planning.cuts import (
+        _fusion_cost,
+    )
+
+    model = ShardCost(25, local_replay=True)
+    word = tuple((i,) for i in range(8)) + ((0, 1), (2, 3), (4, 5), (6, 7))
+    plain = _fusion_cost(model, word, False)
+    assert plain - _fusion_cost(model, word, True) == pytest.approx(
+        model.shard_bytes / model.memory
+    )
+    high = tuple(tuple(24 if w == 0 else w for w in pair) for pair in word)
+    assert _fusion_cost(model, high, True) == _fusion_cost(model, high, False)
+
+
+@pytest.mark.parametrize("seed", [4607, 9300, 9301])
+def test_cached_schedule_rebinds_angles_and_respects_traffic(monkeypatch, seed):
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as multi,
+    )
+
+    def circuit(angle):
+        rng = Random(seed)
+        c = fq.Circuit(28)
+        for _ in range(18):
+            for w in rng.sample(range(28), 28):
+                c.rx(w, angle)
+            for _ in range(17):
+                c.cx(*rng.sample(range(28), 2))
+        return c.to_ir()
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "0")
+    baseline = _check(circuit(0.1), 8)
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    plan = _check(circuit(0.1), 8)
+    model = ShardCost(25)
+    assert multi._traffic(plan, model)[0] <= multi._traffic(baseline, model)[0]
+    monkeypatch.setattr(multi, "_dependencies", lambda *args: pytest.fail("cache miss"))
+    assert _check(circuit(0.9), 8) is plan
+    key = multi._placement_key(circuit(0.2), 3)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "0")
+    assert multi._placement_key(circuit(0.2), 3) != key
+
+
+@pytest.mark.parametrize("seed", [9300, 9301, 9302, 9303])
+def test_traffic_budget_keeps_wire_order_and_reduces_bytes(seed, monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        cuts as shard_cuts,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as shard_multirank,
+    )
+
+    rng = Random(seed)
+    c = fq.Circuit(28)
+    for _ in range(21):
+        for w in rng.sample(range(28), 28):
+            c.ry(w, rng.random())
+        for _ in range(17):
+            c.cx(*rng.sample(range(28), 2))
+    ir = c.to_ir()
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    with monkeypatch.context() as scope:
+        scope.setattr(
+            shard_cuts,
+            "reduce_traffic",
+            lambda ir, graph, path, prior, model, swap_limit: (path, prior),
+        )
+        before = _check(ir, 8)
+    after = _check(ir, 8)
+    model = ShardCost(25)
+    a, b = shard_multirank._traffic(before, model)
+    x, y = shard_multirank._traffic(after, model)
+    assert after == before or (x < a and y < b)
+    if seed == 9301:
+        assert len(after.swaps) > len(before.swaps)
+        assert x < a
+    assert after == _check(ir, 8)
+
+
+@pytest.mark.parametrize("seed", [170, 9527])
+def test_joint_slot_retry_limits_peer_sends(seed, monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        cuts,
+        multirank,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_WIDE_SECTORS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+    rng = Random(seed)
+    circuit = fq.Circuit(28)
+    layers = 21 if seed == 9527 else rng.randint(18, 24)
+    for _ in range(layers):
+        for w in rng.sample(range(28), 28):
+            circuit.ry(w, rng.random())
+        count = 17 if seed == 9527 else rng.randint(9, 28)
+        for _ in range(count):
+            circuit.cx(*rng.sample(range(28), 2))
+    ir = circuit.to_ir()
+    # Widening a sector alone cannot change the number of bytes sent.
+    with monkeypatch.context() as scope:
+        scope.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "0")
+        before = _check(ir, 8)
+    after = _check(ir, 8)
+    model = ShardCost(25)
+    sent, cost = multirank._traffic(before, model)
+    payload, estimate = multirank._traffic(after, model)
+    assert cuts._messages(after, model) <= cuts._messages(before, model)
+    if seed == 9527:
+        # The cheaper route would split more sectors across both halves.
+        assert payload == sent
+    else:
+        assert payload < sent and estimate < cost
+    assert _check(ir, 8) == after
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_joint_slot_placement_preserves_direct_boundaries(bits, monkeypatch):
+    from itertools import groupby
+
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as multi,
+    )
+
+    def direct(plan):
+        return {
+            index
+            for index, group in groupby(plan.swaps, key=lambda x: x.before_instruction)
+            if (axes := sorted(x.local_physical_qubit for x in group))
+            == list(range(len(axes)))
+        }
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    model = ShardCost(28 - bits)
+    improved = False
+    for seed in range(8):
+        rng = Random(59300 + seed)
+        circuit = fq.Circuit(28)
+        for _ in range(21):
+            for w in rng.sample(range(28), 28):
+                circuit.ry(w, rng.random())
+            for _ in range(17):
+                circuit.cx(*rng.sample(range(28), 2))
+        ir = circuit.to_ir()
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "0")
+        before = _check(ir, 1 << bits)
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "1")
+        after = _check(ir, 1 << bits)
+        assert direct(before) <= direct(after)
+        assert [x.before_instruction for x in before.swaps] == [
+            x.before_instruction for x in after.swaps
+        ]
+        if before != after:
+            sent, cost = multi._traffic(before, model)
+            payload, estimate = multi._traffic(after, model)
+            assert payload <= sent and estimate < cost
+            assert direct(before) < direct(after)
+            improved = True
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "0")
+        assert before == _check(ir, 1 << bits)
+    assert improved
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_wider_sectors_preserve_exchanges_and_cache(monkeypatch, bits):
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank as multi,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    model = ShardCost(28 - bits)
+    moved = False
+    for seed in range(6):
+        rng = Random(60600 + seed)
+        c = fq.Circuit(28)
+        for _ in range(21):
+            for w in rng.sample(range(28), 28):
+                c.ry(w, rng.random())
+            for _ in range(17):
+                c.cx(*rng.sample(range(28), 2))
+        ir = c.to_ir()
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "0")
+        old = _check(ir, 1 << bits)
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "1")
+        new = _check(ir, 1 << bits)
+        assert multi._traffic(old, model) == multi._traffic(new, model)
+        for a, b in zip(old.swaps, new.swaps, strict=True):
+            assert a.before_instruction == b.before_instruction
+            assert a.sharded_physical_qubit == b.sharded_physical_qubit
+            if a.local_physical_qubit != b.local_physical_qubit:
+                moved = True
+                assert bits <= b.local_physical_qubit < 28 - bits - 5
+                assert a.local_physical_qubit >= 28 - bits - 5
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", "0")
+        assert old == _check(ir, 1 << bits)
+    assert moved
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_joint_slot_auto_respects_explicit_sector_policy(monkeypatch, bits):
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _slot_policy,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_JOINT_SLOTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_WIDE_SECTORS", raising=False)
+    assert _slot_policy(bits) == (False, False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_SLOTS", "auto")
+    assert _slot_policy(bits) == (True, bits == 3)
+    for value in (False, True):
+        monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", str(int(value)))
+        assert _slot_policy(bits) == (True, value)

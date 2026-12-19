@@ -33,15 +33,6 @@ from .distributed.backend_policy import (
     _resolve_backend_policy as _resolve_policy_from_options,
 )
 from .execution_plan import ExecutionPlan
-from .executors.jax import (
-    run_jax_sharded_mps,
-    run_jax_sharded_tensor_network,
-)
-from .executors.stabilizer import run_stabilizer_mode
-from .executors.statevector import (
-    execute_torch_distributed_statevector,
-    simulate_distributed_statevector_local,
-)
 from .planner import build_noisy_execution_plan, select_execution_mode
 from .planner import plan_advanced as build_plan
 
@@ -282,6 +273,7 @@ def run_distributed(
         and backend_policy.torch_backend == "local_tensor"
     ):
         from ..simulation.statevector.noisy import expectation_z
+        from .executors.statevector import simulate_distributed_statevector_local
 
         local_result = simulate_distributed_statevector_local(
             execution_ir,
@@ -300,6 +292,8 @@ def run_distributed(
         backend_policy.profile == "production"
         and backend_policy.torch_backend == "torch_distributed"
     ):
+        from .executors.statevector import execute_torch_distributed_statevector
+
         executor_options = _production_statevector_options(
             device_options,
             world_size=world_size,
@@ -520,6 +514,8 @@ def _run_mps_mode(
                 **mps_options,
             )
         elif mode == "jax_sharded_mps":
+            from .executors.jax import run_jax_sharded_mps
+
             result = run_jax_sharded_mps(
                 source,
                 world_size=world_size,
@@ -583,6 +579,8 @@ def _run_tensor_network_mode(
                 **tensor_network_options,
             )
         elif mode == "jax_sharded_tensor_network":
+            from .executors.jax import run_jax_sharded_tensor_network
+
             result = run_jax_sharded_tensor_network(
                 source,
                 world_size=world_size,
@@ -892,6 +890,8 @@ def _run_standard_native_mode(
             provided_execution_plan=provided_execution_plan,
         )
     if mode == "stabilizer":
+        from .executors.stabilizer import run_stabilizer_mode
+
         # Lower here because a scene becomes positioned channel instructions
         # through a Compiler dependency Runtime owns, not the executor. The
         # density-matrix sibling does the same. A run with a plan does not lower

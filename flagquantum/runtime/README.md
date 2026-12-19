@@ -11,6 +11,15 @@ Turn a quantum program or accepted execution plan into an observable execution
 attempt. The design goal is consistent program, gradient, and result semantics
 across local, distributed, and remote resources, with a direct local fast path.
 
+Eligible sealed CUDA Triton plans retain prepared product-state operands for
+repeat execution on the same device. The cache is private to the plan and
+holds no output state. Replay still checks the live execution environment and
+required artifacts, and CUDA Graph capture uses the normal preparation path.
+For a sealed scalar CUDA Triton plan, the first successful route admission
+also records the static instruction checks. Restored plans admit their program
+on their first execution. Device, backend, and world-size checks run on every
+call.
+
 Runtime owns selection, execution lifecycle, coordination, recovery, and result
 assembly. Compiler transforms programs; Simulation computes numerical updates;
 Compute and Remote adapt resources through their contracts.

@@ -349,7 +349,7 @@ def test_production_statevector_uses_torch_distributed_executor(monkeypatch):
         return sentinel
 
     monkeypatch.setattr(
-        "flagquantum.runtime.execution.execute_torch_distributed_statevector",
+        "flagquantum.runtime.executors.statevector.execute_torch_distributed_statevector",
         execute,
     )
 
@@ -620,3 +620,22 @@ def test_shared_policy_resolver_preserves_override_provenance() -> None:
     assert original.jax_backend == "pmap_local_cpu"
     assert original.torch_backend == "local_tensor"
     assert options == {"unrelated": 17}
+
+
+def test_replay_world_size_tracks_live_policy(monkeypatch):
+    from flagquantum.runtime.distributed import backend_policy as policy
+
+    for name in ("WORLD_SIZE", "FQ_LOCAL_WORLD_SIZE", "FQ_DISTRIBUTED_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(policy.dist, "is_available", lambda: True)
+    monkeypatch.setattr(policy.dist, "is_initialized", lambda: False)
+    assert policy._replay_world_size(admitted_cuda=True) == 1
+    monkeypatch.setattr(policy.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(policy.dist, "get_world_size", lambda: 4)
+    assert policy._replay_world_size(admitted_cuda=True) == 4
+    monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "development")
+    monkeypatch.setenv("FQ_LOCAL_WORLD_SIZE", "2")
+    assert policy._replay_world_size(admitted_cuda=True) == 2
+    monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "invalid")
+    with pytest.raises(ValueError):
+        policy._replay_world_size(admitted_cuda=True)

@@ -86,10 +86,17 @@ def resolve_platform_device(
     if resolved.type == "cpu" and resolved.index == 0:
         return torch.device("cpu")
     if resolved.index is not None:
-        available_indices = {
-            item.index for item in platform.discover() if item.available
-        }
-        if resolved.index not in available_indices:
+        # PyTorch exposes contiguous logical CUDA indices, including when
+        # CUDA_VISIBLE_DEVICES remaps the physical devices. Avoid fetching
+        # every GPU's name and memory just to validate one index.
+        if type(platform) is CUDAPlatformRuntime:
+            available = platform.has_device_index(resolved.index)
+        else:
+            available = any(
+                item.index == resolved.index and item.available
+                for item in platform.discover()
+            )
+        if not available:
             raise PlatformUnavailableError(
                 f"Platform {device_type!r} does not expose device index "
                 f"{resolved.index}."

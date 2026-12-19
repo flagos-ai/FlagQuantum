@@ -152,6 +152,64 @@ def apply_complex64_local_diagonal(
     return output
 
 
+@jit
+def _apply_diagonal_region(
+    state: tl.tensor,
+    diagonals: tl.tensor,
+    positions: tl.tensor,
+    output: tl.tensor,
+    n: tl.constexpr,
+    length: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
+    amplitude = tl.program_id(0) * block + tl.arange(0, block)
+    valid = amplitude < n
+    real = tl.load(state + 2 * amplitude, mask=valid, other=0.0)
+    imag = tl.load(state + 2 * amplitude + 1, mask=valid, other=0.0)
+    for gate in tl.static_range(length):
+        first = tl.load(positions + 2 * gate)
+        second = tl.load(positions + 2 * gate + 1)
+        basis = (((amplitude >> first) & 1) << 1) | ((amplitude >> second) & 1)
+        diagonal_offset = 2 * (4 * gate + basis)
+        factor_real = tl.load(diagonals + diagonal_offset)
+        factor_imag = tl.load(diagonals + diagonal_offset + 1)
+        real, imag = (
+            real * factor_real - imag * factor_imag,
+            real * factor_imag + imag * factor_real,
+        )
+    tl.store(output + 2 * amplitude, real, mask=valid)
+    tl.store(output + 2 * amplitude + 1, imag, mask=valid)
+
+
+def launch_two_qubit_diagonal_region(
+    state: torch.Tensor,
+    matrices: tuple[torch.Tensor, ...],
+    qubits: tuple[tuple[int, ...], ...],
+) -> torch.Tensor:
+    """Apply ordered two-qubit diagonal gates with one statevector pass."""
+
+    n_qubits = state.numel().bit_length() - 1
+    positions = torch.tensor(
+        [n_qubits - 1 - qubit for pair in qubits for qubit in pair],
+        dtype=torch.int32,
+        device="cpu",
+        pin_memory=True,
+    ).to(state.device, non_blocking=True)
+    diagonals = torch.stack([matrix.diagonal() for matrix in matrices])
+    output = torch.empty_like(state)
+    block = 256
+    _apply_diagonal_region[(triton.cdiv(state.numel(), block),)](
+        torch.view_as_real(state),
+        torch.view_as_real(diagonals),
+        positions,
+        torch.view_as_real(output),
+        n=state.numel(),
+        length=len(matrices),
+        block=block,
+    )
+    return output
+
+
 def apply(
     state: torch.Tensor,
     diagonal: torch.Tensor,

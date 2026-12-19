@@ -13,7 +13,7 @@ from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 from ...core.runtime_config import get_runtime_config
 from .._sample_counts import _counts_from_indices
 from ..gate_matrix import gate_matrix, parameter_tensor
-from ..matrices import GATE_MAT_DICT
+from ..matrices import gate_entry
 from ..statevector.operations import _apply_matrix
 from .canonical import move_orthogonality_center as _move_orthogonality_center
 from .canonical import sweep_center_left as _sweep_center_left
@@ -375,7 +375,7 @@ class MPSState(MPSPlanningMixin):
         return residual
 
     def _fixed_gate_matrix(self, name: str) -> torch.Tensor:
-        matrix = GATE_MAT_DICT[name]
+        matrix = gate_entry(name)
         if not isinstance(matrix, torch.Tensor):
             raise ValueError(f"MPS gate {name!r} requires a fixed matrix.")
         return matrix.to(device=self.device, dtype=self.dtype)
@@ -695,7 +695,7 @@ class MPSState(MPSPlanningMixin):
         for name, qubits in (("x", x), ("y", y), ("z", z)):
             if not qubits:
                 continue
-            matrix = GATE_MAT_DICT[name]
+            matrix = gate_entry(name)
             if not isinstance(matrix, torch.Tensor):
                 raise ValueError("Pauli observables require fixed gate matrices.")
             operator = matrix.to(device=self.device, dtype=self.dtype)

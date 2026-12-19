@@ -15,7 +15,7 @@ from flagquantum.core.operators.schema import canonical_opcode, get_operator_sch
 from ..core.parameters import value_to_tensor
 from ..core.runtime_config import get_runtime_config
 from ..errors import CapabilityError, ValidationError
-from .matrices import GATE_MAT_DICT
+from .matrices import gate_entry
 
 _FIXED_GATE_CACHE: dict[tuple[str, str, torch.dtype], torch.Tensor] = {}
 _PARAMETER_BATCH_WINDOW: ContextVar[tuple[int, int, int] | None] = ContextVar(
@@ -265,7 +265,10 @@ def gate_matrix(
     if instruction.matrix is not None:
         return _dense_operator(instruction, dtype=dtype, device=device)
 
-    gate = GATE_MAT_DICT.get(name)
+    try:
+        gate = gate_entry(name)
+    except KeyError:
+        raise _refuse_unregistered_opcode(name, instruction) from None
     if gate is None:
         raise _refuse_unregistered_opcode(name, instruction)
     slots = getattr(instruction, "parameter_slots", ())

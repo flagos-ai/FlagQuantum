@@ -9,7 +9,7 @@ import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ..matrices import GATE_MAT_DICT
+from ..matrices import gate_entry
 from ..numerics.double_single import DoubleSingleComplexTensor
 
 _PARAMETER_ORDER: dict[str, tuple[str, ...]] = {
@@ -92,7 +92,7 @@ def host_matrix_complex128(instruction: Instruction) -> torch.Tensor:
             tensor = tensor.real
         values.append(tensor.detach().cpu().to(torch.float64).reshape(()))
     params = torch.stack(values)
-    generator = GATE_MAT_DICT[instruction.name]
+    generator = gate_entry(instruction.name)
     if not callable(generator):
         raise RuntimeError(
             f"missing parameterized matrix generator for {instruction.name}"

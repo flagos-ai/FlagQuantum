@@ -9,7 +9,7 @@ import torch
 import torch.distributed as dist
 from torch.profiler import record_function
 
-from ....simulation.matrices import GATE_MAT_DICT
+from ....simulation.matrices import gate_entry
 from ....simulation.mps.observables import (
     mps_heisenberg_local_scan,
     mps_local_observable_adjoint,
@@ -58,7 +58,7 @@ def mps_expectation_and_adjoints(
     operators = {}
     for qubit, tensor in state.local_tensors.items():
         name = str(observable.get(qubit, "i")).lower()
-        matrix = GATE_MAT_DICT[name]
+        matrix = gate_entry(name)
         if not isinstance(matrix, torch.Tensor):
             raise ValueError(f"observable {name!r} requires a fixed gate matrix")
         operators[qubit] = matrix.to(device=tensor.device, dtype=tensor.dtype)

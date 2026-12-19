@@ -32,7 +32,6 @@ from typing import Any
 from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 
 from ...errors import CapabilityError
-from ..lowering.basis_conversion import convert_basis
 from ..lowering.schedule_legalization import schedule_layers
 
 ESTIMATE_BASIS = "static_instruction_sequence"
@@ -220,6 +219,8 @@ def estimate_resources(
         basis = ESTIMATE_BASIS
         conversion_identity: str | None = None
     else:
+        from ..lowering.basis_conversion import convert_basis
+
         conversion = convert_basis(source, gates=gates)
         ir = conversion.program
         basis = _NAMED_BASIS_PREFIX + ",".join(conversion.target_basis)

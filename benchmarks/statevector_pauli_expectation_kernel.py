@@ -108,7 +108,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.statevector.measurement import (
+    from flagquantum.simulation.kernels.triton.statevector.readout.pauli import (
         statevector_pauli_expectation,
     )
 

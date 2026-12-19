@@ -103,7 +103,7 @@ def _case(
     repeats: int,
     group_size: int,
 ) -> dict[str, object]:
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         unpack_complex64_control_one,
     )
 

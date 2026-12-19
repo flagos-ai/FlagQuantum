@@ -347,6 +347,17 @@ def compile(
     )
 
 
+def _compile_python_targetless(
+    program: CircuitIR, *, config: RuntimeConfig
+) -> CircuitIR:
+    return _compile_circuit(
+        program,
+        config=config,
+        optimize_program=_optimize_to_fixed_point,
+        route_program=route_to_topology,
+    )
+
+
 def _compile_targetless(
     circuit_or_ir: Any,
     *,

@@ -284,6 +284,16 @@ def run(
                 "runtime inputs have no noise, shots or remote execution route"
             )
 
+        if (
+            type(program_or_plan) is ExecutionPlan
+            and program_or_plan.analysis is not None
+        ):
+            if outputs is not None:
+                raise TypeError("outputs must be None when executing an ExecutionPlan")
+            from .runtime._run import run as run_local
+
+            return run_local(program_or_plan, options=options, inputs=inputs)
+
     if initial_state is not None:
         from .circuit import Circuit
         from .errors import CapabilityError
@@ -465,7 +475,9 @@ def run(
                 if options is None
                 else replace(options, shots=shots)
             )
-        from .runtime.execution import run as run_local
+        # Enter the same run coordinator exported by runtime.execution before
+        # importing the planner, so explicit CUDA setup can overlap its imports.
+        from .runtime._run import run as run_local
 
         if inputs is not None:
             return run_local(

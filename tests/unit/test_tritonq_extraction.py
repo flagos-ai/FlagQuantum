@@ -33,7 +33,7 @@ assert not any(name.startswith('tritonq.extensions') for name in sys.modules)
 # Stub the compiler so this checks module wiring on every CPU runner.
 triton = types.ModuleType('triton')
 triton.language = types.ModuleType('triton.language')
-triton.language.constexpr = object
+triton.language.constexpr = lambda value: value
 triton.jit = lambda fn=None, **kwargs: fn if fn is not None else lambda f: f
 triton.autotune = lambda **kwargs: lambda f: f
 triton.Config = lambda *args, **kwargs: None
@@ -41,9 +41,9 @@ sys.modules['triton'] = triton
 sys.modules['triton.language'] = triton.language
 
 for family in ('statevector', 'mps', 'numerics'):
-    for path in sorted((Path('tritonq') / family).glob('*.py')):
+    for path in sorted((Path('tritonq') / family).rglob('*.py')):
         if path.stem != '__init__':
-            importlib.import_module(f'tritonq.{family}.{path.stem}')
+            importlib.import_module('.'.join(path.with_suffix('').parts))
 for name in tritonq.__all__:
     value = getattr(tritonq, name)
     if callable(value):

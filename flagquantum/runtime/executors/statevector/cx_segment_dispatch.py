@@ -17,10 +17,12 @@ _TRITON_LOCAL_CX_SEGMENT_DEFAULT_SHAPES = ((1, 1 << 24),)
 def _triton_local_cx_segment_requested(
     ir: CircuitIR | None,
     shape: tuple[int, int],
+    *,
+    sharded_forward: bool = False,
 ) -> bool:
     raw = os.getenv("FQ_STATEVECTOR_TRITON_CX_SEGMENT", "")
     if not raw:
-        return bool(
+        return sharded_forward or bool(
             ir is not None
             and ir.metadata.get("statevector_dependency_schedule_changed", False)
             and shape in _TRITON_LOCAL_CX_SEGMENT_DEFAULT_SHAPES
@@ -32,6 +34,7 @@ def _triton_local_cx_segment_decision(
     ir: CircuitIR | None = None,
     *,
     runtime_supported: bool = True,
+    sharded_forward: bool = False,
     device_type: str,
     dtype: str,
     shape: tuple[int, int],
@@ -50,7 +53,9 @@ def _triton_local_cx_segment_decision(
             providers=("triton",),
         ),
         implementation_id="FQKI-TRITON-SV-003-A",
-        requested=_triton_local_cx_segment_requested(ir, shape),
+        requested=_triton_local_cx_segment_requested(
+            ir, shape, sharded_forward=sharded_forward
+        ),
         runtime_supported=runtime_supported,
         device_runtime_provider="pytorch",
         compiler_backend="cuda",
@@ -63,10 +68,12 @@ def _triton_local_cx_segment_tensor_decision(
     amplitudes: torch.Tensor,
     *,
     runtime_supported: bool = True,
+    sharded_forward: bool = False,
 ) -> KernelDecision:
     return _triton_local_cx_segment_decision(
         ir,
         runtime_supported=runtime_supported and amplitudes.is_contiguous(),
+        sharded_forward=sharded_forward,
         device_type=amplitudes.device.type,
         dtype=str(amplitudes.dtype).removeprefix("torch."),
         shape=(amplitudes.shape[0], amplitudes.shape[1]),

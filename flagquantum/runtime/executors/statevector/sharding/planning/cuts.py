@@ -1,0 +1,478 @@
+"""Budgeted variable-width rank cuts for long distributed programs."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+from functools import lru_cache
+from heapq import nsmallest
+from itertools import combinations, groupby
+from typing import TYPE_CHECKING
+
+from ...environment import get_bool
+from .multirank import _advance, _geometry, _path, _slot_policy, _State, _traffic
+
+if TYPE_CHECKING:
+    from flagquantum.core.ir.circuit import CircuitIR
+
+    from ...layout import PersistentStatevectorLayoutPlan
+    from .cost import ShardCost
+    from .multirank import _Dependencies
+
+    Ranks = tuple[int, ...]
+    RouteEntry = tuple[tuple[int, int, Ranks], _State, Ranks, Ranks, int]
+
+
+def _routes(
+    graph: _Dependencies,
+    budget: int,
+    incumbent: list[_State] | None = None,
+    *,
+    by_traffic: bool = False,
+) -> Iterator[_State]:
+    """Compare progress at equal swap count or equal eighths of a shard."""
+    width = 4 if by_traffic else 6
+    buckets: list[dict[Ranks, RouteEntry]] = [{} for _ in range(budget + 1)]
+    starts = (
+        graph.grouped if by_traffic else (*graph.serial[:width], *graph.grouped[:width])
+    )
+    for start in starts:
+        buckets[0][start.ranks] = (
+            (start.remaining.bit_count(), 0, start.ranks),
+            start,
+            (),
+            (),
+            start.remaining,
+        )
+    # Seed complete boundaries of the incumbent. A mixed suffix can
+    # improve a good prefix even when the beam discards its initial ranks.
+    anchors = {}
+    if incumbent and not by_traffic:
+        chain = incumbent[0]
+        anchors[0] = (0, chain)
+        boundary_start = traffic = 0
+        for index, stage in enumerate(incumbent[1:], 1):
+            # _combine can change masks without rebuilding parent links.
+            chain = _State(stage.ranks, stage.remaining, chain)
+            if stage.remaining != incumbent[boundary_start].remaining:
+                size = index - boundary_start
+                traffic += 8 - (8 >> size) if size <= len(stage.ranks) else 4 * size
+                anchors[index] = (traffic, chain)
+                boundary_start = index
+    for spent, bucket in enumerate(buckets):
+        # Unit is one eighth of a shard. Joint cuts send 4, 6 or 7 units.
+        beam = [
+            (score[1], _advance(parent, ins, outs, mask))
+            for score, parent, ins, outs, mask in nsmallest(
+                width, bucket.values(), key=lambda x: x[0]
+            )
+        ]
+        bucket.clear()
+        if spent < budget and spent in anchors:
+            cost, anchor = anchors[spent]
+            if all(
+                state.ranks != anchor.ranks or state.remaining != anchor.remaining
+                for _, state in beam
+            ):
+                beam.append((cost, anchor))
+        for sent, state in beam:
+            todo = state.remaining
+            if not todo:
+                yield state
+                if by_traffic:
+                    return
+                break
+            heads = [graph.blocked(w, todo) for w in range(len(graph.uses))]
+            active = tuple(w for w in state.ranks if heads[w])
+            local = [w for w in range(len(heads)) if w not in state.ranks]
+            # The second search favors joint exchanges. Permit a single
+            # swap to release the final active rank qubit.
+            minimum = 2 if by_traffic and len(active) > 1 else 1
+            for size in range(minimum, min(len(active), budget - spent) + 1):
+                traffic = sent + 8 - (8 >> size)
+                index = traffic if by_traffic else spent + size
+                if index > budget:
+                    break
+                for incoming in combinations(active, size):
+                    kept = tuple(w for w in state.ranks if w not in incoming)
+                    blocked = 0
+                    for w in kept:
+                        blocked |= heads[w]
+                    if blocked == todo:
+                        continue
+                    # Only bits not already blocked by retained ranks cost
+                    # progress. Prefer the smallest additional dependency cones.
+                    free = todo ^ blocked
+                    pool = sorted(local, key=lambda w: (heads[w] & free).bit_count())[
+                        :5
+                    ]
+                    live = len(active) - size
+                    table = buckets[index]
+                    for outgoing in combinations(pool, size):
+                        remaining = blocked
+                        required = live
+                        for w in outgoing:
+                            head = heads[w]
+                            remaining |= head
+                            required += bool(head)
+                        if remaining == todo:
+                            continue
+                        # All still-live rank qubits must return at least once.
+                        reserve = 8 - (8 >> required) if by_traffic else required
+                        if index + reserve > budget:
+                            continue
+                        ranks = tuple(sorted((*kept, *outgoing)))
+                        old = table.get(ranks)
+                        score = (remaining.bit_count(), traffic, ranks)
+                        if old is None or score < old[0]:
+                            table[ranks] = (score, state, incoming, outgoing, remaining)
+
+
+def _tile_cost(model: ShardCost, word: tuple[tuple[int, ...], ...]) -> float:
+    """Estimate local rounds using factor count and dependency depth.
+
+    A tile accepts four independent two-qubit factors. Compute the earliest
+    legal round for each factor, subject to four slots per round. This is a
+    ranking proxy, not a second invocation of the runtime tile scheduler.
+    """
+    from .partition import _factors
+
+    factors, _ = _factors(word)
+    ready = [0] * model.local_bits
+    rounds: list[list[tuple[int, ...]]] = []
+    first = 0
+    for wires in factors:
+        index = max(first, ready[wires[0]], ready[wires[-1]])
+        while index < len(rounds) and len(rounds[index]) == 4:
+            index += 1
+        if index == len(rounds):
+            rounds.append([])
+        rounds[index].append(wires)
+        for w in wires:
+            ready[w] = index + 1
+        while first < len(rounds) and len(rounds[first]) == 4:
+            first += 1
+    return sum(model.tile(tuple(w for pair in batch for w in pair)) for batch in rounds)
+
+
+@lru_cache(maxsize=128)
+def _fusion_cost(
+    model: ShardCost,
+    word: tuple[tuple[int, ...], ...],
+    pipeline: bool,
+    names: tuple[str, ...] = (),
+) -> float:
+    """Rank candidates using only shared IR and device-independent schedules."""
+    from .partition import _admit, interval_cost
+    from .schedule import path_schedule
+
+    total = 0.0
+    for start in range(0, len(word), 512):
+        chunk = word[start : start + 512]
+        admitted = _admit(chunk, 8, names[start : start + 512])
+        if admitted is None:
+            total += interval_cost(model, chunk)
+            continue
+        bits, _, prior = admitted
+        axes = tuple(bits)
+        order, pads = path_schedule(axes, prior, model, frozenset())
+        axes += pads
+        total += model.schedule(order, axes)
+        # Only the leading independent half can run before the other
+        # wave arrives. Cap the credit at one half pass.
+        if pipeline and start == 0:
+            first = tuple(w for i in order[0][:4] for w in axes[i])
+            if len(first) > 1 and model.local_bits - 1 not in first:
+                total -= model.shard_bytes / model.memory
+    return total
+
+
+def _reverse_routes(
+    graph: _Dependencies, budget: int, *, by_traffic: bool = False
+) -> Iterator[list[_State]]:
+    """Search from the output and restore the original per-qubit ordering."""
+    count = len(graph.cones)
+    full = (1 << count) - 1
+    state: _State | None
+    for state in _routes(graph.backward, budget, by_traffic=by_traffic):
+        route = []
+        while state is not None:
+            # The work already done before this reverse stage is exactly
+            # the suffix still pending after the corresponding forward one.
+            mask = full if state.parent is None else state.parent.remaining
+            pending = full ^ int(format(mask, f"0{count}b")[::-1], 2)
+            route.append(_State(state.ranks, pending))
+            state = state.parent
+        if (
+            route
+            and route[0].remaining != full
+            and len(route) > 1
+            and route[-2].remaining
+            and route[-1].remaining == 0
+        ):
+            yield route
+
+
+def _local_cost(
+    ir: CircuitIR,
+    route: list[_State],
+    geometry: tuple[tuple[int, ...], PersistentStatevectorLayoutPlan],
+    model: ShardCost,
+) -> float:
+    """Estimate local fusion from post-cut axes without materializing another IR."""
+    from ..communication.topology import joint_boundary
+
+    order, plan = geometry
+    segments = iter(plan.segments)
+    pending = (1 << len(ir.instructions)) - 1
+    cost = 0.0
+
+    packed = set()
+    if (
+        model.local_replay
+        and model.local_bits >= 25
+        and get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+    ):
+        for index, group in groupby(
+            plan.swaps, key=lambda swap: swap.before_instruction
+        ):
+            boundary = tuple(group)
+            if (
+                len(boundary) > 1
+                and {x.local_physical_qubit for x in boundary}
+                != set(range(len(boundary)))
+                and joint_boundary(model, plan.rank_bits, boundary) is not None
+            ):
+                packed.add(index)
+    for stage in route:
+        ready = pending ^ stage.remaining
+        pending = stage.remaining
+        if not ready:
+            continue
+        segment = next(segments)
+        mapping = segment.logical_to_physical
+        axes = tuple(model.local_bits - 1 - mapping[w] for w in order)
+        word: list[tuple[int, ...]] = []
+        names = []
+        while ready:
+            bit = ready & -ready
+            gate = ir.instructions[bit.bit_length() - 1]
+            names.append(gate.name)
+            wires = gate.wires
+            if len(wires) == 1:
+                word.append((axes[wires[0]],))
+            elif len(wires) == 2:
+                word.append((axes[wires[0]], axes[wires[1]]))
+            else:
+                word.append(tuple(axes[w] for w in wires))
+            ready ^= bit
+        if model.local_replay:
+            cost += _fusion_cost(
+                model, tuple(word), segment.start_instruction in packed, tuple(names)
+            )
+        else:
+            cost += _tile_cost(model, tuple(word))
+    return cost
+
+
+def _enabled(model: ShardCost, count: int) -> bool:
+    return (
+        model.local_bits >= 25
+        and 512 <= count <= 2048
+        # Placement must not depend on optional rank-local kernels.
+        and get_bool("FQ_STATEVECTOR_FUSION_CUTS", True)
+    )
+
+
+def _shift(ir: CircuitIR, path: list[_State], half: bool) -> list[_State]:
+    """Delay only within continuous residency, preserving joint boundaries."""
+    end = len(path) - 1
+    latest = [end] * ir.n_wires
+    slots = [0] * len(path)
+    full = (1 << len(ir.instructions)) - 1
+    for i in range(end, -1, -1):
+        for w in path[i].ranks:
+            latest[w] = i - 1
+        mask = (path[i - 1].remaining if i else full) ^ path[i].remaining
+        while mask:
+            j = mask.bit_length() - 1
+            wires = ir.instructions[j].wires
+            last = min(latest[w] for w in wires)
+            for w in wires:
+                latest[w] = last
+            target = (last + i + 1) // 2 if half else last
+            # Skip intermediate stages of simultaneous swaps.
+            while target > i and path[target].remaining == path[target - 1].remaining:
+                target -= 1
+            slots[target] |= 1 << j
+            mask ^= 1 << j
+    pending = full
+    result = []
+    for i, stage in enumerate(path):
+        if not slots[i] and stage.remaining != (path[i - 1].remaining if i else full):
+            return path
+        pending ^= slots[i]
+        result.append(_State(stage.ranks, pending))
+    return result
+
+
+def retime(
+    ir: CircuitIR,
+    path: list[_State],
+    prior: tuple[tuple[int, ...], PersistentStatevectorLayoutPlan],
+    model: ShardCost,
+) -> tuple[list[_State], tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]]:
+    """Compare delayed cuts only at identical physical exchange cost."""
+    if (
+        not _enabled(model, len(ir.instructions))
+        or not 3 <= len(prior[1].segments) <= 25
+    ):
+        return path, prior
+    model = replace(model, local_replay=True)
+    winner = path, prior
+    threshold = None
+    seen = {tuple(x.remaining for x in path)}
+    for half in (True, False):
+        route = _shift(ir, path, half)
+        key = tuple(x.remaining for x in route)
+        if key in seen:
+            continue
+        seen.add(key)
+        geometry = _geometry(ir, route, prior[1].rank_bits)
+        if _traffic(geometry[1], model) != _traffic(prior[1], model):
+            continue
+        if threshold is None:
+            threshold = _local_cost(ir, path, prior, model) - 2 * model.tile((3, 4))
+        cost = _local_cost(ir, route, geometry, model)
+        if cost < threshold:
+            winner = route, geometry
+            threshold = cost
+    return winner
+
+
+def choose(
+    ir: CircuitIR,
+    graph: _Dependencies,
+    path: list[_State],
+    prior: tuple[tuple[int, ...], PersistentStatevectorLayoutPlan],
+    model: ShardCost,
+) -> tuple[list[_State], tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]]:
+    """Only pay for local scoring if a mixed route reduces network traffic."""
+    bits = prior[1].rank_bits
+    budget = len(prior[1].swaps)
+    if not 3 * bits <= budget <= 24 or len(prior[1].segments) <= 1 + budget // bits:
+        return path, prior
+    sent, communication = _traffic(prior[1], model)
+    finalists = []
+
+    # Keep the low-traffic forward winner as the reference. Comparing
+    # both directions only with the original serial plan allowed a small
+    # estimated compute saving to displace a cheaper forward route.
+    for state in _routes(graph, budget, path):
+        route = _path(state)
+        geometry = _geometry(ir, route, bits)
+        payload, time = _traffic(geometry[1], model)
+        if payload < sent and time < communication:
+            finalists.append((time, route, geometry))
+    margin = model.tile((3, 4))
+    if finalists:
+        threshold = communication + _local_cost(ir, path, prior, model) - margin
+        for time, route, geometry in nsmallest(2, finalists, key=lambda x: x[0]):
+            score = time + _local_cost(ir, route, geometry, model)
+            if score < threshold:
+                threshold = score
+                path, prior = route, geometry
+    if bits != 3 or not _enabled(model, len(ir.instructions)):
+        return path, prior
+    sent, communication = _traffic(prior[1], model)
+    candidate = None
+    for route in _reverse_routes(graph, min(budget, len(path) - 1)):
+        geometry = _geometry(ir, route, bits)
+        payload, time = _traffic(geometry[1], model)
+        if (
+            payload <= sent
+            and time < communication
+            and (candidate is None or time < candidate[0])
+        ):
+            candidate = time, route, geometry
+    if candidate is not None:
+        time, route, geometry = candidate
+        replay = replace(model, local_replay=True)
+        best = communication + _local_cost(ir, path, prior, replay)
+        if time + _local_cost(ir, route, geometry, replay) + margin < best:
+            return route, geometry
+    return path, prior
+
+
+def _messages(plan: PersistentStatevectorLayoutPlan, model: ShardCost) -> int:
+    """Estimate peer sends before slot placement on replay-sized shards."""
+    from ..communication.topology import joint_boundary
+
+    pipeline = get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+    total = 0
+    for _, swaps in groupby(plan.swaps, key=lambda x: x.before_instruction):
+        boundary = tuple(swaps)
+        if joint_boundary(model, plan.rank_bits, boundary) is None:
+            total += len(boundary)
+            continue
+        # With the high axis free, both halves visit every peer.
+        split = pipeline and all(x.local_physical_qubit != 0 for x in boundary)
+        total += ((1 << len(boundary)) - 1) * (2 if split else 1)
+    return total
+
+
+def reduce_traffic(
+    ir: CircuitIR,
+    graph: _Dependencies,
+    path: list[_State],
+    prior: tuple[tuple[int, ...], PersistentStatevectorLayoutPlan],
+    model: ShardCost,
+    swap_limit: int,
+) -> tuple[list[_State], tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]]:
+    """Allow additional swaps only when they reduce actual joint traffic."""
+    if prior[1].rank_bits != 3 or not _enabled(model, len(ir.instructions)):
+        return path, prior
+    sent, communication = _traffic(prior[1], model)
+    units = sent // (model.shard_bytes // 8)
+    # Cap search work at eight full boundaries, even for a much more
+    # expensive incumbent. Short schedules already fit the grouped search.
+    budget = min(units - 1, 8 * 7)
+    if units <= 2 * 7:
+        return path, prior
+    replay = replace(model, local_replay=True)
+    best = None
+    incumbent = path
+    finalists = []
+    routes = [_path(state) for state in _routes(graph, budget, by_traffic=True)]
+    routes.extend(_reverse_routes(graph, budget, by_traffic=True))
+    for route in routes:
+        if len(route) - 1 > swap_limit:
+            continue
+        geometry = _geometry(ir, route, 3)
+        payload, cost = _traffic(geometry[1], model)
+        if payload >= sent or cost >= communication:
+            continue
+        finalists.append((route, geometry, cost))
+        if best is None:
+            best = (
+                communication
+                + _local_cost(ir, path, prior, replay)
+                - model.tile((3, 4))
+            )
+        score = cost + _local_cost(ir, route, geometry, replay)
+        if score < best:
+            path, prior, best = route, geometry, score
+    # Before discarding a lower-traffic cut, check whether delaying local
+    # gates restores fusion. Preserve any winner from the original search.
+    if best is not None and path is incumbent and all(_slot_policy(3)):
+        messages = _messages(prior[1], model)
+        for route, geometry, cost in finalists:
+            if _messages(geometry[1], model) > messages:
+                continue
+            delayed, placed = retime(ir, route, geometry, model)
+            if delayed is route:
+                continue
+            score = cost + _local_cost(ir, delayed, placed, replay)
+            if score < best:
+                path, prior, best = delayed, placed, score
+    return path, prior

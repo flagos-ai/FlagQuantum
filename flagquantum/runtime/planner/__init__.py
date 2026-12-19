@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from importlib import import_module
+from os import getenv
 from typing import TYPE_CHECKING, Any
 
 from flagquantum.compiler.lowering.select_lowering import (
@@ -17,17 +19,12 @@ from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from ...compiler import compile as compile_program
 from ...compiler import lower_noise_model as lower_noise_model
 from ...compiler import schedule_layers as schedule_layers
+from ...compiler.pipeline import _compile_python_targetless, _use_native_pipeline
 from ...core.classical.control import (
     is_classical_control_instruction,
-    validate_classical_control,
 )
 from ...core.ising import IsingBraidProgram
 from ...errors import CapabilityError, ValidationError
-from ..dynamic._final_outputs import (
-    mark_dynamic_final_outputs,
-    resolve_dynamic_final_output_options,
-    validate_dynamic_final_outputs,
-)
 from ..execution_plan import (
     CircuitAnalysis,
     EvolutionSemantics,
@@ -40,18 +37,14 @@ from ..execution_plan import (
     StateRepresentation,
     TrajectoryPlan,
 )
-from ..execution_plan_contract import build_layer_plans
+from ._channels import carries_noise_channels
+from ._dynamic import _requires_dynamic_gradients, _validate_dynamic_plan_request
 from .backend_selection import (
     BackendCost,
     BackendSelection,
     OutputTarget,
     interaction_width,
     select_backend_by_cost,
-)
-from .candidates import (
-    CandidateBuildContext,
-    RuntimeCandidate,
-    RuntimeCandidateBuilder,
 )
 from .estimates import (
     _mps_storage_policy,
@@ -66,44 +59,31 @@ from .execution_policy import (
     normalize_execution_state_mode,
     recommend_execution_mode,
 )
-from .metadata_projection import (
-    _jax_mps_runtime_metadata_from_training_summary,
-    _jax_statevector_runtime_metadata_from_training_summary,
-)
 from .models import RuntimeSelectionPlan
-from .noise_calibration import (
-    NOISE_SELECTOR_CALIBRATION_SCHEMA,
-    NoiseSelectorCalibration,
-    NoiseSelectorCalibrationRecord,
-    load_noise_selector_calibration,
-)
-from .noise_selection import (
-    NoiseBackendCandidate,
-    NoiseExecutionSelection,
-    carries_noise_channels,
-    plan_noise_execution_selection,
-)
-from .providers import (
-    add_distributed_candidates,
-    add_local_state_candidates,
-    add_mps_candidates,
-    add_tensor_network_candidates,
-)
-from .selection_context import build_runtime_selection_context
-from .selection_result import finalize_runtime_selection
+from .plan_assembly import build_execution_plan, select_triton_cuda_program
 from .tn_calibration import (
     TNWorkingSetCalibration,
     build_tn_working_set_calibration,
     load_tn_working_set_calibration,
 )
-from .training_preflight import collect_distributed_training_preflight
 
 if TYPE_CHECKING:
     from flagquantum.core.noise import NoiseModel
 
     from ...circuit import Circuit
     from ..options import ExecutionOptions
-    from ..options_resolver import ResolvedExecutionOptions
+    from .candidates import RuntimeCandidate
+    from .noise_calibration import (
+        NOISE_SELECTOR_CALIBRATION_SCHEMA,
+        NoiseSelectorCalibration,
+        NoiseSelectorCalibrationRecord,
+        load_noise_selector_calibration,
+    )
+    from .noise_selection import (
+        NoiseBackendCandidate,
+        NoiseExecutionSelection,
+        plan_noise_execution_selection,
+    )
 
 
 def analyze(ir: CircuitIR) -> CircuitAnalysis:
@@ -140,42 +120,6 @@ def analyze(ir: CircuitIR) -> CircuitAnalysis:
         multi_qubit_gates=multi_qubit_gates,
         channel_count=channel_count,
         has_noise=channel_count > 0,
-    )
-
-
-def build_execution_plan(
-    *,
-    ir: CircuitIR,
-    analysis: CircuitAnalysis,
-    state_bytes: int,
-    recommended_mode: str,
-    world_size: int,
-    state_mode: str,
-    runtime_config: Mapping[str, Any],
-) -> ExecutionPlan:
-    """Assemble the stable plan product from resolved Runtime policy."""
-
-    distributed = world_size > 1
-    routing_plan = dict(ir.metadata.get("routing", {}) or {})
-    strategy_selection = ir.metadata.get("routing_strategy_selection")
-    if strategy_selection:
-        routing_plan["strategy_selection"] = strategy_selection
-    return ExecutionPlan(
-        analysis=analysis,
-        layers=build_layer_plans(ir),
-        state_bytes=state_bytes,
-        recommended_mode=recommended_mode,
-        world_size=int(world_size),
-        shardable_wires=tuple(range(max(0, ir.n_wires - 1))),
-        state_mode=state_mode,
-        user_tier=("production_distributed" if distributed else "single_device"),
-        usability_contract=(
-            "single_api_distributed_scale_out"
-            if distributed
-            else "single_api_fast_path"
-        ),
-        runtime_config=runtime_config,
-        routing_plan=routing_plan,
     )
 
 
@@ -263,6 +207,24 @@ def plan_runtime_selection(
     shared place to ask "what should run, what is fast, and what is still
     blocked?"
     """
+
+    from .candidates import (
+        CandidateBuildContext,
+        RuntimeCandidateBuilder,
+    )
+    from .metadata_projection import (
+        _jax_mps_runtime_metadata_from_training_summary,
+        _jax_statevector_runtime_metadata_from_training_summary,
+    )
+    from .providers import (
+        add_distributed_candidates,
+        add_local_state_candidates,
+        add_mps_candidates,
+        add_tensor_network_candidates,
+    )
+    from .selection_context import build_runtime_selection_context
+    from .selection_result import finalize_runtime_selection
+    from .training_preflight import collect_distributed_training_preflight
 
     ir = circuit_or_ir.to_ir() if hasattr(circuit_or_ir, "to_ir") else circuit_or_ir
     analysis = analyze(ir)
@@ -469,6 +431,8 @@ def select_execution_mode(
 
     ir = circuit_or_ir.to_ir() if hasattr(circuit_or_ir, "to_ir") else circuit_or_ir
     if noise_model is not None or carries_noise_channels(ir):
+        from .noise_selection import plan_noise_execution_selection
+
         return plan_noise_execution_selection(
             ir,
             noise_model,
@@ -543,13 +507,30 @@ def plan_advanced(
     from ...core.runtime_config import get_runtime_config
 
     selected_config = config or get_runtime_config()
-    ir = compile_program(
-        ir,
-        coupling_map=coupling_map,
-        routing_strategy=routing_strategy,
-        optimize=optimize,
-        config=selected_config,
-    )
+    if (
+        optimize
+        and coupling_map is None
+        and selected_config.backend == "triton"
+        and selected_config.device.partition(":")[0] == "cuda"
+        and getenv("FQ_RUST_STATIC_PIPELINE") is None
+        and _use_native_pipeline()
+    ):
+        ir = select_triton_cuda_program(
+            ir,
+            compile_python=lambda source: _compile_python_targetless(
+                source, config=selected_config
+            ),
+            compile_rust=lambda source: compile_program(source, config=selected_config),
+            gradients=require_gradients,
+        )
+    else:
+        ir = compile_program(
+            ir,
+            coupling_map=coupling_map,
+            routing_strategy=routing_strategy,
+            optimize=optimize,
+            config=selected_config,
+        )
     if noise_model is not None:
         ir = lower_noise_model(ir, noise_model)
     analysis = analyze(ir)
@@ -815,6 +796,8 @@ def _validated_plan_program(
             raise TypeError("measurements must contain MeasurementNode instances")
         requests = tuple(measurements)
         if is_dynamic:
+            from ..dynamic._final_outputs import mark_dynamic_final_outputs
+
             requests = mark_dynamic_final_outputs(source_ir, requests)
         source_ir = replace(source_ir, measurements=requests)
     if noise_model is not None:
@@ -825,61 +808,6 @@ def _validated_plan_program(
                 "noise_model must be a flagquantum.core.noise.NoiseModel or None"
             )
     return source_ir
-
-
-def _requires_dynamic_gradients(program: object, source_ir: CircuitIR) -> bool:
-    inputs = getattr(program, "inputs", None)
-    if getattr(inputs, "requires_grad", False) is True:
-        return True
-    return any(
-        getattr(value, "requires_grad", False) is True
-        for instruction in source_ir.instructions
-        for value in instruction.params.values()
-    )
-
-
-def _validate_dynamic_plan_request(
-    program: object,
-    source_ir: CircuitIR,
-    *,
-    resolved: ResolvedExecutionOptions,
-    noise_model: NoiseModel | None,
-    world_size: int,
-) -> None:
-    """Validate the approved local planning slice before compilation."""
-
-    validate_classical_control(source_ir.instructions, n_qubits=source_ir.n_wires)
-    if resolved.method != "auto":
-        raise CapabilityError("dynamic planning supports mode='auto' only")
-    if resolved.backend not in {"auto", "pytorch"}:
-        raise CapabilityError(
-            "dynamic planning supports backend='auto' or backend='pytorch' only"
-        )
-    if str(resolved.device).split(":", 1)[0] not in {"auto", "cpu"}:
-        raise CapabilityError("dynamic planning supports a local CPU device only")
-    if resolved.target not in {"auto", "samples"}:
-        raise CapabilityError(
-            "dynamic planning supports target='auto' or target='samples' only"
-        )
-    if resolved.shots is None:
-        raise ValidationError(
-            "dynamic planning requires a positive shots value in ExecutionOptions"
-        )
-    if resolved.require_gradients or _requires_dynamic_gradients(program, source_ir):
-        raise CapabilityError("dynamic planning does not support gradients")
-    if resolved.allow_approximate:
-        raise CapabilityError("dynamic planning does not allow approximation")
-    if resolved.allow_backend_fallback:
-        raise CapabilityError("dynamic planning does not allow backend fallback")
-    if world_size > 1:
-        raise CapabilityError(
-            "dynamic_conditional_execution_unsupported: dynamic planning requires "
-            "world_size=1"
-        )
-    if noise_model is not None or carries_noise_channels(source_ir):
-        raise CapabilityError(
-            "dynamic planning does not yet support noise through the stable path"
-        )
 
 
 def plan(
@@ -940,6 +868,8 @@ def plan(
             "ExecutionOptions.precision must be None"
         )
     if is_dynamic:
+        from ..dynamic._final_outputs import resolve_dynamic_final_output_options
+
         options = resolve_dynamic_final_output_options(source_ir, options)
     runtime_config = getattr(program, "runtime_config", None)
     resolved = resolve_execution_options(
@@ -975,6 +905,8 @@ def plan(
             source_ir = candidate
             is_dynamic = True
     if is_dynamic:
+        from ..dynamic._final_outputs import validate_dynamic_final_outputs
+
         validate_dynamic_final_outputs(
             source_ir, shots=resolved.shots, batch_size=resolved.batch_size
         )
@@ -1210,6 +1142,31 @@ def plan_for_backend(
         world_size=backend_options["world_size"],
         **options,
     )
+
+
+_LAZY_EXPORTS = {
+    "RuntimeCandidate": "candidates",
+    "NOISE_SELECTOR_CALIBRATION_SCHEMA": "noise_calibration",
+    "NoiseSelectorCalibration": "noise_calibration",
+    "NoiseSelectorCalibrationRecord": "noise_calibration",
+    "load_noise_selector_calibration": "noise_calibration",
+    "NoiseBackendCandidate": "noise_selection",
+    "NoiseExecutionSelection": "noise_selection",
+    "plan_noise_execution_selection": "noise_selection",
+}
+
+
+def __getattr__(name: str) -> Any:
+    module = _LAZY_EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f".{module}", __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | _LAZY_EXPORTS.keys())
 
 
 __all__ = [

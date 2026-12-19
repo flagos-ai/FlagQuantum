@@ -35,7 +35,7 @@ def _reset_builder_capture(owner: Module) -> None:
 
 
 def _bind_named_instructions(
-    instructions: Iterable[Instruction], values: Mapping[str, torch.Tensor]
+    instructions: Iterable[Instruction], values: Mapping[str, torch.Tensor | float]
 ) -> tuple[Instruction, ...]:
     """Materialize one call's named angles without copying or detaching tensors."""
     # Core validates evaluated expressions as well as their input leaves: finite

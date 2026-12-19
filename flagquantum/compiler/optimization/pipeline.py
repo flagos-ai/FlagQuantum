@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import fields, replace
 from typing import Any
 
@@ -20,7 +21,7 @@ from ...core.runtime_config import RuntimeConfig
 from .commutation import _reuse_commutation_analysis
 from .optimization_levels import DEFAULT_OPTIMIZATION_LEVEL, optimization_level_stages
 from .pass_manager import PassBinding, PassManager, PassRegistry
-from .pass_registry import default_pass_registry
+from .pass_registry import _BUILTIN_ANALYSES, _BUILTIN_PASS_SPECS, default_pass_registry
 
 
 def _with_recorded_level(
@@ -111,10 +112,36 @@ def _optimize_to_fixed_point(
     sequence = (*stages, *admitted)
     if not sequence:
         return _with_recorded_level(ir, optimization_level)
-    with _reuse_commutation_analysis():
-        optimized = PassManager(
-            _registry_admitting(passes, registry_factory=registry_factory)
-        ).to_fixed_point(ir, sequence)
+    with _reuse_commutation_analysis(), ExitStack() as scope:
+        if "collapse_two_qubit_blocks" in stages and not admitted:
+            from .two_qubit_optimization import _reuse_block_misses
+
+            scope.enter_context(_reuse_block_misses())
+        registry = _registry_admitting(passes, registry_factory=registry_factory)
+        # A custom registry can replace an analysis even under a familiar name.
+        # Tensor readers, extension callbacks and dynamic instructions retain
+        # the full traversal and their existing evaluation order.
+        reuse = (
+            not admitted
+            and type(registry) is PassRegistry
+            and all(registry.specs.get(k) is _BUILTIN_PASS_SPECS[k] for k in stages)
+            and all(registry.analyses.get(k) is v for k, v in _BUILTIN_ANALYSES.items())
+            and all(
+                type(gate) is Instruction
+                and gate.matrix is None
+                and not gate.metadata
+                and all(type(v) in (float, int) for v in gate.params.values())
+                for gate in ir
+            )
+        )
+        manager = PassManager(registry)
+        if reuse:
+            from .canonicalization import _track_run_edits
+
+            scope.enter_context(_track_run_edits())
+            optimized = manager._to_fixed_point(ir, sequence, reuse_unchanged=True)
+        else:
+            optimized = manager.to_fixed_point(ir, sequence)
     return _with_recorded_level(optimized, optimization_level, admitted)
 
 

@@ -24,9 +24,13 @@ def execute_torch_distributed_statevector(
     pipeline_pair_exchange: bool = True,
     qubit_layout: str = "canonical",
     preferred_local_qubits: Sequence[int] = (),
-    persistent_qubit_layout: bool = False,
+    persistent_qubit_layout: bool | None = None,
 ) -> TorchDistributedStatevectorResult:
-    """Execute validated IR while retaining only the current rank's shard."""
+    """Execute validated IR while retaining only the current rank's shard.
+
+    Omit persistent_qubit_layout for automatic placement on eligible CUDA
+    pairs. Explicit True or False keeps the requested policy.
+    """
 
     return _ShardedForwardSweep(
         circuit_or_ir,

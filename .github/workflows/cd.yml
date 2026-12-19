@@ -80,8 +80,35 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  build-wheels:
+  build-cuda-kernels:
     needs: validate
+    runs-on: [self-hosted, linux, x64, gpu, flagquantum-a100]
+    concurrency:
+      group: flagquantum-accelerator-a100
+      queue: max
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          sparse-checkout: flagquantum
+          persist-credentials: false
+      - name: Compile SM80 and SM90 kernels on A100
+        run: |
+          export TRITON_CACHE_DIR="$(mktemp -d)"
+          python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot \
+            "$RUNNER_TEMP/cuda-aot" --kind all --include-sm90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flagquantum-cuda-aot-kernels
+          path: ${{ runner.temp }}/cuda-aot/
+          retention-days: 1
+          if-no-files-found: error
+
+  build-wheels:
+    needs: build-cuda-kernels
     runs-on: ${{ matrix.os }}
     concurrency:
       group: flagquantum-gh-6
@@ -108,6 +135,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        if: matrix.artifact == 'manylinux-x86_64'
+        with:
+          name: flagquantum-cuda-aot-kernels
+          path: flagquantum/simulation/kernels/triton/statevector/_cuda_aot
       - name: Build and test the CPython 3.10+ abi3 wheel
         uses: pypa/cibuildwheel@v4.3.0
         with:
@@ -121,8 +153,36 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  check-cuda-wheel:
+    needs: build-wheels
+    runs-on: [self-hosted, linux, x64, gpu, flagquantum-a100]
+    concurrency:
+      group: flagquantum-accelerator-a100
+      queue: max
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          sparse-checkout: tools/release
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: flagquantum-release-manylinux-x86_64
+          path: ${{ runner.temp }}/wheelhouse
+      - name: Check the installed wheel with an empty Triton cache
+        working-directory: ${{ runner.temp }}
+        run: |
+          unset FQ_TRITON_AOT_DIRECTORY
+          export TRITON_CACHE_DIR="$(mktemp -d)"
+          target="$(mktemp -d)"
+          python -m pip install --no-deps --target "$target" wheelhouse/*.whl
+          PYTHONPATH="$target" python "$GITHUB_WORKSPACE/tools/release/check_cuda_wheel.py" "$target"
+
   publish:
-    needs: [build-sdist, build-wheels]
+    needs: [build-sdist, build-wheels, check-cuda-wheel]
     runs-on: ubuntu-latest
     concurrency:
       group: flagquantum-gh-7

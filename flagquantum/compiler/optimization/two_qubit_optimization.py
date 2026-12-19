@@ -80,8 +80,10 @@ from __future__ import annotations
 
 import cmath
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from importlib import import_module
 from typing import Any, Protocol, cast
 
@@ -93,6 +95,9 @@ from flagquantum.core.operators.schema import (
 )
 
 from ..synthesis.rotations._static_angle import static_real_angle
+from .canonicalization import _RUN_EDITS
+from .one_qubit_optimization import _EULER_ANGLES, _has_scalar_parameters
+from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 
 #: A 4x4 matrix of Python complex numbers, rows first.
 Matrix = list[list[complex]]
@@ -499,7 +504,6 @@ def _lifted_matrix(instruction: Instruction, pair: tuple[int, ...]) -> Matrix | 
         return _instruction_matrix(instruction)
     if len(instruction.wires) != 1 or instruction.wires[0] not in pair:
         return None
-    from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 
     factor = _one_qubit_matrix(instruction)
     if factor is None:
@@ -545,11 +549,12 @@ def _is_foldable(instruction: Instruction) -> bool:
         return False
     if len(instruction.wires) != 2:
         return False
-    if (
-        instruction.matrix is None
-        and canonical_opcode(instruction.name) not in _FAMILIES
-    ):
-        return False
+    opcode = canonical_opcode(instruction.name)
+    if instruction.matrix is None:
+        if opcode not in _FAMILIES:
+            return False
+        if _has_scalar_parameters(instruction):
+            return True
     return _instruction_matrix(instruction) is not None
 
 
@@ -568,11 +573,11 @@ def _draws_in_as_leading_member(
 
     if len(instruction.wires) != 1 or instruction.wires[0] not in pair:
         return False
-    from .one_qubit_optimization import _instruction_matrix as _one_qubit_matrix
 
-    # Membership only needs a readable factor. Build its Kronecker product
-    # when composing the admitted block, using the pair's operand order.
-    return _one_qubit_matrix(instruction) is not None
+    return (
+        canonical_opcode(instruction.name) in _EULER_ANGLES
+        and _has_scalar_parameters(instruction)
+    ) or _one_qubit_matrix(instruction) is not None
 
 
 def _joins_pair(instruction: Instruction, pair: tuple[int, ...]) -> bool:
@@ -718,7 +723,34 @@ def _two_qubit_sub_runs(
     return runs
 
 
-_BlockKey = tuple[tuple[str, tuple[int, ...], tuple[tuple[str, str], ...]], ...]
+_BlockKey = tuple[str | int, ...]
+
+
+@dataclass
+class _BlockMisses:
+    previous: set[_BlockKey] | None
+    folded: CircuitIR | None = None
+    stable: set[tuple[int, ...]] | None = None
+
+
+_BLOCK_MISSES: ContextVar[_BlockMisses | None] = ContextVar(
+    "flagquantum_two_qubit_misses", default=None
+)
+
+
+@contextmanager
+def _reuse_block_misses() -> Iterator[None]:
+    """Keep one traversal of misses and static membership proofs."""
+    memo = _BlockMisses(set())
+    token = _BLOCK_MISSES.set(memo)
+    try:
+        yield
+    finally:
+        # A copied context must not retain or repopulate the set.
+        memo.previous = None
+        memo.folded = None
+        memo.stable = None
+        _BLOCK_MISSES.reset(token)
 
 
 def _block_key(
@@ -730,23 +762,24 @@ def _block_key(
     Exact numeric spellings retain signed zero and avoid tolerance-based keys.
     Metadata is attached separately when a verified replacement is instantiated.
     """
-    members = []
+    # Length prefixes keep the flat key unambiguous without retaining a
+    # tuple per operand, parameter and gate for the lifetime of the pass.
+    members: list[str | int] = []
     for instruction in instructions:
-        if instruction.matrix is not None or any(
-            type(value) not in (int, float) or not math.isfinite(value)
-            for value in instruction.params.values()
-        ):
+        if instruction.matrix is not None:
             return None
-        members.append(
-            (
-                canonical_opcode(instruction.name),
-                tuple(pair.index(wire) for wire in instruction.wires),
-                tuple(
-                    (name, repr(value))
-                    for name, value in sorted(instruction.params.items())
-                ),
-            )
-        )
+        members.append(canonical_opcode(instruction.name))
+        members.append(len(instruction.wires))
+        for wire in instruction.wires:
+            members.append(pair.index(wire))
+        params = instruction.params
+        members.append(len(params))
+        for name in sorted(params) if len(params) > 1 else params:
+            value = params[name]
+            if type(value) not in (int, float) or not math.isfinite(value):
+                return None
+            members.append(name)
+            members.append(repr(value))
     return tuple(members)
 
 
@@ -781,8 +814,9 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     two-qubit runs alone.
     """
 
-    output: list[Instruction] = []
+    output = ir.instructions
     open_blocks: dict[tuple[int, ...], list[int]] = {}
+    owner: dict[int, tuple[int, ...]] = {}
     closed_blocks: list[tuple[tuple[int, ...], list[int]]] = []
     #: Output indices already owned by a block, open or closed. Membership is
     #: exclusive because two blocks that both fold through one instruction would each
@@ -790,40 +824,47 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     #: computes.
     claimed: set[int] = set()
 
-    # Open pairs are disjoint. Only the owner of a touched qubit can
-    # extend or close here, even when many unrelated pairs remain open.
-    owner: dict[int, tuple[int, ...]] = {}
-    for instruction in ir:
-        joining: tuple[int, ...] | None = None
-        for wire in instruction.wires:
+    def close_interfering(touched: Sequence[int], keep: tuple[int, ...] | None) -> None:
+        """End every open block this instruction reaches, except `keep`.
+
+        A block on a pair this instruction does not touch commutes with it and stays
+        open. `keep` is the pair this instruction is joining, which must survive its
+        own arrival.
+        """
+
+        for wire in touched:
             pair = owner.get(wire)
-            if pair is None or pair == joining:
-                continue
-            if _joins_pair(instruction, pair):
-                joining = pair
-            else:
+            if pair is not None and pair != keep:
                 closed_blocks.append((pair, open_blocks.pop(pair)))
-                for q in pair:
-                    del owner[q]
+                for member in pair:
+                    owner.pop(member, None)
+
+    for position, instruction in enumerate(output):
+        # Open pairs are disjoint. Any legal join must own the first qubit,
+        # including for an ordered two-qubit gate.
+        wires = instruction.wires
+        joining = owner.get(wires[0]) if wires else None
+        if joining is not None and not _joins_pair(instruction, joining):
+            joining = None
+        close_interfering(instruction.wires, joining)
         if joining is not None:
-            open_blocks[joining].append(len(output))
-            claimed.add(len(output))
+            open_blocks[joining].append(position)
+            claimed.add(position)
         elif len(instruction.wires) == 2 and _is_foldable(instruction):
             pair = tuple(instruction.wires)
             members: list[int] = []
-            back = len(output) - 1
+            back = position - 1
             while back >= 0 and back not in claimed:
                 if not _draws_in_as_leading_member(output[back], pair):
                     break
                 members.append(back)
                 back -= 1
             members.reverse()
-            members.append(len(output))
+            members.append(position)
             open_blocks[pair] = members
-            for q in pair:
-                owner[q] = pair
+            for wire in pair:
+                owner[wire] = pair
             claimed.update(members)
-        output.append(instruction)
     for pair, members in open_blocks.items():
         closed_blocks.append((pair, members))
 
@@ -833,16 +874,22 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
     # parameter or matrix survives into a later compilation through this cache.
     replacements: dict[_BlockKey, tuple[Instruction, ...] | None] = {}
 
+    memo = _BLOCK_MISSES.get()
+    previous = memo.previous if memo is not None else None
+    stable = memo.stable if memo is not None and memo.folded is ir else None
+    changed: set[int] = set()
+
     def solve(
         positions: Sequence[int], pair: tuple[int, ...]
     ) -> tuple[Instruction, ...] | None:
         if len(positions) == 1:
             single = output[positions[0]]
             if single.matrix is None:
-                if single.name in _FIXED_PRODUCTS:
+                opcode = canonical_opcode(single.name)
+                if opcode in _FIXED_PRODUCTS:
                     # No fixed two-qubit family is the identity.
                     return None
-                if single.name in {"rxx", "ryy", "rzz"}:
+                if opcode in {"rxx", "ryy", "rzz"}:
                     angle = single.params.get("theta")
                     # The off-diagonal sine or diagonal phase rules out
                     # identity on this interval, well outside _MATCH_EPS.
@@ -865,37 +912,60 @@ def collapse_two_qubit_blocks(ir: CircuitIR) -> CircuitIR:
             return tuple(
                 replace(item, wires=pair, metadata=metadata) for item in cached
             )
+        if previous and key is not None and key in previous:
+            replacements[key] = None
+            return None
         result = _replacement(instructions, pair=pair, metadata=metadata)
         if key is not None:
             replacements[key] = result
         return result
 
-    for pair, members in closed_blocks:
-        # Program order: the assembly appends members in the order the program puts
-        # them in and the sub-run splitter reads that order, so an out-of-order member
-        # list would split a block into the wrong sub-runs rather than fail.
-        positions = members
+    for pair, positions in closed_blocks:
+        # Leading members are reversed once on admission and later members
+        # arrive in program order. Reassemble even spectator blocks: a deletion
+        # on another qubit may expose a new contiguous leading member.
+        if stable and tuple(positions) in stable:
+            continue
         block = solve(positions, pair)
         if block is not None:
             if replaced is None:
                 replaced = list(output)
+            changed.add(positions[0])
             _write_replacement(replaced, positions, block)
             continue
+        if len(positions) == 1:
+            continue
         for run in _two_qubit_sub_runs(positions, output):
-            # An all-two-qubit block is its own fallback and already declined.
             if run == positions:
                 continue
             narrower = solve(run, pair)
             if narrower is not None:
                 if replaced is None:
                     replaced = list(output)
+                changed.add(positions[0])
                 _write_replacement(replaced, run, narrower)
+    if memo is not None and memo.previous is not None:
+        memo.previous = {key for key, value in replacements.items() if value is None}
     if replaced is None:
         return ir
-    return replace(
-        ir,
-        instructions=tuple(item for item in replaced if item is not None),
+    folded = replace(
+        ir, instructions=tuple(item for item in replaced if item is not None)
     )
+    if memo is not None and memo.previous is not None and _RUN_EDITS.get() is not None:
+        # Only exact output identity permits positional reuse. The ordered
+        # members include the entangler, so the same positions prove the
+        # same pair, orientation, angles and unsuccessful sub-runs.
+        remap: dict[int, int] = {}
+        for i, item in enumerate(replaced):
+            if item is not None:
+                remap[i] = len(remap)
+        memo.stable = {
+            tuple(remap[i] for i in members)
+            for _, members in closed_blocks
+            if members[0] not in changed
+        }
+        memo.folded = folded
+    return folded
 
 
 def _product_factors(matrix: Matrix) -> tuple[Matrix, Matrix] | None:

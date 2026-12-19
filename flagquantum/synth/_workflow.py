@@ -80,6 +80,7 @@ from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.runtime.planner.synthesis import (
     CheckedExecution,
     _inspect_execution_with_resources,
+    _ValidatedProgram,
 )
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.results.readout import Distribution
@@ -254,7 +255,7 @@ class Program:
     selection: Selection = field(repr=False)
     _checked: CheckedExecution = field(repr=False)
 
-    def _validate(self) -> CircuitIR:
+    def _validate(self) -> _ValidatedProgram:
         row = self.selection.selected
         if row is None or row.target is None:
             raise ValueError("synthesis has no selected target")
@@ -284,10 +285,11 @@ class Program:
             raise ValueError(
                 "execution layout or named ports differ from the selected target"
             )
-        actual, resources = self._checked._inspect()
+        validated, resources = self._checked._inspect()
+        actual = validated.circuit
         expected = replace(
             row.target.executable,
-            dtype=self._checked.plan.precision,
+            dtype=validated.precision,
             metadata={
                 key: value
                 for key, value in row.target.executable.metadata.items()
@@ -311,6 +313,7 @@ class Program:
                 )
 
             actual, expected = canonicalize(actual), canonicalize(expected)
+            validated = replace(validated, circuit=actual)
         if actual.content_hash != expected.content_hash:
             raise ValueError(
                 "execution identity differs from the selected Compiler product"
@@ -328,7 +331,7 @@ class Program:
                 "selected candidate no longer satisfies synthesis constraints"
             )
 
-        return actual
+        return validated
 
     @property
     def execution(self) -> ExecutionPlan:

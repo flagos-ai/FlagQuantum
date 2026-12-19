@@ -39,19 +39,49 @@ def _flat_local_address_supported(amplitudes: torch.Tensor) -> bool:
     return amplitudes.numel() <= FLAT_LOCAL_MAX_AMPLITUDES
 
 
-def _triton_local_1q_requested(shape: tuple[int, int]) -> bool:
+def _streaming_shard(shape: tuple[int, ...]) -> bool:
+    """Select batch-one shards with at least 16 MiB of complex64 amplitudes."""
+    if len(shape) != 2:
+        return False
+    batch, count = shape
+    # Both kernels use signed 32-bit offsets into interleaved real/imag parts.
+    return batch == 1 and 1 << 21 <= count <= 1 << 30 and count.bit_count() == 1
+
+
+def _prefer_separate_local_gates(width: int, decision: KernelDecision) -> bool:
+    """Compare logical bytes per amplitude for independent, non-diagonal gates."""
+    if not decision.accelerated or "FQ_STATEVECTOR_LOCAL_BLOCK_FUSION" in os.environ:
+        return False
+    # Each specialized gate reads and writes one complex64. The current
+    # dense path gathers, multiplies and scatters, writing int64 indices
+    # once and reading them for both gather and scatter. Ignore extra work
+    # for building bases and the Kronecker matrix in this lower bound.
+    separate_bytes = width * 2 * 8
+    indexed_bytes = 3 * 2 * 8 + 3 * 8
+    return separate_bytes < indexed_bytes
+
+
+def _triton_local_1q_requested(
+    shape: tuple[int, int], *, sharded_forward: bool = False
+) -> bool:
     """Select the measured default window, while retaining an explicit override."""
 
     configured = os.getenv("FQ_STATEVECTOR_TRITON_LOCAL_1Q")
     if configured is None:
-        return shape in _TRITON_LOCAL_1Q_DEFAULT_SHAPES
+        return shape in _TRITON_LOCAL_1Q_DEFAULT_SHAPES or (
+            sharded_forward and _streaming_shard(shape)
+        )
     return configured.strip().lower() in {"1", "true", "on", "yes"}
 
 
-def _triton_local_cx_requested(shape: tuple[int, int]) -> bool:
+def _triton_local_cx_requested(
+    shape: tuple[int, int], *, sharded_forward: bool = False
+) -> bool:
     configured = os.getenv("FQ_STATEVECTOR_TRITON_LOCAL_CX")
     if configured is None:
-        return shape in _TRITON_LOCAL_CX_DEFAULT_SHAPES
+        return shape in _TRITON_LOCAL_CX_DEFAULT_SHAPES or (
+            sharded_forward and _streaming_shard(shape)
+        )
     return configured.strip().lower() in {"1", "true", "on", "yes"}
 
 
@@ -62,6 +92,7 @@ def _triton_local_1q_decision(
     dtype: str,
     addressable: bool = True,
     shape: tuple[int, int],
+    sharded_forward: bool = False,
 ) -> KernelDecision:
     return select_cataloged_triton_kernel(
         "local_1q",
@@ -75,7 +106,7 @@ def _triton_local_1q_decision(
             providers=("triton",),
         ),
         implementation_id="FQKI-TRITON-SV-001-A",
-        requested=_triton_local_1q_requested(shape),
+        requested=_triton_local_1q_requested(shape, sharded_forward=sharded_forward),
         runtime_supported=runtime_supported and addressable,
         device_runtime_provider="pytorch",
         compiler_backend="cuda",
@@ -90,6 +121,7 @@ def _triton_local_cx_decision(
     dtype: str,
     addressable: bool = True,
     shape: tuple[int, int],
+    sharded_forward: bool = False,
 ) -> KernelDecision:
     return select_cataloged_triton_kernel(
         "local_cx",
@@ -103,7 +135,7 @@ def _triton_local_cx_decision(
             providers=("triton",),
         ),
         implementation_id="FQKI-TRITON-SV-002-A",
-        requested=_triton_local_cx_requested(shape),
+        requested=_triton_local_cx_requested(shape, sharded_forward=sharded_forward),
         runtime_supported=runtime_supported and addressable,
         device_runtime_provider="pytorch",
         compiler_backend="cuda",

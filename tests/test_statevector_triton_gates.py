@@ -1,4 +1,7 @@
+import subprocess
+import sys
 from contextlib import contextmanager
+from textwrap import dedent
 from weakref import ref
 
 import pytest
@@ -23,6 +26,40 @@ pytestmark = [pytest.mark.gpu, pytest.mark.integration, pytest.mark.triton]
 def _require_cuda() -> None:
     if not torch.cuda.is_available():
         pytest.skip("requires CUDA")
+
+
+def test_public_triton_cuda_run_loads_only_selected_executors() -> None:
+    _require_cuda()
+    pytest.importorskip("triton")
+    source = dedent("""\
+        import sys
+
+        import torch
+
+        import flagquantum as fq
+
+        circuit = fq.Circuit(2).h(0).cx(0, 1)
+        options = fq.ExecutionOptions(backend="triton", device="cuda:0")
+        result = fq.run(fq.plan(circuit, options=options))
+        assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
+        torch.testing.assert_close(
+            result.statevector(),
+            torch.tensor(
+                [[2**-0.5, 0, 0, 2**-0.5]], dtype=torch.complex64, device="cuda:0"
+            ),
+        )
+        for executor in (
+            "jax",
+            "stabilizer",
+            "statevector.forward_executor",
+            "statevector.local_execution",
+        ):
+            assert f"flagquantum.runtime.executors.{executor}" not in sys.modules
+        """)
+    result = subprocess.run(
+        [sys.executable, "-c", source], capture_output=True, text=True, timeout=90
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def _reference_local_2q(
@@ -53,7 +90,7 @@ def _reference_local_2q(
 
 def test_generic_local_2q_matches_layout_reference_and_exact_alias() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
         apply_complex64_local_2q,
     )
 
@@ -96,7 +133,7 @@ def test_generic_local_2q_matches_layout_reference_and_exact_alias() -> None:
 
 def test_generic_local_2q_rejects_unsupported_contracts() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.local import (
         apply_complex64_local_2q,
     )
 
@@ -223,7 +260,7 @@ def test_public_local_2q_gradient_request_preserves_reference(monkeypatch) -> No
 
 def test_control_one_pack_unpack_matches_index_reference() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         pack_complex64_control_one,
         unpack_complex64_control_one,
     )
@@ -261,7 +298,7 @@ def test_control_one_pack_unpack_matches_index_reference() -> None:
 
 def test_local_cx_inplace_matches_index_reference() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         apply_complex64_local_cx_inplace,
     )
 
@@ -282,7 +319,7 @@ def test_local_cx_inplace_matches_index_reference() -> None:
 
 def test_local_cx_segment_matches_reverse_source_permutation() -> None:
     _require_cuda()
-    from flagquantum.simulation.kernels.triton.statevector.gates import (
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
         _local_cx_segment_positions,
         apply_complex64_local_cx_segment,
     )

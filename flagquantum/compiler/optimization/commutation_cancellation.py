@@ -70,7 +70,7 @@ from .canonicalization import (
     _is_zero,
     _replace_param,
 )
-from .commutation import CommutationAnalysis, analyze_commutation
+from .commutation import CommutationAnalysis, _repeat_positions, analyze_commutation
 
 #: A group key: the instruction's name, its qubits, and its commuting block on
 #: each of those qubits. Two positions sharing one are the same operator on the
@@ -145,8 +145,20 @@ def cancellable_positions(
     to tell a pass that found nothing from a pass that was never asked.
     """
 
+    return _cancellable_positions(
+        instructions, analysis, range(len(instructions)), self_inverse
+    )
+
+
+def _cancellable_positions(
+    instructions: Sequence[Instruction],
+    analysis: CommutationAnalysis,
+    positions: Sequence[int],
+    self_inverse: frozenset[str],
+) -> Mapping[GroupKey, tuple[int, ...]]:
     groups: dict[GroupKey, list[int]] = {}
-    for position, instruction in enumerate(instructions):
+    for position in positions:
+        instruction = instructions[position]
         if not _is_cancellable(instruction, self_inverse):
             continue
         signature = analysis.signature(position, instruction.wires)
@@ -169,8 +181,17 @@ def rotation_groups(
     group forms is applied where the earliest member already sat.
     """
 
+    return _rotation_groups(instructions, analysis, range(len(instructions)))
+
+
+def _rotation_groups(
+    instructions: Sequence[Instruction],
+    analysis: CommutationAnalysis,
+    positions: Sequence[int],
+) -> Mapping[GroupKey, tuple[int, ...]]:
     groups: dict[GroupKey, list[int]] = {}
-    for position, instruction in enumerate(instructions):
+    for position in positions:
+        instruction = instructions[position]
         if _rotation_param(instruction) is None:
             continue
         signature = analysis.signature(position, instruction.wires)
@@ -246,11 +267,14 @@ def merge_commuting_rotations(ir: CircuitIR) -> CircuitIR:
     program and stays in the autograd graph.
     """
 
-    instructions = tuple(ir)
+    instructions = ir.instructions
     if not _repeats_a_rotation(instructions):
         return ir
 
-    groups = rotation_groups(instructions, analyze_commutation(ir))
+    blocks = analyze_commutation(ir)
+    groups = _rotation_groups(
+        instructions, blocks, _repeat_positions(blocks, len(instructions))
+    )
     rewritten: dict[int, Instruction] = {}
     removed: set[int] = set()
     for positions in groups.values():
@@ -300,7 +324,7 @@ def cancel_commuting_self_inverse(
             what a direct caller gets.
     """
 
-    instructions = tuple(ir)
+    instructions = ir.instructions
     self_inverse = _self_inverse_table(analyses)
     if not _repeats_an_opcode(instructions, self_inverse):
         return ir
@@ -310,7 +334,16 @@ def cancel_commuting_self_inverse(
         if analyses is None
         else cast(CommutationAnalysis, analyses["commutation_blocks"])
     )
-    groups = cancellable_positions(instructions, blocks, self_inverse)
+    groups = _cancellable_positions(
+        instructions,
+        blocks,
+        (
+            _repeat_positions(blocks, len(instructions))
+            if self_inverse is _SELF_INVERSE
+            else range(len(instructions))
+        ),
+        self_inverse,
+    )
     removed: set[int] = set()
     for positions in groups.values():
         removed.update(positions[: len(positions) - len(positions) % 2])

@@ -368,3 +368,16 @@ def test_flagos_memory_api_receives_device_index(monkeypatch):
     assert snapshot.allocated_bytes == 128
     assert snapshot.reserved_bytes == 256
     assert captured == [0, 0]
+
+
+def test_resolve_cuda_index_does_not_enumerate_gpu_properties(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    discover = Mock(side_effect=AssertionError("unexpected GPU discovery"))
+    monkeypatch.setattr(CUDAPlatformRuntime, "discover", discover)
+    assert resolve_platform_device("cuda:1") == torch.device("cuda:1")
+    with pytest.raises(
+        PlatformUnavailableError, match="does not expose device index 2"
+    ):
+        resolve_platform_device("cuda:2")
+    discover.assert_not_called()

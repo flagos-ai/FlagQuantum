@@ -139,6 +139,16 @@ domestic mirror, while the tests took 4.19 seconds. A subsequent cache-hit job
 completed in 2 minutes 25 seconds. Those are setup observations, not GPU kernel
 performance measurements or a guaranteed total time for the full CI workflow.
 
+### Offline CUDA tests
+
+Set `FQ_TRITON_AOT_DIRECTORY` to the directory containing the matching
+CUDA binaries and manifests for the test GPU. The offline matrix and
+tile tests in `tests/unit/test_statevector_triton_dense.py` and the cold
+start checks in `tests/unit/test_triton_cold_aot.py` use these files to
+verify execution without JIT compilation. Run both files with
+`python -m pytest -m "triton and gpu" -rs` followed by their paths.
+Use `-rs` to check which cases skipped for missing artifacts or hardware.
+
 ## Planned Marker Commands
 
 ```bash

@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from time import perf_counter
 from typing import Any, Protocol
 
@@ -255,6 +255,10 @@ class CUDAPlatformRuntime:
     def is_available(self) -> bool:
         return bool(self.installed() and torch.cuda.is_available())
 
+    def has_device_index(self, index: int) -> bool:
+        """Validate a logical index without enumerating names or querying memory."""
+        return 0 <= index < torch.cuda.device_count()
+
     def devices(self) -> tuple[PlatformDevice, ...]:
         if not self.is_available():
             return ()
@@ -377,6 +381,97 @@ def cuda_device_capability(device: torch.device | int) -> tuple[int, int]:
     return int(major), int(minor)
 
 
+def _can_prepare_cuda(index: int) -> bool:
+    return (
+        not torch.cuda.memory_reserved(index)
+        and not torch.cuda.is_current_stream_capturing()
+    )
+
+
+def start_cuda_context(device: str) -> Thread | None:
+    """Overlap first context creation with planning on an explicit CUDA route."""
+    try:
+        target = torch.device(device)
+        if target.type != "cuda":
+            return None
+        initialized: Callable[[], bool] = torch.cuda.is_initialized
+        cold = not initialized()
+        if cold:
+            # The caller's implicit device cannot be inferred by another thread.
+            if target.index is None or torch.version.cuda is None:
+                return None
+            current = target.index
+        else:
+            current = torch.cuda.current_device()
+            if target.index not in (None, current) or not _can_prepare_cuda(current):
+                return None
+    except (ValueError, RuntimeError, AssertionError):
+        return None
+
+    def prepare() -> None:
+        try:
+            if cold and (
+                not torch.cuda.is_available()
+                or torch.cuda.current_device() != current
+                or not _can_prepare_cuda(current)
+            ):
+                return
+            torch.empty(1, dtype=torch.uint8, device=torch.device("cuda", current))
+        except (RuntimeError, AssertionError):
+            # The normal execution path owns device and memory diagnostics.
+            return
+
+    worker = Thread(target=prepare, name="FlagQuantum-CUDA")
+    try:
+        worker.start()
+    except RuntimeError:
+        return None
+    return worker
+
+
+def current_cuda_device() -> torch.device:
+    return torch.device("cuda", torch.cuda.current_device())
+
+
+def cuda_free_bytes(device: torch.device) -> int:
+    """Query free driver memory without counting allocator reservations."""
+    return int(torch.cuda.mem_get_info(device)[0])
+
+
+CUDAEvent = torch.cuda.Event
+CUDAStream = torch.cuda.Stream
+
+
+class _EventFactory(Protocol):
+    def __call__(self, *, enable_timing: bool = False) -> CUDAEvent: ...
+
+
+def cuda_timing_event() -> CUDAEvent:
+    create_event: _EventFactory = torch.cuda.Event
+    return create_event(enable_timing=True)
+
+
+def record_cuda_event(event: CUDAEvent, stream: CUDAStream) -> None:
+    record: Callable[[CUDAStream], None] = event.record
+    record(stream)
+
+
+@contextmanager
+def cuda_graph_device(device: torch.device, message: str) -> Iterator[None]:
+    """Select the graph device and reject nested CUDA capture."""
+    with torch.cuda.device(device):
+        if torch.cuda.is_current_stream_capturing():
+            raise RuntimeError(message)
+        yield
+
+
+@contextmanager
+def cuda_warmup_stream(stream: CUDAStream) -> Iterator[None]:
+    stream.wait_stream(torch.cuda.current_stream(stream.device))
+    with torch.cuda.stream(stream):
+        yield
+
+
 def cuda_current_stream(device: torch.device | None = None) -> torch.cuda.Stream:
     if device is None:
         return torch.cuda.current_stream()
@@ -436,33 +531,94 @@ def cuda_event_record(event: Any, stream: Any) -> None:
     record(stream)
 
 
-@dataclass(frozen=True)
+@dataclass
 class CUDAGraphReplay:
     graph: torch.cuda.CUDAGraph
     stream: torch.cuda.Stream
     output: torch.Tensor
-    _lock: LockType = field(default_factory=Lock, repr=False, compare=False)
+    _origin: torch.cuda.Stream | None = field(default=None, repr=False, compare=False)
+    _lock: LockType = field(default_factory=Lock, init=False, repr=False, compare=False)
+    _pending_private: bool = field(default=False, init=False, repr=False, compare=False)
+    _completion: torch.cuda.Event | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
-    def replay(self) -> torch.Tensor:
+    def replay(
+        self, *, upload: tuple[torch.Tensor, torch.Tensor] | None = None
+    ) -> torch.Tensor:
+        """Serialize input writes, launch and clone without exposing graph storage."""
         caller = torch.cuda.current_stream(self.output.device)
-        with self._lock, torch.cuda.stream(self.stream):
-            self.graph.replay()
-            result = self.output.clone()
-        caller.wait_stream(self.stream)
-        result.record_stream(caller)
-        return result
+        with self._lock:
+            if (
+                upload is not None
+                and self._origin is not None
+                and caller == self._origin
+                and torch.cuda.current_device() == self.output.device.index
+            ):
+                if self._completion is None:
+                    create_event: _EventFactory = torch.cuda.Event
+                    self._completion = create_event()
+                if self._pending_private:
+                    caller.wait_stream(self.stream)
+                    self._pending_private = False
+                if upload[1].is_cuda:
+                    upload[1].record_stream(caller)
+                try:
+                    return self._launch(upload)
+                finally:
+                    # Order reuse of the capture pool and any later private
+                    # launch after the clone, including on an exceptional exit.
+                    record_cuda_event(self._completion, caller)
+                    self.stream.wait_event(self._completion)
+
+            self._pending_private = True
+            if upload is not None and upload[1].is_cuda:
+                self.stream.wait_stream(caller)
+                upload[1].record_stream(self.stream)
+            if torch.cuda.current_device() == self.output.device.index:
+                torch.cuda.set_stream(self.stream)
+                try:
+                    result = self._launch(upload)
+                finally:
+                    torch.cuda.set_stream(caller)
+            else:
+                with torch.cuda.stream(self.stream):
+                    result = self._launch(upload)
+            caller.wait_stream(self.stream)
+            result.record_stream(caller)
+            return result
+
+    def _launch(self, upload: tuple[torch.Tensor, torch.Tensor] | None) -> torch.Tensor:
+        if upload is not None:
+            destination, source = upload
+            destination.copy_(source, non_blocking=True)
+        self.graph.replay()
+        return self.output.clone()
+
+
+@contextmanager
+def _capture_warmed_graph(graph: torch.cuda.CUDAGraph) -> Iterator[None]:
+    """Use the current private stream without flushing unrelated allocator caches."""
+    graph.capture_begin(capture_error_mode="thread_local")
+    try:
+        yield
+    finally:
+        graph.capture_end()
 
 
 def capture_cuda_graph(
     device: torch.device,
     inputs: Iterable[torch.Tensor],
     execute: Callable[[], torch.Tensor],
+    *,
+    warmed: bool = False,
 ) -> CUDAGraphReplay | None:
     """Capture execution or return None after a verified recoverable refusal."""
     with torch.cuda.device(device):
         create_stream: _CUDAStreamFactory = torch.cuda.Stream
         stream = create_stream(device=device, priority=0)
-        stream.wait_stream(cuda_current_stream(device))
+        origin = cuda_current_stream(device)
+        stream.wait_stream(origin)
         for tensor in inputs:
             tensor.record_stream(stream)
         graph = torch.cuda.CUDAGraph()
@@ -471,9 +627,14 @@ def capture_cuda_graph(
         # Restore the caller stream even if capture_end raises.
         with torch.cuda.stream(stream):
             try:
-                with torch.cuda.graph(
-                    graph, stream=stream, capture_error_mode="thread_local"
-                ):
+                context = (
+                    _capture_warmed_graph(graph)
+                    if warmed
+                    else torch.cuda.graph(
+                        graph, stream=stream, capture_error_mode="thread_local"
+                    )
+                )
+                with context:
                     try:
                         output = execute()
                     except RuntimeError as error:
@@ -496,4 +657,4 @@ def capture_cuda_graph(
                 failure.__traceback__ = None
                 return None
     assert output is not None
-    return CUDAGraphReplay(graph, stream, output)
+    return CUDAGraphReplay(graph, stream, output, _origin=origin if warmed else None)

@@ -38,7 +38,26 @@ def _apply_matrix(
     block: tl.constexpr,
     load_state: tl.constexpr,
 ) -> None:
+    _apply_matrix_entries(
+        state, matrix, output, n, bits, dim, block, load_state, n > 1 << 30
+    )
+
+
+@jit
+def _apply_matrix_entries(
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    n: tl.tensor,
+    bits: tl.tensor,
+    dim: tl.constexpr,
+    block: tl.constexpr,
+    load_state: tl.constexpr,
+    wide: tl.constexpr,
+) -> None:
     index = tl.program_id(0) * block + tl.arange(0, block)
+    if wide:
+        index = index.to(tl.int64)
     valid = index < n
     base = index
     row = tl.full((block,), 0, tl.int32)
@@ -51,9 +70,8 @@ def _apply_matrix(
     for column in range(dim):
         source = base
         for position in tl.static_range(len(bits)):
-            source = source | (
-                ((column >> (len(bits) - position - 1)) & 1) << bits[position]
-            )
+            value = ((column >> (len(bits) - position - 1)) & 1).to(index.dtype)
+            source = source | (value << bits[position])
         ar = load_state(state + 2 * source, valid)
         ai = load_state(state + 2 * source + 1, valid)
         mr = tl.load(matrix + 2 * (row * dim + column), mask=valid, other=0.0)
@@ -62,6 +80,126 @@ def _apply_matrix(
         imag += mr * ai + mi * ar
     tl.store(output + 2 * index, real, mask=valid)
     tl.store(output + 2 * index + 1, imag, mask=valid)
+
+
+@jit(do_not_specialize=["size", "first", "second"])
+def _apply_wide_small_matrix(
+    state: tl.tensor,
+    matrix: tl.tensor,
+    output: tl.tensor,
+    size: tl.tensor,
+    first: tl.tensor,
+    second: tl.tensor,
+    width: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
+    if width == 1:
+        _apply_matrix_entries(
+            state, matrix, output, size, (first,), 2, block, _load_state, True
+        )
+    else:
+        _apply_matrix_entries(
+            state, matrix, output, size, (first, second), 4, block, _load_state, True
+        )
+
+
+@jit
+def _mix_pair(
+    a_real: tl.tensor,
+    a_imag: tl.tensor,
+    b_real: tl.tensor,
+    b_imag: tl.tensor,
+    matrix: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
+    m00r, m00i = tl.load(matrix), tl.load(matrix + 1)
+    m01r, m01i = tl.load(matrix + 2), tl.load(matrix + 3)
+    m10r, m10i = tl.load(matrix + 4), tl.load(matrix + 5)
+    m11r, m11i = tl.load(matrix + 6), tl.load(matrix + 7)
+    return (
+        (m00r * a_real - m00i * a_imag) + (m01r * b_real - m01i * b_imag),
+        (m00r * a_imag + m00i * a_real) + (m01r * b_imag + m01i * b_real),
+        (m10r * a_real - m10i * a_imag) + (m11r * b_real - m11i * b_imag),
+        (m10r * a_imag + m10i * a_real) + (m11r * b_imag + m11i * b_real),
+    )
+
+
+@jit(do_not_specialize=["groups", "first_bit", "second_bit"])
+def _apply_two_local_matrices(
+    state: tl.tensor,
+    first: tl.tensor,
+    second: tl.tensor,
+    output: tl.tensor,
+    groups: tl.tensor,
+    first_bit: tl.tensor,
+    second_bit: tl.tensor,
+    block: tl.constexpr,
+    use_int64: tl.constexpr,
+) -> None:
+    program = tl.program_id(0)
+    if use_int64:
+        program = program.to(tl.int64)
+    group = program * block + tl.arange(0, block)
+    valid = group < groups
+    bits = (tl.minimum(first_bit, second_bit), tl.maximum(first_bit, second_bit))
+    index00 = group
+    for position in tl.static_range(2):
+        bit = bits[position]
+        lower = index00 & ((1 << bit) - 1)
+        index00 = ((index00 - lower) << 1) + lower
+    index01 = index00 | (1 << second_bit)
+    index10 = index00 | (1 << first_bit)
+    index11 = index10 | (1 << second_bit)
+
+    r00 = _load_state(state + 2 * index00, valid)
+    i00 = _load_state(state + 2 * index00 + 1, valid)
+    r01 = _load_state(state + 2 * index01, valid)
+    i01 = _load_state(state + 2 * index01 + 1, valid)
+    r10 = _load_state(state + 2 * index10, valid)
+    i10 = _load_state(state + 2 * index10 + 1, valid)
+    r11 = _load_state(state + 2 * index11, valid)
+    i11 = _load_state(state + 2 * index11 + 1, valid)
+
+    # Apply the first matrix on the first bit, then the second on the other bit.
+    r00, i00, r10, i10 = _mix_pair(r00, i00, r10, i10, first)
+    r01, i01, r11, i11 = _mix_pair(r01, i01, r11, i11, first)
+    r00, i00, r01, i01 = _mix_pair(r00, i00, r01, i01, second)
+    r10, i10, r11, i11 = _mix_pair(r10, i10, r11, i11, second)
+
+    tl.store(output + 2 * index00, r00, mask=valid)
+    tl.store(output + 2 * index00 + 1, i00, mask=valid)
+    tl.store(output + 2 * index01, r01, mask=valid)
+    tl.store(output + 2 * index01 + 1, i01, mask=valid)
+    tl.store(output + 2 * index10, r10, mask=valid)
+    tl.store(output + 2 * index10 + 1, i10, mask=valid)
+    tl.store(output + 2 * index11, r11, mask=valid)
+    tl.store(output + 2 * index11 + 1, i11, mask=valid)
+
+
+def launch_two_local_matrices(
+    state: torch.Tensor,
+    first: torch.Tensor,
+    second: torch.Tensor,
+    first_qubit: int,
+    second_qubit: int,
+) -> torch.Tensor:
+    """Apply two single-qubit matrices to disjoint qubits in one CUDA kernel."""
+
+    output = torch.empty_like(state)
+    n_qubits = state.numel().bit_length() - 1
+    groups = state.numel() // 4
+    block = 256
+    _apply_two_local_matrices[(triton.cdiv(groups, block),)](
+        torch.view_as_real(state),
+        torch.view_as_real(first),
+        torch.view_as_real(second),
+        torch.view_as_real(output),
+        groups=groups,
+        first_bit=n_qubits - first_qubit - 1,
+        second_bit=n_qubits - second_qubit - 1,
+        block=block,
+        use_int64=state.numel() > 2**30,
+    )
+    return output
 
 
 @jit
@@ -141,6 +279,41 @@ def launch_matrix(
 ) -> torch.Tensor:
     output = torch.empty_like(state)
     n_qubits = state.numel().bit_length() - 1
+    if (
+        state.is_cuda
+        and state.dtype == torch.complex64
+        and len(qubits) in (1, 2)
+        and not _apply_matrix.pre_run_hooks
+    ):
+        from .tiles.small import _apply_small_matrix
+
+        bits = tuple(n_qubits - wire - 1 for wire in qubits)
+        if len(bits) == 2 and min(bits) >= 3:
+            from .tiles.grouped import apply_grouped_matrix
+
+            groups = state.numel() // 4
+            apply_grouped_matrix[(triton.cdiv(groups, 128),)](
+                state.view(torch.uint64),
+                torch.view_as_real(matrix),
+                output.view(torch.uint64),
+                groups,
+                *bits,
+                block=128,
+                wide=n_qubits > 30,
+            )
+            return output
+        kernel = _apply_wide_small_matrix if n_qubits > 30 else _apply_small_matrix
+        kernel[(triton.cdiv(state.numel(), 128),)](
+            torch.view_as_real(state),
+            torch.view_as_real(matrix),
+            torch.view_as_real(output),
+            state.numel(),
+            bits[0],
+            bits[1] if len(bits) == 2 else 0,
+            width=len(bits),
+            block=128,
+        )
+        return output
     _apply_matrix[(triton.cdiv(state.numel(), 128),)](
         torch.view_as_real(state),
         torch.view_as_real(matrix),

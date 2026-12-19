@@ -1,0 +1,367 @@
+"""Joint rank-local transposes using disjoint final-destination sectors."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import torch
+import torch.distributed as dist
+
+from ...environment import get_bool
+
+if TYPE_CHECKING:
+    from ctypes import c_void_p
+
+    from flagquantum.simulation.statevector.triton.sharding import Batch
+
+    from ...forward_sweep import _ShardedForwardSweep
+    from ...layout import StatevectorLayoutSwap
+
+
+_MIN_PIPELINE_ELEMENTS = 1 << 25
+
+
+@dataclass(frozen=True)
+class _Fusion:
+    function: c_void_p
+    indices: tuple[int, ...]
+    order: tuple[int, ...]
+    flip: int
+
+
+def _consumer(
+    sweep: _ShardedForwardSweep,
+    swaps: tuple[StatevectorLayoutSwap, ...],
+    sectors: list[tuple[int, tuple[int | slice, ...]]],
+    local: int,
+) -> _Fusion | None:
+    state = sweep.shard_state.amplitudes
+    width = len(swaps)
+    size = state.numel() >> width
+    if (
+        width not in (2, 3)
+        or size % 128
+        or local > 30
+        or state.dtype != torch.complex64
+        or state.device.type != "cuda"
+        or not sweep.local_compilation
+        or torch.is_grad_enabled()
+        or sweep.layout_send_buffer is None
+        or sweep.layout_receive_buffer is None
+        or not sweep._local_1q.accelerated
+        or any(
+            t.data_ptr() % 16
+            for t in (state, sweep.layout_receive_buffer, sweep.layout_send_buffer)
+        )
+    ):
+        return None
+    start = swaps[0].before_instruction
+    gates = sweep.ir.instructions
+    incoming = sorted(swaps, key=lambda x: x.local_physical_qubit)
+    wires = tuple(x.sharded_logical_qubit for x in incoming)
+    indices = {}
+    for i in range(start, start + width):
+        if i >= len(gates) or (i > start and i in sweep.swaps_before):
+            return None
+        g = gates[i]
+        m = sweep.matrices[i]
+        if (
+            len(g.wires) != 1
+            or g.metadata
+            or g.matrix is not None
+            or m.shape != (2, 2)
+            or m.device != state.device
+            or m.dtype != state.dtype
+            or not m.is_contiguous()
+            or m.data_ptr() % 16
+        ):
+            return None
+        indices[g.wires[0]] = i
+    if indices.keys() != set(wires):
+        return None
+    end = start + width
+    fan = gates[end : end + width]
+    # Without the fan, consuming rotations here can split a longer local
+    # tile. Leave that region intact for the normal shard partitioner.
+    if not (
+        len(fan) == width
+        and sweep._local_cx.accelerated
+        and all(
+            g.name == "cx"
+            and not g.metadata
+            and g.matrix is None
+            and end + j not in sweep.swaps_before
+            for j, g in enumerate(fan)
+        )
+        and {g.wires[0] for g in fan} == set(wires)
+        and len({g.wires[1] for g in fan}) == 1
+    ):
+        return None
+    target = sweep.persistent_mapping[fan[0].wires[1]]
+    if not width <= target < local:
+        return None
+    flip = 1 << (local - 1 - target)
+    from flagquantum.simulation.statevector.triton.sharding import resolve_shard_kernel
+
+    fn = resolve_shard_kernel(
+        state.device,
+        "shard-joint2" if width == 2 else "shard-joint3",
+        sweep.shard_functions,
+    )
+    if fn is None:
+        return None
+    # Peer bits become local bits in physical order, independent of send order.
+    order = tuple(
+        sum(
+            ((rank >> (sweep.ir.n_wires - 1 - x.sharded_physical_qubit)) & 1)
+            << (width - 1 - j)
+            for j, x in enumerate(incoming)
+        )
+        for rank in (sweep.rank, *(p for p, _ in sectors))
+    )
+    return _Fusion(fn, tuple(indices[w] for w in wires), order, flip)
+
+
+@dataclass(frozen=True)
+class JointExchange:
+    swaps: tuple[StatevectorLayoutSwap, ...]
+    shape: tuple[int, ...]
+    # Group-relative destination, source/destination index in the local shard.
+    sectors: tuple[tuple[int, tuple[slice | int, ...]], ...]
+    sent: int
+    direct: bool
+    fusion: _Fusion | None = None
+    first_half: int | None = None
+    sector_patterns: int = 0
+    position_bits: tuple[int, ...] = ()
+
+    @property
+    def consumed(self) -> int:
+        return 2 * len(self.swaps) if self.fusion else 0
+
+    @property
+    def parts(self) -> int:
+        return len(self.sectors)
+
+    def submit(
+        self,
+        sweep: _ShardedForwardSweep,
+        *,
+        batch: Batch | None = None,
+        stream: int = 0,
+    ) -> bool:
+        state = sweep.shard_state.amplitudes
+        blocks = state.view(self.shape)
+        group = sweep.process_group
+        # A pipelined schedule always has two waves. All peers use the
+        # same wave boundaries, even on a replay or artifact cache miss.
+        capacity = (self.parts + 1) // 2
+        # Each split sector occupies one power-of-two slot. The unsent
+        # sector has no peer, so leave the last slot unused in both waves.
+        slots_per_buffer = 1 << (capacity - 1).bit_length()
+        assert (
+            sweep.layout_send_buffer is not None
+            and sweep.layout_receive_buffer is not None
+        )
+        send = sweep.layout_send_buffer.view(slots_per_buffer, -1)[:capacity]
+        recv = sweep.layout_receive_buffer.view(slots_per_buffer, -1)[:capacity]
+        # Contiguous sectors need no packing. Both half-shard buffers
+        # can receive, so all peers fit in a single grouped submission.
+        fusion = self.fusion
+        direct = self.direct
+        slots = (*recv.unbind(), *send.unbind()) if direct else recv.unbind()
+        for start in range(0, self.parts, len(slots)):
+            ops: list[dist.P2POp] = []
+            targets = []
+            wave = self.sectors[start : start + len(slots)]
+            packed = False
+            if not direct and self.position_bits and state.device.type == "cuda":
+                from flagquantum.simulation.statevector.triton.sharding import (
+                    move_joint_sectors,
+                )
+
+                # When the highest bit is free, each wave is a complete
+                # exchange on one half. Offset the base for the second wave.
+                region = state
+                if self.parts == 2 * ((1 << len(self.swaps)) - 1):
+                    region = state.chunk(2, dim=1)[int(bool(start))]
+                count = len(wave)
+                patterns = (self.sector_patterns >> (3 * start)) & (
+                    (1 << (3 * count)) - 1
+                )
+                packed = move_joint_sectors(
+                    region,
+                    send[:count].view(-1),
+                    count=count,
+                    patterns=patterns,
+                    positions=self.position_bits,
+                    pack=True,
+                    cache=getattr(sweep, "shard_functions", None),
+                )
+            for j, (peer, selector) in enumerate(wave):
+                if group is not None:
+                    peer = dist.get_global_rank(group, peer)
+                view = blocks[selector]
+                if direct:
+                    source = view.view(-1)
+                else:
+                    source = send[j]
+                    if not packed:
+                        source.view_as(view).copy_(view)
+                dst = slots[fusion.order[j + 1] if fusion else j]
+                ops.extend(
+                    (
+                        dist.P2POp(dist.isend, source, peer, group),
+                        dist.P2POp(dist.irecv, dst, peer, group),
+                    )
+                )
+                if not fusion:
+                    targets.append((view, dst))
+            works = dist.batch_isend_irecv(ops)
+            if start and batch is not None:
+                assert self.first_half is not None
+                halves = state.chunk(2, dim=1)
+                batch.submit_half(halves[self.first_half], stream)
+            if fusion:
+                # Only the unsent sector needs a copy, independent of NCCL.
+                keep = fusion.order[0]
+                slots[keep].copy_(state.view(len(slots), -1)[keep])
+            for work in works:
+                work.wait()
+            if fusion:
+                from dataclasses import replace
+
+                from flagquantum.simulation.statevector.triton.sharding import (
+                    receive_joint,
+                )
+
+                receive_joint(
+                    fusion.function,
+                    state,
+                    recv,
+                    send,
+                    tuple(sweep.matrices[i] for i in fusion.indices),
+                    fusion.flip,
+                )
+                sweep.kernel_dispatch_evidence.record(
+                    replace(sweep._local_1q, feature="joint_rotations_cx")
+                )
+            else:
+                unpacked = False
+                if packed:
+                    unpacked = move_joint_sectors(
+                        region,
+                        recv[:count].view(-1),
+                        count=count,
+                        patterns=patterns,
+                        positions=self.position_bits,
+                        pack=False,
+                        cache=getattr(sweep, "shard_functions", None),
+                    )
+                if not unpacked:
+                    for view, incoming in targets:
+                        view.copy_(incoming.view_as(view))
+        if batch is not None:
+            assert self.first_half is not None
+            batch.submit_half(halves[1 - self.first_half], stream)
+            if sweep.exchange_workspace is not None:
+                sweep.exchange_workspace.pipeline_prefetch_count += 1
+                sweep.exchange_workspace.pipelined_gate_count += 1
+        mapping = sweep.persistent_mapping
+        for swap in self.swaps:
+            a, b = swap.local_logical_qubit, swap.sharded_logical_qubit
+            mapping[a], mapping[b] = mapping[b], mapping[a]
+        sweep.communication_count += self.parts
+        sweep.communication_bytes += self.sent
+        sweep.peak_scratch = max(
+            sweep.peak_scratch, 2 * state.numel() * state.element_size()
+        )
+        return fusion is not None
+
+
+def bind_joint(
+    sweep: _ShardedForwardSweep,
+    swaps: tuple[StatevectorLayoutSwap, ...],
+    *,
+    fuse: bool = False,
+) -> JointExchange | None:
+    """Each non-self bit pattern has one peer, paired by the same XOR mask."""
+    state = sweep.shard_state.amplitudes
+    n = sweep.ir.n_wires
+    local = n - sweep.plan.rank_address_bits
+    width = len(swaps)
+    if (
+        not 2 <= width <= sweep.plan.rank_address_bits
+        or state.shape[0] != 1
+        or not state.is_contiguous()
+        or len({x.local_physical_qubit for x in swaps}) != width
+        or len({x.sharded_physical_qubit for x in swaps}) != width
+    ):
+        return None
+    axes = sorted(
+        (x.local_physical_qubit, n - 1 - x.sharded_physical_qubit) for x in swaps
+    )
+    # Each selected qubit becomes an index axis. Adjacent unselected
+    # dimensions stay collapsed, even for 30-bit shards.
+    dims: list[int] = []
+    prev = -1
+    for wire, _ in axes:
+        dims.extend((1 << (wire - prev - 1), 2))
+        prev = wire
+    dims.append(1 << (local - prev - 1))
+    sectors = []
+    for pattern in range(1, 1 << width):
+        peer = sweep.rank
+        for i, (_, bit) in enumerate(axes):
+            peer ^= ((pattern >> i) & 1) << bit
+        selector: list[int | slice] = [slice(None)] * len(dims)
+        for i, (_, bit) in enumerate(axes):
+            selector[2 * i + 1] = (peer >> bit) & 1
+        sectors.append((peer, tuple(selector)))
+    direct = all(wire == i for i, (wire, _) in enumerate(axes))
+    shape = tuple(dims)
+    sent = len(sectors) * (state.numel() >> width) * state.element_size()
+    fusion = _consumer(sweep, swaps, sectors, local) if direct and fuse else None
+    first_half = None
+    if (
+        not direct
+        and state.numel() >= _MIN_PIPELINE_ELEMENTS
+        and get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+    ):
+        if axes[0][0] == 0:
+            # Pattern bit zero flips the high local bit. Exchange the
+            # opposite half first (all peers with odd XOR patterns).
+            first_half = 1 - ((sweep.rank >> axes[0][1]) & 1)
+            sectors = sectors[::2] + sectors[1::2]
+        else:
+            # Both halves talk to every peer. Split the first free axis
+            # so each wave still fits in the existing half-shard buffers.
+            first_half = 0
+            middle = shape[0] // 2
+            sectors = [
+                (peer, (part, *selector[1:]))
+                for part in (slice(0, middle), slice(middle, None))
+                for peer, selector in sectors
+            ]
+    position_bits = tuple(local - 1 - wire for wire, _ in axes)
+    rank_position_bits = tuple(bit for _, bit in axes)
+    sector_patterns = sum(
+        sum(
+            ((peer >> position) & 1) << i
+            for i, position in enumerate(rank_position_bits)
+        )
+        << (3 * i)
+        for i, (peer, _) in enumerate(sectors)
+    )
+    return JointExchange(
+        swaps,
+        shape,
+        tuple(sectors),
+        sent,
+        direct,
+        fusion,
+        first_half,
+        sector_patterns,
+        position_bits if get_bool("FQ_STATEVECTOR_SECTOR_COPY", True) else (),
+    )

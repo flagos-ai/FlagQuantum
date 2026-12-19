@@ -7,10 +7,6 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ...core.classical.control import instruction_condition_clauses
 from ...errors import ValidationError
-from ..registers.lookup.unary_iteration import (
-    append_unary_iteration,
-    unary_iteration_workspace,
-)
 from .deferred_operations import (
     lower_deferred_operations,
     lower_majorana_to_gates,
@@ -41,6 +37,11 @@ def supports_dynamic_select(instruction: Instruction) -> bool:
 
 def unary_select_ir(instruction: Instruction) -> CircuitIR:
     """Build the measurement-assisted decomposition in operand order."""
+    from ..registers.lookup.unary_iteration import (
+        append_unary_iteration,
+        unary_iteration_workspace,
+    )
+
     if not supports_dynamic_select(instruction):
         raise ValidationError("Expected a structured SELECT with at most one control.")
     params = instruction.params

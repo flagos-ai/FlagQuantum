@@ -166,11 +166,24 @@ def _normalize_profile(value: str | None) -> str:
     return profile
 
 
-def _auto_profile(env: Mapping[str, str] | None = None) -> str:
+def _auto_profile(env: Mapping[str, str | None] | None = None) -> str:
     world_size = env_int("WORLD_SIZE", 1, env=env)
     if world_size > 1 or (dist.is_available() and dist.is_initialized()):
         return "production"
     return "development"
+
+
+def _replay_world_size(*, admitted_cuda: bool) -> int:
+    """Avoid building the policy and its diagnostics for an unconfigured process."""
+    if (
+        admitted_cuda
+        and "WORLD_SIZE" not in os.environ
+        and _LOCAL_WORLD_SIZE_ENV not in os.environ
+        and _PROFILE_ENV not in os.environ
+        and not (dist.is_available() and dist.is_initialized())
+    ):
+        return 1
+    return resolve_distributed_backend_policy().effective_world_size
 
 
 _LOCAL_REPLAY: ContextVar[bool] = ContextVar("local_replay", default=False)
@@ -201,15 +214,24 @@ def resolve_distributed_backend_policy(
             _LOCAL_WORLD_SIZE_ENV: "1",
             _PROFILE_ENV: "development",
         }
-    requested = _normalize_profile(profile or _env(_PROFILE_ENV, env))
-    resolved_profile = _auto_profile(env) if requested == "auto" else requested
+    # Keep one consistent snapshot per call, including the evidence fields.
+    profile_text = profile or _env(_PROFILE_ENV, env)
+    requested = _normalize_profile(profile_text)
+    snapshot = {
+        _PROFILE_ENV: profile_text,
+        _JAX_BACKEND_ENV: _env(_JAX_BACKEND_ENV, env),
+        _TORCH_BACKEND_ENV: _env(_TORCH_BACKEND_ENV, env),
+        _LOCAL_WORLD_SIZE_ENV: _env(_LOCAL_WORLD_SIZE_ENV, env),
+        "WORLD_SIZE": _env("WORLD_SIZE", env),
+    }
+    resolved_profile = _auto_profile(snapshot) if requested == "auto" else requested
     local_world_size = max(
         1,
-        first_env_int(_LOCAL_WORLD_SIZE_ENV, "WORLD_SIZE", default=1, env=env),
+        first_env_int(_LOCAL_WORLD_SIZE_ENV, "WORLD_SIZE", default=1, env=snapshot),
     )
 
-    jax_override = _env(_JAX_BACKEND_ENV, env)
-    torch_override = _env(_TORCH_BACKEND_ENV, env)
+    jax_override = snapshot[_JAX_BACKEND_ENV]
+    torch_override = snapshot[_TORCH_BACKEND_ENV]
     if resolved_profile == "development":
         jax_backend = jax_override or "pmap_local_cpu"
         torch_backend = torch_override or "local_tensor"
@@ -228,13 +250,7 @@ def resolve_distributed_backend_policy(
         local_world_size=local_world_size,
         requires_torchrun=requires_torchrun,
         requires_gpu=requires_gpu,
-        source={
-            _PROFILE_ENV: profile or _env(_PROFILE_ENV, env),
-            _JAX_BACKEND_ENV: jax_override,
-            _TORCH_BACKEND_ENV: torch_override,
-            _LOCAL_WORLD_SIZE_ENV: _env(_LOCAL_WORLD_SIZE_ENV, env),
-            "WORLD_SIZE": _env("WORLD_SIZE", env),
-        },
+        source=snapshot,
     )
 
 

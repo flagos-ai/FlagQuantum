@@ -10,9 +10,9 @@ from typing import TypedDict
 
 import torch
 
-from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
+from flagquantum.core.ir.circuit import MeasurementNode
 from flagquantum.runtime.measurements import execute_measurements
-from flagquantum.runtime.planner.synthesis import CheckedExecution
+from flagquantum.runtime.planner.synthesis import CheckedExecution, _ValidatedProgram
 from flagquantum.runtime.results import ExecutionResult
 from flagquantum.runtime.results.adapters import native_mps
 
@@ -194,7 +194,7 @@ def _validate_registers(
 
 def _sparse_probabilities(
     checked: CheckedExecution,
-    program: CircuitIR,
+    validated: _ValidatedProgram,
     *,
     registers: Sequence[str],
     max_support: int,
@@ -211,11 +211,15 @@ def _sparse_probabilities(
     for name, limit in (("max_support", max_support), ("max_keys", max_keys)):
         if type(limit) is not int or limit < 1:
             raise ValueError(f"{name} must be a positive Python integer")
+    program = validated.circuit
     plan = checked.plan
-    if plan.state_mode != "statevector" or plan.device not in ("cpu", "cuda:0"):
+    if plan.state_mode != "statevector" or validated.device not in ("cpu", "cuda:0"):
         raise ValueError("sparse readout requires a CPU or CUDA statevector plan")
     indices = uniform_permutation_indices(
-        program.instructions, program.n_wires, torch.device(plan.device), max_support
+        program.instructions,
+        program.n_wires,
+        torch.device(validated.device),
+        max_support,
     )
     amplitudes = None
     if indices is None:
@@ -224,11 +228,11 @@ def _sparse_probabilities(
         indices, amplitudes = sparse_state(
             program.instructions,
             program.n_wires,
-            torch.device(plan.device),
-            torch.complex64 if plan.precision == "complex64" else torch.complex128,
+            torch.device(validated.device),
+            torch.complex64 if validated.precision == "complex64" else torch.complex128,
             max_support,
         )
-    if str(indices.device) != plan.device:
+    if str(indices.device) != validated.device:
         raise ValueError("support device differs from the checked plan")
     groups = tuple(
         tuple(program.n_wires - 1 - w for w in mapping[name]) for name in registers
@@ -264,7 +268,7 @@ def _sparse_probabilities(
             values[key] = values.get(key, 0.0) + (
                 1 / count if weights is None else weights[position]
             )
-    tolerance = 1e-5 if plan.precision == "complex64" else 1e-10
+    tolerance = 1e-5 if validated.precision == "complex64" else 1e-10
     if not math.isclose(math.fsum(values.values()), 1.0, abs_tol=tolerance, rel_tol=0):
         raise ValueError("sparse state is not normalized")
     return Distribution(
@@ -284,7 +288,7 @@ def _sparse_probabilities(
 
 def _prefer_sparse(
     checked: CheckedExecution,
-    program: CircuitIR,
+    validated: _ValidatedProgram,
     registers: Sequence[str],
     *,
     max_dense_bytes: int,
@@ -302,12 +306,13 @@ def _prefer_sparse(
     ):
         if type(limit) is not int or limit < 1:
             raise ValueError(f"{name} must be a positive Python integer")
+    program = validated.circuit
     plan = checked.plan
     if plan.state_mode != "statevector":
         raise ValueError("automatic readout requires a statevector plan")
     bound = (
         support_bound(program.instructions, program.n_wires)
-        if plan.device in ("cpu", "cuda:0")
+        if validated.device in ("cpu", "cuda:0")
         else None
     )
     bits = sum(len(checked.registers[name]) for name in registers)

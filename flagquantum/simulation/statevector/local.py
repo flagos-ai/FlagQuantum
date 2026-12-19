@@ -170,17 +170,11 @@ def _cx_sequence_masks(
     key = (step.controls, step.targets, str(device))
     cached = circuit._statevector_cx_masks.get(key)
     if cached is None:
-        controls = torch.tensor(
-            [1 << (circuit.n_qubits - 1 - wire) for wire in step.controls],
-            dtype=torch.int64,
-            device=device,
+        from .cx_sequence_dispatch import _build_cx_sequence_masks
+
+        cached = _build_cx_sequence_masks(
+            step.controls, step.targets, n_qubits=circuit.n_qubits, device=device
         )
-        targets = torch.tensor(
-            [1 << (circuit.n_qubits - 1 - wire) for wire in step.targets],
-            dtype=torch.int64,
-            device=device,
-        )
-        cached = (controls, targets, controls.flip(0), targets.flip(0))
         circuit._statevector_cx_masks[key] = cached
     return cached
 
