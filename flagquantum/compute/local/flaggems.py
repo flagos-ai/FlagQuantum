@@ -18,6 +18,8 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
+from flagquantum.runtime._env import env_positive_float
+
 from .registry import get_platform_runtime
 
 # A probe answers "can this optional backend be used here?" and reports
@@ -436,7 +438,7 @@ def flaggems_availability(
             available=False,
             reason="flag_gems is not importable",
         )
-    timeout = float(os.environ.get("FQ_FLAGGEMS_PROBE_TIMEOUT_SECONDS", "10"))
+    timeout = env_positive_float("FQ_FLAGGEMS_PROBE_TIMEOUT_SECONDS", 10.0)
     availability = _probe_flaggems_in_subprocess(timeout)
     if not include_registered_keys and availability.available:
         return OperatorBackendAvailability(

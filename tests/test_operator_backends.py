@@ -11,7 +11,9 @@ import torch
 
 import flagquantum as fq
 import flagquantum.runtime as fqr
+from flagquantum.compute.local import flaggems as flaggems_module
 from flagquantum.compute.local.flaggems import (
+    flaggems_availability,
     flaggems_preflight,
     operator_backend,
     plan_operator_replacements,
@@ -78,6 +80,28 @@ def test_flaggems_preflight_reports_unavailable_without_importable_module(monkey
     assert report["availability"]["available"] is False
     assert "mm" in report["replacement_plan"]["catalog_safe_ops"]
     assert "einsum" in report["replacement_plan"]["experimental_ops"]
+
+
+@pytest.mark.parametrize("timeout", ["not-a-float", "nan", "inf", "0", "-1"])
+def test_flaggems_availability_rejects_invalid_probe_timeout_before_subprocess(
+    monkeypatch: pytest.MonkeyPatch, timeout: str
+) -> None:
+    monkeypatch.delitem(sys.modules, "flag_gems", raising=False)
+    monkeypatch.setattr(
+        flaggems_module.importlib.util, "find_spec", lambda name: object()
+    )
+    monkeypatch.setenv("FQ_FLAGGEMS_PROBE_TIMEOUT_SECONDS", timeout)
+    monkeypatch.setattr(
+        flaggems_module,
+        "_probe_flaggems_in_subprocess",
+        lambda seconds: pytest.fail("invalid timeout must stop before probing"),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="FQ_FLAGGEMS_PROBE_TIMEOUT_SECONDS must be positive and finite",
+    ):
+        flaggems_availability()
 
 
 def test_flaggems_preflight_uses_static_catalog_before_registered_keys(monkeypatch):

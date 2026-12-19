@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 import math
-import os
 import time
 from collections.abc import Callable, Sequence
 
@@ -12,14 +11,11 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.runtime._env import env_positive_float
 
 
 def _p2p_timeout() -> datetime.timedelta:
-    seconds = float(os.environ.get("FLAGQUANTUM_MPS_P2P_TIMEOUT_SECONDS", "120"))
-    if not math.isfinite(seconds) or seconds <= 0:
-        raise ValueError(
-            "FLAGQUANTUM_MPS_P2P_TIMEOUT_SECONDS must be positive and finite"
-        )
+    seconds = env_positive_float("FLAGQUANTUM_MPS_P2P_TIMEOUT_SECONDS", 120.0)
     return datetime.timedelta(seconds=seconds)
 
 
