@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import math
-import os
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
 from numbers import Real
 from typing import Any, TypedDict
 
@@ -23,6 +21,7 @@ from flagquantum.runtime.distributed import placement as _placement
 from .records import MPSReverseContractError
 from .state import RankOwnedMPSState
 from .transport import (
+    _p2p_timeout,
     _recv_tensor_batch_p2p,
     _recv_tensor_p2p,
     _recv_tensor_static_p2p,
@@ -134,9 +133,7 @@ def finish_reverse_layer_halo_prefetch(
     """Wait for a prefetched boundary layer and join its CUDA stream."""
     if prefetch is None:
         return 0.0
-    timeout = timedelta(
-        seconds=float(os.environ.get("FLAGQUANTUM_MPS_P2P_TIMEOUT_SECONDS", "120"))
-    )
+    timeout = _p2p_timeout()
     started = time.perf_counter()
     with record_function("flagquantum::mps::p2p_layer_prefetch_wait"):
         for request in prefetch.requests:

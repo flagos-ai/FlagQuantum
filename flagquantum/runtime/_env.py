@@ -1,7 +1,8 @@
-"""Shared parsing for integer environment variables."""
+"""Shared parsing for environment variables."""
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from typing import overload
@@ -30,6 +31,26 @@ def env_int(name: str, default: int = 0, *, env: _Env | None = None) -> int:
 
     value = optional_env_int(name, env=env)
     return int(default) if value is None else value
+
+
+def env_positive_float(name: str, default: float, *, env: _Env | None = None) -> float:
+    """Parse a positive finite float, using ``default`` only when it is unset."""
+
+    raw = _environment(env).get(name)
+    if raw is None or not str(raw).strip():
+        value = float(default)
+        source: object = default
+    else:
+        source = raw
+        try:
+            value = float(str(raw).strip())
+        except ValueError as exc:
+            raise ValueError(
+                f"{name} must be positive and finite, got {raw!r}"
+            ) from exc
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{name} must be positive and finite, got {source!r}")
+    return value
 
 
 @overload

@@ -4,7 +4,7 @@ from contextlib import nullcontext
 import pytest
 import torch
 
-from flagquantum.runtime.executors.mps import transport
+from flagquantum.runtime.executors.mps import reverse_transport, transport
 
 pytestmark = pytest.mark.unit
 
@@ -60,6 +60,16 @@ def test_mps_p2p_rejects_invalid_timeout(
     monkeypatch: pytest.MonkeyPatch, seconds: str
 ) -> None:
     monkeypatch.setenv("FLAGQUANTUM_MPS_P2P_TIMEOUT_SECONDS", seconds)
+    prefetch = reverse_transport.ReverseLayerHaloPrefetch(
+        requests=(),
+        buffers=(),
+        received={},
+        stream=None,
+        message_count=0,
+        payload_bytes=0,
+        intra_node_payload_bytes=0,
+        inter_node_payload_bytes=0,
+    )
     with pytest.raises(ValueError, match="must be positive and finite"):
         transport._p2p_timeout()
     with pytest.raises(ValueError, match="must be positive and finite"):
@@ -69,6 +79,8 @@ def test_mps_p2p_rejects_invalid_timeout(
             diagnostic="invalid configuration",
             overlap_work=lambda: pytest.fail("invalid timeout must stop before work"),
         )
+    with pytest.raises(ValueError, match="must be positive and finite"):
+        reverse_transport.finish_reverse_layer_halo_prefetch(prefetch)
 
 
 class _TimedOutWork:
