@@ -450,3 +450,26 @@ and final selection. Compare Python with the transfer-inclusive Triton time
 for host paths. CUDA event timings compare reductions on resident tensors
 only. Omit `--cuda` to measure Python scoring and host packing alone.
 Packing alone can exceed Python scoring time. No automatic crossover is assumed.
+
+## Experimental device-generated multistart search
+
+For small binary networks, generate and rank the candidate paths on CUDA.
+
+```python
+steps = plan.device_multistart_path(device=torch.device("cuda:0"), repeats=128, seed=0)
+```
+
+This requires PyTorch with CUDA and Triton. It accepts 1 to 32 nodes and up
+to 56 distinct labels of dimension one or two, with no repeated label within
+a node. These bounds limit the dense pair table and keep all sums in int64.
+The search transfers network membership once, uses a private device generator
+and ranks the greedy baseline plus the requested trials. Each random step
+samples the best four eligible pairs with the same squared-uniform bias as
+the host. Python and CUDA random streams differ, so winners can differ.
+Only the winning pair indices and score return to the host, where replay
+builds ordinary contraction steps and checks the score.
+
+The CUDA benchmark above also compares complete searches on a 3 by 4 grid,
+including candidate generation and host replay. It alternates execution
+order after warmup, reports both winners' scores and excludes tensor execution.
+Both variants use Triton scoring and bypass the multistart result cache.

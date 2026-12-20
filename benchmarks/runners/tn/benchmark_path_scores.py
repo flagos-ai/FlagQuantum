@@ -11,7 +11,11 @@ from typing import Any
 
 import torch
 
-from flagquantum.simulation.tensor_network.models import PairContractionStep
+from flagquantum.simulation.tensor_network.models import (
+    PairContractionStep,
+    TensorNetworkContractionPlan,
+    TensorNetworkNode,
+)
 from flagquantum.simulation.tensor_network.path_search import (
     _pack_path_metrics,
     _path_score,
@@ -44,7 +48,60 @@ def main() -> None:
     if min(args.paths, args.steps, args.repeats) < 1:
         parser.error("paths, steps and repeats must be positive")
     widths = (args.cost_bits,) if args.cost_bits else (30, 40)
-    print(json.dumps([_benchmark(args, bits) for bits in widths], indent=2))
+    reports = [_benchmark(args, bits) for bits in widths]
+    if args.cuda:
+        reports.append(_search_benchmark(min(7, args.repeats)))
+    print(json.dumps(reports, indent=2))
+
+
+def _search_benchmark(samples: int) -> dict[str, Any]:
+    """Compare uncached host-generated and device-generated trials on a 3x4 grid."""
+    terms: list[list[int]] = [[] for _ in range(12)]
+    label = 0
+    for i in range(12):
+        for j in (i + 1, i + 4):
+            if j >= 12 or (j == i + 1 and j % 4 == 0):
+                continue
+            terms[i].append(label)
+            terms[j].append(label)
+            label += 1
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.empty((2,) * len(term), device="meta"), tuple(term), str(i)
+        )
+        for i, term in enumerate(terms)
+    )
+    plan = TensorNetworkContractionPlan(12, 1, nodes, (), ())
+    device = torch.device("cuda")
+
+    def host() -> tuple[PairContractionStep, ...]:
+        return plan.quality_multistart_path(repeats=128, triton_device=device)
+
+    def generated() -> tuple[PairContractionStep, ...]:
+        return plan.device_multistart_path(repeats=128, device=device)
+
+    host_score, device_score = _path_score(host()), _path_score(generated())
+    if device_score > _path_score(plan.quality_greedy_path()):
+        raise RuntimeError("device search lost the greedy baseline")
+    times: dict[str, list[float]] = {"host_generated": [], "device_generated": []}
+    for i in range(samples):
+        order = (host, generated) if i % 2 == 0 else (generated, host)
+        for run in order:
+            start = time.perf_counter_ns()
+            run()
+            times["host_generated" if run is host else "device_generated"].append(
+                (time.perf_counter_ns() - start) / 1e6
+            )
+    return dict(
+        network="3x4 binary grid",
+        trials=129,
+        samples=samples,
+        host_score=host_score,
+        device_score=device_score,
+        search_median_ms={
+            name: statistics.median(values) for name, values in times.items()
+        },
+    )
 
 
 def _benchmark(args: argparse.Namespace, bits: int) -> dict[str, Any]:

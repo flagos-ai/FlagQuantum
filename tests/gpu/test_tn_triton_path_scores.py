@@ -55,3 +55,42 @@ def test_compact_input_is_widened_before_accumulation(width: int) -> None:
     assert (
         scores.tolist() == [[value if width else 0, width * value, width * value]] * 3
     )
+
+
+def test_device_search_crosses_batch_boundary_and_matches_draws() -> None:
+    from flagquantum.simulation.tensor_network.device_search import (
+        _generate,
+        _incidence,
+        _winner,
+    )
+    from flagquantum.simulation.tensor_network.path_search import _contract_nodes_greedy
+
+    device = torch.device("cuda")
+    labels = ((1, 2), (1, 3), (2, 4), (3, 4), (4, 5), (5, 6), (7, 8))
+    nodes = tuple(
+        TensorNetworkNode(torch.empty(2, 2, device="meta"), term, str(i))
+        for i, term in enumerate(labels)
+    )
+    plan = TensorNetworkContractionPlan(8, 1, nodes, (6, 8), ())
+    rng = torch.Generator(device=device).manual_seed(17)
+    draws = torch.cat(
+        [
+            torch.zeros((1, 6), dtype=torch.float64),
+            *[
+                torch.rand(
+                    (n, 6), device=device, generator=rng, dtype=torch.float64
+                ).cpu()
+                for n in (128, 3)
+            ],
+        ]
+    )
+    pairs, metrics = _generate(
+        _incidence(nodes, plan.output_labels, torch.device("cpu")), draws
+    )
+    sizes, costs = metrics.unbind(1)
+    scores = torch.stack((sizes.amax(1), costs.sum(1), sizes.sum(1)), dim=1)
+    replay = pairs[_winner(scores).item()].tolist()
+    expected = _contract_nodes_greedy(
+        nodes, plan.output_labels, dry_run=True, replay_pairs=replay
+    )[1]
+    assert plan.device_multistart_path(device=device, repeats=131, seed=17) == expected

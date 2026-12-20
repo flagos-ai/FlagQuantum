@@ -246,6 +246,20 @@ class _TensorNetworkPathPlan:
             self.nodes, self.output_labels, repeats=repeats, triton_device=triton_device
         )
 
+    def device_multistart_path(
+        self, *, device: torch.device, repeats: int = 128, seed: int = 0
+    ) -> tuple[PairContractionStep, ...]:
+        """Search small binary networks with device-native random trials.
+
+        Requires CUDA and Triton. The device RNG differs from Python's RNG.
+        Only the selected path is reconstructed as host step records.
+        """
+        from .device_search import device_multistart_path
+
+        return device_multistart_path(
+            self.nodes, self.output_labels, device=device, repeats=repeats, seed=seed
+        )
+
     def quality_reconfigured_path(self) -> tuple[PairContractionStep, ...]:
         """Return a multi-start path with bounded exact subtree replacement."""
 

@@ -378,6 +378,7 @@ def _contract_nodes_greedy(
     objective: str = "balanced",
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
+    replay_pairs: Sequence[tuple[int, int]] | None = None,
 ) -> tuple[torch.Tensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -390,6 +391,7 @@ def _contract_nodes_greedy(
     objective: str = "balanced",
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
+    replay_pairs: Sequence[tuple[int, int]] | None = None,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -401,6 +403,7 @@ def _contract_nodes_greedy(
     objective: str = "balanced",
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
+    replay_pairs: Sequence[tuple[int, int]] | None = None,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]:
     if objective not in {"balanced", "memory", "quality", "treewidth"}:
         raise ValueError(
@@ -416,8 +419,14 @@ def _contract_nodes_greedy(
         beam_width=0,
     )
     cached_path = (
-        None if random_state is not None else _CONTRACTION_PATH_CACHE.get(path_key)
+        None
+        if random_state is not None or replay_pairs is not None
+        else _CONTRACTION_PATH_CACHE.get(path_key)
     )
+    if replay_pairs is not None and (
+        not dry_run or len(replay_pairs) != len(nodes) - 1
+    ):
+        raise ValueError("pair replay requires one pair per dry-run contraction")
     planned_path: list[tuple[int, int, tuple[int, ...]]] = []
     active: list[_Node] = list(nodes)
     final_outputs = set(output_labels)
@@ -452,8 +461,14 @@ def _contract_nodes_greedy(
     dims = _label_dims(active)
     counts = _label_counts(active)
     while len(active) > 1:
-        if cached_path is not None:
-            left_idx, right_idx, pair_outputs = cached_path[step_index]
+        if cached_path is not None or replay_pairs is not None:
+            if replay_pairs is not None:
+                left_idx, right_idx = replay_pairs[step_index]
+                if not 0 <= left_idx < right_idx < len(active):
+                    raise ValueError("invalid replay pair")
+            else:
+                assert cached_path is not None
+                left_idx, right_idx, _ = cached_path[step_index]
             cost, intermediate, expected_outputs, _ = _estimate_pair(
                 active[left_idx],
                 active[right_idx],
@@ -461,7 +476,11 @@ def _contract_nodes_greedy(
                 label_counts=counts,
                 final_outputs=final_outputs,
             )
-            if pair_outputs != expected_outputs:
+            pair_outputs = expected_outputs
+            if (
+                cached_path is not None
+                and cached_path[step_index][2] != expected_outputs
+            ):
                 raise RuntimeError("cached tensor-network contraction path is stale")
         else:
             left_idx, right_idx, cost, intermediate, pair_outputs = _choose_greedy_pair(
@@ -529,7 +548,7 @@ def _contract_nodes_greedy(
         _release_labels(counts, right.labels)
         _acquire_labels(counts, pair_outputs)
         step_index += 1
-    if cached_path is None and random_state is None:
+    if cached_path is None and random_state is None and replay_pairs is None:
         _CONTRACTION_PATH_CACHE[path_key] = tuple(planned_path)
     final = active[0]
     return _reorder_final_tensor(final, output_labels, dry_run=dry_run), tuple(steps)
