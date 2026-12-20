@@ -84,7 +84,7 @@ def execute_torch_distributed_mps_forward(
     """Execute adjacent-gate IR while retaining only rank-owned MPS sites.
 
     Set controlled_expansion consistently on all ranks to permit an exact
-    factorized CX/CZ update for fixed, capped, no-gradient programs. Other
+    factorized CX/CZ/RZZ update for fixed, capped, no-gradient programs. Other
     circuits retain the original split policy for the entire execution.
     """
 
@@ -297,6 +297,11 @@ def execute_torch_distributed_mps_forward(
             boundary = len(owners) == 2
             boundary_count += int(boundary)
             local_count += int(not boundary)
+            diagonal = None
+            if instruction.name == "rzz":
+                diagonal = instruction_matrix_for_mps(
+                    instruction, bsz=bsz, device=resolved_device, dtype=resolved_dtype
+                ).diagonal(dim1=-2, dim2=-1)
             for wire in wires:
                 if wire in state.local_tensors:
                     state.local_tensors[wire] = expand_controlled_site(
@@ -304,6 +309,7 @@ def execute_torch_distributed_mps_forward(
                         control=wire == wires[0],
                         left=wire == left,
                         gate=instruction.name,
+                        diagonal=diagonal,
                     )
             # Report each gate exactly once, on the same owner as the SVD path.
             if left in state.local_tensors:

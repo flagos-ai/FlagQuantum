@@ -434,6 +434,12 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         ),
     ),
     _evidence(
+        "FQKI-TRITON-MPS-016-A",
+        "tests/unit/test_mps_controlled.py::test_cuda_expansion",
+        "tests/unit/test_mps_controlled.py::test_expansion_fallback",
+        capability_tests=("tests/unit/test_mps_controlled.py::test_expansion_catalog",),
+    ),
+    _evidence(
         "FQKI-TRITON-MEAS-001-A",
         "tests/unit/test_statevector_probabilities_triton.py::test_statevector_probabilities_cuda_matches_reference",
         "tests/unit/test_statevector_probability_catalog_dispatch.py::test_statevector_probability_runtime_uses_catalog",

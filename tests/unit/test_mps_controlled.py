@@ -108,3 +108,99 @@ def test_spectral_reference_and_local_accuracy(monkeypatch, rounded_once):
                 atol=2e-5,
                 rtol=2e-5,
             )
+
+
+def test_expansion_catalog():
+    from flagquantum.simulation.mps.controlled import _expansion_match
+
+    for device, dtype, eligible in [
+        ("cuda", "complex64", True),
+        ("cuda", "complex128", False),
+        ("cpu", "complex64", False),
+    ]:
+        result = _expansion_match(device_type=device, dtype=dtype)
+        assert [x.implementation.implementation_id for x in result.candidates] == (
+            ["FQKI-TRITON-MPS-016-A"] if eligible else []
+        )
+
+
+def test_expansion_fallback(monkeypatch):
+    from flagquantum.simulation.mps import controlled
+
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+    monkeypatch.setattr(
+        controlled,
+        "_load_cataloged_tensor_kernel",
+        lambda *a: pytest.fail("unexpected provider load"),
+    )
+    site = torch.randn(1, 3, 2, 4, dtype=torch.complex64)
+    torch.testing.assert_close(
+        expand_controlled_site(site, control=False, left=True, gate="cx"),
+        torch.cat((site, site.flip(2)), 3),
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("left", [False, True])
+@pytest.mark.parametrize(
+    "control,gate", [(True, "cx"), (False, "cx"), (False, "cz"), (False, "rzz")]
+)
+@torch.no_grad()
+def test_cuda_expansion(monkeypatch, left, control, gate):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.mps import controlled
+
+    actual_load = controlled._load_cataloged_tensor_kernel
+    calls = []
+
+    def load(implementation):
+        calls.append(implementation.implementation_id)
+        return actual_load(implementation)
+
+    monkeypatch.setattr(controlled, "_load_cataloged_tensor_kernel", load)
+    for lsize, rsize in [(1, 1), (7, 19), (32, 64)]:
+        site = torch.randn(1, lsize, 2, rsize, dtype=torch.complex64, device="cuda")
+        if lsize == 7:
+            site = site.transpose(1, 2).contiguous().transpose(1, 2)
+            assert not site.is_contiguous()
+        phases = (
+            torch.randn(4, 4, dtype=site.dtype, device=site.device).diagonal()
+            if gate == "rzz"
+            else None
+        )
+        kwargs = dict(control=control, left=left, gate=gate, diagonal=phases)
+        monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "0")
+        expected = expand_controlled_site(site, **kwargs)
+        monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+        torch.testing.assert_close(expand_controlled_site(site, **kwargs), expected)
+    assert calls == ["FQKI-TRITON-MPS-016-A"] * 3
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@torch.no_grad()
+def test_nonlocal_diagonal(monkeypatch, reverse):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(5, dtype=torch.complex128)
+    for i in range(5):
+        c.ry(i, 0.51 * i + 0.17).rz(i, 0.32 * i)
+    wires = (4, 0) if reverse else (0, 4)
+    values = torch.tensor([0.23, -0.27, 0.53, 1.1], dtype=torch.float64)
+    c.any(*wires, matrix=torch.diag((1j * values).exp()), name="prebuilt")
+    c.cx(3, 1).rzz(2, 1, 0.37).cz(0, 4)
+    result = run_mps(c, max_bond=16)
+    assert result.controlled_expansion_count == 4
+    torch.testing.assert_close(
+        result.to_statevector(), c.state(), atol=1e-10, rtol=1e-10
+    )
+    assert not controlled_fits(c.to_ir(), 8, local=True)
+    assert not controlled_fits(c.to_ir(), 16)
+
+
+def test_diagonal_guard_is_exact():
+    matrix = torch.eye(4, dtype=torch.complex64)
+    g = fq.Circuit(2).any(0, 1, matrix=matrix, name="prebuilt").to_ir().instructions[0]
+    assert controlled_fits([g], 2, local=True)
+    altered = matrix.clone()
+    altered[0, 3] = 1e-23j
+    assert not controlled_fits([replace(g, matrix=altered)], 2, local=True)
+    assert not controlled_fits([g], 2)

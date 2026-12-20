@@ -324,6 +324,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "circuit_simulation",
     ),
     _semantic(
+        "FQK-MPS-016",
+        "mps.controlled.expand_site.local",
+        "mps",
+        "Append an exact binary controlled-gate bond index to one MPS site.",
+        "circuit_simulation",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",

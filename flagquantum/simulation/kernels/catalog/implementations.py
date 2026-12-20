@@ -427,6 +427,13 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         layouts=("mps_pair_bucket",),
     ),
     _triton(
+        "FQKI-TRITON-MPS-016-A",
+        "mps.controlled.expand_site.local",
+        "mps.controlled",
+        "expand_site",
+        layouts=("mps_site_tensor",),
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

@@ -219,7 +219,7 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
         c = fq.Circuit(6, dtype=torch.complex128)
         for q in range(6):
             c.ry(q, 0.3 + q * 0.2).rz(q, 0.21 * q)
-        c.cx(0, 1).cx(2, 1).cz(3, 4).h(2).cx(1, 2).cx(5, 4)
+        c.cx(0, 1).cx(2, 1).cz(3, 4).h(2).cx(1, 2).cx(5, 4).rzz(4, 3, 0.37)
         for cap, active in [(4, True), (2, False)]:
             reset_mps_p2p_stats()
             with torch.no_grad():
@@ -233,11 +233,11 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                     controlled_expansion=True,
                 )
             records = output.truncation_records
-            assert len(records) == 5
+            assert len(records) == 6
             assert all(
                 (r["method"] == "controlled_expansion") == active for r in records
             )
-            assert output.boundary_gate_count == 3
+            assert output.boundary_gate_count == 4
             if active:
                 assert output.boundary_messages == output.boundary_bytes == 0
                 assert sum(v[0] for v in forward_sends_by_peer().values()) == int(

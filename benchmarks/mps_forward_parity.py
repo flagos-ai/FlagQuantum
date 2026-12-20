@@ -414,7 +414,14 @@ def main() -> None:
         help="Encode verified CX matrices as native CX and enable bounded expansion. Use matching baseline flags.",
     )
     parser.add_argument("--suite", choices=("core", "stress"), default="core")
+    parser.add_argument(
+        "--triton-controlled",
+        action="store_true",
+        help="Enable the experimental controlled endpoint kernel with --native-controlled.",
+    )
     args = parser.parse_args()
+    if args.triton_controlled and not args.native_controlled:
+        parser.error("--triton-controlled requires --native-controlled")
     suite = STRESS if args.suite == "stress" else SUITE
     if args.baseline and args.baseline.resolve() == args.output.resolve():
         parser.error("Use separate baseline and output files")
@@ -436,6 +443,8 @@ def main() -> None:
     )
     if args.native_controlled:
         os.environ["FQ_MPS_CONTROLLED_EXPANSION"] = "1"
+    if args.triton_controlled:
+        os.environ["FQ_TRITON_MPS_CONTROLLED"] = "1"
     results: list[dict[str, Any]] = []
     report = dict(
         schema="mps-forward-parity-v1",
@@ -459,6 +468,7 @@ def main() -> None:
                 "FQ_TRITON_MPS_GATE_QR",
                 "FQ_MPS_SVD_STATS",
                 "FQ_MPS_CONTROLLED_EXPANSION",
+                "FQ_TRITON_MPS_CONTROLLED",
             }
         },
         fidelity_tolerance=FIDELITY_TOL,
