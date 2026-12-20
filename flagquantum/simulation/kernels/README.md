@@ -119,6 +119,7 @@ entry points; no planned kernel appears as an empty machine record.
 | FQK-MPS-009 | `mps.factorization.reduced_qr.local` | `reduced_pair_qr` |
 | FQK-MPS-010 | `mps.contract.two_site_gate_qr.local` | `fused_gate_qr` |
 | FQK-MPS-011 | `mps.factorization.svd_statistics.local` | `svd_bond_statistics` |
+| FQK-MPS-012 | `mps.gates.ry_rz.local` | `trainable_rotations` |
 | FQK-MEAS-001 | `measurement.probabilities.statevector` | `statevector_probabilities` |
 | FQK-MEAS-002 | `measurement.expectation.pauli_product.statevector` | `statevector_pauli_expectation` |
 | FQK-MEAS-003 | `measurement.probabilities.marginal.statevector` | `statevector_marginal_probabilities` |
@@ -1524,3 +1525,25 @@ These additional switches default to off. They target complex64 CUDA states.
 
 Run `python -m pytest tests/unit/test_mps_gate_qr.py` to exercise the
 dispatch conditions, rank selection, nonfinite checks and dense comparisons.
+
+### Experimental local MPS training
+
+Both switches default to off and target complex64 CUDA states with gradients.
+
+- `FQ_MPS_TRAINING_ROTATIONS=torch` batches trainable RY then RZ pairs with
+  the original PyTorch primitives. Use this mode alone when comparing Adam
+  trajectories. Set the value to `triton` for fused gate construction and
+  first-order gradients. Higher-order gradients use PyTorch. Both modes
+  require float32 CUDA angles, zero cutoff and sufficient bond capacity
+  for exact evolution.
+- `FQ_MPS_TRAINING_Z_ZZ=1` batches the environment contractions in
+  `expectation_z_zz_chain` using PyTorch for Python real coefficients and
+  bond dimensions up to 128.
+
+The Triton and batched observable paths change floating-point operation
+order. Adam can amplify rounding errors in near-zero gradients, especially
+for final RZ angles before a computational-basis measurement. Compare
+multi-step parameter updates before enabling these paths in training.
+
+Run `python -m pytest tests/unit/test_mps_training_rotations.py` for
+gradient and optimizer checks.

@@ -396,6 +396,15 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         layouts=("mps_svd_factors",),
     ),
     _triton(
+        "FQKI-TRITON-MPS-012-A",
+        "mps.gates.ry_rz.local",
+        "mps.rotations",
+        "trainable_rotations",
+        layouts=("mps_rotation_angles",),
+        dtypes=("float32",),
+        directions=("forward", "backward"),
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

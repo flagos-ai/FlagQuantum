@@ -296,6 +296,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "circuit_simulation",
     ),
     _semantic(
+        "FQK-MPS-012",
+        "mps.gates.ry_rz.local",
+        "mps",
+        "Construct differentiable RZ times RY matrices from packed real angles.",
+        "variational_algorithms",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",

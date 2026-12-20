@@ -217,3 +217,35 @@ __all__ = (
     "transfer_mps_operator_environment",
     "transfer_mps_operator_right_environment",
 )
+
+
+def _training_z_zz_chain(
+    tensors: Sequence[torch.Tensor],
+    z: Mapping[int, float],
+    zz: Mapping[int, float],
+) -> torch.Tensor:
+    """Advance identity, pending Z and accumulated energy in two BMMs per site."""
+    batch = tensors[0].shape[0]
+    identity = tensors[0].new_ones((batch, 1, 1))
+    pending = torch.zeros_like(identity)
+    energy = torch.zeros_like(identity)
+    for wire, site in enumerate(tensors):
+        _, left, _, right = site.shape
+        # Contract the ket once for all three channels, then group the
+        # physical index with the batch for the conjugate bra contraction.
+        channels = torch.cat((identity, pending, energy), dim=1)
+        ket = torch.bmm(channels, site.flatten(2))
+        ket = ket.reshape(batch, 3, left, 2, right).permute(0, 3, 2, 1, 4)
+        bra = site.transpose(1, 2).reshape(2 * batch, left, right).mH
+        blocks = torch.bmm(bra, ket.reshape(2 * batch, left, 3 * right))
+        zero, one = blocks.reshape(batch, 2, right, 3, right).unbind(1)
+        i0, p0, e0 = zero.unbind(2)
+        i1, p1, e1 = one.unbind(2)
+        identity = i0 + i1
+        pending = i0 - i1
+        energy = e0 + e1
+        if wire in z:
+            energy = torch.add(energy, pending, alpha=z[wire])
+        if wire - 1 in zz:
+            energy = torch.add(energy, p0 - p1, alpha=zz[wire - 1])
+    return energy[:, 0, 0].real

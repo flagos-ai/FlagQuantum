@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import warnings
 from typing import Any
 
@@ -14,6 +15,7 @@ from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
 from .models import CompiledMPSProgram
 from .state import MPSState
+from .training_rotations import _training_rotations
 
 
 def _compose_one_qubit_matrices(
@@ -157,6 +159,10 @@ def run_local_mps(
             program_cache[program_key] = program
 
     packed = _packed_rotations(instructions, program, mps)
+    if mps.device.type == "cuda" and (
+        mode := os.getenv("FQ_MPS_TRAINING_ROTATIONS")
+    ) in ("torch", "triton"):
+        packed.update(_training_rotations(instructions, program, mps, mode))
     warned_dense_fallback = False
     for operation in program.operations:
         group = operation.instruction_indices

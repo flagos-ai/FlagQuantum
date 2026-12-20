@@ -461,6 +461,20 @@ class MPSState(MPSPlanningMixin):
         if any(qubit < 0 or qubit >= self.n_qubits - 1 for qubit in zz_coefficients):
             raise ValueError("ZZ coefficient references a bond outside the MPS")
 
+        if (
+            self.device.type == "cuda"
+            and self.dtype == torch.complex64
+            and _opt_in_environment_flag("FQ_MPS_TRAINING_Z_ZZ")
+            and torch.is_grad_enabled()
+            and any(site.requires_grad for site in self.tensors)
+            and all(type(c) in (float, int) for c in z_coefficients.values())
+            and all(type(c) in (float, int) for c in zz_coefficients.values())
+            and max(self.bond_dims, default=1) <= 128
+        ):
+            from .observables import _training_z_zz_chain
+
+            return _training_z_zz_chain(self.tensors, z_coefficients, zz_coefficients)
+
         env = torch.ones(self.bsz, 1, 1, dtype=self.dtype, device=self.device)
         pending_z = torch.zeros_like(env)
         total = torch.zeros_like(env)
