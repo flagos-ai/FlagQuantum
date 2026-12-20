@@ -64,6 +64,22 @@ thread execution. Distributed backends require the matching optional packages.
 Use `parallel=False` for serial refinement. Random greedy distributes its
 trial budget over workers in deterministic submission order.
 
+## Reusable searches
+
+`ReusableHyperOptimizer`, `ReusableRandomGreedyOptimizer` and
+`ReusableHyperCompressedOptimizer` store path and slice metadata in memory
+or in locked JSON files. Use `hash_query()` to check for a miss and
+`update_from_tree()` to save an improved plan. `last_opt` and `cache_hit`
+are local to the calling thread.
+
+The default `hash_method="native"` preserves label rebinding and ordered
+output axes. Set `hash_method="a"` or `"b"` for cotengra 0.8.3 geometry
+hashes. Physical cache keys additionally isolate optimizer settings and
+dimension bindings. The cache does not load upstream pickle files.
+`directory_split="auto"` recognizes flat records and defaults to two-digit
+subdirectories. `cleanup()` removes verified records owned by this configuration,
+leaving lock files and unrelated data in place.
+
 ## Module Layout
 
 | Module | Responsibility |

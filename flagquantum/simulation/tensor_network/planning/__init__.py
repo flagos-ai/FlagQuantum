@@ -29,6 +29,7 @@ from .greedy import (
     optimize_optimal,
     parse_minimize_for_optimal,
 )
+from .hashing import hash_contraction
 from .hyper import (
     BadTrial,
     ComputeScore,
@@ -77,7 +78,11 @@ from .reconfigure import (
     estimate_optimal_hardness,
     find_path,
 )
-from .reusable import ReusableHyperOptimizer
+from .reusable import (
+    ReusableHyperCompressedOptimizer,
+    ReusableHyperOptimizer,
+    ReusableRandomGreedyOptimizer,
+)
 from .search import (
     RandomGreedyOptimizer,
     optimize_random_greedy_track_flops,
@@ -114,6 +119,9 @@ __all__ = [
     "GreedyCompressed",
     "GreedySpan",
     "ReusableHyperOptimizer",
+    "ReusableRandomGreedyOptimizer",
+    "ReusableHyperCompressedOptimizer",
+    "hash_contraction",
     "LHSRandomSpace",
     "LineGraph",
     "LimitObjective",
