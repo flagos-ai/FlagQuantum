@@ -257,3 +257,8 @@ equality. Treat returned paths as read-only or pass `cache=False`.
 with optional opt_einsum. Built-in presets stay local. Unlike the reference,
 shape inference rejects rank mismatches and incompatible dimensions, preserves
 the larger broadcast dimension and skips redundant unary index sorting.
+
+The optional optlibs `optuna`, `cmaes`, `nevergrad` and `skopt` load the
+corresponding library only on sampler setup. For `skopt` the distribution is
+`scikit-optimize`. Pass library-specific options in `optlib_opts`. The Optuna
+adapter preserves the application's logging level.

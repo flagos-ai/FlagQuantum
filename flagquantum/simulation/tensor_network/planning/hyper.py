@@ -27,9 +27,13 @@ from typing import Any
 from .compressed_tree import ContractionTreeCompressed
 from .cost import Objective, get_score_fn
 from .greedy import optimize_greedy
+from .hyper_cmaes import CMAESOptLib as CMAESOptLib
 from .hyper_es import ESOptLib as ESOptLib
 from .hyper_neldermead import NelderMeadOptLib as NelderMeadOptLib
+from .hyper_nevergrad import NevergradOptLib as NevergradOptLib
+from .hyper_optuna import OptunaOptLib as OptunaOptLib
 from .hyper_sbplx import SbplxOptLib as SbplxOptLib
+from .hyper_skopt import SkoptOptLib as SkoptOptLib
 from .optlib import _OPTLIB_DEFAULTS, _OPTLIB_FNS, HyperOptLib, register_hyper_optlib
 from .partition import jitter, jitter_dict
 from .path_labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
