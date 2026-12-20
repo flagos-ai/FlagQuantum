@@ -55,6 +55,7 @@ from .hypergraph import (
     dict_affine_renorm,
     get_hypergraph,
 )
+from .interface import array_contract_path, array_contract_tree, einsum_tree, find_tree
 from .nodeops import (
     BitSetInt,
     NodeOpsBitSetInt,
@@ -77,6 +78,9 @@ from .reconfigure import (
     auto_optimize,
     estimate_optimal_hardness,
     find_path,
+    preset_to_optimizer,
+    random_greedy_optimize,
+    register_preset,
 )
 from .reusable import (
     ReusableHyperCompressedOptimizer,
@@ -147,6 +151,13 @@ __all__ = [
     "dict_affine_renorm",
     "estimate_optimal_hardness",
     "find_path",
+    "array_contract_path",
+    "array_contract_tree",
+    "einsum_tree",
+    "find_tree",
+    "register_preset",
+    "preset_to_optimizer",
+    "random_greedy_optimize",
     "get_hypergraph",
     "get_hyper_constants",
     "get_hyper_space",

@@ -240,3 +240,18 @@ at their hardness cutoffs (250 and 650). The native presets use the random
 sampler with supported greedy drivers, with larger subtrees for auto-hq.
 The default cached mode keeps an optimizer per thread. With `cache=False`,
 each new search starts without an incumbent from a previous network.
+
+## Array planning
+
+Use `array_contract_tree(inputs, output, shapes=...)` with arbitrary hashable
+indices or `einsum_tree("ab,bc->ac", (2, 3), (3, 4))` with shapes. The array
+form infers output axes in appearance order. Equation syntax uses sorted
+singletons and places implicit ellipses first. Interleaved shapes and indices,
+explicit paths, optimizer search methods and existing trees are supported.
+
+`array_contract_path` caches up to 16,384 normalized requests with full key
+equality. Treat returned paths as read-only or pass `cache=False`.
+`register_preset` invalidates prior path lookups and can register aliases
+with optional opt_einsum. Built-in presets stay local. Unlike the reference,
+shape inference rejects rank mismatches and incompatible dimensions, preserves
+the larger broadcast dimension and skips redundant unary index sorting.

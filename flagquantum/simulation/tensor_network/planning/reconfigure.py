@@ -2,16 +2,14 @@
 
 Derived from ``cotengra/presets.py`` and ``cotengra/interface.py`` in
 cotengra 0.8.3, Copyright (c) 2018-2025 Johnnie Gray and contributors,
-licensed under Apache-2.0. Modifications: presets are restricted to the
-native pure-Python optimal/greedy/auto surface, and unsupported
-external solvers report explicit errors.
+licensed under Apache-2.0. Modifications: native optimizer dispatch and lazy opt_einsum integration.
 See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 """
 
 from __future__ import annotations
 
 from copy import deepcopy
-from functools import lru_cache
+from functools import lru_cache, partial
 from importlib.util import find_spec
 from threading import local
 from typing import Any
@@ -20,11 +18,20 @@ from .greedy import (
     GreedyOptimizer,
     OptimalOptimizer,
     PathOptimizer,
-    edge_path_to_linear,
     get_optimize_optimal,
 )
 from .hyper import HyperOptimizer
+from .path_compressed_greedy import (
+    greedy_compressed,
+    greedy_span,
+    trial_greedy_compressed,
+    trial_greedy_span,
+)
+from .path_edgesort import EdgeSortOptimizer
+from .path_random import RandomOptimizer
+from .path_solvers import FlowCutterOptimizer, QuickBBOptimizer
 from .reusable import ReusableHyperOptimizer
+from .search import RandomGreedyOptimizer
 from .tree import ContractionTree
 
 __all__ = (
@@ -169,81 +176,143 @@ def auto_hq_optimize(inputs: Any, output: Any, size_dict: Any, **kwargs: Any) ->
     return _auto(True)(inputs, output, size_dict, **kwargs)
 
 
-def _find_path_explicit_path(inputs, output, size_dict, optimize):
+_PRESETS_PATH: dict[str, Any] = {}
+_PRESETS_TREE: dict[str, Any] = {}
+_COMPRESSED_PRESETS: set[str] = set()
+_preset_revision = 0
+
+
+def preset_revision() -> int:
+    return _preset_revision
+
+
+def register_preset(
+    preset: Any,
+    optimizer: Any,
+    optimizer_tree: Any = None,
+    register_opt_einsum: bool | str = "auto",
+    compressed: bool = False,
+) -> None:
+    """Register aliases together and invalidate cached path lookups."""
+    global _preset_revision
+    names = (preset,) if isinstance(preset, str) else tuple(preset)
+    if register_opt_einsum and find_spec("opt_einsum"):
+        from opt_einsum.paths import register_path_fn
+
+        if optimizer is not None:
+            for name in names:
+                try:
+                    register_path_fn(name, optimizer)
+                except KeyError:
+                    continue
+    for name in names:
+        if optimizer is not None:
+            _PRESETS_PATH[name] = optimizer
+            _PRESETS_TREE.pop(name, None)
+        if optimizer_tree is not None:
+            _PRESETS_TREE[name] = optimizer_tree
+        if compressed:
+            _COMPRESSED_PRESETS.add(name)
+        else:
+            _COMPRESSED_PRESETS.discard(name)
+    _preset_revision += 1
+
+
+def preset_to_optimizer(preset: str) -> Any:
+    if preset in _PRESETS_PATH:
+        return _PRESETS_PATH[preset]
+    if find_spec("opt_einsum"):
+        from opt_einsum.paths import get_path_fn
+
+        return get_path_fn(preset.removeprefix("opt_einsum:"))
+    raise KeyError(
+        f"preset {preset!r} not found and can't check opt_einsum presets as its not installed."
+    )
+
+
+def random_greedy_optimize(
+    inputs: Any, output: Any, size_dict: Any, memory_limit: Any = None, **opts: Any
+) -> Any:
+    if memory_limit is not None:
+        import warnings
+
+        warnings.warn("random_greedy_optimize ignores memory_limit", stacklevel=2)
+    return RandomGreedyOptimizer(**opts)(inputs, output, size_dict)
+
+
+def _optimizer_path(
+    inputs: Any, output: Any, size_dict: Any, *, factory: Any, **kwargs: Any
+) -> Any:
+    return factory(**kwargs)(inputs, output, size_dict)
+
+
+def _defaults() -> None:
+    for names, opt in (
+        (("optimal", "dp", "dynamic-programming"), OptimalOptimizer()),
+        ("optimal-outer", OptimalOptimizer(search_outer=True)),
+        (("greedy", "eager", "opportunistic"), GreedyOptimizer()),
+        (("edgesort", "ncon"), EdgeSortOptimizer()),
+    ):
+        register_preset(names, opt, opt.search, False)
+    for name, hq in (("auto", False), ("auto-hq", True)):
+        register_preset(
+            name,
+            auto_hq_optimize if hq else auto_optimize,
+            lambda *args, high=hq, **kwargs: _auto(high).search(*args, **kwargs),
+            False,
+        )
+    register_preset("greedy-span", greedy_span, trial_greedy_span, False, True)
+    register_preset(
+        "greedy-compressed", greedy_compressed, trial_greedy_compressed, False, True
+    )
+    register_preset(
+        "random",
+        partial(_optimizer_path, factory=RandomOptimizer),
+        register_opt_einsum=False,
+    )
+    register_preset("random-greedy", random_greedy_optimize, register_opt_einsum=False)
+    register_preset(
+        "random-greedy-128",
+        partial(random_greedy_optimize, max_repeats=128),
+        register_opt_einsum=False,
+    )
+    for prefix, factory in (
+        ("flowcutter", FlowCutterOptimizer),
+        ("quickbb", QuickBBOptimizer),
+    ):
+        for seconds in (2, 10, 60):
+            register_preset(
+                f"{prefix}-{seconds}",
+                partial(_optimizer_path, factory=factory, max_time=seconds),
+                register_opt_einsum=False,
+            )
+
+
+_defaults()
+
+
+def _find_path_explicit_path(
+    inputs: Any, output: Any, size_dict: Any, optimize: Any
+) -> Any:
     if isinstance(optimize, list):
         optimize = tuple(optimize)
 
     if optimize and isinstance(optimize[0], (str, int)):
+        from .greedy import edge_path_to_linear
+
         optimize = edge_path_to_linear(optimize, inputs)
 
     return optimize
 
 
-def _find_path_preset(inputs, output, size_dict, optimize, **kwargs):
-    if optimize in ("optimal", "dp", "dynamic-programming"):
-        return OptimalOptimizer()(inputs, output, size_dict, **kwargs)
-    if optimize == "optimal-outer":
-        return OptimalOptimizer(search_outer=True)(
-            inputs,
-            output,
-            size_dict,
-            **kwargs,
-        )
-    if optimize in ("greedy", "eager", "opportunistic"):
-        return GreedyOptimizer()(inputs, output, size_dict, **kwargs)
-    if optimize == "auto":
-        return auto_optimize(inputs, output, size_dict, **kwargs)
-    if optimize == "auto-hq":
-        return auto_hq_optimize(inputs, output, size_dict, **kwargs)
-    if optimize in ("edgesort", "ncon"):
-        from .path_edgesort import EdgeSortOptimizer
-
-        return EdgeSortOptimizer()(inputs, output, size_dict, **kwargs)
-    if optimize == "random":
-        from .path_random import RandomOptimizer
-
-        return RandomOptimizer(**kwargs)(inputs, output, size_dict)
-    if optimize == "greedy-span":
-        from .path_compressed_greedy import greedy_span
-
-        return greedy_span(inputs, output, size_dict, **kwargs)
-    if optimize == "greedy-compressed":
-        from .path_compressed_greedy import greedy_compressed
-
-        return greedy_compressed(inputs, output, size_dict, **kwargs)
-    if optimize == "random-greedy-128":
-        from .search import RandomGreedyOptimizer
-
-        return RandomGreedyOptimizer(max_repeats=128, **kwargs)(
-            inputs, output, size_dict
-        )
-    raise KeyError(
-        f"preset {optimize!r} not found and can't check opt_einsum presets "
-        "as its not installed."
-    )
-
-
-def find_path(inputs, output, size_dict, optimize="auto", **kwargs):
-    """Find a contraction path for a contraction problem.
-
-    ``optimize`` may be a supported preset, an explicit path, an edge
-    elimination ordering, a callable/optimizer, or a ``ContractionTree``.
-    """
+def find_path(
+    inputs: Any, output: Any, size_dict: Any, optimize: Any = "auto", **kwargs: Any
+) -> Any:
+    """Dispatch presets, trees, explicit paths or optimizer callables."""
     if isinstance(optimize, str):
-        return _find_path_preset(
-            inputs,
-            output,
-            size_dict,
-            optimize,
-            **kwargs,
-        )
+        optimize = preset_to_optimizer(optimize)
     if isinstance(optimize, ContractionTree):
         return optimize.get_path()
-    if isinstance(optimize, (tuple, list)):
-        return _find_path_explicit_path(
-            inputs,
-            output,
-            size_dict,
-            optimize,
-        )
+    if isinstance(optimize, (list, tuple)):
+        return _find_path_explicit_path(inputs, output, size_dict, optimize)
     return optimize(inputs, output, size_dict, **kwargs)
