@@ -126,6 +126,16 @@ guards. End-to-end accuracy still requires comparison with the reference
 circuit and a matched truncation policy. Double-precision temporaries can
 raise peak allocation, particularly for large spatial buckets.
 
+For sharded streamed forward splits, `FQ_MPS_FULL_BALANCE=1` changes
+only the untruncated 64 by 64 case with bond cap 64. All 64 directions
+are retained. Instead of testing the smallest singular value against
+zero, check both LᴴL and RRᴴ against the diagonal of singular values in
+complex128. Each Frobenius residual must be at most 1e-10 times the
+input Frobenius norm. An exactly zero coefficient row produces zero
+factors. The remaining checks, including reconstruction after conversion
+to complex64, still apply. Truncated and rectangular splits keep the
+gap test. CUDA graph entries are separate for the two policies.
+
 ## Rectangular Triton Jacobi splits
 
 For tiles of height 16 or 32 with a short dimension at most half the

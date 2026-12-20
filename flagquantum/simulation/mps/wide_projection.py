@@ -51,7 +51,11 @@ class _Factors(NamedTuple):
 
 
 def _finish(
-    inputs: _Inputs, start: int, transpose: bool, dtype: torch.dtype
+    inputs: _Inputs,
+    start: int,
+    transpose: bool,
+    dtype: torch.dtype,
+    check_balance: bool = False,
 ) -> _Factors:
     a, energy, gram, values, vectors = inputs
     # Measure singular values and discarded weight in the original space.
@@ -64,10 +68,24 @@ def _finish(
     if start:
         gap = gap - squared[..., start - 1].sqrt()
     tail = squared[..., :start].sum(-1)
-    scale = squared[..., start:].sqrt().sqrt()
+    singular = squared[..., start:].sqrt()
+    scale = singular.sqrt()
+    left = vectors[..., start:] * scale.unsqueeze(-2)
+    if check_balance and not start and a.shape[-2:] == (64, 64):
+        # All directions are retained. A zero coefficient row needs two
+        # zero factors, without division by zero. Verify the balanced SVD
+        # identities in the original space before rounding either factor.
+        right = coefficients / torch.where(scale > 0, scale, 1.0).unsqueeze(-1)
+        diagonal = torch.diag_embed(singular)
+        stable = (_energy(left.mH @ left - diagonal) <= 1e-20 * energy) & (
+            _energy(right @ right.mH - diagonal) <= 1e-20 * energy
+        )
+    else:
+        stable = gap > 1e-5 * energy.sqrt()
+        right = coefficients[..., start:, :] / scale.unsqueeze(-1)
     # Reverse the retained columns to preserve descending order.
-    left = (vectors[..., start:] * scale.unsqueeze(-2)).flip(-1).to(dtype)
-    right = (coefficients[..., start:, :] / scale.unsqueeze(-1)).flip(-2).to(dtype)
+    left = left.flip(-1).to(dtype)
+    right = right.flip(-2).to(dtype)
 
     del coefficients
     residual = _energy(gram @ vectors - vectors * values.unsqueeze(-2))
@@ -77,7 +95,7 @@ def _finish(
     valid = (
         torch.isfinite(energy)
         & (energy > 0)
-        & (gap > 1e-5 * energy.sqrt())
+        & stable
         & (residual <= 1e-24 * energy.square())
         & ((squared - values).abs().amax(-1) <= 1e-12 * energy)
         & ((squared.sum(-1) - energy).abs() <= 1e-12 * energy)
@@ -106,14 +124,18 @@ class _ProjectionCache(local):
     """Keep mutable CUDA storage private to the calling thread."""
 
     def __init__(self) -> None:
-        self.entries: dict[tuple[torch.device, torch.Size, int, bool], _Replay] = {}
+        self.entries: dict[
+            tuple[torch.device, torch.Size, int, bool, bool], _Replay
+        ] = {}
         self.streams: dict[torch.device, torch.cuda.Stream] = {}
 
 
 _cache = _ProjectionCache()
 
 
-def _capture(inputs: _Inputs, start: int, transpose: bool) -> _Replay:
+def _capture(
+    inputs: _Inputs, start: int, transpose: bool, check_balance: bool
+) -> _Replay:
     device = inputs.matrix.device
     caller = torch.cuda.current_stream(device)
     stream = _cache.streams.get(device)
@@ -128,24 +150,26 @@ def _capture(inputs: _Inputs, start: int, transpose: bool) -> _Replay:
             tensor.record_stream(stream)
         # Warm up BLAS on the capture stream. A device-wide synchronize
         # here could wait for an outstanding neighbor exchange.
-        _finish(frozen, start, transpose, torch.complex64)
+        _finish(frozen, start, transpose, torch.complex64, check_balance)
         graph.capture_begin(capture_error_mode="thread_local")
         try:
-            outputs = _finish(frozen, start, transpose, torch.complex64)
+            outputs = _finish(frozen, start, transpose, torch.complex64, check_balance)
         finally:
             graph.capture_end()
     caller.wait_stream(stream)
     return _Replay(frozen, graph, outputs)
 
 
-def _replay(inputs: _Inputs, start: int, transpose: bool) -> _Factors:
+def _replay(
+    inputs: _Inputs, start: int, transpose: bool, check_balance: bool
+) -> _Factors:
     matrix = inputs.matrix
-    key = (matrix.device, matrix.shape, start, transpose)
+    key = (matrix.device, matrix.shape, start, transpose, check_balance)
     entry = _cache.entries.get(key)
     if entry is None:
         if len(_cache.entries) >= 8:
-            return _finish(inputs, start, transpose, torch.complex64)
-        entry = _capture(inputs, start, transpose)
+            return _finish(inputs, start, transpose, torch.complex64, check_balance)
+        entry = _capture(inputs, start, transpose, check_balance)
         _cache.entries[key] = entry
     else:
         for destination, source in zip(entry.inputs, inputs, strict=True):
@@ -163,6 +187,7 @@ def _project(
     *,
     replay: bool = False,
     batch_single: bool = False,
+    check_balance: bool = False,
 ) -> _WideSplit | None:
     """Form the smaller Gram matrix, retaining the original orientation on return."""
     transpose = matrix.shape[-2] > matrix.shape[-1]
@@ -182,9 +207,9 @@ def _project(
 
     inputs = _Inputs(a, energy, gram, values, vectors)
     left, right, diagnostics = (
-        _replay(inputs, start, transpose)
+        _replay(inputs, start, transpose, check_balance)
         if replay
-        else _finish(inputs, start, transpose, matrix.dtype)
+        else _finish(inputs, start, transpose, matrix.dtype, check_balance)
     )
     report = diagnostics.tolist()
     if not all(ok for ok, _, _ in report):
@@ -276,6 +301,10 @@ def try_wide_projection(
             matrix,
             cap,
             replay=replay,
+            check_balance=sharded
+            and cap == 64
+            and matrix.shape[-2:] == (64, 64)
+            and _opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             batch_single=sharded
             and matrix.ndim == 3
             and _opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),

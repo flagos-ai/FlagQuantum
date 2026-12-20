@@ -354,6 +354,13 @@ def _check(
         or (batch_single and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported batch_single_eigh")
+    full_balance = row.get("full_balance", False)
+    if (
+        type(full_balance) is not bool
+        or full_balance is not baseline.get("full_balance", False)
+        or (full_balance and (cpu_diagnostic or not row.get("shard_streams")))
+    ):
+        raise ValueError("Mismatched or unsupported full_balance")
     fused = row.get("fused_report", False)
     if (
         type(fused) is not bool
@@ -604,6 +611,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "projection_graphs",
         "batch_single_eigh",
         "fused_report",
+        "full_balance",
         "chain_graphs",
     ):
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):

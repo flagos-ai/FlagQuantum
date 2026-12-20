@@ -405,3 +405,64 @@ def test_singleton_eigh_rejects_unresolved_gap_and_solver_error(monkeypatch):
 
     monkeypatch.setattr(torch.linalg, "eigh", fail)
     assert wide_projection._project(matrix, 32, batch_single=True) is None
+
+
+@pytest.mark.parametrize("minimum", [0.0, 1.0e-7, 1.0e-5])
+def test_untruncated_balance_certificate_preserves_small_directions(minimum):
+    matrix = torch.eye(64, dtype=torch.complex64)[None]
+    matrix[0, -1, -1] = minimum
+    assert wide_projection._project(matrix) is None
+    result = wide_projection._project(matrix, check_balance=True)
+    assert result is not None
+    left, right, stats = result
+    assert left.shape == right.shape == matrix.shape
+    assert stats[0][1] == 0.0
+    torch.testing.assert_close(left @ right, matrix, atol=0.0, rtol=1.0e-6)
+    torch.testing.assert_close(left.mH @ left, right @ right.mH, atol=0.0, rtol=1.0e-6)
+
+
+def test_full_balance_never_bypasses_truncation_gap_or_invalid_inputs():
+    eye = torch.eye(64, dtype=torch.complex64)[None]
+    assert wide_projection._project(eye, 32, check_balance=True) is None
+    for bad in (0.0, float("inf"), float("nan")):
+        matrix = torch.stack((eye, torch.full_like(eye, bad)))
+        assert wide_projection._project(matrix, check_balance=True) is None
+    rect = torch.cat((eye, eye), -1)
+    rect[:, -1, :] = 0.0
+    assert wide_projection._project(rect, check_balance=True) is None
+
+
+def test_full_balance_rejects_inaccurate_small_singular_subspace(monkeypatch):
+    matrix = torch.eye(64, dtype=torch.complex64)[None]
+    matrix[0, 0, 0] = 1.0e-7
+    matrix[0, 1, 1] = 3.0e-7
+    original = torch.linalg.eigh
+
+    def rotate(gram):
+        values, vectors = original(gram)
+        # Reconstruction and Gram residual alone tolerate the rotation.
+        # The resulting two rows are not balanced at the requested scale.
+        rotation = gram.new_tensor([[0.8, -0.6], [0.6, 0.8]])
+        vectors[..., :2] = vectors[..., :2] @ rotation
+        return values, vectors
+
+    monkeypatch.setattr(torch.linalg, "eigh", rotate)
+    assert wide_projection._project(matrix, check_balance=True) is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@torch.no_grad()
+def test_balance_graph_does_not_change_default_replay(monkeypatch):
+    cache = wide_projection._ProjectionCache()
+    monkeypatch.setattr(wide_projection, "_cache", cache)
+    for flag in ("SHARD_STREAMS", "PROJECTION_GRAPHS", "WIDE_PROJECTION"):
+        monkeypatch.setenv("FQ_MPS_" + flag, "1")
+    matrix = torch.eye(64, dtype=torch.complex64, device="cuda")[None]
+    matrix[:, -1, -1] = 0
+    for enable in (False, True, False, True):
+        monkeypatch.setenv("FQ_MPS_FULL_BALANCE", str(int(enable)))
+        out = wide_projection.try_wide_projection(
+            matrix, MPSConfig(max_bond=64), "gesvd", sharded=True
+        )
+        assert (out is not None) == enable
+    assert len(cache.entries) == 2

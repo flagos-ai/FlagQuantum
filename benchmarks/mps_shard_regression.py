@@ -33,6 +33,7 @@ _SETTINGS = (
     "projection_graphs",
     "batch_single_eigh",
     "fused_report",
+    "full_balance",
     "structural_rank",
     "stagger_cuts",
     "boundary_buckets",
@@ -65,21 +66,25 @@ def paired_regression(
     candidate: str,
     compare_single_eigh: bool = False,
     compare_fused_report: bool = False,
+    compare_full_balance: bool = False,
 ) -> Row:
     """Fail on any latency regression above 5% after checking all four runs."""
     if type(world) is not int or world < 2 or len(groups) != len(CASES):
         raise ValueError("Expected a sharded run with all three fixed workloads")
     if not baseline.strip() or not candidate.strip() or baseline == candidate:
         raise ValueError("Distinct implementation names required")
-    if compare_fused_report and compare_single_eigh:
+    switches = [
+        key
+        for key, enabled in (
+            ("fused_report", compare_fused_report),
+            ("batch_single_eigh", compare_single_eigh),
+            ("full_balance", compare_full_balance),
+        )
+        if enabled
+    ]
+    if len(switches) > 1:
         raise ValueError("Only one comparison setting may vary")
-    switch = (
-        "fused_report"
-        if compare_fused_report
-        else "batch_single_eigh"
-        if compare_single_eigh
-        else None
-    )
+    switch = switches[0] if switches else None
     settings = None
     rows = []
     failed = []
@@ -144,6 +149,7 @@ def main() -> None:
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--compare-single-eigh", action="store_true")
     parser.add_argument("--compare-fused-report", action="store_true")
+    parser.add_argument("--compare-full-balance", action="store_true")
     args = parser.parse_args()
     groups = json.loads(args.report.read_text(encoding="utf-8"))
     result = paired_regression(
@@ -153,6 +159,7 @@ def main() -> None:
         candidate=args.candidate,
         compare_single_eigh=args.compare_single_eigh,
         compare_fused_report=args.compare_fused_report,
+        compare_full_balance=args.compare_full_balance,
     )
     print(json.dumps(result, indent=2, allow_nan=False))
     if not result["passed"]:

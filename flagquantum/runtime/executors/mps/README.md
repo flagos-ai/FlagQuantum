@@ -401,6 +401,14 @@ To compare separate and fused final reports, replace
 `--compare-fused-report --baseline separate --candidate fused`.
 Keep the same planned exchange settings for all four blocks.
 
+Use `--full-balance` with `--streams` to check both factors of full
+64 by 64 projections with bond cap 64. For an ABBA comparison, replace
+`--compare-single-eigh` in the launcher above with
+`--batch-single-eigh --fused-report --compare-full-balance`. Use
+`--compare-full-balance --baseline gap --candidate balance` as the
+checker options after the world size. Include unchanged workloads as
+controls and compare peak allocations as well as time.
+
 ### Calibrating a forward placement
 
 Use a separate calibration and replay for each rank group. For example,

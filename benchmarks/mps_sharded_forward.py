@@ -639,6 +639,7 @@ def measure(
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
+            full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
@@ -720,6 +721,16 @@ def main() -> None:
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--cases", nargs="+", choices=list(CASES))
     selection.add_argument("--weak", action="store_true")
+    selection.add_argument(
+        "--compare-full-balance",
+        action="store_true",
+        help="Compare gap and factor balance checks on the fixed suite.",
+    )
+    parser.add_argument(
+        "--full-balance",
+        action="store_true",
+        help="Verify untruncated square factors directly on CUDA shards.",
+    )
     selection.add_argument(
         "--compare-fused-report",
         action="store_true",
@@ -840,30 +851,28 @@ def main() -> None:
         parser.error("--sweep-edges requires --stagger-cuts")
     if (args.fused_report or args.compare_fused_report) and not args.planned_exchange:
         parser.error("Fused reports require --planned-exchange")
-    if args.compare_fused_report and (
-        args.fused_report
-        or not args.check_cuquantum
-        or args.device != "cuda"
-        or args.repeats < 5
-        or args.placement_plan
-        or calibrating
+    comparison = None
+    for requested, key, off, on in (
+        (args.compare_full_balance, "full_balance", "gap", "balance"),
+        (args.compare_fused_report, "fused_report", "separate", "fused"),
+        (args.compare_single_eigh, "batch_single_eigh", "scalar", "batched"),
     ):
-        parser.error(
-            "--compare-fused-report requires CUDA, --check-cuquantum, >=5 repetitions and no fixed report or placement plan/sweep"
-        )
-    comparison = args.compare_fused_report or args.compare_single_eigh
-    if args.compare_single_eigh and (
-        args.device != "cuda"
-        or not args.streams
-        or not args.check_cuquantum
-        or args.repeats < 5
-        or args.batch_single_eigh
-        or args.placement_plan
-        or calibrating
-    ):
-        parser.error(
-            "--compare-single-eigh requires CUDA, --streams, --check-cuquantum, >=5 repetitions and no fixed solver or placement plan/sweep"
-        )
+        if not requested:
+            continue
+        if (
+            args.device != "cuda"
+            or not args.check_cuquantum
+            or args.repeats < 5
+            or getattr(args, key)
+            or args.placement_plan
+            or calibrating
+        ):
+            parser.error(
+                "Comparison requires CUDA, --check-cuquantum, >=5 repetitions and no fixed comparison switch or placement plan/sweep"
+            )
+        if key != "fused_report" and not args.streams:
+            parser.error("Solver comparison requires --streams")
+        comparison = (key, off, on)
     if args.placement_plan or calibrating:
         if not (
             args.cases
@@ -931,6 +940,10 @@ def main() -> None:
         if not args.streams:
             parser.error("--partial-projection requires --streams")
         os.environ["FQ_MPS_SHARD_PARTIAL_PROJECTION"] = "1"
+    if args.full_balance:
+        if not args.streams:
+            parser.error("--full-balance requires --streams")
+        os.environ["FQ_MPS_FULL_BALANCE"] = "1"
     if args.batch_single_eigh:
         if not args.streams:
             parser.error("--batch-single-eigh requires --streams")
@@ -1002,6 +1015,8 @@ def main() -> None:
                     modes["batch_single_eigh"] = True
                 if args.fused_report:
                     modes["fused_report"] = True
+                if args.full_balance:
+                    modes["full_balance"] = True
                 content = plan_path.read_bytes()
                 digest = hashlib.sha256(content).hexdigest()
                 if args.placement_plan:
@@ -1044,10 +1059,8 @@ def main() -> None:
                 levels = (default,) * 4
             blocks = []
             for index, (floor, edge) in enumerate(levels):
-                if args.compare_fused_report:
-                    os.environ["FQ_MPS_FUSED_REPORT"] = "1" if index in (1, 2) else "0"
-                if args.compare_single_eigh:
-                    os.environ["FQ_MPS_BATCH_SINGLE_EIGH"] = (
+                if comparison:
+                    os.environ["FQ_MPS_" + comparison[0].upper()] = (
                         "1" if index in (1, 2) else "0"
                     )
                 row = measure(
@@ -1075,14 +1088,9 @@ def main() -> None:
                                 raise ValueError(
                                     f"Failed block validation for {case.name} at {floor}"
                                 )
-                            if args.compare_fused_report:
-                                row["implementation"] = (
-                                    "fused" if row["fused_report"] else "separate"
-                                )
-                            if args.compare_single_eigh:
-                                row["implementation"] = (
-                                    "batched" if row["batch_single_eigh"] else "scalar"
-                                )
+                            if comparison:
+                                key, off, on = comparison
+                                row["implementation"] = on if row[key] else off
                             blocks.append(row)
             # Rank zero may fail to write or format a report. Propagate that
             # failure before peers enter the next circuit's timed barriers.

@@ -411,3 +411,12 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         scaling._check(row, scaling.CASES[0], 1, _single())
     with pytest.raises(ValueError, match="fused_report"):
         scaling._check(row, scaling.CASES[0], 1, row)
+
+
+@pytest.mark.parametrize("mode", [1, None, True])
+def test_full_balance_require_matching_cuda_streams(mode):
+    row = dict(_single(), full_balance=mode)
+    with pytest.raises(ValueError, match="full_balance"):
+        scaling._check(row, scaling.CASES[0], 1, _single())
+    with pytest.raises(ValueError, match="full_balance"):
+        scaling._check(row, scaling.CASES[0], 1, row)

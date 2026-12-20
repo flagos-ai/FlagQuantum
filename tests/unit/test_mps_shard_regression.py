@@ -108,7 +108,9 @@ def test_real_validation_required() -> None:
         regression.paired_regression(groups, world=2, baseline="old", candidate="old")
 
 
-@pytest.mark.parametrize("switch", ["batch_single_eigh", "fused_report"])
+@pytest.mark.parametrize(
+    "switch", ["batch_single_eigh", "fused_report", "full_balance"]
+)
 def test_comparison_is_explicit_and_fixes_every_other_mode(monkeypatch, switch):
     check = Mock()
     monkeypatch.setattr(regression, "_check", check)
@@ -127,6 +129,7 @@ def test_comparison_is_explicit_and_fixes_every_other_mode(monkeypatch, switch):
             candidate="new",
             compare_single_eigh=switch == "batch_single_eigh",
             compare_fused_report=switch == "fused_report",
+            compare_full_balance=switch == "full_balance",
         )
 
     check.reset_mock()
