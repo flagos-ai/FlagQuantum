@@ -116,6 +116,7 @@ entry points; no planned kernel appears as an empty machine record.
 | FQK-MPS-006 | `mps.gradient.hermitian_observable_adjoint.local` | `fused_mps_hermitian_observable_adjoint` |
 | FQK-MPS-007 | `mps.measurement.wire_probabilities.local` | `fused_mps_qubit_probabilities` |
 | FQK-MPS-008 | `mps.sampling.collapse_wire.local` | `fused_mps_sampling_collapse` |
+| FQK-MPS-009 | `mps.factorization.reduced_qr.local` | `reduced_pair_qr` |
 | FQK-MEAS-001 | `measurement.probabilities.statevector` | `statevector_probabilities` |
 | FQK-MEAS-002 | `measurement.expectation.pauli_product.statevector` | `statevector_pauli_expectation` |
 | FQK-MEAS-003 | `measurement.probabilities.marginal.statevector` | `statevector_marginal_probabilities` |
@@ -1493,3 +1494,11 @@ For a small change, run `tests/unit/test_complex_bmm_catalog_dispatch.py` and
 `tests/unit/test_real_imag_kernels.py`. Their mocked catalog/compiled paths test
 selection and numerical behavior; physical accelerator qualification still
 requires the existing separate gates.
+
+### Experimental MPS pair QR
+
+Set `FQ_TRITON_MPS_QR=1` to opt into forward CUDA complex64 reduced QR
+on local, untruncated MPS circuits. The maximum matrix size is 64 by 64.
+A positive cutoff or a bond cap below the maximum possible Schmidt rank
+keeps the original solver, since a different basis can change later truncation.
+Run `python -m pytest tests/unit/test_mps_pair_qr.py` to check this route.

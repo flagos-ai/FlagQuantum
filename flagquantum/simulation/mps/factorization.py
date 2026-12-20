@@ -9,6 +9,7 @@ from torch.profiler import record_function
 
 from ...errors import CapabilityError
 from .models import MPSConfig, MpsSplitInfo
+from .qr_dispatch import _try_pair_qr
 
 _TRUNCATED_GRADIENT_REFUSAL = (
     "a truncated MPS bond split cannot supply an exact gradient: the split keeps "
@@ -149,7 +150,16 @@ def _checked_svd(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     u, singular, vh = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
     result = (u, singular, vh)
-    if all(bool(torch.isfinite(value).all()) for value in result):
+    if matrix.is_cuda:
+        # Queue the checks together and read one flag instead of three.
+        finite = bool(
+            torch.isfinite(u).all()
+            & torch.isfinite(singular).all()
+            & torch.isfinite(vh).all()
+        )
+    else:
+        finite = all(bool(torch.isfinite(value).all()) for value in result)
+    if finite:
         return result
     _SVD_FALLBACK_STATS["nonfinite_svd_outputs"] += 1
     # PyTorch exposes this class at runtime but omits its typed export.
@@ -172,12 +182,61 @@ def mps_svd_fallback_stats() -> dict[str, int]:
     return dict(_SVD_FALLBACK_STATS)
 
 
+def _pair_qr(
+    matrix: torch.Tensor, *, allow_triton: bool = False
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Recover nonfinite CUDA batched QR factors in exact two-site splits."""
+    if allow_triton:
+        factors = _try_pair_qr(matrix)
+        if factors is not None:
+            return factors
+    # Single matrices use a different solver path. Keep them and CPU splits
+    # free of device synchronization.
+    if (
+        not _is_cuda_tensor(matrix)
+        or matrix.dtype != torch.complex64
+        or matrix.numel() <= matrix.shape[-2] * matrix.shape[-1]
+    ):
+        q, r = torch.linalg.qr(matrix, mode="reduced")
+        return q, r
+
+    # Reading a device flag is illegal while capturing a CUDA graph.
+    capturing = torch.cuda.is_current_stream_capturing()
+    if not capturing:
+        # For a few small matrices, isolated QR avoids the unstable batched
+        # solver and usually costs less than a failed launch followed by retry.
+        rows, cols = matrix.shape[-2:]
+        if matrix.numel() <= 4 * rows * cols and 16 <= min(rows, cols) <= 64:
+            pairs = [
+                torch.linalg.qr(item, mode="reduced")
+                for item in matrix.reshape(-1, rows, cols)
+            ]
+            qs, rs = zip(*pairs, strict=True)
+            q = torch.stack(qs).reshape(*matrix.shape[:-2], rows, min(rows, cols))
+            r = torch.stack(rs).reshape(*matrix.shape[:-2], min(rows, cols), cols)
+        else:
+            q, r = torch.linalg.qr(matrix, mode="reduced")
+        if bool(torch.isfinite(q).all() & torch.isfinite(r).all()):
+            return q, r
+
+    # Rank-deficient batches can produce NaNs even for finite complex64 inputs.
+    # Keep reduced QR, the original rank, and the caller's storage precision.
+    wide_q, wide_r = torch.linalg.qr(matrix.to(torch.complex128), mode="reduced")
+    q, r = wide_q.to(matrix.dtype), wide_r.to(matrix.dtype)
+    if not capturing and not bool(torch.isfinite(q).all() & torch.isfinite(r).all()):
+        raise RuntimeError(
+            "MPS batched QR returned non-finite factors after complex128 retry"
+        )
+    return q, r
+
+
 def _split_pair_matrix(
     matrix: torch.Tensor,
     *,
     left_dim: int,
     right_dim: int,
     config: MPSConfig,
+    allow_triton_qr: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     """Split a two-site MPS matrix with an AD-friendly exact path."""
 
@@ -194,7 +253,7 @@ def _split_pair_matrix(
                     right_dim=right_dim,
                     full_rank=full_rank,
                 )
-            q, r = torch.linalg.qr(matrix, mode="reduced")
+            q, r = _pair_qr(matrix, allow_triton=allow_triton_qr)
             rank = int(q.shape[-1])
             return (
                 q.reshape(matrix.shape[0], left_dim, 2, rank),
@@ -209,39 +268,28 @@ def _split_pair_matrix(
 
     with record_function("flagquantum::mps::svd"):
         batched_u, batched_s, batched_vh = _cuda_svd(matrix, driver=config.svd_driver)
-    svds = tuple(zip(batched_u, batched_s, batched_vh, strict=True))
-    ranks = [_select_rank(s, config.max_bond, config.cutoff) for _, s, _ in svds]
-    # A shared batch dimension must retain every sample's required subspace.
-    rank = max(ranks)
-    original_rank = max(int(s.shape[0]) for _, s, _ in svds)
-    singular_value_gap = (
-        min(float(torch.abs(s[rank - 1] - s[rank]).detach().cpu()) for _, s, _ in svds)
-        if rank < original_rank
-        else None
-    )
-    left_parts = []
-    right_parts = []
+    # The batch shares the largest required rank. Reduce diagnostics on device
+    # instead of synchronizing the host for each singular spectrum.
+    original_rank = int(batched_s.shape[-1])
+    rank = original_rank
+    if config.cutoff > 0:
+        rank = max(1, int((batched_s > config.cutoff).sum(dim=-1).amax().item()))
+    if config.max_bond is not None:
+        rank = min(rank, int(config.max_bond))
+    singular_value_gap = None
     step_error = 0.0
-    for batch_index, (u, s, vh) in enumerate(svds):
-        step_error = max(step_error, _discarded_weight(s, rank))
-        u = u[:, :rank]
-        if matrix.requires_grad:
-            # Complex singular vectors have an undefined phase, and their exact
-            # derivative is singular at repeated singular values.  Keep the
-            # optimal forward subspace but stop its gradient; the projected
-            # factor remains differentiable with respect to the pair matrix.
-            # This is a stable approximate gradient, not exact SVD autograd.
-            u = u.detach()
-            projected = _project_through_frozen_subspace(
-                u, matrix[batch_index], config=config
-            )
-            left_parts.append(u.reshape(left_dim, 2, rank))
-            right_parts.append(projected.reshape(rank, 2, right_dim))
-        else:
-            s = s[:rank]
-            vh = vh[:rank, :]
-            left_parts.append(u.reshape(left_dim, 2, rank))
-            right_parts.append((s[:, None] * vh).reshape(rank, 2, right_dim))
+    if rank < original_rank:
+        spectra = batched_s.detach()
+        gap = (spectra[:, rank - 1] - spectra[:, rank]).abs().amin()
+        discarded = spectra[:, rank:].square().sum(dim=-1).amax()
+        singular_value_gap, step_error = torch.stack((gap, discarded)).tolist()
+    retained = batched_u[:, :, :rank]
+    if matrix.requires_grad:
+        # Freeze the phase-dependent singular vectors under the existing policy.
+        retained = retained.detach()
+        right = _project_through_frozen_subspace(retained, matrix, config=config)
+    else:
+        right = batched_s[:, :rank, None] * batched_vh[:, :rank, :]
     info: MpsSplitInfo = {
         "method": "svd",
         "rank": int(rank),
@@ -254,10 +302,47 @@ def _split_pair_matrix(
     if singular_value_gap is not None:
         info["singular_value_gap"] = float(singular_value_gap)
     return (
-        torch.stack(left_parts, dim=0),
-        torch.stack(right_parts, dim=0),
+        retained.contiguous().reshape(matrix.shape[0], left_dim, 2, rank),
+        right.contiguous().reshape(matrix.shape[0], rank, 2, right_dim),
         info,
     )
+
+
+def _bucket_truncation(
+    spectra: torch.Tensor, config: MPSConfig
+) -> tuple[list[int], list[float | None], list[float]]:
+    """Reduce [bond, sample, value] to one rank and error bound per bond."""
+    bonds, _, width = spectra.shape
+    limit = width if config.max_bond is None else min(width, int(config.max_bond))
+    if config.cutoff > 0:
+        counts = (spectra > config.cutoff).sum(dim=-1).amax(dim=1)
+        ranks: list[int] = counts.clamp(min=1, max=limit).tolist()
+    else:
+        ranks = [limit] * bonds
+    if min(ranks) == width:
+        return ranks, [None] * bonds, [0.0] * bonds
+    if min(ranks) == max(ranks):
+        rank = ranks[0]
+        gap = (spectra[:, :, rank - 1] - spectra[:, :, rank]).abs().amin(dim=1)
+        error = spectra[:, :, rank:].square().sum(dim=-1).amax(dim=1)
+        gaps_uniform, errors_uniform = torch.stack((gap, error)).tolist()
+        return ranks, gaps_uniform, errors_uniform
+    # Keep the original tail reduction for each rank and transfer diagnostics once.
+    diagnostics = []
+    for item, rank in enumerate(ranks):
+        if rank < width:
+            values = spectra[item]
+            gap = (values[:, rank - 1] - values[:, rank]).abs().amin()
+            error = values[:, rank:].square().sum(dim=-1).amax()
+            diagnostics.append(torch.stack((gap, error)))
+    pairs = iter(torch.stack(diagnostics).tolist())
+    gaps: list[float | None] = []
+    errors: list[float] = []
+    for rank in ranks:
+        gap_value, error_value = next(pairs) if rank < width else (None, 0.0)
+        gaps.append(gap_value)
+        errors.append(error_value)
+    return ranks, gaps, errors
 
 
 def _split_pair_matrix_bucket(
@@ -267,6 +352,7 @@ def _split_pair_matrix_bucket(
     right_dim: int,
     config: MPSConfig,
     svd_driver: str | None = None,
+    allow_triton_qr: bool = False,
 ) -> tuple[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
     """Split independent equal-shape pairs with one batched QR/SVD launch.
 
@@ -304,7 +390,7 @@ def _split_pair_matrix_bucket(
     )
     if exact_split:
         with record_function("flagquantum::mps::batched_qr"):
-            q, r = torch.linalg.qr(matrices, mode="reduced")
+            q, r = _pair_qr(matrices, allow_triton=allow_triton_qr)
         rank = int(q.shape[-1])
         return tuple(
             (
@@ -325,22 +411,11 @@ def _split_pair_matrix_bucket(
             matrices,
             driver=(svd_driver or config.svd_driver),
         )
+    ranks, gaps, errors = _bucket_truncation(s.detach(), config)
     outputs: list[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]] = []
-    for item in range(int(matrices.shape[0])):
-        item_ranks = [
-            _select_rank(s[item, batch], config.max_bond, config.cutoff)
-            for batch in range(int(matrices.shape[1]))
-        ]
-        rank = max(item_ranks)
-        singular_value_gap = (
-            torch.min(torch.abs(s[item, :, rank - 1] - s[item, :, rank]))
-            if rank < int(s.shape[-1])
-            else None
-        )
-        step_error = max(
-            _discarded_weight(s[item, batch], rank)
-            for batch in range(int(matrices.shape[1]))
-        )
+    for item, rank in enumerate(ranks):
+        singular_value_gap = gaps[item]
+        step_error = errors[item]
         retained_u = u[item, :, :, :rank]
         if matrices.requires_grad:
             retained_u = retained_u.detach()
@@ -363,7 +438,7 @@ def _split_pair_matrix_bucket(
             ),
         }
         if singular_value_gap is not None:
-            info["singular_value_gap"] = float(singular_value_gap.detach().cpu())
+            info["singular_value_gap"] = float(singular_value_gap)
         outputs.append((left, right, info))
     return tuple(outputs)
 

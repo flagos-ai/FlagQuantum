@@ -275,6 +275,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "measurement",
     ),
     _semantic(
+        "FQK-MPS-009",
+        "mps.factorization.reduced_qr.local",
+        "mps",
+        "Split a batch of exact small MPS pair matrices into reduced Q and R.",
+        "circuit_simulation",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",

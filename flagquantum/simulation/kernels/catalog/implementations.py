@@ -375,6 +375,13 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         internal_fallback=True,
     ),
     _triton(
+        "FQKI-TRITON-MPS-009-A",
+        "mps.factorization.reduced_qr.local",
+        "mps.qr",
+        "reduced_pair_qr",
+        layouts=("mps_pair_matrix",),
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

@@ -386,6 +386,12 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         ),
     ),
     _evidence(
+        "FQKI-TRITON-MPS-009-A",
+        "tests/unit/test_mps_pair_qr.py::test_householder_reconstruction",
+        "tests/unit/test_mps_pair_qr.py::test_exact_circuit_dispatch",
+        capability_tests=("tests/unit/test_mps_pair_qr.py::test_qr_window",),
+    ),
+    _evidence(
         "FQKI-TRITON-MEAS-001-A",
         "tests/unit/test_statevector_probabilities_triton.py::test_statevector_probabilities_cuda_matches_reference",
         "tests/unit/test_statevector_probability_catalog_dispatch.py::test_statevector_probability_runtime_uses_catalog",

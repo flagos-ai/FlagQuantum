@@ -70,3 +70,111 @@ def test_shared_rank_preserves_each_samples_cutoff(
     if requires_grad:
         reconstructed.square().sum().backward()
         torch.testing.assert_close(matrix.grad, 2 * expected)
+
+
+@pytest.mark.parametrize("bucketed", [False, True])
+@pytest.mark.parametrize("failure", ["none", "q", "r", "persistent"])
+def test_cuda_pair_qr_recovery(monkeypatch, bucketed: bool, failure: str) -> None:
+    from flagquantum.simulation.mps import factorization
+
+    monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    original = torch.linalg.qr
+    calls = []
+
+    def solver(matrix: torch.Tensor, *, mode: str):
+        calls.append(matrix.dtype)
+        q, r = original(matrix, mode=mode)
+        if failure == "persistent" or (failure == "q" and len(calls) == 1):
+            q.fill_(float("nan"))
+        if failure == "r" and len(calls) == 1:
+            r.fill_(float("nan"))
+        return q, r
+
+    monkeypatch.setattr(torch.linalg, "qr", solver)
+    matrix = torch.randn(2, 4, 6, dtype=torch.complex64)
+    matrix[..., 2:] = 0
+
+    def split():
+        if bucketed:
+            return _split_pair_matrix_bucket(
+                matrix.unsqueeze(1), left_dim=2, right_dim=3, config=MPSConfig()
+            )
+        return (
+            _split_pair_matrix(matrix, left_dim=2, right_dim=3, config=MPSConfig()),
+        )
+
+    if failure == "persistent":
+        with pytest.raises(RuntimeError, match="non-finite factors"):
+            split()
+    else:
+        results = split()
+        for index, (left, right, info) in enumerate(results):
+            assert info["method"] == "qr" and info["rank"] == 4
+            expected = matrix[index : index + 1] if bucketed else matrix
+            torch.testing.assert_close(left.flatten(1, 2) @ right.flatten(2), expected)
+    assert calls == (
+        [torch.complex64] if failure == "none" else [torch.complex64, torch.complex128]
+    )
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
+def test_exact_cuda_brickwork_qr_preserves_state(monkeypatch) -> None:
+    """Seed 302 produces rank-deficient 16x16 QR batches on the fourth layer."""
+    import flagquantum as fq
+    from flagquantum.simulation.mps import run_mps
+
+    monkeypatch.setenv("FQ_TRITON_MPS_TWO_SITE", "0")
+    monkeypatch.setenv("FQ_MPS_SPATIAL_BUCKET", "1")
+    generator = torch.Generator().manual_seed(302)
+    circuit = fq.Circuit(12, device="cuda")
+    for layer in range(4):
+        for wire in range(12):
+            circuit.ry(wire, theta=float(torch.randn((), generator=generator)))
+            circuit.rz(wire, theta=float(torch.randn((), generator=generator)))
+        for wire in range(layer % 2, 11, 2):
+            circuit.cx(wire, wire + 1)
+    state = run_mps(circuit, device="cuda", cutoff=0.0, max_bond=64)
+    assert state.summary()["spatial_two_site_bucket_count"] > 0
+    torch.testing.assert_close(
+        state.to_statevector().flatten(),
+        circuit.state().flatten(),
+        atol=2e-6,
+        rtol=1e-5,
+    )
+
+
+@pytest.mark.parametrize("cap", [None, 2])
+@pytest.mark.parametrize("cutoff", [0.0, 0.25])
+def test_bucket_diagnostics_match_per_sample_reductions(
+    cap: int | None, cutoff: float
+) -> None:
+    from flagquantum.simulation.mps.factorization import (
+        _bucket_truncation,
+        _discarded_weight,
+        _select_rank,
+    )
+
+    spectra = torch.tensor(
+        [
+            [[1.0, 0.25, 0.1, 0.01], [0.8, 0.2, 0.05, 0.0]],
+            [[1.0, 0.6, 0.4, 0.02], [0.9, 0.5, 0.3, 0.1]],
+            [[1.0, 0.7, 0.5, 0.4], [0.9, 0.8, 0.7, 0.3]],
+        ]
+    )
+    ranks, gaps, errors = _bucket_truncation(
+        spectra, MPSConfig(max_bond=cap, cutoff=cutoff)
+    )
+    for i, samples in enumerate(spectra):
+        rank = max(_select_rank(s, cap, cutoff) for s in samples)
+        assert ranks[i] == rank
+        assert errors[i] == pytest.approx(
+            max(_discarded_weight(s, rank) for s in samples)
+        )
+        if rank == samples.shape[-1]:
+            assert gaps[i] is None
+        else:
+            assert gaps[i] == pytest.approx(
+                min(float(s[rank - 1] - s[rank]) for s in samples)
+            )

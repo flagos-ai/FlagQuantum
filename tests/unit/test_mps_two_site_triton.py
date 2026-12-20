@@ -50,8 +50,12 @@ def test_fused_mps_range_projection_cpu_fallback_matches_reference() -> None:
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
 @pytest.mark.parametrize("batched_gate", [False, True])
-def test_fused_mps_two_site_forward_and_backward(batched_gate: bool) -> None:
-    batch, left_dim, bond_dim, right_dim = 3, 2, 4, 3
+@pytest.mark.parametrize("dims", [(2, 4, 3), (16, 16, 16), (17, 33, 21), (32, 64, 32)])
+def test_fused_mps_two_site_forward_and_backward(
+    batched_gate: bool, dims: tuple[int, int, int]
+) -> None:
+    batch = 3
+    left_dim, bond_dim, right_dim = dims
     left = torch.randn(
         batch, left_dim, 2, bond_dim, dtype=torch.complex64, device="cuda"
     ).requires_grad_(True)
@@ -62,6 +66,10 @@ def test_fused_mps_two_site_forward_and_backward(batched_gate: bool) -> None:
     gate = torch.randn(gate_shape, dtype=torch.complex64, device="cuda").requires_grad_(
         True
     )
+    # Keep norms comparable across bond sizes for the gradient tolerance.
+    if bond_dim >= 16:
+        left = (left.detach() / bond_dim**0.5).requires_grad_()
+        right = (right.detach() / bond_dim**0.5).requires_grad_()
     reference_inputs = tuple(
         value.detach().clone().requires_grad_(True) for value in (left, gate, right)
     )
@@ -111,3 +119,24 @@ def test_fused_mps_range_projection_avoids_full_matrix_with_correct_values():
         batch, left_dim * 2, 2 * right_dim
     )
     torch.testing.assert_close(actual, matrix @ projection, atol=5e-4, rtol=5e-4)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
+@pytest.mark.parametrize("needed", [(0,), (1,), (2,), (0, 2)])
+def test_two_site_partial_gradients(needed: tuple[int, ...]) -> None:
+    inputs = tuple(
+        torch.randn(
+            *shape, device="cuda", dtype=torch.complex64, requires_grad=i in needed
+        )
+        for i, shape in enumerate(((2, 16, 2, 16), (4, 4), (2, 16, 2, 16)))
+    )
+    actual = fused_mps_two_site(*inputs)
+    expected = _reference_two_site(*inputs)
+    weight = torch.randn_like(expected)
+    targets = tuple(inputs[i] for i in needed)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, targets, weight),
+        torch.autograd.grad(expected, targets, weight),
+        atol=5e-5,
+        rtol=5e-5,
+    )

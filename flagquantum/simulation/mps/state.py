@@ -27,6 +27,7 @@ from .factorization import (
 from .models import MPSConfig, MPSTruncationRecord
 from .one_site_dispatch import _apply_mps_one_site, _mps_two_site_rollout_enabled
 from .planning import MPSPlanningMixin
+from .qr_dispatch import _allow_pair_qr
 from .two_site_dispatch import (
     _apply_cataloged_mps_two_site,
     _mps_two_site_implementation,
@@ -1143,6 +1144,7 @@ class MPSState(MPSPlanningMixin):
                 matrix.reshape(bond_count, batch, left_dim * 2, 2 * right_dim),
                 left_dim=left_dim,
                 right_dim=right_dim,
+                allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
                 config=self.config,
             )
             for qubit, (left_out, right_out, split_info) in zip(
@@ -1201,6 +1203,7 @@ class MPSState(MPSPlanningMixin):
             matrix,
             left_dim=left_dim,
             right_dim=right_dim,
+            allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
             config=self.config,
         )
         self.tensors[left_qubit] = left_tensor
