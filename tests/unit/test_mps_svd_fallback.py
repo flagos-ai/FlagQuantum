@@ -67,6 +67,7 @@ def test_batched_gesvd_failure_retries_isolated_matrices(monkeypatch):
         "isolated_gesvd_retries": 1,
         "isolated_gesvd_matrices": 2,
         "nonfinite_svd_outputs": 0,
+        "cpu_reconstruction_retries": 0,
     }
 
 
@@ -103,4 +104,42 @@ def test_isolated_cuda_failure_fails_closed_without_cpu_retry(monkeypatch):
         "isolated_gesvd_retries": 0,
         "isolated_gesvd_matrices": 0,
         "nonfinite_svd_outputs": 0,
+        "cpu_reconstruction_retries": 0,
     }
+
+
+@pytest.mark.parametrize("shape", [(64, 16), (2, 1, 16, 64), (3, 64, 64)])
+@torch.no_grad()
+def test_finite_corruption_retries_only_bad_entries(monkeypatch, shape):
+    original = torch.linalg.svd
+    calls = []
+
+    def corrupt(matrix, **kw):
+        calls.append((matrix.dtype, matrix.shape))
+        u, s, v = original(matrix, **kw)
+        if matrix.dtype == torch.complex64:
+            u.view(-1, *u.shape[-2:])[0].neg_()
+        return u, s, v
+
+    monkeypatch.setattr(torch.linalg, "svd", corrupt)
+    matrix = torch.randn(*shape, dtype=torch.complex64)
+    mps_factorization.reset_mps_svd_fallback_stats()
+    u, s, v = mps_factorization._cuda_svd(matrix, driver=None)
+    assert calls == [(torch.complex64, shape), (torch.complex128, (1, *shape[-2:]))]
+    assert mps_factorization.mps_svd_fallback_stats()["cpu_reconstruction_retries"] == 1
+    torch.testing.assert_close((u * s.unsqueeze(-2)) @ v, matrix, atol=1e-5, rtol=1e-5)
+
+
+@torch.no_grad()
+def test_failed_reconstruction_after_retry_is_an_error(monkeypatch):
+    original = torch.linalg.svd
+
+    def wrong(matrix, **kw):
+        u, s, v = original(matrix, **kw)
+        return u, s + 1, v
+
+    monkeypatch.setattr(torch.linalg, "svd", wrong)
+    with pytest.raises(RuntimeError, match="reconstruction failed"):
+        mps_factorization._cuda_svd(
+            torch.zeros(1, 64, 8, dtype=torch.complex64), driver=None
+        )

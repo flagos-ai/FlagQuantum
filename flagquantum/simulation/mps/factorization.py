@@ -81,6 +81,7 @@ _SVD_FALLBACK_STATS = {
     "isolated_gesvd_retries": 0,
     "isolated_gesvd_matrices": 0,
     "nonfinite_svd_outputs": 0,
+    "cpu_reconstruction_retries": 0,
 }
 
 
@@ -161,6 +162,45 @@ def _cuda_svd(
         )
 
 
+def _bad_reconstruction(
+    matrix: torch.Tensor, u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor
+) -> torch.Tensor:
+    """Check each full factorization before truncation, including zero inputs."""
+
+    def norm(x: torch.Tensor) -> torch.Tensor:
+        return torch.linalg.vector_norm(
+            torch.view_as_real(x.resolve_conj()), dim=(-3, -2, -1), dtype=torch.float64
+        )
+
+    residual = norm((u * singular.unsqueeze(-2)) @ vh - matrix)
+    scale = norm(matrix)
+    return ~(
+        torch.isfinite(residual) & torch.isfinite(scale) & (residual <= 1e-5 * scale)
+    )
+
+
+def _repair_cpu_svd(
+    matrix: torch.Tensor, u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Some CPU complex64 solves return finite but incorrect singular vectors.
+
+    Recompute only failing batch entries in double precision and verify
+    the factors again after conversion to the original storage dtype.
+    """
+    failed = _bad_reconstruction(matrix, u, singular, vh)
+    if not bool(failed.any()):
+        return u, singular, vh
+    rejected = matrix[failed]
+    _SVD_FALLBACK_STATS["cpu_reconstruction_retries"] += rejected.shape[0]
+    a, b, c = torch.linalg.svd(rejected.to(torch.complex128), full_matrices=False)
+    a, b, c = a.to(u.dtype), b.to(singular.dtype), c.to(vh.dtype)
+    if bool(_bad_reconstruction(rejected, a, b, c).any()):
+        raise RuntimeError("MPS CPU SVD reconstruction failed after complex128 retry")
+    # Never alter a successful factor or the original matrix.
+    u[failed], singular[failed], vh[failed] = a, b, c
+    return u, singular, vh
+
+
 def _checked_svd(
     matrix: torch.Tensor,
     *,
@@ -195,6 +235,14 @@ def _checked_svd(
     else:
         finite = all(bool(torch.isfinite(value).all()) for value in result)
     if finite:
+        if (
+            matrix.device.type == "cpu"
+            and matrix.dtype == torch.complex64
+            and not torch.is_grad_enabled()
+            and max(matrix.shape[-2:]) >= 64
+            and validate is None
+        ):
+            return _repair_cpu_svd(matrix, u, singular, vh)
         return result
     _SVD_FALLBACK_STATS["nonfinite_svd_outputs"] += 1
     # PyTorch exposes this class at runtime but omits its typed export.

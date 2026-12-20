@@ -54,6 +54,10 @@ from flagquantum.runtime.executors.mps.transport import (
 )
 from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 from flagquantum.simulation.mps import run_mps
+from flagquantum.simulation.mps.factorization import (
+    mps_svd_fallback_stats,
+    reset_mps_svd_fallback_stats,
+)
 from flagquantum.simulation.mps.forward_plan import cap_may_bind
 
 CASES = {c.name: c for c in (*SUITE, *STRESS)}
@@ -333,6 +337,7 @@ def measure(
             torch.cuda.synchronize(device)
             torch.cuda.reset_peak_memory_stats(device)
         reset_mps_p2p_stats()
+        reset_mps_svd_fallback_stats()
         dist.barrier()
         start = time.perf_counter()
         result = execute_torch_distributed_mps_forward(
@@ -377,6 +382,7 @@ def measure(
                     x.numel() * x.element_size() for x in state.local_tensors.values()
                 ),
                 p2p=mps_p2p_stats(),
+                svd_fallbacks=mps_svd_fallback_stats(),
                 local_gates=result.local_gate_count,
                 boundary_gates=result.boundary_gate_count,
                 boundary_messages=result.boundary_messages,
@@ -398,6 +404,7 @@ def measure(
             raise ValueError("Reported bond dimensions disagree with gathered tensors")
         if tuple(row["bytes"] for row in rows) != result.rank_tensor_bytes:
             raise ValueError("Reported shard sizes disagree with owned tensors")
+        reset_mps_svd_fallback_stats()
         local = run_mps(source, device=device, max_bond=case.cap)
         baseline = [t[0] for t in local.tensors]
         overlap_score = fidelity(actual, baseline)
@@ -474,6 +481,7 @@ def measure(
             shard_buckets=_opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS"),
             sharded_triton=_opt_in_environment_flag("FQ_TRITON_MPS_SHARDED"),
             canonical_ok=canonical_ok,
+            local_svd_fallbacks=mps_svd_fallback_stats(),
             canonical_center=canonical.center,
             canonical_residual=canonical.residual,
             center_norm2=canonical.state_norms[0],
