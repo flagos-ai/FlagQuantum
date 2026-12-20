@@ -287,3 +287,12 @@ def test_stream_ordering_requires_planned_cuda(planned: bool, cpu: bool) -> None
     row = dict(_single(), stream_ordered=True, planned_exchange=planned)
     with pytest.raises(ValueError, match="stream_ordered"):
         scaling._check(row, scaling.CASES[0], 1, row, cpu_diagnostic=cpu)
+
+
+@pytest.mark.parametrize("value", [None, True, -1, 2, float("inf"), float("nan")])
+def test_reject_invalid_phase_timing(value: object) -> None:
+    sample = dict.fromkeys(scaling.HOST_PHASES, 1.0)
+    with pytest.raises(ValueError, match="rank sample"):
+        scaling._check_host_phases([dict(sample, gates=value)], [6.0])
+    with pytest.raises(ValueError, match="Missing"):
+        scaling._check_host_phases([], [6.0])

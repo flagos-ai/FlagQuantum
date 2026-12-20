@@ -82,6 +82,7 @@ def execute_torch_distributed_mps_forward(
     compile_site_kernels: bool = False,
     overlap_boundary_work: bool = False,
     controlled_expansion: bool = False,
+    phase_observer: Callable[[str], None] | None = None,
     layer_lifecycle_callback: Callable[[dict[str, Any]], None] | None = None,
     factorization_workspace_policy: FactorizationWorkspacePolicy | None = None,
     factorization_memory_provider: MemoryProvider = cuda_factorization_memory_snapshot,
@@ -299,6 +300,8 @@ def execute_torch_distributed_mps_forward(
     bucket_end = -1
     indices = local_indices if fixed_owners is not None else range(len(ir.instructions))
     local_owner = {rank}
+    if phase_observer is not None:
+        phase_observer("setup")
     for instruction_index in indices:
         instruction = ir.instructions[instruction_index]
         if (
@@ -521,13 +524,18 @@ def execute_torch_distributed_mps_forward(
         layer_start=len(ir.instructions),
         layer_end=len(ir.instructions),
     )
+    if phase_observer is not None:
+        phase_observer("gates")
     canonicalization = canonicalize_rank_owned_mps(
         state,
         center=canonical_center,
         inward=inward_canonicalization,
         plan=exchange,
         local_only=singleton,
+        phase_observer=phase_observer,
     )
+    if phase_observer is not None:
+        phase_observer("canonical_metrics")
     state.structural_rank = False
     # The final partition is ordered and contiguous, including after migration.
     # Piggyback the shape and footprint integers on the mandatory error-budget

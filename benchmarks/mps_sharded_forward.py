@@ -301,6 +301,23 @@ def _validation_phase() -> Iterator[None]:
                 raise RuntimeError(f"MPS validation failed on peer: {error}")
 
 
+HOST_PHASES = ("setup", "gates", "sweep", "canonical_metrics", "metadata", "completion")
+
+
+def _phase_durations(start: float, marks: list[tuple[str, float]]) -> dict[str, float]:
+    """Partition rank wall time without introducing device synchronizations."""
+    if tuple(name for name, _ in marks) != HOST_PHASES:
+        raise ValueError("Incomplete or out-of-order MPS timing marks")
+    durations = {}
+    for name, stop in marks:
+        delta = (stop - start) * 1000
+        if not math.isfinite(delta) or delta < 0:
+            raise ValueError("Invalid MPS phase interval")
+        durations[name] = delta
+        start = stop
+    return durations
+
+
 @torch.no_grad()
 def measure(
     case: Case,
@@ -338,6 +355,12 @@ def measure(
     ir = make_circuit(case, gates, device, native_cx=native).to_ir()
     samples = []
     rank_samples: list[float] = []
+    phases: list[dict[str, float]] = []
+    marks: list[tuple[str, float]] = []
+
+    def mark(name: str) -> None:
+        marks.append((name, time.perf_counter()))
+
     peaks: list[int] = []
     for iteration in range(repeats + 1):
         if device.type == "cuda":
@@ -345,6 +368,7 @@ def measure(
             torch.cuda.reset_peak_memory_stats(device)
         reset_mps_p2p_stats()
         reset_mps_svd_fallback_stats()
+        marks.clear()
         dist.barrier()
         start = time.perf_counter()
         with stream_ordered_mps_p2p() if stream_ordered else nullcontext():
@@ -357,10 +381,13 @@ def measure(
                 site_ownership=ownership,
                 overlap_boundary_work=overlap,
                 inward_canonicalization=inward,
+                phase_observer=mark,
             )
+            mark("metadata")
         if device.type == "cuda":
             torch.cuda.synchronize(device)
-        elapsed = (time.perf_counter() - start) * 1000
+        mark("completion")
+        elapsed = (marks[-1][1] - start) * 1000
         if iteration and device.type == "cuda":
             peaks.append(torch.cuda.max_memory_allocated(device))
         duration = torch.tensor(elapsed, device=device, dtype=torch.float64)
@@ -368,6 +395,7 @@ def measure(
         if iteration:
             samples.append(duration.item())
             rank_samples.append(elapsed)
+            phases.append(_phase_durations(start, marks))
         if iteration < repeats:
             del result
     state = result.shard_state
@@ -377,6 +405,7 @@ def measure(
                 rank=state.rank,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
+                host_phases_ms=phases,
                 neighbor_setup_seconds=setup,
                 local_rank=int(
                     os.environ.get("LOCAL_RANK", state.rank % result.local_world_size)

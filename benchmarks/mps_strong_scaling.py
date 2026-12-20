@@ -24,6 +24,7 @@ from benchmarks.mps_forward_parity import (
     requires_unit_fidelity,
 )
 from benchmarks.mps_sharded_forward import (
+    HOST_PHASES,
     make_circuit,
     ownership_check,
     peer_totals,
@@ -108,6 +109,24 @@ def _check_cuquantum(row: Row, case: Case, version: str) -> None:
         raise ValueError("Invalid cuQuantum comparison")
 
 
+def _check_host_phases(phases: Any, times: list[float]) -> None:
+    if not isinstance(phases, list) or len(phases) != len(times):
+        raise ValueError("Missing per-rank MPS timing phases")
+    for sample, total in zip(phases, times, strict=True):
+        if (
+            not isinstance(sample, dict)
+            or set(sample) != set(HOST_PHASES)
+            or any(
+                type(v) not in (float, int) or not math.isfinite(v) or v < 0
+                for v in sample.values()
+            )
+            or not math.isclose(
+                math.fsum(sample.values()), total, rel_tol=1e-10, abs_tol=1e-8
+            )
+        ):
+            raise ValueError("MPS timing phases do not match the rank sample")
+
+
 def _rank_checks(row: Row, cpu: bool) -> None:
     ranks = row["rank_ownership"]
     hosts: dict[int, str] = {}
@@ -115,6 +134,7 @@ def _rank_checks(row: Row, cpu: bool) -> None:
     samples = row["samples_ms"]
     if row["benchmark_evidence_class"] != ("local" if cpu else "accelerator_semantics"):
         raise ValueError("Unexpected evidence class")
+    measured = any("host_phases_ms" in rank for rank in ranks)
     for r in ranks:
         host = r.get("host_token")
         gpu = r.get("device_token")
@@ -141,6 +161,8 @@ def _rank_checks(row: Row, cpu: bool) -> None:
             not math.isfinite(t) or t <= 0 for t in times
         ):
             raise ValueError("Invalid rank samples")
+        if measured:
+            _check_host_phases(r.get("host_phases_ms"), times)
     if len(set(hosts.values())) != row["node_count"]:
         raise ValueError("Node count does not match distinct hosts")
     if [max(r["samples_ms"][i] for r in ranks) for i in range(len(samples))] != samples:

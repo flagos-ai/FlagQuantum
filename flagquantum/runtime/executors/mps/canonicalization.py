@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -113,6 +114,7 @@ def canonicalize_rank_owned_mps(
     inward: bool = False,
     plan: ForwardExchange | None = None,
     local_only: bool = False,
+    phase_observer: Callable[[str], None] | None = None,
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
 
@@ -146,6 +148,8 @@ def canonicalize_rank_owned_mps(
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary)
 
+    if phase_observer is not None:
+        phase_observer("sweep")
     # Finished shards can check their isometries while downstream ranks
     # consume the transfers. Keep the collective order identical on all ranks.
     residual = local_mixed_canonical_residual(state.local_tensors, target)

@@ -181,3 +181,23 @@ of every adjacent route before different shards can submit different orders
 of operations. Record the setup time in `rank_ownership[].neighbor_setup_seconds`.
 A cached call reports zero. This one-time setup precedes the ordinary warmup
 and is excluded from steady-state samples and message counts.
+
+### Interpreting rank wall times
+
+The sharded forward benchmark records `host_phases_ms` alongside
+`samples_ms` for each rank, with one entry per measured iteration.
+Each entry partitions that rank's elapsed wall time into six intervals.
+
+- `setup` covers entry, validation, allocation and exchange planning.
+- `gates` covers the instruction loop and cache lifetime checks.
+- `sweep` covers QR sweeps including transfers across ownership cuts.
+- `canonical_metrics` covers residuals, norms and associated collectives.
+- `metadata` covers final accounting, record exchange and result construction.
+- `completion` covers exiting the transport context and device synchronization.
+
+These boundaries read only the host clock. GPU work can cross a boundary
+and be charged to the next blocking operation. Compare complete samples
+and preserve their iteration and rank when attributing a latency. Medians
+of separate phases need not sum to the median forward time. Older reports
+without phase data are supported. If any rank reports phases, all ranks
+must provide finite nonnegative intervals that reconstruct every rank time.

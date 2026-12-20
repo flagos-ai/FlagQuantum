@@ -231,3 +231,19 @@ def test_stream_routes_initialized_before_circuit_work(
     with pytest.raises(RuntimeError, match="circuit setup"):
         bench.measure(Case("ghz", 4, 1, 2, 302), device, 5, stream_ordered=enabled)
     assert events == ([device] if enabled else [])
+
+
+def test_forward_timing_marks_preserve_rank_duration() -> None:
+    from benchmarks.mps_sharded_forward import HOST_PHASES, _phase_durations
+    from benchmarks.mps_strong_scaling import _check_host_phases
+
+    marks = [(phase, 1.0 + 0.125 * i) for i, phase in enumerate(HOST_PHASES, 1)]
+    sample = _phase_durations(1.0, marks)
+    assert sample == dict.fromkeys(HOST_PHASES, 125.0)
+    _check_host_phases([sample], [750.0])
+    with pytest.raises(ValueError, match="out-of-order"):
+        _phase_durations(1.0, list(reversed(marks)))
+    with pytest.raises(ValueError, match="interval"):
+        _phase_durations(2.0, marks)
+    with pytest.raises(ValueError, match="interval"):
+        _phase_durations(float("nan"), marks)
