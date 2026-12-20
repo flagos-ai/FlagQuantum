@@ -117,6 +117,17 @@ Existing spatial batches and unsharded projections keep their solver
 path. This trades additional solver workspace for lower singleton
 latency on A800. Measure the full circuit before enabling it elsewhere.
 
+For sharded CUDA forwards, `FQ_MPS_GRAM_GRAPHS=1` captures conversion to
+complex128, input energy, nonfinite masking and the Gram product for
+groups of up to five matrices on the default stream. The caller copies
+the current matrix into private storage on every replay. The cache holds
+up to eight graphs per thread keyed by device, shape and strides. Once
+full, new layouts run eagerly. Internal outputs are consumed before the
+next call. Factor tensors returned to the caller have independent storage.
+Eigensolving, numerical checks and fallback follow the same policy with
+or without this option. The existing projection graph option controls
+postprocessing independently. Both caches can raise peak allocation.
+
 For a pair matrix A, diagonalize A Aᴴ in complex128. With U in ascending
 eigenvalue order, the row norms of Uᴴ A recover the singular values
 without taking square roots of small, possibly negative Gram eigenvalues.

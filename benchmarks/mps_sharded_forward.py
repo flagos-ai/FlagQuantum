@@ -639,6 +639,7 @@ def measure(
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
+            gram_graphs=_opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS"),
             full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
@@ -721,6 +722,16 @@ def main() -> None:
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--cases", nargs="+", choices=list(CASES))
     selection.add_argument("--weak", action="store_true")
+    selection.add_argument(
+        "--compare-gram-graphs",
+        action="store_true",
+        help="Compare eager and captured Gram preparation on the fixed suite.",
+    )
+    parser.add_argument(
+        "--gram-graphs",
+        action="store_true",
+        help="Replay Gram preparation for small CUDA shard groups.",
+    )
     selection.add_argument(
         "--compare-full-balance",
         action="store_true",
@@ -853,6 +864,7 @@ def main() -> None:
         parser.error("Fused reports require --planned-exchange")
     comparison = None
     for requested, key, off, on in (
+        (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
         (args.compare_single_eigh, "batch_single_eigh", "scalar", "batched"),
@@ -940,6 +952,10 @@ def main() -> None:
         if not args.streams:
             parser.error("--partial-projection requires --streams")
         os.environ["FQ_MPS_SHARD_PARTIAL_PROJECTION"] = "1"
+    if args.gram_graphs:
+        if not args.streams:
+            parser.error("--gram-graphs requires --streams")
+        os.environ["FQ_MPS_GRAM_GRAPHS"] = "1"
     if args.full_balance:
         if not args.streams:
             parser.error("--full-balance requires --streams")
@@ -1015,6 +1031,8 @@ def main() -> None:
                     modes["batch_single_eigh"] = True
                 if args.fused_report:
                     modes["fused_report"] = True
+                if args.gram_graphs:
+                    modes["gram_graphs"] = True
                 if args.full_balance:
                     modes["full_balance"] = True
                 content = plan_path.read_bytes()

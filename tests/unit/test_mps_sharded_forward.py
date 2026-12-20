@@ -429,6 +429,7 @@ def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
     [
         ("fused-report", "fused-report", "separate", "fused"),
         ("single-eigh", "batch-single-eigh", "scalar", "batched"),
+        ("gram-graphs", "gram-graphs", "eager", "captured"),
         ("full-balance", "full-balance", "gap", "balance"),
     ],
 )
@@ -447,6 +448,7 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
             name=case.name,
             passed=True,
             batch_single_eigh=env.get("FQ_MPS_BATCH_SINGLE_EIGH") == "1",
+            gram_graphs=env.get("FQ_MPS_GRAM_GRAPHS") == "1",
             full_balance=env.get("FQ_MPS_FULL_BALANCE") == "1",
             fused_report=env.get("FQ_MPS_FUSED_REPORT") == "1",
             median_ms=1.0,

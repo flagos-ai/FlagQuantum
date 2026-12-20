@@ -409,6 +409,14 @@ Use `--full-balance` with `--streams` to check both factors of full
 checker options after the world size. Include unchanged workloads as
 controls and compare peak allocations as well as time.
 
+Use `--gram-graphs` with `--streams` to replay the preparation of
+small Gram batches. To isolate this change in the ABBA example, replace
+`--compare-single-eigh` with
+`--batch-single-eigh --fused-report --full-balance --compare-gram-graphs`.
+Use `--compare-gram-graphs --baseline eager --candidate captured` after
+the world size in the checker. Compare steady-state latency and peak
+allocation together. Warmup includes the first capture for each layout.
+
 ### Calibrating a forward placement
 
 Use a separate calibration and replay for each rank group. For example,

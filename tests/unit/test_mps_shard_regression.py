@@ -109,7 +109,7 @@ def test_real_validation_required() -> None:
 
 
 @pytest.mark.parametrize(
-    "switch", ["batch_single_eigh", "fused_report", "full_balance"]
+    "switch", ["batch_single_eigh", "fused_report", "full_balance", "gram_graphs"]
 )
 def test_comparison_is_explicit_and_fixes_every_other_mode(monkeypatch, switch):
     check = Mock()
@@ -129,6 +129,7 @@ def test_comparison_is_explicit_and_fixes_every_other_mode(monkeypatch, switch):
             candidate="new",
             compare_single_eigh=switch == "batch_single_eigh",
             compare_fused_report=switch == "fused_report",
+            compare_gram_graphs=switch == "gram_graphs",
             compare_full_balance=switch == "full_balance",
         )
 

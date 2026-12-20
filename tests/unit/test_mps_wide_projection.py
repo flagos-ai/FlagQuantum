@@ -258,8 +258,12 @@ def test_medium_square_projection(
 @pytest.mark.parametrize(
     "rows,cols,cap", [(128, 128, 64), (64, 64, 32), (128, 32, 64), (32, 128, 64)]
 )
+@pytest.mark.parametrize("gram_graphs", [True, False])
 @torch.no_grad()
-def test_projection_replay_storage_and_checks(monkeypatch, rows, cols, cap):
+def test_projection_replay_storage_and_checks(
+    monkeypatch, rows, cols, cap, gram_graphs
+):
+    monkeypatch.setenv("FQ_MPS_GRAM_GRAPHS", str(int(gram_graphs)))
     cache = wide_projection._ProjectionCache()
     monkeypatch.setattr(wide_projection, "_cache", cache)
     monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
@@ -276,8 +280,9 @@ def test_projection_replay_storage_and_checks(monkeypatch, rows, cols, cap):
     stream.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(stream):
         assert solve(x.clone()) is not None
-    assert not cache.entries
+    assert not cache.entries and not cache.grams
     first = solve(x)
+    assert len(cache.grams) == int(gram_graphs)
     assert first is not None and len(cache.entries) == 1
     before = [v.clone() for v in first[:2]]
     for other in (x.flip(-1), x * 0.5):
@@ -466,3 +471,34 @@ def test_balance_graph_does_not_change_default_replay(monkeypatch):
         )
         assert (out is not None) == enable
     assert len(cache.entries) == 2
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@torch.no_grad()
+def test_gram_graphs_bound_and_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = wide_projection._ProjectionCache()
+    monkeypatch.setattr(wide_projection, "_cache", cache)
+    for flag in ("SHARD_STREAMS", "GRAM_GRAPHS", "WIDE_PROJECTION"):
+        monkeypatch.setenv("FQ_MPS_" + flag, "1")
+    monkeypatch.setenv("FQ_MPS_PROJECTION_GRAPHS", "0")
+    solve = partial(
+        wide_projection.try_wide_projection,
+        config=MPSConfig(max_bond=64),
+        driver="gesvd",
+        sharded=True,
+    )
+    x = torch.randn(6, 1, 64, 64, dtype=torch.complex64, device="cuda")
+    assert solve(x) is not None and not cache.grams
+    for size in (5, 4, 3, 2, 1):
+        for value in (x[:size], x[:size].mH):
+            ref = wide_projection._project(value)
+            actual = solve(value)
+            assert ref is not None and actual is not None
+            assert actual[2] == ref[2]
+            for a, b in zip(actual[:2], ref[:2], strict=True):
+                torch.testing.assert_close(a, b, rtol=0, atol=0)
+    assert len(cache.grams) == 8 and not cache.entries
+    x[4].fill_(float("inf"))
+    assert solve(x[:5]) is None
+    x[4].copy_(x[0])
+    assert solve(x[:5]) is not None

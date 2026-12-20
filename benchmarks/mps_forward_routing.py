@@ -40,6 +40,7 @@ _OPTIONAL_MODES = (
     "projection_graphs",
     "batch_single_eigh",
     "fused_report",
+    "gram_graphs",
     "full_balance",
     "chain_graphs",
 )

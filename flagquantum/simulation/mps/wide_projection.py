@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from threading import local
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 import torch
 
@@ -114,6 +115,24 @@ def _finish(
     return _Factors(left, right, report)
 
 
+_Gram = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+_Result = TypeVar("_Result")
+
+
+def _prepare(matrix: torch.Tensor) -> _Gram:
+    # Never pass a nonfinite matrix to the eigensolver.
+    a = matrix.to(torch.complex128)
+    energy = _energy(a)
+    a = torch.where(torch.isfinite(energy)[..., None, None], a, 0.0)
+    return a, energy, a @ a.mH
+
+
+class _GramReplay(NamedTuple):
+    source: torch.Tensor
+    graph: torch.cuda.CUDAGraph
+    outputs: _Gram
+
+
 class _Replay(NamedTuple):
     inputs: _Inputs
     graph: torch.cuda.CUDAGraph
@@ -127,22 +146,24 @@ class _ProjectionCache(local):
         self.entries: dict[
             tuple[torch.device, torch.Size, int, bool, bool], _Replay
         ] = {}
+        self.grams: dict[
+            tuple[torch.device, torch.Size, tuple[int, ...]], _GramReplay
+        ] = {}
         self.streams: dict[torch.device, torch.cuda.Stream] = {}
 
 
 _cache = _ProjectionCache()
 
 
-def _capture(
-    inputs: _Inputs, start: int, transpose: bool, check_balance: bool
-) -> _Replay:
-    device = inputs.matrix.device
+def _capture_graph(
+    frozen: tuple[torch.Tensor, ...], compute: Callable[[], _Result]
+) -> tuple[torch.cuda.CUDAGraph, _Result]:
+    device = frozen[0].device
     caller = torch.cuda.current_stream(device)
     stream = _cache.streams.get(device)
     if stream is None:
         stream = torch.cuda.Stream(device=device)
         _cache.streams[device] = stream
-    frozen = _Inputs(*(tensor.clone() for tensor in inputs))
     stream.wait_stream(caller)
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.stream(stream):
@@ -150,13 +171,42 @@ def _capture(
             tensor.record_stream(stream)
         # Warm up BLAS on the capture stream. A device-wide synchronize
         # here could wait for an outstanding neighbor exchange.
-        _finish(frozen, start, transpose, torch.complex64, check_balance)
+        compute()
         graph.capture_begin(capture_error_mode="thread_local")
         try:
-            outputs = _finish(frozen, start, transpose, torch.complex64, check_balance)
+            outputs = compute()
         finally:
             graph.capture_end()
     caller.wait_stream(stream)
+    return graph, outputs
+
+
+def _replay_gram(matrix: torch.Tensor) -> _Gram:
+    # Only the default stream in this thread can reuse these buffers.
+    # The solver and diagnostics consume them before the next projection.
+    key = (matrix.device, matrix.shape, matrix.stride())
+    entry = _cache.grams.get(key)
+    if entry is None:
+        if len(_cache.grams) >= 8:
+            return _prepare(matrix)
+        source = matrix.clone()
+        graph, outputs = _capture_graph((source,), lambda: _prepare(source))
+        entry = _GramReplay(source, graph, outputs)
+        _cache.grams[key] = entry
+    else:
+        entry.source.copy_(matrix)
+    entry.graph.replay()
+    return entry.outputs
+
+
+def _capture(
+    inputs: _Inputs, start: int, transpose: bool, check_balance: bool
+) -> _Replay:
+    frozen = _Inputs(*(tensor.clone() for tensor in inputs))
+    graph, outputs = _capture_graph(
+        frozen,
+        lambda: _finish(frozen, start, transpose, torch.complex64, check_balance),
+    )
     return _Replay(frozen, graph, outputs)
 
 
@@ -187,6 +237,7 @@ def _project(
     *,
     replay: bool = False,
     batch_single: bool = False,
+    gram_graphs: bool = False,
     check_balance: bool = False,
 ) -> _WideSplit | None:
     """Form the smaller Gram matrix, retaining the original orientation on return."""
@@ -194,12 +245,7 @@ def _project(
     if transpose:
         matrix = matrix.mH
     start = max(0, matrix.shape[-2] - cap)
-    # The Gram matrix squares the conditioning. Form and diagonalize it
-    # in double precision. Never pass a nonfinite matrix to the eigensolver.
-    a = matrix.to(torch.complex128)
-    energy = _energy(a)
-    a = torch.where(torch.isfinite(energy)[..., None, None], a, 0.0)
-    gram = a @ a.mH
+    a, energy, gram = _replay_gram(matrix) if gram_graphs else _prepare(matrix)
     try:
         values, vectors = _bounded_eigh(gram, batch_single=batch_single)
     except torch.linalg.LinAlgError:
@@ -301,6 +347,10 @@ def try_wide_projection(
             matrix,
             cap,
             replay=replay,
+            gram_graphs=sharded
+            and matrix.shape[0] <= 5
+            and _opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS")
+            and torch.cuda.current_stream() == torch.cuda.default_stream(),
             check_balance=sharded
             and cap == 64
             and matrix.shape[-2:] == (64, 64)
