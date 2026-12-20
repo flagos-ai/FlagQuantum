@@ -387,3 +387,39 @@ def test_shard_bucket_distinct_gates(
         assert info["discarded_weight"] == pytest.approx(
             float(s[:, 16:].square().sum()), rel=1e-5
         )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@pytest.mark.parametrize(
+    "m,n", [(8, 32), (32, 8), (13, 29), (29, 13), (6, 15), (15, 6)]
+)
+@pytest.mark.parametrize("truncate", [True, False])
+@torch.no_grad()
+def test_rectangular_bucket_transposed_layout(m: int, n: int, truncate: bool) -> None:
+    rng = torch.Generator().manual_seed(39)
+    x = torch.randn(3, 1, n, m, generator=rng, dtype=torch.complex64).cuda().mH
+    rank = min(m, n) - (2 if truncate else 0)
+    result = svd_dispatch._bucket_jacobi_launcher()(x, rank)
+    assert result is not None
+    left, right, details = result
+    original = x.cpu().cdouble()
+    u, s, vh = torch.linalg.svd(original, full_matrices=False)
+    expected = (u[..., :rank] * s[..., :rank].unsqueeze(-2)) @ vh[..., :rank, :]
+    diagonal = torch.diag_embed(s[..., :rank]).cdouble()
+    a, b = left.cpu().cdouble(), right.cpu().cdouble()
+    for actual, reference in [
+        (a @ b, expected),
+        (a.mH @ a, diagonal),
+        (b @ b.mH, diagonal),
+    ]:
+        torch.testing.assert_close(actual, reference, atol=2e-6, rtol=2e-6)
+    for (gap, tail), values in zip(details, s[:, 0], strict=True):
+        assert tail == pytest.approx(float(values[rank:].square().sum()), rel=1e-9)
+        if truncate:
+            assert gap == pytest.approx(
+                float(values[rank - 1] - values[rank]), rel=1e-9
+            )
+    x[1].fill_(float("nan"))
+    assert svd_dispatch._bucket_jacobi_launcher()(x, rank) is None

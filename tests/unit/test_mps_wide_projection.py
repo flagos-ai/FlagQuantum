@@ -200,3 +200,55 @@ def test_last_chunk_can_reject_entire_bucket(monkeypatch: pytest.MonkeyPatch):
     assert len(result[2]) == size + 1
     x[-1].zero_()
     assert wide_projection._project(x) is None
+
+
+@pytest.mark.parametrize("cap", [32, 64])
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="CUDA required"
+            ),
+        ),
+    ],
+)
+@torch.no_grad()
+def test_medium_square_projection(
+    cap: int, device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    x = _random()[:, :, :64, :64].to(device)
+    cfg = MPSConfig(max_bond=cap)
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_AUTO", "1")
+    solve = wide_projection.try_wide_projection
+    assert solve(x, cfg, "gesvd") is None
+    assert solve(x, MPSConfig(max_bond=31), "gesvd", sharded=True) is None
+    if device == "cuda":
+        result = solve(x, cfg, "gesvd", sharded=True)
+        assert solve(x[0], cfg, "gesvd", sharded=True) is not None
+    else:
+        assert solve(x, cfg, "gesvd", sharded=True) is None
+        result = wide_projection._project(x, cap)
+    assert result is not None
+    a, b, details = result
+    u, s, vh = torch.linalg.svd(x.cpu().cdouble(), full_matrices=False)
+    expected = (u[..., :cap] * s[..., :cap].unsqueeze(-2)) @ vh[..., :cap, :]
+    left, right = a.cpu().cdouble(), b.cpu().cdouble()
+    diagonal = torch.diag_embed(s[..., :cap]).cdouble()
+    for actual, ref in [
+        (left @ right, expected),
+        (left.mH @ left, diagonal),
+        (right @ right.mH, diagonal),
+    ]:
+        torch.testing.assert_close(actual, ref, rtol=2e-6, atol=2e-6)
+    for (gap, tail), values in zip(details, s[:, 0], strict=True):
+        assert tail == pytest.approx(float(values[cap:].square().sum()), rel=1e-10)
+        assert gap == pytest.approx(
+            float(values[cap - 1] - (values[cap] if cap < 64 else 0.0)), abs=1e-10
+        )
+    x[1].zero_()
+    x[1, 0].diagonal()[: (33 if cap == 32 else 63)] = 1
+    assert wide_projection._project(x, cap) is None

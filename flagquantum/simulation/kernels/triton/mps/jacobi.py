@@ -41,17 +41,22 @@ def _jacobi(
     rank: tl.tensor,
     size: tl.constexpr,
     sweeps: tl.constexpr,
+    height: tl.constexpr,
+    transpose: tl.constexpr,
 ) -> None:
     bond = tl.program_id(0)
     idx = tl.arange(0, size)
-    i = idx[:, None]
+    i = tl.arange(0, height)[:, None]
     j = idx[None, :]
-    off = 2 * ((bond * rows + i) * cols + j)
+    if transpose:
+        off = 2 * ((bond * cols + j) * rows + i)
+    else:
+        off = 2 * ((bond * rows + i) * cols + j)
     mask = (i < rows) & (j < cols)
     a = tl.load(x + off, mask, 0.0).to(tl.float64)
     b = tl.load(x + off + 1, mask, 0.0).to(tl.float64)
     vr = (i == j).to(tl.float64)
-    vi = tl.zeros((size, size), tl.float64)
+    vi = tl.zeros((height, size), tl.float64)
     energy = tl.sum(a * a + b * b, axis=None)
     peak = tl.full((), 0.0, tl.float64)
     # In each sweep XOR pairs every column with every other column once.
@@ -89,12 +94,18 @@ def _jacobi(
     recovered = tl.sum(s * s, axis=0)
     s = tl.where(s < float("inf"), s, 0.0)
     # Sort destinations without permuting the working matrices.
-    prior = (s[:, None] > s[None, :]) | ((s[:, None] == s[None, :]) & (i < j))
+    prior = (s[:, None] > s[None, :]) | (
+        (s[:, None] == s[None, :]) & (idx[:, None] < j)
+    )
     pos = tl.sum(prior.to(tl.int32), axis=0)
     root = tl.sqrt(s)
     inv = tl.where(root > 0, 1.0 / tl.where(root > 0, root, 1.0), 0.0)
-    lo = 2 * ((bond * rows + i) * rank + pos[None, :])
-    ro = 2 * ((bond * rank + pos[None, :]) * cols + i)
+    if transpose:
+        lo = 2 * ((bond * rank + pos[None, :]) * rows + i)
+        ro = 2 * ((bond * cols + i) * rank + pos[None, :])
+    else:
+        lo = 2 * ((bond * rows + i) * rank + pos[None, :])
+        ro = 2 * ((bond * rank + pos[None, :]) * cols + i)
     keep = pos[None, :] < rank
     tl.store(left + lo, a * inv[None, :], keep & (i < rows))
     tl.store(left + lo + 1, b * inv[None, :], keep & (i < rows))
@@ -116,7 +127,7 @@ def _jacobi(
     valid = valid & (
         (rank >= tl.minimum(rows, cols))
         | (last - first > 1e-7 * tl.sqrt(energy))
-        | ((size >= 32) & separated_tail)
+        | ((height >= 32) & separated_tail)
         | (last <= 1e-12 * tl.sqrt(energy))
     )
     tl.store(report + 3 * bond, valid.to(tl.float64))
@@ -177,7 +188,13 @@ def balanced_jacobi_bucket(x: torch.Tensor, rank: int) -> _Bucket | None:
 def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
     rows, cols = x.shape[-2:]
     bonds = x.shape[0]
-    size = max(8, 1 << (max(rows, cols) - 1).bit_length())
+    height = max(8, 1 << (max(rows, cols) - 1).bit_length())
+    # Orthogonalize only the short dimension. For a wide input split
+    # its transpose, then write the two transposed factors in reverse
+    # order directly into the original layouts.
+    narrow = 16 <= height <= 32 and min(rows, cols) * 2 <= height
+    transpose = narrow and rows < cols
+    size = max(8, 1 << (min(rows, cols) - 1).bit_length()) if narrow else height
     # One program owns both factors. Use more warps for larger
     # tiles to limit spills of the FP64 working set.
     warps = {8: 1, 16: 1, 32: 4, 64: 8}[size]
@@ -188,15 +205,17 @@ def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
         right = x.new_empty((*x.shape[:-2], rank, cols))
         info = torch.empty((bonds, 3), device=x.device, dtype=torch.float64)
         _jacobi[(bonds,)](
-            torch.view_as_real(x.resolve_conj().contiguous()),
-            torch.view_as_real(left),
-            torch.view_as_real(right),
+            torch.view_as_real(x.resolve_conj().resolve_neg().contiguous()),
+            torch.view_as_real(right if transpose else left),
+            torch.view_as_real(left if transpose else right),
             info,
-            rows,
-            cols,
+            cols if transpose else rows,
+            rows if transpose else cols,
             rank,
             size,
             12 if x.ndim == 3 else 16,
+            height,
+            transpose,
             num_warps=warps,
         )
         values = info.tolist()

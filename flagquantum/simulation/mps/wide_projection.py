@@ -25,12 +25,12 @@ def _bounded_eigh(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.cat(values), torch.cat(vectors)
 
 
-def _project(matrix: torch.Tensor) -> _WideSplit | None:
+def _project(matrix: torch.Tensor, cap: int = 64) -> _WideSplit | None:
     """Form the smaller Gram matrix, retaining the original orientation on return."""
     transpose = matrix.shape[-2] > matrix.shape[-1]
     if transpose:
         matrix = matrix.mH
-    start = 64 if matrix.shape[-2] == 128 else 0
+    start = max(0, matrix.shape[-2] - cap)
     # The Gram matrix squares the conditioning. Form and diagonalize it
     # in double precision. Never pass a nonfinite matrix to the eigensolver.
     a = matrix.to(torch.complex128)
@@ -111,9 +111,14 @@ def try_wide_projection(
     sharded: bool = False,
 ) -> _WideSplit | None:
     """Called only for balanced forward splits. Keep the strict SVD fallback."""
+    cap = config.max_bond
+    if sharded and matrix.shape[-2:] == (64, 64):
+        if cap not in (32, 64):
+            return None
+    elif cap != 64 or matrix.shape[-2:] not in _SHAPES:
+        return None
     if (
-        matrix.shape[-2:] not in _SHAPES
-        or matrix.ndim not in (3, 4)
+        matrix.ndim not in (3, 4)
         or matrix.shape[-3] != 1
         or not 1 <= matrix.shape[0] <= 32
         or not matrix.is_cuda
@@ -121,7 +126,6 @@ def try_wide_projection(
         or matrix.requires_grad
         or torch.is_grad_enabled()
         or torch.is_inference_mode_enabled()
-        or config.max_bond != 64
         or config.cutoff != 0
         or driver != "gesvd"
         or not _opt_in_environment_flag("FQ_MPS_WIDE_PROJECTION", "1")
@@ -135,4 +139,4 @@ def try_wide_projection(
                 return None
         elif not _auto_enabled(matrix.device):
             return None
-        return _project(matrix)
+        return _project(matrix, cap)

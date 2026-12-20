@@ -81,7 +81,10 @@ a dense state. Lifecycle and result evidence remain Runtime.
 Balanced CUDA forwards can use a double-precision Hermitian eigensolve
 for a complex64 pair matrix at a bond cap of 64. Supported matrix
 sizes are 128 by 128, 128 by 64, 128 by 32, 64 by 32, and 64 by 16,
-including either orientation of each rectangle.
+including either orientation of each rectangle. Sharded forwards also
+support 64 by 64 matrices with a cap of 32 or 64. The former checks
+the gap between directions 32 and 33 and accounts for all discarded
+energy. The latter requires a well-resolved smallest singular value.
 Local execution requires the A800 auto policy (`FQ_MPS_AUTO=1`).
 Sharded execution uses the existing opt-in shard streams policy. Set
 `FQ_MPS_WIDE_PROJECTION=0` to disable this path. It requires a zero
@@ -112,3 +115,16 @@ entire group to the original solver. The checks are local numerical
 guards. End-to-end accuracy still requires comparison with the reference
 circuit and a matched truncation policy. Double-precision temporaries can
 raise peak allocation, particularly for large spatial buckets.
+
+## Rectangular Triton Jacobi splits
+
+For tiles of height 16 or 32 with a short dimension at most half the
+tile height, use a separate column tile rounded up to a power of two
+with a minimum of eight. This reduces the number of column pairs per
+sweep. For wide matrices, read the transpose by changing the input
+offsets and write the transposed factors directly to the opposite
+destinations. This uses ordinary transposes on both sides, preserving
+the complex phases without an extra adjoint copy. The singular-value
+ordering, convergence, energy and truncation guards use the same
+thresholds as the square implementation. Rejected groups retain the
+existing fallback.
