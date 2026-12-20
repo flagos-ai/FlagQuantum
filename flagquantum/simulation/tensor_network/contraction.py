@@ -415,7 +415,7 @@ def _cotengra_slicing_plan(
 ) -> TensorNetworkSlicingPlan:
     """Jointly search a bounded contraction tree and slicing.
 
-    The search is delegated to ``planner_backend`` (``"reference"`` by
+    The search is delegated to ``planner_backend`` (``"native"`` by
     default, or the ``FLAGQUANTUM_TN_PLANNER_BACKEND`` environment variable).
     With the native backend this function performs no cotengra import and no
     real tensor arithmetic while planning.
@@ -456,7 +456,7 @@ def _cotengra_slicing_plan(
     per_slice_cost = sum(step.estimated_cost for step in steps)
     if peak_size > int(target_peak_elements):
         raise RuntimeError(
-            "cotengra returned a contraction path above the requested peak budget"
+            "the planner returned a contraction path above the requested peak budget"
         )
     element_size = result.element_size
     baseline_cost = result.baseline_cost

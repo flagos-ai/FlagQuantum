@@ -70,11 +70,11 @@ reports contraction width 5, also 32 elements. These are tensor element counts,
 not a measurement of total process memory.
 
 The native run uses native PyTorch pair contraction and does not call Quimb for
-native numerical execution or fall back to a statevector. The explicit
-`_cotengra_slicing_plan` probe in this legacy test remains a fixed reference
-comparison; native width planning is covered separately by the tensor-width
-policy and planning parity suites. An earlier built-in greedy planning timing
-probe is historical and is not used as evidence for the native planning core.
+native numerical execution or fall back to a statevector. The bounded
+`_cotengra_slicing_plan` call now uses the native backend by default.
+The planning parity suites exercise the optional reference backend.
+An earlier built-in greedy planning timing probe is historical and is not used
+as evidence for the native planning core.
 
 | Width | Actual body primitives | Source body model | Source closed model | Physical/source peak qubits |
 |---|---|---|---|---|

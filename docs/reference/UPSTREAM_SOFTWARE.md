@@ -53,10 +53,11 @@ preserved at
 
 The adapted implementation lives under
 `flagquantum/simulation/tensor_network/planning/`. It retains greedy,
-random-greedy, serial hyper-optimization, optimal dynamic programming, tree
+random-greedy, greedy-family hyper-optimization, optimal dynamic programming, tree
 accounting, slicing, and reconfiguration over labels, dimensions, and costs.
-It does not include tensor execution, plotting, parallel or accelerator
-planning, compressed contraction, or optional `cotengrust` dispatch. The
+FlagQuantum adds process-based search and uses native planning by default.
+The port excludes tensor execution, plotting, accelerator planning,
+compressed contraction and optional `cotengrust` dispatch. The
 package-local README records ownership and compatibility boundaries, and
 module docstrings identify the upstream files and modifications.
 

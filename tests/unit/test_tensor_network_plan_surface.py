@@ -168,3 +168,73 @@ def test_plans_reject_attribute_assignment():
     for plan in (contraction, expectation):
         with pytest.raises(dataclasses.FrozenInstanceError):
             plan.bsz = 2
+
+
+def test_default_slicing_avoids_optional_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network import planner_backend as backend
+
+    def unavailable() -> None:
+        raise ImportError("reference requested")
+
+    monkeypatch.delenv(backend.PLANNER_BACKEND_ENV, raising=False)
+    monkeypatch.setattr(backend, "_load_reference_backend", unavailable)
+    for plan in _plans():
+        default = plan.cotengra_slicing_plan(target_peak_elements=2)
+        assert default.contraction_path_source == "native:planning"
+        assert default == plan.cotengra_slicing_plan(
+            target_peak_elements=2, planner_backend="auto"
+        )
+        torch.testing.assert_close(
+            plan.contract_slicing_plan(default), torch.tensor(4.0)
+        )
+        with pytest.raises(ValueError, match="does not support methods"):
+            plan.cotengra_slicing_plan(target_peak_elements=2, methods="random")
+        with pytest.raises(ImportError, match="reference requested"):
+            plan.cotengra_slicing_plan(
+                target_peak_elements=2, methods="random", planner_backend="auto"
+            )
+
+        monkeypatch.setenv(backend.PLANNER_BACKEND_ENV, "reference")
+        with pytest.raises(ImportError, match="reference requested"):
+            plan.cotengra_slicing_plan(target_peak_elements=2)
+        assert default == plan.cotengra_slicing_plan(
+            target_peak_elements=2, planner_backend="native"
+        )
+        monkeypatch.delenv(backend.PLANNER_BACKEND_ENV)
+
+
+def test_default_slicing_meets_both_limits_with_open_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FLAGQUANTUM_TN_PLANNER_BACKEND", raising=False)
+    dims = (2, 3, 5, 7, 2)
+    rng = torch.Generator().manual_seed(17)
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.randn(
+                left, right, generator=rng, dtype=torch.float64, requires_grad=True
+            ),
+            (i, i + 1),
+            name=str(i),
+        )
+        for i, (left, right) in enumerate(zip(dims[:-1], dims[1:], strict=True))
+    )
+    plan = TensorNetworkContractionPlan(2, 1, nodes, (0, 4), ())
+    slicing = plan.cotengra_slicing_plan(target_peak_elements=8, target_slices=16)
+    assert slicing.peak_size <= 8
+    assert slicing.n_slices >= 16
+    assert set(slicing.sliced_labels).isdisjoint(plan.output_labels)
+    actual = plan.contract_slicing_plan(slicing)
+    expected = torch.linalg.multi_dot([node.tensor for node in nodes])
+    torch.testing.assert_close(actual, expected)
+    inputs = tuple(node.tensor for node in nodes)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual.sum(), inputs),
+        torch.autograd.grad(expected.sum(), inputs),
+    )
+    with pytest.raises(ValueError, match="smaller than the output"):
+        plan.cotengra_slicing_plan(target_peak_elements=3)
+    with pytest.raises(ValueError, match="internal"):
+        plan.cotengra_slicing_plan(target_peak_elements=8, target_slices=106)

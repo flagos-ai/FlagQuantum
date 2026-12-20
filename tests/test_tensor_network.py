@@ -666,8 +666,13 @@ def test_quality_sliced_compensated_reduction_preserves_autograd():
     )
 
 
-def test_cotengra_slicing_plan_executes_external_path_with_autograd():
-    pytest.importorskip("cotengra")
+@pytest.mark.parametrize("backend", [None, "reference"])
+def test_cotengra_slicing_plan_executes_external_path_with_autograd(
+    backend, monkeypatch
+):
+    monkeypatch.delenv("FLAGQUANTUM_TN_PLANNER_BACKEND", raising=False)
+    if backend == "reference":
+        pytest.importorskip("cotengra")
     theta = torch.tensor(0.19, dtype=torch.float64, requires_grad=True)
     circuit = fq.Circuit(3, dtype=torch.complex128)
     circuit.h(0).ry(1, theta=theta).cx(0, 2).rzz(1, 2, theta=-0.27)
@@ -676,7 +681,12 @@ def test_cotengra_slicing_plan_executes_external_path_with_autograd():
     slicing = plan.cotengra_slicing_plan(
         target_peak_elements=max(baseline.output_size, baseline.peak_size // 2),
         max_repeats=1,
+        planner_backend=backend,
     )
+    if backend is None:
+        assert slicing.contraction_path_source == "native:planning"
+    else:
+        assert slicing.contraction_path_source.startswith("cotengra:")
 
     actual = plan.contract_slicing_plan(slicing)
     reference = plan.contract(strategy="greedy")

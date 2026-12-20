@@ -305,11 +305,11 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop(env_name, None)
-            self.assertEqual(resolve(), "reference")
-            self.assertEqual(resolve(None), "reference")
+            self.assertEqual(resolve(), "native")
+            self.assertEqual(resolve(None), "native")
 
             os.environ[env_name] = ""
-            self.assertEqual(resolve(), "reference")
+            self.assertEqual(resolve(), "native")
 
             for value in ("reference", "native", "auto"):
                 with self.subTest(environment=value):
@@ -347,7 +347,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                         lambda invalid_explicit=invalid_explicit: resolve(invalid_explicit),  # type: ignore[arg-type]
                     )
 
-    def test_default_reference_and_explicit_or_auto_sources(self) -> None:
+    def test_default_native_and_explicit_or_auto_sources(self) -> None:
         nodes, output = self.make_nodes("chain")
         params = dict(CHAIN[2])
         env_name = self.planner_backend.PLANNER_BACKEND_ENV
@@ -362,7 +362,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             )
             self.assertEqual(
                 default_plan.contraction_path_source,
-                "cotengra:0.8.3",
+                "native:planning",
             )
 
             os.environ[env_name] = "native"
@@ -462,6 +462,11 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                 assert not loaded, loaded
 
             assert_clean()
+            default = search_contraction_plan(nodes, output, target_peak_elements=16)
+            assert default.planner_backend == "native"
+            assert not blocker.hits, blocker.hits
+            assert_clean()
+
             optimal = search_contraction_plan(
                 nodes,
                 output,
@@ -518,6 +523,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             """)
         repository_root = Path(__file__).resolve().parents[2]
         environment = os.environ.copy()
+        environment.pop("FLAGQUANTUM_TN_PLANNER_BACKEND", None)
         environment["PYTHONPATH"] = str(repository_root)
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         result = subprocess.run(
@@ -891,17 +897,18 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
         nodes, output = self.make_nodes("chain")
         pb = self.planner_backend
 
-        self.assert_exception_message(
-            ValueError,
-            "FlagQuantum's native HyperOptimizer requires explicit `methods`; "
-            "supported methods are 'greedy' and 'random-greedy'.",
-            lambda: pb.search_contraction_plan(
-                nodes,
-                output,
-                target_peak_elements=512,
-                planner_backend="native",
-            ),
+        implicit = pb.search_contraction_plan(
+            nodes, output, target_peak_elements=512, planner_backend="native"
         )
+        greedy = pb.search_contraction_plan(
+            nodes,
+            output,
+            target_peak_elements=512,
+            methods="greedy",
+            planner_backend="reference",
+        )
+        self.assertEqual(implicit.dynamic_path, greedy.dynamic_path)
+        self.assertEqual(implicit.baseline_cost, greedy.baseline_cost)
         self.assert_exception_message(
             ValueError,
             "FlagQuantum's native HyperOptimizer does not support methods "

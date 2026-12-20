@@ -28,7 +28,7 @@ The scalar returned by `contract_classical_crosscheck` is an exact complex
 amplitude, not a success probability. Explicit outputs bypass classical output
 inference; omitted outputs use the existing native classical callbacks. This
 example's greedy contraction path is intended for the small original examples;
-wide Add uses the separately documented explicit cotengra path. Provider choices
+wide Add uses the bounded native greedy planner. Provider choices
 are declared, not inferred from Python method names or process-global state.
 
 ```bash

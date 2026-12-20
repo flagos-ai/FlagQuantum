@@ -10,7 +10,7 @@ Three backend sources are resolved in priority order:
 
 1. The explicit ``planner_backend`` argument.
 2. The ``FLAGQUANTUM_TN_PLANNER_BACKEND`` environment variable.
-3. The built-in ``"reference"`` default.
+3. The built-in ``"native"`` default.
 
 ``"native"`` and native-resolved ``"auto"`` never import or require cotengra.
 ``"auto"`` selects native only when the native capability table covers every
@@ -20,6 +20,7 @@ requested option; otherwise it falls back to the reference backend.
 from __future__ import annotations
 
 import functools
+import math
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -34,7 +35,7 @@ from .planning import HyperOptimizer as _PlanningHyperOptimizer
 
 PLANNER_BACKEND_ENV = "FLAGQUANTUM_TN_PLANNER_BACKEND"
 VALID_PLANNER_BACKENDS = ("reference", "native", "auto")
-DEFAULT_PLANNER_BACKEND = "reference"
+DEFAULT_PLANNER_BACKEND = "native"
 
 _DIRECT_METHODS = (("greedy",), ("optimal",))
 _NATIVE_HYPER_METHODS = frozenset(("greedy", "random-greedy"))
@@ -258,7 +259,7 @@ def _native_can_cover(
     """Return whether native planning exactly covers the requested semantics."""
 
     normalized = _normalize_methods(methods)
-    if normalized in _DIRECT_METHODS:
+    if normalized is None or normalized in _DIRECT_METHODS:
         return True
     if not normalized or any(
         method not in _NATIVE_HYPER_METHODS for method in normalized
@@ -378,7 +379,7 @@ def _native_search(
     target_slices: int | None,
 ) -> ContractionTree:
     normalized_methods = _normalize_methods(methods)
-    if normalized_methods in _DIRECT_METHODS:
+    if normalized_methods is None or normalized_methods in _DIRECT_METHODS:
         optimizer = (
             OptimalOptimizer(minimize=minimize, accel=False)
             if normalized_methods == ("optimal",)
@@ -391,6 +392,32 @@ def _native_search(
             size_dict=dims,
             path=dynamic_path,
         )
+        if normalized_methods is None:
+            # The default is a single greedy search. Only internal indices
+            # can be summed by the executor. Explicit drivers retain their
+            # reference slicing policy for differential comparisons.
+            if math.prod(dims[label] for label in output) > target_peak_elements:
+                raise ValueError("target_peak_elements is smaller than the output")
+            if target_slices is not None:
+                available = math.prod(dims[ix] for ix in dims.keys() - set(output))
+                if not 1 <= int(target_slices) <= available:
+                    raise ValueError(
+                        "target_slices must be positive and fit the internal axes"
+                    )
+            options = dict(
+                allow_outer=False,
+                temperature=0.0,
+                minimize=minimize,
+                seed=int(seed),
+                max_repeats=1,
+            )
+            if tree.max_size() > target_peak_elements:
+                tree.slice_(target_size=target_peak_elements, **options)
+            if target_slices is not None and tree.nslices < int(target_slices):
+                # SliceFinder takes a multiplier relative to the current tree.
+                extra = (int(target_slices) + tree.nslices - 1) // tree.nslices
+                tree.slice_(target_slices=extra, **options)
+            return tree
         if target_slices is not None and int(target_slices) > 1:
             tree.slice_(
                 target_slices=int(target_slices),

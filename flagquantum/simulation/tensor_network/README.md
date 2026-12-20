@@ -75,7 +75,7 @@ slicing plan it is built on:
 - `TensorNetworkContractionPlan.cotengra_slicing_plan(planner_backend=...)`
   keeps its historical name and delegates through `planner_backend.py`. Backend
   resolution checks the explicit `planner_backend=` argument, then
-  `FLAGQUANTUM_TN_PLANNER_BACKEND`, then the built-in default `reference`.
+  `FLAGQUANTUM_TN_PLANNER_BACKEND`, then the built-in default `native`.
 - `reference` invokes the optional external cotengra package; parity tests and
   benchmarks pin `cotengra==0.8.3` and its pure-Python serial path. The slicing
   plan records `cotengra:<version>`.
@@ -86,6 +86,17 @@ slicing plan it is built on:
   requested method and parallelism semantics; otherwise it falls back to
   `reference` and records the backend actually used.
 
+Calling `plan.cotengra_slicing_plan(target_peak_elements=256)` runs a
+single native greedy search. With no method specified, slicing first meets
+the peak budget and then adds internal axes if needed for `target_slices`.
+The output must fit the peak budget. For multiple trials, pass
+`methods=("greedy", "random-greedy")` and optionally `parallel=2`.
+
+To restore the former external optimizer and its method defaults, install the
+`cotengra` extra and set `FLAGQUANTUM_TN_PLANNER_BACKEND=reference` or pass
+`planner_backend="reference"`. Unsupported native methods raise an error.
+Choose `auto` explicitly to permit fallback for unsupported requests.
+
 For small networks, use
 `plan.cotengra_slicing_plan(target_peak_elements=256, methods="optimal", planner_backend="native")`.
 This runs serial dynamic programming with the requested `minimize` objective
@@ -94,14 +105,12 @@ standalone greedy, `max_repeats` and `parallel` do not start extra trials.
 Use `optimal` alone, outside the hyperoptimizer method list.
 
 The native `planning` core is adapted from cotengra 0.8.3 for the covered
-CPU-only, Torch-free subset: greedy, optimal, serial greedy-family `HyperOptimizer`,
-slicing, tree reconfiguration, and Stage 5's shape-only contraction width. It
-is not the full cotengra feature set, and the default backend is still
-`reference`: external cotengra has not been removed, `path_search.py` remains
-for the other existing strategies, and GPU or Triton numerical execution is not
-migrated. `contraction_width.py` now delegates its locked shape-only width
-calculation to native planning without importing cotengra at runtime; it
-preserves cotengra 0.8.3's single-leaf raw-size behavior and returns `float`.
+CPU-only, Torch-free subset. It supports greedy and optimal search,
+greedy-family hyperoptimization with serial or process workers, slicing,
+tree reconfiguration and shape-only contraction width. Existing
+`path_search.py` strategies and numerical execution are unchanged.
+`contraction_width.py` preserves cotengra 0.8.3's single-leaf raw-size
+behavior and returns `float`.
 `opt_einsum` is surveyed in the parity strategy's licence table but is not
 adopted here, so no route reports it.
 

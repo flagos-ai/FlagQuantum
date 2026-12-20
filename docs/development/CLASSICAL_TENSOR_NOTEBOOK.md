@@ -16,7 +16,7 @@ clean-release ownership are unchanged. The original small all-measurement-branch
 and append tests remain in the regression.
 
 `classical_tensor_networks.py` composes the existing Compiler tensor selection,
-Simulation tensor wiring and explicit cotengra slicing planner. It returns the
+Simulation tensor wiring and the native greedy slicing planner. It returns the
 actual nodes and existing plan, refusing open ports. The budget is 1,024 peak
 tensor elements with one greedy optimizer repeat. This is explicit example
 policy, not a hidden simulator fallback. Add remains a factorized network; no

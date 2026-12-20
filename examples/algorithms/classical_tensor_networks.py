@@ -1,7 +1,7 @@
 """Bounded contraction of the native classical cross-check's closed graphs.
 
-The explicit cotengra path is diagnostic example policy, not an automatic
-backend fallback. Compiler still selects calls; Simulation wires and contracts.
+The bounded greedy plan uses the native backend by default. Compiler selects
+calls and Simulation wires and contracts the tensors.
 """
 
 import torch

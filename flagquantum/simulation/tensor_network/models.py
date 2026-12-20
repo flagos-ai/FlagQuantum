@@ -333,7 +333,12 @@ class _TensorNetworkPathPlan:
         target_slices: int | None = None,
         planner_backend: str | None = None,
     ) -> TensorNetworkSlicingPlan:
-        """Jointly plan contraction and slicing with the selected backend."""
+        """Plan contraction and slicing using native greedy search by default.
+
+        Omit methods for internal-only slicing. Select a greedy-family method
+        list for hyperparameter trials. Use planner_backend="reference" for
+        the optional external cotengra optimizer and its method defaults.
+        """
 
         from .contraction import _cotengra_slicing_plan
 
