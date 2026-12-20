@@ -165,7 +165,7 @@ def test_series_requires_all_controls_and_reports_misses(
     for report in reports:
         for row in report:
             row["rank_ownership"] = [{"host_token": "test"}]
-    for key in ("structural_rank", "planned_exchange"):
+    for key in ("structural_rank", "planned_exchange", "stream_ordered"):
         reports[0][1][key] = True
         with pytest.raises(ValueError, match="across workloads"):
             scaling.strong_series(reports)
@@ -256,3 +256,34 @@ def test_descriptor_evidence_counts_received_messages(planned):
         with pytest.raises(ValueError, match="exchange message"):
             scaling._check_exchange(ranks, planned)
         ranks[0]["p2p"][key] -= 1
+
+
+def test_stream_ordered_exchange_requires_every_operation() -> None:
+    ranks = [
+        dict(
+            sends_by_peer={str(1 - i): [1, 64]},
+            p2p=dict(
+                logical_tensor_count=1,
+                physical_message_count=2,
+                static_payload_message_count=1,
+                descriptor_message_count=0,
+                stream_ordered_count=2,
+            ),
+        )
+        for i in range(2)
+    ]
+    scaling._check_exchange(ranks, True, stream_ordered=True)
+    with pytest.raises(ValueError, match="stream-ordered"):
+        scaling._check_exchange(ranks, True)
+    ranks[1]["p2p"]["stream_ordered_count"] = 1
+    with pytest.raises(ValueError, match="stream-ordered"):
+        scaling._check_exchange(ranks, True, stream_ordered=True)
+    with pytest.raises(ValueError, match="stream_ordered"):
+        scaling._check_forward_modes([dict(stream_ordered=True), {}])
+
+
+@pytest.mark.parametrize("planned,cpu", [(False, False), (True, True)])
+def test_stream_ordering_requires_planned_cuda(planned: bool, cpu: bool) -> None:
+    row = dict(_single(), stream_ordered=True, planned_exchange=planned)
+    with pytest.raises(ValueError, match="stream_ordered"):
+        scaling._check(row, scaling.CASES[0], 1, row, cpu_diagnostic=cpu)

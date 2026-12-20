@@ -149,7 +149,9 @@ def _rank_checks(row: Row, cpu: bool) -> None:
         )
 
 
-def _check_exchange(ranks: list[Row], planned: bool) -> None:
+def _check_exchange(
+    ranks: list[Row], planned: bool, *, stream_ordered: bool = False
+) -> None:
     """Count send and receive operations, including dynamic descriptors."""
     incoming = [0] * len(ranks)
     for rank in ranks:
@@ -158,6 +160,11 @@ def _check_exchange(ranks: list[Row], planned: bool) -> None:
     for rank, received in zip(ranks, incoming, strict=True):
         stats = rank["p2p"]
         sent = stats["logical_tensor_count"]
+        ordered_count = stats.get("stream_ordered_count", 0)
+        if type(ordered_count) is not int or ordered_count != (
+            sent + received if stream_ordered else 0
+        ):
+            raise ValueError("Unexpected stream-ordered exchange message counts")
         expected = dict(
             physical_message_count=(sent + received) * (1 if planned else 2),
             descriptor_message_count=0 if planned else sent,
@@ -206,6 +213,13 @@ def _check(
         "planned_exchange", False
     ):
         raise ValueError("Mismatched planned_exchange")
+    ordered = row.get("stream_ordered", False)
+    if (
+        type(ordered) is not bool
+        or ordered is not baseline.get("stream_ordered", False)
+        or (ordered and (not planned or cpu_diagnostic))
+    ):
+        raise ValueError("Mismatched stream_ordered mode or unsupported transport")
     structural = row.get("structural_rank", False)
     if type(structural) is not bool or structural is not baseline.get(
         "structural_rank", False
@@ -306,7 +320,7 @@ def _check(
         raise ValueError("Unexpected peer destinations or tensor sizes")
     scopes = peer_totals(ranks)
     if "planned_exchange" in row or "planned_exchange" in baseline:
-        _check_exchange(ranks, planned)
+        _check_exchange(ranks, planned, stream_ordered=ordered)
     transfers = sum(r["boundary_messages"] for r in ranks) // 2
     sizes = row.get("boundary_bucket_sizes", [] if not combined else None)
     if (
@@ -364,7 +378,7 @@ def _check(
 
 
 def _check_forward_modes(rows: list[Row]) -> None:
-    for key in ("planned_exchange", "structural_rank"):
+    for key in ("planned_exchange", "structural_rank", "stream_ordered"):
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):
             raise ValueError(f"Inconsistent {key} across workloads")
 

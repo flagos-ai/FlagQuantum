@@ -84,6 +84,8 @@ def compile_plan(reports: dict[int, list[Row]], *, cpu: bool) -> Row:
         raise ValueError("Incomplete fixed one-rank calibration")
     first = next(iter(table[1].values()))
     modes = {k: first[k] for k in _MODES}
+    if first.get("stream_ordered", False):
+        modes["stream_ordered"] = True
     identities: dict[str, list[Row]] = {}
     choices = {}
     rejected = []
@@ -99,7 +101,9 @@ def compile_plan(reports: dict[int, list[Row]], *, cpu: bool) -> Row:
             try:
                 row = table[w][name]
                 _validate(row, name, w, base, cpu)
-                if any(row[k] != v for k, v in modes.items()):
+                if row.get("stream_ordered", False) is not modes.get(
+                    "stream_ordered", False
+                ) or any(row[k] != v for k, v in modes.items()):
                     raise ValueError("Changed forward configuration")
                 ids = _identity(row)
                 if (
@@ -179,6 +183,8 @@ def audit(
             if (
                 row["samples_ms"] == samples
                 or _identity(row) != plan["identities"][key]
+                or row.get("stream_ordered", False)
+                is not plan["modes"].get("stream_ordered", False)
                 or any(row[k] != v for k, v in plan["modes"].items())
             ):
                 raise ValueError("Reused calibration or changed measurement conditions")

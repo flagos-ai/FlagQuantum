@@ -155,3 +155,22 @@ memory, placement and accuracy. Invalid inputs fail validation. A valid
 series can still miss the efficiency targets. See `target_met` on each
 8-rank and 16-rank row. This tool reports diagnostics without promoting
 release or scalability claims.
+
+### Stream-ordered planned exchange
+
+On CUDA, add `--stream-ordered` to `--planned-exchange` for a forward-only
+experiment with NCCL and PyTorch `Work.block_current_stream`. Each planned
+send or receive posts one payload. Independent work can be submitted after
+posting and before the consumer stream joins the request. The executor
+retains at most 64 single-payload requests per batch and waits on their
+completion with a timeout before leaving the measurement scope. The launcher
+also applies the MPS P2P timeout to the NCCL process group. Every rank must
+use the same settings. Dynamic shapes and CPU traffic keep their existing
+protocol. The default path remains synchronous.
+
+The benchmark synchronizes the device before stopping the clock. The
+`host_wait_seconds` counter covers explicit request waits and excludes GPU
+stream stalls, implicit synchronization by a solver, and other collectives.
+Use end-to-end forward samples to compare modes. The scaling checks verify
+`stream_ordered_count` against independently reconstructed send and receive
+counts. Keep a separate calibration for each mode.

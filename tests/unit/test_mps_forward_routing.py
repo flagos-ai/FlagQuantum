@@ -65,6 +65,7 @@ def reports(monkeypatch):
         {"norm2_delta": 1},
         {"local_fidelity_vs_untruncated": 0.5},
         {"planned_exchange": True},
+        {"stream_ordered": True},
         {"samples_ms": [1.0]},
     ],
 )

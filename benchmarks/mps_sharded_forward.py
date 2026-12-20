@@ -11,7 +11,7 @@ import socket
 import statistics
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -48,9 +48,11 @@ from flagquantum.runtime.executors.mps.state import (
     initial_mps_ownership,
 )
 from flagquantum.runtime.executors.mps.transport import (
+    _p2p_timeout,
     forward_sends_by_peer,
     mps_p2p_stats,
     reset_mps_p2p_stats,
+    stream_ordered_mps_p2p,
 )
 from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 from flagquantum.simulation.mps import run_mps
@@ -308,6 +310,7 @@ def measure(
     waves: bool = False,
     overlap: bool = False,
     inward: bool = False,
+    stream_ordered: bool = False,
     check_cuquantum: bool = False,
     cost_floor: float = 0.0,
 ) -> dict[str, Any] | None:
@@ -340,16 +343,17 @@ def measure(
         reset_mps_svd_fallback_stats()
         dist.barrier()
         start = time.perf_counter()
-        result = execute_torch_distributed_mps_forward(
-            ir,
-            device=device,
-            dtype=torch.complex64,
-            max_bond=case.cap,
-            rebalance_threshold=float("inf"),
-            site_ownership=ownership,
-            overlap_boundary_work=overlap,
-            inward_canonicalization=inward,
-        )
+        with stream_ordered_mps_p2p() if stream_ordered else nullcontext():
+            result = execute_torch_distributed_mps_forward(
+                ir,
+                device=device,
+                dtype=torch.complex64,
+                max_bond=case.cap,
+                rebalance_threshold=float("inf"),
+                site_ownership=ownership,
+                overlap_boundary_work=overlap,
+                inward_canonicalization=inward,
+            )
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         elapsed = (time.perf_counter() - start) * 1000
@@ -468,6 +472,7 @@ def measure(
             boundary_waves=waves,
             cost_floor=cost_floor,
             inward_canonicalization=inward,
+            stream_ordered=stream_ordered,
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
             structural_rank_active=native,
@@ -566,6 +571,11 @@ def main() -> None:
         action="store_true",
         help="Predict fixed zero-cutoff forward shapes and send payloads only.",
     )
+    parser.add_argument(
+        "--stream-ordered",
+        action="store_true",
+        help="Use NCCL stream dependencies and drain planned traffic before timing ends.",
+    )
     parser.add_argument("--inward", action="store_true")
     parser.add_argument("--cost-floor", type=float, default=0.0)
     parser.add_argument("--overlap", action="store_true")
@@ -597,6 +607,8 @@ def main() -> None:
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+    if args.stream_ordered and (not args.planned_exchange or args.device != "cuda"):
+        parser.error("--stream-ordered requires --planned-exchange and CUDA")
     if args.planned_exchange:
         os.environ["FQ_MPS_PLANNED_EXCHANGE"] = "1"
     if args.structural_rank:
@@ -623,7 +635,10 @@ def main() -> None:
     if args.device == "cuda":
         device = torch.device("cuda", int(os.environ["LOCAL_RANK"]))
         torch.cuda.set_device(device)
-        dist.init_process_group("nccl", device_id=device)
+        if args.stream_ordered:
+            dist.init_process_group("nccl", device_id=device, timeout=_p2p_timeout())
+        else:
+            dist.init_process_group("nccl", device_id=device)
     else:
         dist.init_process_group("gloo")
     try:
@@ -646,6 +661,8 @@ def main() -> None:
                     shard_streams=args.streams,
                     boundary_buckets=args.boundary_buckets,
                 )
+                if args.stream_ordered:
+                    modes["stream_ordered"] = True
                 content = args.route_plan.read_bytes()
                 digest = hashlib.sha256(content).hexdigest()
                 args.cases = replay_names(
@@ -670,6 +687,7 @@ def main() -> None:
                 waves=args.waves,
                 overlap=args.overlap,
                 inward=args.inward,
+                stream_ordered=args.stream_ordered,
                 check_cuquantum=args.check_cuquantum,
                 cost_floor=args.cost_floor,
             )

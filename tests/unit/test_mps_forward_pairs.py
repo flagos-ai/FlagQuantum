@@ -100,3 +100,77 @@ def test_pair_overlap_rejects_nonfixed_or_training_modes(
             overlap_boundary_work=True,
             **{"rebalance_threshold": float("inf"), **options},
         )
+
+
+@pytest.mark.parametrize("failure", ["none", "local", "timeout"])
+def test_stream_ordered_exchange_joins_before_draining(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    events: list[str] = []
+
+    class Request:
+        def block_current_stream(self) -> None:
+            events.append("join")
+
+        def wait(self, *, timeout: Any) -> bool:
+            assert timeout.total_seconds() > 0
+            events.append("drain")
+            return failure != "timeout"
+
+    def prepare() -> None:
+        events.append("local")
+        if failure == "local":
+            raise ValueError("local work failed")
+
+    monkeypatch.setattr(transport.dist, "Work", Request)
+    monkeypatch.setattr(transport.dist, "get_backend", lambda: "nccl")
+    monkeypatch.setattr(transport.dist, "batch_isend_irecv", lambda ops: [Request()])
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+    transport.reset_mps_p2p_stats()
+    ops: list[Any] = [object()]
+
+    def run() -> None:
+        with transport.stream_ordered_mps_p2p():
+            assert transport._enqueue_planned(ops, "test", prepare)
+            assert events == ["local", "join"]
+
+    if failure == "none":
+        run()
+    elif failure == "local":
+        with pytest.raises(ValueError, match="local work"):
+            run()
+    else:
+        with pytest.raises(RuntimeError, match="stream P2P failed"):
+            run()
+    assert events == ["local", "join", "drain"]
+    assert not transport._enqueue_planned(ops, "outside")
+    assert transport.mps_p2p_stats()["stream_ordered_count"] == 1
+
+
+def test_stream_ordered_batch_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    counts = [0, 0]
+
+    class Work:
+        def block_current_stream(self) -> None:
+            counts[0] += 1
+
+        def wait(self, *, timeout: Any) -> bool:
+            counts[1] += 1
+            return True
+
+    monkeypatch.setattr(transport.dist, "Work", Work)
+    monkeypatch.setattr(transport.dist, "get_backend", lambda: "nccl")
+    monkeypatch.setattr(transport.dist, "batch_isend_irecv", lambda ops: [Work()])
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+    ops: list[Any] = [object()]
+    with transport.stream_ordered_mps_p2p():
+        for _ in range(65):
+            assert transport._enqueue_planned(ops, "test")
+        assert counts == [65, 64]
+    assert counts == [65, 65]
+    monkeypatch.setattr(transport.dist, "get_backend", lambda: "gloo")
+    with (
+        pytest.raises(RuntimeError, match="requires NCCL"),
+        transport.stream_ordered_mps_p2p(),
+    ):
+        pytest.fail("CPU transport must not enter NCCL ordering")
