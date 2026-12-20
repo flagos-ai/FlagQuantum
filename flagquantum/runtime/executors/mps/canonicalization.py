@@ -112,9 +112,12 @@ def canonicalize_rank_owned_mps(
     center: int | None = None,
     inward: bool = False,
     plan: ForwardExchange | None = None,
+    local_only: bool = False,
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
 
+    if local_only and state.world_size != 1:
+        raise ValueError("Local canonical metrics require a single rank")
     target = state.n_qubits - 1 if center is None else int(center)
     if not 0 <= target < state.n_qubits:
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
@@ -146,6 +149,17 @@ def canonicalize_rank_owned_mps(
     # Finished shards can check their isometries while downstream ranks
     # consume the transfers. Keep the collective order identical on all ranks.
     residual = local_mixed_canonical_residual(state.local_tensors, target)
+    if local_only:
+        norms = mps_center_norms(state.local_tensors[target]).double()
+        values = torch.cat((residual.reshape(1), norms)).tolist()
+        return MPSCanonicalizationMetrics(
+            center=target,
+            residual=values[0],
+            state_norms=tuple(values[1:]),
+            messages_by_rank=(0,),
+            bytes_by_rank=(0,),
+            temporary_bytes_by_rank=(local_temporary,),
+        )
     if plan is not None:
         # All ranks need the same three counters, the worst residual and
         # the center owner's norm. One fixed-size gather delivers all five.

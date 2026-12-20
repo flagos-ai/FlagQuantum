@@ -147,6 +147,17 @@ def execute_torch_distributed_mps_forward(
         and truncation_gradient_policy == "unsupported"
         else None
     )
+    # Keep the rank-owned result contract, but no peer can consume a
+    # descriptor, collective, or rebalance when all sites are on this rank.
+    singleton = (
+        world_size == 1
+        and not compile_site_kernels
+        and not torch.is_grad_enabled()
+        and rebalance_threshold == float("inf")
+        and truncation_gradient_policy == "unsupported"
+        and cutoff == 0
+        and _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+    )
     local_indices: list[int] = []
     remote_boundaries = 0
     for index, instruction in enumerate(ir.instructions):
@@ -182,12 +193,16 @@ def execute_torch_distributed_mps_forward(
     # amplitude on the device without staging anything through the host.
     zero_state = (torch.arange(2, device=resolved_device) == 0).to(resolved_dtype)
     local_tensors = {}
-    for wire in ownership[rank]:
-        tensor = torch.zeros(
-            (bsz, 1, 2, 1), dtype=resolved_dtype, device=resolved_device
-        )
-        tensor[:, :, 0, :] = zero_state[0]
-        local_tensors[wire] = tensor
+    if singleton:
+        template = zero_state.reshape(1, 1, 2, 1).expand(bsz, 1, 2, 1)
+        local_tensors = {wire: template.clone() for wire in ownership[rank]}
+    else:
+        for wire in ownership[rank]:
+            tensor = torch.zeros(
+                (bsz, 1, 2, 1), dtype=resolved_dtype, device=resolved_device
+            )
+            tensor[:, :, 0, :] = zero_state[0]
+            local_tensors[wire] = tensor
     state = RankOwnedMPSState(
         n_qubits=ir.n_wires,
         bsz=bsz,
@@ -283,6 +298,7 @@ def execute_torch_distributed_mps_forward(
     boundary_count = remote_boundaries
     bucket_end = -1
     indices = local_indices if fixed_owners is not None else range(len(ir.instructions))
+    local_owner = {rank}
     for instruction_index in indices:
         instruction = ir.instructions[instruction_index]
         if (
@@ -318,7 +334,9 @@ def execute_torch_distributed_mps_forward(
             )
             layer_sequence += 1
         wires = tuple(int(wire) for wire in instruction.wires)
-        if fixed_owners is not None:
+        if singleton:
+            owners = local_owner
+        elif fixed_owners is not None:
             owners = {fixed_owners[wire] for wire in wires}
         else:
             owners = {_owner(state.ownership, wire) for wire in wires}
@@ -461,7 +479,7 @@ def execute_torch_distributed_mps_forward(
             byte_count += event_bytes
             if record is not None:
                 local_truncation_records.append(record)
-        if len(wires) == 2 and fixed_owners is None:
+        if len(wires) == 2 and fixed_owners is None and not singleton:
             rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
                 state, rebalance_threshold
             )
@@ -504,7 +522,11 @@ def execute_torch_distributed_mps_forward(
         layer_end=len(ir.instructions),
     )
     canonicalization = canonicalize_rank_owned_mps(
-        state, center=canonical_center, inward=inward_canonicalization, plan=exchange
+        state,
+        center=canonical_center,
+        inward=inward_canonicalization,
+        plan=exchange,
+        local_only=singleton,
     )
     state.structural_rank = False
     # The final partition is ordered and contiguous, including after migration.
@@ -517,7 +539,8 @@ def execute_torch_distributed_mps_forward(
         if wire < state.n_qubits - 1
     ]
     footprint = sum(tensor_nbytes(tensor) for tensor in state.local_tensors.values())
-    reports = all_gather_json((widths, footprint, local_truncation_records))
+    payload = (widths, footprint, local_truncation_records)
+    reports = (payload,) if singleton else all_gather_json(payload)
     bond_dimensions = tuple(width for dims, _, _ in reports for width in dims)
     rank_tensor_bytes = tuple(size for _, size, _ in reports)
     truncation_records = tuple(

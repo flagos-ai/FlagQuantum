@@ -179,3 +179,48 @@ def test_inward_sweep_preserves_state(process_group: None, center: int) -> None:
         atol=1e-12,
         rtol=1e-12,
     )
+
+
+@pytest.mark.parametrize("inward", [False, True])
+@torch.no_grad()
+def test_planned_single_rank_uses_no_collectives(process_group, monkeypatch, inward):
+    import flagquantum as fq
+    from flagquantum.runtime.executors.mps import forward
+
+    c = fq.Circuit(6, dtype=torch.complex128)
+    for i in range(6):
+        c.ry(i, 0.2 + i / 4)
+    c.cx(0, 1).cx(2, 3).cx(5, 4).cx(1, 2).cz(3, 4)
+    kw = dict(
+        max_bond=2, rebalance_threshold=float("inf"), inward_canonicalization=inward
+    )
+    monkeypatch.setenv("FQ_MPS_PLANNED_EXCHANGE", "0")
+    base = forward.execute_torch_distributed_mps_forward(c, **kw)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("no communication expected")
+
+    for name in ("broadcast", "all_reduce", "all_gather"):
+        monkeypatch.setattr(dist, name, forbidden)
+    monkeypatch.setattr(forward, "all_gather_json", forbidden)
+    monkeypatch.setattr(forward, "rebalance_mps_if_needed", forbidden)
+    monkeypatch.setenv("FQ_MPS_PLANNED_EXCHANGE", "1")
+    result = forward.execute_torch_distributed_mps_forward(c, **kw)
+    assert (
+        result.canonicalization.messages_by_rank
+        == result.canonicalization.bytes_by_rank
+        == (0,)
+    )
+    for key in ("center", "residual", "state_norms", "temporary_bytes_by_rank"):
+        assert getattr(result.canonicalization, key) == getattr(
+            base.canonicalization, key
+        )
+    for key in (
+        "truncation_records",
+        "bond_dimensions",
+        "rank_tensor_bytes",
+        "local_gate_count",
+    ):
+        assert getattr(result, key) == getattr(base, key)
+    for q, x in result.shard_state.local_tensors.items():
+        assert torch.equal(x, base.shard_state.local_tensors[q])

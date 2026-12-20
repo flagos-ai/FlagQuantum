@@ -545,6 +545,11 @@ def main() -> None:
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--cases", nargs="+", choices=list(CASES))
     selection.add_argument("--weak", action="store_true")
+    selection.add_argument(
+        "--route-plan",
+        type=Path,
+        help="Run only the fixed cases assigned to this process group by mps_forward_routing.",
+    )
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
     parser.add_argument("--boundary-buckets", action="store_true")
@@ -570,6 +575,11 @@ def main() -> None:
     args = parser.parse_args()
     if not 0 <= args.cost_floor <= 1 or (args.cost_floor and not args.weighted):
         parser.error("Use --cost-floor in [0,1] with --weighted")
+    if args.route_plan:
+        if args.route_plan.resolve() == args.output.resolve():
+            parser.error("Use separate plan and output files")
+        if args.device == "cuda" and not args.check_cuquantum:
+            parser.error("CUDA route replay requires --check-cuquantum")
     if args.weak and not (
         args.weighted
         and args.waves
@@ -618,6 +628,34 @@ def main() -> None:
         dist.init_process_group("gloo")
     try:
         rows = []
+        if args.route_plan:
+            from benchmarks.mps_forward_routing import replay_names
+
+            identities = all_gather_json(_rank_identity(device))
+            with _validation_phase():
+                modes = dict(
+                    placement="factorization" if args.weighted else "uniform",
+                    cost_floor=args.cost_floor,
+                    boundary_waves=args.waves,
+                    overlap_boundary_work=args.overlap,
+                    inward_canonicalization=args.inward,
+                    planned_exchange=args.planned_exchange,
+                    structural_rank=args.structural_rank,
+                    sharded_triton=args.triton,
+                    shard_buckets=args.buckets,
+                    shard_streams=args.streams,
+                    boundary_buckets=args.boundary_buckets,
+                )
+                content = args.route_plan.read_bytes()
+                digest = hashlib.sha256(content).hexdigest()
+                args.cases = replay_names(
+                    json.loads(content),
+                    list(identities),
+                    modes,
+                    cpu=device.type == "cpu",
+                )
+            if len(set(all_gather_json(digest))) != 1:
+                raise ValueError("Mismatched plans across ranks")
         selected = (
             weak_cases(dist.get_world_size())
             if args.weak
@@ -636,6 +674,8 @@ def main() -> None:
                 cost_floor=args.cost_floor,
             )
             if row is not None:
+                if args.route_plan:
+                    row["route_plan_sha256"] = digest
                 rows.append(row)
                 args.output.write_text(
                     json.dumps(rows, indent=2, allow_nan=False) + "\n", encoding="utf-8"
