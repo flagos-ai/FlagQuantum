@@ -1605,3 +1605,25 @@ Triton rotations, batched PyTorch projection and the explicitly approximate
 projected gradient. Only the SVD scheduling changes. The benchmark checks
 that the requested cap is reached, truncation occurs and workers are used.
 Step zero is excluded from timing medians.
+
+### Opt-in automatic local MPS selection
+
+Set `FQ_MPS_AUTO=1` on an NVIDIA A800 to select the following paths when
+their existing shape, precision and gradient checks permit them. This is
+a static policy based on local measurements. It performs no startup timing.
+
+| Operation | Automatic choice | Override |
+| --- | --- | --- |
+| Trainable RY then RZ | Triton if installed, otherwise batched PyTorch | `FQ_MPS_TRAINING_ROTATIONS` |
+| Z/ZZ energy | Batch the coefficient copy, preserve contraction order | `FQ_MPS_TRAINING_Z_ZZ` |
+| Frozen projection | Batched PyTorch | `FQ_MPS_SVD_PROJECTION` |
+| Large independent SVD solves | Concurrent gesvd for eligible buckets | `FQ_MPS_SVD_STREAMS` |
+
+An explicit override takes precedence, including `0` to disable a single
+operation. Automatic selection is off by default, on other devices, during
+inference mode and during CUDA graph capture. It never authorizes truncated
+gradients, enables the reordered energy contractions or changes the SVD
+driver. To compare baseline and automatic training on an A800, run
+`python benchmarks/mps_large_bond_training.py --auto --n-wires 32 --max-bond 32 --iterations 99`.
+The output includes warmup step zero, per-step loss, gradient and parameter
+differences, worker task counts and PyTorch allocator measurements.

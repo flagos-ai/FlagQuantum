@@ -43,11 +43,13 @@ def _energy(p: torch.Tensor, cap: int) -> tuple[torch.Tensor, int, int]:
     )
 
 
-def compare(n: int, cap: int, iterations: int) -> dict[str, object]:
+def compare(
+    n: int, cap: int, iterations: int, *, auto: bool = False
+) -> dict[str, object]:
     torch.manual_seed(23)
     depth = cap.bit_length() + 1
     initial = 0.8 * torch.randn(depth, n, 2, device="cuda")
-    names = ("serial", "streams")
+    names = ("baseline", "auto") if auto else ("serial", "streams")
     params = {k: torch.nn.Parameter(initial.clone()) for k in names}
     opts = {k: torch.optim.SGD([p], lr=0.01) for k, p in params.items()}
     os.environ.update(
@@ -57,11 +59,22 @@ def compare(n: int, cap: int, iterations: int) -> dict[str, object]:
         FQ_MPS_SPATIAL_BUCKET="1",
         FQ_MPS_SVD_STATS="0",
     )
+    if auto:
+        for flag in (
+            "FQ_MPS_TRAINING_ROTATIONS",
+            "FQ_MPS_SVD_PROJECTION",
+            "FQ_MPS_TRAINING_Z_ZZ",
+            "FQ_MPS_SVD_STREAMS",
+        ):
+            os.environ.pop(flag, None)
     records = []
     for i in range(iterations + 1):
         losses = {}
         for name in names if i % 2 == 0 else names[::-1]:
-            os.environ["FQ_MPS_SVD_STREAMS"] = str(int(name == "streams"))
+            if auto:
+                os.environ["FQ_MPS_AUTO"] = str(int(name == "auto"))
+            else:
+                os.environ["FQ_MPS_SVD_STREAMS"] = str(int(name == "streams"))
             p = params[name]
             opt = opts[name]
             before = _workers.cache_info()
@@ -76,7 +89,7 @@ def compare(n: int, cap: int, iterations: int) -> dict[str, object]:
             end = _stamp()
             after = _workers.cache_info()
             tasks = after.hits + after.misses - before.hits - before.misses
-            if bond != cap or not truncations or (tasks > 0) != (name == "streams"):
+            if bond != cap or not truncations or (tasks > 0) != (name == names[1]):
                 raise RuntimeError(
                     f"Unexpected execution: {bond=}, {truncations=}, {tasks=}"
                 )
@@ -92,6 +105,7 @@ def compare(n: int, cap: int, iterations: int) -> dict[str, object]:
                     forward_ms=f - t,
                     backward_ms=b - f,
                     total_ms=end - t,
+                    allocated_bytes=torch.cuda.memory_allocated(),
                     peak_bytes=torch.cuda.max_memory_allocated(),
                 )
             )
@@ -100,7 +114,7 @@ def compare(n: int, cap: int, iterations: int) -> dict[str, object]:
             ("grad", {k: p.grad for k, p in params.items()}),
             ("params", params),
         ):
-            ref, actual = values["serial"], values["streams"]
+            ref, actual = values[names[0]], values[names[1]]
             torch.testing.assert_close(actual, ref, atol=1e-5, rtol=1e-5)
             records[-1][key + "_max_abs_delta"] = (
                 (actual.detach() - ref.detach()).abs().max().item()
@@ -117,6 +131,7 @@ def compare(n: int, cap: int, iterations: int) -> dict[str, object]:
         layers=depth,
         max_bond=cap,
         warmup=1,
+        auto=auto,
         gradient="projected_stop_subspace",
         optimizer="SGD",
         lr=0.01,
@@ -135,7 +150,16 @@ if __name__ == "__main__":
     parser.add_argument("--n-wires", type=int, default=256)
     parser.add_argument("--max-bond", type=int, choices=(32, 64, 128), default=32)
     parser.add_argument("--iterations", type=int, default=3)
+    parser.add_argument(
+        "--auto",
+        action="store_true",
+        help="Compare baseline with opt-in A800 automatic routing",
+    )
     args = parser.parse_args()
     if args.n_wires < 32 or args.iterations < 1:
         parser.error("Expected at least 32 wires and a positive iteration count")
-    print(json.dumps(compare(args.n_wires, args.max_bond, args.iterations)))
+    print(
+        json.dumps(
+            compare(args.n_wires, args.max_bond, args.iterations, auto=args.auto)
+        )
+    )

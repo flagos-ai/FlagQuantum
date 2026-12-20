@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from functools import lru_cache
 from typing import cast
@@ -18,6 +17,7 @@ from ..kernels.dispatch import (
     _select_cataloged_kernel,
 )
 from .models import MPSConfig
+from .training_policy import _training_mode
 
 _Stats = Callable[
     [torch.Tensor, torch.Tensor, torch.Tensor, int, float], list[list[float]]
@@ -106,7 +106,7 @@ def _bucket_projection(
     statistics: list[tuple[int, float | None, float]],
 ) -> tuple[torch.Tensor, ...] | None:
     """Batch equal ranks and unbind once to avoid per-bond select backward."""
-    mode = os.getenv("FQ_MPS_SVD_PROJECTION")
+    mode = _training_mode("FQ_MPS_SVD_PROJECTION", matrices.device)
     if (
         mode not in ("torch", "triton")
         or not matrices.requires_grad

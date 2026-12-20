@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import warnings
 from typing import Any
 
@@ -15,6 +14,7 @@ from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
 from .models import CompiledMPSProgram
 from .state import MPSState
+from .training_policy import _training_mode
 from .training_rotations import _training_rotations
 
 
@@ -160,7 +160,7 @@ def run_local_mps(
 
     packed = _packed_rotations(instructions, program, mps)
     if mps.device.type == "cuda" and (
-        mode := os.getenv("FQ_MPS_TRAINING_ROTATIONS")
+        mode := _training_mode("FQ_MPS_TRAINING_ROTATIONS", mps.device)
     ) in ("torch", "triton"):
         packed.update(
             _training_rotations(instructions, program, mps, mode, parameter_bindings)

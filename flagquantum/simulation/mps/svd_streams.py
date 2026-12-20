@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import os
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 import torch
+
+from .training_policy import _training_mode
 
 _Factors = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
@@ -41,7 +42,7 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
         or matrix.shape[1] != 1
         or matrix.shape[-2] != matrix.shape[-1]
         or matrix.shape[-1] not in (64, 128, 256)
-        or os.getenv("FQ_MPS_SVD_STREAMS") != "1"
+        or _training_mode("FQ_MPS_SVD_STREAMS", matrix.device) != "1"
     ):
         return None
     with torch.cuda.device(matrix.device):

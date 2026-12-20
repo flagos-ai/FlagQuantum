@@ -29,6 +29,7 @@ from .models import MPSConfig, MPSTruncationRecord
 from .one_site_dispatch import _apply_mps_one_site, _mps_two_site_rollout_enabled
 from .planning import MPSPlanningMixin
 from .qr_dispatch import _allow_pair_qr, _try_gate_qr
+from .training_policy import _auto_enabled
 from .two_site_dispatch import (
     _apply_cataloged_mps_two_site,
     _mps_two_site_implementation,
@@ -465,7 +466,13 @@ class MPSState(MPSPlanningMixin):
         if (
             self.device.type == "cuda"
             and self.dtype == torch.complex64
-            and _opt_in_environment_flag("FQ_MPS_TRAINING_Z_ZZ")
+            and (
+                _opt_in_environment_flag("FQ_MPS_TRAINING_Z_ZZ")
+                or (
+                    "FQ_MPS_TRAINING_Z_ZZ" not in os.environ
+                    and _auto_enabled(self.device)
+                )
+            )
             and torch.is_grad_enabled()
             and any(site.requires_grad for site in self.tensors)
             and all(type(c) in (float, int) for c in z_coefficients.values())
