@@ -38,9 +38,12 @@ from .hyper_es import ESOptLib as ESOptLib
 from .hyper_neldermead import NelderMeadOptLib as NelderMeadOptLib
 from .hyper_nevergrad import NevergradOptLib as NevergradOptLib
 from .hyper_optuna import OptunaOptLib as OptunaOptLib
+from .hyper_parallel import pool_results
+from .hyper_parallel import run_trial as _run_trial
 from .hyper_sbplx import SbplxOptLib as SbplxOptLib
 from .hyper_skopt import SkoptOptLib as SkoptOptLib
 from .optlib import _OPTLIB_DEFAULTS, _OPTLIB_FNS, HyperOptLib, register_hyper_optlib
+from .parallel import get_n_workers, parse_parallel_arg, should_nest
 from .partition import jitter, jitter_dict
 from .path_labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
 from .path_random import trial_random
@@ -553,15 +556,6 @@ class _SlicedReconfTrialFn:
         return trial
 
 
-def _run_trial(
-    fn: ComputeScore, args: tuple[Any, ...], kwargs: dict[str, Any], seed: int
-) -> dict[str, Any]:
-    """Seed only the isolated worker process, independently of task order."""
-    random.seed(seed)
-    fn.rng = random.Random(seed)
-    return fn(*args, **kwargs)
-
-
 class HyperOptimizer(TrialTables):
     """Pure-Python hyper-optimizer for native path drivers.
 
@@ -745,19 +739,28 @@ class HyperOptimizer(TrialTables):
 
     @parallel.setter
     def parallel(self, parallel: Any) -> None:
-        if not (
-            parallel is False
-            or parallel is None
-            or parallel == "auto"
-            or (type(parallel) is int and parallel > 0)
-        ):
-            raise ValueError(
-                "FlagQuantum's native HyperOptimizer requires a positive "
-                "worker count, False, None, or auto."
-            )
+        if type(parallel) is int and parallel <= 0:
+            raise ValueError("The worker count must be positive")
+        if isinstance(parallel, str) and parallel not in {
+            "auto",
+            "threads",
+            "concurrent.futures",
+            "loky",
+            "dask",
+            "ray",
+        }:
+            raise ValueError(f"Unknown pool backend {parallel!r}")
+        # Explicit counts retain the deterministic, proposal-ordered spawn path.
+        pool = None if type(parallel) is int else parse_parallel_arg(parallel)
+        workers = (
+            (parallel if type(parallel) is int else 1)
+            if pool is None
+            else get_n_workers(pool)
+        )
         self._parallel = parallel
-        self._pool = None
-        self._nworkers = parallel if type(parallel) is int else 1
+        self._pool = pool
+        self._nworkers = self._num_workers = workers
+        self.pre_dispatch = max(workers + 4, int(1.2 * workers))
 
     @property
     def tree(self) -> ContractionTree:
@@ -782,10 +785,16 @@ class HyperOptimizer(TrialTables):
         if self.slicing_opts:
             trial_fn = _RefinedTrial(trial_fn, "slice", self.slicing_opts)
         if self.slicing_reconf_opts:
-            trial_fn = _SlicedReconfTrialFn(trial_fn, **self.slicing_reconf_opts)
+            slicing = dict(self.slicing_reconf_opts)
+            if slicing.get("forested"):
+                slicing.setdefault("parallel", should_nest(self._pool))
+            trial_fn = _SlicedReconfTrialFn(trial_fn, **slicing)
         if self.reconf_opts is not None:
+            reconf = dict(self.reconf_opts)
+            if reconf.get("forested"):
+                reconf.setdefault("parallel", should_nest(self._pool))
             trial_fn = _RefinedTrial(
-                trial_fn, "window" if self.compressed else "subtree", self.reconf_opts
+                trial_fn, "window" if self.compressed else "subtree", reconf
             )
         trial_fn = ComputeScore(
             trial_fn,
@@ -832,6 +841,9 @@ class HyperOptimizer(TrialTables):
         trial_fn: ComputeScore,
         trial_args: tuple[Any, Any, Any],
     ) -> Generator[dict[str, Any], None, None]:
+        if self._pool is not None:
+            yield from pool_results(self, repeats, trial_fn, trial_args)
+            return
         if self._nworkers > 1:
             # Limit outstanding work to one batch and commit in proposal order.
             workers = min(self._nworkers, len(repeats))

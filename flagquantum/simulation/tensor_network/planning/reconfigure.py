@@ -8,7 +8,6 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
-from copy import deepcopy
 from functools import lru_cache, partial
 from importlib.util import find_spec
 from threading import local
@@ -26,6 +25,7 @@ from .hyper_defaults import (
     get_default_optlib,
     get_default_optlib_eco,
 )
+from .parallel import copy_search_options
 from .path_compressed_greedy import (
     greedy_compressed,
     greedy_span,
@@ -79,7 +79,7 @@ class AutoOptimizer(PathOptimizer):
         self.optimal_cutoff = optimal_cutoff
         self._optimize_optimal_fn = get_optimize_optimal()
 
-        self.kwargs = deepcopy(hyperoptimizer_kwargs)
+        self.kwargs = copy_search_options(hyperoptimizer_kwargs)
         self.kwargs.setdefault("methods", ("random-greedy",))
         self.kwargs.setdefault("max_repeats", 128)
         self.kwargs.setdefault("max_time", "rate:1e9")
@@ -100,7 +100,9 @@ class AutoOptimizer(PathOptimizer):
     ) -> HyperOptimizer | ReusableHyperOptimizer:
         # An uncached optimizer's incumbent belongs to just one problem.
         if self._optimizer_hyper_cls is HyperOptimizer:
-            return HyperOptimizer(minimize=self.minimize, **deepcopy(self.kwargs))
+            return HyperOptimizer(
+                minimize=self.minimize, **copy_search_options(self.kwargs)
+            )
         if not hasattr(self._local, "optimizer"):
             self._local.optimizer = self._optimizer_hyper_cls(
                 minimize=self.minimize, **self.kwargs

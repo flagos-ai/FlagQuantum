@@ -22,12 +22,7 @@ from .greedy import (
 )
 from .parallel import get_n_workers, parse_parallel_arg, submit
 from .tree import ContractionTree
-
-
-def _get_rng(seed: int | random.Random | None = None) -> Any:
-    if seed is None or seed is random or isinstance(seed, random.Random):
-        return random if seed is None else seed
-    return random.Random(seed)
+from .utils import get_rng as _get_rng
 
 
 def optimize_random_greedy_track_flops(

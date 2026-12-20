@@ -22,6 +22,7 @@ from .graph import ContractionProblem
 from .greedy import DEFAULT_MAX_NEIGHBORS, PathOptimizer
 from .hashing import hash_contraction, options_hash, sortedtuple
 from .hyper import HyperCompressedOptimizer, HyperOptimizer
+from .parallel import copy_search_options, get_n_workers
 from .search import RandomGreedyOptimizer
 from .tree import ContractionTree
 
@@ -62,7 +63,7 @@ class ReusableOptimizer(PathOptimizer):
         self._hash_method = hash_method
         self._supplied = dict(options)
         self._options = deepcopy(self.defaults)
-        self._options.update(deepcopy(options))
+        self._options.update(copy_search_options(options))
         self._local = local()
         self.cache_only = cache_only
         self.overwrite = overwrite
@@ -80,6 +81,12 @@ class ReusableOptimizer(PathOptimizer):
             raise ValueError("directory_split must be True, False or 'auto'")
         self.directory_split = directory_split
         self._key_options = dict(self._options)
+        pool = self._key_options.get("parallel")
+        if hasattr(pool, "submit"):
+            self._key_options["parallel"] = {
+                "executor": f"{type(pool).__module__}.{type(pool).__qualname__}",
+                "workers": get_n_workers(pool),
+            }
         if isinstance(self._key_options.get("minimize"), Objective):
             self._key_options["minimize"] = repr(self._options["minimize"])
         owner = _digest(_json((self.family, hash_method, self._key_options)))
@@ -159,7 +166,7 @@ class ReusableOptimizer(PathOptimizer):
         def create() -> dict[str, Any]:
             tree = supplied
             if tree is None:
-                opt = self.optimizer(**deepcopy(self._options))
+                opt = self.optimizer(**copy_search_options(self._options))
                 tree = opt.search(*problem.cotengra_args())
                 self._local.optimizer = opt
             assert tree is not None

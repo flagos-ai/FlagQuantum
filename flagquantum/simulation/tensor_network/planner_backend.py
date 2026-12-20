@@ -12,9 +12,8 @@ Three backend sources are resolved in priority order:
 2. The ``FLAGQUANTUM_TN_PLANNER_BACKEND`` environment variable.
 3. The built-in ``"native"`` default.
 
-``"native"`` and native-resolved ``"auto"`` never import or require cotengra.
-``"auto"`` selects native only when the native capability table covers every
-requested option; otherwise it falls back to the reference backend.
+``"native"`` and ``"auto"`` both use native planning. Reference execution
+requires explicitly selecting the reference backend.
 """
 
 from __future__ import annotations
@@ -35,9 +34,11 @@ from .planning import (
     GreedyOptimizer,
     OptimalOptimizer,
     _accelerate,
-    list_hyper_functions,
 )
 from .planning import HyperOptimizer as _PlanningHyperOptimizer
+from .planning import (
+    list_hyper_functions as list_hyper_functions,
+)
 
 PLANNER_BACKEND_ENV = "FLAGQUANTUM_TN_PLANNER_BACKEND"
 VALID_PLANNER_BACKENDS = ("reference", "native", "auto")
@@ -256,29 +257,6 @@ def _normalize_methods(
     return tuple(methods)
 
 
-def _native_can_cover(
-    *,
-    methods: Sequence[str] | str | None,
-    parallel: bool | int | str,
-) -> bool:
-    """Return whether native planning exactly covers the requested semantics."""
-
-    normalized = _normalize_methods(methods)
-    if normalized is None or normalized in _DIRECT_METHODS:
-        return True
-    if not normalized or any(
-        method not in list_hyper_functions() for method in normalized
-    ):
-        return False
-    # cotengra's "auto" parallelism can create a worker pool, so it is not
-    # semantically covered by the native planner.
-    return (
-        parallel is False
-        or parallel is None
-        or (type(parallel) is int and parallel > 0)
-    )
-
-
 def _load_reference_backend() -> tuple[Any, Any, Any]:
     try:
         import cotengra as ctg
@@ -450,16 +428,6 @@ def _native_search(
             )
         return tree
 
-    if not (
-        parallel is False
-        or parallel is None
-        or (type(parallel) is int and parallel > 0)
-    ):
-        raise NotImplementedError(
-            "FlagQuantum's native planner backend supports serial or process-based "
-            "hyper-optimization with parallel=False or a positive worker count; "
-            f"got parallel={parallel!r}."
-        )
     optimizer = _PlanningHyperOptimizer(
         methods=normalized_methods,
         minimize=str(minimize),
@@ -507,14 +475,7 @@ def search_contraction_plan(
 
     normalized_methods = _normalize_methods(methods)
     requested = resolve_planner_backend(planner_backend)
-    if requested == "auto":
-        effective = (
-            "native"
-            if _native_can_cover(methods=normalized_methods, parallel=parallel)
-            else "reference"
-        )
-    else:
-        effective = requested
+    effective = "native" if requested == "auto" else requested
 
     reference_modules: tuple[Any, Any, Any] | None = None
     if effective == "reference":

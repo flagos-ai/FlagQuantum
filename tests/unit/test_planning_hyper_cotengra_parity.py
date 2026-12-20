@@ -1410,10 +1410,9 @@ class HyperCotengraParityTests(unittest.TestCase):
                 {"methods": ("greedy", "not-registered")},
             ),
             ("optlib-unsupported", {"optlib": "unregistered"}),
-            ("parallel-true", {"parallel": True}),
             ("parallel-zero", {"parallel": 0}),
             ("parallel-negative", {"parallel": -1}),
-            ("parallel-name", {"parallel": "threads"}),
+            ("parallel-name", {"parallel": "invalid"}),
             (
                 "annealing-refinement",
                 {"simulated_annealing_opts": "invalid"},
@@ -1436,7 +1435,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 )
                 self.assertIsInstance(error, (ValueError, TypeError))
 
-        for parallel in (False, None, "auto"):
+        for parallel in (False, None):
             with self.subTest(allowed_parallel=parallel):
                 optimizer = HyperOptimizer(**{**valid, "parallel": parallel})
                 self.assertIsNone(optimizer._pool)

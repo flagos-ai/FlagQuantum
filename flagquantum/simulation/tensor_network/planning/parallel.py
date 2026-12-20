@@ -150,6 +150,14 @@ def get_n_workers(pool: Any = None) -> Any:
     raise ValueError(f"Can't find number of workers in pool {pool}.")
 
 
+def copy_search_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Copy mutable search settings while borrowing a supplied pool."""
+    from copy import deepcopy
+
+    pool = options.get("parallel")
+    return deepcopy(options, {id(pool): pool} if hasattr(pool, "submit") else {})
+
+
 def parse_parallel_arg(parallel: Any) -> Any:
     """ """
     if parallel == "auto":

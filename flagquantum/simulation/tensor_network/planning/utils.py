@@ -14,6 +14,7 @@ import math
 import operator
 import random
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextvars import ContextVar
 from functools import lru_cache, partial
 from typing import Any, TypeVar
 
@@ -244,11 +245,14 @@ class MaxCounter:
         return self._max_element
 
 
+_trial_rng: ContextVar[Any] = ContextVar("trial_rng", default=random)
+
+
 def get_rng(seed: Any = None) -> Any:
     """Resolve a seed into Python's module or a :class:`random.Random`."""
 
     if seed is None or seed is random or isinstance(seed, random.Random):
-        return random if seed is None else seed
+        return _trial_rng.get() if seed is None else seed
     return random.Random(seed)
 
 

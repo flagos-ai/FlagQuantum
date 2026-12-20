@@ -202,7 +202,7 @@ def test_default_slicing_avoids_optional_backend(
             )
         with pytest.raises(ValueError, match="does not support methods"):
             plan.cotengra_slicing_plan(target_peak_elements=2, methods="unregistered")
-        with pytest.raises(ImportError, match="reference requested"):
+        with pytest.raises(ValueError, match="does not support methods"):
             plan.cotengra_slicing_plan(
                 target_peak_elements=2, methods="unregistered", planner_backend="auto"
             )

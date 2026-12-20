@@ -272,3 +272,16 @@ With all refinement options left on auto, exact search applies subtree
 reconfiguration. Specifying one stage disables the other automatic stages.
 For reproducible baselines select the sampler, methods and seeds explicitly.
 Progress and tabular reports use optional tqdm and pandas respectively.
+
+Alternatively, pass `parallel=True`, `"auto"`, `"threads"`,
+`"concurrent.futures"`, `"loky"`, `"dask"`, `"ray"` or a supported
+executor to hyper search. Pool mode has bounded outstanding work, reports
+in completion order and cancels remaining queued tasks at early exit.
+Already running work can finish. The caller retains ownership of supplied
+executors. A seed fixes proposal and trial streams, but adaptive feedback
+can depend on completion order. For proposal-order reproducibility use an
+explicit positive integer count.
+
+The tensor-network bridge uses local planning for both `planner_backend="auto"`
+and `"native"`. Unsupported methods raise a local error. Only explicit
+`"reference"` selection (argument or environment) loads cotengra.

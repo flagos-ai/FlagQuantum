@@ -26,6 +26,7 @@ from .cost import (
     is_simplifiable,
 )
 from .graph import ContractionProblem
+from .utils import get_rng
 
 DEFAULT_MAX_NEIGHBORS = 16
 
@@ -186,7 +187,7 @@ class GumbelBatchedGenerator:
 
     def __init__(self, seed: int | random.Random | None = None) -> None:
         if seed is None:
-            self.rng: Any = random
+            self.rng: Any = get_rng()
         elif seed is random:
             self.rng = random
         elif isinstance(seed, random.Random):
