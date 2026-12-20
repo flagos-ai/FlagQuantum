@@ -347,6 +347,13 @@ def _check(
         or (graphs and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported projection_graphs")
+    batch_single = row.get("batch_single_eigh", False)
+    if (
+        type(batch_single) is not bool
+        or batch_single is not baseline.get("batch_single_eigh", False)
+        or (batch_single and (cpu_diagnostic or not row.get("shard_streams")))
+    ):
+        raise ValueError("Mismatched or unsupported batch_single_eigh")
     stagger = row.get("stagger_cuts", False)
     if type(stagger) is not bool or stagger is not baseline.get("stagger_cuts", False):
         raise ValueError("Mismatched stagger_cuts")
@@ -588,6 +595,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "saturated_cuts",
         "outward_splits",
         "projection_graphs",
+        "batch_single_eigh",
         "chain_graphs",
     ):
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):

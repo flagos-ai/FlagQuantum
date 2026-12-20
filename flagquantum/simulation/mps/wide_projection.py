@@ -19,8 +19,16 @@ def _energy(x: torch.Tensor) -> torch.Tensor:
     return torch.view_as_real(x).square().sum((-3, -2, -1))
 
 
-def _bounded_eigh(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def _bounded_eigh(
+    gram: torch.Tensor, *, batch_single: bool = False
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Bound solver workspace without splitting contractions or diagnostics."""
+    # On A800, a two-item CUDA solve can have lower latency than a
+    # singleton. Broadcast the input without allocating another Gram
+    # matrix. Only the first eigensystem enters the checked projection.
+    if batch_single and gram.shape in ((1, 64, 64), (1, 128, 128)):
+        values, vectors = torch.linalg.eigh(gram.expand(2, -1, -1))
+        return values[:1], vectors[:1]
     if gram.shape[0] <= _CHUNK_SIZE:
         return torch.linalg.eigh(gram)
     eigensystems = [torch.linalg.eigh(chunk) for chunk in gram.split(_CHUNK_SIZE)]
@@ -150,7 +158,11 @@ def _replay(inputs: _Inputs, start: int, transpose: bool) -> _Factors:
 
 
 def _project(
-    matrix: torch.Tensor, cap: int = 64, *, replay: bool = False
+    matrix: torch.Tensor,
+    cap: int = 64,
+    *,
+    replay: bool = False,
+    batch_single: bool = False,
 ) -> _WideSplit | None:
     """Form the smaller Gram matrix, retaining the original orientation on return."""
     transpose = matrix.shape[-2] > matrix.shape[-1]
@@ -164,7 +176,7 @@ def _project(
     a = torch.where(torch.isfinite(energy)[..., None, None], a, 0.0)
     gram = a @ a.mH
     try:
-        values, vectors = _bounded_eigh(gram)
+        values, vectors = _bounded_eigh(gram, batch_single=batch_single)
     except torch.linalg.LinAlgError:
         return None
 
@@ -260,4 +272,11 @@ def try_wide_projection(
             and _opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS")
             and torch.cuda.current_stream() == torch.cuda.default_stream()
         )
-        return _project(matrix, cap, replay=replay)
+        return _project(
+            matrix,
+            cap,
+            replay=replay,
+            batch_single=sharded
+            and matrix.ndim == 3
+            and _opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
+        )

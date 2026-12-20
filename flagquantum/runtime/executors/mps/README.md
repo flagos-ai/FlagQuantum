@@ -362,6 +362,24 @@ It exits unsuccessfully if any fixed workload exceeds 105% of its baseline.
 This is a local diagnostic. The harness must still preserve the run order
 and record which revisions were actually loaded.
 
+To isolate the singleton eigensolver, use the same revision for both
+implementations. Each block warms up once, resets peak memory counters
+on each iteration and validates the last state against cuQuantum MPS.
+Only the singleton solver flag varies between blocks. Regular spatial
+batches keep their usual solver.
+
+```sh
+torchrun --standalone --nproc-per-node=8 -m benchmarks.mps_sharded_forward \
+  --device cuda --compare-single-eigh --repeats 5 --weighted --waves \
+  --overlap --inward --cost-floor 0.35 --planned-exchange --stream-ordered \
+  --structural-rank --exact-controls --triton --buckets --streams \
+  --boundary-buckets --shard-svd-stats --stagger-cuts --saturated-cuts \
+  --outward-splits --projection-graphs --chain-graphs --check-cuquantum \
+  --output solver.json
+python -m benchmarks.mps_shard_regression solver.json --world 8 \
+  --compare-single-eigh --baseline scalar --candidate batched
+```
+
 ### Calibrating a forward placement
 
 Use a separate calibration and replay for each rank group. For example,

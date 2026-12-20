@@ -25,7 +25,13 @@ _SETTINGS = (
     "planned_exchange",
     "stream_ordered",
     "shard_svd_stats",
+    "chain_graphs",
+    "exact_controls",
+    "saturated_cuts",
+    "outward_splits",
+    "edge_sites",
     "projection_graphs",
+    "batch_single_eigh",
     "structural_rank",
     "stagger_cuts",
     "boundary_buckets",
@@ -51,7 +57,12 @@ def _configuration(row: Row) -> tuple[object, ...]:
 
 
 def paired_regression(
-    groups: list[Row], *, world: int, baseline: str, candidate: str
+    groups: list[Row],
+    *,
+    world: int,
+    baseline: str,
+    candidate: str,
+    compare_single_eigh: bool = False,
 ) -> Row:
     """Fail on any latency regression above 5% after checking all four runs."""
     if type(world) is not int or world < 2 or len(groups) != len(CASES):
@@ -68,14 +79,24 @@ def paired_regression(
         ] != [baseline, candidate, candidate, baseline]:
             raise ValueError(f"{case.name} requires four successful ABBA blocks")
         for run in runs:
-            config = _configuration(run)
+            reference = runs[0]
+            if compare_single_eigh:
+                # Normalize only the intentionally varied setting. The full
+                # validator still checks each run's actual CUDA eligibility.
+                enabled = run["implementation"] == candidate
+                if run.get("batch_single_eigh") is not enabled:
+                    raise ValueError("Incorrect singleton eigensolver sequence")
+                reference = dict(reference, batch_single_eigh=enabled)
+                config = _configuration(dict(run, batch_single_eigh=False))
+            else:
+                config = _configuration(run)
             if settings is None:
                 settings = config
             if settings != config:
                 raise ValueError(
                     f"{case.name} changed devices, settings or sample count"
                 )
-            _check(run, case, world, runs[0])
+            _check(run, case, world, reference)
         # Each sample is already the maximum over ranks. Preserve equal weight
         # per iteration even when one block has a large outlier.
         old, new = (
@@ -110,10 +131,15 @@ def main() -> None:
     parser.add_argument("--world", type=int, required=True)
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--candidate", required=True)
+    parser.add_argument("--compare-single-eigh", action="store_true")
     args = parser.parse_args()
     groups = json.loads(args.report.read_text(encoding="utf-8"))
     result = paired_regression(
-        groups, world=args.world, baseline=args.baseline, candidate=args.candidate
+        groups,
+        world=args.world,
+        baseline=args.baseline,
+        candidate=args.candidate,
+        compare_single_eigh=args.compare_single_eigh,
     )
     print(json.dumps(result, indent=2, allow_nan=False))
     if not result["passed"]:

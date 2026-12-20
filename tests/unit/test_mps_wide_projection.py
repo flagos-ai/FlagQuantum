@@ -342,3 +342,66 @@ def test_partial_shard_policy(
     assert not limit(sites, 32)
     monkeypatch.setenv("FQ_MPS_WIDE_PROJECTION", "0")
     assert not limit(sites, 64)
+
+
+@pytest.mark.parametrize(
+    "shape,enabled,batched",
+    [
+        ((1, 64, 64), True, True),
+        ((1, 128, 128), True, True),
+        ((1, 32, 32), True, False),
+        ((1, 64, 64), False, False),
+        ((2, 1, 64, 64), True, False),
+    ],
+)
+def test_singleton_eigh_broadcast_keeps_input_and_output_shape(
+    monkeypatch, shape, enabled, batched
+):
+    gram = torch.eye(shape[-1], dtype=torch.complex128).expand(shape).clone()
+    seen = []
+
+    def solve(x):
+        seen.append((x.shape, x.data_ptr()))
+        return x.diagonal(dim1=-2, dim2=-1).real.clone(), x.clone()
+
+    monkeypatch.setattr(torch.linalg, "eigh", solve)
+    values, vectors = wide_projection._bounded_eigh(gram, batch_single=enabled)
+    assert seen == [((2, *shape[1:]) if batched else shape, gram.data_ptr())]
+    assert values.shape == shape[:-1] and vectors.shape == shape
+    torch.testing.assert_close(vectors, gram)
+
+
+@pytest.mark.parametrize(
+    "rows,cols,cap", [(128, 128, 64), (64, 64, 32), (64, 128, 64), (128, 64, 64)]
+)
+@torch.no_grad()
+def test_singleton_eigh_preserves_checked_truncation(rows, cols, cap):
+    matrix = _random()[0, :, :rows, :cols]
+    result = wide_projection._project(matrix, cap, batch_single=True)
+    assert result is not None
+    left, right, stats = result
+    u, s, vh = torch.linalg.svd(matrix.cdouble(), full_matrices=False)
+    expected = (u[..., :cap] * s[..., :cap].unsqueeze(-2)) @ vh[..., :cap, :]
+    torch.testing.assert_close(
+        left.cdouble() @ right.cdouble(), expected, rtol=2e-6, atol=1e-6
+    )
+    assert len(stats) == 1
+    assert stats[0][1] == pytest.approx(s[..., cap:].square().sum().item(), abs=1e-10)
+    for bad in (0.0, float("nan")):
+        assert (
+            wide_projection._project(
+                torch.full_like(matrix, bad), cap, batch_single=True
+            )
+            is None
+        )
+
+
+def test_singleton_eigh_rejects_unresolved_gap_and_solver_error(monkeypatch):
+    matrix = torch.eye(64, dtype=torch.complex64)[None]
+    assert wide_projection._project(matrix, 32, batch_single=True) is None
+
+    def fail(x):
+        raise torch.linalg.LinAlgError("failed")
+
+    monkeypatch.setattr(torch.linalg, "eigh", fail)
+    assert wide_projection._project(matrix, 32, batch_single=True) is None

@@ -422,3 +422,59 @@ def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
     assert [q for p in plan for q in p] == list(range(n))
     with pytest.raises(ValueError, match="Outward splits"):
         plan_sites(c, gates, world, stagger_cuts=True, outward_splits=True)
+
+
+def test_solver_abba_runs_full_fixed_suite(monkeypatch, tmp_path):
+    import json
+
+    from benchmarks import mps_sharded_forward as bench
+    from benchmarks.mps_strong_scaling import CASES
+
+    out = tmp_path / "abba.json"
+    env = {"LOCAL_RANK": "0"}
+
+    def measure(case, device, repeats, **kwargs):
+        assert repeats == 5 and kwargs["check_cuquantum"]
+        return dict(
+            name=case.name,
+            passed=True,
+            batch_single_eigh=env["FQ_MPS_BATCH_SINGLE_EIGH"] == "1",
+            median_ms=1.0,
+            fidelity_vs_local=1.0,
+        )
+
+    monkeypatch.setattr(bench, "measure", measure)
+    monkeypatch.setattr(bench, "all_gather_json", lambda x: (x, None))
+    monkeypatch.setattr(bench.dist, "init_process_group", lambda *args, **kw: None)
+    monkeypatch.setattr(bench.dist, "get_world_size", lambda: 2)
+    monkeypatch.setattr(bench.dist, "destroy_process_group", lambda: None)
+    monkeypatch.setattr(bench.torch.cuda, "set_device", lambda d: None)
+    monkeypatch.setattr(bench.os, "environ", env)
+    args = [
+        "bench",
+        "--compare-single-eigh",
+        "--device",
+        "cuda",
+        "--triton",
+        "--buckets",
+        "--streams",
+        "--check-cuquantum",
+        "--output",
+        str(out),
+        "--repeats",
+        "5",
+    ]
+    monkeypatch.setattr("sys.argv", args)
+    bench.main()
+    rows = json.loads(out.read_text())
+    assert [r["name"] for r in rows] == [c.name for c in CASES]
+    for row in rows:
+        assert [r["implementation"] for r in row["paired"]] == [
+            "scalar",
+            "batched",
+            "batched",
+            "scalar",
+        ]
+    args.append("--batch-single-eigh")
+    with pytest.raises(SystemExit):
+        bench.main()

@@ -106,3 +106,32 @@ def test_real_validation_required() -> None:
         _compare(groups)
     with pytest.raises(ValueError, match="Distinct"):
         regression.paired_regression(groups, world=2, baseline="old", candidate="old")
+
+
+def test_solver_comparison_is_explicit_and_fixes_every_other_mode(monkeypatch):
+    check = Mock()
+    monkeypatch.setattr(regression, "_check", check)
+    groups = _groups()
+    for group in groups:
+        for row in group["paired"]:
+            row["batch_single_eigh"] = row["implementation"] == "new"
+    with pytest.raises(ValueError, match="changed devices"):
+        _compare(groups)
+
+    def compare():
+        return regression.paired_regression(
+            groups, world=2, baseline="old", candidate="new", compare_single_eigh=True
+        )
+
+    check.reset_mock()
+    assert compare()["passed"] and check.call_count == 12
+    for call in check.call_args_list:
+        assert call.args[0]["batch_single_eigh"] is call.args[3]["batch_single_eigh"]
+    altered = groups[1]["paired"][2]
+    altered["batch_single_eigh"] = False
+    with pytest.raises(ValueError, match="sequence"):
+        compare()
+    altered["batch_single_eigh"] = True
+    altered["outward_splits"] = True
+    with pytest.raises(ValueError, match="changed devices"):
+        compare()

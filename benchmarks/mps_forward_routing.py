@@ -38,6 +38,7 @@ _OPTIONAL_MODES = (
     "shard_svd_stats",
     "stagger_cuts",
     "projection_graphs",
+    "batch_single_eigh",
     "chain_graphs",
 )
 

@@ -92,6 +92,16 @@ cutoff, the default gesvd configuration, one circuit sample and at most
 32 independent bonds. It is disabled for gradients, inference mode and
 CUDA graph capture.
 
+For sharded CUDA forwards, `--batch-single-eigh` in the sharded
+benchmark requires `--streams` and sets `FQ_MPS_BATCH_SINGLE_EIGH=1`.
+This opt-in path broadcasts a single 64 or 128 order complex128 Gram
+matrix to two identical entries before calling `torch.linalg.eigh`.
+It uses only the first result for the normal projection checks and
+fallback. It never groups dependent gates or changes the bond cap.
+Existing spatial batches and unsharded projections keep their solver
+path. This trades additional solver workspace for lower singleton
+latency on A800. Measure the full circuit before enabling it elsewhere.
+
 For a pair matrix A, diagonalize A Aᴴ in complex128. With U in ascending
 eigenvalue order, the row norms of Uᴴ A recover the singular values
 without taking square roots of small, possibly negative Gram eigenvalues.

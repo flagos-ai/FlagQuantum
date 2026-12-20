@@ -393,3 +393,12 @@ def test_right_solve_rejects_silent_switch():
         scaling._check(dict(row, solve_last_on_right=True), scaling.CASES[0], 1, row)
     with pytest.raises(ValueError, match="outward_splits"):
         scaling._check(dict(row, outward_splits=True), scaling.CASES[0], 1, row)
+
+
+@pytest.mark.parametrize("mode", [1, None, True])
+def test_batch_single_eigh_require_matching_cuda_streams(mode):
+    row = dict(_single(), batch_single_eigh=mode)
+    with pytest.raises(ValueError, match="batch_single_eigh"):
+        scaling._check(row, scaling.CASES[0], 1, _single())
+    with pytest.raises(ValueError, match="batch_single_eigh"):
+        scaling._check(row, scaling.CASES[0], 1, row)

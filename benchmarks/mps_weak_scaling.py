@@ -147,6 +147,7 @@ def weak_series(
                     shard_svd_stats=row.get("shard_svd_stats", False),
                     chain_graphs=row.get("chain_graphs", False),
                     projection_graphs=row.get("projection_graphs", False),
+                    batch_single_eigh=row.get("batch_single_eigh", False),
                     partial_projection=row.get("partial_projection", False),
                     balanced_reference_norm2=row.get("balanced_reference_norm2"),
                     stream_ordered=row.get("stream_ordered", False),
