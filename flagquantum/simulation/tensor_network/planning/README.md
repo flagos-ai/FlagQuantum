@@ -13,14 +13,18 @@ accounting, slicing, reconfiguration, and estimated contraction costs.
 
 It does not own tensor storage, numerical contraction, dtype or device
 selection, CUDA state, or Triton kernel generation. Modules in this package
-must not import `torch`, `triton`, or `cotengra`. Optional NumPy and NetworkX
-imports remain lazy inside the hypergraph methods that need them.
+must not import `torch`, `triton`, or `cotengra`. Optional NumPy, NetworkX and igraph imports remain lazy.
 
 ## Supported Surface
 
 - Greedy, optimal, and stateful random-greedy path planning.
 - Pure-Python `HyperOptimizer` for `greedy`, `random-greedy`, `random`, `labels`, and `labels-agglom` with
   the `random` and `random-uniform` optlibs.
+- Community partitioning with `spinglass` and `labelprop`, and dendrogram
+  search with `betweenness` and `walktrap` require the optional igraph package.
+- `flowcutter` needs the `flow_cutter_pace17` executable and NetworkX.
+  `quickbb` needs `quickbb_64`. Both drivers validate the ordering and stop
+  after three empty results, increasing the time limit by 50% per retry.
 - `AutoOptimizer`, `estimate_optimal_hardness()`, and `find_path()` dispatch.
 - `ContractionTree` traversal, statistics, slicing, subtree reconfiguration,
   and slice-and-reconfigure operations.
@@ -36,7 +40,7 @@ Pass `slicing_reconf_opts={"target_size": 256}` to refine each trial before
 scoring. Explicit `slicing_opts` and `reconf_opts` configure standalone
 slicing and subtree stages. Pass `None` for unused stages.
 
-Progress bars, annealing, forested refinement, compressed contraction, and external solver presets are outside this surface. Unsupported requests fail explicitly rather
+Progress bars, annealing, forested refinement and compressed contraction are outside this surface. Unsupported requests fail explicitly rather
 than silently changing the algorithm.
 
 ## Module Layout
@@ -49,6 +53,7 @@ than silently changing the algorithm.
 | `partition.py`, `path_labels.py` | Recursive and agglomerative label partitioning |
 | `path_edgesort.py`, `path_random.py` | Edge elimination and random pairs |
 | `search.py` | Random-greedy multi-start search and optimizer state |
+| `registry.py`, `path_igraph.py`, `path_solvers.py`, `treedecomp.py` | Driver registration and optional graph solvers |
 | `hyper.py` | Serial hyper-optimization, sampling, and trial scoring |
 | `reusable.py`, `cache.py` | Reusable tree search and atomic plan records |
 | `hypergraph.py` | Hypergraph and line-graph helpers |

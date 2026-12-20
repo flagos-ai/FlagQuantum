@@ -28,6 +28,14 @@ from .greedy import optimize_greedy
 from .partition import jitter, jitter_dict
 from .path_labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
 from .path_random import trial_random
+from .registry import (
+    _HYPER_CONSTANTS,
+    _PATH_FNS,
+    get_hyper_constants,
+    get_hyper_space,
+    list_hyper_functions,
+    register_hyper_function,
+)
 from .tree import ContractionTree
 from .utils import get_rng as _get_rng
 
@@ -339,56 +347,33 @@ def trial_greedy(
     )
 
 
-_HYPER_SEARCH_SPACE: dict[str, dict[str, dict[str, Any]]] = {
-    "labels": LABELS_SPACE,
-    "labels-agglom": LABELS_AGGLOM_SPACE,
-    "random": {},
-    "greedy": {
-        "random_strength": {
-            "type": "FLOAT_EXP",
-            "min": 0.001,
-            "max": 1.0,
-        },
-        "temperature": {
-            "type": "FLOAT_EXP",
-            "min": 0.001,
-            "max": 1.0,
-        },
-        "costmod": {
-            "type": "FLOAT",
-            "min": 0.1,
-            "max": 4.0,
-        },
+register_hyper_function(
+    "greedy",
+    trial_greedy,
+    {
+        "random_strength": {"type": "FLOAT_EXP", "min": 0.001, "max": 1.0},
+        "temperature": {"type": "FLOAT_EXP", "min": 0.001, "max": 1.0},
+        "costmod": {"type": "FLOAT", "min": 0.1, "max": 4.0},
     },
-    "random-greedy": {
-        "temperature": {
-            "type": "FLOAT_EXP",
-            "min": 0.001,
-            "max": 0.1,
-        },
-        "costmod": {
-            "type": "FLOAT",
-            "min": 0.5,
-            "max": 3.0,
-        },
+    {},
+)
+register_hyper_function(
+    "random-greedy",
+    trial_greedy,
+    {
+        "temperature": {"type": "FLOAT_EXP", "min": 0.001, "max": 0.1},
+        "costmod": {"type": "FLOAT", "min": 0.5, "max": 3.0},
     },
-}
-
-_HYPER_CONSTANTS: dict[str, dict[str, Any]] = {
-    "labels": {},
-    "labels-agglom": {"random_strength": 0.0},
-    "random": {},
-    "greedy": {},
-    "random-greedy": {"random_strength": 0.0},
-}
-
-_PATH_FNS: dict[str, Any] = {
-    "labels": labels_to_tree.trial_fn,
-    "labels-agglom": labels_to_tree.trial_fn_agglom,
-    "random": trial_random,
-    "greedy": trial_greedy,
-    "random-greedy": trial_greedy,
-}
+    {"random_strength": 0.0},
+)
+register_hyper_function("labels", labels_to_tree.trial_fn, LABELS_SPACE, {})
+register_hyper_function(
+    "labels-agglom",
+    labels_to_tree.trial_fn_agglom,
+    LABELS_AGGLOM_SPACE,
+    {"random_strength": 0.0},
+)
+register_hyper_function("random", trial_random, {}, {})
 
 _OPTLIB_DEFAULTS: dict[str, dict[str, Any]] = {
     "random": {"lhs": True},
@@ -399,18 +384,6 @@ _OPTLIB_FNS = {
     "random": RandomOptLib,
     "random-uniform": RandomOptLib,
 }
-
-
-def list_hyper_functions() -> list[str]:
-    return sorted(_PATH_FNS)
-
-
-def get_hyper_space() -> dict[str, dict[str, dict[str, Any]]]:
-    return _HYPER_SEARCH_SPACE
-
-
-def get_hyper_constants() -> dict[str, dict[str, Any]]:
-    return _HYPER_CONSTANTS
 
 
 def base_trial_fn(
@@ -1065,5 +1038,6 @@ __all__ = [
     "jitter",
     "jitter_dict",
     "list_hyper_functions",
+    "register_hyper_function",
     "trial_greedy",
 ]

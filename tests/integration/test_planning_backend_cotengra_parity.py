@@ -912,7 +912,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
         self.assert_exception_message(
             ValueError,
             "FlagQuantum's native HyperOptimizer does not support methods "
-            "['greedy-compressed']; supported methods are ['greedy', 'labels', 'labels-agglom', 'random', 'random-greedy'].",
+            f"['greedy-compressed']; supported methods are {pb.list_hyper_functions()!r}.",
             lambda: pb.search_contraction_plan(
                 nodes,
                 output,

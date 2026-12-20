@@ -30,7 +30,13 @@ import torch
 
 from .models import TensorNetworkNode
 from .path_search import _DryRunTensor, _label_dims
-from .planning import ContractionTree, GreedyOptimizer, OptimalOptimizer, _accelerate
+from .planning import (
+    ContractionTree,
+    GreedyOptimizer,
+    OptimalOptimizer,
+    _accelerate,
+    list_hyper_functions,
+)
 from .planning import HyperOptimizer as _PlanningHyperOptimizer
 
 PLANNER_BACKEND_ENV = "FLAGQUANTUM_TN_PLANNER_BACKEND"
@@ -38,9 +44,6 @@ VALID_PLANNER_BACKENDS = ("reference", "native", "auto")
 DEFAULT_PLANNER_BACKEND = "native"
 
 _DIRECT_METHODS = (("greedy",), ("optimal",))
-_NATIVE_HYPER_METHODS = frozenset(
-    ("greedy", "random-greedy", "random", "labels", "labels-agglom")
-)
 
 
 def resolve_planner_backend(planner_backend: str | None = None) -> str:
@@ -264,7 +267,7 @@ def _native_can_cover(
     if normalized is None or normalized in _DIRECT_METHODS:
         return True
     if not normalized or any(
-        method not in _NATIVE_HYPER_METHODS for method in normalized
+        method not in list_hyper_functions() for method in normalized
     ):
         return False
     # cotengra's "auto" parallelism can create a worker pool, so it is not
