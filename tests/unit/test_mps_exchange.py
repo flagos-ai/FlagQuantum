@@ -95,3 +95,22 @@ def test_right_owner_receives_left_site_with_middle_width_last():
         assert plan.right_sweep == baseline.right_sweep
         assert plan.left_sweep == baseline.left_sweep
         assert plan.gates != baseline.gates
+
+
+def test_refinement_switch_preserves_traffic():
+    gates = [
+        SimpleNamespace(wires=(q, q + 1))
+        for layer in range(16)
+        for q in range(layer % 2, 63, 2)
+    ]
+    for rank in range(2):
+        options = dict(
+            batch=1, cap=64, structural=True, expand=False, center=32, inward=True
+        )
+        args = (gates, {q: q // 32 for q in range(64)}, rank)
+        base = plan_exchange(*args, **options)
+        candidate = plan_exchange(*args, refine=True, **options)
+        assert base.refine_start is None
+        assert 13 * 31 <= candidate.refine_start < 14 * 32
+        candidate.refine_start = None
+        assert candidate == base

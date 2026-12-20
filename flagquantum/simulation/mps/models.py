@@ -63,6 +63,7 @@ class MPSConfig:
     allow_wide_projection: bool = True
     # Only a bounded prefix of a spatial bucket may opt into projection.
     limit_shard_projection: bool = False
+    refine_projection: bool = False
 
 
 if TYPE_CHECKING:

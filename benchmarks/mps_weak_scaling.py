@@ -149,6 +149,7 @@ def weak_series(
                     projection_graphs=row.get("projection_graphs", False),
                     batch_single_eigh=row.get("batch_single_eigh", False),
                     fused_report=row.get("fused_report", False),
+                    refine_projection=row.get("refine_projection", False),
                     gram_graphs=row.get("gram_graphs", False),
                     full_balance=row.get("full_balance", False),
                     partial_projection=row.get("partial_projection", False),

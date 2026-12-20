@@ -174,3 +174,20 @@ the complex phases without an extra adjoint copy. The singular-value
 ordering, convergence, energy and truncation guards use the same
 thresholds as the square implementation. Rejected groups retain the
 existing fallback.
+
+### Experimental refinement for wide projections
+
+With planned sharding, structural rank and projection graphs enabled,
+`FQ_MPS_REFINE_PROJECTION=1` permits an energy-normalized complex64
+eigensolve for 128 by 128 matrices at cap 64. This uses the same
+default-stream and group-size limits as projection graphs. The option is
+off by default. Three complex128 basis corrections resolve the retained
+directions and the first excluded direction. The remaining 63 directions
+form a block whose maximum absolute row sum bounds its spectrum.
+
+The block residual and orthogonality defect must each be at most 1e-12
+(relative to input energy for the residual). The solver checks ordering,
+a conservative gap, energy and rounded reconstruction. If any member
+fails, the whole group retries the standard complex128 solve before the
+usual SVD fallback. CUDA postprocessing caches distinguish the seed dtype.
+These local checks do not bound accumulated circuit error.

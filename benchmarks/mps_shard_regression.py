@@ -33,6 +33,7 @@ _SETTINGS = (
     "projection_graphs",
     "batch_single_eigh",
     "fused_report",
+    "refine_projection",
     "gram_graphs",
     "full_balance",
     "structural_rank",
@@ -67,6 +68,7 @@ def paired_regression(
     candidate: str,
     compare_single_eigh: bool = False,
     compare_fused_report: bool = False,
+    compare_refine_projection: bool = False,
     compare_gram_graphs: bool = False,
     compare_full_balance: bool = False,
 ) -> Row:
@@ -80,6 +82,7 @@ def paired_regression(
         for key, enabled in (
             ("fused_report", compare_fused_report),
             ("batch_single_eigh", compare_single_eigh),
+            ("refine_projection", compare_refine_projection),
             ("gram_graphs", compare_gram_graphs),
             ("full_balance", compare_full_balance),
         )
@@ -152,6 +155,7 @@ def main() -> None:
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--compare-single-eigh", action="store_true")
     parser.add_argument("--compare-fused-report", action="store_true")
+    parser.add_argument("--compare-refine-projection", action="store_true")
     parser.add_argument("--compare-gram-graphs", action="store_true")
     parser.add_argument("--compare-full-balance", action="store_true")
     args = parser.parse_args()
@@ -163,6 +167,7 @@ def main() -> None:
         candidate=args.candidate,
         compare_single_eigh=args.compare_single_eigh,
         compare_fused_report=args.compare_fused_report,
+        compare_refine_projection=args.compare_refine_projection,
         compare_gram_graphs=args.compare_gram_graphs,
         compare_full_balance=args.compare_full_balance,
     )

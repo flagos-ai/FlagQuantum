@@ -51,6 +51,64 @@ class _Factors(NamedTuple):
     diagnostics: torch.Tensor
 
 
+def _refine_basis(
+    gram: torch.Tensor, energy: torch.Tensor, seed: torch.Tensor
+) -> torch.Tensor:
+    """Resolve the 64 retained directions and their nearest competitor."""
+    v = seed.cdouble()
+    index = torch.arange(128, device=v.device)
+    eye = (index[:, None] == index[None, :]).double()
+    # Avoid dividing by small gaps inside the discarded block. For a
+    # poorly separated pair, only correct the orthogonality defect.
+    resolve = (index[:, None] >= 63) | (index[None, :] >= 63)
+    for tolerance in (1e-7, 1e-11, 1e-11):
+        h = v.mH @ (gram @ v)
+        overlap = v.mH @ v
+        rayleigh = (
+            h.diagonal(dim1=-2, dim2=-1).real / overlap.diagonal(dim1=-2, dim2=-1).real
+        )
+        gap = rayleigh.unsqueeze(-2) - rayleigh.unsqueeze(-1)
+        error = h - overlap * rayleigh.unsqueeze(-2)
+        safe = (
+            resolve
+            & (gap.abs() > tolerance * energy[..., None, None])
+            & (error.abs() < 0.2 * gap.abs())
+        )
+        v = v + v @ torch.where(safe, error / gap, (eye - overlap) * 0.5)
+    return v + v @ ((eye - v.mH @ v) * 0.5)
+
+
+def _check_basis(
+    gram: torch.Tensor,
+    energy: torch.Tensor,
+    v: torch.Tensor,
+    coefficients: torch.Tensor,
+    squared: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    # Check the entire invariant decomposition, including the unresolved
+    # block. Its maximum absolute row sum bounds every omitted eigenvalue.
+    tail = coefficients[..., :63, :]
+    block = tail @ tail.mH
+    upper = block.abs().sum(-1).amax(-1)
+    gv = gram @ v
+    values = (v.conj() * gv).sum(-2).real
+    expected = torch.cat(
+        (v[..., :63] @ block, v[..., 63:] * squared[..., None, 63:]), -1
+    )
+    eye = torch.eye(128, dtype=torch.float64, device=v.device)
+    margin = 4e-12 * energy
+    gap = (squared[..., 64] - margin).clamp_min(0).sqrt() - (
+        squared[..., 63] + margin
+    ).sqrt()
+    stable = (
+        (_energy(v.mH @ v - eye) <= 1e-24)
+        & (upper <= squared[..., 63] + 1e-13 * energy)
+        & (squared[..., 63:].diff(dim=-1).amin(-1) >= 0)
+        & (gap > 1e-5 * energy.sqrt())
+    )
+    return stable, values, _energy(gv - expected)
+
+
 def _finish(
     inputs: _Inputs,
     start: int,
@@ -59,6 +117,9 @@ def _finish(
     check_balance: bool = False,
 ) -> _Factors:
     a, energy, gram, values, vectors = inputs
+    refining = vectors.dtype == torch.complex64 and gram.dtype == torch.complex128
+    if refining:
+        vectors = _refine_basis(gram, energy, vectors)
     # Measure singular values and discarded weight in the original space.
     # In particular, do not take square roots of noisy null eigenvalues.
     coefficients = vectors.mH @ a
@@ -88,8 +149,14 @@ def _finish(
     left = left.flip(-1).to(dtype)
     right = right.flip(-2).to(dtype)
 
+    if refining:
+        checked, values, residual = _check_basis(
+            gram, energy, vectors, coefficients, squared
+        )
+        stable = stable & checked
+    else:
+        residual = _energy(gram @ vectors - vectors * values.unsqueeze(-2))
     del coefficients
-    residual = _energy(gram @ vectors - vectors * values.unsqueeze(-2))
     del gram, vectors
     reconstructed = left.to(a.dtype) @ right.to(a.dtype)
     loss = _energy(a - reconstructed)
@@ -144,7 +211,7 @@ class _ProjectionCache(local):
 
     def __init__(self) -> None:
         self.entries: dict[
-            tuple[torch.device, torch.Size, int, bool, bool], _Replay
+            tuple[torch.device, torch.Size, int, bool, bool, torch.dtype], _Replay
         ] = {}
         self.grams: dict[
             tuple[torch.device, torch.Size, tuple[int, ...]], _GramReplay
@@ -214,7 +281,14 @@ def _replay(
     inputs: _Inputs, start: int, transpose: bool, check_balance: bool
 ) -> _Factors:
     matrix = inputs.matrix
-    key = (matrix.device, matrix.shape, start, transpose, check_balance)
+    key = (
+        matrix.device,
+        matrix.shape,
+        start,
+        transpose,
+        check_balance,
+        inputs.vectors.dtype,
+    )
     entry = _cache.entries.get(key)
     if entry is None:
         if len(_cache.entries) >= 8:
@@ -238,6 +312,7 @@ def _project(
     replay: bool = False,
     batch_single: bool = False,
     gram_graphs: bool = False,
+    refine: bool = False,
     check_balance: bool = False,
 ) -> _WideSplit | None:
     """Form the smaller Gram matrix, retaining the original orientation on return."""
@@ -246,21 +321,26 @@ def _project(
         matrix = matrix.mH
     start = max(0, matrix.shape[-2] - cap)
     a, energy, gram = _replay_gram(matrix) if gram_graphs else _prepare(matrix)
-    try:
-        values, vectors = _bounded_eigh(gram, batch_single=batch_single)
-    except torch.linalg.LinAlgError:
-        return None
-
-    inputs = _Inputs(a, energy, gram, values, vectors)
-    left, right, diagnostics = (
-        _replay(inputs, start, transpose, check_balance)
-        if replay
-        else _finish(inputs, start, transpose, matrix.dtype, check_balance)
-    )
-    report = diagnostics.tolist()
-    if not all(ok for ok, _, _ in report):
-        return None
-    return left, right, [(g, t) for _, g, t in report]
+    refine = refine and start == 64 and matrix.shape[-2:] == (128, 128)
+    for mixed in (True, False) if refine else (False,):
+        source = gram
+        if mixed:
+            scale = torch.where(energy > 0, energy, 1.0)
+            source = (gram / scale[..., None, None]).cfloat()
+        try:
+            values, vectors = _bounded_eigh(source, batch_single=batch_single)
+        except torch.linalg.LinAlgError:
+            continue
+        inputs = _Inputs(a, energy, gram, values, vectors)
+        left, right, diagnostics = (
+            _replay(inputs, start, transpose, check_balance)
+            if replay
+            else _finish(inputs, start, transpose, matrix.dtype, check_balance)
+        )
+        report = diagnostics.tolist()
+        if all(ok for ok, _, _ in report):
+            return left, right, [(g, t) for _, g, t in report]
+    return None
 
 
 _SHAPES = frozenset(
@@ -347,6 +427,7 @@ def try_wide_projection(
             matrix,
             cap,
             replay=replay,
+            refine=replay and config.refine_projection,
             gram_graphs=sharded
             and matrix.shape[0] <= 5
             and _opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS")

@@ -24,8 +24,8 @@ def _random() -> torch.Tensor:
     )
 
 
-def _check(matrix: torch.Tensor) -> None:
-    result = wide_projection._project(matrix)
+def _check(matrix: torch.Tensor, *, refine: bool = False) -> None:
+    result = wide_projection._project(matrix, refine=refine)
     assert result is not None
     left, right, diagnostics = result
     assert left.dtype == right.dtype == matrix.dtype
@@ -502,3 +502,45 @@ def test_gram_graphs_bound_and_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     assert solve(x[:5]) is None
     x[4].copy_(x[0])
     assert solve(x[:5]) is not None
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_refinement_and_double_retry(monkeypatch, device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    monkeypatch.setattr(wide_projection, "_cache", wide_projection._ProjectionCache())
+    solve = wide_projection._bounded_eigh
+    calls = []
+    corrupt = False
+
+    def record(g, **kwargs):
+        calls.append(g.dtype)
+        values, v = solve(g, **kwargs)
+        if corrupt and g.dtype == torch.complex64:
+            # An exact eigenbasis with the largest direction hidden in
+            # the discarded block still has a tiny eigenpair residual.
+            v[..., [0, 127]] = v[..., [127, 0]]
+        return values, v
+
+    monkeypatch.setattr(wide_projection, "_bounded_eigh", record)
+    matrix = torch.diag(torch.arange(1, 129, device=device).cfloat())[None]
+    for corrupt in (False, True, False):
+        calls.clear()
+        result = wide_projection._project(matrix, refine=True, replay=device == "cuda")
+        assert calls == (
+            [torch.complex64, torch.complex128] if corrupt else [torch.complex64]
+        )
+        assert result is not None
+        left, right, _ = result
+        torch.testing.assert_close(
+            left @ right, matrix * (torch.arange(128, device=device) >= 64)
+        )
+    if device == "cuda":
+        assert len(wide_projection._cache.entries) == 2
+
+
+def test_refinement_reference_and_invalid_inputs():
+    _check(_random(), refine=True)
+    for value in (0.0, 1.0, float("nan")):
+        matrix = torch.eye(128, dtype=torch.complex64)[None] * value
+        assert wide_projection._project(matrix, refine=True) is None

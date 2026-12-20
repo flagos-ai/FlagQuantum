@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -294,6 +295,7 @@ def execute_torch_distributed_mps_forward(
             expand=expand_controls,
             center=state.n_qubits - 1 if canonical_center is None else canonical_center,
             inward=inward_canonicalization,
+            refine=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
             right_solve_cut=right_cut,
         )
     if right_cut is not None and exchange is None:
@@ -332,7 +334,11 @@ def execute_torch_distributed_mps_forward(
     local_owner = {rank}
     if phase_observer is not None:
         phase_observer("setup")
+    refine_start = exchange.refine_start if exchange is not None else None
     for instruction_index in indices:
+        if refine_start is not None and instruction_index >= refine_start:
+            state.config = replace(state.config, refine_projection=True)
+            refine_start = None
         instruction = ir.instructions[instruction_index]
         if (
             compile_site_kernels

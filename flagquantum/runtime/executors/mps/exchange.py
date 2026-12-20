@@ -14,6 +14,7 @@ _Shape = tuple[int, int, int, int]
 class ForwardExchange:
     """Only store messages involving this rank. Never cache across runs."""
 
+    refine_start: int | None = None
     gates: dict[int, tuple[_Shape, _Shape]] = field(default_factory=dict)
     left_sweep: dict[int, _Shape] = field(default_factory=dict)
     right_sweep: dict[int, _Shape] = field(default_factory=dict)
@@ -30,6 +31,7 @@ def plan_exchange(
     expand: bool,
     center: int,
     inward: bool,
+    refine: bool = False,
     right_solve_cut: int | None = None,
 ) -> ForwardExchange:
     """Replay reduced factor sizes from product input, including rectangular QR.
@@ -43,6 +45,7 @@ def plan_exchange(
     target = int(center)
     if not 0 <= target < n:
         raise ValueError(f"canonical center must be in [0, {n - 1}]")
+    wide_cuts: set[int] = set()
     widths = [1] * (n + 1)
     cuts = {
         q
@@ -63,6 +66,18 @@ def plan_exchange(
             kept = min(kept, cap)
         if structural:
             kept = min(kept, 2 * old)
+        # Newly saturated cuts often have poorly separated small modes.
+        # Use global gate indices so all ranks switch at the same point.
+        if (
+            refine
+            and structural
+            and cap == 64
+            and plan.refine_start is None
+            and widths[q - 1] == outer == cap
+        ):
+            if q in wide_cuts:
+                plan.refine_start = index
+            wide_cuts.add(q)
         widths[q] = kept
         if q in cuts:
             if q == right_solve_cut:

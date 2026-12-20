@@ -575,3 +575,19 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 torchrun --standalone --nproc-per-node=
   --stream-ordered --shard-svd-stats --boundary-buckets --stagger-cuts \
   --projection-graphs --partial-projection --balanced-reference --output mixed8.json
 ```
+
+### Comparing refinement during fixed forward execution
+
+Use `--compare-refine-projection` in place of case selection for the
+fixed four-round comparison. Include `--device cuda --structural-rank
+--planned-exchange --triton --buckets --streams --projection-graphs
+--check-cuquantum --repeats 5`. Use `--refine-projection` for a direct run.
+The `refine_projection` field records the requested policy. The setting
+can have no effect if the circuit never reaches eligible shapes.
+
+The fixed shape planner tracks cuts whose two outer widths have both
+reached 64 at cap 64. On the first repetition of such a cut, subsequent
+local work may use refinement, starting at that global instruction.
+Already prepared work keeps its original solver. The threshold avoids
+early splits with clustered small singular values. It does not affect
+message shapes, ownership, or the order of communication.

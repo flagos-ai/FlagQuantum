@@ -354,6 +354,21 @@ def _check(
         or (batch_single and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported batch_single_eigh")
+    refine = row.get("refine_projection", False)
+    if (
+        type(refine) is not bool
+        or refine is not baseline.get("refine_projection", False)
+        or (
+            refine
+            and (
+                cpu_diagnostic
+                or not row.get("projection_graphs")
+                or not row.get("planned_exchange")
+                or not row.get("structural_rank")
+            )
+        )
+    ):
+        raise ValueError("Mismatched or unsupported refine_projection")
     gram_graphs = row.get("gram_graphs", False)
     if (
         type(gram_graphs) is not bool
@@ -618,6 +633,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "projection_graphs",
         "batch_single_eigh",
         "fused_report",
+        "refine_projection",
         "gram_graphs",
         "full_balance",
         "chain_graphs",
