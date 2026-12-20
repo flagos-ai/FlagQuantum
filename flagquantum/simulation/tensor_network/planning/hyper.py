@@ -527,7 +527,12 @@ class _RefinedTrial:
         elif self.stage == "slice":
             tree.slice_(**self.options)
         else:
-            tree.subtree_reconfigure_(**self.options)
+            if self.options.get("forested", False):
+                tree.subtree_reconfigure_forest_(
+                    **{k: v for k, v in self.options.items() if k != "forested"}
+                )
+            else:
+                tree.subtree_reconfigure_(**self.options)
             tree.already_optimized.clear()
         trial.update(_stats_dict(tree.contract_stats()))
         return trial
@@ -543,16 +548,11 @@ class _SlicedReconfTrialFn:
         parallel: Any = False,
         **opts: Any,
     ) -> None:
+        self.forested = forested
         if forested:
-            raise NotImplementedError(
-                "Forested reconfiguration is not available in the native "
-                "pure-Python planning core."
-            )
-        if not (parallel is False or parallel is None):
-            raise NotImplementedError(
-                "FlagQuantum's native planner supports only serial "
-                "sliced-and-reconfigured refinement."
-            )
+            opts["parallel"] = parallel
+        elif parallel:
+            raise ValueError("parallel requires forested slicing")
         self.trial_fn = trial_fn
         self.opts = opts
 
@@ -563,7 +563,10 @@ class _SlicedReconfTrialFn:
         trial.setdefault("original_flops", stats["flops"])
         trial.setdefault("original_write", stats["write"])
         trial.setdefault("original_size", stats["size"])
-        tree.slice_and_reconfigure_(**self.opts)
+        if self.forested:
+            tree.slice_and_reconfigure_forest_(**self.opts)
+        else:
+            tree.slice_and_reconfigure_(**self.opts)
         tree.already_optimized.clear()
         trial.update(_stats_dict(tree.contract_stats()))
         return trial
@@ -582,8 +585,7 @@ class HyperOptimizer:
     """Pure-Python hyper-optimizer for native path drivers.
 
     Search uses ``random`` or ``random-uniform`` optlibs. Progress
-    bars, annealing, forested refinement, and compressed contraction
-    are rejected explicitly instead of being silently downgraded.
+    bars are disabled. Use HyperCompressedOptimizer for compressed trees.
     """
 
     compressed = False
@@ -650,9 +652,9 @@ class HyperOptimizer:
                 "`progbar=True`."
             )
         if simulated_annealing_opts is not None and not (
-            self.compressed and isinstance(simulated_annealing_opts, Mapping)
+            isinstance(simulated_annealing_opts, Mapping)
         ):
-            raise ValueError("simulated_annealing_opts must be None")
+            raise ValueError("simulated_annealing_opts must be a mapping or None")
         if slicing_opts is not None and (
             not isinstance(slicing_opts, Mapping)
             or not any(
@@ -667,7 +669,7 @@ class HyperOptimizer:
             raise ValueError("reconf_opts requires explicit options or None")
         self.reconf_opts = dict(reconf_opts or {}) or None
         if self.reconf_opts:
-            if self.reconf_opts.pop("forested", False) or self.reconf_opts.pop(
+            if not self.reconf_opts.get("forested", False) and self.reconf_opts.pop(
                 "parallel", False
             ):
                 raise ValueError("reconf_opts requires serial subtree reconfiguration")

@@ -2,7 +2,7 @@
 
 Derived from ``cotengra/core.py`` in cotengra 0.8.3, Copyright
 (c) 2018-2025 Johnnie Gray and contributors, licensed under Apache-2.0.
-Modifications: execution, plotting and parallel code
+Modifications: execution and plotting code
 has been removed; the pure-Python planning, slicing, and subtree
 reconfiguration surface has been retained and adapted to FlagQuantum.
 See ``docs/reference/UPSTREAM_SOFTWARE.md``.
@@ -15,10 +15,14 @@ import functools
 import itertools
 import math
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
+from .anneal import parallel_temper_tree, simulated_anneal_tree
 from .compressed import CompressionStats
 from .cost import DEFAULT_COMBO_FACTOR, get_score_fn
+from .forest import ForestRefinement
 from .nodeops import get_nodeops
 from .utils import (
     MaxCounter,
@@ -105,7 +109,7 @@ def get_slice_strides(sliced_inds):
     return strides
 
 
-class ContractionTree(CompressionStats):
+class ContractionTree(CompressionStats, ForestRefinement):
     """Binary tree representing a tensor network contraction.
 
     Parameters
@@ -2147,10 +2151,6 @@ class ContractionTree(CompressionStats):
         -------
         ContractionTree
         """
-        if progbar:
-            raise NotImplementedError(
-                "Progress bars are not available in the native planning core."
-            )
 
         tree = self if inplace else self.copy()
         tree.reset_contraction_indices()
@@ -2219,15 +2219,10 @@ class ContractionTree(CompressionStats):
 
     subtree_reconfigure_ = functools.partialmethod(subtree_reconfigure, inplace=True)
 
-    def subtree_reconfigure_forest(self, *args, **kwargs):
-        raise NotImplementedError(
-            "Forested reconfiguration is not available in the native "
-            "pure-Python planning core."
-        )
-
-    subtree_reconfigure_forest_ = functools.partialmethod(
-        subtree_reconfigure_forest, inplace=True
-    )
+    simulated_anneal: Callable[..., Any] = simulated_anneal_tree
+    simulated_anneal_ = functools.partialmethod(simulated_anneal, inplace=True)
+    parallel_temper = parallel_temper_tree
+    parallel_temper_ = functools.partialmethod(parallel_temper, inplace=True)
 
     def slice(
         self,
@@ -2362,20 +2357,10 @@ class ContractionTree(CompressionStats):
             :meth:`ContractionTree.subtree_reconfigure_forest`, depending on
             `'forested'` key value.
         """
-        if progbar:
-            raise NotImplementedError(
-                "Progress bars are not available in the native planning core."
-            )
 
         tree = self if inplace else self.copy()
 
         reconf_opts = {} if reconf_opts is None else dict(reconf_opts)
-        if reconf_opts.get("forested", False):
-            raise NotImplementedError(
-                "Forested reconfiguration is not available in the native "
-                "pure-Python planning core."
-            )
-
         if minimize is None:
             minimize = self.get_default_objective()
         minimize = get_score_fn(minimize)
@@ -2415,16 +2400,6 @@ class ContractionTree(CompressionStats):
 
     slice_and_reconfigure_ = functools.partialmethod(
         slice_and_reconfigure, inplace=True
-    )
-
-    def slice_and_reconfigure_forest(self, *args, **kwargs):
-        raise NotImplementedError(
-            "Forested reconfiguration is not available in the native "
-            "pure-Python planning core."
-        )
-
-    slice_and_reconfigure_forest_ = functools.partialmethod(
-        slice_and_reconfigure_forest, inplace=True
     )
 
     def flat_tree(self, order=None):

@@ -1420,7 +1420,7 @@ class HyperCotengraParityTests(unittest.TestCase):
             ("progress", {"progbar": True}),
             (
                 "annealing-refinement",
-                {"simulated_annealing_opts": {}},
+                {"simulated_annealing_opts": "invalid"},
             ),
             ("slicing-refinement", {"slicing_opts": {}}),
             (

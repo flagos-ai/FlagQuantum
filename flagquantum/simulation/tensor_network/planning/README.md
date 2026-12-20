@@ -57,8 +57,12 @@ method to restrict the search to the current tree topology. Window sizes
 are clamped to the path length. A bounded branch-and-bound run that finds
 no feasible candidate retains the input tree.
 
-Hyper search progress bars, exact-tree annealing and forested refinement are outside this surface. Unsupported requests fail explicitly rather
-than silently changing the algorithm.
+Exact trees support seeded `simulated_anneal()` and `parallel_temper()`.
+Pass `forested=True` in subtree or sliced reconfiguration options to refine
+several candidate trees per round. Local worker pools support process and
+thread execution. Distributed backends require the matching optional packages.
+Use `parallel=False` for serial refinement. Random greedy distributes its
+trial budget over workers in deterministic submission order.
 
 ## Module Layout
 

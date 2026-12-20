@@ -1830,21 +1830,11 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             )
 
         native, reference, _, _, _, _ = greedy_tree_pair(3, 3)
-        native_error = capture_exception(
-            lambda: native.subtree_reconfigure(progbar=True)
+        self.assertTrue(
+            native.subtree_reconfigure_forest(
+                num_trees=2, num_restarts=1, parallel=False, subtree_maxiter=2, seed=5
+            ).is_complete()
         )
-        self.assertIsInstance(native_error, NotImplementedError)
-        for method_name in (
-            "subtree_reconfigure_forest",
-            "subtree_reconfigure_forest_",
-        ):
-            error = capture_exception(
-                lambda method_name=method_name: getattr(
-                    native,
-                    method_name,
-                )()
-            )
-            self.assertIsInstance(error, NotImplementedError)
 
     def test_slice_and_reconfigure_semantics_and_rng(self) -> None:
         native, reference, _, _, _, _ = greedy_tree_pair(3, 3)
@@ -1984,36 +1974,10 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             tree_snapshot(reference_inplace),
         )
 
-        for method_name in (
-            "slice_and_reconfigure_forest",
-            "slice_and_reconfigure_forest_",
-        ):
-            self.assertIsInstance(
-                capture_exception(
-                    lambda method_name=method_name: getattr(
-                        native,
-                        method_name,
-                    )()
-                ),
-                NotImplementedError,
-            )
-        self.assertIsInstance(
-            capture_exception(
-                lambda: native.slice_and_reconfigure(
-                    target_size=1,
-                    progbar=True,
-                )
-            ),
-            NotImplementedError,
-        )
-        self.assertIsInstance(
-            capture_exception(
-                lambda: native.slice_and_reconfigure(
-                    target_size=1,
-                    reconf_opts={"forested": True},
-                )
-            ),
-            NotImplementedError,
+        self.assertTrue(
+            native.slice_and_reconfigure_forest(
+                target_size=native.max_size(), parallel=False, num_trees=2
+            ).is_complete()
         )
 
     def test_boundary_label_keyerror_parity(self) -> None:
