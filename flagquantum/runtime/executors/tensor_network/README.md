@@ -216,3 +216,30 @@ The five execution samples use the same FlagQuantum executor. The two-GPU
 benchmark runs native search on rank zero and broadcasts the selected
 binary cut and pair positions before execution. Inspect trial counts,
 actual elapsed times and winning parameters alongside the contraction times.
+
+### Persistent joint search results
+
+```python
+from flagquantum.runtime.executors.tensor_network.reusable_hyper import (
+    ReusableHyperSliceOptimizer,
+)
+
+optimizer = ReusableHyperSliceOptimizer("work/tn-plans")
+result, hit = optimizer.search(nodes, output_labels, world_size=2, max_time=0.5)
+slicing = result.plan
+```
+
+The joint cache stores executable pair steps, cuts, costs and the original
+trial statistics. The key includes ordered node names, labels, shapes,
+dtypes, output order, rank count, budgets, seed and software versions.
+Gate values and device placement can change. A hit retains the original
+search duration. Time the lookup separately. No tensors or CUDA graphs
+are serialized. Use a trusted writable POSIX directory shared by participating
+processes. The first writer holds a per-key lock through planning and
+atomically publishes the record. Invalid checksums cause a fresh search
+unless `cache_only=True` is set. Use `overwrite=True` to refresh a plan.
+
+The slices-only benchmark creates an empty temporary directory, measures
+cold lookup including publication, then loads the record five times with
+fresh readers before contracting the restored plan. Reads can benefit from
+the OS page cache. Cache timing excludes contraction and rank broadcast.

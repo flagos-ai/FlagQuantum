@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import random
+import statistics
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.executors.tensor_network.reusable_hyper import (
+    ReusableHyperSliceOptimizer,
+)
 from flagquantum.simulation.tensor_network.auto_slice import plan_rank_slices
 from flagquantum.simulation.tensor_network.contraction import (
     _dynamic_path_from_pair_steps,
@@ -17,7 +24,6 @@ from flagquantum.simulation.tensor_network.contraction import (
 from flagquantum.simulation.tensor_network.hyper_slice import (
     HyperSliceResult,
     _search,
-    search_hyper_slices,
 )
 from flagquantum.simulation.tensor_network.models import (
     TensorNetworkContractionPlan,
@@ -44,13 +50,32 @@ def _reference_trial(
         random.setstate(state)
 
 
-def measure_hyper(
-    plan: TensorNetworkContractionPlan, reference: bool, seconds: float = 0.5
-) -> HyperSliceResult:
-    opts = dict(world_size=2, max_slices=2, max_time=seconds, max_repeats=128, seed=42)
-    if reference:
-        return _search(plan.nodes, plan.output_labels, trial=_reference_trial, **opts)
-    return search_hyper_slices(plan.nodes, plan.output_labels, **opts)
+def _cached_search(
+    plan: TensorNetworkContractionPlan, options: dict[str, Any]
+) -> tuple[HyperSliceResult, dict[str, Any]]:
+    with TemporaryDirectory() as directory:
+        start = time.perf_counter()
+        cold, hit = ReusableHyperSliceOptimizer(directory).search(
+            plan.nodes, plan.output_labels, **options
+        )
+        cold_ms = 1000 * (time.perf_counter() - start)
+        if hit:
+            raise RuntimeError("expected an empty plan cache")
+        samples = []
+        for _ in range(5):
+            start = time.perf_counter()
+            restored, hit = ReusableHyperSliceOptimizer(directory).search(
+                plan.nodes, plan.output_labels, cache_only=True, **options
+            )
+            samples.append(1000 * (time.perf_counter() - start))
+            if not hit or restored != cold:
+                raise RuntimeError("persistent plan did not round trip")
+        return restored, dict(
+            cold_ms=cold_ms,
+            read_ms=samples,
+            median_read_ms=statistics.median(samples),
+            record_bytes=next(Path(directory).rglob("*.json")).stat().st_size,
+        )
 
 
 def benchmark_hyper(
@@ -61,9 +86,19 @@ def benchmark_hyper(
     seconds = 0.5
     primary = not distributed or dist.get_rank() == 0
     if primary:
-        result = measure_hyper(plan, reference, seconds)
+        options: dict[str, Any] = dict(
+            world_size=2, max_slices=2, max_time=seconds, max_repeats=128, seed=42
+        )
+        cache_stats = {}
+        if reference:
+            result = _search(
+                plan.nodes, plan.output_labels, trial=_reference_trial, **options
+            )
+        else:
+            result, cache_stats = _cached_search(plan, options)
         slicing = result.plan
         metadata = dict(
+            **cache_stats,
             budget_ms=1000 * seconds,
             search_ms=1000 * result.elapsed_seconds,
             trials=result.trials,

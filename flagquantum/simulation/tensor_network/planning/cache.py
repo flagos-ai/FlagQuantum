@@ -1,0 +1,101 @@
+"""Versioned JSON records with a per-key lock spanning lookup and planning."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import RLock
+from typing import Any, TypeVar
+
+_T = TypeVar("_T")
+
+
+@contextmanager
+def _plan_file_lock(path: Path, *, exclusive: bool) -> Iterator[None]:
+    """Serialize cache writers while allowing concurrent readers."""
+
+    import fcntl
+
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(
+            handle.fileno(),
+            fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH,
+        )
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _digest(data: str) -> str:
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+class _PlanCache:
+    """Cache metadata only. Decode a fresh independent object on every call."""
+
+    def __init__(self, directory: str | Path | None):
+        self.directory = Path(directory) if directory is not None else None
+        self._memory: dict[str, str] = {}
+        self._lock = RLock()
+
+    def get(
+        self,
+        identity: object,
+        create: Callable[[], dict[str, Any]],
+        restore: Callable[[dict[str, Any]], _T],
+        *,
+        cache_only: bool = False,
+        overwrite: bool = False,
+    ) -> tuple[_T, bool]:
+        key = _digest(_json(identity))
+        with self._lock:
+            if self.directory is None:
+                if not overwrite and key in self._memory:
+                    return restore(json.loads(self._memory[key])), True
+                if cache_only:
+                    raise KeyError(key)
+                encoded = _json(create())
+                result = restore(json.loads(encoded))
+                self._memory[key] = encoded
+                return result, False
+            path = self.directory / key[:2] / (key + ".json")
+            if cache_only and not path.exists():
+                raise KeyError(key)
+            with _plan_file_lock(path, exclusive=True):
+                if not overwrite and path.is_file():
+                    try:
+                        record = json.loads(path.read_text(encoding="utf-8"))
+                        payload = record["payload"]
+                        if record["digest"] == _digest(key + _json(payload)):
+                            return restore(payload), True
+                    except (ValueError, KeyError, TypeError, IndexError, OverflowError):
+                        pass
+                if cache_only:
+                    raise KeyError(key)
+                payload = create()
+                result = restore(payload)
+                body = _json(
+                    dict(payload=payload, digest=_digest(key + _json(payload)))
+                )
+                with NamedTemporaryFile(
+                    dir=path.parent, delete=False, mode="w", encoding="utf-8"
+                ) as handle:
+                    temp = Path(handle.name)
+                    try:
+                        handle.write(body)
+                        handle.close()
+                        temp.replace(path)
+                    finally:
+                        temp.unlink(missing_ok=True)
+                return result, False

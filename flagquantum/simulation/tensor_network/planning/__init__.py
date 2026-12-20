@@ -63,6 +63,7 @@ from .reconfigure import (
     estimate_optimal_hardness,
     find_path,
 )
+from .reusable import ReusableHyperOptimizer
 from .search import (
     RandomGreedyOptimizer,
     optimize_random_greedy_track_flops,
@@ -91,6 +92,7 @@ __all__ = [
     "GreedyOptimizer",
     "HyperGraph",
     "HyperOptimizer",
+    "ReusableHyperOptimizer",
     "LHSRandomSpace",
     "LineGraph",
     "LimitObjective",

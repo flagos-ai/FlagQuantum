@@ -139,7 +139,7 @@ def measure_slices(
                     sliced_labels=cuts,
                     max_slices=2,
                 )
-            selection_ms = 1000 * (time.perf_counter() - start)
+            selection_ms = metadata.get("cold_ms", 1000 * (time.perf_counter() - start))
             tasks = plan_distributed_tn_slice_tasks(
                 slicing, world_size=world, local_world_size=world
             ).tasks

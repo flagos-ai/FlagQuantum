@@ -33,9 +33,10 @@ An integer `optlib_opts={"seed": 17}` fixes proposals and worker seeds. Trials
 are scored in proposal order. Early stopping waits for the active batch.
 Parallel trials have a separate random stream from the serial reference.
 Pass `slicing_reconf_opts={"target_size": 256}` to refine each trial before
-scoring. Leave other refinement options at `None`.
+scoring. Explicit `slicing_opts` and `reconf_opts` configure standalone
+slicing and subtree stages. Pass `None` for unused stages.
 
-Progress bars, annealing, standalone refinement options, methods
+Progress bars, annealing, forested refinement, methods
 outside the greedy family, compressed contraction, and optimal-cutoff hyper
 fallback are outside this surface. Unsupported requests fail explicitly rather
 than silently changing the algorithm.
@@ -49,6 +50,7 @@ than silently changing the algorithm.
 | `greedy.py` | Greedy and optimal search, processor, and path conversion |
 | `search.py` | Random-greedy multi-start search and optimizer state |
 | `hyper.py` | Serial hyper-optimization, sampling, and trial scoring |
+| `reusable.py`, `cache.py` | Reusable tree search and atomic plan records |
 | `hypergraph.py` | Hypergraph and line-graph helpers |
 | `nodeops.py` | Frozenset, bitset, and SSA node operations |
 | `tree.py` | Contraction tree, statistics, slicing, and reconfiguration |
@@ -158,3 +160,23 @@ before mutating the plan. The optional extension does not depend on cotengra,
 cotengrust or a GPU runtime. The benchmark checks exact results before timing
 and reports separate medians for paths, distances, slicing and the full
 metadata plan on closed grids. Numerical contraction time is excluded.
+
+
+## Reusable hyper search
+
+```python
+from flagquantum.simulation.tensor_network.planning import ReusableHyperOptimizer
+
+optimizer = ReusableHyperOptimizer(directory="work/tn-plans", max_repeats=8)
+tree = optimizer.search(("ab", "bc", "cd"), "ad", dict.fromkeys("abcd", 2))
+path = optimizer(("ab", "bc", "cd"), "ad", dict.fromkeys("abcd", 2))
+assert optimizer.cache_hit
+```
+
+Omit the directory for an in-memory cache. The key includes ordered input
+and output positions, dimensions and JSON-compatible optimizer options.
+Consistent label renaming reuses the same path. Each call rebuilds a fresh
+tree with the current labels and cached cuts. Use `search` for sliced trees
+because the path alone omits slice information. Use `overwrite=True` to
+refresh or `cache_only=True` to raise KeyError on a miss. Disk caching
+requires a writable directory with POSIX advisory locks and atomic rename.

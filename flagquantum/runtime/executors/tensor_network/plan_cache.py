@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -17,28 +16,10 @@ from ....simulation.tensor_network.models import (
     TensorNetworkNode,
     TensorNetworkSlicingPlan,
 )
+from ....simulation.tensor_network.planning.cache import _plan_file_lock
 from ....version import __version__
 
 _PERSISTENT_PLAN_SCHEMA = "flagquantum.distributed_tn_plan.v1"
-
-
-@contextmanager
-def _plan_file_lock(path: Path, *, exclusive: bool) -> Iterator[None]:
-    """Serialize cache writers while allowing concurrent readers."""
-
-    import fcntl
-
-    lock_path = path.with_suffix(path.suffix + ".lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+", encoding="utf-8") as handle:
-        fcntl.flock(
-            handle.fileno(),
-            fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH,
-        )
-        try:
-            yield
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _persistent_plan_key(
@@ -85,6 +66,17 @@ def _pair_contraction_step_from_payload(
     )
 
 
+def _restore_slicing(payload: Mapping[str, Any]) -> TensorNetworkSlicingPlan:
+    slicing_payload = dict(payload["slicing"])
+    for field in ("sliced_labels", "slice_shape"):
+        slicing_payload[field] = tuple(slicing_payload[field])
+    slicing_payload["contraction_path"] = tuple(
+        _pair_contraction_step_from_payload(item)
+        for item in slicing_payload["contraction_path"]
+    )
+    return TensorNetworkSlicingPlan(**slicing_payload)
+
+
 def _load_persistent_plan(
     path: str | Path,
     *,
@@ -107,14 +99,7 @@ def _load_persistent_plan(
     ):
         return None
     try:
-        slicing_payload = dict(payload["slicing"])
-        for field in ("sliced_labels", "slice_shape"):
-            slicing_payload[field] = tuple(slicing_payload[field])
-        slicing_payload["contraction_path"] = tuple(
-            _pair_contraction_step_from_payload(item)
-            for item in slicing_payload["contraction_path"]
-        )
-        slicing = TensorNetworkSlicingPlan(**slicing_payload)
+        slicing = _restore_slicing(payload)
         steps = tuple(
             _pair_contraction_step_from_payload(item) for item in payload["steps"]
         )
