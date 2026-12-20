@@ -318,3 +318,27 @@ def test_projection_veto_survives_a_structural_split() -> None:
     assert reduced.max_bond == 32
     assert not reduced.allow_wide_projection
     assert MPSConfig(max_bond=64).allow_wide_projection
+
+
+@pytest.mark.parametrize(
+    "sites,allowed",
+    [(256, False), (257, True), (512, True), (1024, True), (1025, False)],
+)
+def test_partial_shard_policy(
+    monkeypatch: pytest.MonkeyPatch, sites: int, allowed: bool
+) -> None:
+    for key in (
+        "FQ_MPS_SHARD_PARTIAL_PROJECTION",
+        "FQ_MPS_SHARD_STREAMS",
+        "FQ_MPS_WIDE_PROJECTION",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    limit = wide_projection.limit_shard_projection
+    assert not limit(sites, 64)
+    monkeypatch.setenv("FQ_MPS_SHARD_PARTIAL_PROJECTION", "1")
+    assert not limit(sites, 64)
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    assert limit(sites, 64) is allowed
+    assert not limit(sites, 32)
+    monkeypatch.setenv("FQ_MPS_WIDE_PROJECTION", "0")
+    assert not limit(sites, 64)

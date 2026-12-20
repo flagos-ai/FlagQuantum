@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import torch
 from torch.profiler import record_function
@@ -89,8 +90,42 @@ def _apply_rank_bucket(
         matrix = _apply_cataloged_mps_two_site(left, gates, right, implementation=impl)
     else:
         matrix = _contract_shard_pair(left, right, gates)
+    matrices = matrix.reshape(count, 1, 2 * rows, 2 * cols)
+    # Only independent spatial bonds can change solvers. Keep single
+    # splits and structural cap reductions on the strict path.
+    if (
+        config.limit_shard_projection
+        and config.allow_wide_projection
+        and config.max_bond == 64
+        and rows == cols == 64
+        and count >= 6
+        and matrices.is_cuda
+        and matrices.dtype == torch.complex64
+        and not torch.is_grad_enabled()
+        and not torch.is_inference_mode_enabled()
+        and config.cutoff == 0
+        and config.svd_driver == "gesvd"
+    ):
+        prefix = count // 6
+        projected = _split_pair_matrix_bucket(
+            matrices[:prefix],
+            left_dim=rows,
+            right_dim=cols,
+            config=replace(config, limit_shard_projection=False),
+            balanced=True,
+            sharded=True,
+        )
+        direct = _split_pair_matrix_bucket(
+            matrices[prefix:],
+            left_dim=rows,
+            right_dim=cols,
+            config=config,
+            balanced=True,
+            sharded=True,
+        )
+        return projected + direct
     return _split_pair_matrix_bucket(
-        matrix.reshape(count, 1, 2 * rows, 2 * cols),
+        matrices,
         left_dim=rows,
         right_dim=cols,
         config=config,

@@ -406,3 +406,36 @@ squared-norm discrepancy observed at 512 and 1024 sites. The cutoff is
 the last passing size in a doubling sweep, not an error bound for other
 circuits. The sharded benchmark records this policy in
 `wide_projection_allowed`. Eligibility alone does not imply execution.
+
+### Long-chain accuracy diagnostics
+
+For brickwork cases, add `--balanced-reference` to
+`benchmarks.mps_sharded_forward` to compute a second, capped reference
+after the timing loop. The CPU calculation applies the original rotations
+and adjacent CX gates using NumPy complex128, splits each pair with SVD,
+and contracts the norm without materializing a statevector. Compare
+`balanced_reference_norm2` with each engine's squared norm. This isolates
+solver disagreement along a balanced truncation trajectory. The existing
+untruncated reference still measures physical fidelity. Neither reference
+changes the cuQuantum comparison or the local consistency checks.
+
+For experimental forward runs with shard streams, `--partial-projection`
+sets `FQ_MPS_SHARD_PARTIAL_PROJECTION=1`. At cap 64 and 257 through 1024
+sites it allows the existing checked projector on the first floor(N/6)
+members of an N-pair spatial bucket of 128 by 128 matrices. The other
+members, single pairs and structurally reduced caps keep the previous
+long-chain policy. This limits the number of pairs that can take the
+faster solver. It does not establish an error bound. The option is off
+by default. The benchmark reports `partial_projection` for policy
+selection, even if no eligible projection succeeds.
+
+Example on eight allocated GPUs from the repository root:
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 torchrun --standalone --nproc-per-node=8 \
+  -m benchmarks.mps_sharded_forward --device cuda --weak --repeats 5 \
+  --structural-rank --planned-exchange --weighted --waves --overlap --inward \
+  --cost-floor 0.35 --triton --buckets --streams --check-cuquantum \
+  --stream-ordered --shard-svd-stats --boundary-buckets --stagger-cuts \
+  --projection-graphs --partial-projection --balanced-reference --output mixed8.json
+```

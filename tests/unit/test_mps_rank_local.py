@@ -122,3 +122,54 @@ def test_cuda_small_shard_orientation(
     expected[2 if reverse else 3] = 1
     torch.testing.assert_close(actual, expected)
     assert info is not None and info["discarded_weight"] == 0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize(
+    "count,allowed,prefix", [(5, True, 0), (13, True, 2), (12, False, 0)]
+)
+@torch.no_grad()
+def test_partial_projection_preserves_shard_order(
+    monkeypatch: pytest.MonkeyPatch, count: int, allowed: bool, prefix: int
+) -> None:
+    from flagquantum.simulation.mps import rank_local, wide_projection
+
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_WIDE_PROJECTION", "1")
+    calls: list[int] = []
+    project = wide_projection._project
+
+    def record(
+        matrix: torch.Tensor, cap: int, *, replay: bool = False
+    ) -> wide_projection._WideSplit | None:
+        calls.append(len(matrix))
+        return project(matrix, cap, replay=replay)
+
+    monkeypatch.setattr(wide_projection, "_project", record)
+    instructions = [Instruction("cx", (2 * i, 2 * i + 1)) for i in range(count)]
+    generator = torch.Generator().manual_seed(527)
+
+    def site() -> torch.Tensor:
+        return torch.randn(
+            1, 64, 2, 64, generator=generator, dtype=torch.complex64
+        ).cuda()
+
+    sites = [(site(), site()) for _ in instructions]
+    config = MPSConfig(
+        max_bond=64, allow_wide_projection=allowed, limit_shard_projection=True
+    )
+    actual = rank_local._apply_rank_bucket(instructions, sites, config)
+    assert calls == ([prefix] if prefix else [])
+    assert len(actual) == count
+    for i, (x, y) in enumerate(sites):
+        left, right, info = actual[i]
+        pair = x[0].cdouble().reshape(128, 64) @ y[0].cdouble().reshape(64, 128)
+        pair = pair.reshape(64, 4, 64)[:, [0, 1, 3, 2]].reshape(128, 128)
+        u, s, vh = torch.linalg.svd(pair, full_matrices=False, driver="gesvd")
+        expected = (u[:, :64] * s[:64]) @ vh[:64]
+        output = left.cdouble().reshape(128, 64) @ right.cdouble().reshape(64, 128)
+        assert torch.linalg.norm(output - expected) < 1e-4 * torch.linalg.norm(pair)
+        assert info["rank"] == 64
+        assert info["discarded_weight"] == pytest.approx(
+            s[64:].square().sum().item(), rel=1e-4
+        )

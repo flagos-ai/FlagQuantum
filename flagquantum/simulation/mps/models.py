@@ -61,6 +61,8 @@ class MPSConfig:
     # A structural cap reduction must not re-enable a solver vetoed for
     # the original chain. dataclasses.replace preserves this decision.
     allow_wide_projection: bool = True
+    # Only a bounded prefix of a spatial bucket may opt into projection.
+    limit_shard_projection: bool = False
 
 
 if TYPE_CHECKING:

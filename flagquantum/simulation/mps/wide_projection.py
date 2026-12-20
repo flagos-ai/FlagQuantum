@@ -205,6 +205,17 @@ def allow_shard_projection(sites: int, max_bond: int | None) -> bool:
     return max_bond != 64 or sites <= 256
 
 
+def limit_shard_projection(sites: int, max_bond: int | None) -> bool:
+    """Enable the experimental mixed solver only within the long-chain sweep."""
+    return (
+        max_bond == 64
+        and 256 < sites <= 1024
+        and _opt_in_environment_flag("FQ_MPS_SHARD_PARTIAL_PROJECTION")
+        and _opt_in_environment_flag("FQ_MPS_SHARD_STREAMS")
+        and _opt_in_environment_flag("FQ_MPS_WIDE_PROJECTION", "1")
+    )
+
+
 def try_wide_projection(
     matrix: torch.Tensor,
     config: MPSConfig,
@@ -213,7 +224,7 @@ def try_wide_projection(
     sharded: bool = False,
 ) -> _WideSplit | None:
     """Called only for balanced forward splits. Keep the strict SVD fallback."""
-    if not config.allow_wide_projection:
+    if not config.allow_wide_projection or config.limit_shard_projection:
         return None
     cap = config.max_bond
     if sharded and matrix.shape[-2:] == (64, 64):

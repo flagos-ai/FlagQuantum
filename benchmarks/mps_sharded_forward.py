@@ -354,10 +354,13 @@ def measure(
     inward: bool = False,
     stream_ordered: bool = False,
     check_cuquantum: bool = False,
+    balanced_reference: bool = False,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
     edge_sites: int = 0,
 ) -> dict[str, Any] | None:
+    if balanced_reference and case.family != "brickwork":
+        raise ValueError("Balanced reference requires brickwork")
     if stagger_cuts and not weighted:
         raise ValueError("stagger_cuts requires weighted placement")
     if cost_floor and not weighted:
@@ -540,6 +543,11 @@ def measure(
                 )
             )
         )
+        diagnostics = {}
+        if balanced_reference:
+            from benchmarks.mps_balanced_reference import balanced_norm2
+
+            diagnostics["balanced_reference_norm2"] = balanced_norm2(case, original)
         info = result.summary()
         return dict(
             case=asdict(case),
@@ -550,6 +558,7 @@ def measure(
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
             wide_projection_allowed=state.config.allow_wide_projection,
+            partial_projection=state.config.limit_shard_projection,
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
@@ -608,6 +617,7 @@ def measure(
             cuquantum_mps=comparison,
             fidelity_vs_local=overlap_score,
             norm2=norm,
+            **diagnostics,
             reference_norm2=ref_norm,
             local_norm2=local_norm,
             local_fidelity_vs_untruncated=local_score,
@@ -645,6 +655,11 @@ def main() -> None:
     )
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
+    parser.add_argument(
+        "--balanced-reference",
+        action="store_true",
+        help="Also compute an untimed complex128 capped norm on CPU (brickwork only).",
+    )
     parser.add_argument("--boundary-buckets", action="store_true")
     parser.add_argument(
         "--shard-svd-stats",
@@ -655,6 +670,11 @@ def main() -> None:
         "--projection-graphs",
         action="store_true",
         help="Replay checked wide split postprocessing on CUDA.",
+    )
+    parser.add_argument(
+        "--partial-projection",
+        action="store_true",
+        help="Limit projection to a prefix of wide spatial buckets on long chains.",
     )
     parser.add_argument("--streams", action="store_true")
     parser.add_argument("--buckets", action="store_true")
@@ -744,6 +764,10 @@ def main() -> None:
         if not args.triton:
             parser.error("--shard-svd-stats requires --triton")
         os.environ["FQ_MPS_SHARD_SVD_STATS"] = "1"
+    if args.partial_projection:
+        if not args.streams:
+            parser.error("--partial-projection requires --streams")
+        os.environ["FQ_MPS_SHARD_PARTIAL_PROJECTION"] = "1"
     if args.projection_graphs:
         if not args.streams:
             parser.error("--projection-graphs requires --streams")
@@ -843,6 +867,7 @@ def main() -> None:
                     inward=args.inward,
                     stream_ordered=args.stream_ordered,
                     check_cuquantum=args.check_cuquantum,
+                    balanced_reference=args.balanced_reference,
                     cost_floor=floor,
                     stagger_cuts=args.stagger_cuts,
                     edge_sites=edge,

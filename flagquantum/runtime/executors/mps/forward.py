@@ -29,7 +29,10 @@ from ....simulation.mps.rank_local import (
     tensor_nbytes,
 )
 from ....simulation.mps.state import MPSState, _balanced_forward
-from ....simulation.mps.wide_projection import allow_shard_projection
+from ....simulation.mps.wide_projection import (
+    allow_shard_projection,
+    limit_shard_projection,
+)
 from .canonicalization import canonicalize_rank_owned_mps
 from .compiled_layers import (
     _PreparedMPSOutput,
@@ -205,6 +208,7 @@ def execute_torch_distributed_mps_forward(
             )
             tensor[:, :, 0, :] = zero_state[0]
             local_tensors[wire] = tensor
+    limited = limit_shard_projection(ir.n_wires, max_bond)
     state = RankOwnedMPSState(
         n_qubits=ir.n_wires,
         bsz=bsz,
@@ -212,7 +216,9 @@ def execute_torch_distributed_mps_forward(
         world_size=world_size,
         config=MPSConfig(
             max_bond=max_bond,
-            allow_wide_projection=allow_shard_projection(ir.n_wires, max_bond),
+            allow_wide_projection=limited
+            or allow_shard_projection(ir.n_wires, max_bond),
+            limit_shard_projection=limited,
             cutoff=cutoff,
             # The policy this executor already declares authorizes the rule: a
             # split that discarded weight cannot serve an exact gradient, so

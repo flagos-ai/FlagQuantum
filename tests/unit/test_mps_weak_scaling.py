@@ -148,3 +148,26 @@ def test_timing_gate_requires_complete_series(monkeypatch):
     reports[-1][0]["samples_ms"].pop()
     with pytest.raises(ValueError, match="five"):
         weak.weak_series(reports)
+
+
+def test_mixed_projection_evidence() -> None:
+    from benchmarks.mps_strong_scaling import _check_projection_policy
+
+    row = dict(
+        device="cuda:0",
+        shard_streams=True,
+        partial_projection=True,
+        wide_projection_allowed=True,
+        balanced_reference_norm2=0.7,
+    )
+    case = weak.weak_cases(8)[1]
+    _check_projection_policy(row, case)
+    for other in (weak.weak_cases(8)[0], weak.weak_cases(4)[1], weak.weak_cases(32)[1]):
+        with pytest.raises(ValueError, match="partial_projection"):
+            _check_projection_policy(row, other)
+    for key in ("shard_streams", "wide_projection_allowed", "partial_projection"):
+        with pytest.raises(ValueError, match="partial_projection"):
+            _check_projection_policy(dict(row, **{key: False}), case)
+    for bad in (float("nan"), 0, True, "1"):
+        with pytest.raises(ValueError, match="balanced reference"):
+            _check_projection_policy(dict(row, balanced_reference_norm2=bad), case)

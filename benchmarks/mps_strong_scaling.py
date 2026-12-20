@@ -214,6 +214,36 @@ def _check_exchange(
             raise ValueError("Unexpected MPS exchange message counts")
 
 
+def _check_projection_policy(row: Row, case: Case) -> None:
+    """Older reports predate the long-chain policy. Validate new evidence."""
+    if "partial_projection" not in row:
+        return
+    partial = row["partial_projection"]
+    restricted = case.cap == 64 and case.wires > 256
+    if (
+        type(partial) is not bool
+        or row.get("wide_projection_allowed") is not (partial or not restricted)
+        or (
+            partial
+            and (
+                not restricted
+                or case.wires > 1024
+                or not row.get("shard_streams")
+                or row.get("device") not in ("cuda", "cuda:0")
+            )
+        )
+    ):
+        raise ValueError("Inconsistent partial_projection policy")
+    if "balanced_reference_norm2" in row:
+        norm = row["balanced_reference_norm2"]
+        if (
+            case.family != "brickwork"
+            or type(norm) not in (float, int)
+            or not 0 < norm < math.inf
+        ):
+            raise ValueError("Invalid balanced reference")
+
+
 def _check(
     row: Row,
     case: Case,
@@ -246,6 +276,7 @@ def _check(
         ):
             raise ValueError(f"Mismatched {key}")
         enabled = mode
+    _check_projection_policy(row, case)
     planned = row.get("planned_exchange", False)
     if type(planned) is not bool or planned is not baseline.get(
         "planned_exchange", False
