@@ -1159,6 +1159,37 @@ def format_ratio(value: float) -> str:
     return f"{value:.3f}x"
 
 
+def measure_budgeted_search(
+    spec: NetworkSpec, seconds: float, repeats: int
+) -> list[dict[str, Any]]:
+    """Compare serial search quality at equal soft deadlines after parity checks."""
+    samples = []
+    drivers = (("native", HyperOptimizer), ("reference", ctg.HyperOptimizer))
+    for repeat in range(repeats):
+        options = fresh_optimizer_options(spec)
+        options.update(
+            max_time=seconds, max_repeats=max(4096, math.ceil(16384 * seconds)),
+            optlib_opts={"seed": spec.optlib_seed + repeat},
+        )
+        for name, driver in (drivers[::-1] if repeat % 2 else drivers):
+            random.seed(spec.global_seed + repeat)
+            optimizer = driver(**copy.deepcopy(options))
+            start = time.perf_counter()
+            tree = optimizer.search(spec.inputs, spec.output, spec.size_dict)
+            elapsed = time.perf_counter() - start
+            samples.append({
+                "trial_limit": options["max_repeats"],
+                "backend": name,
+                "repeat": repeat,
+                "elapsed_seconds": elapsed,
+                "trials": len(optimizer.scores),
+                "flops": int(tree.total_flops()),
+                "peak_elements": int(tree.max_size()),
+                "width_log2": float(tree.contraction_width()),
+            })
+    return samples
+
+
 def render_markdown(results: dict[str, Any]) -> str:
     n_workloads = len(results["workloads"])
     lines = [
@@ -1230,6 +1261,32 @@ def render_markdown(results: dict[str, Any]) -> str:
             )
         )
 
+    if results.get("budgeted_search"):
+        lines.extend([
+            "",
+            "## Search quality under equal time budgets",
+            "",
+            f"Each serial search has a soft deadline of {results['config']['search_seconds']} s. "
+            "The deadline covers search after sampler setup. Both engines finish the current trial. Medians include any overrun. "
+            "Each pair shares the same seeds and the starting engine alternates. "
+            "Trial counts and final paths can differ after the fixed-trial parity gate.",
+            "",
+            "| Workload | Engine | Elapsed ms | Trials | FLOPs | Peak elements | Width (log2) |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for name, samples in results["budgeted_search"].items():
+            for engine in ("native", "reference"):
+                rows = [row for row in samples if row["backend"] == engine]
+                medians = {
+                    key: statistics.median(row[key] for row in rows)
+                    for key in ("elapsed_seconds", "trials", "flops", "peak_elements", "width_log2")
+                }
+                lines.append(
+                    f"| {name} | {engine} | {medians['elapsed_seconds'] * 1000:.2f} | "
+                    f"{medians['trials']:g} | {medians['flops']:,} | "
+                    f"{medians['peak_elements']:,} | {medians['width_log2']:.3f} |"
+                )
+
     summary = results["summary"]
     lines.extend(
         [
@@ -1252,6 +1309,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timing-repeats", type=int, default=9)
     parser.add_argument("--memory-repeats", type=int, default=3)
+    parser.add_argument("--search-seconds", type=float, default=0.0,
+                        help="Soft deadline per hyper search, zero disables the comparison")
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument(
         "--output-json",
@@ -1276,6 +1335,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    if not math.isfinite(args.search_seconds) or args.search_seconds < 0:
+        raise ValueError("--search-seconds must be finite and non-negative")
     if args.timing_repeats < 1:
         raise ValueError("--timing-repeats must be at least 1")
     if args.memory_repeats < 1:
@@ -1320,7 +1381,14 @@ def main() -> int:
     ]
 
     results = {
-        "schema_version": 2,
+        "schema_version": 3,
+        "budgeted_search": {
+            item.spec.name: measure_budgeted_search(
+                item.spec, args.search_seconds, args.timing_repeats
+            )
+            for item in prepared_workloads
+            if args.search_seconds and item.spec.kind == "hyper"
+        },
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "environment": {
             "python": sys.version.split()[0],
@@ -1329,6 +1397,7 @@ def main() -> int:
             "reference_backend": REFERENCE_BACKEND_DESCRIPTION,
         },
         "config": {
+            "search_seconds": args.search_seconds,
             "warmup": args.warmup,
             "timing_repeats": args.timing_repeats,
             "memory_repeats": args.memory_repeats,
