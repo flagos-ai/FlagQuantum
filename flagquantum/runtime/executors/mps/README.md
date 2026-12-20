@@ -326,10 +326,24 @@ on the target topology before enabling it.
 For planned CUDA exchanges with NCCL, each equal-width collective writes
 directly into a contiguous table in rank order. The canonicalization table
 keeps integer counters and the exact float64 bit patterns for residuals
-and norms. The forward report still exchanges lengths first, followed by
+and norms. The default forward report exchanges lengths first, followed by
 padded JSON bytes, so each rank decodes only the declared lengths.
 Other backends retain list-based collectives. These buffers contain
 diagnostics and truncation records only. They never gather the MPS sites.
+
+Set `FQ_MPS_FUSED_REPORT=1` on every rank, or use `--fused-report`
+with `--planned-exchange` in the benchmark, to combine the metric
+table, lengths and JSON prefixes in one gather. This requires the
+fixed-ownership, zero-cutoff forward path with gradients disabled.
+All ranks derive the same prefix capacity from the global instruction
+count and world size, bounded to 1–32 KiB per rank. If any report is
+longer, all ranks gather padded suffixes once, then decode the complete
+records in rank order. The one-rank fast path skips both gathers.
+The canonicalization counters still describe only the logical metric
+fields and sweep traffic. Padding and report bytes are separate from
+point-to-point traffic. Compare the combined elapsed time of
+`canonical_metrics` and `metadata` because the joint gather now occurs
+in the former phase.
 
 The sharded benchmark also checks for rank-zero report errors on every
 worker before starting the next case. File I/O, progress printing and
@@ -379,6 +393,13 @@ torchrun --standalone --nproc-per-node=8 -m benchmarks.mps_sharded_forward \
 python -m benchmarks.mps_shard_regression solver.json --world 8 \
   --compare-single-eigh --baseline scalar --candidate batched
 ```
+
+To compare separate and fused final reports, replace
+`--compare-single-eigh` in the launcher with
+`--batch-single-eigh --compare-fused-report`. For the checker replace
+`--compare-single-eigh --baseline scalar --candidate batched` with
+`--compare-fused-report --baseline separate --candidate fused`.
+Keep the same planned exchange settings for all four blocks.
 
 ### Calibrating a forward placement
 

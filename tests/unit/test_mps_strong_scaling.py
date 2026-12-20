@@ -402,3 +402,12 @@ def test_batch_single_eigh_require_matching_cuda_streams(mode):
         scaling._check(row, scaling.CASES[0], 1, _single())
     with pytest.raises(ValueError, match="batch_single_eigh"):
         scaling._check(row, scaling.CASES[0], 1, row)
+
+
+@pytest.mark.parametrize("mode", [1, None, True])
+def test_fused_reports_require_shared_planned_exchange(mode):
+    row = dict(_single(), fused_report=mode)
+    with pytest.raises(ValueError, match="fused_report"):
+        scaling._check(row, scaling.CASES[0], 1, _single())
+    with pytest.raises(ValueError, match="fused_report"):
+        scaling._check(row, scaling.CASES[0], 1, row)

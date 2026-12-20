@@ -148,6 +148,7 @@ def weak_series(
                     chain_graphs=row.get("chain_graphs", False),
                     projection_graphs=row.get("projection_graphs", False),
                     batch_single_eigh=row.get("batch_single_eigh", False),
+                    fused_report=row.get("fused_report", False),
                     partial_projection=row.get("partial_projection", False),
                     balanced_reference_norm2=row.get("balanced_reference_norm2"),
                     stream_ordered=row.get("stream_ordered", False),

@@ -56,7 +56,7 @@ from .factorization import (
     cuda_factorization_memory_snapshot,
 )
 from .forward_pairs import boundary_bucket, independent_pair_work, prepare_local_buckets
-from .metadata_transport import all_gather_json
+from .metadata_transport import _gather_forward_report, all_gather_json
 from .records import TorchDistributedMPSForwardResult
 from .state import (
     MPSPartition,
@@ -564,38 +564,51 @@ def execute_torch_distributed_mps_forward(
     )
     if phase_observer is not None:
         phase_observer("gates")
+    contiguous = (
+        exchange is not None and backend == "nccl" and resolved_device.type == "cuda"
+    )
+    fused = exchange is not None and _opt_in_environment_flag("FQ_MPS_FUSED_REPORT")
+    reports: tuple[Any, ...] | None = None
+
+    def report_payload() -> tuple[Any, ...]:
+        # Read widths only after the final QR sweep has updated the sites.
+        owned = state.ownership[rank]
+        widths = [
+            int(state.local_tensors[wire].shape[3])
+            for wire in owned
+            if wire < state.n_qubits - 1
+        ]
+        footprint = sum(
+            tensor_nbytes(tensor) for tensor in state.local_tensors.values()
+        )
+        return (widths, footprint, local_truncation_records)
+
+    def gather_metrics(metrics: torch.Tensor) -> torch.Tensor:
+        nonlocal reports
+        # All ranks use the same estimate, including ranks with no records.
+        capacity = min(32768, max(1024, 128 * (len(ir.instructions) // world_size + 1)))
+        table, reports = _gather_forward_report(
+            metrics, report_payload(), capacity=capacity, contiguous=contiguous
+        )
+        return table
+
     canonicalization = canonicalize_rank_owned_mps(
         state,
         center=canonical_center,
         inward=inward_canonicalization,
         plan=exchange,
         local_only=singleton,
+        gather_metrics=gather_metrics if fused else None,
         phase_observer=phase_observer,
     )
     if phase_observer is not None:
         phase_observer("canonical_metrics")
     state.structural_rank = False
-    # The final partition is ordered and contiguous, including after migration.
-    # Piggyback the shape and footprint integers on the mandatory error-budget
-    # exchange. This avoids one device scalar per global bond and two collectives.
-    owned = state.ownership[rank]
-    widths = [
-        int(state.local_tensors[wire].shape[3])
-        for wire in owned
-        if wire < state.n_qubits - 1
-    ]
-    footprint = sum(tensor_nbytes(tensor) for tensor in state.local_tensors.values())
-    payload = (widths, footprint, local_truncation_records)
-    reports = (
-        (payload,)
-        if singleton
-        else all_gather_json(
-            payload,
-            contiguous=exchange is not None
-            and backend == "nccl"
-            and resolved_device.type == "cuda",
+    if reports is None:
+        payload = report_payload()
+        reports = (
+            (payload,) if singleton else all_gather_json(payload, contiguous=contiguous)
         )
-    )
     bond_dimensions = tuple(width for dims, _, _ in reports for width in dims)
     rank_tensor_bytes = tuple(size for _, size, _ in reports)
     if right_cut is not None:

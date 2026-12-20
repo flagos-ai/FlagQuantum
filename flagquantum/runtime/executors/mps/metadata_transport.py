@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 from typing import Any
 
 import torch
@@ -60,3 +61,63 @@ def all_gather_json(value: Any, *, contiguous: bool = False) -> tuple[Any, ...]:
             range(0, len(received), padded_length), lengths, strict=True
         )
     )
+
+
+def _gather_forward_report(
+    metrics: torch.Tensor, value: Any, *, capacity: int, contiguous: bool
+) -> tuple[torch.Tensor, tuple[Any, ...]]:
+    """Gather fixed metric bits, byte lengths and a bounded JSON prefix together.
+
+    Capacity depends only on shared circuit metadata. Every rank reads the
+    same length table before deciding whether to gather the remaining bytes.
+    """
+    if (
+        metrics.ndim != 1
+        or metrics.dtype != torch.int64
+        or capacity < 1
+        or capacity % 8
+    ):
+        raise ValueError("Expected int64 vector and positive 8-byte aligned capacity")
+    world = dist.get_world_size()
+    encoded = json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+    header = metrics.numel() * 8
+    start = header + 8
+    stride = start + capacity
+    # The length shares the native int64 representation of the metric fields.
+    local = bytearray(stride)
+    struct.pack_into("=q", local, header, len(encoded))
+    local[start : start + min(capacity, len(encoded))] = encoded[:capacity]
+    packet = torch.frombuffer(local, dtype=torch.uint8).to(
+        metrics.device, non_blocking=True
+    )
+    packet[:header].copy_(metrics.view(torch.uint8))
+
+    def gather(row: torch.Tensor) -> tuple[bytearray, torch.Tensor]:
+        data = bytearray(world * row.numel())
+        host = torch.frombuffer(data, dtype=torch.uint8).view(world, -1)
+        table = (
+            host
+            if row.device.type == "cpu"
+            else torch.empty_like(host, device=row.device)
+        )
+        _gather_metadata_rows(table, row, contiguous=contiguous)
+        if table is not host:
+            host.copy_(table)
+        return data, host
+
+    data, table = gather(packet)
+    fields = table[:, :start].view(torch.int64)
+    lengths = fields[:, -1].tolist()
+    extra = max(lengths) - capacity
+    if extra > 0:
+        tail = bytearray(extra)
+        tail[: max(0, len(encoded) - capacity)] = encoded[capacity:]
+        remote, _ = gather(torch.frombuffer(tail, dtype=torch.uint8).to(metrics.device))
+    reports = []
+    for rank, length in enumerate(lengths):
+        offset = rank * stride + start
+        payload = data[offset : offset + min(length, capacity)]
+        if length > capacity:
+            payload.extend(remote[rank * extra : rank * extra + length - capacity])
+        reports.append(json.loads(payload))
+    return fields[:, :-1], tuple(reports)

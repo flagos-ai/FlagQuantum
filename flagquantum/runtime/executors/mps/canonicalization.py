@@ -161,6 +161,7 @@ def canonicalize_rank_owned_mps(
     inward: bool = False,
     plan: ForwardExchange | None = None,
     local_only: bool = False,
+    gather_metrics: Callable[[torch.Tensor], torch.Tensor] | None = None,
     phase_observer: Callable[[str], None] | None = None,
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
@@ -241,13 +242,16 @@ def canonicalize_rank_owned_mps(
         packed = torch.cat(
             (counters, residual.reshape(1).view(torch.int64), norms.view(torch.int64))
         )
-        blocks = packed.new_empty((state.world_size, packed.numel()))
-        _gather_metadata_rows(
-            blocks,
-            packed,
-            contiguous=device.type == "cuda" and dist.get_backend() == "nccl",
-        )
-        results = blocks.cpu()
+        if gather_metrics is not None:
+            results = gather_metrics(packed)
+        else:
+            blocks = packed.new_empty((state.world_size, packed.numel()))
+            _gather_metadata_rows(
+                blocks,
+                packed,
+                contiguous=device.type == "cuda" and dist.get_backend() == "nccl",
+            )
+            results = blocks.cpu()
         values = results[:, 3:].view(torch.float64)
         return MPSCanonicalizationMetrics(
             center=target,

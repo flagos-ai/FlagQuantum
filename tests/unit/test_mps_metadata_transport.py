@@ -136,3 +136,71 @@ def test_packed_metric_bits_survive_transport(
     monkeypatch.setattr(metadata_transport.dist, "all_gather", rows)
     metadata_transport._gather_metadata_rows(table, packed, contiguous=contiguous)
     assert torch.equal(table, packed.expand(2, -1))
+
+
+@pytest.mark.parametrize("contiguous", [True, False])
+@pytest.mark.parametrize("capacity", [8, 16, 512])
+@pytest.mark.parametrize("local_rank", [0, 1, 2])
+def test_fused_report_partial_and_exact_prefix(
+    monkeypatch, capacity, local_rank, contiguous
+):
+    import struct
+
+    peers = ["123456", None, {"records": ["λ" * 19, "\x00", 0.0, 1e-16]}]
+    payloads = [
+        json.dumps(v, sort_keys=True, separators=(",", ":")).encode() for v in peers
+    ]
+    metrics = torch.tensor([[i, 2**55 + i, 7] for i in range(3)], dtype=torch.int64)
+    metrics = torch.cat(
+        (
+            metrics,
+            torch.tensor(
+                [[1e-18, 1.25], [-0.0, -2.0], [0.0, 0.0]], dtype=torch.float64
+            ).view(torch.int64),
+        ),
+        dim=1,
+    )
+    monkeypatch.setattr(metadata_transport.dist, "get_world_size", lambda: 3)
+    counts = []
+
+    def gather(table, value, *, contiguous):
+        assert contiguous == flat
+        for i, raw in enumerate(payloads):
+            row = table[i]
+            row.zero_()
+            if not counts:
+                row[:40].view(torch.int64).copy_(metrics[i])
+                row[40:48].copy_(
+                    torch.frombuffer(
+                        bytearray(struct.pack("=q", len(raw))), dtype=torch.uint8
+                    )
+                )
+                body = raw[:capacity]
+                first = 48
+            else:
+                first = 0
+                body = raw[capacity:]
+            if body:
+                row[first : first + len(body)].copy_(
+                    torch.frombuffer(bytearray(body), dtype=torch.uint8)
+                )
+        assert torch.equal(table[local_rank], value)
+        counts.append(value.numel())
+
+    flat = contiguous
+    monkeypatch.setattr(metadata_transport, "_gather_metadata_rows", gather)
+    result, reports = metadata_transport._gather_forward_report(
+        metrics[local_rank], peers[local_rank], capacity=capacity, contiguous=contiguous
+    )
+    assert reports == tuple(peers)
+    assert torch.equal(result, metrics)
+    extra = max(map(len, payloads)) - capacity
+    assert counts == [48 + capacity] + ([extra] if extra > 0 else [])
+
+
+@pytest.mark.parametrize("capacity", [-8, 0, 3])
+def test_fused_report_invalid_capacity(capacity):
+    with pytest.raises(ValueError, match="aligned"):
+        metadata_transport._gather_forward_report(
+            torch.ones(2, dtype=torch.int64), [], capacity=capacity, contiguous=False
+        )

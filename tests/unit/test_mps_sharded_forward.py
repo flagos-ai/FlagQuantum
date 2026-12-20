@@ -424,7 +424,8 @@ def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
         plan_sites(c, gates, world, stagger_cuts=True, outward_splits=True)
 
 
-def test_solver_abba_runs_full_fixed_suite(monkeypatch, tmp_path):
+@pytest.mark.parametrize("report", [False, True])
+def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, report):
     import json
 
     from benchmarks import mps_sharded_forward as bench
@@ -438,7 +439,8 @@ def test_solver_abba_runs_full_fixed_suite(monkeypatch, tmp_path):
         return dict(
             name=case.name,
             passed=True,
-            batch_single_eigh=env["FQ_MPS_BATCH_SINGLE_EIGH"] == "1",
+            batch_single_eigh=env.get("FQ_MPS_BATCH_SINGLE_EIGH") == "1",
+            fused_report=env.get("FQ_MPS_FUSED_REPORT") == "1",
             median_ms=1.0,
             fidelity_vs_local=1.0,
         )
@@ -452,7 +454,8 @@ def test_solver_abba_runs_full_fixed_suite(monkeypatch, tmp_path):
     monkeypatch.setattr(bench.os, "environ", env)
     args = [
         "bench",
-        "--compare-single-eigh",
+        "--compare-fused-report" if report else "--compare-single-eigh",
+        "--planned-exchange",
         "--device",
         "cuda",
         "--triton",
@@ -468,13 +471,9 @@ def test_solver_abba_runs_full_fixed_suite(monkeypatch, tmp_path):
     bench.main()
     rows = json.loads(out.read_text())
     assert [r["name"] for r in rows] == [c.name for c in CASES]
+    a, b = ("separate", "fused") if report else ("scalar", "batched")
     for row in rows:
-        assert [r["implementation"] for r in row["paired"]] == [
-            "scalar",
-            "batched",
-            "batched",
-            "scalar",
-        ]
-    args.append("--batch-single-eigh")
+        assert [r["implementation"] for r in row["paired"]] == [a, b, b, a]
+    args.append("--fused-report" if report else "--batch-single-eigh")
     with pytest.raises(SystemExit):
         bench.main()

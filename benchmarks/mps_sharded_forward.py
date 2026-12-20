@@ -638,6 +638,7 @@ def measure(
             chain_graphs=_opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"),
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
+            fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
@@ -719,6 +720,16 @@ def main() -> None:
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--cases", nargs="+", choices=list(CASES))
     selection.add_argument("--weak", action="store_true")
+    selection.add_argument(
+        "--compare-fused-report",
+        action="store_true",
+        help="Run separate/fused/fused/separate final reports on the fixed suite.",
+    )
+    parser.add_argument(
+        "--fused-report",
+        action="store_true",
+        help="Gather canonical metrics and forward reports together.",
+    )
     selection.add_argument(
         "--compare-single-eigh",
         action="store_true",
@@ -827,6 +838,20 @@ def main() -> None:
     calibrating = args.sweep_placement or args.sweep_edges
     if args.sweep_edges and not args.stagger_cuts:
         parser.error("--sweep-edges requires --stagger-cuts")
+    if (args.fused_report or args.compare_fused_report) and not args.planned_exchange:
+        parser.error("Fused reports require --planned-exchange")
+    if args.compare_fused_report and (
+        args.fused_report
+        or not args.check_cuquantum
+        or args.device != "cuda"
+        or args.repeats < 5
+        or args.placement_plan
+        or calibrating
+    ):
+        parser.error(
+            "--compare-fused-report requires CUDA, --check-cuquantum, >=5 repetitions and no fixed report or placement plan/sweep"
+        )
+    comparison = args.compare_fused_report or args.compare_single_eigh
     if args.compare_single_eigh and (
         args.device != "cuda"
         or not args.streams
@@ -878,6 +903,8 @@ def main() -> None:
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
     if args.stream_ordered and (not args.planned_exchange or args.device != "cuda"):
         parser.error("--stream-ordered requires --planned-exchange and CUDA")
+    if args.fused_report:
+        os.environ["FQ_MPS_FUSED_REPORT"] = "1"
     if args.planned_exchange:
         os.environ["FQ_MPS_PLANNED_EXCHANGE"] = "1"
     if args.exact_controls and args.triton:
@@ -973,6 +1000,8 @@ def main() -> None:
                     modes["projection_graphs"] = True
                 if args.batch_single_eigh:
                     modes["batch_single_eigh"] = True
+                if args.fused_report:
+                    modes["fused_report"] = True
                 content = plan_path.read_bytes()
                 digest = hashlib.sha256(content).hexdigest()
                 if args.placement_plan:
@@ -990,11 +1019,11 @@ def main() -> None:
                     )
             if len(set(all_gather_json(digest))) != 1:
                 raise ValueError("Mismatched plans across ranks")
-        if args.compare_single_eigh:
+        if comparison:
             from benchmarks.mps_strong_scaling import CASES as FIXED_CASES
 
             if dist.get_world_size() < 2:
-                raise ValueError("Solver comparison requires multiple ranks")
+                raise ValueError("Comparison requires multiple ranks")
             args.cases = [c.name for c in FIXED_CASES]
         selected = (
             weak_cases(dist.get_world_size())
@@ -1011,10 +1040,12 @@ def main() -> None:
                 levels = placement_sweep(args.sweep_edges)
             elif args.compare_placement:
                 levels = (default, chosen, chosen, default)
-            elif args.compare_single_eigh:
+            elif comparison:
                 levels = (default,) * 4
             blocks = []
             for index, (floor, edge) in enumerate(levels):
+                if args.compare_fused_report:
+                    os.environ["FQ_MPS_FUSED_REPORT"] = "1" if index in (1, 2) else "0"
                 if args.compare_single_eigh:
                     os.environ["FQ_MPS_BATCH_SINGLE_EIGH"] = (
                         "1" if index in (1, 2) else "0"
@@ -1044,6 +1075,10 @@ def main() -> None:
                                 raise ValueError(
                                     f"Failed block validation for {case.name} at {floor}"
                                 )
+                            if args.compare_fused_report:
+                                row["implementation"] = (
+                                    "fused" if row["fused_report"] else "separate"
+                                )
                             if args.compare_single_eigh:
                                 row["implementation"] = (
                                     "batched" if row["batch_single_eigh"] else "scalar"
@@ -1057,7 +1092,7 @@ def main() -> None:
                         row["route_plan_sha256"] = digest
                     if calibrating:
                         row = dict(blocks[-1], series=blocks)
-                    if args.compare_placement or args.compare_single_eigh:
+                    if args.compare_placement or comparison:
                         row = dict(blocks[1], paired=blocks)
                     if args.placement_plan:
                         row.update(

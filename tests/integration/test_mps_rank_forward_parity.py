@@ -327,6 +327,43 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                     )
                     for side in (False, True)
                 ]
+                with (
+                    patch.dict("os.environ", {"FQ_MPS_FUSED_REPORT": "1"}),
+                    patch.object(
+                        forward,
+                        "all_gather_json",
+                        side_effect=AssertionError("separate gather"),
+                    ),
+                ):
+                    fused = forward.execute_torch_distributed_mps_forward(
+                        mixed,
+                        device="cpu",
+                        dtype=torch.complex128,
+                        max_bond=cap,
+                        rebalance_threshold=float("inf"),
+                        overlap_boundary_work=True,
+                        inward_canonicalization=True,
+                        solve_last_on_right=True,
+                    )
+                    if cap == 2:
+                        with pytest.raises(
+                            RuntimeError, match="exceeded global_error_budget"
+                        ):
+                            forward.execute_torch_distributed_mps_forward(
+                                mixed,
+                                device="cpu",
+                                dtype=torch.complex128,
+                                max_bond=cap,
+                                rebalance_threshold=float("inf"),
+                                overlap_boundary_work=True,
+                                inward_canonicalization=True,
+                                solve_last_on_right=True,
+                                global_error_budget=0.0,
+                            )
+                assert fused.truncation_records == shifted.truncation_records
+                assert fused.canonicalization == shifted.canonicalization
+                assert fused.bond_dimensions == shifted.bond_dimensions
+                assert fused.rank_tensor_bytes == shifted.rank_tensor_bytes
                 assert shifted.truncation_records == serial.truncation_records
                 assert shifted.bond_dimensions == serial.bond_dimensions
                 assert shifted.boundary_messages == serial.boundary_messages

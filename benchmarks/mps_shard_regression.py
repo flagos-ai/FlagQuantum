@@ -32,6 +32,7 @@ _SETTINGS = (
     "edge_sites",
     "projection_graphs",
     "batch_single_eigh",
+    "fused_report",
     "structural_rank",
     "stagger_cuts",
     "boundary_buckets",
@@ -63,12 +64,22 @@ def paired_regression(
     baseline: str,
     candidate: str,
     compare_single_eigh: bool = False,
+    compare_fused_report: bool = False,
 ) -> Row:
     """Fail on any latency regression above 5% after checking all four runs."""
     if type(world) is not int or world < 2 or len(groups) != len(CASES):
         raise ValueError("Expected a sharded run with all three fixed workloads")
     if not baseline.strip() or not candidate.strip() or baseline == candidate:
         raise ValueError("Distinct implementation names required")
+    if compare_fused_report and compare_single_eigh:
+        raise ValueError("Only one comparison setting may vary")
+    switch = (
+        "fused_report"
+        if compare_fused_report
+        else "batch_single_eigh"
+        if compare_single_eigh
+        else None
+    )
     settings = None
     rows = []
     failed = []
@@ -80,14 +91,14 @@ def paired_regression(
             raise ValueError(f"{case.name} requires four successful ABBA blocks")
         for run in runs:
             reference = runs[0]
-            if compare_single_eigh:
+            if switch is not None:
                 # Normalize only the intentionally varied setting. The full
-                # validator still checks each run's actual CUDA eligibility.
+                # validator still checks each run's actual eligibility.
                 enabled = run["implementation"] == candidate
-                if run.get("batch_single_eigh") is not enabled:
-                    raise ValueError("Incorrect singleton eigensolver sequence")
-                reference = dict(reference, batch_single_eigh=enabled)
-                config = _configuration(dict(run, batch_single_eigh=False))
+                if run.get(switch) is not enabled:
+                    raise ValueError("Incorrect comparison sequence")
+                reference = {**reference, switch: enabled}
+                config = _configuration({**run, switch: False})
             else:
                 config = _configuration(run)
             if settings is None:
@@ -132,6 +143,7 @@ def main() -> None:
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--compare-single-eigh", action="store_true")
+    parser.add_argument("--compare-fused-report", action="store_true")
     args = parser.parse_args()
     groups = json.loads(args.report.read_text(encoding="utf-8"))
     result = paired_regression(
@@ -140,6 +152,7 @@ def main() -> None:
         baseline=args.baseline,
         candidate=args.candidate,
         compare_single_eigh=args.compare_single_eigh,
+        compare_fused_report=args.compare_fused_report,
     )
     print(json.dumps(result, indent=2, allow_nan=False))
     if not result["passed"]:

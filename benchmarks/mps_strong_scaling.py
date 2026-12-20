@@ -354,6 +354,13 @@ def _check(
         or (batch_single and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported batch_single_eigh")
+    fused = row.get("fused_report", False)
+    if (
+        type(fused) is not bool
+        or fused is not baseline.get("fused_report", False)
+        or (fused and not planned)
+    ):
+        raise ValueError("Mismatched or unsupported fused_report")
     stagger = row.get("stagger_cuts", False)
     if type(stagger) is not bool or stagger is not baseline.get("stagger_cuts", False):
         raise ValueError("Mismatched stagger_cuts")
@@ -596,6 +603,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "outward_splits",
         "projection_graphs",
         "batch_single_eigh",
+        "fused_report",
         "chain_graphs",
     ):
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):
