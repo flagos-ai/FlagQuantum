@@ -40,6 +40,7 @@ def apply_two_mps_tensors_with_info(
     config: MPSConfig,
     *,
     reverse: bool = False,
+    balanced: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     with record_function("flagquantum::mps::two_site_split"):
         matrix = matrix.to(device=left.device, dtype=left.dtype)
@@ -61,6 +62,7 @@ def apply_two_mps_tensors_with_info(
             left_dim=left_dim,
             right_dim=right_dim,
             config=config,
+            balanced=balanced,
         )
 
 
@@ -90,6 +92,7 @@ def apply_rank_local_mps_instruction(
     bsz: int,
     device: torch.device | str,
     dtype: torch.dtype,
+    balanced: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], MpsSplitInfo | None]:
     """Apply one already-routed instruction to its rank-local site tensors."""
 
@@ -111,6 +114,7 @@ def apply_rank_local_mps_instruction(
             tensors[1],
             matrix,
             config,
+            balanced=balanced,
             reverse=int(instruction.wires[0]) > int(instruction.wires[1]),
         )
         return (left, right), split_info

@@ -52,3 +52,43 @@ live in `simulation/mps/canonicalization.py`.
 Run the focused MPS unit tests first, then the CPU vertical slice and
 architecture checks. An ordinary numerical change should not require edits in
 this directory.
+
+### Rank-owned pure forward validation
+
+The eager forward executor accepts an optional validated contiguous
+`site_ownership` plan. Use the same plan and environment on every rank.
+With an infinite rebalance threshold the ownership stays fixed. Under
+`torch.no_grad()` and the default unsupported gradient policy, capped
+zero-cutoff eager splits honor `FQ_MPS_BALANCED_SVD=1` or `auto` on local
+and cross-rank bonds. Compiled and gradient paths keep their existing policy.
+
+Run from the repository root with an initialized torchrun environment.
+
+```sh
+torchrun --standalone --nproc-per-node=2 -m benchmarks.mps_sharded_forward \
+  --device cpu --cases brickwork-32-14-32-302 random-10-8-8-777 \
+  --weighted --waves --output ranks.json
+```
+
+The harness uses Gloo for CPU and NCCL for CUDA. It routes nonlocal pairs
+before timing and uses the unmodified original gates for local validation.
+The weighted plan estimates final bond sizes and calls the existing
+factorization cost planner. The optional wave schedule groups disjoint
+two-site operations by even cuts, odd cuts and local work. Dependencies
+keep their order. The default uses uniform sites and original routed order.
+
+Each sample times the full rank-owned executor including initialization,
+canonicalization, metadata and internal communication. It excludes process
+startup, circuit preparation, static scheduling and the validation gather.
+The slowest rank determines each sample. Use the one-rank run of the same
+executor as a strong-scaling baseline. Check the optimized local engine
+separately before making end-to-end performance claims.
+
+Each boundary participant reports both payloads. The benchmark divides
+their sum by two and checks send counters including the final left-to-right
+canonicalization sweep. Payload totals exclude descriptors and collectives.
+Memory reports resident output site bytes, not peak allocator usage.
+Validation reconstructs the MPS once outside timing, checks normalized
+overlap and squared norm against local execution, and reports independent
+untruncated fidelity. Agreement with local execution alone does not imply
+cuTensorNet parity. CPU results only validate development semantics.

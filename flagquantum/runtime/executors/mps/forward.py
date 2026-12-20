@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import torch
@@ -12,6 +12,7 @@ import torch.distributed as dist
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
+from ....simulation.mps.forward_plan import cap_may_bind
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction as _apply_rank_local_instruction,
@@ -20,7 +21,7 @@ from ....simulation.mps.rank_local import (
     instruction_matrix_for_mps,
     tensor_nbytes,
 )
-from ....simulation.mps.state import MPSState
+from ....simulation.mps.state import MPSState, _balanced_forward
 from .canonicalization import canonicalize_rank_owned_mps
 from .compiled_layers import (
     _PreparedMPSOutput,
@@ -50,6 +51,7 @@ from .state import (
     RankOwnedMPSState,
     _owner,
     initial_mps_ownership,
+    validate_mps_ownership,
 )
 
 _prepare_compiled_layer = prepare_compiled_mps_layer
@@ -63,6 +65,7 @@ def execute_torch_distributed_mps_forward(
     max_bond: int | None = None,
     cutoff: float = 0.0,
     rebalance_threshold: float = 1.5,
+    site_ownership: Sequence[Sequence[int]] | None = None,
     canonical_center: int | None = None,
     global_error_budget: float | None = None,
     error_budget_policy: str = "enforce",
@@ -113,7 +116,11 @@ def execute_torch_distributed_mps_forward(
                 f"instruction {index}:{instruction.name} on wires {wires} is "
                 "not one-site or adjacent two-site; route it before MPS execution"
             )
-    ownership = initial_mps_ownership(ir.n_wires, world_size)
+    ownership = (
+        initial_mps_ownership(ir.n_wires, world_size)
+        if site_ownership is None
+        else validate_mps_ownership(site_ownership, ir.n_wires, world_size)
+    )
     # |0> is written as a device-side comparison rather than by assigning the
     # integer 1 into a slice: assigning a host scalar lifts one fresh device
     # scalar per owned site, which a profiler records as a host-to-device copy
@@ -146,6 +153,17 @@ def execute_torch_distributed_mps_forward(
         ),
         local_tensors=local_tensors,
         ownership=ownership,
+    )
+    # Compiled layers and gradient replay retain their own split convention.
+    # All owners must make the same decision before the first boundary gate.
+    balanced = (
+        not compile_site_kernels
+        and truncation_gradient_policy == "unsupported"
+        and _balanced_forward(state.config)
+        and max_bond is not None
+        and _balanced_forward(
+            state.config, cap_may_bind(ir, (1,) * (ir.n_wires - 1), max_bond)
+        )
     )
     factorization_workspace_policy = (
         factorization_workspace_policy or FactorizationWorkspacePolicy()
@@ -240,6 +258,7 @@ def execute_torch_distributed_mps_forward(
                         bsz=bsz,
                         device=resolved_device,
                         dtype=resolved_dtype,
+                        balanced=balanced,
                     )
                     updated_left, updated_right = outputs
                     assert split_info is not None
@@ -257,7 +276,7 @@ def execute_torch_distributed_mps_forward(
                 dtype=resolved_dtype,
             )
             event_messages, event_bytes, record = apply_rank_boundary_gate(
-                state, instruction, matrix
+                state, instruction, matrix, balanced=balanced
             )
             del matrix
             boundary_count += 1
@@ -337,8 +356,7 @@ def execute_torch_distributed_mps_forward(
             else f"{truncation_error} is not a finite truncation error"
         )
         raise RuntimeError(
-            "distributed MPS truncation error exceeded global_error_budget: "
-            f"{detail}"
+            f"distributed MPS truncation error exceeded global_error_budget: {detail}"
         )
     # The same reading applies to the exact-gradient policy: `nan > 0` is false,
     # so an unmeasured weight used to satisfy a policy that cannot describe a

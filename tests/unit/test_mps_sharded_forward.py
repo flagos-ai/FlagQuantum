@@ -1,0 +1,100 @@
+"""Rank-owned forward parity, accounting and explicit adjacent routing."""
+
+from __future__ import annotations
+
+import pytest
+import torch
+
+from benchmarks.mps_forward_parity import Case, dense, gates_for
+from benchmarks.mps_sharded_forward import ownership_check, routed
+from flagquantum.simulation.mps.models import MPSConfig
+from flagquantum.simulation.mps.rank_local import apply_two_mps_tensors_with_info
+from flagquantum.simulation.mps.state import MPSState
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("centered", [False, True])
+def test_routing_preserves_full_state(centered: bool) -> None:
+    gates = gates_for(Case("random", 7, 5, 4, 777))
+    adjacent = routed(gates, centered=centered)
+    assert len(adjacent) > len(gates)
+    assert all(len(pair) == 1 or abs(pair[0] - pair[1]) == 1 for pair, _ in adjacent)
+    torch.testing.assert_close(
+        dense(7, adjacent), dense(7, gates), atol=1e-12, rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@torch.no_grad()
+def test_rank_split_matches_balanced_local(
+    reverse: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    rng = torch.Generator().manual_seed(302)
+
+    def tensor(*shape: int) -> torch.Tensor:
+        return torch.randn(*shape, dtype=torch.complex128, generator=rng)
+
+    cfg = MPSConfig(max_bond=2)
+    sites = [
+        tensor(1, 1, 2, 2),
+        tensor(1, 2, 2, 2),
+        tensor(1, 2, 2, 2),
+        tensor(1, 2, 2, 1),
+    ]
+    gate = torch.eye(4, dtype=torch.complex128)[[0, 1, 3, 2]]
+    ref = MPSState(sites, config=cfg)
+    ref.apply_two(gate, 1, reverse=reverse)
+    left, right, info = apply_two_mps_tensors_with_info(
+        sites[1], sites[2], gate, cfg, balanced=True, reverse=reverse
+    )
+    assert info["rank"] == 2 and info["discarded_weight"] > 0
+    torch.testing.assert_close(left, ref.tensors[1])
+    torch.testing.assert_close(right, ref.tensors[2])
+
+
+def test_ownership_rejects_replication_and_missing_boundary() -> None:
+    rows = [
+        dict(
+            rank=i,
+            sites=[i],
+            bytes=16,
+            local_gates=int(i == 0),
+            boundary_gates=1,
+            boundary_messages=2,
+            boundary_bytes=48,
+        )
+        for i in range(2)
+    ]
+    gates = gates_for(Case("ghz", 2, 1, 2))
+    assert ownership_check(rows, 2, gates)
+    for change in (
+        dict(sites=[0, 1]),
+        dict(sites=[]),
+        dict(boundary_messages=0),
+        dict(boundary_bytes=0),
+        dict(local_gates=1),
+    ):
+        assert not ownership_check([rows[0], dict(rows[1], **change)], 2, gates)
+
+
+def test_wave_order_respects_dependencies() -> None:
+    from benchmarks.mps_sharded_forward import boundary_waves, plan_sites
+
+    case = Case("brickwork", 10, 6, 4, 777)
+    gates = gates_for(case)
+    ownership = plan_sites(case, gates, 4)
+    scheduled = boundary_waves(gates, ownership)
+    assert [w for w, _ in gates] != [w for w, _ in scheduled]
+    for wire in range(case.wires):
+        assert [id(g) for g in gates if wire in g[0]] == [
+            id(g) for g in scheduled if wire in g[0]
+        ]
+    torch.testing.assert_close(
+        dense(case.wires, gates), dense(case.wires, scheduled), atol=1e-12, rtol=1e-12
+    )
+    with pytest.raises(ValueError, match="adjacent"):
+        boundary_waves([((0, 3), torch.eye(4))], ownership)
+    with pytest.raises(ValueError, match="adjacent"):
+        plan_sites(case, [((0, 3), torch.eye(4))], 4)

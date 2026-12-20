@@ -26,6 +26,8 @@ def apply_rank_boundary_gate(
     state: RankOwnedMPSState,
     instruction: Instruction,
     matrix: torch.Tensor,
+    *,
+    balanced: bool = False,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
     first, second = (int(wire) for wire in instruction.wires)
@@ -52,6 +54,7 @@ def apply_rank_boundary_gate(
             matrix,
             state.config,
             reverse=first > second,
+            balanced=balanced,
         )
         state.local_tensors[left_wire] = left
         record = {
