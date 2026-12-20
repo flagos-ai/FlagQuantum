@@ -126,6 +126,13 @@ def _check(
         ):
             raise ValueError(f"Mismatched {key}")
         enabled = mode
+    combined = row.get("boundary_buckets", False)
+    if (
+        type(combined) is not bool
+        or combined is not baseline.get("boundary_buckets", False)
+        or (combined and not row.get("shard_buckets"))
+    ):
+        raise ValueError("Mismatched boundary_buckets")
     if (row.get("cuquantum_mps") is None) != (baseline.get("cuquantum_mps") is None):
         raise ValueError("Mismatched comparison")
     if row.get("cuquantum_mps") is not None:
@@ -192,6 +199,16 @@ def _check(
         raise ValueError("Unexpected peer destinations or tensor sizes")
     scopes = peer_totals(ranks)
     transfers = sum(r["boundary_messages"] for r in ranks) // 2
+    sizes = row.get("boundary_bucket_sizes", [] if not combined else None)
+    if (
+        not isinstance(sizes, list)
+        or (sizes and not combined)
+        or any(type(size) is not int or not 2 <= size <= 32 for size in sizes)
+        or len(sizes) > transfers // 2
+        or sum(size - 1 for size in sizes) + transfers // 2
+        > sum(len(w) == 2 for w, _ in gates)
+    ):
+        raise ValueError("Invalid boundary bucket counts")
     if (
         scopes != comm["p2p_by_scope"]
         or transfers != comm["boundary_tensor_transfers"]

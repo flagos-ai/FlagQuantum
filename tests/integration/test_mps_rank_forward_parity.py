@@ -73,6 +73,10 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
                     assert result["fidelity_vs_untruncated"] < 0.999
                     if world == 2:
                         assert (
+                            bool(result["boundary_bucket_sizes"])
+                            == result["boundary_buckets"]
+                        )
+                        assert (
                             result["rank_ownership"][1]["p2p"]["overlap_work_seconds"]
                             > 0
                         )
@@ -93,6 +97,7 @@ def test_sharded_forward_parity(
     monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
     monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", str(int(buckets)))
     monkeypatch.setenv("FQ_MPS_SHARD_BUCKETS", str(int(buckets)))
+    monkeypatch.setenv("FQ_MPS_BOUNDARY_BUCKETS", str(int(buckets)))
     monkeypatch.setenv("LOCAL_WORLD_SIZE", str(world))
     mp.spawn(
         _worker,

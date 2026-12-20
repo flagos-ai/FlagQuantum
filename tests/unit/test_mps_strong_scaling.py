@@ -93,6 +93,10 @@ def _single() -> dict[str, Any]:
         "no_triton",
         "streams",
         "no_buckets",
+        "boundary",
+        "boundary_only",
+        "phantom_bucket",
+        "missing_sizes",
         "device",
     ],
 )
@@ -119,6 +123,17 @@ def test_scaling_rejects_unverified_records(bad: str) -> None:
         row["sharded_triton"] = base["sharded_triton"] = True
         row["shard_buckets"] = base["shard_buckets"] = True
         row["shard_streams"] = True
+    elif bad == "boundary":
+        row["sharded_triton"] = base["sharded_triton"] = True
+        row["shard_buckets"] = base["shard_buckets"] = True
+        row["boundary_buckets"] = True
+    elif bad in ("phantom_bucket", "missing_sizes"):
+        for option in ("sharded_triton", "shard_buckets", "boundary_buckets"):
+            row[option] = base[option] = True
+        if bad == "phantom_bucket":
+            row["boundary_bucket_sizes"] = [2]
+    elif bad == "boundary_only":
+        row["boundary_buckets"] = base["boundary_buckets"] = True
     elif bad == "no_buckets":
         row["shard_streams"] = base["shard_streams"] = True
     elif bad == "no_triton":

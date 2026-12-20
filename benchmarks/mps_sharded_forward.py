@@ -401,6 +401,12 @@ def measure(
             boundary_waves=waves,
             cost_floor=cost_floor,
             inward_canonicalization=inward,
+            boundary_bucket_sizes=[
+                item["boundary_bucket_size"]
+                for item in result.truncation_records
+                if "boundary_bucket_size" in item
+            ],
+            boundary_buckets=_opt_in_environment_flag("FQ_MPS_BOUNDARY_BUCKETS"),
             shard_streams=_opt_in_environment_flag("FQ_MPS_SHARD_STREAMS"),
             shard_buckets=_opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS"),
             sharded_triton=_opt_in_environment_flag("FQ_TRITON_MPS_SHARDED"),
@@ -465,6 +471,7 @@ def main() -> None:
     parser.add_argument("--cases", nargs="+", choices=list(CASES), required=True)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
+    parser.add_argument("--boundary-buckets", action="store_true")
     parser.add_argument("--streams", action="store_true")
     parser.add_argument("--buckets", action="store_true")
     parser.add_argument("--triton", action="store_true")
@@ -485,6 +492,10 @@ def main() -> None:
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
     if args.check_cuquantum and args.device != "cuda":
         parser.error("--check-cuquantum requires CUDA")
+    if args.boundary_buckets:
+        if not args.buckets:
+            parser.error("--boundary-buckets requires --buckets")
+        os.environ["FQ_MPS_BOUNDARY_BUCKETS"] = "1"
     if args.streams:
         if not args.buckets:
             parser.error("--streams requires --buckets")

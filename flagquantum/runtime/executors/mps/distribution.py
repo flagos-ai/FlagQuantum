@@ -16,6 +16,7 @@ from ....simulation.mps.rank_local import (
 from ....simulation.mps.rank_local import (
     tensor_nbytes as _tensor_nbytes,
 )
+from .forward_pairs import _BoundaryBatch
 from .state import RankOwnedMPSState, _owner, _weighted_ownership
 from .transport import (
     _recv_tensor_p2p,
@@ -30,6 +31,8 @@ def apply_rank_boundary_gate(
     *,
     balanced: bool = False,
     overlap_work: Callable[[], object] | None = None,
+    bucket: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], _BoundaryBatch | None]
+    | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
     first, second = (int(wire) for wire in instruction.wires)
@@ -52,13 +55,22 @@ def apply_rank_boundary_gate(
         left = state.local_tensors[left_wire]
         right = _recv_tensor_p2p(src=right_rank, reference=reference)
         received_bytes = _tensor_nbytes(right)
-        left, right, split_info = _apply_two_mps_tensors_with_info(
-            left,
-            right,
-            matrix,
-            state.config,
-            reverse=first > second,
-            balanced=balanced,
+        combined = (
+            bucket(left, right, matrix)
+            if bucket is not None and balanced and first < second
+            else None
+        )
+        left, right, split_info = (
+            combined[0]
+            if combined is not None
+            else _apply_two_mps_tensors_with_info(
+                left,
+                right,
+                matrix,
+                state.config,
+                reverse=first > second,
+                balanced=balanced,
+            )
         )
         state.local_tensors[left_wire] = left
         record = {
@@ -66,6 +78,8 @@ def apply_rank_boundary_gate(
             "bond": left_wire,
             "source": "rank_boundary_gate",
         }
+        if combined is not None:
+            record["boundary_bucket_size"] = combined[1]
         _send_tensor_p2p(right, dst=right_rank)
         sent_bytes += received_bytes + _tensor_nbytes(right)
     messages = 2 if state.rank in {left_rank, right_rank} else 0

@@ -139,3 +139,60 @@ def test_topology_uses_send_direction_and_checks_payloads() -> None:
     rows[0]["sends_by_peer"] = {"0": [1, 24]}
     with pytest.raises(ValueError, match="Invalid MPS peer"):
         peer_totals(rows)
+
+
+@torch.no_grad()
+def test_boundary_bucket_only_caches_eligible_pairs() -> None:
+    from benchmarks.mps_sharded_forward import make_circuit
+    from flagquantum.runtime.executors.mps.compiled_layers import _PreparedMPSOutput
+    from flagquantum.runtime.executors.mps.forward_pairs import boundary_bucket
+    from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+
+    rng = torch.Generator().manual_seed(220)
+    gates = [
+        (w, torch.randn(4, 4, dtype=torch.complex64, generator=rng))
+        for w in ((10, 11), (0, 1), (3, 2), (4, 5), (6, 7), (12, 13), (1, 2), (8, 9))
+    ]
+    instructions = (
+        make_circuit(Case("brickwork", 14, 1, 2), gates, torch.device("cpu"))
+        .to_ir()
+        .instructions
+    )
+    sites = {
+        i: torch.randn(1, 2, 2, 2, dtype=torch.complex64, generator=rng)
+        for i in range(12)
+    }
+    right = sites.pop(11)
+    sites[5] = sites[5][..., :1]
+    cfg = MPSConfig(max_bond=2)
+    state = RankOwnedMPSState(14, 1, 0, 2, cfg, sites, (tuple(range(11)), (11, 12, 13)))
+    cache: dict[int, _PreparedMPSOutput] = {4: (sites[6],)}
+    combined = boundary_bucket(
+        instructions, 0, state, cache, sites[10], right, gates[0][1]
+    )
+    assert combined is not None and set(cache) == {1, 4}
+    output, bucket_size = combined
+    assert bucket_size == 2
+    assert cache[4][0] is sites[6]
+    for position, pair, result in [
+        (0, (sites[10], right), output),
+        (1, (sites[0], sites[1]), cache[1]),
+    ]:
+        assert len(result) == 3
+        a, b, info = result
+        x, y, ref = apply_two_mps_tensors_with_info(
+            *pair, gates[position][1], cfg, balanced=True
+        )
+        torch.testing.assert_close(
+            a.flatten(1, 2) @ b.flatten(2),
+            x.flatten(1, 2) @ y.flatten(2),
+            atol=2e-5,
+            rtol=2e-5,
+        )
+        assert info["discarded_weight"] == pytest.approx(
+            ref["discarded_weight"], rel=2e-5
+        )
+    assert (
+        boundary_bucket(instructions, 0, state, cache, sites[10], right, gates[0][1])
+        is None
+    )

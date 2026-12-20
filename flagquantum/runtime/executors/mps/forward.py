@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from typing import Any
 
 import torch
@@ -45,7 +46,7 @@ from .factorization import (
     MemoryProvider,
     cuda_factorization_memory_snapshot,
 )
-from .forward_pairs import independent_pair_work, prepare_local_buckets
+from .forward_pairs import boundary_bucket, independent_pair_work, prepare_local_buckets
 from .metadata_transport import all_gather_json
 from .records import TorchDistributedMPSForwardResult
 from .state import (
@@ -211,6 +212,14 @@ def execute_torch_distributed_mps_forward(
         and _opt_in_environment_flag("FQ_TRITON_MPS_SHARDED")
         and _opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS")
     )
+    combine_boundary = buckets and _opt_in_environment_flag("FQ_MPS_BOUNDARY_BUCKETS")
+    # Eager buckets require fixed ownership, so a remote-only instruction
+    # cannot migrate a site or end a compiled layer on this rank.
+    fixed_owners = (
+        {wire: owner for owner, sites in enumerate(ownership) for wire in sites}
+        if combine_boundary and world_size > 1
+        else None
+    )
     bucket_end = -1
     for instruction_index, instruction in enumerate(ir.instructions):
         if (
@@ -246,7 +255,13 @@ def execute_torch_distributed_mps_forward(
             )
             layer_sequence += 1
         wires = tuple(int(wire) for wire in instruction.wires)
-        owners = {_owner(state.ownership, wire) for wire in wires}
+        if fixed_owners is not None:
+            owners = {fixed_owners[wire] for wire in wires}
+            if rank not in owners:
+                boundary_count += int(len(owners) == 2)
+                continue
+        else:
+            owners = {_owner(state.ownership, wire) for wire in wires}
         if (
             buckets
             and rank in owners
@@ -322,6 +337,15 @@ def execute_torch_distributed_mps_forward(
                 instruction,
                 matrix,
                 balanced=balanced,
+                bucket=partial(
+                    boundary_bucket,
+                    ir.instructions,
+                    instruction_index,
+                    state,
+                    precomputed,
+                )
+                if combine_boundary and min(wires) in state.local_tensors
+                else None,
                 overlap_work=independent_pair_work(
                     ir.instructions,
                     instruction_index,

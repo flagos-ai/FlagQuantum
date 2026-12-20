@@ -42,15 +42,21 @@ def _apply_rank_bucket(
     instructions: Sequence[Instruction],
     sites: Sequence[tuple[torch.Tensor, ...]],
     config: MPSConfig,
+    *,
+    first_matrix: torch.Tensor | None = None,
 ) -> tuple[tuple[torch.Tensor] | tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
     """Apply disjoint equal-shape sites with one circuit sample per gate."""
     left = torch.cat([pair[0] for pair in sites])
     gates = torch.cat(
         [
-            instruction_matrix_for_mps(
-                gate, bsz=1, device=left.device, dtype=left.dtype
+            (
+                first_matrix
+                if i == 0 and first_matrix is not None
+                else instruction_matrix_for_mps(
+                    gate, bsz=1, device=left.device, dtype=left.dtype
+                )
             ).reshape(1, 2 ** len(gate.wires), -1)
-            for gate in instructions
+            for i, gate in enumerate(instructions)
         ]
     )
     if len(sites[0]) == 1:

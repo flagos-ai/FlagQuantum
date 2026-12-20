@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
+import torch
+
 from flagquantum.core.ir.circuit import Instruction
 
+from ....simulation.mps.models import MpsSplitInfo
 from ....simulation.mps.rank_local import (
     _apply_rank_bucket,
     apply_rank_local_mps_instruction,
@@ -46,6 +49,44 @@ def prepare_local_buckets(
                 zip(chunk, _apply_rank_bucket(gates, sites, state.config), strict=True)
             )
     return end
+
+
+_BoundaryBatch = tuple[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], int]
+
+
+def boundary_bucket(
+    instructions: Sequence[Instruction],
+    index: int,
+    state: RankOwnedMPSState,
+    cache: dict[int, _PreparedMPSOutput],
+    left: torch.Tensor,
+    right: torch.Tensor,
+    matrix: torch.Tensor,
+) -> _BoundaryBatch | None:
+    """Split the received pair with independent local pairs of the same shape.
+
+    Only the first result crosses a rank boundary. The other outputs are
+    consumed in instruction order by the same cache as local lookahead.
+    """
+    positions: list[int] = []
+    sites = [(left, right)]
+    for position, _, wires in collect_compiled_mps_layer(instructions, index)[1:]:
+        if position in cache or len(wires) != 2 or wires[0] > wires[1]:
+            continue
+        a, b = (state.local_tensors.get(w) for w in wires)
+        if a is None or b is None or a.shape != left.shape or b.shape != right.shape:
+            continue
+        positions.append(position)
+        sites.append((a, b))
+        if len(sites) == 32:
+            break
+    if not positions:
+        return None
+    gates = [instructions[index], *(instructions[p] for p in positions)]
+    first, *others = _apply_rank_bucket(gates, sites, state.config, first_matrix=matrix)
+    assert len(first) == 3
+    cache.update(zip(positions, others, strict=True))
+    return first, len(sites)
 
 
 def independent_pair_work(
