@@ -379,3 +379,15 @@ existing Rust search. Stochastic selection and optimal dynamic programming
 remain Python. Explicit requests fail if the incidence kernel is unavailable.
 Automatic construction uses Python lists and freezes each incidence once,
 avoiding repeated tuple copies and the boundary cost of a Rust call.
+
+### Standalone utilities
+
+`utils.DiskDict` accepts string and tuple keys. Use a **private trusted
+directory** because reopening the mapping deserializes Python pickle values.
+The storage format uses one SQLite file with transactional updates and
+isolated cleanup. It does not open upstream cache files or share storage with
+the JSON plan cache. Cached objects are local to a mapping instance. Reopen
+the mapping to observe another writer's changes.
+
+`path_kahypar.get_kahypar_profile_dir()` exposes the four bundled profiles
+matching the installed KaHyPar version in a process-owned temporary directory.

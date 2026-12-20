@@ -19,6 +19,7 @@ from functools import lru_cache, partial
 from typing import Any, TypeVar
 
 from .bit_members import BitMembers, BitSet
+from .disk_dict import DiskDict
 
 
 def getter(index: Any) -> Callable[[Any], Any]:
@@ -337,6 +338,7 @@ def inputs_output_to_eq(inputs: Any, output: Any, canonicalize: bool = False) ->
 
 
 __all__ = [
+    "DiskDict",
     "BitSet",
     "BitMembers",
     "BadTrial",

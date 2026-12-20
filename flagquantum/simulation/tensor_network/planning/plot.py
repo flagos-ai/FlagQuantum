@@ -714,7 +714,15 @@ def plot_slicings_alt(
     )
 
 
+def hypergraph_compute_plot_info_G(  # noqa: N802
+    H: Any, G: Any, *args: Any, **kwargs: Any  # noqa: N803
+) -> Any:
+    """Apply the rendering attributes using the upstream graph keywords."""
+    return hypergraph_compute_plot_info_g(H, G, *args, **kwargs)
+
+
 __all__ = [
+    "hypergraph_compute_plot_info_G",
     "tree_to_networkx",
     "hypergraph_compute_plot_info_g",
     "rotate",

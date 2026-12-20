@@ -12,6 +12,7 @@ import itertools
 import re
 import tempfile
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +22,33 @@ from .registry import register_hyper_function
 from .utils import get_rng
 
 
+@lru_cache(maxsize=2)
+def _profile_directory(legacy: bool) -> tempfile.TemporaryDirectory[str]:
+    from .kahypar_profiles import PROFILES
+
+    root = tempfile.TemporaryDirectory(prefix="fq-kahypar-")
+    for key, text in PROFILES.items():
+        if key.startswith("old/") == legacy:
+            (Path(root.name) / Path(key).name).write_text(text, encoding="utf-8")
+    return root
+
+
+def get_kahypar_profile_dir() -> str:
+    """Materialize the bundled profiles for the installed KaHyPar version."""
+    import kahypar
+
+    return _profile_directory(_legacy(kahypar.__version__)).name
+
+
+def _legacy(version: str) -> bool:
+    match = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    return match is not None and tuple(map(int, match.groups())) <= (1, 1, 6)
+
+
 def _load_profile(context: Any, version: str, profile: str) -> None:
     from .kahypar_profiles import PROFILES
 
-    match = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
-    legacy = match and tuple(map(int, match.groups())) <= (1, 1, 6)
+    legacy = _legacy(version)
     key = ("old/" if legacy else "") + profile
     if key not in PROFILES:
         path = Path(profile)
@@ -33,10 +56,8 @@ def _load_profile(context: Any, version: str, profile: str) -> None:
             raise FileNotFoundError(profile)
         context.loadINIconfiguration(str(path))
         return
-    with tempfile.TemporaryDirectory() as root:
-        path = Path(root) / "profile.ini"
-        path.write_text(PROFILES[key], encoding="utf8")
-        context.loadINIconfiguration(str(path))
+    path = Path(_profile_directory(legacy).name) / profile
+    context.loadINIconfiguration(str(path))
 
 
 def to_sparse(
