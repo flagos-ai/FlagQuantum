@@ -309,7 +309,10 @@ class MPSState(MPSPlanningMixin):
             new_right_dim = q.shape[-1]
             self.tensors[qubit] = q.reshape(1, left_dim, physical_dim, new_right_dim)
             next_tensor = self.tensors[qubit + 1]
-            self.tensors[qubit + 1] = torch.einsum("ab,cbsr->casr", r, next_tensor)
+            # The single-batch sweep contracts only the left bond.
+            self.tensors[qubit + 1] = (r @ next_tensor.reshape(right_dim, -1)).reshape(
+                1, new_right_dim, *next_tensor.shape[2:]
+            )
         self.orthogonality_center = self.n_qubits - 1
         self._canonical_center_valid = True
         return self

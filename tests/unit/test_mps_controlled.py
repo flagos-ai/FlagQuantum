@@ -257,3 +257,22 @@ def test_structural_rank_guards(monkeypatch, mode):
     with torch.set_grad_enabled(mode == "grad"):
         result = run_mps(c, max_bond=4, cutoff=1e-10 if mode == "cutoff" else 0)
     assert result.structural_rank_count == 0
+
+
+@torch.no_grad()
+def test_left_sweep_reduces_wide_bond_after_expansion(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = (
+        fq.Circuit(4, dtype=torch.complex128)
+        .h(0)
+        .cx(0, 1)
+        .cx(1, 0)
+        .cx(0, 1)
+        .cz(1, 2)
+        .cx(3, 2)
+    )
+    out = run_mps(c, max_bond=8)
+    assert out.controlled_expansion_count == 5
+    assert out.tensors[0].shape[-1] == out.tensors[1].shape[1] == 2
+    assert out.orthogonality_center == 3
+    torch.testing.assert_close(out.to_statevector(), c.state(), atol=1e-11, rtol=1e-11)
