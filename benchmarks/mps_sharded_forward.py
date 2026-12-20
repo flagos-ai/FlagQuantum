@@ -640,6 +640,7 @@ def measure(
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             refine_projection=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
+            narrow_jacobi=_opt_in_environment_flag("FQ_MPS_NARROW_JACOBI"),
             gram_graphs=_opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS"),
             full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -732,6 +733,16 @@ def main() -> None:
         "--refine-projection",
         action="store_true",
         help="Try checked mixed precision after repeated wide cuts.",
+    )
+    selection.add_argument(
+        "--compare-narrow-jacobi",
+        action="store_true",
+        help="Compare standard and narrow Jacobi splits on the fixed suite.",
+    )
+    parser.add_argument(
+        "--narrow-jacobi",
+        action="store_true",
+        help="Try Triton Jacobi on narrow full-rank shard splits.",
     )
     selection.add_argument(
         "--compare-gram-graphs",
@@ -876,6 +887,7 @@ def main() -> None:
     comparison = None
     for requested, key, off, on in (
         (args.compare_refine_projection, "refine_projection", "double", "refined"),
+        (args.compare_narrow_jacobi, "narrow_jacobi", "standard", "narrow"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
@@ -972,6 +984,10 @@ def main() -> None:
         )
     if args.refine_projection:
         os.environ["FQ_MPS_REFINE_PROJECTION"] = "1"
+    if args.narrow_jacobi:
+        if not args.streams:
+            parser.error("--narrow-jacobi requires --streams")
+        os.environ["FQ_MPS_NARROW_JACOBI"] = "1"
     if args.gram_graphs:
         if not args.streams:
             parser.error("--gram-graphs requires --streams")
@@ -1053,6 +1069,8 @@ def main() -> None:
                     modes["fused_report"] = True
                 if args.refine_projection:
                     modes["refine_projection"] = True
+                if args.narrow_jacobi:
+                    modes["narrow_jacobi"] = True
                 if args.gram_graphs:
                     modes["gram_graphs"] = True
                 if args.full_balance:

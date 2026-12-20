@@ -15,6 +15,7 @@ from .svd_dispatch import (
     _svd_validator,
     _try_bucket_jacobi,
     _try_jacobi,
+    _try_narrow_jacobi,
 )
 from .svd_streams import _streamed_svd
 from .wide_projection import try_wide_projection
@@ -356,7 +357,9 @@ def _split_pair_matrix(
     )
     balanced = balanced and not matrix.requires_grad and config.cutoff == 0
     split = None
-    if balanced:
+    if balanced and sharded and exact_split:
+        split = _try_narrow_jacobi(matrix, config)
+    if balanced and split is None:
         wide = (
             try_wide_projection(matrix, config, config.svd_driver, sharded=sharded)
             if config.max_bond == 64 or (sharded and config.max_bond == 32)

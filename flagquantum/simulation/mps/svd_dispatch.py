@@ -103,6 +103,30 @@ def _try_bucket_jacobi(
         )
 
 
+def _try_narrow_jacobi(
+    matrix: torch.Tensor, config: MPSConfig
+) -> _BalancedSplit | None:
+    """Only for single, untruncated edge splits on the sharded forward path."""
+    if (
+        matrix.shape not in ((1, 16, 64), (1, 64, 16), (1, 32, 64), (1, 64, 32))
+        or not matrix.is_cuda
+        or matrix.dtype != torch.complex64
+        or matrix.requires_grad
+        or torch.is_grad_enabled()
+        or torch.is_inference_mode_enabled()
+        or config.max_bond != 64
+        or config.cutoff != 0
+        or config.svd_driver != "gesvd"
+        or not config.allow_wide_projection
+        or config.limit_shard_projection
+        or not _opt_in_environment_flag("FQ_MPS_NARROW_JACOBI")
+        or not _opt_in_environment_flag("FQ_MPS_SHARD_STREAMS")
+    ):
+        return None
+    with torch.profiler.record_function("flagquantum::mps::narrow_jacobi"):
+        return _jacobi_launcher()(matrix, min(matrix.shape[-2:]))
+
+
 def _try_jacobi(
     matrix: torch.Tensor, config: MPSConfig, *, sharded: bool = False
 ) -> _BalancedSplit | None:

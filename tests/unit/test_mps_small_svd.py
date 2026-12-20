@@ -52,6 +52,10 @@ def test_jacobi_window(monkeypatch: pytest.MonkeyPatch) -> None:
         (32, 32, 16),
         (32, 16, 16),
         (16, 32, 12),
+        (16, 64, 16),
+        (64, 16, 16),
+        (32, 64, 32),
+        (64, 32, 32),
     ],
 )
 def test_balanced_jacobi(rows: int, cols: int, rank: int) -> None:
@@ -423,3 +427,83 @@ def test_rectangular_bucket_transposed_layout(m: int, n: int, truncate: bool) ->
             )
     x[1].fill_(float("nan"))
     assert svd_dispatch._bucket_jacobi_launcher()(x, rank) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+def test_narrow_shard_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = MPSConfig(max_bond=64)
+    matrix = torch.eye(16, 64, device="cuda", dtype=torch.complex64)[None]
+    try_split = svd_dispatch._try_narrow_jacobi
+    for key in ("FQ_MPS_SHARD_STREAMS", "FQ_MPS_NARROW_JACOBI"):
+        monkeypatch.setenv(key, "0")
+    assert try_split(matrix, cfg) is None
+    monkeypatch.setenv("FQ_MPS_NARROW_JACOBI", "1")
+    assert try_split(matrix, cfg) is None
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    for x in (
+        matrix.expand(2, -1, -1),
+        matrix.cdouble(),
+        matrix.repeat(1, 1, 2),
+        matrix.detach().requires_grad_(),
+        matrix * float("nan"),
+    ):
+        assert try_split(x, cfg) is None
+    for config in (
+        MPSConfig(max_bond=8),
+        MPSConfig(max_bond=64, cutoff=1e-6),
+        MPSConfig(max_bond=64, allow_wide_projection=False),
+        MPSConfig(max_bond=64, limit_shard_projection=True),
+        MPSConfig(max_bond=64, svd_driver="gesvdj"),
+    ):
+        assert try_split(matrix, config) is None
+    with torch.inference_mode():
+        assert try_split(matrix, cfg) is None
+    with torch.enable_grad():
+        assert try_split(matrix, cfg) is None
+    launch = svd_dispatch._jacobi_launcher()
+    assert launch(matrix, 8) is None
+    assert launch(matrix.repeat(1, 1, 2), 16) is None
+    for x in (matrix, matrix.mH, matrix * 0, matrix[:, :, :1].expand_as(matrix)):
+        result = try_split(x, cfg)
+        assert result is not None
+        a, b, _, loss = result
+        assert loss == 0.0
+        torch.testing.assert_close(a @ b, x, atol=2e-6, rtol=2e-6)
+
+
+@pytest.mark.parametrize(
+    "sharded,accepted", [(True, True), (True, False), (False, False)]
+)
+@torch.no_grad()
+def test_narrow_split_precedence(monkeypatch, sharded, accepted):
+    x = torch.eye(16, 64, dtype=torch.complex64)[None]
+    calls = []
+
+    def narrow(matrix, config):
+        calls.append("narrow")
+        return (matrix[:, :, :16], matrix, 1.0, 0.0) if accepted else None
+
+    def original(matrix, *args, **kwargs):
+        calls.append("projection")
+        return (matrix[:, :, :16], matrix, [(1.0, 0.0)])
+
+    monkeypatch.setattr(factorization, "_try_narrow_jacobi", narrow)
+    monkeypatch.setattr(factorization, "try_wide_projection", original)
+    a, b, info = factorization._split_pair_matrix(
+        x,
+        left_dim=8,
+        right_dim=32,
+        config=MPSConfig(max_bond=64),
+        balanced=True,
+        sharded=sharded,
+    )
+    assert calls == (["narrow"] if sharded else []) + (
+        [] if accepted else ["projection"]
+    )
+    assert info["rank"] == info["original_rank"] == 16
+    assert info["discarded_weight"] == 0.0
+    assert "singular_value_gap" not in info
+    torch.testing.assert_close(a.reshape(1, 16, 16) @ b.reshape(1, 16, 64), x)

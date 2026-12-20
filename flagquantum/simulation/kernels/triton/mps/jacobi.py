@@ -146,14 +146,21 @@ def balanced_jacobi(
         or x.ndim != 3
         or x.shape[0] != 1
         or not 1 <= rank <= min(32, *x.shape[-2:])
-        or max(x.shape[-2:]) > 32
+        or (
+            max(x.shape[-2:]) > 32
+            and not (
+                max(x.shape[-2:]) == 64
+                and min(x.shape[-2:]) == rank
+                and rank in (16, 32)
+            )
+        )
     ):
         return None
 
     result = _launch(x, rank)
     # On wide tiles the null space can delay column orthogonalization.
     # Retry the adjoint with fewer active columns under the same validity checks.
-    if result is None and x.shape[-2] < x.shape[-1] and x.shape[-1] > 16:
+    if result is None and x.shape[-2] < x.shape[-1] and 16 < x.shape[-1] <= 32:
         retry = _launch(x.mH, rank)
         if retry is not None:
             u, v, diagnostics = retry
@@ -192,12 +199,15 @@ def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
     # Orthogonalize only the short dimension. For a wide input split
     # its transpose, then write the two transposed factors in reverse
     # order directly into the original layouts.
-    narrow = 16 <= height <= 32 and min(rows, cols) * 2 <= height
+    # Keep the separate spatial bucket policy unchanged. Only the
+    # single-pair launcher admits full-width 64 by 16/32 rectangles.
+    edge = x.ndim == 3 and height == 64
+    narrow = edge or (16 <= height <= 32 and min(rows, cols) * 2 <= height)
     transpose = narrow and rows < cols
     size = max(8, 1 << (min(rows, cols) - 1).bit_length()) if narrow else height
     # One program owns both factors. Use more warps for larger
     # tiles to limit spills of the FP64 working set.
-    warps = {8: 1, 16: 1, 32: 4, 64: 8}[size]
+    warps = 4 if edge else {8: 1, 16: 1, 32: 4, 64: 8}[size]
     with torch.cuda.device(x.device):
         if torch.cuda.is_current_stream_capturing():
             return None

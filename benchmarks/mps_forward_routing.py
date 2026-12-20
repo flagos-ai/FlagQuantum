@@ -41,6 +41,7 @@ _OPTIONAL_MODES = (
     "batch_single_eigh",
     "fused_report",
     "refine_projection",
+    "narrow_jacobi",
     "gram_graphs",
     "full_balance",
     "chain_graphs",

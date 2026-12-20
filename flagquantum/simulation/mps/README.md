@@ -175,6 +175,23 @@ ordering, convergence, energy and truncation guards use the same
 thresholds as the square implementation. Rejected groups retain the
 existing fallback.
 
+### Narrow edge splits on sharded forwards
+
+With shard streams enabled, `FQ_MPS_NARROW_JACOBI=1` tries a four-warp
+Triton Jacobi split before the Gram projection for individual 64 by 16
+and 64 by 32 matrices in either orientation. Only balanced, zero-cutoff,
+no-gradient complex64 CUDA forwards at cap 64 using the GESVD policy
+are eligible. The original chain must permit wide projections without
+a partial projection limit. All directions are retained. The kernel
+rotates 16 or 32 columns and checks convergence and energy in float64.
+A rejected split retries the existing solver sequence. Spatial buckets,
+truncated cuts and 128-row or 128-column inputs keep their original path.
+
+The option defaults to off. Use `--narrow-jacobi` with `--streams` for
+a direct sharded benchmark, or replace case selection with
+`--compare-narrow-jacobi` for the fixed four-round comparison.
+`narrow_jacobi` records the policy even on circuits without eligible cuts.
+
 ### Experimental refinement for wide projections
 
 With planned sharding, structural rank and projection graphs enabled,
