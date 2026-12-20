@@ -245,3 +245,30 @@ diagnostics and truncation records only. They never gather the MPS sites.
 The sharded benchmark also checks for rank-zero report errors on every
 worker before starting the next case. File I/O, progress printing and
 this status exchange occur outside the timed forward interval.
+
+### Paired shard regression checks
+
+Use `--streams` for the opt-in no-grad shard solver. Independent groups
+of two to four square complex64 matrices of width 64 or 128 use one
+caller-thread solve and one worker per remaining matrix. Each solve uses
+a side stream ordered after its producer. The caller drains submitted work
+even on failure before the existing isolated solver retries. Larger groups
+retain the worker pool. The strict gesvd driver, validation, and truncation
+policy are unchanged.
+
+For a fixed configuration and rank count, run each of the three strong
+scaling workloads in baseline, candidate, candidate, baseline order. Each
+workload entry in the JSON array has a boolean `passed` and a `paired`
+array of four full sharded forward reports, each annotated with its
+`implementation` name. Use at least five timed samples per block and the
+direct cuQuantum MPS accuracy check. For example, run
+
+```sh
+python -m benchmarks.mps_shard_regression paired.json --world 8 --baseline old --candidate dedicated
+```
+
+The checker verifies each block and rank mapping, pools the two blocks
+per implementation, and reports the ratio of median slowest-rank times.
+It exits unsuccessfully if any fixed workload exceeds 105% of its baseline.
+This is a local diagnostic. The harness must still preserve the run order
+and record which revisions were actually loaded.

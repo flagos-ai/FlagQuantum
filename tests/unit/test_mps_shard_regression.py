@@ -1,0 +1,108 @@
+"""Paired forward comparisons must preserve all workloads and iterations."""
+
+from __future__ import annotations
+
+from unittest.mock import Mock
+
+import pytest
+
+from benchmarks import mps_shard_regression as regression
+from benchmarks.mps_strong_scaling import CASES, Row
+
+pytestmark = [pytest.mark.unit, pytest.mark.benchmark_contract]
+
+
+def _groups() -> list[Row]:
+    return [
+        dict(
+            passed=True,
+            paired=[
+                dict(
+                    implementation=method,
+                    median_ms=duration,
+                    samples_ms=[duration] * 5,
+                    rank_ownership=[
+                        dict(
+                            host_token="node",
+                            device_token=str(i),
+                            samples_ms=[duration] * 5,
+                        )
+                        for i in range(2)
+                    ],
+                    cuquantum_mps={"version": "test"},
+                )
+                for method, duration in (
+                    ("old", 100),
+                    ("new", 105),
+                    ("new", 105),
+                    ("old", 100),
+                )
+            ],
+        )
+        for _ in CASES
+    ]
+
+
+def _compare(groups: list[Row]) -> Row:
+    return regression.paired_regression(
+        groups, world=2, baseline="old", candidate="new"
+    )
+
+
+def test_pooled_samples_and_regression_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = Mock()
+    monkeypatch.setattr(regression, "_check", check)
+    groups = _groups()
+    result = _compare(groups)
+    assert check.call_count == 12
+    for i, call in enumerate(check.call_args_list):
+        case, block = divmod(i, 4)
+        runs = groups[case]["paired"]
+        assert call.args[0] is runs[block] and call.args[3] is runs[0]
+        assert call.args[1:3] == (CASES[case], 2)
+    assert result["passed"] and not result["release_gate_allowed"]
+    # Both block medians average to 104, but the pooled median is 108.
+    a, b = groups[2]["paired"][1:3]
+    a.update(samples_ms=[100, 100, 100, 108, 108], median_ms=100)
+    b.update(samples_ms=[108] * 5, median_ms=108)
+    result = _compare(groups)
+    assert result["failed"] == [CASES[2].name] and not result["passed"]
+    assert result["results"][2]["ratio"] == pytest.approx(1.08)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["order", "version", "device", "settings", "samples", "missing", "failed"],
+)
+def test_incomparable_blocks_rejected(
+    monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    monkeypatch.setattr(regression, "_check", Mock())
+    groups = _groups()
+    row = groups[-1]["paired"][1]
+    if mutation == "order":
+        row["implementation"] = "old"
+    elif mutation == "version":
+        row["cuquantum_mps"]["version"] = "different"
+    elif mutation == "device":
+        row["rank_ownership"].reverse()
+    elif mutation == "settings":
+        for run in groups[-1]["paired"]:
+            run["shard_streams"] = True
+    elif mutation == "samples":
+        row["samples_ms"].pop()
+    elif mutation == "missing":
+        groups.pop()
+    else:
+        groups[-1]["passed"] = False
+    with pytest.raises(ValueError):
+        _compare(groups)
+
+
+def test_real_validation_required() -> None:
+    groups = _groups()
+    groups[0]["paired"][0].pop("cuquantum_mps")
+    with pytest.raises(ValueError, match="cuQuantum"):
+        _compare(groups)
+    with pytest.raises(ValueError, match="Distinct"):
+        regression.paired_regression(groups, world=2, baseline="old", candidate="old")

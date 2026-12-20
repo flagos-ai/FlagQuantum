@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import torch
 
@@ -118,7 +120,9 @@ def test_forward_stream_buckets(
 @cuda
 @pytest.mark.gpu
 @torch.no_grad()
-@pytest.mark.parametrize("width,count", [(64, 3), (128, 2), (128, 5)])
+@pytest.mark.parametrize(
+    "width,count", [(64, 2), (64, 3), (128, 2), (128, 4), (128, 5)]
+)
 def test_sharded_stream_threshold(
     monkeypatch: pytest.MonkeyPatch, width: int, count: int
 ) -> None:
@@ -126,10 +130,7 @@ def test_sharded_stream_threshold(
     monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
     x = torch.randn(count, 1, width, width, device="cuda", dtype=torch.complex64)
     assert svd_streams._streamed_svd(x, "gesvd") is None
-    minimum = 3 if width == 64 else 2
-    assert (
-        svd_streams._streamed_svd(x[: minimum - 1], "gesvd", shard_streams=True) is None
-    )
+    assert svd_streams._streamed_svd(x[:1], "gesvd", shard_streams=True) is None
     assert svd_streams._streamed_svd(x, "gesvdj", shard_streams=True) is None
     with torch.enable_grad():
         assert svd_streams._streamed_svd(x, "gesvd", shard_streams=True) is None
@@ -143,3 +144,48 @@ def test_sharded_stream_threshold(
             torch.testing.assert_close(left, right, atol=0, rtol=0)
     monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "0")
     assert svd_streams._streamed_svd(x, "gesvd", shard_streams=True) is None
+
+
+@cuda
+@pytest.mark.gpu
+@torch.no_grad()
+@pytest.mark.parametrize("failure", ["caller", "worker"])
+def test_shard_solver_failure_drains_and_retries(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    import threading
+
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    x = torch.randn(2, 1, 64, 64, device="cuda", dtype=torch.complex64)
+    solver = torch.linalg.svd
+    caller = threading.get_ident()
+    producer = torch.cuda.current_stream()
+    completed = threading.Event()
+    attempts: list[str] = []
+
+    def solve(part: torch.Tensor, **kwargs: Any) -> object:
+        if "out" not in kwargs:
+            assert completed.is_set()
+            return solver(part, **kwargs)
+        role = "caller" if threading.get_ident() == caller else "worker"
+        assert torch.cuda.current_stream() != producer
+        attempts.append(role)
+        try:
+            if role == failure:
+                raise RuntimeError("injected strict solver failure")
+            return solver(part, **kwargs)
+        finally:
+            if role == "worker":
+                completed.set()
+
+    monkeypatch.setattr(torch.linalg, "svd", solve)
+    factorization.reset_mps_svd_fallback_stats()
+    try:
+        actual = factorization._cuda_svd(x, driver="gesvd", shard_streams=True)
+        expected = solver(x, full_matrices=False, driver="gesvd")
+        assert sorted(attempts) == ["caller", "worker"]
+        assert factorization.mps_svd_fallback_stats()["isolated_gesvd_matrices"] == 2
+        for value, reference in zip(actual, expected, strict=True):
+            torch.testing.assert_close(value, reference, atol=0, rtol=0)
+    finally:
+        factorization.reset_mps_svd_fallback_stats()

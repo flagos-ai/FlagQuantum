@@ -50,8 +50,7 @@ def _streamed_svd(
         or not matrix.is_cuda
         or matrix.dtype != torch.complex64
         or matrix.ndim != 4
-        or matrix.shape[0]
-        < ((2 if matrix.shape[-1] == 128 else 3) if small_group else 8)
+        or matrix.shape[0] < (2 if small_group else 8)
         or matrix.shape[1] != 1
         or matrix.shape[-2] != matrix.shape[-1]
         or matrix.shape[-1] not in (32, 64, 128, 256)
@@ -83,18 +82,28 @@ def _streamed_svd(
         singular = matrix.real.new_empty(matrix.shape[:-1])
         pending = []
         try:
-            for part, left, values, right in zip(
+            parts = zip(
                 matrix.tensor_split(chunks),
                 u.tensor_split(chunks),
                 singular.tensor_split(chunks),
                 vh.tensor_split(chunks),
                 strict=True,
-            ):
+            )
+            # For small shard groups, save a worker handoff. Keep the
+            # caller thread's solve on a side stream too: running it on
+            # the default stream can serialize concurrent decompositions.
+            local = next(parts) if small_group and chunks <= 4 else None
+            for part, left, values, right in parts:
                 stream = torch.cuda.Stream()
                 stream.wait_stream(caller)
                 pending.append(
                     _workers().submit(_solve, part, stream, (left, values, right))
                 )
+            if local is not None:
+                part, left, values, right = local
+                stream = torch.cuda.Stream()
+                stream.wait_stream(caller)
+                _solve(part, stream, (left, values, right))
             for future in pending:
                 future.result()
         finally:

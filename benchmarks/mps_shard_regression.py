@@ -1,0 +1,123 @@
+"""Check paired ABBA timings for complete sharded MPS forward workloads."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+from pathlib import Path
+
+from benchmarks.mps_strong_scaling import CASES, Row, _check
+
+_SETTINGS = (
+    "device_model",
+    "torch_version",
+    "local_world_size",
+    "node_count",
+    "placement",
+    "cost_floor",
+    "boundary_waves",
+    "overlap_boundary_work",
+    "inward_canonicalization",
+    "sharded_triton",
+    "shard_buckets",
+    "shard_streams",
+    "planned_exchange",
+    "stream_ordered",
+    "shard_svd_stats",
+    "structural_rank",
+    "stagger_cuts",
+    "boundary_buckets",
+)
+
+
+def _configuration(row: Row) -> tuple[object, ...]:
+    ranks = row["rank_ownership"]
+    if not ranks or any(
+        not r.get("host_token") or not r.get("device_token") or not r.get("samples_ms")
+        for r in ranks
+    ):
+        raise ValueError("Per-rank timing and device identities required")
+    version = (row.get("cuquantum_mps") or {}).get("version")
+    if not version:
+        raise ValueError("Direct cuQuantum MPS comparison required")
+    return (
+        version,
+        tuple(row.get(k, False) for k in _SETTINGS),
+        tuple((r["host_token"], r["device_token"]) for r in ranks),
+        len(row["samples_ms"]),
+    )
+
+
+def paired_regression(
+    groups: list[Row], *, world: int, baseline: str, candidate: str
+) -> Row:
+    """Fail on any latency regression above 5% after checking all four runs."""
+    if type(world) is not int or world < 2 or len(groups) != len(CASES):
+        raise ValueError("Expected a sharded run with all three fixed workloads")
+    if not baseline.strip() or not candidate.strip() or baseline == candidate:
+        raise ValueError("Distinct implementation names required")
+    settings = None
+    rows = []
+    failed = []
+    for case, group in zip(CASES, groups, strict=True):
+        runs = group["paired"]
+        if group.get("passed") is not True or [
+            r.get("implementation") for r in runs
+        ] != [baseline, candidate, candidate, baseline]:
+            raise ValueError(f"{case.name} requires four successful ABBA blocks")
+        for run in runs:
+            config = _configuration(run)
+            if settings is None:
+                settings = config
+            if settings != config:
+                raise ValueError(
+                    f"{case.name} changed devices, settings or sample count"
+                )
+            _check(run, case, world, runs[0])
+        # Each sample is already the maximum over ranks. Preserve equal weight
+        # per iteration even when one block has a large outlier.
+        old, new = (
+            statistics.median(runs[i]["samples_ms"] + runs[j]["samples_ms"])
+            for i, j in ((0, 3), (1, 2))
+        )
+        if new > 1.05 * old:
+            failed.append(case.name)
+        rows.append(
+            dict(
+                case=case.name,
+                baseline_ms=old,
+                candidate_ms=new,
+                ratio=new / old,
+                blocks_ms=[r["median_ms"] for r in runs],
+            )
+        )
+    return dict(
+        world_size=world,
+        baseline=baseline,
+        candidate=candidate,
+        results=rows,
+        failed=failed,
+        passed=not failed,
+        release_gate_allowed=False,
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--world", type=int, required=True)
+    parser.add_argument("--baseline", required=True)
+    parser.add_argument("--candidate", required=True)
+    args = parser.parse_args()
+    groups = json.loads(args.report.read_text(encoding="utf-8"))
+    result = paired_regression(
+        groups, world=args.world, baseline=args.baseline, candidate=args.candidate
+    )
+    print(json.dumps(result, indent=2, allow_nan=False))
+    if not result["passed"]:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
