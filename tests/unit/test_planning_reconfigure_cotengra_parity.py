@@ -2356,6 +2356,8 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             "greedy",
             "eager",
             "opportunistic",
+            "edgesort",
+            "ncon",
         ):
             self.assertEqual(
                 normalize_path(find_path(inputs, output, size_dict, optimize=preset)),
@@ -2367,19 +2369,6 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
                         optimize=preset,
                     )
                 ),
-            )
-
-        for rejected in ("edgesort", "ncon"):
-            self.assertIsInstance(
-                capture_exception(
-                    lambda preset=rejected: find_path(
-                        inputs,
-                        output,
-                        size_dict,
-                        optimize=preset,
-                    )
-                ),
-                NotImplementedError,
             )
 
         explicit = [(0, 1), (0, 1), (0, 1)]

@@ -25,7 +25,11 @@ from typing import Any
 
 from .cost import Objective, get_score_fn
 from .greedy import optimize_greedy
+from .partition import jitter, jitter_dict
+from .path_labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
+from .path_random import trial_random
 from .tree import ContractionTree
+from .utils import get_rng as _get_rng
 
 
 class BadTrialError(Exception):
@@ -33,25 +37,6 @@ class BadTrialError(Exception):
 
 
 BadTrial = BadTrialError
-
-
-def _get_rng(seed: int | random.Random | None = None) -> Any:
-    if seed is None or seed is random or isinstance(seed, random.Random):
-        return random if seed is None else seed
-    return random.Random(seed)
-
-
-def jitter(x: int | float, strength: float, rng: Any) -> float:
-    return x * (1 + strength * rng.expovariate(1.0))
-
-
-def jitter_dict(
-    size_dict: Mapping[Hashable, int | float],
-    strength: float,
-    seed: int | random.Random | None = None,
-) -> dict[Hashable, float]:
-    rng = _get_rng(seed)
-    return {label: jitter(size, strength, rng) for label, size in size_dict.items()}
 
 
 def sample_bool(rng: Any) -> bool:
@@ -355,6 +340,9 @@ def trial_greedy(
 
 
 _HYPER_SEARCH_SPACE: dict[str, dict[str, dict[str, Any]]] = {
+    "labels": LABELS_SPACE,
+    "labels-agglom": LABELS_AGGLOM_SPACE,
+    "random": {},
     "greedy": {
         "random_strength": {
             "type": "FLOAT_EXP",
@@ -387,11 +375,17 @@ _HYPER_SEARCH_SPACE: dict[str, dict[str, dict[str, Any]]] = {
 }
 
 _HYPER_CONSTANTS: dict[str, dict[str, Any]] = {
+    "labels": {},
+    "labels-agglom": {"random_strength": 0.0},
+    "random": {},
     "greedy": {},
     "random-greedy": {"random_strength": 0.0},
 }
 
-_PATH_FNS = {
+_PATH_FNS: dict[str, Any] = {
+    "labels": labels_to_tree.trial_fn,
+    "labels-agglom": labels_to_tree.trial_fn_agglom,
+    "random": trial_random,
     "greedy": trial_greedy,
     "random-greedy": trial_greedy,
 }
@@ -405,6 +399,10 @@ _OPTLIB_FNS = {
     "random": RandomOptLib,
     "random-uniform": RandomOptLib,
 }
+
+
+def list_hyper_functions() -> list[str]:
+    return sorted(_PATH_FNS)
 
 
 def get_hyper_space() -> dict[str, dict[str, dict[str, Any]]]:
@@ -595,10 +593,9 @@ def _run_trial(
 
 
 class HyperOptimizer:
-    """Pure-Python hyper-optimizer for greedy path drivers.
+    """Pure-Python hyper-optimizer for native path drivers.
 
-    The native implementation currently supports only ``greedy`` and
-    ``random-greedy`` with ``random`` or ``random-uniform`` optlibs. Progress
+    Search uses ``random`` or ``random-uniform`` optlibs. Progress
     bars, annealing, forested refinement, and compressed contraction
     are rejected explicitly instead of being silently downgraded.
     """
@@ -629,9 +626,7 @@ class HyperOptimizer:
     ) -> None:
         if methods is None:
             raise ValueError(
-                "FlagQuantum's native HyperOptimizer requires explicit "
-                "`methods`; supported methods are 'greedy' and "
-                "'random-greedy'."
+                "FlagQuantum's native HyperOptimizer requires explicit `methods`."
             )
         if isinstance(methods, str):
             normalized_methods = [methods]
@@ -648,7 +643,7 @@ class HyperOptimizer:
             raise ValueError(
                 "FlagQuantum's native HyperOptimizer does not support "
                 f"methods {unsupported_methods!r}; supported methods are "
-                "'greedy' and 'random-greedy'."
+                f"{list_hyper_functions()!r}."
             )
 
         if optlib is None:
@@ -1069,5 +1064,6 @@ __all__ = [
     "get_hyper_space",
     "jitter",
     "jitter_dict",
+    "list_hyper_functions",
     "trial_greedy",
 ]

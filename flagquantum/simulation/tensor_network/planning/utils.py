@@ -14,6 +14,7 @@ import math
 import operator
 import random
 from functools import lru_cache, partial
+from typing import Any
 
 
 def getter(index):
@@ -237,7 +238,7 @@ class MaxCounter:
         return self._max_element
 
 
-def get_rng(seed=None):
+def get_rng(seed: Any = None) -> Any:
     """Resolve a seed into Python's module or a :class:`random.Random`."""
 
     if seed is None or seed is random or isinstance(seed, random.Random):

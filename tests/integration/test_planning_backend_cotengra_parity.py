@@ -408,7 +408,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                 params={
                     "target_peak_elements": 512,
                     "max_repeats": 4,
-                    "methods": ("random",),
+                    "methods": ("greedy-compressed",),
                     "parallel": False,
                     "seed": 3,
                 },
@@ -912,12 +912,12 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
         self.assert_exception_message(
             ValueError,
             "FlagQuantum's native HyperOptimizer does not support methods "
-            "['random']; supported methods are 'greedy' and 'random-greedy'.",
+            "['greedy-compressed']; supported methods are ['greedy', 'labels', 'labels-agglom', 'random', 'random-greedy'].",
             lambda: pb.search_contraction_plan(
                 nodes,
                 output,
                 target_peak_elements=512,
-                methods=("random",),
+                methods=("greedy-compressed",),
                 parallel=False,
                 planner_backend="native",
             ),
@@ -944,7 +944,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             output,
             target_peak_elements=512,
             max_repeats=4,
-            methods=("random",),
+            methods=("greedy-compressed",),
             parallel=False,
             planner_backend="auto",
         )

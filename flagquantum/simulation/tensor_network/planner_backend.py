@@ -38,7 +38,9 @@ VALID_PLANNER_BACKENDS = ("reference", "native", "auto")
 DEFAULT_PLANNER_BACKEND = "native"
 
 _DIRECT_METHODS = (("greedy",), ("optimal",))
-_NATIVE_HYPER_METHODS = frozenset(("greedy", "random-greedy"))
+_NATIVE_HYPER_METHODS = frozenset(
+    ("greedy", "random-greedy", "random", "labels", "labels-agglom")
+)
 
 
 def resolve_planner_backend(planner_backend: str | None = None) -> str:

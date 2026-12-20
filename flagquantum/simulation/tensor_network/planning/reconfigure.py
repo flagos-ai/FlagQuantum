@@ -142,7 +142,7 @@ class AutoHQOptimizer(AutoOptimizer):
     def __init__(self, **kwargs: Any) -> None:
         kwargs.setdefault("optimal_cutoff", 650)
         kwargs.setdefault("max_time", "rate:1e8")
-        kwargs.setdefault("methods", ("random-greedy", "greedy"))
+        kwargs.setdefault("methods", ("greedy", "labels"))
         opts = kwargs.get("reconf_opts", {})
         if opts is not None:
             kwargs["reconf_opts"] = {
@@ -193,9 +193,18 @@ def _find_path_preset(inputs, output, size_dict, optimize, **kwargs):
     if optimize == "auto-hq":
         return auto_hq_optimize(inputs, output, size_dict, **kwargs)
     if optimize in ("edgesort", "ncon"):
-        raise NotImplementedError(
-            f"Optimizer preset {optimize!r} is not available in the native "
-            "pure-Python planning core."
+        from .path_edgesort import EdgeSortOptimizer
+
+        return EdgeSortOptimizer()(inputs, output, size_dict, **kwargs)
+    if optimize == "random":
+        from .path_random import RandomOptimizer
+
+        return RandomOptimizer(**kwargs)(inputs, output, size_dict)
+    if optimize == "random-greedy-128":
+        from .search import RandomGreedyOptimizer
+
+        return RandomGreedyOptimizer(max_repeats=128, **kwargs)(
+            inputs, output, size_dict
         )
     raise KeyError(
         f"preset {optimize!r} not found and can't check opt_einsum presets "

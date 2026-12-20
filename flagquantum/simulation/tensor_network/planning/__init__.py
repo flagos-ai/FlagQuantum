@@ -38,6 +38,7 @@ from .hyper import (
     RandomSpace,
     get_hyper_constants,
     get_hyper_space,
+    list_hyper_functions,
     trial_greedy,
 )
 from .hypergraph import (
@@ -57,6 +58,9 @@ from .nodeops import (
     NodeOpsSSA,
     get_nodeops,
 )
+from .partition import PartitionTreeBuilder
+from .path_edgesort import EdgeSortOptimizer
+from .path_random import RandomOptimizer
 from .planner import ContractionPlan, SlicingConfig, plan_greedy
 from .reconfigure import (
     AutoHQOptimizer,
@@ -138,4 +142,8 @@ __all__ = [
     "parse_minimize_for_optimal",
     "plan_greedy",
     "trial_greedy",
+    "list_hyper_functions",
+    "PartitionTreeBuilder",
+    "RandomOptimizer",
+    "EdgeSortOptimizer",
 ]

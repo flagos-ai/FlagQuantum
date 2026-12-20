@@ -1406,10 +1406,10 @@ class HyperCotengraParityTests(unittest.TestCase):
             ("default-constructor", {}),
             ("methods-none", {"methods": None}),
             ("methods-empty", {"methods": ()}),
-            ("method-unsupported", {"methods": "labels"}),
+            ("method-unsupported", {"methods": "not-registered"}),
             (
                 "method-list-unsupported",
-                {"methods": ("greedy", "labels")},
+                {"methods": ("greedy", "not-registered")},
             ),
             ("optlib-none", {"optlib": None}),
             ("optlib-unsupported", {"optlib": "sses"}),

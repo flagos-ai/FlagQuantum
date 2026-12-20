@@ -19,7 +19,7 @@ imports remain lazy inside the hypergraph methods that need them.
 ## Supported Surface
 
 - Greedy, optimal, and stateful random-greedy path planning.
-- Pure-Python `HyperOptimizer` for `greedy` and `random-greedy` with
+- Pure-Python `HyperOptimizer` for `greedy`, `random-greedy`, `random`, `labels`, and `labels-agglom` with
   the `random` and `random-uniform` optlibs.
 - `AutoOptimizer`, `estimate_optimal_hardness()`, and `find_path()` dispatch.
 - `ContractionTree` traversal, statistics, slicing, subtree reconfiguration,
@@ -36,8 +36,7 @@ Pass `slicing_reconf_opts={"target_size": 256}` to refine each trial before
 scoring. Explicit `slicing_opts` and `reconf_opts` configure standalone
 slicing and subtree stages. Pass `None` for unused stages.
 
-Progress bars, annealing, forested refinement, methods
-outside the greedy family, compressed contraction, and external solver presets are outside this surface. Unsupported requests fail explicitly rather
+Progress bars, annealing, forested refinement, compressed contraction, and external solver presets are outside this surface. Unsupported requests fail explicitly rather
 than silently changing the algorithm.
 
 ## Module Layout
@@ -47,6 +46,8 @@ than silently changing the algorithm.
 | `graph.py` | `ContractionProblem` and shape-free input validation |
 | `cost.py` | Leg arithmetic, contraction costs, and slicing objectives |
 | `greedy.py` | Greedy and optimal search, processor, and path conversion |
+| `partition.py`, `path_labels.py` | Recursive and agglomerative label partitioning |
+| `path_edgesort.py`, `path_random.py` | Edge elimination and random pairs |
 | `search.py` | Random-greedy multi-start search and optimizer state |
 | `hyper.py` | Serial hyper-optimization, sampling, and trial scoring |
 | `reusable.py`, `cache.py` | Reusable tree search and atomic plan records |
