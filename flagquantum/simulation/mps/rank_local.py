@@ -57,16 +57,27 @@ def _contract_shard_pair(
     return _apply_shard_gate(theta.reshape(batch, rows, 4, cols), gate)
 
 
-def _apply_rank_bucket(
+def _shard_gate_matrices(
     instructions: Sequence[Instruction],
-    sites: Sequence[tuple[torch.Tensor, ...]],
-    config: MPSConfig,
-    *,
-    first_matrix: torch.Tensor | None = None,
-) -> tuple[tuple[torch.Tensor] | tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
-    """Apply disjoint equal-shape sites with one circuit sample per gate."""
-    left = torch.cat([pair[0] for pair in sites])
-    gates = torch.cat(
+    left: torch.Tensor,
+    first_matrix: torch.Tensor | None,
+) -> torch.Tensor:
+    """Share the canonical operator only for unmodified native CX gates."""
+    if instructions[0].name == "cx" and all(
+        g.name == "cx"
+        and len(g.wires) == 2
+        and g.matrix is None
+        and not g.params
+        and not g.metadata
+        and not getattr(g, "parameter_slots", ())
+        for g in instructions
+    ):
+        shared = instruction_matrix_for_mps(
+            instructions[0], bsz=1, device=left.device, dtype=left.dtype
+        )
+        if first_matrix is None or first_matrix is shared:
+            return shared
+    return torch.cat(
         [
             (
                 first_matrix
@@ -78,6 +89,18 @@ def _apply_rank_bucket(
             for i, gate in enumerate(instructions)
         ]
     )
+
+
+def _apply_rank_bucket(
+    instructions: Sequence[Instruction],
+    sites: Sequence[tuple[torch.Tensor, ...]],
+    config: MPSConfig,
+    *,
+    first_matrix: torch.Tensor | None = None,
+) -> tuple[tuple[torch.Tensor] | tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
+    """Apply disjoint equal-shape sites with one circuit sample per gate."""
+    left = torch.cat([pair[0] for pair in sites])
+    gates = _shard_gate_matrices(instructions, left, first_matrix)
     if len(sites[0]) == 1:
         return tuple((site,) for site in _apply_shard_gate(left, gates).split(1))
     right = torch.cat([pair[1] for pair in sites])

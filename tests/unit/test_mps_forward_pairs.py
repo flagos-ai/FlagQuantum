@@ -174,3 +174,41 @@ def test_stream_ordered_batch_limit(monkeypatch: pytest.MonkeyPatch) -> None:
         transport.stream_ordered_mps_p2p(),
     ):
         pytest.fail("CPU transport must not enter NCCL ordering")
+
+
+@torch.no_grad()
+def test_overlap_reuses_layer_and_respects_remote_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.mps import forward_pairs as pairs
+
+    state = RankOwnedMPSState(
+        n_qubits=12,
+        bsz=1,
+        rank=1,
+        world_size=3,
+        config=MPSConfig(max_bond=4),
+        local_tensors={
+            i: torch.tensor([1, 0], dtype=torch.complex64).reshape(1, 1, 2, 1)
+            for i in range(2, 8)
+        },
+        ownership=((0, 1), tuple(range(2, 8)), tuple(range(8, 12))),
+    )
+    gates = tuple(
+        Instruction("cx", w) for w in ((1, 2), (3, 4), (8, 9), (9, 10), (5, 6))
+    )
+    scans = []
+    collect = pairs.collect_compiled_mps_layer
+
+    def scan(*args: Any) -> tuple[tuple[int, Instruction, tuple[int, ...]], ...]:
+        result = collect(*args)
+        scans.append([i for i, _, _ in result])
+        return result
+
+    monkeypatch.setattr(pairs, "collect_compiled_mps_layer", scan)
+    cache: dict[int, Any] = {}
+    work = pairs.independent_pair_work(gates, 0, state, cache, True, buckets=True)
+    assert work is not None
+    work()
+    assert scans == [[0, 1, 2]]
+    assert set(cache) == {1}

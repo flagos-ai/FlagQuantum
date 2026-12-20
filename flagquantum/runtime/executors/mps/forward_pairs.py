@@ -17,7 +17,11 @@ from ....simulation.mps.rank_local import (
     _apply_rank_bucket,
     apply_rank_local_mps_instruction,
 )
-from .compiled_layers import _PreparedMPSOutput, collect_compiled_mps_layer
+from .compiled_layers import (
+    _MPSLayerItem,
+    _PreparedMPSOutput,
+    collect_compiled_mps_layer,
+)
 from .state import RankOwnedMPSState
 
 
@@ -53,10 +57,13 @@ def _edge_pair(
     index: int,
     state: RankOwnedMPSState,
     cache: dict[int, _PreparedMPSOutput],
+    layer: Sequence[_MPSLayerItem] | None = None,
 ) -> int | None:
     """Only a single unmatched rectangular CX from the same disjoint layer."""
     found = None
-    for position, _, wires in collect_compiled_mps_layer(instructions, index):
+    if layer is None:
+        layer = collect_compiled_mps_layer(instructions, index)
+    for position, _, wires in layer:
         if position in cache or len(wires) != 2 or wires[1] != wires[0] + 1:
             continue
         left, right = (state.local_tensors.get(w) for w in wires)
@@ -107,6 +114,7 @@ def _layer_bucket(
     gates: Sequence[Instruction],
     sites: Sequence[tuple[torch.Tensor, ...]],
     *,
+    layer: Sequence[_MPSLayerItem],
     first_matrix: torch.Tensor | None = None,
 ) -> tuple[_PreparedMPSOutput, ...]:
     """Overlap a rectangular split with an independent full-width bucket."""
@@ -130,7 +138,7 @@ def _layer_bucket(
         or not _opt_in_environment_flag("FQ_MPS_SHARD_STREAMS")
     ):
         return run()
-    position = _edge_pair(instructions, index, state, cache)
+    position = _edge_pair(instructions, index, state, cache, layer)
     if position is None:
         return run()
     gate = instructions[position]
@@ -162,11 +170,15 @@ def prepare_local_buckets(
     index: int,
     state: RankOwnedMPSState,
     cache: dict[int, _PreparedMPSOutput],
+    *,
+    layer: Sequence[_MPSLayerItem] | None = None,
 ) -> int:
     """Cache one disjoint layer, leaving boundary and reversed gates in order."""
     groups: dict[tuple[tuple[int, ...], ...], list[int]] = {}
     end = index
-    for position, _, wires in collect_compiled_mps_layer(instructions, index):
+    if layer is None:
+        layer = collect_compiled_mps_layer(instructions, index)
+    for position, _, wires in layer:
         end = position
         if position in cache or len(wires) != len(instructions[index].wires):
             continue
@@ -188,7 +200,9 @@ def prepare_local_buckets(
             cache.update(
                 zip(
                     chunk,
-                    _layer_bucket(instructions, index, state, cache, gates, sites),
+                    _layer_bucket(
+                        instructions, index, state, cache, gates, sites, layer=layer
+                    ),
                     strict=True,
                 )
             )
@@ -214,7 +228,8 @@ def boundary_bucket(
     """
     positions: list[int] = []
     sites = [(left, right)]
-    for position, _, wires in collect_compiled_mps_layer(instructions, index)[1:]:
+    layer = collect_compiled_mps_layer(instructions, index)
+    for position, _, wires in layer[1:]:
         if position in cache or len(wires) != 2 or wires[0] > wires[1]:
             continue
         a, b = (state.local_tensors.get(w) for w in wires)
@@ -228,7 +243,14 @@ def boundary_bucket(
         return None
     gates = [instructions[index], *(instructions[p] for p in positions)]
     first, *others = _layer_bucket(
-        instructions, index, state, cache, gates, sites, first_matrix=matrix
+        instructions,
+        index,
+        state,
+        cache,
+        gates,
+        sites,
+        layer=layer,
+        first_matrix=matrix,
     )
     assert len(first) == 3
     cache.update(zip(positions, others, strict=True))
@@ -247,10 +269,11 @@ def independent_pair_work(
     """Prepare independent local work for an eager forward step."""
     if cache or max(instructions[index].wires) not in state.local_tensors:
         return None
+    layer = collect_compiled_mps_layer(instructions, index)
     candidate = next(
         (
             item
-            for item in collect_compiled_mps_layer(instructions, index)[1:]
+            for item in layer[1:]
             if len(item[2]) == 2 and all(q in state.local_tensors for q in item[2])
         ),
         None,
@@ -263,7 +286,7 @@ def independent_pair_work(
 
     def prepare() -> None:
         if buckets:
-            prepare_local_buckets(instructions, index, state, cache)
+            prepare_local_buckets(instructions, index, state, cache, layer=layer)
             if position in cache:
                 return
         tensors, info = apply_rank_local_mps_instruction(

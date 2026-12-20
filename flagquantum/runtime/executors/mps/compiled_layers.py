@@ -76,8 +76,8 @@ def collect_compiled_mps_layer(
     used: set[int] = set()
     for index in range(layer_start, len(instructions)):
         candidate = instructions[index]
-        wires = tuple(int(wire) for wire in candidate.wires)
-        if candidate.name != first.name or used.intersection(wires):
+        wires = candidate.wires
+        if candidate.name != first.name or not used.isdisjoint(wires):
             break
         used.update(wires)
         layer.append((index, candidate, wires))

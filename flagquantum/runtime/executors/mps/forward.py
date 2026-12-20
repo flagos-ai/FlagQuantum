@@ -166,7 +166,7 @@ def execute_torch_distributed_mps_forward(
     local_indices: list[int] = []
     remote_boundaries = 0
     for index, instruction in enumerate(ir.instructions):
-        wires = tuple(int(wire) for wire in instruction.wires)
+        wires = instruction.wires
         if (
             compile_site_kernels
             and instruction.name in {"rxx", "ryy", "rzz"}
@@ -344,7 +344,7 @@ def execute_torch_distributed_mps_forward(
                 len(prepared_outputs),
             )
             layer_sequence += 1
-        wires = tuple(int(wire) for wire in instruction.wires)
+        wires = instruction.wires
         if singleton:
             owners = local_owner
         elif fixed_owners is not None:

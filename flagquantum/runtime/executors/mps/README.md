@@ -404,6 +404,16 @@ when comparing with an uncached configuration.
 
 ### Small contractions on fixed shards
 
+When selecting independent work, each rank scans the global instruction order.
+A repeated wire ends the layer even if neither gate touches the current rank.
+Local bucket selection and edge overlap can reuse the disjoint prefix found
+during that step. The prefix is never cached across forward calls.
+
+A spatial bucket of native CX gates can broadcast one shared operator across
+the sites. Parameters, metadata, custom matrices or an explicit first matrix
+different from the canonical operator keep the per-gate path. This changes
+operator preparation only. Each pair still has its own input tensors and split.
+
 With shard buckets enabled, the forward executor broadcasts each
 one-site gate across the left bond. A group of disjoint sites has one
 gate per site, with a separate axis for the bond. For ascending adjacent

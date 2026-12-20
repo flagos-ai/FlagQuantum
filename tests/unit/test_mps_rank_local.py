@@ -173,3 +173,22 @@ def test_partial_projection_preserves_shard_order(
         assert info["discarded_weight"] == pytest.approx(
             s[64:].square().sum().item(), rel=1e-4
         )
+
+
+def test_shared_cx_requires_native_operators_and_preserves_override() -> None:
+    from flagquantum.simulation.mps.rank_local import _shard_gate_matrices
+
+    left = _site(0)
+    gates = [Instruction("cx", (0, 1)), Instruction("cx", (2, 3))]
+    shared = _shard_gate_matrices(gates, left, None)
+    assert shared.shape == (4, 4)
+    identity = torch.eye(4, dtype=left.dtype)
+    cx = identity[[0, 1, 3, 2]]
+    torch.testing.assert_close(shared, cx)
+    torch.testing.assert_close(
+        _shard_gate_matrices(gates, left, identity), torch.stack([identity, cx])
+    )
+    gates[1] = Instruction("cx", (2, 3), matrix=identity)
+    torch.testing.assert_close(
+        _shard_gate_matrices(gates, left, None), torch.stack([cx, identity])
+    )
