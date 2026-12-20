@@ -11,6 +11,7 @@ from typing import Any
 
 import torch
 
+from benchmarks.runners.tn.device_search_budget import grid, measure
 from flagquantum.simulation.tensor_network.device_search import (
     _bond_masks,
     _generate,
@@ -19,7 +20,6 @@ from flagquantum.simulation.tensor_network.device_search import (
 )
 from flagquantum.simulation.tensor_network.models import (
     PairContractionStep,
-    TensorNetworkContractionPlan,
     TensorNetworkNode,
 )
 from flagquantum.simulation.tensor_network.path_search import (
@@ -51,14 +51,19 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=21)
     parser.add_argument("--cost-bits", type=int, choices=(30, 40))
     parser.add_argument("--cuda", action="store_true")
+    parser.add_argument("--budget-only", action="store_true")
     args = parser.parse_args()
     if min(args.paths, args.steps, args.repeats) < 1:
         parser.error("paths, steps and repeats must be positive")
+    if args.budget_only:
+        print(json.dumps(measure(cuda=args.cuda), indent=2))
+        return
     widths = (args.cost_bits,) if args.cost_bits else (30, 40)
     reports = [_benchmark(args, bits) for bits in widths]
     if args.cuda:
         reports.append(_search_benchmark(min(7, args.repeats), 3, 4, 128))
         reports.append(_search_benchmark(min(3, args.repeats), 8, 8, 32))
+        reports.append(measure(cuda=True))
     print(json.dumps(reports, indent=2))
 
 
@@ -66,23 +71,10 @@ def _search_benchmark(
     samples: int, height: int, width: int, repeats: int
 ) -> dict[str, Any]:
     """Compare uncached host-generated and device-generated trials on a binary grid."""
-    count = height * width
-    terms: list[list[int]] = [[] for _ in range(count)]
-    label = 0
-    for i in range(count):
-        for j in (i + 1, i + width):
-            if j >= count or (j == i + 1 and j % width == 0):
-                continue
-            terms[i].append(label)
-            terms[j].append(label)
-            label += 1
-    nodes = tuple(
-        TensorNetworkNode(
-            torch.empty((2,) * len(term), device="meta"), tuple(term), str(i)
-        )
-        for i, term in enumerate(terms)
-    )
-    plan = TensorNetworkContractionPlan(count, 1, nodes, (), ())
+    plan = grid(height, width)
+    nodes = plan.nodes
+    count = len(nodes)
+    label = sum(len(node.labels) for node in nodes) // 2
     device = torch.device("cuda")
 
     def host() -> tuple[PairContractionStep, ...]:

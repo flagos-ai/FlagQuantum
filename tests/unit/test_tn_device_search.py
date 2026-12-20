@@ -196,3 +196,13 @@ def test_bond_masks_pack_bits_and_keep_general_routes() -> None:
     assert pack([(1,), (1, 2)]) is None
     assert pack([(1,), (1, 0)], (0,)) is None
     assert pack([(1,), (2,)], (1, 2)) is None
+
+
+@pytest.mark.parametrize("seconds", [0, -1, float("nan"), float("inf"), True])
+def test_invalid_time_limit_rejected_before_device_work(seconds: float) -> None:
+    from flagquantum.simulation.tensor_network.device_search import search_device_trials
+
+    with pytest.raises(ValueError, match="max_time"):
+        search_device_trials(
+            [], (), device=torch.device("cuda"), seed=0, repeats=128, max_time=seconds
+        )

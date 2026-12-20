@@ -487,3 +487,37 @@ On the larger grid it also checks every fused and general sparse pair and metric
 dense generation with identical draws and reports synchronized generation
 times and incremental peak PyTorch allocations. These exclude setup and
 the final reduction.
+
+### Search budgets
+
+Set both a random trial cap and a soft time limit in seconds for larger runs.
+
+```python
+steps = plan.device_multistart_path(
+    device=torch.device("cuda:0"), repeats=1_000_000, seed=0, max_time=0.2
+)
+```
+
+The clock includes setup. Search always completes the first batch, checks
+the deadline after each synchronized batch, then replays the winner. The
+last batch and replay can overrun the requested time. Warm up before
+timing to avoid charging first-use compilation. Fused searches above 128
+random trials start with the baseline and 32 random paths, then process
+up to 1,024 at once. Only the running winner survives each batch.
+For a fixed seed, larger fused searches can produce different paths than
+the previous batch layout. Timed searches depend on device throughput.
+
+Install the optional `cotengra==0.8.3` reference for a paired comparison.
+
+```bash
+PYTHONPATH=. python -m benchmarks.runners.tn.benchmark_path_scores --budget-only --cuda
+```
+
+This measures warm search on an 8 by 8 closed binary grid at 50 and 200 ms
+with three seeds. The serial reference uses independent one-trial
+`RandomGreedyOptimizer` calls with acceleration and parallelism disabled,
+checking time after each candidate. Both sides select the lexicographic
+minimum of peak size, estimated cost and total writes and verify the winner
+by replay. Reported elapsed time includes replay and excludes numerical
+contraction. Without the pinned reference, CUDA runs report only fused
+samples. Omit `--cuda` to run only the pinned reference.

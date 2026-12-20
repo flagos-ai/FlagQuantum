@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import math
+import time
 from collections.abc import Sequence
 from itertools import combinations
+from typing import NamedTuple
 
 import torch
 
@@ -211,15 +214,28 @@ def _winner(scores: torch.Tensor) -> torch.Tensor:
     return active.long().argmax().reshape(1)
 
 
-def device_multistart_path(
+class DeviceSearchResult(NamedTuple):
+    """Completed candidate count includes the deterministic baseline."""
+
+    steps: tuple[PairContractionStep, ...]
+    trials: int
+
+
+def search_device_trials(
     nodes: Sequence[TensorNetworkNode],
     outputs: Sequence[int],
     *,
     device: torch.device,
     repeats: int,
     seed: int,
-) -> tuple[PairContractionStep, ...]:
+    max_time: float | None = None,
+) -> DeviceSearchResult:
     """Generate device candidates in bounded batches and replay the winner."""
+    if max_time is not None and (
+        isinstance(max_time, bool) or not math.isfinite(max_time) or max_time <= 0
+    ):
+        raise ValueError("max_time must be finite and positive")
+    deadline = None if max_time is None else time.perf_counter() + max_time
     if device.type != "cuda":
         raise ValueError("device search requires CUDA")
     if type(repeats) is not int or repeats < 1:
@@ -228,7 +244,7 @@ def device_multistart_path(
 
     network = _incidence(nodes, outputs, device)
     if len(nodes) == 1:
-        return ()
+        return DeviceSearchResult((), 1)
     rng = torch.Generator(device=device).manual_seed(seed)
     graph = _sparse_edges(nodes, device) if len(nodes) > 32 else None
     masks = _bond_masks(nodes, outputs, graph) if graph is not None else None
@@ -238,11 +254,19 @@ def device_multistart_path(
         slots = max(len(nodes), endpoints.size(0), components * (components - 1) // 2)
         # Budget about four million pair-label entries per temporary.
         batch_size = max(1, min(128, (1 << 22) // (slots * max(1, network.size(1)))))
-    winners = []
+    # The fused route keeps per-edge state inside the kernel. Seed large
+    # searches with the original 32 trials and then fill wider batches.
+    if masks is not None:
+        batch_size = 1024
+    winner = None
     unsafe = torch.zeros((), dtype=torch.bool, device=device)
-    for start in range(0, repeats, batch_size):
+    start = 0
+    while start < repeats:
+        count = min(batch_size, repeats - start)
+        if start == 0 and masks is not None and repeats > 128:
+            count = 32
         draws = torch.rand(
-            (min(batch_size, repeats - start), len(nodes) - 1),
+            (count, len(nodes) - 1),
             device=device,
             generator=rng,
             dtype=torch.float64,
@@ -259,17 +283,24 @@ def device_multistart_path(
         unsafe |= (metrics == 0).any()
         scores = reduce_paths(metrics)
         index = _winner(scores)
-        winners.append(
-            torch.cat(
-                (
-                    scores.index_select(0, index),
-                    pairs.index_select(0, index).flatten(1),
-                ),
-                dim=1,
-            )
-        )
-    finalists = torch.cat(winners)
-    winner = finalists.index_select(0, _winner(finalists[:, :3]))[0]
+        candidate = torch.cat(
+            (scores.index_select(0, index), pairs.index_select(0, index).flatten(1)),
+            dim=1,
+        )[0]
+        if winner is None:
+            winner = candidate
+        else:
+            finalists = torch.stack((winner, candidate))
+            winner = finalists.index_select(0, _winner(finalists[:, :3]))[0]
+        start += count
+        if deadline is not None and start < repeats:
+            # A scalar read waits for the queued batch before checking the clock.
+            if unsafe.item():
+                raise OverflowError("unsafe device path metrics, use Python scoring")
+            if time.perf_counter() >= deadline:
+                break
+
+    assert winner is not None
     overflow, *row = torch.cat((unsafe.long().reshape(1), winner)).tolist()
     if overflow:
         raise OverflowError("unsafe device path metrics, use Python scoring")
@@ -277,4 +308,4 @@ def device_multistart_path(
     _, steps = _contract_nodes_greedy(nodes, outputs, dry_run=True, replay_pairs=replay)
     if list(_path_score(steps)) != row[:3]:
         raise RuntimeError("device candidate score disagrees with host replay")
-    return steps
+    return DeviceSearchResult(steps, start + 1)

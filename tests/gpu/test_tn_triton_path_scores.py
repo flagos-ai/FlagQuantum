@@ -174,3 +174,26 @@ def test_fused_bond_generation_matches_every_sparse_step(
     )
     assert torch.equal(actual[0], expected[0])
     assert torch.equal(actual[1], expected[1])
+
+
+def test_fused_budget_retains_winner_and_respects_trial_cap() -> None:
+    from benchmarks.runners.tn.device_search_budget import grid
+    from flagquantum.simulation.tensor_network.device_search import search_device_trials
+    from flagquantum.simulation.tensor_network.path_search import _path_score
+
+    plan = grid(8, 8)
+    device = torch.device("cuda")
+    initial = plan.device_multistart_path(device=device, repeats=32, seed=7)
+    expired = search_device_trials(
+        plan.nodes, (), device=device, repeats=2050, seed=7, max_time=1e-10
+    )
+    assert expired.trials == 33
+    assert expired.steps == initial
+    capped = search_device_trials(
+        plan.nodes, (), device=device, repeats=2050, seed=7, max_time=60.0
+    )
+    assert capped.trials == 2051
+    assert _path_score(capped.steps) <= _path_score(initial)
+    assert capped.steps == plan.device_multistart_path(
+        device=device, repeats=2050, seed=7
+    )
