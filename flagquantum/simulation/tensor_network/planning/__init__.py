@@ -62,6 +62,7 @@ from .nodeops import (
 from .partition import PartitionTreeBuilder
 from .path_edgesort import EdgeSortOptimizer
 from .path_igraph import igraph_subgraph_find_membership
+from .path_kahypar import kahypar_subgraph_find_membership
 from .path_random import RandomOptimizer
 from .path_solvers import FlowCutterOptimizer, QuickBBOptimizer
 from .planner import ContractionPlan, SlicingConfig, plan_greedy
@@ -146,6 +147,7 @@ __all__ = [
     "plan_greedy",
     "trial_greedy",
     "igraph_subgraph_find_membership",
+    "kahypar_subgraph_find_membership",
     "list_hyper_functions",
     "register_hyper_function",
     "FlowCutterOptimizer",

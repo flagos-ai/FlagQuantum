@@ -20,6 +20,10 @@ must not import `torch`, `triton`, or `cotengra`. Optional NumPy, NetworkX and i
 - Greedy, optimal, and stateful random-greedy path planning.
 - Pure-Python `HyperOptimizer` for `greedy`, `random-greedy`, `random`, `labels`, and `labels-agglom` with
   the `random` and `random-uniform` optlibs.
+- Optional KaHyPar search supports `kahypar`, `kahypar-balanced` and
+  `kahypar-agglom`. AutoHQ pairs greedy with KaHyPar when installed and
+  labels otherwise. The agglomerative driver can select `greedy-compressed`
+  to estimate local bond compression during path construction.
 - Community partitioning with `spinglass` and `labelprop`, and dendrogram
   search with `betweenness` and `walktrap` require the optional igraph package.
 - `flowcutter` needs the `flow_cutter_pace17` executable and NetworkX.
@@ -50,6 +54,8 @@ than silently changing the algorithm.
 | `graph.py` | `ContractionProblem` and shape-free input validation |
 | `cost.py` | Leg arithmetic, contraction costs, and slicing objectives |
 | `greedy.py` | Greedy and optimal search, processor, and path conversion |
+| `path_kahypar.py`, `kahypar_profiles.py` | Sparse hypergraph partitioning and SEA20 configuration |
+| `path_compressed_greedy.py` | Compression-aware greedy subpaths |
 | `partition.py`, `path_labels.py` | Recursive and agglomerative label partitioning |
 | `path_edgesort.py`, `path_random.py` | Edge elimination and random pairs |
 | `search.py` | Random-greedy multi-start search and optimizer state |

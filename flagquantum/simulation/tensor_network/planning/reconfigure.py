@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from functools import lru_cache
+from importlib.util import find_spec
 from threading import local
 from typing import Any
 
@@ -142,7 +143,9 @@ class AutoHQOptimizer(AutoOptimizer):
     def __init__(self, **kwargs: Any) -> None:
         kwargs.setdefault("optimal_cutoff", 650)
         kwargs.setdefault("max_time", "rate:1e8")
-        kwargs.setdefault("methods", ("greedy", "labels"))
+        kwargs.setdefault(
+            "methods", ("greedy", "kahypar" if find_spec("kahypar") else "labels")
+        )
         opts = kwargs.get("reconf_opts", {})
         if opts is not None:
             kwargs["reconf_opts"] = {
@@ -200,6 +203,10 @@ def _find_path_preset(inputs, output, size_dict, optimize, **kwargs):
         from .path_random import RandomOptimizer
 
         return RandomOptimizer(**kwargs)(inputs, output, size_dict)
+    if optimize == "greedy-compressed":
+        from .path_compressed_greedy import greedy_compressed
+
+        return greedy_compressed(inputs, output, size_dict, **kwargs)
     if optimize == "random-greedy-128":
         from .search import RandomGreedyOptimizer
 
