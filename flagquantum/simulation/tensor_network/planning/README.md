@@ -326,3 +326,18 @@ copy. The interface hash is a transient Python key, distinct from the
 persistent geometry hashes. The ordered bit-set utilities preserve the
 original subset object after in-place operators. This fixes an upstream
 case where the variable became `None` after an in-place operation.
+
+## Experimental parameter samplers
+
+`de` (alias `diffev`) and `pe` (alias `parallelev`) use Python differential
+and parallel evolution. Experimental `scipy`, `pymoo` and `smac` drivers load
+optional packages when selected. PyMOO supports serial search. SciPy uses
+one callback thread per outstanding request, routes out-of-order feedback
+to the originating thread and shuts down workers at search exit. Both SciPy
+and PyMOO require feedback on every trial, so leave `max_training_steps`
+unset. SMAC writes its scenario data under a per-optimizer temporary directory.
+
+The upstream 0.8.3 experimental modules refer to sibling modules in the
+wrong package. Native drivers use the planning sampler registry and shared
+parameter conversion functions. Evolutionary drivers release unused trial
+tokens at generation boundaries.

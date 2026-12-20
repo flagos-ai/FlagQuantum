@@ -27,6 +27,7 @@ from typing import Any
 from .compressed_tree import ContractionTreeCompressed
 from .cost import Objective, get_score_fn
 from .hyper_cmaes import CMAESOptLib as CMAESOptLib
+from .hyper_de import DEOptLib as DEOptLib
 from .hyper_defaults import (
     TrialTables,
     get_default_hq_methods,
@@ -39,9 +40,13 @@ from .hyper_nevergrad import NevergradOptLib as NevergradOptLib
 from .hyper_optuna import OptunaOptLib as OptunaOptLib
 from .hyper_parallel import pool_results
 from .hyper_parallel import run_trial as _run_trial
+from .hyper_pe import PEOptLib as PEOptLib
+from .hyper_pymoo import PymooOptLib as PymooOptLib
 from .hyper_random import LHSRandomSpace, RandomOptLib, RandomSampler, RandomSpace
 from .hyper_sbplx import SbplxOptLib as SbplxOptLib
+from .hyper_scipy import ScipyOptLib as ScipyOptLib
 from .hyper_skopt import SkoptOptLib as SkoptOptLib
+from .hyper_smac import SMACOptLib as SMACOptLib
 from .optlib import _OPTLIB_DEFAULTS, _OPTLIB_FNS, HyperOptLib, register_hyper_optlib
 from .parallel import get_n_workers, parse_parallel_arg, should_nest
 from .partition import jitter, jitter_dict
