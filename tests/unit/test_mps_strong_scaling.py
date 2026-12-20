@@ -165,6 +165,11 @@ def test_series_requires_all_controls_and_reports_misses(
     for report in reports:
         for row in report:
             row["rank_ownership"] = [{"host_token": "test"}]
+    for key in ("structural_rank", "planned_exchange"):
+        reports[0][1][key] = True
+        with pytest.raises(ValueError, match="across workloads"):
+            scaling.strong_series(reports)
+        del reports[0][1][key]
     rows = scaling.strong_series(reports)
     assert rows[0]["target_met"] is None
     assert rows[-4]["efficiency"] == pytest.approx(2 / 3)
@@ -225,3 +230,29 @@ def test_structural_rank_reduces_return_and_qr_payloads() -> None:
     assert boundary == 32 + 64
     assert peers == [{"1": [2, 96]}, {"0": [1, 32]}]
     assert scaling._expected_sends(case, gates, plan, center=2)[1] == 32 + 128
+
+
+@pytest.mark.parametrize("planned", [False, True])
+def test_descriptor_evidence_counts_received_messages(planned):
+    ranks = [
+        dict(
+            sends_by_peer={str(1 - i): [count, 100]},
+            p2p=dict(
+                logical_tensor_count=count,
+                physical_message_count=3 if planned else 6,
+                static_payload_message_count=count if planned else 0,
+                descriptor_message_count=0 if planned else count,
+            ),
+        )
+        for i, count in enumerate((2, 1))
+    ]
+    scaling._check_exchange(ranks, planned)
+    for key in (
+        "physical_message_count",
+        "static_payload_message_count",
+        "descriptor_message_count",
+    ):
+        ranks[0]["p2p"][key] += 1
+        with pytest.raises(ValueError, match="exchange message"):
+            scaling._check_exchange(ranks, planned)
+        ranks[0]["p2p"][key] -= 1

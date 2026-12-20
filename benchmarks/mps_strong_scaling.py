@@ -149,6 +149,26 @@ def _rank_checks(row: Row, cpu: bool) -> None:
         )
 
 
+def _check_exchange(ranks: list[Row], planned: bool) -> None:
+    """Count send and receive operations, including dynamic descriptors."""
+    incoming = [0] * len(ranks)
+    for rank in ranks:
+        for peer, (count, _) in rank["sends_by_peer"].items():
+            incoming[int(peer)] += count
+    for rank, received in zip(ranks, incoming, strict=True):
+        stats = rank["p2p"]
+        sent = stats["logical_tensor_count"]
+        expected = dict(
+            physical_message_count=(sent + received) * (1 if planned else 2),
+            descriptor_message_count=0 if planned else sent,
+            static_payload_message_count=sent if planned else 0,
+        )
+        if any(
+            type(stats.get(k)) is not int or stats[k] != v for k, v in expected.items()
+        ):
+            raise ValueError("Unexpected MPS exchange message counts")
+
+
 def _check(
     row: Row,
     case: Case,
@@ -181,6 +201,11 @@ def _check(
         ):
             raise ValueError(f"Mismatched {key}")
         enabled = mode
+    planned = row.get("planned_exchange", False)
+    if type(planned) is not bool or planned is not baseline.get(
+        "planned_exchange", False
+    ):
+        raise ValueError("Mismatched planned_exchange")
     structural = row.get("structural_rank", False)
     if type(structural) is not bool or structural is not baseline.get(
         "structural_rank", False
@@ -280,6 +305,8 @@ def _check(
     ):
         raise ValueError("Unexpected peer destinations or tensor sizes")
     scopes = peer_totals(ranks)
+    if "planned_exchange" in row or "planned_exchange" in baseline:
+        _check_exchange(ranks, planned)
     transfers = sum(r["boundary_messages"] for r in ranks) // 2
     sizes = row.get("boundary_bucket_sizes", [] if not combined else None)
     if (
@@ -336,6 +363,12 @@ def _check(
         raise ValueError("Invalid forward accuracy or canonicalization")
 
 
+def _check_forward_modes(rows: list[Row]) -> None:
+    for key in ("planned_exchange", "structural_rank"):
+        if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):
+            raise ValueError(f"Inconsistent {key} across workloads")
+
+
 def strong_series(reports: list[list[Row]]) -> list[Row]:
     """Retain each source row and add ratios relative to the one-rank executor."""
     if len(reports) not in (4, 5) or any(
@@ -353,6 +386,7 @@ def strong_series(reports: list[list[Row]]) -> list[Row]:
         raise ValueError("Multi-node series requires placement evidence at every size")
     output = []
     for index, report in enumerate(reports):
+        _check_forward_modes(report)
         world = 2**index
         for case, row, base in zip(CASES, report, reports[0], strict=True):
             _check(row, case, world, base)

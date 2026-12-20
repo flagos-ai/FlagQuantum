@@ -30,6 +30,7 @@ def apply_rank_boundary_gate(
     matrix: torch.Tensor,
     *,
     balanced: bool = False,
+    shapes: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
     overlap_work: Callable[[], object] | None = None,
     bucket: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], _BoundaryBatch | None]
     | None = None,
@@ -40,20 +41,21 @@ def apply_rank_boundary_gate(
     left_rank = state.owner(left_wire)
     right_rank = state.owner(right_wire)
     reference = next(iter(state.local_tensors.values()))
+    incoming, outgoing = shapes if shapes is not None else (None, None)
     sent_bytes = 0
     record = None
     if state.rank == right_rank:
         right = state.local_tensors[right_wire]
         sent_bytes += _tensor_nbytes(right)
-        _send_tensor_p2p(right, dst=left_rank)
+        _send_tensor_p2p(right, dst=left_rank, planned=incoming)
         updated = _recv_tensor_p2p(
-            src=left_rank, reference=right, overlap_work=overlap_work
+            src=left_rank, reference=right, overlap_work=overlap_work, planned=outgoing
         )
         state.local_tensors[right_wire] = updated
         sent_bytes += _tensor_nbytes(updated)
     elif state.rank == left_rank:
         left = state.local_tensors[left_wire]
-        right = _recv_tensor_p2p(src=right_rank, reference=reference)
+        right = _recv_tensor_p2p(src=right_rank, reference=reference, planned=incoming)
         received_bytes = _tensor_nbytes(right)
         combined = (
             bucket(left, right, matrix)
@@ -80,7 +82,7 @@ def apply_rank_boundary_gate(
         }
         if combined is not None:
             record["boundary_bucket_size"] = combined[1]
-        _send_tensor_p2p(right, dst=right_rank)
+        _send_tensor_p2p(right, dst=right_rank, planned=outgoing)
         sent_bytes += received_bytes + _tensor_nbytes(right)
     messages = 2 if state.rank in {left_rank, right_rank} else 0
     return messages, sent_bytes, record

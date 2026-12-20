@@ -28,11 +28,28 @@ def _p2p_state() -> str:
     )
 
 
-def _wait_batched_p2p(operations: list[dist.P2POp], *, diagnostic: str) -> None:
+def _wait_batched_p2p(
+    operations: list[dist.P2POp],
+    *,
+    diagnostic: str,
+    overlap_work: Callable[[], object] | None = None,
+) -> None:
     timeout = _p2p_timeout()
     started = time.perf_counter()
     _MPS_P2P_STATS["physical_message_count"] += len(operations)
-    for request in dist.batch_isend_irecv(operations):
+    requests = dist.batch_isend_irecv(operations)
+    error = None
+    if overlap_work is not None:
+        work_start = time.perf_counter()
+        try:
+            overlap_work()
+        except Exception as exc:
+            # Finish receiving the payload even if independent local work fails.
+            error = exc
+        duration = time.perf_counter() - work_start
+        _MPS_P2P_STATS["overlap_work_seconds"] += duration
+        started += duration
+    for request in requests:
         try:
             completed = request.wait(timeout=timeout)
         except Exception as exc:
@@ -46,6 +63,8 @@ def _wait_batched_p2p(operations: list[dist.P2POp], *, diagnostic: str) -> None:
                 f"timeout_seconds={timeout.total_seconds():g}"
             )
     _MPS_P2P_STATS["host_wait_seconds"] += time.perf_counter() - started
+    if error is not None:
+        raise error
 
 
 _MPS_P2P_STREAMS: dict[tuple[str, int | None], torch.cuda.Stream] = {}
@@ -211,13 +230,29 @@ def warmup_mps_neighbor_communicators(device: torch.device) -> float:
 
 
 def _send_tensor_p2p(
-    tensor: torch.Tensor, *, dst: int, sequence: int | None = None
+    tensor: torch.Tensor,
+    *,
+    dst: int,
+    sequence: int | None = None,
+    planned: tuple[int, ...] | None = None,
 ) -> None:
+    if planned is not None and tuple(tensor.shape) != planned:
+        raise RuntimeError(
+            f"MPS planned send to {dst} expected {planned}, got {tuple(tensor.shape)}"
+        )
     tensor = tensor.contiguous()
     count, size = _FORWARD_SENDS.get(dst, (0, 0))
     _FORWARD_SENDS[dst] = (count + 1, size + tensor.numel() * tensor.element_size())
     _MPS_P2P_STATS["logical_tensor_count"] += 1
     _MPS_P2P_STATS["logical_payload_bytes"] += tensor.numel() * tensor.element_size()
+    if planned is not None:
+        _MPS_P2P_STATS["static_payload_message_count"] += 1
+        _run_batched_p2p(
+            [dist.P2POp(dist.isend, tensor.reshape(-1), dst)],
+            tensor.device,
+            diagnostic=f"direction=planned_send,peer={dst},shape={planned}",
+        )
+        return
     descriptor = torch.tensor(
         ((-1 if sequence is None else int(sequence)), *tuple(tensor.shape)),
         dtype=torch.int64,
@@ -243,7 +278,26 @@ def _recv_tensor_p2p(
     reference: torch.Tensor,
     sequence: int | None = None,
     overlap_work: Callable[[], object] | None = None,
+    planned: tuple[int, ...] | None = None,
 ) -> torch.Tensor:
+    if planned is not None:
+        flat = reference.new_empty(math.prod(planned))
+        operations = [dist.P2POp(dist.irecv, flat, src)]
+        diagnostic = f"direction=planned_receive,peer={src},shape={planned}"
+        if overlap_work is None:
+            _run_batched_p2p(operations, reference.device, diagnostic=diagnostic)
+        elif reference.device.type == "cpu":
+            _wait_batched_p2p(
+                operations, diagnostic=diagnostic, overlap_work=overlap_work
+            )
+        else:
+            _run_batched_p2p_with_overlap(
+                operations,
+                reference.device,
+                diagnostic=diagnostic,
+                overlap_work=overlap_work,
+            )
+        return flat.reshape(planned)
     descriptor = torch.empty(
         (reference.ndim + 1,), dtype=torch.int64, device=reference.device
     )

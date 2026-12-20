@@ -13,7 +13,7 @@ from pathlib import Path
 
 from benchmarks.mps_forward_parity import FIDELITY_TOL, NORM_TOL, Case
 from benchmarks.mps_sharded_forward import weak_cases
-from benchmarks.mps_strong_scaling import Row, _check
+from benchmarks.mps_strong_scaling import Row, _check, _check_forward_modes
 
 WORLDS = (1, 2, 4, 8, 16, 32, 64)
 
@@ -84,6 +84,7 @@ def weak_series(
     results = []
     baselines = []
     for world, rows in zip(WORLDS[: len(reports)], reports, strict=True):
+        _check_forward_modes(rows)
         for i, (row, case) in enumerate(zip(rows, weak_cases(world), strict=True)):
             baseline = reports[0][i]
             _check(
@@ -142,6 +143,8 @@ def weak_series(
                     world_size=world,
                     node_count=row["node_count"],
                     backend=row["backend"],
+                    planned_exchange=row.get("planned_exchange", False),
+                    structural_rank=row.get("structural_rank", False),
                     wires_per_rank=case.wires // world,
                     gate_count=row["original_gate_count"],
                     split_costs_by_rank=costs,

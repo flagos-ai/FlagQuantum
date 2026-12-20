@@ -134,6 +134,11 @@ def test_timing_gate_requires_complete_series(monkeypatch):
     assert all(
         r["efficiency"] is None for r in weak.weak_series(reports, cpu_diagnostic=True)
     )
+    for key in ("structural_rank", "planned_exchange"):
+        reports[0][1][key] = True
+        with pytest.raises(ValueError, match="across workloads"):
+            weak.weak_series(reports)
+        del reports[0][1][key]
     rows = weak.weak_series(reports)
     assert [r["target_met"] for r in rows] == [None] * 12 + [True, False]
     reports[4][0]["local_world_size"] = 4

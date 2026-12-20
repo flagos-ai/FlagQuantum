@@ -17,6 +17,7 @@ from ....simulation.mps.canonicalization import (
     mps_center_norms,
 )
 from ....simulation.mps.rank_local import tensor_nbytes
+from .exchange import ForwardExchange
 from .transport import _recv_tensor_p2p, _send_tensor_p2p
 
 if TYPE_CHECKING:
@@ -41,7 +42,9 @@ def _reference(state: RankOwnedMPSState) -> torch.Tensor:
     return next(iter(state.local_tensors.values()))
 
 
-def _left_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
+def _left_step(
+    state: RankOwnedMPSState, wire: int, planned: tuple[int, ...] | None = None
+) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire), _owner(state, wire + 1)
     messages = communicated = temporary = 0
     if state.rank == left_owner:
@@ -55,12 +58,14 @@ def _left_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
             state.local_tensors[wire + 1] = updated
             temporary += tensor_nbytes(updated)
         else:
-            _send_tensor_p2p(transfer.unsqueeze(-1), dst=right_owner)
+            _send_tensor_p2p(transfer.unsqueeze(-1), dst=right_owner, planned=planned)
             messages = 1
             communicated = tensor_nbytes(transfer)
     elif state.rank == right_owner:
         right = state.local_tensors[wire + 1]
-        transfer = _recv_tensor_p2p(src=left_owner, reference=right).squeeze(-1)
+        transfer = _recv_tensor_p2p(
+            src=left_owner, reference=right, planned=planned
+        ).squeeze(-1)
         updated = absorb_left_canonical_transfer(transfer, right)
         state.local_tensors[wire + 1] = updated
         messages = 1
@@ -69,7 +74,9 @@ def _left_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
     return messages, communicated, temporary
 
 
-def _right_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
+def _right_step(
+    state: RankOwnedMPSState, wire: int, planned: tuple[int, ...] | None = None
+) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire - 1), _owner(state, wire)
     messages = communicated = temporary = 0
     if state.rank == right_owner:
@@ -83,12 +90,14 @@ def _right_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
             state.local_tensors[wire - 1] = updated
             temporary += tensor_nbytes(updated)
         else:
-            _send_tensor_p2p(transfer.unsqueeze(-1), dst=left_owner)
+            _send_tensor_p2p(transfer.unsqueeze(-1), dst=left_owner, planned=planned)
             messages = 1
             communicated = tensor_nbytes(transfer)
     elif state.rank == left_owner:
         left = state.local_tensors[wire - 1]
-        transfer = _recv_tensor_p2p(src=right_owner, reference=left).squeeze(-1)
+        transfer = _recv_tensor_p2p(
+            src=right_owner, reference=left, planned=planned
+        ).squeeze(-1)
         updated = absorb_right_canonical_transfer(left, transfer)
         state.local_tensors[wire - 1] = updated
         messages = 1
@@ -98,7 +107,11 @@ def _right_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
 
 
 def canonicalize_rank_owned_mps(
-    state: Any, *, center: int | None = None, inward: bool = False
+    state: Any,
+    *,
+    center: int | None = None,
+    inward: bool = False,
+    plan: ForwardExchange | None = None,
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
 
@@ -114,12 +127,18 @@ def canonicalize_rank_owned_mps(
     # Internal steps of other shards cannot affect this rank.
     first, last = min(state.local_tensors), max(state.local_tensors)
     for wire in range(max(0, first - 1), min(last + 1, left_stop)):
-        messages, byte_count, temporary = _left_step(state, wire)
+        messages, byte_count, temporary = _left_step(
+            state, wire, planned=plan.left_sweep.get(wire) if plan is not None else None
+        )
         local_messages += messages
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary)
     for wire in range(min(state.n_qubits - 1, last + 1), max(first - 1, target), -1):
-        messages, byte_count, temporary = _right_step(state, wire)
+        messages, byte_count, temporary = _right_step(
+            state,
+            wire,
+            planned=plan.right_sweep.get(wire) if plan is not None else None,
+        )
         local_messages += messages
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary)
@@ -127,6 +146,41 @@ def canonicalize_rank_owned_mps(
     # Finished shards can check their isometries while downstream ranks
     # consume the transfers. Keep the collective order identical on all ranks.
     residual = local_mixed_canonical_residual(state.local_tensors, target)
+    if plan is not None:
+        # All ranks need the same three counters, the worst residual and
+        # the center owner's norm. One fixed-size gather delivers all five.
+        device = _reference(state).device
+        center_owner = _owner(state, target)
+        norms = (
+            mps_center_norms(state.local_tensors[target]).double()
+            if state.rank == center_owner
+            else torch.zeros(state.bsz, dtype=torch.float64, device=device)
+        )
+        local_bytes += (4 + state.bsz) * 8
+        scalar = torch.ones((), dtype=torch.int64, device=device)
+        counters = torch.stack(
+            (
+                scalar * (local_messages + 1),
+                scalar * local_bytes,
+                scalar * local_temporary,
+            )
+        )
+        # Integer transport retains the exact counter and floating-point bits.
+        packed = torch.cat(
+            (counters, residual.reshape(1).view(torch.int64), norms.view(torch.int64))
+        )
+        blocks = [torch.empty_like(packed) for _ in range(state.world_size)]
+        dist.all_gather(blocks, packed)
+        results = torch.stack(blocks).cpu()
+        values = results[:, 3:].view(torch.float64)
+        return MPSCanonicalizationMetrics(
+            center=target,
+            residual=float(values[:, 0].amax()),
+            state_norms=tuple(values[center_owner, 1:].tolist()),
+            messages_by_rank=tuple(results[:, 0].tolist()),
+            bytes_by_rank=tuple(results[:, 1].tolist()),
+            temporary_bytes_by_rank=tuple(results[:, 2].tolist()),
+        )
     # Account for the metrics all-gather, norm broadcast and residual all-reduce.
     local_messages += 3
     local_bytes += 3 * torch.empty((), dtype=torch.int64).element_size()

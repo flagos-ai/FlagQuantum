@@ -461,6 +461,7 @@ def measure(
             boundary_waves=waves,
             cost_floor=cost_floor,
             inward_canonicalization=inward,
+            planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
             structural_rank_active=native,
             boundary_bucket_sizes=[
@@ -547,6 +548,11 @@ def main() -> None:
         action="store_true",
         help="Use native CX rank bounds on capped brickwork only.",
     )
+    parser.add_argument(
+        "--planned-exchange",
+        action="store_true",
+        help="Predict fixed zero-cutoff forward shapes and send payloads only.",
+    )
     parser.add_argument("--inward", action="store_true")
     parser.add_argument("--cost-floor", type=float, default=0.0)
     parser.add_argument("--overlap", action="store_true")
@@ -573,6 +579,8 @@ def main() -> None:
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+    if args.planned_exchange:
+        os.environ["FQ_MPS_PLANNED_EXCHANGE"] = "1"
     if args.structural_rank:
         os.environ["FQ_MPS_STRUCTURAL_RANK"] = "1"
     if args.check_cuquantum and args.device != "cuda":

@@ -80,6 +80,8 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
                     continue
                 assert result is not None and result["passed"]
                 ranks = result["rank_ownership"]
+                if result["planned_exchange"]:
+                    assert all(r["p2p"]["descriptor_message_count"] == 0 for r in ranks)
                 assert len({r["host_token"] for r in ranks}) == 1
                 assert all(r["device_token"] is None for r in ranks)
                 assert result["samples_ms"] == [max(r["samples_ms"][0] for r in ranks)]
@@ -131,6 +133,7 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
 def test_sharded_forward_parity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, world: int, buckets: bool
 ) -> None:
+    monkeypatch.setenv("FQ_MPS_PLANNED_EXCHANGE", str(int(world == 3)))
     monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
     monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
     monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", str(int(buckets)))
@@ -201,12 +204,16 @@ def test_validation_failure_then_exact_inward_sweep(
 
 
 def _controlled_worker(rank: int, rendezvous: str) -> None:
+    import os
+
     import flagquantum as fq
     from flagquantum.runtime.executors.mps.transport import (
         forward_sends_by_peer,
+        mps_p2p_stats,
         reset_mps_p2p_stats,
     )
 
+    os.environ["FQ_MPS_PLANNED_EXCHANGE"] = "1"
     torch.set_num_threads(1)
     dist.init_process_group(
         "gloo",
@@ -232,6 +239,8 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                     inward_canonicalization=True,
                     controlled_expansion=True,
                 )
+            assert output.canonicalization.messages_by_rank == (2, 3, 2)
+            assert mps_p2p_stats()["descriptor_message_count"] == 0
             records = output.truncation_records
             assert len(records) == 6
             assert all(
@@ -255,8 +264,6 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                 )
             dist.barrier()
 
-        import os
-
         os.environ["FQ_MPS_BALANCED_SVD"] = "1"
         native = fq.Circuit(6, dtype=torch.complex128)
         for q in range(6):
@@ -264,6 +271,7 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
         native.cx(0, 1).cx(2, 3).cx(4, 5).cx(2, 1).rzz(3, 4, 0.13)
         with torch.no_grad():
             for enabled in (False, True):
+                reset_mps_p2p_stats()
                 os.environ["FQ_MPS_STRUCTURAL_RANK"] = str(int(enabled))
                 output = forward.execute_torch_distributed_mps_forward(
                     native,
@@ -274,6 +282,13 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                     inward_canonicalization=True,
                     overlap_boundary_work=True,
                 )
+                stats = mps_p2p_stats()
+                assert (
+                    stats["static_payload_message_count"]
+                    == stats["logical_tensor_count"]
+                    > 0
+                )
+                assert stats["descriptor_message_count"] == 0
                 boundary = [
                     r
                     for r in output.truncation_records
@@ -287,6 +302,17 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                         state.to_statevector(), native.state(), atol=1e-11, rtol=1e-11
                     )
                 dist.barrier()
+            reset_mps_p2p_stats()
+            forward.execute_torch_distributed_mps_forward(
+                native,
+                device="cpu",
+                dtype=torch.complex128,
+                max_bond=3,
+                cutoff=1e-7,
+                rebalance_threshold=float("inf"),
+            )
+            assert mps_p2p_stats()["descriptor_message_count"] > 0
+            assert mps_p2p_stats()["static_payload_message_count"] == 0
     finally:
         dist.destroy_process_group()
 

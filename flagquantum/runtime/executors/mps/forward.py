@@ -45,6 +45,7 @@ from .errors import (
     MPSFullMaterializationError,
     NonlocalMPSCompilationError,
 )
+from .exchange import plan_exchange
 from .factorization import (
     FactorizationWorkspacePolicy,
     MemoryProvider,
@@ -90,6 +91,9 @@ def execute_torch_distributed_mps_forward(
     Set controlled_expansion consistently on all ranks to permit an exact
     factorized CX/CZ/RZZ update for fixed, capped, no-gradient programs. Other
     circuits retain the original split policy for the entire execution.
+    Set FQ_MPS_PLANNED_EXCHANGE consistently across all ranks to omit shape
+    descriptors for fixed, eager, zero-cutoff forward. All ranks must agree
+    on the IR, split policy, ownership, batch size and canonical center.
     """
 
     if not dist.is_initialized():
@@ -229,6 +233,25 @@ def execute_torch_distributed_mps_forward(
     state.structural_rank = (
         rebalance_threshold == float("inf") and balanced and structural_rank_enabled(ir)
     )
+    if inward_canonicalization and canonical_center is None:
+        canonical_center = state.n_qubits // 2
+    exchange = None
+    if (
+        fixed_owners is not None
+        and cutoff == 0
+        and _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+    ):
+        exchange = plan_exchange(
+            ir.instructions,
+            fixed_owners,
+            rank,
+            batch=bsz,
+            cap=max_bond,
+            structural=state.structural_rank,
+            expand=expand_controls,
+            center=state.n_qubits - 1 if canonical_center is None else canonical_center,
+            inward=inward_canonicalization,
+        )
     factorization_workspace_policy = (
         factorization_workspace_policy or FactorizationWorkspacePolicy()
     )
@@ -409,6 +432,9 @@ def execute_torch_distributed_mps_forward(
                 instruction,
                 matrix,
                 balanced=balanced,
+                shapes=exchange.gates[instruction_index]
+                if exchange is not None
+                else None,
                 bucket=partial(
                     boundary_bucket,
                     ir.instructions,
@@ -477,10 +503,8 @@ def execute_torch_distributed_mps_forward(
         layer_start=len(ir.instructions),
         layer_end=len(ir.instructions),
     )
-    if inward_canonicalization and canonical_center is None:
-        canonical_center = state.n_qubits // 2
     canonicalization = canonicalize_rank_owned_mps(
-        state, center=canonical_center, inward=inward_canonicalization
+        state, center=canonical_center, inward=inward_canonicalization, plan=exchange
     )
     state.structural_rank = False
     # The final partition is ordered and contiguous, including after migration.
