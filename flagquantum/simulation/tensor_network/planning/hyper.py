@@ -24,7 +24,6 @@ from concurrent.futures import ProcessPoolExecutor
 from importlib.util import find_spec
 from typing import Any
 
-from .compressed_tree import ContractionTreeCompressed
 from .cost import Objective, get_score_fn
 from .hyper_cmaes import CMAESOptLib as CMAESOptLib
 from .hyper_de import DEOptLib as DEOptLib
@@ -70,6 +69,16 @@ from .registry import (
     register_hyper_function,
 )
 from .tree import ContractionTree
+from .trial import (
+    CompressedReconfTrial,
+    ReconfTrialFn,
+    SimulatedAnnealingTrialFn,
+    SlicedReconfTrialFn,
+    SlicedTrialFn,
+    TrialConvertTree,
+    TrialSetObjective,
+    TrialTreeMulti,
+)
 from .utils import BadTrial
 from .utils import BadTrialError as BadTrialError
 from .utils import get_rng as _get_rng
@@ -110,26 +119,6 @@ def base_trial_fn(
             **kwargs,
         )
     return {"tree": tree}
-
-
-class TrialSetObjective:
-    """Attach the requested default objective to every generated tree."""
-
-    def __init__(self, trial_fn: Any, objective: Any, compressed: bool = False) -> None:
-        self.compressed = compressed
-        self.trial_fn = trial_fn
-        self.objective = objective
-
-    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        trial: dict[str, Any] = self.trial_fn(*args, **kwargs)
-        tree = trial["tree"]
-        if self.compressed and not isinstance(tree, ContractionTreeCompressed):
-            tree.__class__ = ContractionTreeCompressed
-        elif not self.compressed and isinstance(tree, ContractionTreeCompressed):
-            # Exact plans may borrow an ordering but must budget unsqueezed tensors.
-            trial["tree"].__class__ = ContractionTree
-        trial["tree"].set_default_objective(self.objective)
-        return trial
 
 
 class ComputeScore:
@@ -190,81 +179,6 @@ class ComputeScore:
             }
 
         trial["time"] = time.time() - start
-        return trial
-
-
-def _stats_dict(stats: Any) -> dict[str, int]:
-    if isinstance(stats, Mapping):
-        return dict(stats)
-    return {
-        "flops": stats.flops,
-        "write": stats.write,
-        "size": stats.size,
-    }
-
-
-class _RefinedTrial:
-    """Preserve pre-refinement counters and score the transformed tree."""
-
-    def __init__(self, fn: Any, stage: str, options: Mapping[str, Any]) -> None:
-        self.fn = fn
-        self.stage = stage
-        self.options = dict(options)
-
-    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        trial: dict[str, Any] = self.fn(*args, **kwargs)
-        tree = trial["tree"]
-        for key, value in _stats_dict(tree.contract_stats()).items():
-            trial.setdefault("original_" + key, value)
-        if self.stage == "anneal":
-            tree.simulated_anneal_(**self.options)
-        elif self.stage == "window":
-            tree.windowed_reconfigure_(**self.options)
-        elif self.stage == "slice":
-            tree.slice_(**self.options)
-        else:
-            if self.options.get("forested", False):
-                tree.subtree_reconfigure_forest_(
-                    **{k: v for k, v in self.options.items() if k != "forested"}
-                )
-            else:
-                tree.subtree_reconfigure_(**self.options)
-            tree.already_optimized.clear()
-        trial.update(_stats_dict(tree.contract_stats()))
-        return trial
-
-
-class _SlicedReconfTrialFn:
-    """Apply sliced-and-reconfigured refinement to each native trial."""
-
-    def __init__(
-        self,
-        trial_fn: Any,
-        forested: bool = False,
-        parallel: Any = False,
-        **opts: Any,
-    ) -> None:
-        self.forested = forested
-        if forested:
-            opts["parallel"] = parallel
-        elif parallel:
-            raise ValueError("parallel requires forested slicing")
-        self.trial_fn = trial_fn
-        self.opts = opts
-
-    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        trial: dict[str, Any] = self.trial_fn(*args, **kwargs)
-        tree = trial["tree"]
-        stats = _stats_dict(tree.contract_stats())
-        trial.setdefault("original_flops", stats["flops"])
-        trial.setdefault("original_write", stats["write"])
-        trial.setdefault("original_size", stats["size"])
-        if self.forested:
-            tree.slice_and_reconfigure_forest_(**self.opts)
-        else:
-            tree.slice_and_reconfigure_(**self.opts)
-        tree.already_optimized.clear()
-        trial.update(_stats_dict(tree.contract_stats()))
         return trial
 
 
@@ -499,20 +413,24 @@ class HyperOptimizer(TrialTables, PathOptimizer):
             base_trial_fn, self.objective, self.compressed
         )
         if self.simulated_annealing_opts is not None:
-            trial_fn = _RefinedTrial(trial_fn, "anneal", self.simulated_annealing_opts)
+            trial_fn = SimulatedAnnealingTrialFn(
+                trial_fn, **self.simulated_annealing_opts
+            )
         if self.slicing_opts:
-            trial_fn = _RefinedTrial(trial_fn, "slice", self.slicing_opts)
+            trial_fn = SlicedTrialFn(trial_fn, **self.slicing_opts)
         if self.slicing_reconf_opts:
             slicing = dict(self.slicing_reconf_opts)
             if slicing.get("forested"):
                 slicing.setdefault("parallel", should_nest(self._pool))
-            trial_fn = _SlicedReconfTrialFn(trial_fn, **slicing)
+            trial_fn = SlicedReconfTrialFn(trial_fn, **slicing)
         if self.reconf_opts is not None:
             reconf = dict(self.reconf_opts)
             if reconf.get("forested"):
                 reconf.setdefault("parallel", should_nest(self._pool))
-            trial_fn = _RefinedTrial(
-                trial_fn, "window" if self.compressed else "subtree", reconf
+            trial_fn = (
+                CompressedReconfTrial(trial_fn, **reconf)
+                if self.compressed
+                else ReconfTrialFn(trial_fn, **reconf)
             )
         trial_fn = ComputeScore(
             trial_fn,
@@ -829,6 +747,13 @@ __all__ = [
     "RandomSampler",
     "RandomSpace",
     "TrialSetObjective",
+    "TrialConvertTree",
+    "TrialTreeMulti",
+    "SlicedTrialFn",
+    "SimulatedAnnealingTrialFn",
+    "ReconfTrialFn",
+    "SlicedReconfTrialFn",
+    "CompressedReconfTrial",
     "base_trial_fn",
     "get_hyper_constants",
     "get_hyper_space",

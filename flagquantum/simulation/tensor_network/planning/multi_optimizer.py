@@ -12,34 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 from .hyper import ComputeScore, HyperOptimizer
-from .multi import ContractionTreeMulti
 from .multi_cost import MultiObjective, MultiObjectiveUniform
-
-
-class _MultiTrial:
-    def __init__(self, fn: Any, labels: Any, objective: MultiObjective) -> None:
-        self.fn = fn
-        self.labels = labels
-        self.objective = objective
-
-    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        trial: dict[str, Any] = self.fn(*args, **kwargs)
-        tree = trial["tree"]
-        if tree.sliced_inds:
-            raise ValueError(
-                "Configuration variables and additional slicing cannot be combined"
-            )
-        trial["tree"] = ContractionTreeMulti.from_path(
-            tree.inputs,
-            tree.output,
-            tree.size_dict,
-            path=tree.get_path(),
-            sliced_inds=self.labels,
-            objective=self.objective,
-        )
-        for name in ("write", "size", "flops"):
-            trial.pop(name, None)
-        return trial
+from .trial import TrialTreeMulti
 
 
 class HyperMultiOptimizer(HyperOptimizer):
@@ -74,5 +48,7 @@ class HyperMultiOptimizer(HyperOptimizer):
         if not set(self.varmults).issubset(ix for term in inputs for ix in term):
             raise ValueError("Unknown configuration variable")
         fn, args = super().setup(inputs, output, size_dict)
-        fn.fn = _MultiTrial(fn.fn, self.varmults, self.objective)
+        fn.fn = TrialTreeMulti(
+            fn.fn, self.varmults, self.numconfigs, objective=self.objective
+        )
         return fn, args

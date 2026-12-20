@@ -16,14 +16,7 @@ from typing import Any
 from .cost import ContractionCosts, get_slice_objective
 from .plot import plot_slicings, plot_slicings_alt
 from .tree_meta import TreeState
-
-
-def _get_rng(seed: Any = None) -> Any:
-    if seed is None or seed is random:
-        return random
-    if isinstance(seed, random.Random):
-        return seed
-    return random.Random(seed)
+from .utils import get_rng
 
 
 class SliceFinder:
@@ -78,7 +71,7 @@ class SliceFinder:
             frozenset(): self.cost0
         }
         self.temperature = temperature
-        self.rng = _get_rng(seed)
+        self.rng = get_rng(seed)
         self.target_size = target_size
         self.target_overhead = target_overhead
         self.target_slices = target_slices
