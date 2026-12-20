@@ -1,0 +1,229 @@
+"""Stateful random-greedy contraction planning derived from cotengra 0.8.3.
+
+Derived from ``cotengra/pathfinders/path_basic.py`` in cotengra 0.8.3,
+Copyright (c) 2018-2025 Johnnie Gray and contributors, licensed under
+Apache-2.0. Modifications: reduced to the CPU planning surface, fixed to the
+pure-Python serial implementation, adapted to FlagQuantum's package layout and
+type annotations, and kept free of tensor execution dependencies. See
+``docs/reference/UPSTREAM_SOFTWARE.md``.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Hashable, Mapping, Sequence
+from typing import Any
+
+from .greedy import (
+    DEFAULT_MAX_NEIGHBORS,
+    ContractionProcessor,
+    ssa_to_linear,
+)
+from .tree import ContractionTree
+
+
+def _get_rng(seed: int | random.Random | None = None) -> Any:
+    if seed is None or seed is random or isinstance(seed, random.Random):
+        return random if seed is None else seed
+    return random.Random(seed)
+
+
+def optimize_random_greedy_track_flops(
+    inputs: Sequence[Sequence[Hashable]],
+    output: Sequence[Hashable],
+    size_dict: Mapping[Hashable, int],
+    ntrials: int = 1,
+    costmod: float | Sequence[float] = (0.1, 4.0),
+    temperature: float | Sequence[float] = (0.001, 1.0),
+    seed: int | random.Random | None = None,
+    max_neighbors: int = DEFAULT_MAX_NEIGHBORS,
+    simplify: bool = True,
+    use_ssa: bool = False,
+):
+    """Run random greedy trials and return the best path and ``log10(flops)``.
+
+    Random draws, early flop-limit stopping, and tie breaking match
+    cotengra 0.8.3's pure-Python reference implementation exactly.
+    """
+
+    rng = _get_rng(seed)
+    best_path = None
+    best_flops = float("inf")
+
+    cp0 = ContractionProcessor(
+        inputs,
+        output,
+        size_dict,
+        track_flops=True,
+    )
+    if simplify:
+        cp0.simplify()
+
+    if isinstance(costmod, float):
+
+        def next_costmod() -> float:
+            return costmod
+
+    else:
+
+        def next_costmod() -> float:
+            return rng.uniform(*costmod)
+
+    if isinstance(temperature, float):
+
+        def next_temperature() -> float:
+            return temperature
+
+    else:
+        logtempmin, logtempmax = map(math.log, temperature)
+
+        def next_temperature() -> float:
+            return math.exp(rng.uniform(logtempmin, logtempmax))
+
+    for _ in range(ntrials):
+        cp = cp0.copy()
+        success = cp.optimize_greedy(
+            costmod=next_costmod(),
+            temperature=next_temperature(),
+            max_neighbors=max_neighbors,
+            seed=rng,
+        )
+        if not success:
+            continue
+
+        cp.optimize_remaining_by_size()
+
+        if cp.flops < best_flops:
+            best_path = cp.ssa_path
+            best_flops = cp.flops
+            cp0.flops_limit = best_flops
+
+    best_flops = math.log10(best_flops)
+
+    if not use_ssa:
+        best_path = ssa_to_linear(best_path, len(inputs))
+
+    return best_path, best_flops
+
+
+class RandomGreedyOptimizer:
+    """Stateful random-greedy optimizer matching cotengra 0.8.3 serial results.
+
+    The optional ``cotengrust`` accelerator and process/thread pools are outside
+    FlagQuantum's native planning scope. ``accel="auto"`` resolves to the
+    pure-Python implementation, while ``parallel="auto"`` remains serial.
+    """
+
+    minimize = "flops"
+
+    def __init__(
+        self,
+        max_repeats: int = 32,
+        costmod: float | Sequence[float] = (0.1, 4.0),
+        temperature: float | Sequence[float] = (0.001, 1.0),
+        max_neighbors: int = DEFAULT_MAX_NEIGHBORS,
+        seed: int | random.Random | None = None,
+        simplify: bool = True,
+        accel: bool | str = False,
+        parallel: bool | str = False,
+    ) -> None:
+        self.max_repeats = max_repeats
+
+        if isinstance(costmod, float):
+            self.costmod = (costmod, costmod)
+        else:
+            self.costmod = tuple(costmod)
+
+        if isinstance(temperature, float):
+            self.temperature = (temperature, temperature)
+        else:
+            self.temperature = tuple(temperature)
+
+        self.max_neighbors = max_neighbors
+        self.simplify = simplify
+        self.rng = _get_rng(seed)
+        self.best_ssa_path = None
+        self.best_flops = float("inf")
+        self.tree: ContractionTree | None = None
+        self._optimize_fn = optimize_random_greedy_track_flops
+
+        if not (accel is False or accel == "auto"):
+            raise ValueError(f"Unrecognized value for `accel`: {accel}.")
+        if not (parallel is False or parallel == "auto"):
+            raise ValueError(
+                "FlagQuantum's native RandomGreedyOptimizer supports only "
+                "serial execution (`parallel=False`)."
+            )
+
+        self._pool = None
+        self._nworkers = 1
+
+    def maybe_update_defaults(self, **kwargs: Any) -> dict[str, Any]:
+        options = {
+            "costmod": self.costmod,
+            "temperature": self.temperature,
+            "simplify": self.simplify,
+            "max_neighbors": self.max_neighbors,
+        }
+        options.update(kwargs)
+        return options
+
+    def ssa_path(
+        self,
+        inputs: Sequence[Sequence[Hashable]],
+        output: Sequence[Hashable],
+        size_dict: Mapping[Hashable, int],
+        **kwargs: Any,
+    ):
+        ssa_path, flops = self._optimize_fn(
+            inputs,
+            output,
+            size_dict,
+            use_ssa=True,
+            ntrials=self.max_repeats,
+            seed=self.rng.randint(0, 2**32 - 1),
+            **self.maybe_update_defaults(**kwargs),
+        )
+
+        if flops < self.best_flops:
+            self.best_ssa_path = ssa_path
+            self.best_flops = flops
+
+        return self.best_ssa_path
+
+    def search(
+        self,
+        inputs: Sequence[Sequence[Hashable]],
+        output: Sequence[Hashable],
+        size_dict: Mapping[Hashable, int],
+        **kwargs: Any,
+    ) -> ContractionTree:
+        ssa_path = self.ssa_path(
+            inputs,
+            output,
+            size_dict,
+            **self.maybe_update_defaults(**kwargs),
+        )
+        self.tree = ContractionTree.from_ssa_path(
+            inputs,
+            output,
+            size_dict,
+            ssa_path,
+        )
+        return self.tree
+
+    def __call__(
+        self,
+        inputs: Sequence[Sequence[Hashable]],
+        output: Sequence[Hashable],
+        size_dict: Mapping[Hashable, int],
+        **kwargs: Any,
+    ):
+        ssa_path = self.ssa_path(
+            inputs,
+            output,
+            size_dict,
+            **self.maybe_update_defaults(**kwargs),
+        )
+        return ssa_to_linear(ssa_path)

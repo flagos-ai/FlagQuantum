@@ -1,0 +1,967 @@
+"""Hyper-optimized greedy planning derived from cotengra 0.8.3.
+
+Derived from ``cotengra/hyperoptimizers/hyper.py``,
+``cotengra/hyperoptimizers/hyper_random.py``, and
+``cotengra/pathfinders/path_greedy.py`` in cotengra 0.8.3,
+Copyright (c) 2018-2025 Johnnie Gray and contributors, licensed under
+Apache-2.0. Modifications: reduced to the CPU-only, serial, pure-Python
+``greedy``/``random-greedy`` hyper-optimizer surface, adapted to
+FlagQuantum's package layout and type annotations, and given explicit
+unsupported-option errors. See ``docs/reference/UPSTREAM_SOFTWARE.md``.
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+import random
+import re
+import time
+import warnings
+from collections.abc import Hashable, Mapping, Sequence
+from typing import Any
+
+from .cost import Objective, get_score_fn
+from .greedy import optimize_greedy
+from .tree import ContractionTree
+
+
+class BadTrial(Exception):
+    """Signal that a sampled trial contraction tree should be discarded."""
+
+
+def _get_rng(seed: int | random.Random | None = None) -> Any:
+    if seed is None or seed is random or isinstance(seed, random.Random):
+        return random if seed is None else seed
+    return random.Random(seed)
+
+
+def jitter(x: int | float, strength: float, rng: Any) -> float:
+    return x * (1 + strength * rng.expovariate(1.0))
+
+
+def jitter_dict(
+    size_dict: Mapping[Hashable, int | float],
+    strength: float,
+    seed: int | random.Random | None = None,
+) -> dict[Hashable, float]:
+    rng = _get_rng(seed)
+    return {
+        label: jitter(size, strength, rng)
+        for label, size in size_dict.items()
+    }
+
+
+def sample_bool(rng: Any) -> bool:
+    return rng.choice([False, True])
+
+
+def sample_int(rng: Any, low: int, high: int) -> int:
+    return rng.randint(low, high)
+
+
+def sample_option(rng: Any, options: Sequence[Any]) -> Any:
+    return rng.choice(options)
+
+
+def sample_uniform(rng: Any, low: float, high: float) -> float:
+    return rng.uniform(low, high)
+
+
+def sample_loguniform(rng: Any, low: float, high: float) -> float:
+    return 2 ** rng.uniform(math.log2(low), math.log2(high))
+
+
+class RandomSpace:
+    """Independent uniform sampler over one cotengra hyper-parameter space."""
+
+    def __init__(
+        self,
+        space: Mapping[str, Mapping[str, Any]],
+        seed: int | random.Random | None = None,
+    ) -> None:
+        self.rng = _get_rng(seed)
+        self._samplers: dict[str, Any] = {}
+
+        for key, param in space.items():
+            if param["type"] == "BOOL":
+                self._samplers[key] = sample_bool
+            elif param["type"] == "INT":
+                self._samplers[key] = functools.partial(
+                    sample_int,
+                    low=param["min"],
+                    high=param["max"],
+                )
+            elif param["type"] == "STRING":
+                self._samplers[key] = functools.partial(
+                    sample_option,
+                    options=param["options"],
+                )
+            elif param["type"] == "FLOAT":
+                self._samplers[key] = functools.partial(
+                    sample_uniform,
+                    low=param["min"],
+                    high=param["max"],
+                )
+            elif param["type"] == "FLOAT_EXP":
+                self._samplers[key] = functools.partial(
+                    sample_loguniform,
+                    low=param["min"],
+                    high=param["max"],
+                )
+            else:
+                raise ValueError(f"Didn't understand space {param}.")
+
+    def sample(self) -> dict[str, Any]:
+        return {
+            key: sampler(self.rng)
+            for key, sampler in self._samplers.items()
+        }
+
+
+class LHSRandomSpace:
+    """Latin-hypercube warm-up sampler matching cotengra's draw order."""
+
+    def __init__(
+        self,
+        space: Mapping[str, Mapping[str, Any]],
+        n: int,
+        seed: int | random.Random | None = None,
+    ) -> None:
+        self.rng = _get_rng(seed)
+        self._n = n
+        self._params = list(space.items())
+        self._fallback = RandomSpace(space, seed=self.rng)
+
+        columns: dict[str, list[Any]] = {}
+        for key, param in self._params:
+            param_type = param["type"]
+            if param_type == "FLOAT":
+                columns[key] = self._stratify_float(
+                    n,
+                    param["min"],
+                    param["max"],
+                )
+            elif param_type == "FLOAT_EXP":
+                log_low = math.log2(param["min"])
+                log_high = math.log2(param["max"])
+                log_values = self._stratify_float(n, log_low, log_high)
+                columns[key] = [2**value for value in log_values]
+            elif param_type == "INT":
+                columns[key] = self._stratify_int(
+                    n,
+                    param["min"],
+                    param["max"],
+                )
+            elif param_type == "STRING":
+                columns[key] = self._stratify_categorical(
+                    n,
+                    param["options"],
+                )
+            elif param_type == "BOOL":
+                columns[key] = self._stratify_categorical(
+                    n,
+                    [False, True],
+                )
+            else:
+                raise ValueError(f"Didn't understand space {param}.")
+
+        self._samples = [
+            {key: columns[key][index] for key in columns}
+            for index in range(n)
+        ]
+        self.rng.shuffle(self._samples)
+
+    def _stratify_float(
+        self,
+        n: int,
+        low: float,
+        high: float,
+    ) -> list[float]:
+        values = []
+        for index in range(n):
+            stratum_low = low + (high - low) * index / n
+            stratum_high = low + (high - low) * (index + 1) / n
+            values.append(self.rng.uniform(stratum_low, stratum_high))
+        self.rng.shuffle(values)
+        return values
+
+    def _stratify_int(
+        self,
+        n: int,
+        low: int,
+        high: int,
+    ) -> list[int]:
+        values = []
+        float_low = float(low)
+        float_high = float(high + 1)
+        for index in range(n):
+            stratum_low = float_low + (float_high - float_low) * index / n
+            stratum_high = (
+                float_low + (float_high - float_low) * (index + 1) / n
+            )
+            value = int(self.rng.uniform(stratum_low, stratum_high))
+            values.append(min(value, high))
+        self.rng.shuffle(values)
+        return values
+
+    def _stratify_categorical(
+        self,
+        n: int,
+        options: Sequence[Any],
+    ) -> list[Any]:
+        option_count = len(options)
+        full_cycles = (n // option_count) + 1
+        values = list(options) * full_cycles
+        values = values[:n]
+        self.rng.shuffle(values)
+        return values
+
+    def sample(self) -> dict[str, Any]:
+        if self._samples:
+            return self._samples.pop()
+        return self._fallback.sample()
+
+
+class RandomSampler:
+    """Choose a method, then draw its parameters with optional LHS warm-up."""
+
+    def __init__(
+        self,
+        methods: Sequence[str],
+        spaces: Mapping[str, Mapping[str, Mapping[str, Any]]],
+        n_samples: int | None = None,
+        seed: int | random.Random | None = None,
+    ) -> None:
+        self.rng = _get_rng(seed)
+        self._rmethods = tuple(methods)
+        if n_samples is not None and n_samples > 0:
+            self._rspaces = {
+                method: LHSRandomSpace(
+                    spaces[method],
+                    n_samples,
+                    self.rng,
+                )
+                for method in methods
+            }
+        else:
+            self._rspaces = {
+                method: RandomSpace(spaces[method], self.rng)
+                for method in methods
+            }
+
+    def ask(self) -> tuple[str, dict[str, Any]]:
+        method = self.rng.choice(self._rmethods)
+        params = self._rspaces[method].sample()
+        return method, params
+
+
+class HyperOptLib:
+    """Base interface for native hyper-optimization drivers."""
+
+    def setup(
+        self,
+        methods: Sequence[str],
+        space: Mapping[str, Any],
+        optimizer: HyperOptimizer | None = None,
+        **kwargs: Any,
+    ) -> None:
+        raise NotImplementedError
+
+    def get_setting(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def report_result(
+        self,
+        setting: Mapping[str, Any],
+        trial: Mapping[str, Any],
+        score: float,
+    ) -> None:
+        raise NotImplementedError
+
+    def cleanup(self) -> None:
+        pass
+
+
+class RandomOptLib(HyperOptLib):
+    """Cotengra-compatible random/Latin-hypercube optlib."""
+
+    def setup(
+        self,
+        methods: Sequence[str],
+        space: Mapping[str, Any],
+        optimizer: HyperOptimizer | None = None,
+        lhs: bool = False,
+        seed: int | random.Random | None = None,
+        **kwargs: Any,
+    ) -> None:
+        n_samples = None
+        if lhs:
+            max_repeats = getattr(optimizer, "max_repeats", 128)
+            method_count = max(len(methods), 1)
+            n_samples = max_repeats // method_count
+
+        self.sampler = RandomSampler(
+            methods,
+            space,
+            n_samples=n_samples,
+            seed=seed,
+        )
+
+    def get_setting(self) -> dict[str, Any]:
+        method, params = self.sampler.ask()
+        return {"method": method, "params": params}
+
+    def report_result(
+        self,
+        setting: Mapping[str, Any],
+        trial: Mapping[str, Any],
+        score: float,
+    ) -> None:
+        pass
+
+
+def trial_greedy(
+    inputs: Sequence[Sequence[Hashable]],
+    output: Sequence[Hashable],
+    size_dict: Mapping[Hashable, int],
+    random_strength: float = 0.0,
+    temperature: float = 0.0,
+    costmod: float = 1.0,
+) -> ContractionTree:
+    """Run one cotengra-compatible greedy hyper trial."""
+
+    if random_strength != 0.0:
+        greedy_size_dict: Mapping[Hashable, int | float] = jitter_dict(
+            size_dict,
+            random_strength,
+        )
+    else:
+        greedy_size_dict = size_dict
+
+    ssa_path = optimize_greedy(
+        inputs,
+        output,
+        greedy_size_dict,
+        costmod=costmod,
+        temperature=temperature,
+        use_ssa=True,
+        seed=None,
+    )
+    return ContractionTree.from_ssa_path(
+        inputs,
+        output,
+        size_dict,
+        ssa_path,
+    )
+
+
+_HYPER_SEARCH_SPACE: dict[str, dict[str, dict[str, Any]]] = {
+    "greedy": {
+        "random_strength": {
+            "type": "FLOAT_EXP",
+            "min": 0.001,
+            "max": 1.0,
+        },
+        "temperature": {
+            "type": "FLOAT_EXP",
+            "min": 0.001,
+            "max": 1.0,
+        },
+        "costmod": {
+            "type": "FLOAT",
+            "min": 0.1,
+            "max": 4.0,
+        },
+    },
+    "random-greedy": {
+        "temperature": {
+            "type": "FLOAT_EXP",
+            "min": 0.001,
+            "max": 0.1,
+        },
+        "costmod": {
+            "type": "FLOAT",
+            "min": 0.5,
+            "max": 3.0,
+        },
+    },
+}
+
+_HYPER_CONSTANTS: dict[str, dict[str, Any]] = {
+    "greedy": {},
+    "random-greedy": {"random_strength": 0.0},
+}
+
+_PATH_FNS = {
+    "greedy": trial_greedy,
+    "random-greedy": trial_greedy,
+}
+
+_OPTLIB_DEFAULTS: dict[str, dict[str, Any]] = {
+    "random": {"lhs": True},
+    "random-uniform": {"lhs": False},
+}
+
+_OPTLIB_FNS = {
+    "random": RandomOptLib,
+    "random-uniform": RandomOptLib,
+}
+
+
+def get_hyper_space() -> dict[str, dict[str, dict[str, Any]]]:
+    return _HYPER_SEARCH_SPACE
+
+
+def get_hyper_constants() -> dict[str, dict[str, Any]]:
+    return _HYPER_CONSTANTS
+
+
+def base_trial_fn(
+    inputs: Sequence[Sequence[Hashable]],
+    output: Sequence[Hashable],
+    size_dict: Mapping[Hashable, int],
+    method: str,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    n_inputs = len(inputs)
+    if n_inputs == 1:
+        tree = ContractionTree(inputs, output, size_dict)
+    elif n_inputs == 2:
+        tree = ContractionTree.from_path(
+            inputs,
+            output,
+            size_dict,
+            path=[(0, 1)],
+            autocomplete=False,
+        )
+    else:
+        tree = _PATH_FNS[method](
+            inputs,
+            output,
+            size_dict,
+            **kwargs,
+        )
+    return {"tree": tree}
+
+
+class TrialSetObjective:
+    """Attach the requested default objective to every generated tree."""
+
+    def __init__(self, trial_fn: Any, objective: Any) -> None:
+        self.trial_fn = trial_fn
+        self.objective = objective
+
+    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        trial = self.trial_fn(*args, **kwargs)
+        trial["tree"].set_default_objective(self.objective)
+        return trial
+
+
+class ComputeScore:
+    """Score trials, apply compression/smudge, and normalize failures."""
+
+    def __init__(
+        self,
+        fn: Any,
+        score_fn: Any,
+        score_compression: float = 0.75,
+        score_smudge: float = 1e-6,
+        on_trial_error: str = "warn",
+        seed: int | random.Random | None = 0,
+    ) -> None:
+        self.fn = fn
+        self.score_fn = score_fn
+        self.score_compression = score_compression
+        self.score_smudge = score_smudge
+        self.on_trial_error = {
+            "raise": "raise",
+            "warn": "warn",
+            "ignore": "ignore",
+        }[on_trial_error]
+        self.rng = _get_rng(seed)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        start = time.time()
+        try:
+            trial = self.fn(*args, **kwargs)
+            score = self.score_fn(trial)
+            trial["score"] = score
+            trial["score_optimize"] = (
+                score**self.score_compression
+                + self.rng.gauss(0.0, self.score_smudge)
+            )
+        except BadTrial:
+            trial = {
+                "score": float("inf"),
+                "score_optimize": float("inf"),
+                "flops": float("inf"),
+                "write": float("inf"),
+                "size": float("inf"),
+            }
+        except Exception as error:
+            if self.on_trial_error == "raise":
+                raise error
+            if self.on_trial_error == "warn":
+                warnings.warn(
+                    f"Trial error: {error}. Set `HyperOptimizer` kwarg "
+                    "`on_trial_error='raise'` to raise this error, or "
+                    "`on_trial_error='ignore'` to silence."
+                )
+            trial = {
+                "score": float("inf"),
+                "score_optimize": float("inf"),
+                "flops": float("inf"),
+                "write": float("inf"),
+                "size": float("inf"),
+            }
+
+        trial["time"] = time.time() - start
+        return trial
+
+
+class HyperOptimizer:
+    """Serial pure-Python hyper-optimizer for greedy path drivers.
+
+    The native implementation currently supports only ``greedy`` and
+    ``random-greedy`` with ``random`` or ``random-uniform`` optlibs. Parallel
+    execution, progress bars, refinement stages, and compressed contraction
+    are rejected explicitly instead of being silently downgraded.
+    """
+
+    compressed = False
+    multicontraction = False
+
+    def __init__(
+        self,
+        methods: Sequence[str] | str | None = None,
+        minimize: str | Objective | Any = "flops",
+        max_repeats: int = 128,
+        max_time: float | str | None = None,
+        parallel: Any = "auto",
+        simulated_annealing_opts: Mapping[str, Any] | str | None = "auto",
+        slicing_opts: Mapping[str, Any] | str | None = "auto",
+        slicing_reconf_opts: Mapping[str, Any] | str | None = "auto",
+        reconf_opts: Mapping[str, Any] | str | None = "auto",
+        optlib: str | None = None,
+        optlib_opts: Mapping[str, Any] | None = None,
+        space: Mapping[str, Any] | None = None,
+        score_compression: float = 0.75,
+        on_trial_error: str = "warn",
+        max_training_steps: int | None = None,
+        constants: Mapping[str, Mapping[str, Any]] | None = None,
+        progbar: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        if methods is None:
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer requires explicit "
+                "`methods`; supported methods are 'greedy' and "
+                "'random-greedy'."
+            )
+        if isinstance(methods, str):
+            normalized_methods = [methods]
+        else:
+            normalized_methods = list(methods)
+        if not normalized_methods:
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer requires at least one "
+                "method."
+            )
+        unsupported_methods = [
+            method
+            for method in normalized_methods
+            if method not in _PATH_FNS
+        ]
+        if unsupported_methods:
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer does not support "
+                f"methods {unsupported_methods!r}; supported methods are "
+                "'greedy' and 'random-greedy'."
+            )
+
+        if optlib is None:
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer requires an explicit "
+                "`optlib`; supported values are 'random' and "
+                "'random-uniform'."
+            )
+        if optlib not in _OPTLIB_FNS:
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer does not support "
+                f"optlib {optlib!r}; supported values are 'random' and "
+                "'random-uniform'."
+            )
+        if not (
+            parallel is False
+            or parallel is None
+            or parallel == "auto"
+        ):
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer supports only serial "
+                "execution (`parallel=False` or `parallel='auto'`)."
+            )
+        if progbar:
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer does not support "
+                "`progbar=True`."
+            )
+        refinement_options = {
+            "simulated_annealing_opts": simulated_annealing_opts,
+            "slicing_opts": slicing_opts,
+            "slicing_reconf_opts": slicing_reconf_opts,
+            "reconf_opts": reconf_opts,
+        }
+        enabled_refinements = [
+            name
+            for name, value in refinement_options.items()
+            if value is not None
+        ]
+        if enabled_refinements:
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer does not support "
+                "refinement stages; pass None explicitly for "
+                + ", ".join(f"`{name}`" for name in enabled_refinements)
+                + "."
+            )
+
+        self.max_repeats = max_repeats
+        self._repeats_start = 0
+        self.max_time = max_time
+        self.parallel = parallel
+
+        self.method_choices: list[str] = []
+        self.param_choices: list[dict[str, Any]] = []
+        self.scores: list[float] = []
+        self.times: list[float] = []
+        self.costs_flops: list[int | float] = []
+        self.costs_write: list[int | float] = []
+        self.costs_size: list[int | float] = []
+
+        self.simulated_annealing_opts = None
+        self.slicing_opts = None
+        self.slicing_reconf_opts = None
+        self.reconf_opts = None
+
+        self._methods = normalized_methods
+        if constants is None:
+            self._constants = {
+                method: {} for method in self._methods
+            }
+        else:
+            self._constants = dict(constants)
+
+        for method in self._methods:
+            for key, value in _HYPER_CONSTANTS[method].items():
+                self._constants[method].setdefault(key, value)
+
+        self.minimize = minimize
+        self.score_compression = score_compression
+        self.on_trial_error = on_trial_error
+        self.best_score = float("inf")
+        self.max_training_steps = max_training_steps
+
+        infinity = float("inf")
+        self.best: dict[str, Any] = {
+            "score": infinity,
+            "size": infinity,
+            "flops": infinity,
+        }
+        self.trials_since_best = 0
+
+        if space is None:
+            space = get_hyper_space()
+
+        self._optimizer = _OPTLIB_FNS[optlib]()
+        options = (
+            _OPTLIB_DEFAULTS[optlib]
+            | kwargs
+            | (optlib_opts or {})
+        )
+        self._optimizer.setup(
+            self._methods,
+            space,
+            optimizer=self,
+            **options,
+        )
+        self.progbar = progbar
+
+    @property
+    def minimize(self) -> Any:
+        return self._minimize
+
+    @minimize.setter
+    def minimize(self, minimize: Any) -> None:
+        self._minimize = minimize
+        if callable(minimize):
+            self.objective = minimize
+        else:
+            self.objective = get_score_fn(minimize)
+
+    @property
+    def parallel(self) -> Any:
+        return self._parallel
+
+    @parallel.setter
+    def parallel(self, parallel: Any) -> None:
+        if not (
+            parallel is False
+            or parallel is None
+            or parallel == "auto"
+        ):
+            raise ValueError(
+                "FlagQuantum's native HyperOptimizer supports only serial "
+                "execution (`parallel=False` or `parallel='auto'`)."
+            )
+        self._parallel = parallel
+        self._pool = None
+        self._nworkers = 1
+
+    @property
+    def tree(self) -> ContractionTree:
+        return self.best["tree"]
+
+    @property
+    def path(self):
+        return self.tree.get_path()
+
+    def setup(
+        self,
+        inputs: Sequence[Sequence[Hashable]],
+        output: Sequence[Hashable],
+        size_dict: Mapping[Hashable, int],
+    ) -> tuple[ComputeScore, tuple[Any, Any, Any]]:
+        trial_fn: Any = TrialSetObjective(base_trial_fn, self.objective)
+        trial_fn = ComputeScore(
+            trial_fn,
+            score_fn=self.objective,
+            score_compression=self.score_compression,
+            on_trial_error=self.on_trial_error,
+        )
+        return trial_fn, (inputs, output, size_dict)
+
+    def _maybe_cancel_futures(self) -> None:
+        pass
+
+    def _maybe_report_result(
+        self,
+        setting: Mapping[str, Any],
+        trial: dict[str, Any],
+    ) -> None:
+        score = trial["score"]
+        new_best = score < self.best_score
+        if new_best:
+            self.best_score = score
+
+        should_report = (
+            self.max_training_steps is None
+            or len(self.scores) < self.max_training_steps
+            or new_best
+            or trial["score"] == float("inf")
+        )
+        if should_report:
+            self._optimizer.report_result(
+                setting,
+                trial,
+                trial["score_optimize"],
+            )
+
+        self.method_choices.append(setting["method"])
+        self.param_choices.append(setting["params"])
+        self.costs_flops.append(trial["flops"])
+        self.costs_write.append(trial["write"])
+        self.costs_size.append(trial["size"])
+        self.scores.append(trial["score"])
+        self.times.append(trial["time"])
+
+    def _gen_results(
+        self,
+        repeats: range,
+        trial_fn: ComputeScore,
+        trial_args: tuple[Any, Any, Any],
+    ):
+        for _ in repeats:
+            setting = self._optimizer.get_setting()
+            method = setting["method"]
+            trial_kwargs = {
+                "method": method,
+                **setting["params"],
+                **self._constants[method],
+            }
+            trial = trial_fn(*trial_args, **trial_kwargs)
+            self._maybe_report_result(setting, trial)
+            yield trial
+
+    def _search(
+        self,
+        inputs: Sequence[Sequence[Hashable]],
+        output: Sequence[Hashable],
+        size_dict: Mapping[Hashable, int],
+    ) -> None:
+        if self.max_time is not None:
+            start = time.time()
+            if isinstance(self.max_time, str):
+                match = re.match(r"(rate|equil):(.+)", self.max_time)
+                which, amount = match.groups()
+                if which == "rate":
+                    rate = float(amount)
+
+                    def should_stop() -> bool:
+                        return (time.time() - start) > (
+                            self.best["flops"] / rate
+                        )
+                else:
+                    amount = int(amount)
+
+                    def should_stop() -> bool:
+                        return self.trials_since_best > amount
+            else:
+
+                def should_stop() -> bool:
+                    return (time.time() - start) > self.max_time
+        else:
+
+            def should_stop() -> bool:
+                return False
+
+        trial_fn, trial_args = self.setup(inputs, output, size_dict)
+        start_repeat = self._repeats_start + len(self.scores)
+        stop_repeat = start_repeat + self.max_repeats
+        repeats = range(start_repeat, stop_repeat)
+        trials = self._gen_results(repeats, trial_fn, trial_args)
+
+        for trial in trials:
+            if trial["score"] < self.best["score"]:
+                self.trials_since_best = 0
+                self.best = trial
+                self.best["params"] = dict(self.param_choices[-1])
+                self.best["params"]["method"] = self.method_choices[-1]
+            else:
+                self.trials_since_best += 1
+
+            if should_stop():
+                break
+
+        self._maybe_cancel_futures()
+        self._optimizer.cleanup()
+
+    def search(
+        self,
+        inputs: Sequence[Sequence[Hashable]],
+        output: Sequence[Hashable],
+        size_dict: Mapping[Hashable, int],
+    ) -> ContractionTree:
+        self._search(inputs, output, size_dict)
+        return self.tree
+
+    def get_tree(self) -> ContractionTree:
+        return self.tree
+
+    def __call__(
+        self,
+        inputs: Sequence[Sequence[Hashable]],
+        output: Sequence[Hashable],
+        size_dict: Mapping[Hashable, int],
+        memory_limit: int | None = None,
+    ):
+        self._search(inputs, output, size_dict)
+        return tuple(self.path)
+
+    def get_trials(
+        self,
+        sort: str | None = None,
+    ) -> list[
+        tuple[
+            str,
+            int | float,
+            int | float,
+            int | float,
+            dict[str, Any],
+        ]
+    ]:
+        trials = list(
+            zip(
+                self.method_choices,
+                self.costs_size,
+                self.costs_flops,
+                self.costs_write,
+                self.param_choices,
+            )
+        )
+
+        if sort == "method":
+            trials.sort(key=lambda trial: trial[0])
+        if sort == "combo":
+            trials.sort(
+                key=lambda trial: (
+                    math.log2(trial[1]) / 1e3
+                    + math.log2(trial[2] + 256 * trial[3])
+                )
+            )
+        if sort == "size":
+            trials.sort(
+                key=lambda trial: (
+                    math.log2(trial[1])
+                    + math.log2(trial[2]) / 1e3
+                    + math.log2(trial[3]) / 1e3
+                )
+            )
+        if sort == "flops":
+            trials.sort(
+                key=lambda trial: (
+                    math.log2(trial[1]) / 1e3
+                    + math.log2(trial[2])
+                    + math.log2(trial[3]) / 1e3
+                )
+            )
+        if sort == "write":
+            trials.sort(
+                key=lambda trial: (
+                    math.log2(trial[1]) / 1e3
+                    + math.log2(trial[2]) / 1e3
+                    + math.log2(trial[3])
+                )
+            )
+        return trials
+
+    def print_trials(self, sort: str | None = None) -> None:
+        header = "{:>11} {:>11} {:>11}     {}"
+        print(
+            header.format(
+                "METHOD",
+                "log2[SIZE]",
+                "log10[FLOPS]",
+                "log10[WRITE]",
+                "PARAMS",
+            )
+        )
+        row = "{:>11} {:>11.2f} {:>11.2f} {:>11.2f}    {}"
+        for choice, size, flops, write, params in self.get_trials(sort):
+            print(
+                row.format(
+                    choice,
+                    math.log2(size),
+                    math.log10(flops),
+                    math.log10(write),
+                    params,
+                )
+            )
+
+
+__all__ = [
+    "BadTrial",
+    "ComputeScore",
+    "HyperOptLib",
+    "HyperOptimizer",
+    "LHSRandomSpace",
+    "RandomOptLib",
+    "RandomSampler",
+    "RandomSpace",
+    "TrialSetObjective",
+    "base_trial_fn",
+    "get_hyper_constants",
+    "get_hyper_space",
+    "jitter",
+    "jitter_dict",
+    "trial_greedy",
+]

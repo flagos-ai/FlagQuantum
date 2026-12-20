@@ -1,0 +1,133 @@
+"""Native, Torch-free tensor-network planning core.
+
+Phases 1, 2A, 2B, and 3 mirror cotengra 0.8.3 for pure-Python greedy,
+random-greedy, serial greedy hyper-optimization, optimal dynamic programming,
+tree accounting, slicing, subtree reconfiguration, and slice-and-reconfigure.
+Compressed contraction remains outside this native planning surface.
+"""
+
+from .cost import (
+    ComboObjective,
+    ContractionCosts,
+    ExactObjective,
+    FlopsObjective,
+    LimitObjective,
+    Objective,
+    SizeObjective,
+    WriteObjective,
+    get_score_fn,
+)
+from .graph import ContractionProblem
+from .greedy import (
+    ContractionProcessor,
+    GreedyOptimizer,
+    OptimalOptimizer,
+    get_optimize_optimal,
+    greedy_ssa_path,
+    optimize_greedy,
+    optimize_optimal,
+    parse_minimize_for_optimal,
+)
+from .hyper import (
+    BadTrial,
+    ComputeScore,
+    HyperOptimizer,
+    LHSRandomSpace,
+    RandomOptLib,
+    RandomSampler,
+    RandomSpace,
+    get_hyper_constants,
+    get_hyper_space,
+    trial_greedy,
+)
+from .hypergraph import (
+    HyperGraph,
+    LineGraph,
+    calc_edge_weight,
+    calc_edge_weight_float,
+    calc_node_weight,
+    calc_node_weight_float,
+    dict_affine_renorm,
+    get_hypergraph,
+)
+from .nodeops import (
+    BitSetInt,
+    NodeOpsBitSetInt,
+    NodeOpsFrozenset,
+    NodeOpsSSA,
+    get_nodeops,
+)
+from .planner import ContractionPlan, SlicingConfig, plan_greedy
+from .reconfigure import (
+    AutoOptimizer,
+    estimate_optimal_hardness,
+    find_path,
+)
+from .search import (
+    RandomGreedyOptimizer,
+    optimize_random_greedy_track_flops,
+)
+from .slicing import SliceFinder
+from .tree import (
+    ContractionTree,
+    SliceInfo,
+    TreeStats,
+    get_slice_strides,
+)
+
+__all__ = [
+    "AutoOptimizer",
+    "BadTrial",
+    "BitSetInt",
+    "ComboObjective",
+    "ComputeScore",
+    "ContractionCosts",
+    "ContractionPlan",
+    "ContractionProblem",
+    "ContractionProcessor",
+    "ContractionTree",
+    "ExactObjective",
+    "FlopsObjective",
+    "GreedyOptimizer",
+    "HyperGraph",
+    "HyperOptimizer",
+    "LHSRandomSpace",
+    "LineGraph",
+    "LimitObjective",
+    "NodeOpsBitSetInt",
+    "NodeOpsFrozenset",
+    "NodeOpsSSA",
+    "Objective",
+    "OptimalOptimizer",
+    "RandomOptLib",
+    "RandomGreedyOptimizer",
+    "RandomSampler",
+    "RandomSpace",
+    "SizeObjective",
+    "SliceFinder",
+    "SliceInfo",
+    "SlicingConfig",
+    "TreeStats",
+    "WriteObjective",
+    "calc_edge_weight",
+    "calc_edge_weight_float",
+    "calc_node_weight",
+    "calc_node_weight_float",
+    "dict_affine_renorm",
+    "estimate_optimal_hardness",
+    "find_path",
+    "get_hypergraph",
+    "get_hyper_constants",
+    "get_hyper_space",
+    "get_nodeops",
+    "get_optimize_optimal",
+    "get_score_fn",
+    "get_slice_strides",
+    "greedy_ssa_path",
+    "optimize_greedy",
+    "optimize_optimal",
+    "optimize_random_greedy_track_flops",
+    "parse_minimize_for_optimal",
+    "plan_greedy",
+    "trial_greedy",
+]

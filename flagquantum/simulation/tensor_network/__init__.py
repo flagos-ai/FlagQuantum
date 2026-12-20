@@ -1,21 +1,44 @@
 """Tensor-network simulation interfaces."""
 
-from .entrypoints import (
-    run_tensor_network,
-    tensor_network_amplitude,
-    tensor_network_amplitudes,
-    tensor_network_expectations,
-)
-from .local import (
-    build_shape_only_tensor_network,
-    tensor_network_contraction_peak_bytes,
-)
+from __future__ import annotations
 
-__all__ = (
-    "build_shape_only_tensor_network",
-    "run_tensor_network",
-    "tensor_network_amplitude",
-    "tensor_network_amplitudes",
-    "tensor_network_contraction_peak_bytes",
-    "tensor_network_expectations",
-)
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .entrypoints import (
+        run_tensor_network,
+        tensor_network_amplitude,
+        tensor_network_amplitudes,
+        tensor_network_expectations,
+    )
+    from .local import (
+        build_shape_only_tensor_network,
+        tensor_network_contraction_peak_bytes,
+    )
+
+_EXPORT_MODULES = {
+    "build_shape_only_tensor_network": ".local",
+    "run_tensor_network": ".entrypoints",
+    "tensor_network_amplitude": ".entrypoints",
+    "tensor_network_amplitudes": ".entrypoints",
+    "tensor_network_contraction_peak_bytes": ".local",
+    "tensor_network_expectations": ".entrypoints",
+}
+
+__all__ = tuple(_EXPORT_MODULES)
+
+
+def __getattr__(name: str) -> Any:
+    module_name = _EXPORT_MODULES.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(module_name, __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(
+        {name for name in globals() if name.startswith("_")} | set(__all__)
+    )
