@@ -413,6 +413,13 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         directions=("forward", "backward"),
     ),
     _triton(
+        "FQKI-TRITON-MPS-014-A",
+        "mps.factorization.balanced_jacobi.local",
+        "mps.jacobi",
+        "balanced_jacobi",
+        layouts=("mps_pair_matrix",),
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

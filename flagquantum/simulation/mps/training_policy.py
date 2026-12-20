@@ -24,6 +24,8 @@ def _training_mode(name: str, device: torch.device) -> str | None:
     override = os.getenv(name)
     if override is not None or not _auto_enabled(device):
         return override
+    if name == "FQ_TRITON_MPS_JACOBI":
+        return "1" if find_spec("triton") is not None else None
     if name == "FQ_MPS_TRAINING_ROTATIONS":
         return "triton" if find_spec("triton") is not None else "torch"
     if name == "FQ_MPS_SVD_STREAMS":

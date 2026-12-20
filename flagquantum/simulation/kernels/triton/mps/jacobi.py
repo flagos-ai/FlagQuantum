@@ -1,0 +1,161 @@
+"""Tiny complex balanced MPS splits by parallel one-sided Jacobi rotations."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import torch
+import triton.language as tl
+
+if TYPE_CHECKING:
+    from .._jit import jit
+else:
+    from triton import jit
+
+
+@jit
+def _rotate(
+    real: tl.tensor,
+    imag: tl.tensor,
+    peer: tl.tensor,
+    c: tl.tensor,
+    sr: tl.tensor,
+    si: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor]:
+    pr = tl.gather(real, peer, axis=1)
+    pi = tl.gather(imag, peer, axis=1)
+    return (
+        real * c[None, :] + pr * sr[None, :] - pi * si[None, :],
+        imag * c[None, :] + pi * sr[None, :] + pr * si[None, :],
+    )
+
+
+@jit
+def _jacobi(
+    x: tl.tensor,
+    left: tl.tensor,
+    right: tl.tensor,
+    report: tl.tensor,
+    rows: tl.tensor,
+    cols: tl.tensor,
+    rank: tl.tensor,
+    size: tl.constexpr,
+    sweeps: tl.constexpr,
+) -> None:
+    bond = tl.program_id(0)
+    idx = tl.arange(0, size)
+    i = idx[:, None]
+    j = idx[None, :]
+    off = 2 * ((bond * rows + i) * cols + j)
+    mask = (i < rows) & (j < cols)
+    a = tl.load(x + off, mask, 0.0).to(tl.float64)
+    b = tl.load(x + off + 1, mask, 0.0).to(tl.float64)
+    vr = (i == j).to(tl.float64)
+    vi = tl.zeros((size, size), tl.float64)
+    energy = tl.sum(a * a + b * b, axis=None)
+    peak = tl.full((), 0.0, tl.float64)
+    # In each sweep XOR pairs every column with every other column once.
+    # Once a full sweep performs no rotations, further sweeps are identical.
+    step = 0
+    active = True
+    while (step < sweeps * (size - 1)) & active:
+        other = idx ^ ((step % (size - 1)) + 1)
+        peer = other[None, :] + 0 * i
+        ar = tl.gather(a, peer, axis=1)
+        ai = tl.gather(b, peer, axis=1)
+        diag = tl.sum(a * a + b * b, axis=0)
+        diff = diag - tl.gather(diag, other, axis=0)
+        zr = tl.sum(a * ar + b * ai, axis=0)
+        zi = tl.sum(b * ar - a * ai, axis=0)
+        z2 = zr * zr + zi * zi
+        peak = tl.maximum(
+            tl.where(step % (size - 1) == 0, 0.0, peak), tl.max(z2, axis=0)
+        )
+        # The two columns must choose opposite rotations, even at equal norm.
+        sign = tl.where((diff > 0) | ((diff == 0) & (idx < other)), 1.0, -1.0)
+        den = tl.abs(diff) + tl.sqrt(diff * diff + 4.0 * z2)
+        f = tl.where(
+            z2 > energy * energy * 1e-32, 2.0 * sign / tl.where(den > 0, den, 1.0), 0.0
+        )
+        c = 1.0 / tl.sqrt(1.0 + f * f * z2)
+        sr = f * c * zr
+        si = f * c * zi
+        a, b = _rotate(a, b, peer, c, sr, si)
+        vr, vi = _rotate(vr, vi, peer, c, sr, si)
+        step += 1
+        active = (step % (size - 1) != 0) | (peak > energy * energy * 1e-32)
+    s = tl.sqrt(tl.sum(a * a + b * b, axis=0))
+    # Invalid singular values must never alias destinations in the scatter.
+    recovered = tl.sum(s * s, axis=0)
+    s = tl.where(s < float("inf"), s, 0.0)
+    # Sort destinations without permuting the working matrices.
+    prior = (s[:, None] > s[None, :]) | ((s[:, None] == s[None, :]) & (i < j))
+    pos = tl.sum(prior.to(tl.int32), axis=0)
+    root = tl.sqrt(s)
+    inv = tl.where(root > 0, 1.0 / tl.where(root > 0, root, 1.0), 0.0)
+    lo = 2 * ((bond * rows + i) * rank + pos[None, :])
+    ro = 2 * ((bond * rank + pos[None, :]) * cols + i)
+    keep = pos[None, :] < rank
+    tl.store(left + lo, a * inv[None, :], keep & (i < rows))
+    tl.store(left + lo + 1, b * inv[None, :], keep & (i < rows))
+    tl.store(right + ro, vr * root[None, :], keep & (i < cols))
+    tl.store(right + ro + 1, -vi * root[None, :], keep & (i < cols))
+    last = tl.sum(tl.where(pos == rank - 1, s, 0.0), axis=0)
+    first = tl.sum(tl.where(pos == rank, s, 0.0), axis=0)
+    tail = tl.sum(tl.where(pos >= rank, s * s, 0.0), axis=0)
+    valid = (
+        (energy < float("inf"))
+        & (peak <= energy * energy * 1e-24)
+        & (tl.abs(recovered - energy) <= energy * 1e-11)
+    )
+    # A tie across the cut makes the retained subspace ambiguous.
+    valid = valid & (
+        (rank >= tl.minimum(rows, cols))
+        | (last - first > 1e-7 * tl.sqrt(energy))
+        | (last <= 1e-12 * tl.sqrt(energy))
+    )
+    tl.store(report + 3 * bond, valid.to(tl.float64))
+    tl.store(report + 3 * bond + 1, last - first)
+    tl.store(report + 3 * bond + 2, tail)
+
+
+def balanced_jacobi(
+    x: torch.Tensor, rank: int
+) -> tuple[torch.Tensor, torch.Tensor, float, float] | None:
+    """Return balanced factors, spectral gap and discarded weight, or request fallback."""
+    if (
+        not x.is_cuda
+        or x.dtype != torch.complex64
+        or x.requires_grad
+        or x.ndim != 3
+        or x.shape[0] != 1
+        or not 1 <= rank <= min(8, *x.shape[-2:])
+        or max(x.shape[-2:]) > 16
+    ):
+        return None
+    _, rows, cols = x.shape
+    with torch.cuda.device(x.device):
+        if torch.cuda.is_current_stream_capturing():
+            return None
+        left = x.new_empty((1, rows, rank))
+        right = x.new_empty((1, rank, cols))
+        info = torch.empty(3, device=x.device, dtype=torch.float64)
+        _jacobi[(1,)](
+            torch.view_as_real(x.resolve_conj().contiguous()),
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            info,
+            rows,
+            cols,
+            rank,
+            8 if max(rows, cols) <= 8 else 16,
+            12,
+            num_warps=1,
+        )
+        valid, gap, tail = info.tolist()
+    if not valid:
+        return None
+    return left, right, gap, tail if rank < min(rows, cols) else 0.0
+
+
+__all__ = ["balanced_jacobi"]

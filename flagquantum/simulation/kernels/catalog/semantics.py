@@ -310,6 +310,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "variational_algorithms",
     ),
     _semantic(
+        "FQK-MPS-014",
+        "mps.factorization.balanced_jacobi.local",
+        "mps",
+        "Split a small complex pair into balanced factors by one-sided Jacobi SVD.",
+        "circuit_simulation",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",

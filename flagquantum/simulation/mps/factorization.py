@@ -10,7 +10,7 @@ from torch.profiler import record_function
 from ...errors import CapabilityError
 from .models import MPSConfig, MpsSplitInfo
 from .qr_dispatch import _try_pair_qr
-from .svd_dispatch import _bucket_projection, _svd_validator
+from .svd_dispatch import _bucket_projection, _svd_validator, _try_jacobi
 from .svd_streams import _streamed_svd
 
 _TRUNCATED_GRADIENT_REFUSAL = (
@@ -294,6 +294,23 @@ def _split_pair_matrix(
         config.max_bond is None or int(config.max_bond) >= full_rank
     )
     balanced = balanced and not matrix.requires_grad and config.cutoff == 0
+    if balanced and (split := _try_jacobi(matrix, config)) is not None:
+        left, right, gap, weight = split
+        kept = left.shape[-1]
+        details: MpsSplitInfo = {
+            "method": "svd",
+            "rank": kept,
+            "original_rank": full_rank,
+            "discarded_weight": weight,
+            "gradient_method": "none",
+        }
+        if kept < full_rank:
+            details["singular_value_gap"] = gap
+        return (
+            left.reshape(1, left_dim, 2, kept),
+            right.reshape(1, kept, 2, right_dim),
+            details,
+        )
     if exact_split and not balanced:
         with record_function("flagquantum::mps::qr"):
             if matrix.requires_grad:

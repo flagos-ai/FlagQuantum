@@ -17,11 +17,55 @@ from ..kernels.dispatch import (
     _select_cataloged_kernel,
 )
 from .models import MPSConfig
-from .training_policy import _projection_mode
+from .training_policy import _projection_mode, _training_mode
 
 _Stats = Callable[
     [torch.Tensor, torch.Tensor, torch.Tensor, int, float], list[list[float]]
 ]
+
+
+_BalancedSplit = tuple[torch.Tensor, torch.Tensor, float, float]
+_Jacobi = Callable[[torch.Tensor, int], _BalancedSplit | None]
+
+
+@lru_cache(maxsize=1)
+def _jacobi_launcher() -> _Jacobi:
+    request = KernelRequest(
+        semantic_id="mps.factorization.balanced_jacobi.local",
+        device="cuda",
+        dtype="complex64",
+        layout="mps_pair_matrix",
+        direction="forward",
+        addressing=("local",),
+        providers=("triton",),
+    )
+    implementation = _require_cataloged_kernel(
+        match_kernel_implementations(request),
+        implementation_id="FQKI-TRITON-MPS-014-A",
+        description="MPS balanced Jacobi split",
+    )
+    return cast(_Jacobi, _load_cataloged_kernel(implementation))
+
+
+def _try_jacobi(matrix: torch.Tensor, config: MPSConfig) -> _BalancedSplit | None:
+    if (
+        not matrix.is_cuda
+        or matrix.dtype != torch.complex64
+        or matrix.requires_grad
+        or torch.is_grad_enabled()
+        or matrix.ndim != 3
+        or matrix.shape[0] != 1
+        or config.svd_driver != "gesvd"
+        or config.cutoff != 0
+        or config.max_bond is None
+        or not 1 <= config.max_bond <= 8
+        or max(matrix.shape[-2:]) > 16
+        or not matrix.numel()
+        or _training_mode("FQ_TRITON_MPS_JACOBI", matrix.device) != "1"
+    ):
+        return None
+    with torch.profiler.record_function("flagquantum::mps::balanced_jacobi"):
+        return _jacobi_launcher()(matrix, min(config.max_bond, *matrix.shape[-2:]))
 
 
 @lru_cache(maxsize=1)

@@ -1702,7 +1702,7 @@ fits the cap. When it succeeds that same one-sided route is retained.
 
 In balanced no-gradient forward execution, complex64 CPU and CUDA splits
 with a bond cap of at most eight and matrix dimensions at most 16 use
-complex128 inside the SVD. Factors return to the input precision before
+complex128 inside the SVD. On the library path, factors return to the input precision before
 validation, truncation and square-root scaling. This includes untruncated
 intermediate splits on a capped trajectory. The solver fallback uses the
 same precision. The input gates, contraction and stored sites stay at the
@@ -1711,3 +1711,15 @@ promotion when comparing with a complex64 cuTensorNet run. On the same
 short-bond balanced route, internal SWAPs exchange the physical axes before
 the split, avoiding the dense permutation gate. Neither operation removes a
 routing split or changes the configured cap.
+
+For single-sample matrices in this window with the default
+`gesvd` driver and zero cutoff, `FQ_MPS_AUTO=1`
+on A800 selects a one-warp Triton Jacobi solver when Triton is installed.
+Set `FQ_TRITON_MPS_JACOBI=0` to disable it or `=1` to request it explicitly
+on compatible CUDA devices. Graph capture, gradient tracking and batched
+samples bypass this solver. The kernel uses FP64 real and imaginary parts
+through rotation, truncation and square-root scaling, then writes complex64
+sites. It checks the last sweep's off-diagonal residual and conservation of
+squared Frobenius norm. Invalid results or ambiguous nonzero singular values
+at the truncation boundary request the library solver. Reading the gap,
+weight and validity flag synchronizes the device stream once per split.
