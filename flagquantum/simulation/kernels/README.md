@@ -1697,3 +1697,17 @@ at floor((left + right) / 2) and restores the original wire order. Each
 intermediate swap can incur truncation, so this can change approximate
 outputs. The automatic planner first tries to prove that one-sided routing
 fits the cap. When it succeeds that same one-sided route is retained.
+
+#### Short-bond numerical policy
+
+In balanced no-gradient forward execution, complex64 CPU and CUDA splits
+with a bond cap of at most eight and matrix dimensions at most 16 use
+complex128 inside the SVD. Factors return to the input precision before
+validation, truncation and square-root scaling. This includes untruncated
+intermediate splits on a capped trajectory. The solver fallback uses the
+same precision. The input gates, contraction and stored sites stay at the
+configured precision. Benchmark reports should disclose this internal
+promotion when comparing with a complex64 cuTensorNet run. On the same
+short-bond balanced route, internal SWAPs exchange the physical axes before
+the split, avoiding the dense permutation gate. Neither operation removes a
+routing split or changes the configured cap.

@@ -1289,7 +1289,22 @@ class MPSState(MPSPlanningMixin):
             self.apply_swap(qubit)
 
     def apply_swap(self, left_qubit: int) -> None:
-        self.apply_two(self._fixed_gate_matrix("swap"), left_qubit)
+        if (
+            self.config.max_bond is not None
+            and self.config.max_bond <= 8
+            and _balanced_forward(self.config, self._cap_may_bind)
+        ):
+            # SWAP only exchanges the two physical axes. Keep the same
+            # per-bond factorization and truncation record as a dense gate.
+            self._validate_qubit(int(left_qubit))
+            self._validate_qubit(int(left_qubit) + 1)
+            left, right = self.tensors[left_qubit : left_qubit + 2]
+            theta = torch.bmm(left.flatten(1, 2), right.flatten(2))
+            theta = theta.reshape(self.bsz, left.shape[1], 2, 2, right.shape[3])
+            self.eager_two_site_regions += 1
+            self._split_pair(theta.transpose(2, 3), left_qubit)
+        else:
+            self.apply_two(self._fixed_gate_matrix("swap"), left_qubit)
         self.local_swap_count += 1
 
     def _split_preserves_center(self, left_qubit: int) -> bool:

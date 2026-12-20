@@ -104,20 +104,25 @@ def _cuda_svd(
     *,
     driver: str | None,
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
+    promote: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Run the requested CUDA SVD driver with a correctness-preserving fallback."""
     is_cuda = _is_cuda_tensor(matrix)
     requested = driver if is_cuda else None
 
     try:
-        return _checked_svd(matrix, driver=requested, validate=validate)
+        return _checked_svd(
+            matrix, driver=requested, validate=validate, promote=promote
+        )
     except RuntimeError as requested_error:
         _SVD_FALLBACK_STATS["requested_driver_failures"] += 1
         if not is_cuda:
             raise
         if requested not in (None, "gesvd"):
             try:
-                result = _checked_svd(matrix, driver="gesvd", validate=validate)
+                result = _checked_svd(
+                    matrix, driver="gesvd", validate=validate, promote=promote
+                )
                 _SVD_FALLBACK_STATS["gesvd_driver_fallbacks"] += 1
                 return result
             except RuntimeError:
@@ -128,7 +133,7 @@ def _cuda_svd(
         outputs = []
         try:
             for item in flattened:
-                outputs.append(_checked_svd(item, driver="gesvd"))
+                outputs.append(_checked_svd(item, driver="gesvd", promote=promote))
         except RuntimeError as isolated_error:
             raise RuntimeError(
                 "MPS strict SVD failed for batched and isolated CUDA gesvd; "
@@ -151,11 +156,21 @@ def _checked_svd(
     *,
     driver: str | None,
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
+    promote: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    factors = _streamed_svd(matrix, driver)
+    # Promote only the small solve. Check the factors after conversion to
+    # the storage dtype, including on isolated solver retries.
+    source = matrix.to(torch.complex128) if promote else matrix
+    factors = _streamed_svd(source, driver)
     if factors is None:
-        factors = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
+        factors = torch.linalg.svd(source, full_matrices=False, driver=driver)
     u, singular, vh = factors
+    if promote:
+        u, singular, vh = (
+            u.to(matrix.dtype),
+            singular.to(matrix.real.dtype),
+            vh.to(matrix.dtype),
+        )
     result = (u, singular, vh)
     if validate is not None:
         finite = validate(u, singular, vh)
@@ -239,6 +254,21 @@ def _pair_qr(
     return q, r
 
 
+def _promote_balanced_svd(
+    matrix: torch.Tensor, config: MPSConfig, balanced: bool
+) -> bool:
+    """Use higher precision throughout short-bond truncated trajectories."""
+    return (
+        balanced
+        and not torch.is_grad_enabled()
+        and matrix.dtype == torch.complex64
+        and matrix.device.type in {"cpu", "cuda"}
+        and config.max_bond is not None
+        and 0 < config.max_bond <= 8
+        and max(matrix.shape[-2:]) <= 16
+    )
+
+
 def _balanced_factors(
     u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor, rank: int
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -292,6 +322,7 @@ def _split_pair_matrix(
             matrix,
             driver=config.svd_driver,
             validate=_svd_validator(matrix, config, statistics),
+            promote=_promote_balanced_svd(matrix, config, balanced),
         )
     original_rank = int(batched_s.shape[-1])
     if statistics:
@@ -436,6 +467,7 @@ def _split_pair_matrix_bucket(
             matrices.detach(),
             driver=(svd_driver or config.svd_driver),
             validate=_svd_validator(matrices, config, statistics),
+            promote=_promote_balanced_svd(matrices, config, balanced),
         )
     if not statistics:
         ranks, gaps, errors = _bucket_truncation(s.detach(), config)
