@@ -462,7 +462,7 @@ steps = plan.device_multistart_path(device=torch.device("cuda:0"), repeats=128, 
 This requires PyTorch with CUDA and Triton. It accepts 1 to 128 nodes and up
 to 256 distinct labels of dimension one or two, with no repeated label within
 a node. Above 32 nodes, search tracks pairs sharing a dimension-two label.
-For connected networks where all dimensions are two, each internal label
+For connected networks where all nontrivial dimensions are two, each internal label
 appears twice and each output appears once, a fused Triton program handles
 each trial. It tracks packed endpoint labels and selects the four lowest
 distinct pair keys without sorting. Other networks use the general PyTorch
@@ -521,3 +521,37 @@ minimum of peak size, estimated cost and total writes and verify the winner
 by replay. Reported elapsed time includes replay and excludes numerical
 contraction. Without the pinned reference, CUDA runs report only fused
 samples. Omit `--cuda` to run only the pinned reference.
+
+### Reuse a device-selected path on a circuit
+
+A size-one output axis, such as the default circuit batch, is omitted from
+the packed binary search masks. Its original labels and dimensions remain
+in the contraction steps and tensors. Other unit axes still require the
+general generator.
+
+```python
+import torch
+from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+from flagquantum.simulation.tensor_network.stages import execute_pair_steps
+
+device = torch.device("cuda:0")
+plan = build_local_tensor_network(circuit, device=device)
+steps = plan.device_multistart_path(device=device, repeats=4096, seed=0)
+state = execute_pair_steps(plan.nodes, plan.output_labels, steps).reshape(plan.bsz, -1)
+```
+
+Run the circuit benchmark with CUDA, Triton and optional cotengra 0.8.3.
+
+```bash
+PYTHONPATH=. python -m benchmarks.runners.tn.benchmark_path_scores --circuits-only --cuda
+```
+
+It constructs 16-qubit circuits for two MaxCut QAOA rounds on a 4 by 4
+lattice and four layers of rotations with butterfly entanglers. It checks
+both full states and one QAOA amplitude against statevector simulation.
+All methods execute the same complex64 tensors with the same pair executor.
+After a correctness pass, 12 synchronized contractions rotate method order.
+The reported peak is incremental PyTorch allocation during execution,
+including the output and excluding input storage, planning and validation.
+Search time is reported separately. The 200 ms searches use seed zero and
+soft deadlines, so the number of completed trials can vary.

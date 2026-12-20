@@ -194,7 +194,9 @@ def test_bond_masks_pack_bits_and_keep_general_routes() -> None:
     assert pack([(1,), (1,), (1,)]) is None
     assert pack([(1,), (1,)], (1,)) is None
     assert pack([(1,), (1, 2)]) is None
-    assert pack([(1,), (1, 0)], (0,)) is None
+    assert pack([(1,), (1, 0)]) is None
+    batched = pack([(1, 0), (1, 0)], (0,))
+    assert batched is not None and batched.tolist() == [[1], [1]]
     assert pack([(1,), (2,)], (1, 2)) is None
 
 

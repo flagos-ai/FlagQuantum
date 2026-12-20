@@ -197,3 +197,20 @@ def test_fused_budget_retains_winner_and_respects_trial_cap() -> None:
     assert capped.steps == plan.device_multistart_path(
         device=device, repeats=2050, seed=7
     )
+
+
+@pytest.mark.parametrize(
+    "name,amplitude", [("qaoa", False), ("qaoa", True), ("butterfly", False)]
+)
+def test_fused_circuit_execution(name: str, amplitude: bool) -> None:
+    from benchmarks.runners.tn.circuit_path_execution import _execute, _workload
+    from flagquantum.simulation.tensor_network.device_search import search_device_trials
+
+    device = torch.device("cuda")
+    plan, expected = _workload(name, amplitude, device)
+    result = search_device_trials(
+        plan.nodes, plan.output_labels, device=device, repeats=1056, seed=0
+    )
+    assert result.trials == 1057
+    actual = _execute(plan, result)
+    torch.testing.assert_close(actual, expected, atol=2e-6, rtol=2e-5)

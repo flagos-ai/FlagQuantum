@@ -51,10 +51,19 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=21)
     parser.add_argument("--cost-bits", type=int, choices=(30, 40))
     parser.add_argument("--cuda", action="store_true")
-    parser.add_argument("--budget-only", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--budget-only", action="store_true")
+    modes.add_argument("--circuits-only", action="store_true")
     args = parser.parse_args()
     if min(args.paths, args.steps, args.repeats) < 1:
         parser.error("paths, steps and repeats must be positive")
+    if args.cuda:
+        from benchmarks.runners.tn.circuit_path_execution import measure_circuits
+    if args.circuits_only:
+        if not args.cuda:
+            parser.error("--circuits-only requires --cuda")
+        print(json.dumps(measure_circuits(), indent=2))
+        return
     if args.budget_only:
         print(json.dumps(measure(cuda=args.cuda), indent=2))
         return
@@ -64,6 +73,7 @@ def main() -> None:
         reports.append(_search_benchmark(min(7, args.repeats), 3, 4, 128))
         reports.append(_search_benchmark(min(3, args.repeats), 8, 8, 32))
         reports.append(measure(cuda=True))
+        reports.extend(measure_circuits())
     print(json.dumps(reports, indent=2))
 
 

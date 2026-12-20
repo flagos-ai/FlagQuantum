@@ -68,6 +68,11 @@ def _bond_masks(
     dims = _label_dims(nodes)
     counts = _label_counts(nodes)
     protected = set(outputs)
+    # A protected unit axis (typically the batch) is never eliminated and
+    # contributes neither to rank in bits nor to connected-pair selection.
+    dims = {
+        label: dim for label, dim in dims.items() if dim != 1 or label not in protected
+    }
     if any(
         dim != 2 or counts[label] != (1 if label in protected else 2)
         for label, dim in dims.items()
@@ -78,6 +83,8 @@ def _bond_masks(
     masks = [[0] * words for _ in nodes]
     for row, node in zip(masks, nodes, strict=True):
         for label in node.labels:
+            if label not in positions:
+                continue
             word, bit = positions[label]
             row[word] |= 1 << bit
     return torch.tensor(masks, dtype=torch.int32, device=edges.device)

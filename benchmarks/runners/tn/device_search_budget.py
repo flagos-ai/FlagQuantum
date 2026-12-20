@@ -20,6 +20,8 @@ from flagquantum.simulation.tensor_network.models import (
 )
 from flagquantum.simulation.tensor_network.path_search import (
     _contract_nodes_greedy,
+    _label_counts,
+    _label_dims,
     _path_score,
 )
 
@@ -52,9 +54,23 @@ def _reference(
     import cotengra as ctg
 
     deadline = time.perf_counter() + seconds
-    terms = tuple(node.labels for node in plan.nodes)
-    dims = {label: 2 for term in terms for label in term}
-    masks = [sum(1 << label for label in term) for term in terms]
+    dims = _label_dims(plan.nodes)
+    counts = _label_counts(plan.nodes)
+    outputs = set(plan.output_labels)
+    for label in plan.output_labels:
+        if dims[label] == 1:
+            del dims[label]
+    if any(
+        dim != 2 or counts[label] != (1 if label in outputs else 2)
+        for label, dim in dims.items()
+    ):
+        raise ValueError("reference scoring requires binary bonds and open legs")
+    terms = tuple(
+        tuple(label for label in node.labels if label in dims) for node in plan.nodes
+    )
+    output = tuple(label for label in plan.output_labels if label in dims)
+    bits = {label: 1 << index for index, label in enumerate(dims)}
+    masks = [sum(bits[label] for label in term) for term in terms]
     rng = random.Random(seed)
     trials = 0
     best = None
@@ -63,7 +79,7 @@ def _reference(
         optimizer = ctg.RandomGreedyOptimizer(
             max_repeats=1, seed=rng.getrandbits(32), parallel=False, accel=False
         )
-        path = optimizer(terms, (), dims)
+        path = optimizer(terms, output, dims)
         live = masks.copy()
         peak = cost = writes = 0
         for i, j in path:
@@ -83,7 +99,9 @@ def _reference(
         if time.perf_counter() >= deadline:
             break
     pairs = [(min(i, j), max(i, j)) for i, j in winner]
-    _, steps = _contract_nodes_greedy(plan.nodes, (), dry_run=True, replay_pairs=pairs)
+    _, steps = _contract_nodes_greedy(
+        plan.nodes, plan.output_labels, dry_run=True, replay_pairs=pairs
+    )
     if _path_score(steps) != best:
         raise RuntimeError("cotengra winner differs from host replay")
     return DeviceSearchResult(steps, trials)
