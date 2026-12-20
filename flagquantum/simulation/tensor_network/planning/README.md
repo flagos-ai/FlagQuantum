@@ -161,9 +161,11 @@ outputs are written under `artifacts/benchmarks/tensor_network/`; use
 The frozen oracle is `cotengra==0.8.3` with `accel=False` and serial,
 pure-Python execution. The native implementation does not reproduce
 cotengra 0.8.3's single-leaf `ContractionTree.slice()` FLOP bookkeeping
-defect: cotengra reports negative FLOPs there, while the native planner
-reports the correct positive count. This exception is isolated in tests and
-does not relax parity for other behavior.
+defect. The native planner reports positive FLOPs on that input. Native
+`BitSetInt` also returns a proper iterator for non-contiguous sets with
+512 or more members. The upstream NumPy branch returns an ndarray directly
+and raises TypeError during iteration. The parity tests record the
+upstream failure separately and check all native member indices.
 
 ## Attribution
 

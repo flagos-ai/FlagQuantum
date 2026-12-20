@@ -12,6 +12,8 @@ from __future__ import annotations
 import collections
 import itertools
 import math
+from collections.abc import Hashable, Iterator
+from typing import Any
 
 from .plot import plot_hypergraph
 from .utils import compute_size_by_dict, prod, unique
@@ -53,7 +55,7 @@ class HyperGraph:
 
     plot = plot_hypergraph
 
-    def __init__(self, inputs, output=None, size_dict=None):
+    def __init__(self, inputs: Any, output: Any = None, size_dict: Any = None) -> None:
         self.inputs = inputs
         self.output = [] if output is None else list(output)
         self.size_dict = {} if size_dict is None else dict(size_dict)
@@ -63,14 +65,14 @@ class HyperGraph:
         else:
             self.nodes = dict(enumerate(map(tuple, inputs)))
 
-        self.edges = {}
+        self.edges: dict[Hashable, tuple[int, ...]] = {}
         for i, term in self.nodes.items():
             for e in term:
                 self.edges[e] = (*self.edges.setdefault(e, ()), i)
 
         self.node_counter = self.num_nodes - 1
 
-    def copy(self):
+    def copy(self) -> HyperGraph:
         """Copy this ``HyperGraph``."""
         new = object.__new__(self.__class__)
         new.inputs = self.inputs
@@ -82,7 +84,9 @@ class HyperGraph:
         return new
 
     @classmethod
-    def from_edges(cls, edges, output=(), size_dict=()):
+    def from_edges(
+        cls, edges: Any, output: Any = (), size_dict: Any = ()
+    ) -> HyperGraph:
         self = cls.__new__(cls)
         self.edges = {}
         for e, e_nodes in edges.items():
@@ -99,55 +103,55 @@ class HyperGraph:
 
         return self
 
-    def get_num_nodes(self):
+    def get_num_nodes(self) -> int:
         return len(self.nodes)
 
     @property
-    def num_nodes(self):
+    def num_nodes(self) -> int:
         return len(self.nodes)
 
-    def get_num_edges(self):
+    def get_num_edges(self) -> int:
         return len(self.edges)
 
     @property
-    def num_edges(self):
+    def num_edges(self) -> int:
         return len(self.edges)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.num_nodes
 
-    def edges_size(self, es):
+    def edges_size(self, es: Any) -> Any:
         """Get the combined, i.e. product, size of all edges in ``es``."""
         return prod(map(self.size_dict.__getitem__, es))
 
-    def bond_size(self, i, j):
+    def bond_size(self, i: int, j: int) -> Any:
         """Get the combined, i.e. product, size of edges shared by nodes ``i``
         and ``j``.
         """
         return self.edges_size(set(self.nodes[i]).intersection(self.nodes[j]))
 
-    def node_size(self, i):
+    def node_size(self, i: int) -> Any:
         """Get the size of the term represented by node ``i``."""
         return self.edges_size(self.nodes[i])
 
-    def neighborhood_size(self, nodes):
+    def neighborhood_size(self, nodes: Any) -> Any:
         """Get the size of nodes in the immediate neighborhood of ``nodes``."""
         neighborhood = {
             nn for n in nodes for e in self.get_node(n) for nn in self.get_edge(e)
         }
         return sum(map(self.node_size, neighborhood))
 
-    def contract_pair_cost(self, i, j):
+    def contract_pair_cost(self, i: int, j: int) -> Any:
         """Get the cost of contracting nodes ``i`` and ``j`` - the product of
         the dimensions of the indices involved.
         """
         return self.edges_size(set(self.get_node(i) + self.get_node(j)))
 
-    def neighborhood_compress_cost(self, chi, nodes):
+    def neighborhood_compress_cost(self, chi: int, nodes: Any) -> Any:
         region_edges = {e for n in nodes for e in self.get_node(n)}
 
         # group edges that are incident to the same set of nodes
-        incidences = {}
+        incidences: dict[frozenset[int], list[Hashable]] = {}
         for e in region_edges:
             if e not in self.output:
                 e_nodes = frozenset(self.get_edge(e))
@@ -177,19 +181,19 @@ class HyperGraph:
 
         return cost
 
-    def total_node_size(self):
+    def total_node_size(self) -> Any:
         """Get the total size of all nodes."""
         return sum(map(self.node_size, self.nodes))
 
-    def output_nodes(self):
+    def output_nodes(self) -> Any:
         """Get the nodes with output indices."""
         return unique(i for e in self.output for i in self.edges[e])
 
-    def neighbors(self, i):
+    def neighbors(self, i: int) -> Any:
         """Get the neighbors of node ``i``."""
         return unique(j for e in self.nodes[i] for j in self.edges[e] if (j != i))
 
-    def neighbor_edges(self, i):
+    def neighbor_edges(self, i: int) -> Any:
         """Get the edges incident to all neighbors of node ``i``, (including
         its own edges).
         """
@@ -197,23 +201,23 @@ class HyperGraph:
             itertools.chain.from_iterable(map(self.get_node, self.neighbors(i)))
         )
 
-    def has_node(self, i):
+    def has_node(self, i: int) -> bool:
         """Does this hypergraph have node ``i``?"""
         return i in self.nodes
 
-    def get_node(self, i):
+    def get_node(self, i: int) -> tuple[Hashable, ...]:
         """Get the edges node ``i`` is incident to."""
         return self.nodes[i]
 
-    def get_edge(self, e):
+    def get_edge(self, e: Hashable) -> tuple[int, ...]:
         """Get the nodes edge ``e`` is incident to."""
         return self.edges[e]
 
-    def has_edge(self, e):
+    def has_edge(self, e: Hashable) -> bool:
         """Does this hypergraph have edge ``e``?"""
         return e in self.edges
 
-    def next_node(self):
+    def next_node(self) -> int:
         """Get the next available node identifier."""
         # always increment to try and generate unique ids
         self.node_counter += 1
@@ -222,7 +226,7 @@ class HyperGraph:
             self.node_counter += 1
         return self.node_counter
 
-    def add_node(self, inds, node=None):
+    def add_node(self, inds: Any, node: int | None = None) -> int:
         """Add a node with ``inds``, and optional identifier ``node``. The
         identifier will be generated if not given and returned.
         """
@@ -238,7 +242,7 @@ class HyperGraph:
                 self.edges[e] = (node,)
         return node
 
-    def remove_node(self, i):
+    def remove_node(self, i: int) -> Any:
         """Remove node ``i`` from this hypergraph."""
         inds = self.nodes.pop(i)
         for e in inds:
@@ -247,13 +251,13 @@ class HyperGraph:
                 del self.edges[e]
         return inds
 
-    def remove_edge(self, e):
+    def remove_edge(self, e: Hashable) -> None:
         """Remove edge ``e`` from this hypergraph."""
         for i in self.edges[e]:
             self.nodes[i] = tuple(d for d in self.nodes[i] if d != e)
         del self.edges[e]
 
-    def contract(self, i, j, node=None):
+    def contract(self, i: int, j: int, node: int | None = None) -> int:
         """Combine node ``i`` and node ``j``."""
         inds_i = self.remove_node(i)
         inds_j = self.remove_node(j)
@@ -265,7 +269,7 @@ class HyperGraph:
         )
         return self.add_node(inds_ij, node=node)
 
-    def compress(self, chi, edges=None):
+    def compress(self, chi: int, edges: Any = None) -> None:
         """'Compress' multiedges, combining their size up to a maximum of
         ``chi``.
         """
@@ -273,7 +277,7 @@ class HyperGraph:
             edges = self.edges
 
         # find edges which are incident to the same set of nodes
-        incidences = collections.defaultdict(list)
+        incidences: dict[frozenset[int], list[Hashable]] = collections.defaultdict(list)
         for e in unique(edges):
             if e not in self.output:
                 nodes = frozenset(self.edges[e])
@@ -288,7 +292,7 @@ class HyperGraph:
                     self.remove_edge(e)
                 self.size_dict[e_keep] = min(new_size, chi)
 
-    def compute_contracted_inds(self, nodes):
+    def compute_contracted_inds(self, nodes: Any) -> Any:
         """Generate the output indices if one were to contract ``nodes``."""
         snodes = set(nodes)
         return unique(
@@ -299,7 +303,7 @@ class HyperGraph:
             if set(self.edges[e]) - snodes or e in self.output
         )
 
-    def candidate_contraction_size(self, i, j, chi=None):
+    def candidate_contraction_size(self, i: int, j: int, chi: int | None = None) -> Any:
         """Get the size of the node created if ``i`` and ``j`` were contracted,
         optionally including the effect of first compressing bonds to size
         ``chi``.
@@ -310,7 +314,7 @@ class HyperGraph:
         if chi is None:
             return self.edges_size(new_es)
 
-        incidences = collections.defaultdict(list)
+        incidences: dict[frozenset[int], list[Hashable]] = collections.defaultdict(list)
         for e in new_es:
             # compressable indices -> those which will not be incident to the
             # exact same set of nodes
@@ -322,8 +326,8 @@ class HyperGraph:
 
     def all_shortest_distances(
         self,
-        nodes=None,
-    ):
+        nodes: Any = None,
+    ) -> Any:
         if nodes is None:
             nodes = set(self.nodes)
         elif not isinstance(nodes, set):
@@ -339,7 +343,7 @@ class HyperGraph:
                 return distances
 
         # build lazily
-        neighbors_map = {}
+        neighbors_map: dict[int, tuple[int, ...]] = {}
 
         n = len(nodes)
         ncomb = n * (n - 1) // 2
@@ -382,8 +386,8 @@ class HyperGraph:
 
     def all_shortest_distances_condensed(
         self,
-        nodes=None,
-    ):
+        nodes: Any = None,
+    ) -> Any:
         if nodes is None:
             nodes = tuple(self.nodes)
         distances = self.all_shortest_distances(nodes=nodes)
@@ -399,7 +403,7 @@ class HyperGraph:
 
         return condensed
 
-    def simple_distance(self, region, p=2):
+    def simple_distance(self, region: Any, p: Any = 2) -> Any:
         """Compute a simple distance metric from nodes in ``region`` to all
         others. Unlike graph distance, relative connectedness is taken into
         account.
@@ -407,7 +411,7 @@ class HyperGraph:
         region = set(region)
         distances = dict.fromkeys(region, 0)
         queue = list(region)
-        surface = collections.defaultdict(lambda: 0)
+        surface: dict[int, int] = collections.defaultdict(int)
 
         for d in itertools.count(1):
             surface.clear()
@@ -428,7 +432,7 @@ class HyperGraph:
 
         return dict_affine_renorm(distances)
 
-    def simple_closeness(self, p=0.75, mu=0.5):
+    def simple_closeness(self, p: Any = 0.75, mu: Any = 0.5) -> Any:
         """Compute a rough hypergraph 'closeness'.
 
         Parameters
@@ -484,7 +488,9 @@ class HyperGraph:
         # finally rescale the values between 0.0 and 1.0
         return dict_affine_renorm(scores)
 
-    def simple_centrality(self, r=None, smoothness=2, **closeness_opts):
+    def simple_centrality(
+        self, r: Any = None, smoothness: Any = 2, **closeness_opts: Any
+    ) -> Any:
         """A simple algorithm for large hypergraph centrality. First we find
         a rough closeness centrality, then relax / smooth this by nodes
         iteratively radiating their centrality to their neighbors.
@@ -529,7 +535,9 @@ class HyperGraph:
 
         return c
 
-    def compute_loops(self, start=None, max_loop_length=None):
+    def compute_loops(
+        self, start: Any = None, max_loop_length: Any = None
+    ) -> Iterator[tuple[int, ...]]:
         """Generate all loops up to a certain length in this hypergraph.
 
         Parameters
@@ -549,9 +557,9 @@ class HyperGraph:
             start = self.nodes
 
         # start paths beginning at every node
-        queue = [(i,) for i in start]
+        queue: list[tuple[int, ...]] = [(i,) for i in start]
         # cache neighbors for speed
-        neighbors = {}
+        neighbors: dict[int, tuple[int, ...]] = {}
 
         seen = set()
         while queue:
@@ -597,7 +605,7 @@ class HyperGraph:
                 ):
                     queue.append(path + (j,))
 
-    def get_laplacian(self):
+    def get_laplacian(self) -> Any:
         """Get the graph Laplacian."""
         import numpy as np
 
@@ -611,7 +619,7 @@ class HyperGraph:
 
         return lp
 
-    def get_resistance_distances(self):
+    def get_resistance_distances(self) -> Any:
         """Get the resistance distance between all nodes of the raw graph."""
         import numpy as np
 
@@ -625,7 +633,7 @@ class HyperGraph:
 
         return lp
 
-    def resistance_centrality(self, rescale=True):
+    def resistance_centrality(self, rescale: Any = True) -> Any:
         """Compute the centrality in terms of the total resistance distance
         to all other nodes.
         """
@@ -635,7 +643,7 @@ class HyperGraph:
             cents = dict_affine_renorm(cents)
         return cents
 
-    def to_networkx(self, as_tree_leaves=None):
+    def to_networkx(self, as_tree_leaves: Any = None) -> Any:
         """Convert to a networkx Graph, with hyperedges represented as nodes.
 
         Parameters
@@ -651,7 +659,7 @@ class HyperGraph:
         graph = nx.Graph(any_hyper=False)
         for ix, nodes in self.edges.items():
             if as_tree_leaves is not None:
-                nodes = [as_tree_leaves(node) for node in nodes]
+                nodes = tuple(as_tree_leaves(node) for node in nodes)
 
             output = ix in self.output
 
@@ -699,10 +707,10 @@ class HyperGraph:
 
     def compute_weights(
         self,
-        weight_edges="const",
-        weight_nodes="const",
-    ):
-        winfo = {}
+        weight_edges: Any = "const",
+        weight_nodes: Any = "const",
+    ) -> dict[str, Any]:
+        winfo: dict[str, Any] = {}
 
         winfo["node_weights"] = tuple(
             calc_node_weight(term, self.size_dict, weight_nodes)
@@ -729,11 +737,16 @@ class HyperGraph:
 
         return winfo
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<HyperGraph(|V|={self.num_nodes}, |E|={self.num_edges})>"
 
 
-def get_hypergraph(inputs, output=None, size_dict=None, accel=False):
+def get_hypergraph(
+    inputs: Any,
+    output: Any = None,
+    size_dict: Any = None,
+    accel: bool | str | None = False,
+) -> HyperGraph:
     """Create a native pure-Python ``HyperGraph``."""
     if accel is True:
         raise NotImplementedError(
@@ -745,7 +758,7 @@ def get_hypergraph(inputs, output=None, size_dict=None, accel=False):
     return HyperGraph(inputs, output, size_dict)
 
 
-def calc_edge_weight(ix, size_dict, scale="log"):
+def calc_edge_weight(ix: Hashable, size_dict: Any, scale: Any = "log") -> int:
     if scale in ("const", None, False):
         return 1
 
@@ -761,7 +774,7 @@ def calc_edge_weight(ix, size_dict, scale="log"):
     return int(w)
 
 
-def calc_edge_weight_float(ix, size_dict, scale="log"):
+def calc_edge_weight_float(ix: Hashable, size_dict: Any, scale: Any = "log") -> Any:
     if scale in ("const", None, False):
         return 1.0
 
@@ -777,11 +790,11 @@ def calc_edge_weight_float(ix, size_dict, scale="log"):
     return w
 
 
-def calc_node_weight(term, size_dict, scale="linear"):
+def calc_node_weight(term: Any, size_dict: Any, scale: Any = "linear") -> int:
     if scale in ("const", None, False):
         return 1
 
-    w = compute_size_by_dict(term, size_dict)
+    w: int | float = compute_size_by_dict(term, size_dict)
 
     # scale up by a thousand so we can add small integer jitter
     if scale == "linear":
@@ -794,16 +807,14 @@ def calc_node_weight(term, size_dict, scale="linear"):
     return int(w)
 
 
-def calc_node_weight_float(term, size_dict, scale="linear"):
+def calc_node_weight_float(term: Any, size_dict: Any, scale: Any = "linear") -> Any:
     if scale in ("const", None, False):
         return 1.0
 
-    w = compute_size_by_dict(term, size_dict)
+    w: int | float = compute_size_by_dict(term, size_dict)
 
     # scale up by a thousand so we can add small integer jitter
-    if scale == "linear":
-        w
-    elif scale == "log":
+    if scale == "log":
         w = math.log2(w)
     elif scale == "exp":
         w = 2**w
@@ -814,7 +825,7 @@ def calc_node_weight_float(term, size_dict, scale="linear"):
 class LineGraph:
     """Very simple line-graph builder and file writer."""
 
-    def __init__(self, inputs, output):
+    def __init__(self, inputs: Any, output: Any) -> None:
         self.inputs = inputs
         self.nodes = tuple(set.union(*inputs))
         self.nodemap = {ix: i for i, ix in enumerate(self.nodes)}
@@ -830,45 +841,34 @@ class LineGraph:
             self.edges.append((self.nodemap[ix1], self.nodemap[ix2]))
         self.number_of_edges = len(self.edges)
 
-    def to_gr_str(self):
+    def to_gr_str(self) -> str:
         ls = [f"p tw {self.number_of_nodes} {self.number_of_edges}"]
         for i, j in self.edges:
             ls.append(f"{i + 1} {j + 1}")
         return "\n".join(ls)
 
-    def to_gr_file(self, fname):
+    def to_gr_file(self, fname: Any) -> None:
         contents = self.to_gr_str()
         with open(fname, "w") as f:
             f.write(contents)
 
-    def to_cnf_str(self):
+    def to_cnf_str(self) -> str:
         ls = [f"p cnf {self.number_of_nodes} {self.number_of_edges}"]
         for i, j in self.edges:
             ls.append(f"{i + 1} {j + 1} 0")
         return "\n".join(ls)
 
-    def to_cnf_file(self, fname):
+    def to_cnf_file(self, fname: Any) -> None:
         contents = self.to_cnf_str()
         with open(fname, "w") as f:
             f.write(contents)
 
 
-if hasattr(int, "bit_count"):
-
-    def popcount(x):
-        return x.bit_count()
-
-else:
-    try:
-        from gmpy2 import popcount
-
-    except ImportError:
-
-        def popcount(x):
-            return bin(x).count("1")
+def popcount(x: int) -> int:
+    return x.bit_count()
 
 
-def dict_affine_renorm(d):
+def dict_affine_renorm(d: Any) -> Any:
     dmax = max(d.values())
     dmin = min(d.values())
     if dmax == dmin:

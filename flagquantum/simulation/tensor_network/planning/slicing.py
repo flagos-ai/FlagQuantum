@@ -18,10 +18,8 @@ from .plot import plot_slicings, plot_slicings_alt
 from .tree_meta import TreeState
 
 
-def _get_rng(seed: int | random.Random | None = None) -> Any:
-    if seed is None:
-        return random
-    if seed is random:
+def _get_rng(seed: Any = None) -> Any:
+    if seed is None or seed is random:
         return random
     if isinstance(seed, random.Random):
         return seed
@@ -113,7 +111,7 @@ class SliceFinder:
 
         else:
 
-            def best_score(item: Any) -> tuple[int | float, int, int]:
+            def best_score(item: Any) -> tuple[int | float, int, int | float]:
                 return (
                     item[1].size,
                     item[1].total_flops,
@@ -194,8 +192,9 @@ class SliceFinder:
                 target_size=target_size,
                 temperature=temperature,
             )
-        return self.best(
+        result: tuple[frozenset[Hashable], ContractionCosts] = self.best(
             target_overhead=target_overhead,
             target_slices=target_slices,
             target_size=target_size,
         )
+        return result

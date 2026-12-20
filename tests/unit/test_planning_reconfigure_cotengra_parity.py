@@ -1264,12 +1264,18 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             except BaseException as error:
                 return ("error", exception_signature(error))
 
-        # cotengra 0.8.3's large-set __iter__ returns an ndarray, which is
-        # iterable but not an iterator. Compare the exact observable outcome.
-        self.assertEqual(
-            iteration_outcome(native_large),
-            iteration_outcome(reference_large),
-        )
+        # Upstream returns an ndarray directly when NumPy is installed.
+        # Preserve the reference observation and require a working iterator.
+        try:
+            import numpy
+        except ImportError:
+            self.assertEqual(iteration_outcome(reference_large), ("ok", missing_one))
+        else:
+            self.assertIsInstance(reference_large.iter_numpy(), numpy.ndarray)
+            status, error = iteration_outcome(reference_large)
+            self.assertEqual((status, error[0]), ("error", "TypeError"))
+            self.assertIn("non-iterator", error[-1])
+        self.assertEqual(iteration_outcome(native_large), ("ok", missing_one))
         self.assertEqual(
             list(native_large.iter_sparse()),
             list(reference_large.iter_sparse()),

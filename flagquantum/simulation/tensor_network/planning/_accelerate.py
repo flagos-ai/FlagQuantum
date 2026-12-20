@@ -39,13 +39,14 @@ def greedy_path(
     if any(type(dim) is not int or dim < 1 for dim in processor.sizes):
         return None
     try:
-        return kernels.greedy_path(
+        result: list[tuple[int, int]] = kernels.greedy_path(
             [processor.nodes.get(i) for i in range(processor.ssa)],
             processor.sizes,
             processor.appearances,
             list(processor.edges),
             max_neighbors,
         )
+        return result
     except OverflowError:
         return None
 
