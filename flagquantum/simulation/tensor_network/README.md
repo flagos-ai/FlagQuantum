@@ -586,3 +586,8 @@ for hashable paths and presets. Pass `cache=False` to rebuild an expression.
 Constant operands are bound outside that cache. Lazy constant folding uses
 autoray. Exponent-stripped expressions bind constants at execution time so
 that zero checks and the separate exponent remain available.
+
+`array_examples` supplies seeded random, tree, regular graph, repeated-index
+and lattice equations. Each `Contraction` contains inputs, output, shapes
+and sizes. Use `.eq`, `.make_arrays()` and `.get_hypergraph()` to reproduce
+a problem. JSON interchange follows the upstream schema for string labels.
