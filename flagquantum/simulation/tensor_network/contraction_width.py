@@ -30,23 +30,10 @@ def _canonical_contraction(
         for label in node.labels:
             counts[label] = counts.get(label, 0) + 1
 
-    label_map = {
-        label: get_symbol(index)
-        for index, label in enumerate(dims)
-    }
-    inputs = tuple(
-        tuple(label_map[label] for label in node.labels)
-        for node in nodes
-    )
-    output = tuple(
-        label_map[label]
-        for label in dims
-        if counts[label] == 1
-    )
-    size_dict = {
-        label_map[label]: dimension
-        for label, dimension in dims.items()
-    }
+    label_map = {label: get_symbol(index) for index, label in enumerate(dims)}
+    inputs = tuple(tuple(label_map[label] for label in node.labels) for node in nodes)
+    output = tuple(label_map[label] for label in dims if counts[label] == 1)
+    size_dict = {label_map[label]: dimension for label, dimension in dims.items()}
     return inputs, output, size_dict
 
 

@@ -86,10 +86,7 @@ class _DryRunTensor:
                 f"{normalized_axis} with size {extent}"
             )
         return _DryRunTensor(
-            shape=(
-                self.shape[:normalized_axis]
-                + self.shape[normalized_axis + 1 :]
-            ),
+            shape=(self.shape[:normalized_axis] + self.shape[normalized_axis + 1 :]),
             dtype=self.dtype,
             device=self.device,
             is_cuda=self.is_cuda,

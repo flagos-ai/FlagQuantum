@@ -21,18 +21,25 @@ def _check_execution(rank: int, rendezvous: str | None = None) -> None:
     circuit.ry(0, theta=theta).cx(0, 1).rz(2, theta=phi).h(2).cx(1, 2)
     plan = build_local_tensor_network(circuit)
     slicing = plan.cotengra_slicing_plan(
-        target_peak_elements=256, target_slices=2, methods="optimal",
+        target_peak_elements=256,
+        target_slices=2,
+        methods="optimal",
         planner_backend="native",
     )
     expected = plan.contract(strategy="einsum").reshape(1, -1)
-    torch.testing.assert_close(plan.contract_slicing_plan(slicing).reshape(1, -1), expected)
+    torch.testing.assert_close(
+        plan.contract_slicing_plan(slicing).reshape(1, -1), expected
+    )
     options = dict(world_size=2, local_world_size=2, distributed_profile="development")
     if rendezvous is None:
         options.update(torch_backend="local_tensor")
     else:
         options.update(
-            distributed_executor="torch", backend="gloo", rank=rank,
-            init_method=rendezvous, device="cpu",
+            distributed_executor="torch",
+            backend="gloo",
+            rank=rank,
+            init_method=rendezvous,
+            device="cpu",
         )
     result = run_distributed_tensor_network(circuit, slicing_plan=slicing, **options)
     actual = result.state()
@@ -51,10 +58,22 @@ def _check_execution(rank: int, rendezvous: str | None = None) -> None:
         assert dist.get_world_size() == 2
         inconsistent = replace(slicing, per_slice_cost=slicing.per_slice_cost + rank)
         with pytest.raises(ValueError, match="identical"):
-            run_distributed_tensor_network(circuit, slicing_plan=inconsistent, **options)
+            run_distributed_tensor_network(
+                circuit, slicing_plan=inconsistent, **options
+            )
     else:
+        single = run_distributed_tensor_network(
+            circuit, slicing_plan=slicing, world_size=1
+        )
+        torch.testing.assert_close(single.state(), expected)
+        with pytest.raises(ValueError, match="memory budget"):
+            run_distributed_tensor_network(
+                circuit, slicing_plan=replace(slicing, target_peak_size=1)
+            )
         with pytest.raises(ValueError, match="owns"):
-            run_distributed_tensor_network(circuit, slicing_plan=slicing, sliced_labels=())
+            run_distributed_tensor_network(
+                circuit, slicing_plan=slicing, sliced_labels=()
+            )
         with pytest.raises(ValueError, match="one slice"):
             run_distributed_tensor_network(
                 circuit, slicing_plan=slicing, **{**options, "world_size": 4}

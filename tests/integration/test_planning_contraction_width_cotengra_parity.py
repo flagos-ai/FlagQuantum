@@ -13,6 +13,7 @@ import subprocess
 import sys
 import textwrap
 import unittest
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,8 +30,8 @@ if ctg.__version__ != "0.8.3":
         allow_module_level=True,
     )
 
-from cotengra import presets as ctg_presets
-from cotengra.pathfinders import path_basic as ctg_path_basic
+ctg_presets = import_module("cotengra.presets")
+ctg_path_basic = import_module("cotengra.pathfinders.path_basic")
 
 if ctg_presets.greedy_optimize._optimize_fn is not ctg_path_basic.optimize_greedy:
     raise RuntimeError(
@@ -102,8 +103,7 @@ class ContractionWidthCotengraParityTests(unittest.TestCase):
             tuple(tuple(node.labels) for node in nodes),
             output=None,
             shapes=tuple(
-                tuple(int(dim) for dim in node.tensor.shape)
-                for node in nodes
+                tuple(int(dim) for dim in node.tensor.shape) for node in nodes
             ),
             optimize="greedy",
         )
@@ -209,17 +209,11 @@ class ContractionWidthCotengraParityTests(unittest.TestCase):
         for case in range(80):
             node_count = rng.randint(1, 9)
             label_count = rng.randint(0, node_count + 4)
-            label_dims = {
-                label: rng.randint(1, 7)
-                for label in range(label_count)
-            }
+            label_dims = {label: rng.randint(1, 7) for label in range(label_count)}
             specification = []
             for _ in range(node_count):
                 rank = rng.randint(0, 5) if label_count else 0
-                labels = tuple(
-                    rng.randrange(label_count)
-                    for _ in range(rank)
-                )
+                labels = tuple(rng.randrange(label_count) for _ in range(rank))
                 shape = tuple(label_dims[label] for label in labels)
                 specification.append((labels, shape))
             with self.subTest(case=case):
@@ -333,21 +327,22 @@ class ContractionWidthCotengraParityTests(unittest.TestCase):
                 fake_tree = SimpleNamespace(
                     contraction_width=lambda value=invalid: value
                 )
-                with mock.patch.object(
-                    self.planning.GreedyOptimizer,
-                    "search",
-                    return_value=fake_tree,
+                with (
+                    mock.patch.object(
+                        self.planning.GreedyOptimizer,
+                        "search",
+                        return_value=fake_tree,
+                    ),
+                    self.assertRaises(ValueError) as caught,
                 ):
-                    with self.assertRaises(ValueError) as caught:
-                        self.contraction_width.tensor_contraction_width(nodes)
+                    self.contraction_width.tensor_contraction_width(nodes)
                 self.assertEqual(
                     str(caught.exception),
                     "contraction planner must return a finite nonnegative width",
                 )
 
     def test_native_width_never_imports_cotengra(self) -> None:
-        script = textwrap.dedent(
-            """\
+        script = textwrap.dedent("""\
             import sys
 
             class BlockCotengra:
@@ -405,8 +400,7 @@ class ContractionWidthCotengraParityTests(unittest.TestCase):
             assert not blocker.hits, blocker.hits
             assert_clean()
             print("contraction-width-import-poison-ok")
-            """
-        )
+            """)
         repository_root = Path(__file__).resolve().parents[2]
         environment = os.environ.copy()
         environment["PYTHONPATH"] = str(repository_root)

@@ -9,7 +9,6 @@ FlagQuantum's package layout. See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 from __future__ import annotations
 
 import collections
-import functools
 import itertools
 import math
 import operator
@@ -79,7 +78,7 @@ def prod(it):
     return x
 
 
-class oset:
+class OrderedSet:
     """A deterministic ordered set backed by dictionary keys."""
 
     __slots__ = ("_d",)
@@ -200,6 +199,9 @@ class oset:
         return f"oset({list(self._d)})"
 
 
+oset = OrderedSet
+
+
 class MaxCounter:
     """Track the maximum in a changing multiset."""
 
@@ -253,8 +255,11 @@ class GumbelBatchedGenerator:
         return -math.log(-math.log(self.rng.random()))
 
 
-class BadTrial(Exception):
+class BadTrialError(Exception):
     """Indicate that a trial contraction tree was bad."""
+
+
+BadTrial = BadTrialError
 
 
 def compute_size_by_dict(indices, size_dict):
@@ -309,9 +314,7 @@ def eq_to_inputs_output(eq):
 
 def inputs_output_to_eq(inputs, output, canonicalize=False):
     if canonicalize:
-        ind_map = collections.defaultdict(
-            map(get_symbol, itertools.count()).__next__
-        )
+        ind_map = collections.defaultdict(map(get_symbol, itertools.count()).__next__)
         inputs = (map(ind_map.__getitem__, term) for term in inputs)
         output = tuple(map(ind_map.__getitem__, output))
 

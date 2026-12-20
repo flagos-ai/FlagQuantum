@@ -28,8 +28,11 @@ from .greedy import optimize_greedy
 from .tree import ContractionTree
 
 
-class BadTrial(Exception):
+class BadTrialError(Exception):
     """Signal that a sampled trial contraction tree should be discarded."""
+
+
+BadTrial = BadTrialError
 
 
 def _get_rng(seed: int | random.Random | None = None) -> Any:
@@ -48,10 +51,7 @@ def jitter_dict(
     seed: int | random.Random | None = None,
 ) -> dict[Hashable, float]:
     rng = _get_rng(seed)
-    return {
-        label: jitter(size, strength, rng)
-        for label, size in size_dict.items()
-    }
+    return {label: jitter(size, strength, rng) for label, size in size_dict.items()}
 
 
 def sample_bool(rng: Any) -> bool:
@@ -115,10 +115,7 @@ class RandomSpace:
                 raise ValueError(f"Didn't understand space {param}.")
 
     def sample(self) -> dict[str, Any]:
-        return {
-            key: sampler(self.rng)
-            for key, sampler in self._samplers.items()
-        }
+        return {key: sampler(self.rng) for key, sampler in self._samplers.items()}
 
 
 class LHSRandomSpace:
@@ -169,8 +166,7 @@ class LHSRandomSpace:
                 raise ValueError(f"Didn't understand space {param}.")
 
         self._samples = [
-            {key: columns[key][index] for key in columns}
-            for index in range(n)
+            {key: columns[key][index] for key in columns} for index in range(n)
         ]
         self.rng.shuffle(self._samples)
 
@@ -199,9 +195,7 @@ class LHSRandomSpace:
         float_high = float(high + 1)
         for index in range(n):
             stratum_low = float_low + (float_high - float_low) * index / n
-            stratum_high = (
-                float_low + (float_high - float_low) * (index + 1) / n
-            )
+            stratum_high = float_low + (float_high - float_low) * (index + 1) / n
             value = int(self.rng.uniform(stratum_low, stratum_high))
             values.append(min(value, high))
         self.rng.shuffle(values)
@@ -248,8 +242,7 @@ class RandomSampler:
             }
         else:
             self._rspaces = {
-                method: RandomSpace(spaces[method], self.rng)
-                for method in methods
+                method: RandomSpace(spaces[method], self.rng) for method in methods
             }
 
     def ask(self) -> tuple[str, dict[str, Any]]:
@@ -489,9 +482,8 @@ class ComputeScore:
             trial = self.fn(*args, **kwargs)
             score = self.score_fn(trial)
             trial["score"] = score
-            trial["score_optimize"] = (
-                score**self.score_compression
-                + self.rng.gauss(0.0, self.score_smudge)
+            trial["score_optimize"] = score**self.score_compression + self.rng.gauss(
+                0.0, self.score_smudge
             )
         except BadTrial:
             trial = {
@@ -622,13 +614,10 @@ class HyperOptimizer:
             normalized_methods = list(methods)
         if not normalized_methods:
             raise ValueError(
-                "FlagQuantum's native HyperOptimizer requires at least one "
-                "method."
+                "FlagQuantum's native HyperOptimizer requires at least one " "method."
             )
         unsupported_methods = [
-            method
-            for method in normalized_methods
-            if method not in _PATH_FNS
+            method for method in normalized_methods if method not in _PATH_FNS
         ]
         if unsupported_methods:
             raise ValueError(
@@ -657,13 +646,10 @@ class HyperOptimizer:
         refinement_options = {
             "simulated_annealing_opts": simulated_annealing_opts,
             "slicing_opts": slicing_opts,
-
             "reconf_opts": reconf_opts,
         }
         enabled_refinements = [
-            name
-            for name, value in refinement_options.items()
-            if value is not None
+            name for name, value in refinement_options.items() if value is not None
         ]
         if enabled_refinements:
             raise ValueError(
@@ -690,7 +676,9 @@ class HyperOptimizer:
         self.slicing_opts = None
         if slicing_reconf_opts is not None:
             if not isinstance(slicing_reconf_opts, Mapping):
-                raise ValueError("slicing_reconf_opts requires explicit options or None")
+                raise ValueError(
+                    "slicing_reconf_opts requires explicit options or None"
+                )
             target = slicing_reconf_opts.get("target_size")
             if type(target) is not int or target < 1:
                 raise ValueError("slicing_reconf_opts requires a positive target_size")
@@ -699,9 +687,7 @@ class HyperOptimizer:
 
         self._methods = normalized_methods
         if constants is None:
-            self._constants = {
-                method: {} for method in self._methods
-            }
+            self._constants = {method: {} for method in self._methods}
         else:
             self._constants = dict(constants)
 
@@ -727,11 +713,7 @@ class HyperOptimizer:
             space = get_hyper_space()
 
         self._optimizer = _OPTLIB_FNS[optlib]()
-        options = (
-            _OPTLIB_DEFAULTS[optlib]
-            | kwargs
-            | (optlib_opts or {})
-        )
+        options = _OPTLIB_DEFAULTS[optlib] | kwargs | (optlib_opts or {})
         seed = options.get("seed")
         rng = random.Random(seed) if isinstance(seed, int) else random.SystemRandom()
         self._trial_seed = rng.getrandbits(64)
@@ -847,12 +829,20 @@ class HyperOptimizer:
             ) as pool:
                 for start in range(0, len(repeats), workers):
                     batch = []
-                    for index in repeats[start:start + workers]:
+                    for index in repeats[start : start + workers]:
                         setting = self._optimizer.get_setting()
                         method = setting["method"]
-                        kwargs = {"method": method, **setting["params"], **self._constants[method]}
+                        kwargs = {
+                            "method": method,
+                            **setting["params"],
+                            **self._constants[method],
+                        }
                         future = pool.submit(
-                            _run_trial, trial_fn, trial_args, kwargs, self._trial_seed + index
+                            _run_trial,
+                            trial_fn,
+                            trial_args,
+                            kwargs,
+                            self._trial_seed + index,
                         )
                         batch.append((setting, future))
                     for setting, future in batch:
@@ -887,18 +877,19 @@ class HyperOptimizer:
                     rate = float(amount)
 
                     def should_stop() -> bool:
-                        return (time.time() - start) > (
-                            self.best["flops"] / rate
-                        )
+                        return (time.time() - start) > (self.best["flops"] / rate)
+
                 else:
                     amount = int(amount)
 
                     def should_stop() -> bool:
                         return self.trials_since_best > amount
+
             else:
 
                 def should_stop() -> bool:
                     return (time.time() - start) > self.max_time
+
         else:
 
             def should_stop() -> bool:
@@ -968,6 +959,7 @@ class HyperOptimizer:
                 self.costs_flops,
                 self.costs_write,
                 self.param_choices,
+                strict=False,
             )
         )
 
@@ -976,8 +968,7 @@ class HyperOptimizer:
         if sort == "combo":
             trials.sort(
                 key=lambda trial: (
-                    math.log2(trial[1]) / 1e3
-                    + math.log2(trial[2] + 256 * trial[3])
+                    math.log2(trial[1]) / 1e3 + math.log2(trial[2] + 256 * trial[3])
                 )
             )
         if sort == "size":

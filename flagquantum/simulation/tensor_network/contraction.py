@@ -15,7 +15,6 @@ from .models import (
     TensorNetworkNode,
     TensorNetworkSlicingPlan,
 )
-from .planner_backend import search_contraction_plan
 from .path_search import (
     _QUALITY_MULTISTART_PATH_CACHE,
     _contract_nodes_beam,
@@ -35,6 +34,7 @@ from .path_search import (
     _SearchNode,
     _tree_from_steps,
 )
+from .planner_backend import search_contraction_plan
 from .stages import execute_pair_steps as _execute_pair_steps
 
 _CONTRACTION_PROFILE_CACHE: dict[tuple[Any, ...], TensorNetworkContractionProfile] = {}
@@ -1060,11 +1060,19 @@ def _contract_nodes_with_slicing_plan(
         raise ValueError("slicing plan shape does not match the tensor network")
     value_ranges = [range(dims[label]) for label in slicing.sliced_labels]
     if assigned_values is not None:
-        if _normalize_sliced_labels(source_nodes, source_outputs, slicing.sliced_labels) != slicing.sliced_labels:
+        if (
+            _normalize_sliced_labels(
+                source_nodes, source_outputs, slicing.sliced_labels
+            )
+            != slicing.sliced_labels
+        ):
             raise ValueError("duplicate slice labels")
         first = _slice_nodes(source_nodes, dict.fromkeys(slicing.sliced_labels, 0))
         path = _dynamic_path_from_pair_steps(first, slicing.contraction_path)
-        if _pair_steps_from_dynamic_path(first, source_outputs, path) != slicing.contraction_path:
+        if (
+            _pair_steps_from_dynamic_path(first, source_outputs, path)
+            != slicing.contraction_path
+        ):
             raise ValueError("slicing plan steps do not match the tensor network")
     assignments = product(*value_ranges) if assigned_values is None else assigned_values
     result: torch.Tensor | None = None

@@ -90,8 +90,7 @@ class SliceInfo:
     def sliced_range(self):
         if self.project is None:
             return range(self.size)
-        else:
-            return [self.project]
+        return [self.project]
 
 
 def get_slice_strides(sliced_inds):
@@ -343,9 +342,7 @@ class ContractionTree:
         """The number of 'chunks' - determined by the number of sliced output
         indices.
         """
-        return prod(
-            si.size for si in self.sliced_inds.values() if not si.inner
-        )
+        return prod(si.size for si in self.sliced_inds.values() if not si.inner)
 
     def input_to_node(self, i):
         """Create a node from a single input index, i.e. the subgraph that
@@ -381,10 +378,7 @@ class ContractionTree:
         """Turn a node into the corresponding terms a sequence of leaf legs,
         corresponding to input indices.
         """
-        return (
-            self.get_legs(self.input_to_node(i))
-            for i in self.get_subgraph(node)
-        )
+        return (self.get_legs(self.input_to_node(i)) for i in self.get_subgraph(node))
 
     def gen_leaves(self):
         """Generate the nodes representing leaves of the contraction tree, i.e.
@@ -421,8 +415,8 @@ class ContractionTree:
             # start with all but root
             if not self.is_root(node)
         )
-        for p, (l, r) in self.children.items():
-            parentless.pop(l)
+        for p, (left_child, r) in self.children.items():
+            parentless.pop(left_child)
             parentless.pop(r)
             childless.pop(p)
 
@@ -629,9 +623,7 @@ class ContractionTree:
         -------
         shapes : tuple[tuple[int]]
         """
-        return tuple(
-            tuple(self.size_dict[ix] for ix in term) for term in self.inputs
-        )
+        return tuple(tuple(self.size_dict[ix] for ix in term) for term in self.inputs)
 
     def get_inputs_sliced(self):
         """Get the input indices corresponding to a single slice of this tree,
@@ -664,9 +656,7 @@ class ContractionTree:
         -------
         eq : str
         """
-        return inputs_output_to_eq(
-            self.get_inputs_sliced(), self.get_output_sliced()
-        )
+        return inputs_output_to_eq(self.get_inputs_sliced(), self.get_output_sliced())
 
     def get_shapes_sliced(self):
         """Get the shapes of the input tensors corresponding to a single slice
@@ -677,9 +667,7 @@ class ContractionTree:
         shapes : tuple[tuple[int]]
         """
         return tuple(
-            tuple(
-                self.size_dict[ix] for ix in term if ix not in self.sliced_inds
-            )
+            tuple(self.size_dict[ix] for ix in term if ix not in self.sliced_inds)
             for term in self.inputs
         )
 
@@ -814,9 +802,7 @@ class ContractionTree:
         """
         # indices of input tensor (after slicing which is done immediately)
         if self.sliced_inds:
-            term = tuple(
-                ix for ix in self.inputs[i] if ix not in self.sliced_inds
-            )
+            term = tuple(ix for ix in self.inputs[i] if ix not in self.sliced_inds)
         else:
             term = self.inputs[i]
 
@@ -833,10 +819,7 @@ class ContractionTree:
             (len(term) != len(legs))
             or
             # reduced indices (are summed immediately)
-            any(
-                ix_count == self.appearances[ix]
-                for ix, ix_count in legs.items()
-            )
+            any(ix_count == self.appearances[ix] for ix, ix_count in legs.items())
         )
 
         if is_simplifiable:
@@ -880,10 +863,9 @@ class ContractionTree:
         extent : int
         """
         if node in self.children:
-            l, r = self.children[node]
-            return self.get_extent(l) + self.get_extent(r)
-        else:
-            return self.nodeops.node_size(node)
+            left_child, r = self.children[node]
+            return self.get_extent(left_child) + self.get_extent(r)
+        return self.nodeops.node_size(node)
 
     @cached_node_property("subgraph")
     def get_subgraph(self, node) -> tuple[int, ...]:
@@ -903,17 +885,16 @@ class ContractionTree:
         node_extent = self.get_extent(node)
         if node_extent == 1:
             return (self.nodeops.node_get_single_el(node),)
-        elif node_extent == self.N:
+        if node_extent == self.N:
             return tuple(range(self.N))
-        else:
-            try:
-                left, right = self.children[node]
-                return self.get_subgraph(left) + self.get_subgraph(right)
-            except KeyError:
-                # this should only happen if directly creating
-                # incomplete nodes e.g. not in a bottom up fashion
-                # ssa nodes e.g. will not support this operation
-                return tuple(node)
+        try:
+            left, right = self.children[node]
+            return self.get_subgraph(left) + self.get_subgraph(right)
+        except KeyError:
+            # this should only happen if directly creating
+            # incomplete nodes e.g. not in a bottom up fashion
+            # ssa nodes e.g. will not support this operation
+            return tuple(node)
 
     @cached_node_property("legs")
     def get_legs(self, node):
@@ -930,9 +911,7 @@ class ContractionTree:
 
         if node_extent == 1:
             # leaf legs are inputs
-            return self.compute_leaf_legs(
-                self.nodeops.node_get_single_el(node)
-            )
+            return self.compute_leaf_legs(self.nodeops.node_get_single_el(node))
 
         try:
             involved = self.get_involved(node)
@@ -976,8 +955,8 @@ class ContractionTree:
         with ``tensordot``), or else requires ``einsum``, as it has indices
         that don't appear exactly twice in either the inputs or the output.
         """
-        l, r = self.children[node]
-        sp, sl, sr = map(self.get_legs, (node, l, r))
+        left_child, r = self.children[node]
+        sp, sl, sr = map(self.get_legs, (node, left_child, r))
         return set(sp) == set(sl).symmetric_difference(sr)
 
     @cached_node_property("inds")
@@ -1034,8 +1013,8 @@ class ContractionTree:
         ``node``, unlike ``get_inds`` the characters are mapped into [a-zA-Z],
         for compatibility with ``numpy.einsum`` for example.
         """
-        l, r = self.children[node]
-        l_inds, r_inds, p_inds = map(self.get_inds, (l, r, node))
+        left_child, r = self.children[node]
+        l_inds, r_inds, p_inds = map(self.get_inds, (left_child, r, node))
         # we need to map any extended unicode characters into ascii
         char_mapping = {
             ord(ix): get_symbol(i)
@@ -1105,14 +1084,14 @@ class ContractionTree:
             # leaf node is input
             return self.get_size(node)
 
-        l, r = self.children[node]
+        left_child, r = self.children[node]
         # peak either occured while:
         # 1. we were forming left intermediate
-        peakleft = self.get_peak_size(l)
+        peakleft = self.get_peak_size(left_child)
         # 2. we were forming right intermediate (whilst holding left)
-        peakright = self.get_size(l) + self.get_peak_size(r)
+        peakright = self.get_size(left_child) + self.get_peak_size(r)
         # 3. or we were performing this contraction, including output
-        peakthis = self.get_size(l) + self.get_size(r) + self.get_size(node)
+        peakthis = self.get_size(left_child) + self.get_size(r) + self.get_size(node)
 
         return max(peakleft, peakright, peakthis)
 
@@ -1121,9 +1100,9 @@ class ContractionTree:
         the peak size of the contraction.
         """
         changed = False
-        for p, l, r in self.traverse():
-            sl = self.get_size(l)
-            pl = self.get_peak_size(l)
+        for p, left_child, r in self.traverse():
+            sl = self.get_size(left_child)
+            pl = self.get_peak_size(left_child)
             sr = self.get_size(r)
             pr = self.get_peak_size(r)
             # peak if hold left while we form right
@@ -1131,7 +1110,7 @@ class ContractionTree:
             # peak if hold right while we form left
             prl = max(pr, sr + pl)
             if prl < plr:
-                self.children[p] = r, l
+                self.children[p] = r, left_child
                 changed = True
         return changed
 
@@ -1154,9 +1133,9 @@ class ContractionTree:
             # cotengra 0.8.3 can leave ``_flops == -1`` after slicing a
             # single-leaf tree, then multiplies it by multiplicity. Keep the
             # internal state exact while avoiding the nonsensical result.
-            C = self.multiplicity
+            cost = self.multiplicity
         elif self._track_flops:
-            C = self.multiplicity * self._flops
+            cost = self.multiplicity * self._flops
 
         else:
             self._flops = 0
@@ -1164,21 +1143,21 @@ class ContractionTree:
                 self._flops += self.get_flops(node)
 
             self._track_flops = True
-            C = self.multiplicity * self._flops
+            cost = self.multiplicity * self._flops
 
         if dtype is None:
             pass
         elif "float" in dtype:
-            C *= 2
+            cost *= 2
         elif "complex" in dtype:
-            C *= 4
+            cost *= 4
         else:
             raise ValueError(f"Unknown dtype {dtype}")
 
         if log is not None:
-            C = math.log(max(C, 1), log)
+            cost = math.log(max(cost, 1), log)
 
-        return C
+        return cost
 
     def total_write(self):
         """Sum the total amount of memory that will be created and operated on."""
@@ -1240,15 +1219,15 @@ class ContractionTree:
         size : int or float
             The maximum size of a single contraction in the tree, or its log.
         """
-        Y = max(
-            self.get_size(p) + self.get_size(l) + self.get_size(r)
-            for p, (l, r) in self.children.items()
+        peak = max(
+            self.get_size(p) + self.get_size(left_child) + self.get_size(r)
+            for p, (left_child, r) in self.children.items()
         )
 
         if log is not None:
-            Y = math.log(Y, log)
+            peak = math.log(peak, log)
 
-        return Y
+        return peak
 
     def peak_size(self, order=None, log=None):
         """Get the peak concurrent size of tensors needed - this depends on the
@@ -1257,11 +1236,11 @@ class ContractionTree:
         """
         tot_size = sum(self.get_size(node) for node in self.gen_leaves())
         peak = tot_size
-        for p, l, r in self.traverse(order=order):
+        for p, left_child, r in self.traverse(order=order):
             tot_size += self.get_size(p)
             # measure peak assuming we need both inputs and output
             peak = max(peak, tot_size)
-            tot_size -= self.get_size(l)
+            tot_size -= self.get_size(left_child)
             tot_size -= self.get_size(r)
 
         if log is not None:
@@ -1280,9 +1259,7 @@ class ContractionTree:
         stats : TreeStats
             The total flops, write and size.
         """
-        if force or not (
-            self._track_flops and self._track_write and self._track_size
-        ):
+        if force or not (self._track_flops and self._track_write and self._track_size):
             self._flops = self._write = 0
             self._sizes = MaxCounter()
 
@@ -1348,10 +1325,7 @@ class ContractionTree:
         """
         if log is None:
             return prod(self.size_dict[ix] for ix in self.appearances)
-        else:
-            return sum(
-                math.log(self.size_dict[ix], log) for ix in self.appearances
-            )
+        return sum(math.log(self.size_dict[ix], log) for ix in self.appearances)
 
     def speedup(self, log=None):
         """Speedup compared to naive summation.
@@ -1363,10 +1337,9 @@ class ContractionTree:
         """
         if log is None:
             return self.naive_cost() / self.contraction_cost()
-        else:
-            logc = self.contraction_cost(log=log)
-            logn = self.naive_cost(log=log)
-            return logn - logc
+        logc = self.contraction_cost(log=log)
+        logn = self.naive_cost(log=log)
+        return logn - logc
 
     def contraction_width(self, log=2):
         """Get log2 of the size of the largest tensor."""
@@ -1480,9 +1453,7 @@ class ContractionTree:
             return nodes[0]
 
         if len(nodes) == 2:
-            return self.contract_nodes_pair(
-                *nodes, parent=grandparent, check=check
-            )
+            return self.contract_nodes_pair(*nodes, parent=grandparent, check=check)
 
         from .reconfigure import find_path
 
@@ -1582,18 +1553,18 @@ class ContractionTree:
 
         while queue:
             node = queue[-1]
-            l, r = self.children[node]
+            left_child, r = self.children[node]
 
             # both node's children are ready -> we can yield this contraction
-            if (l in ready) and (r in ready):
+            if (left_child in ready) and (r in ready):
                 ready.add(queue.pop())
-                yield node, l, r
+                yield node, left_child, r
                 continue
 
             if r not in ready:
                 queue.append(r)
-            if l not in ready:
-                queue.append(l)
+            if left_child not in ready:
+                queue.append(left_child)
 
     def _traverse_ordered(self, order):
         """Traverse the tree in the order that minimizes ``order(node)``, but
@@ -1685,10 +1656,10 @@ class ContractionTree:
                 parent = queue.pop(-1)
             elif mode == "bfs":
                 parent = queue.pop(0)
-            l, r = self.children[parent]
-            yield parent, l, r
-            if self.get_extent(l) > 1:
-                queue.append(l)
+            left_child, r = self.children[parent]
+            yield parent, left_child, r
+            if self.get_extent(left_child) > 1:
+                queue.append(left_child)
             if self.get_extent(r) > 1:
                 queue.append(r)
 
@@ -1749,10 +1720,10 @@ class ContractionTree:
             # the left child is always >= in weight that right child
             #     if we append it last then ``.pop(-1)`` above perform the
             #     depth first search sorting by node subgraph size
-            l, r = self.children[p]
+            left_child, r = self.children[p]
 
             queue.append(r)
-            queue.append(l)
+            queue.append(left_child)
             branches.append(p)
 
         # nodes at the bottom of the subtree
@@ -1874,10 +1845,10 @@ class ContractionTree:
                     tree.sliced_inputs = tree.sliced_inputs - frozenset([i])
 
         # delete and re-add dependent intermediates
-        for p, l, r in tree.traverse():
-            if ind in tree.get_legs(l) or ind in tree.get_legs(r):
+        for p, left_child, r in tree.traverse():
+            if ind in tree.get_legs(left_child) or ind in tree.get_legs(r):
                 tree._remove_node(p)
-                tree.contract_nodes_pair(l, r, parent=p)
+                tree.contract_nodes_pair(left_child, r, parent=p)
 
         # reset caches
         tree.already_optimized.clear()
@@ -1947,7 +1918,8 @@ class ContractionTree:
 
         # sort by descending score
         candidates, weights = zip(
-            *sorted(zip(candidates, weights), key=lambda x: -x[1])
+            *sorted(zip(candidates, weights, strict=False), key=lambda x: -x[1]),
+            strict=False,
         )
 
         return list(candidates), list(weights)
@@ -1981,7 +1953,7 @@ class ContractionTree:
 
         if pbar is not None:
             pbar.update()
-            pbar.set_description(_describe_tree(self), refresh=False)
+            pbar.set_description(self.describe(), refresh=False)
 
     def _subtree_reconfigure_descend(
         self,
@@ -2213,7 +2185,7 @@ class ContractionTree:
             import tqdm
 
             pbar = tqdm.tqdm()
-            pbar.set_description(_describe_tree(tree), refresh=False)
+            pbar.set_description(tree.describe(), refresh=False)
         else:
             pbar = None
 
@@ -2244,9 +2216,7 @@ class ContractionTree:
 
         return tree
 
-    subtree_reconfigure_ = functools.partialmethod(
-        subtree_reconfigure, inplace=True
-    )
+    subtree_reconfigure_ = functools.partialmethod(subtree_reconfigure, inplace=True)
 
     def subtree_reconfigure_forest(self, *args, **kwargs):
         raise NotImplementedError(
@@ -2416,7 +2386,7 @@ class ContractionTree:
             import tqdm
 
             pbar = tqdm.tqdm()
-            pbar.set_description(_describe_tree(tree), refresh=False)
+            pbar.set_description(tree.describe(), refresh=False)
 
         try:
             while tree.max_size() > target_size:
@@ -2435,7 +2405,7 @@ class ContractionTree:
 
                 if progbar:
                     pbar.update()
-                    pbar.set_description(_describe_tree(tree), refresh=False)
+                    pbar.set_description(tree.describe(), refresh=False)
         finally:
             if progbar:
                 pbar.close()
@@ -2472,10 +2442,10 @@ class ContractionTree:
 
         Where each integer represents a leaf (i.e. single element node).
         """
-        tups = dict(zip(self.gen_leaves(), range(self.N)))
+        tups = dict(zip(self.gen_leaves(), range(self.N), strict=False))
 
-        for parent, l, r in self.traverse(order=order):
-            tups[parent] = tups[l], tups[r]
+        for parent, left_child, r in self.traverse(order=order):
+            tups[parent] = tups[left_child], tups[r]
 
         return tups[self.root]
 
@@ -2514,7 +2484,7 @@ class ContractionTree:
 
         ssa = self.N
         ssas = list(range(ssa))
-        node_to_ssa = dict(zip(self.gen_leaves(), ssas))
+        node_to_ssa = dict(zip(self.gen_leaves(), ssas, strict=False))
         path = []
 
         for parent, left, right in self.traverse(order=order):
@@ -2557,10 +2527,10 @@ class ContractionTree:
         ssa_path: tuple[tuple[int, int]]
         """
         ssa_path = []
-        pos = dict(zip(self.gen_leaves(), range(self.N)))
+        pos = dict(zip(self.gen_leaves(), range(self.N), strict=False))
 
-        for parent, l, r in self.traverse(order=order):
-            i, j = sorted((pos[l], pos[r]))
+        for parent, left_child, r in self.traverse(order=order):
+            i, j = sorted((pos[left_child], pos[r]))
             ssa_path.append((i, j))
             pos[parent] = len(ssa_path) + self.N - 1
 
@@ -2575,8 +2545,8 @@ class ContractionTree:
 
         # first get dict from contractions to parents (don't usually store)
         parent_map = {}
-        for p, l, r in self.traverse():
-            parent_map[frozenset([l, r])] = p
+        for p, left_child, r in self.traverse():
+            parent_map[frozenset([left_child, r])] = p
 
         # then traverse up in given ssa_path order,
         # assigning parent node ordering 'score' incrementally
@@ -2595,9 +2565,7 @@ class ContractionTree:
     def get_path_surface(self):
         return self.get_path(order=self.surface_order)
 
-    path_surface = deprecated(
-        get_path_surface, "path_surface", "get_path_surface"
-    )
+    path_surface = deprecated(get_path_surface, "path_surface", "get_path_surface")
 
     def get_ssa_path_surface(self):
         return self.get_ssa_path(order=self.surface_order)
@@ -2648,8 +2616,8 @@ class ContractionTree:
             for l1, l2 in boundary_pairs(self.root)
         ]
 
-        for _, l, r in self.descend():
-            for child in (r, l):
+        for _, left_child, r in self.descend():
+            for child in (r, left_child):
                 # for each current candidate check all the possible extensions
                 for _ in range(len(candidates)):
                     cand = candidates.pop(0)
@@ -2696,9 +2664,9 @@ class ContractionTree:
             "min": min,
         }.get(combine, combine)
 
-        for p, l, r in self.traverse("dfs"):
+        for p, left_child, r in self.traverse("dfs"):
             self.info[p]["centrality"] = combine(
-                self.info[l]["centrality"], self.info[r]["centrality"]
+                self.info[left_child]["centrality"], self.info[r]["centrality"]
             )
 
     def get_hypergraph(self, accel=False):
@@ -2770,22 +2738,18 @@ class ContractionTree:
             self.reset_contraction_indices()
 
         if priority == "flops":
-            nodes = sorted(
-                self.children.items(), key=lambda x: self.get_flops(x[0])
-            )
+            nodes = sorted(self.children.items(), key=lambda x: self.get_flops(x[0]))
         elif priority == "size":
-            nodes = sorted(
-                self.children.items(), key=lambda x: self.get_size(x[0])
-            )
+            nodes = sorted(self.children.items(), key=lambda x: self.get_size(x[0]))
         elif priority == "root":
-            nodes = ((p, (l, r)) for p, l, r in self.traverse())
+            nodes = ((p, (left_child, r)) for p, left_child, r in self.traverse())
         elif priority == "leaves":
-            nodes = ((p, (l, r)) for p, l, r in self.descend())
+            nodes = ((p, (left_child, r)) for p, left_child, r in self.descend())
         else:
             raise ValueError(priority)
 
-        for p, (l, r) in nodes:
-            p_inds, l_inds, r_inds = map(self.get_inds, (p, l, r))
+        for p, (left_child, r) in nodes:
+            p_inds, l_inds, r_inds = map(self.get_inds, (p, left_child, r))
 
             if make_output_contig and not self.is_root(p):
                 # sort indices by whether they appear in the left or right
@@ -2793,7 +2757,7 @@ class ContractionTree:
                 # on the order we are processing the nodes
                 # (avoid root as don't want to modify output)
 
-                def psort(ix):
+                def psort(ix, l_inds=l_inds, r_inds=r_inds):
                     # group by whether in left or right input
                     return (r_inds.find(ix), l_inds.find(ix))
 
@@ -2805,17 +2769,17 @@ class ContractionTree:
                 # 1. if they are going to be contracted
                 # 2. what order they appear in the parent indices
                 # (but ignore leaf indices)
-                if not self.is_leaf(l):
+                if not self.is_leaf(left_child):
 
-                    def lsort(ix):
+                    def lsort(ix, p_inds=p_inds, r_inds=r_inds):
                         return (r_inds.find(ix), p_inds.find(ix))
 
-                    l_inds = "".join(sorted(self.get_legs(l), key=lsort))
-                    self.info[l]["inds"] = l_inds
+                    l_inds = "".join(sorted(self.get_legs(left_child), key=lsort))
+                    self.info[left_child]["inds"] = l_inds
 
                 if not self.is_leaf(r):
 
-                    def rsort(ix):
+                    def rsort(ix, l_inds=l_inds, p_inds=p_inds):
                         return (p_inds.find(ix), l_inds.find(ix))
 
                     r_inds = "".join(sorted(self.get_legs(r), key=rsort))
@@ -2850,33 +2814,33 @@ class ContractionTree:
         try:
             from colorama import Fore
 
-            RESET = Fore.RESET
-            GREY = Fore.WHITE
-            PINK = Fore.MAGENTA
-            RED = Fore.RED
-            BLUE = Fore.BLUE
-            GREEN = Fore.GREEN
+            reset = Fore.RESET
+            grey = Fore.WHITE
+            pink = Fore.MAGENTA
+            red = Fore.RED
+            blue = Fore.BLUE
+            green = Fore.GREEN
         except ImportError:
-            RESET = GREY = PINK = RED = BLUE = GREEN = ""
+            reset = grey = pink = red = blue = green = ""
 
         entries = []
 
         if self.has_preprocessing():
             for pi, eq in self.preprocessing.items():
                 # eq is with canonical indices, reinsert original inputs
-                replacer = dict(zip(eq.split("->")[0], self.inputs[pi]))
+                replacer = dict(zip(eq.split("->")[0], self.inputs[pi], strict=False))
                 eq = "".join(replacer.get(c, c) for c in eq)
-                print(f"{GREY}preprocess input {pi}: {RESET}{eq}")
+                print(f"{grey}preprocess input {pi}: {reset}{eq}")
             print()
 
-        for i, (p, l, r) in enumerate(self.traverse()):
-            p_legs, l_legs, r_legs = map(self.get_legs, [p, l, r])
-            p_inds, l_inds, r_inds = map(self.get_inds, [p, l, r])
+        for i, (p, left_child, r) in enumerate(self.traverse()):
+            p_legs, l_legs, r_legs = map(self.get_legs, [p, left_child, r])
+            p_inds, l_inds, r_inds = map(self.get_inds, [p, left_child, r])
 
             # print sizes and flops
             p_flops = self.get_flops(p)
             p_sz, l_sz, r_sz = (
-                math.log2(self.get_size(node)) for node in [p, l, r]
+                math.log2(self.get_size(node)) for node in [p, left_child, r]
             )
             # print whether tensordottable
             if self.get_can_dot(p):
@@ -2897,49 +2861,61 @@ class ContractionTree:
 
             pa = (
                 "".join(
-                    PINK + f"{hyp_brck_l}{ix}{hyp_brck_r}"
-                    if (ix in l_legs) and (ix in r_legs)
-                    else GREEN + f"{kpt_brck_l}{ix}{kpt_brck_r}"
-                    if ix in r_legs
-                    else BLUE + ix
+                    (
+                        pink + f"{hyp_brck_l}{ix}{hyp_brck_r}"
+                        if (ix in l_legs) and (ix in r_legs)
+                        else (
+                            green + f"{kpt_brck_l}{ix}{kpt_brck_r}"
+                            if ix in r_legs
+                            else blue + ix
+                        )
+                    )
                     for ix in p_inds
                 )
-                .replace(f"){GREEN}(", "")
-                .replace(f"}}{PINK}{{", "")
+                .replace(f"){green}(", "")
+                .replace(f"}}{pink}{{", "")
             )
             la = (
                 "".join(
-                    PINK + f"{hyp_brck_l}{ix}{hyp_brck_r}"
-                    if (ix in p_legs) and (ix in r_legs)
-                    else RED + f"{con_brck_l}{ix}{con_brck_r}"
-                    if ix in r_legs
-                    else BLUE + ix
+                    (
+                        pink + f"{hyp_brck_l}{ix}{hyp_brck_r}"
+                        if (ix in p_legs) and (ix in r_legs)
+                        else (
+                            red + f"{con_brck_l}{ix}{con_brck_r}"
+                            if ix in r_legs
+                            else blue + ix
+                        )
+                    )
                     for ix in l_inds
                 )
-                .replace(f"]{RED}[", "")
-                .replace(f"}}{PINK}{{", "")
+                .replace(f"]{red}[", "")
+                .replace(f"}}{pink}{{", "")
             )
             ra = (
                 "".join(
-                    PINK + f"{hyp_brck_l}{ix}{hyp_brck_r}"
-                    if (ix in p_legs) and (ix in l_legs)
-                    else RED + f"{con_brck_l}{ix}{con_brck_r}"
-                    if ix in l_legs
-                    else GREEN + ix
+                    (
+                        pink + f"{hyp_brck_l}{ix}{hyp_brck_r}"
+                        if (ix in p_legs) and (ix in l_legs)
+                        else (
+                            red + f"{con_brck_l}{ix}{con_brck_r}"
+                            if ix in l_legs
+                            else green + ix
+                        )
+                    )
                     for ix in r_inds
                 )
-                .replace(f"]{RED}[", "")
-                .replace(f"}}{PINK}{{", "")
+                .replace(f"]{red}[", "")
+                .replace(f"}}{pink}{{", "")
             )
 
             entries.append(
                 (
                     p,
-                    f"{GREY}({i}) cost: {RESET}{p_flops:.1e} "
-                    f"{GREY}widths: {RESET}{l_sz:.1f},{r_sz:.1f}->{p_sz:.1f} "
-                    f"{GREY}type: {RESET}{type_msg}\n"
-                    f"{GREY}inputs: {la},{ra}{RESET}->\n"
-                    f"{GREY}output: {pa}\n",
+                    f"{grey}({i}) cost: {reset}{p_flops:.1e} "
+                    f"{grey}widths: {reset}{l_sz:.1f},{r_sz:.1f}->{p_sz:.1f} "
+                    f"{grey}type: {reset}{type_msg}\n"
+                    f"{grey}inputs: {la},{ra}{reset}->\n"
+                    f"{grey}output: {pa}\n",
                 )
             )
 
@@ -2948,7 +2924,7 @@ class ContractionTree:
         if sort == "size":
             entries.sort(key=lambda x: self.get_size(x[0]), reverse=True)
 
-        entries.append((None, f"{RESET}"))
+        entries.append((None, f"{reset}"))
 
         o = "\n".join(entry for _, entry in entries)
         print(o)
@@ -2966,7 +2942,7 @@ class ContractionTree:
                 )
             )
 
-        elif info == "full":
+        if info == "full":
             s = [
                 f"log10[FLOPS]={self.total_flops(log=10):.2f}",
                 f"log10[COMBO]={self.combo_cost(log=10):.2f}",
@@ -2977,7 +2953,7 @@ class ContractionTree:
                 s.append(f"NSLICES={self.multiplicity:.2f}")
             return join.join(s)
 
-        elif info == "concise":
+        if info == "concise":
             s = [
                 f"F={self.total_flops(log=10):.2f}",
                 f"C={self.combo_cost(log=10):.2f}",
@@ -2991,18 +2967,16 @@ class ContractionTree:
     def __repr__(self):
         if self.is_complete():
             return f"<{self.__class__.__name__}(N={self.N})>"
-        else:
-            s = "<{}(N={}, branches={}, complete={})>"
-            return s.format(
-                self.__class__.__name__,
-                self.N,
-                len(self.children),
-                self.is_complete(),
-            )
+        s = "<{}(N={}, branches={}, complete={})>"
+        return s.format(
+            self.__class__.__name__,
+            self.N,
+            len(self.children),
+            self.is_complete(),
+        )
 
     def __str__(self):
         if not self.is_complete():
             return self.__repr__()
-        else:
-            d = self.describe("concise", join=", ")
-            return f"<{self.__class__.__name__}(N={self.N}, {d})>"
+        d = self.describe("concise", join=", ")
+        return f"<{self.__class__.__name__}(N={self.N}, {d})>"

@@ -16,8 +16,7 @@ pytestmark = pytest.mark.unit
 
 def test_parallel_reconfiguration_is_repeatable() -> None:
     nodes = tuple(
-        TensorNetworkNode(torch.ones(4, 4), (i, (i + 1) % 5), str(i))
-        for i in range(5)
+        TensorNetworkNode(torch.ones(4, 4), (i, (i + 1) % 5), str(i)) for i in range(5)
     )
     plan = TensorNetworkContractionPlan(0, 1, nodes, (), ())
     before = random.getstate()
@@ -42,10 +41,16 @@ def test_parallel_reconfiguration_is_repeatable() -> None:
 
 def test_process_pool_records_every_trial() -> None:
     optimizer = HyperOptimizer(
-        methods="greedy", optlib="random", parallel=2, max_repeats=3,
-        optlib_opts={"seed": 42}, simulated_annealing_opts=None,
-        slicing_opts=None, slicing_reconf_opts={"target_size": 4},
-        reconf_opts=None, on_trial_error="raise",
+        methods="greedy",
+        optlib="random",
+        parallel=2,
+        max_repeats=3,
+        optlib_opts={"seed": 42},
+        simulated_annealing_opts=None,
+        slicing_opts=None,
+        slicing_reconf_opts={"target_size": 4},
+        reconf_opts=None,
+        on_trial_error="raise",
     )
     tree = optimizer.search(("ab", "bc", "cd", "da"), (), dict.fromkeys("abcd", 4))
     assert tree.max_size() <= 4

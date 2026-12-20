@@ -130,10 +130,7 @@ class HyperGraph:
     def neighborhood_size(self, nodes):
         """Get the size of nodes in the immediate neighborhood of ``nodes``."""
         neighborhood = {
-            nn
-            for n in nodes
-            for e in self.get_node(n)
-            for nn in self.get_edge(e)
+            nn for n in nodes for e in self.get_node(n) for nn in self.get_edge(e)
         }
         return sum(map(self.node_size, neighborhood))
 
@@ -157,7 +154,7 @@ class HyperGraph:
         incidences.pop(frozenset(nodes), None)
 
         # compute the cost dominated by QR reductions onto bond
-        C = 0
+        cost = 0
         for e_nodes, edges in incidences.items():
             da = self.edges_size(edges)
 
@@ -165,19 +162,17 @@ class HyperGraph:
                 # large multibond shared by e_nodes -> should compress
                 for node in e_nodes:
                     # get outer edges and size
-                    outer_edges = [
-                        e for e in self.get_node(node) if e not in edges
-                    ]
+                    outer_edges = [e for e in self.get_node(node) if e not in edges]
                     db = self.edges_size(outer_edges)
 
                     # estimate QR cost
                     da, db = sorted((da, db))
-                    C += da**2 * db
+                    cost += da**2 * db
 
-        if C < 0:
-            raise ValueError("Negative cost!?", C)
+        if cost < 0:
+            raise ValueError("Negative cost!?", cost)
 
-        return C
+        return cost
 
     def total_node_size(self):
         """Get the total size of all nodes."""
@@ -189,18 +184,14 @@ class HyperGraph:
 
     def neighbors(self, i):
         """Get the neighbors of node ``i``."""
-        return unique(
-            j for e in self.nodes[i] for j in self.edges[e] if (j != i)
-        )
+        return unique(j for e in self.nodes[i] for j in self.edges[e] if (j != i))
 
     def neighbor_edges(self, i):
         """Get the edges incident to all neighbors of node ``i``, (including
         its own edges).
         """
         return unique(
-            itertools.chain.from_iterable(
-                map(self.get_node, self.neighbors(i))
-            )
+            itertools.chain.from_iterable(map(self.get_node, self.neighbors(i)))
         )
 
     def has_node(self, i):
@@ -320,15 +311,11 @@ class HyperGraph:
         for e in new_es:
             # compressable indices -> those which will not be incident to the
             # exact same set of nodes
-            contracted_neighbs = frozenset(
-                i if k == j else k for k in self.edges[e]
-            )
+            contracted_neighbs = frozenset(i if k == j else k for k in self.edges[e])
             incidences[contracted_neighbs].append(e)
 
         # each group of compressed inds maxes out at size `chi`
-        return prod(
-            min(chi, self.edges_size(es)) for es in incidences.values()
-        )
+        return prod(min(chi, self.edges_size(es)) for es in incidences.values())
 
     def all_shortest_distances(
         self,
@@ -373,8 +360,7 @@ class HyperGraph:
             if not any_change:
                 # also ened to check non target nodes
                 any_change |= any(
-                    ivis != visitors[i]
-                    for i, ivis in previous_visitors.items()
+                    ivis != visitors[i] for i, ivis in previous_visitors.items()
                 )
 
             if (len(distances) == ncomb) or (not any_change):
@@ -407,7 +393,7 @@ class HyperGraph:
         account.
         """
         region = set(region)
-        distances = {i: 0 for i in region}
+        distances = dict.fromkeys(region, 0)
         queue = list(region)
         surface = collections.defaultdict(lambda: 0)
 
@@ -455,10 +441,10 @@ class HyperGraph:
 
         # store the number of unique visitors - the change is this each step
         #    is the number of new shortest paths of length ``d``
-        num_visitors = {i: 1 for i in self.nodes}
+        num_visitors = dict.fromkeys(self.nodes, 1)
 
         # the total weighted score - combining num visitors and their distance
-        scores = {i: 0.0 for i in self.nodes}
+        scores = dict.fromkeys(self.nodes, 0.0)
 
         # pre-cache the lists of neighbors
         neighbors = {i: list(self.neighbors(i)) for i in self.nodes}
@@ -637,7 +623,7 @@ class HyperGraph:
             cents = dict_affine_renorm(cents)
         return cents
 
-    def to_networkx(H, as_tree_leaves=None):
+    def to_networkx(self, as_tree_leaves=None):
         """Convert to a networkx Graph, with hyperedges represented as nodes.
 
         Parameters
@@ -650,45 +636,43 @@ class HyperGraph:
         import networkx as nx
 
         # any_hyper is just a custom attribute
-        G = nx.Graph(any_hyper=False)
-        for ix, nodes in H.edges.items():
+        graph = nx.Graph(any_hyper=False)
+        for ix, nodes in self.edges.items():
             if as_tree_leaves is not None:
                 nodes = [as_tree_leaves(node) for node in nodes]
 
-            output = ix in H.output
+            output = ix in self.output
 
             if len(nodes) == 2 and (not output):
                 # regular edge
-                if not G.has_edge(*nodes):
-                    G.add_edge(*nodes, ind=ix, hyperedge=False, output=False)
+                if not graph.has_edge(*nodes):
+                    graph.add_edge(*nodes, ind=ix, hyperedge=False, output=False)
                 else:
-                    multi = G.edges[nodes].setdefault("multi", {})
+                    multi = graph.edges[nodes].setdefault("multi", {})
                     multi.setdefault("inds", []).append(ix)
             else:
                 # hyperedge
-                G.graph["any_hyper"] = True
-                output = ix in H.output
+                graph.graph["any_hyper"] = True
+                output = ix in self.output
 
                 if output:
                     hyperedge = len(nodes) != 1
                 else:
                     hyperedge = True
 
-                G.add_node(ix, ind=ix, hyperedge=hyperedge, output=output)
+                graph.add_node(ix, ind=ix, hyperedge=hyperedge, output=output)
                 for nd in nodes:
-                    G.add_edge(
-                        ix, nd, ind=ix, hyperedge=hyperedge, output=output
-                    )
+                    graph.add_edge(ix, nd, ind=ix, hyperedge=hyperedge, output=output)
 
                 if hyperedge and output:
                     # attach extra dummy output node to hyperedge center
-                    G.add_node(
+                    graph.add_node(
                         f"__output__{ix}",
                         ind=ix,
                         hyperedge=False,
                         output=output,
                     )
-                    G.add_edge(
+                    graph.add_edge(
                         ix,
                         f"__output__{ix}",
                         ind=ix,
@@ -696,10 +680,10 @@ class HyperGraph:
                         output=output,
                     )
 
-        for nd in G.nodes:
-            G.nodes[nd].setdefault("hyperedge", False)
+        for nd in graph.nodes:
+            graph.nodes[nd].setdefault("hyperedge", False)
 
-        return G
+        return graph
 
     def compute_weights(
         self,
