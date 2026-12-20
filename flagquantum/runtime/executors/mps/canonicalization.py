@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.distributed as dist
 
+from ....simulation.mps.canonical_chain import chain_enabled, try_canonical_chain
 from ....simulation.mps.canonicalization import (
     absorb_left_canonical_transfer,
     absorb_right_canonical_transfer,
@@ -45,13 +46,18 @@ def _reference(state: RankOwnedMPSState) -> torch.Tensor:
 
 
 def _left_step(
-    state: RankOwnedMPSState, wire: int, planned: tuple[int, ...] | None = None
+    state: RankOwnedMPSState,
+    wire: int,
+    planned: tuple[int, ...] | None = None,
+    ready: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire), _owner(state, wire + 1)
     messages = communicated = temporary = 0
     if state.rank == left_owner:
         tensor = state.local_tensors[wire]
-        canonical, transfer = factor_left_canonical_site(tensor)
+        canonical, transfer = (
+            factor_left_canonical_site(tensor) if ready is None else ready
+        )
         state.local_tensors[wire] = canonical
         temporary = tensor_nbytes(canonical) + tensor_nbytes(transfer)
         if left_owner == right_owner:
@@ -77,13 +83,18 @@ def _left_step(
 
 
 def _right_step(
-    state: RankOwnedMPSState, wire: int, planned: tuple[int, ...] | None = None
+    state: RankOwnedMPSState,
+    wire: int,
+    planned: tuple[int, ...] | None = None,
+    ready: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire - 1), _owner(state, wire)
     messages = communicated = temporary = 0
     if state.rank == right_owner:
         tensor = state.local_tensors[wire]
-        transfer, canonical = factor_right_canonical_site(tensor)
+        transfer, canonical = (
+            factor_right_canonical_site(tensor) if ready is None else ready[::-1]
+        )
         state.local_tensors[wire] = canonical
         temporary = tensor_nbytes(canonical) + tensor_nbytes(transfer)
         if left_owner == right_owner:
@@ -106,6 +117,41 @@ def _right_step(
         communicated = tensor_nbytes(transfer)
         temporary = tensor_nbytes(transfer) + tensor_nbytes(updated)
     return messages, communicated, temporary
+
+
+def _steps(
+    state: RankOwnedMPSState, wires: range, enabled: bool
+) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
+    """Factor only local runs, after the preceding transfer has been consumed."""
+    local = state.local_tensors
+    if not enabled:
+        for wire in wires:
+            yield wire, None, 0
+        return
+    offset = 0
+    while offset < len(wires):
+        run = []
+        for wire in wires[offset : offset + 8]:
+            if wire not in local or local[wire].shape != (1, 64, 2, 64):
+                break
+            run.append(wire)
+        size = max(1, len(run))
+        result = (
+            try_canonical_chain([local[w] for w in run], right=wires.step < 0)
+            if size >= 2
+            else None
+        )
+        if result is None:
+            for wire in wires[offset : offset + size]:
+                yield wire, None, 0
+        else:
+            sites, transfer = result
+            for wire, site in zip(run[:-1], sites[:-1], strict=True):
+                local[wire] = site
+            # The existing step handles the final absorption or send. Account
+            # for the other canonical outputs live alongside that step.
+            yield run[-1], (sites[-1], transfer), (size - 1) * tensor_nbytes(sites[-1])
+        offset += size
 
 
 def canonicalize_rank_owned_mps(
@@ -132,22 +178,29 @@ def canonicalize_rank_owned_mps(
     # Include the incoming edge on either side of the local interval.
     # Internal steps of other shards cannot affect this rank.
     first, last = min(state.local_tensors), max(state.local_tensors)
-    for wire in range(max(0, first - 1), min(last + 1, left_stop)):
+    grouped = inward and plan is not None and chain_enabled(_reference(state))
+    left_wires = range(max(0, first - 1), min(last + 1, left_stop))
+    for wire, ready, extra in _steps(state, left_wires, grouped):
         messages, byte_count, temporary = _left_step(
-            state, wire, planned=plan.left_sweep.get(wire) if plan is not None else None
+            state,
+            wire,
+            ready=ready,
+            planned=plan.left_sweep.get(wire) if plan is not None else None,
         )
         local_messages += messages
         local_bytes += byte_count
-        local_temporary = max(local_temporary, temporary)
-    for wire in range(min(state.n_qubits - 1, last + 1), max(first - 1, target), -1):
+        local_temporary = max(local_temporary, temporary + extra)
+    right_wires = range(min(state.n_qubits - 1, last + 1), max(first - 1, target), -1)
+    for wire, ready, extra in _steps(state, right_wires, grouped):
         messages, byte_count, temporary = _right_step(
             state,
             wire,
+            ready=ready,
             planned=plan.right_sweep.get(wire) if plan is not None else None,
         )
         local_messages += messages
         local_bytes += byte_count
-        local_temporary = max(local_temporary, temporary)
+        local_temporary = max(local_temporary, temporary + extra)
 
     if phase_observer is not None:
         phase_observer("sweep")

@@ -16,7 +16,8 @@ directly; local observable contractions live in
 implementation.
 Canonicalization sweep order, ownership, transfers, and metrics remain in
 `canonicalization.py`; its QR, transfer absorption, residual, and norm formulas
-live in `simulation/mps/canonicalization.py`.
+live in `simulation/mps/canonicalization.py` and
+`simulation/mps/canonical_chain.py`.
 
 ## Ten-minute change path
 
@@ -120,6 +121,23 @@ left transfer first. Every cut carries one transfer. An explicit
 Without this option the executor retains its original full left sweep.
 The gauge can differ, so the benchmark checks state overlap, squared
 norm, canonical residual and the norm represented by the center.
+
+With planned exchanges and shard streams, the inward forward sweep can
+group two through eight consecutive local complex64 sites of shape
+`(1, 64, 2, 64)` on CUDA. A group starts after any incoming transfer.
+It ends before the center, a shape change or a rank boundary. The last
+triangular transfer uses the existing absorption or send step. No group
+crosses the center or changes the communication order.
+
+The grouped path propagates Cholesky factors of complex128 Gram matrices,
+rounding each transfer to complex64 before absorption. It solves for
+the isometries in one batch. A failed factorization, nonfinite input,
+orthogonality defect of at least 1e-9 or relative squared reconstruction
+error above 1e-12 after rounding rejects the group. The original QR then
+runs on untouched sites. The temporary byte counter includes all grouped
+output sites and the final transfer. Use the measured allocator peak for
+internal solver and validation buffers. Disable grouping with
+`FQ_MPS_CHAIN_QR=0`. Autograd, inference mode and graph capture bypass it.
 
 For a fixed forward strong-scaling series, repeat the following with
 1, 2, 4 and 8 ranks and separate outputs. Use the slowest rank per
