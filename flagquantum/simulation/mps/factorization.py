@@ -11,6 +11,7 @@ from ...errors import CapabilityError
 from .models import MPSConfig, MpsSplitInfo
 from .qr_dispatch import _try_pair_qr
 from .svd_dispatch import _bucket_projection, _svd_validator
+from .svd_streams import _streamed_svd
 
 _TRUNCATED_GRADIENT_REFUSAL = (
     "a truncated MPS bond split cannot supply an exact gradient: the split keeps "
@@ -151,7 +152,10 @@ def _checked_svd(
     driver: str | None,
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    u, singular, vh = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
+    factors = _streamed_svd(matrix, driver)
+    if factors is None:
+        factors = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
+    u, singular, vh = factors
     result = (u, singular, vh)
     if validate is not None:
         finite = validate(u, singular, vh)
@@ -411,8 +415,10 @@ def _split_pair_matrix_bucket(
 
     statistics: list[tuple[int, float | None, float]] = []
     with record_function("flagquantum::mps::batched_svd"):
+        # The split freezes U and differentiates its projection of the
+        # original matrices below. Keep the solver out of the autograd graph.
         u, s, vh = _cuda_svd(
-            matrices,
+            matrices.detach(),
             driver=(svd_driver or config.svd_driver),
             validate=_svd_validator(matrices, config, statistics),
         )

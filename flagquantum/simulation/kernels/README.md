@@ -1582,3 +1582,26 @@ the baseline trajectory. Step zero warms up the kernels. Both optimized modes
 also enable Triton rotations and batched coefficient upload. The reported
 deltas compare the same projected rule and do not measure error relative to
 an exact gradient. Different accumulation orders may affect optimizer updates.
+
+### Concurrent SVD for large local MPS bonds
+
+Set `FQ_MPS_SVD_STREAMS=1` to split independent spatial bonds across up to
+eight CUDA streams. The default is off. This uses the same cuSOLVER
+`gesvd` decomposition through PyTorch. The finite checks and isolated retry
+still run on the original bucket. Each chunk waits for the caller's input,
+and the caller waits for all chunks before using their outputs.
+
+This path requires at least eight single-sample complex64 CUDA matrices
+of the same square size (64, 128 or 256) outside graph capture and inference
+mode. The solver runs on detached inputs for frozen-subspace splits. Direct
+requests for gradients through the SVD itself keep serial execution. It uses
+additional host threads, CUDA solver workspaces and temporary factor
+storage. Explicit alternative drivers and other shapes keep their existing
+execution path.
+
+Run `python benchmarks/mps_large_bond_training.py --n-wires 256 --max-bond 64`
+to compare two independent SGD trajectories with identical initialization,
+Triton rotations, batched PyTorch projection and the explicitly approximate
+projected gradient. Only the SVD scheduling changes. The benchmark checks
+that the requested cap is reached, truncation occurs and workers are used.
+Step zero is excluded from timing medians.
