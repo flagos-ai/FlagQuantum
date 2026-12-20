@@ -319,3 +319,10 @@ and SciPy installed. Trial, slicing and contraction diagnostics also offer
 Altair charts with pandas. Matplotlib slicing plots use Seaborn.
 A span layout requires an embedding in the original graph. If no embedding
 exists, use a ring or tent layout.
+
+`contract_stats()` returns immutable `TreeStats` values. Both
+`stats.flops` and `stats["flops"]` work. Use `dict(stats)` for a mutable
+copy. The interface hash is a transient Python key, distinct from the
+persistent geometry hashes. The ordered bit-set utilities preserve the
+original subset object after in-place operators. This fixes an upstream
+case where the variable became `None` after an in-place operation.

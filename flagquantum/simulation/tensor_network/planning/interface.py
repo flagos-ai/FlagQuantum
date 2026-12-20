@@ -29,6 +29,38 @@ from .utils import (
 )
 
 
+def can_hash_optimize(cls: type[Any]) -> bool:
+    return issubclass(cls, (str, tuple, list))
+
+
+def identity(x: Any) -> Any:
+    return x
+
+
+def list_hash_prepare(optimize: Any) -> tuple[Any, ...]:
+    return tuple(tuple(step) if isinstance(step, list) else step for step in optimize)
+
+
+def hash_prepare_optimize(optimize: Any) -> Any:
+    if isinstance(optimize, (list, tuple)):
+        return list_hash_prepare(optimize)
+    return identity(optimize)
+
+
+def hash_contraction(
+    inputs: Any, output: Any, size_dict: Any, optimize: Any, **kwargs: Any
+) -> tuple[int, int]:
+    """Return the transient interface key, separate from persistent plan hashes."""
+    key = (
+        inputs,
+        output,
+        tuple(size_dict.items()),
+        hash_prepare_optimize(optimize),
+        frozenset(kwargs.items()),
+    )
+    return hash(key), len(inputs)
+
+
 @lru_cache(16384)
 def _cached_path(
     inputs: Any, output: Any, sizes: Any, optimize: Any, revision: int
@@ -155,9 +187,8 @@ def array_contract_path(
         inputs, output, size_dict, shapes, optimize, canonicalize
     )
 
-    if cache and isinstance(optimize, (str, tuple, list)):
-        if isinstance(optimize, (list, tuple)):
-            optimize = tuple(tuple(x) if isinstance(x, list) else x for x in optimize)
+    if cache and can_hash_optimize(type(optimize)):
+        optimize = hash_prepare_optimize(optimize)
         return _cached_path(
             tuple(map(tuple, inputs)),
             tuple(output),

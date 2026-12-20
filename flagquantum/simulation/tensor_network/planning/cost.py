@@ -16,7 +16,7 @@ import functools
 import math
 import re
 from collections.abc import Hashable, Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 DEFAULT_COMBO_FACTOR = 64
 DEFAULT_SECONDARY_WEIGHT = 1e-3
@@ -441,7 +441,7 @@ class Objective:
 
     __slots__ = ()
 
-    def __call__(self, trial: Mapping[str, Any]) -> float:
+    def __call__(self, trial: dict[str, Any]) -> float:
         raise NotImplementedError
 
     def __repr__(self) -> str:
@@ -456,7 +456,7 @@ class Objective:
         return hash(repr(self))
 
 
-def _ensure_basic_quantities_are_computed(
+def ensure_basic_quantities_are_computed(
     trial: dict[str, Any],
 ) -> None:
     if not all(quantity in trial for quantity in ("flops", "write", "size")):
@@ -478,6 +478,11 @@ def _ensure_basic_quantities_are_computed(
             trial["size"] = size
 
 
+class _NodeCosts(Protocol):
+    def get_flops(self, node: int) -> int: ...
+    def get_size(self, node: int) -> int: ...
+
+
 class ExactObjective(Objective):
     """Mixin for scoring complete contraction-tree trials."""
 
@@ -485,9 +490,9 @@ class ExactObjective(Objective):
 
     def cost_local_tree_node(
         self,
-        tree: Any,
+        tree: _NodeCosts,
         node: int,
-    ) -> int:
+    ) -> int | float:
         raise NotImplementedError
 
     def score_local(self, **kwargs: Any) -> float:
@@ -512,7 +517,7 @@ class FlopsObjective(ExactObjective):
     def __init__(self, secondary_weight: float = DEFAULT_SECONDARY_WEIGHT) -> None:
         self.secondary_weight = secondary_weight
 
-    def cost_local_tree_node(self, tree: Any, node: int) -> int:
+    def cost_local_tree_node(self, tree: _NodeCosts, node: int) -> int:
         return tree.get_flops(node)
 
     def score_local(self, **kwargs: Any) -> float:
@@ -538,7 +543,7 @@ class FlopsObjective(ExactObjective):
         return "flops"
 
     def __call__(self, trial: dict[str, Any]) -> float:
-        _ensure_basic_quantities_are_computed(trial)
+        ensure_basic_quantities_are_computed(trial)
         return (
             math.log2(trial["flops"])
             + self.secondary_weight * math.log2(trial["write"])
@@ -554,7 +559,7 @@ class WriteObjective(ExactObjective):
     def __init__(self, secondary_weight: float = DEFAULT_SECONDARY_WEIGHT) -> None:
         self.secondary_weight = secondary_weight
 
-    def cost_local_tree_node(self, tree: Any, node: int) -> int:
+    def cost_local_tree_node(self, tree: _NodeCosts, node: int) -> int:
         return tree.get_size(node)
 
     def score_local(self, **kwargs: Any) -> float:
@@ -580,7 +585,7 @@ class WriteObjective(ExactObjective):
         return "write"
 
     def __call__(self, trial: dict[str, Any]) -> float:
-        _ensure_basic_quantities_are_computed(trial)
+        ensure_basic_quantities_are_computed(trial)
         return (
             self.secondary_weight * math.log2(trial["flops"])
             + math.log2(trial["write"])
@@ -596,7 +601,7 @@ class SizeObjective(ExactObjective):
     def __init__(self, secondary_weight: float = DEFAULT_SECONDARY_WEIGHT) -> None:
         self.secondary_weight = secondary_weight
 
-    def cost_local_tree_node(self, tree: Any, node: int) -> int:
+    def cost_local_tree_node(self, tree: _NodeCosts, node: int) -> int:
         return tree.get_size(node)
 
     def score_local(self, **kwargs: Any) -> float:
@@ -622,7 +627,7 @@ class SizeObjective(ExactObjective):
         return "size"
 
     def __call__(self, trial: dict[str, Any]) -> float:
-        _ensure_basic_quantities_are_computed(trial)
+        ensure_basic_quantities_are_computed(trial)
         return (
             self.secondary_weight * math.log2(trial["flops"])
             + self.secondary_weight * math.log2(trial["write"])
@@ -641,7 +646,7 @@ class ComboObjective(ExactObjective):
     ) -> None:
         self.factor = factor
 
-    def cost_local_tree_node(self, tree: Any, node: int) -> int | float:
+    def cost_local_tree_node(self, tree: _NodeCosts, node: int) -> int | float:
         return tree.get_flops(node) + self.factor * tree.get_size(node)
 
     def score_local(self, **kwargs: Any) -> float:
@@ -676,7 +681,7 @@ class ComboObjective(ExactObjective):
         return f"combo-{self.factor}"
 
     def __call__(self, trial: dict[str, Any]) -> float:
-        _ensure_basic_quantities_are_computed(trial)
+        ensure_basic_quantities_are_computed(trial)
         return math.log2(trial["flops"] + self.factor * trial["write"])
 
 
@@ -689,7 +694,7 @@ class LimitObjective(ExactObjective):
     ) -> None:
         self.factor = factor
 
-    def cost_local_tree_node(self, tree: Any, node: int) -> int | float:
+    def cost_local_tree_node(self, tree: _NodeCosts, node: int) -> int | float:
         return max(
             tree.get_flops(node),
             self.factor * tree.get_size(node),
@@ -727,20 +732,26 @@ class LimitObjective(ExactObjective):
         return math.log2(tree.combo_cost(factor=self.factor, combine=max))
 
 
-_EXACT_SCORE_RE = re.compile(r"(flops|size|write|combo|limit)([-:](\d*\.?\d*))?")
+score_matcher = re.compile(
+    r"(flops|size|write|combo|limit|(?:flops|size|max|peak|write|combo)-compressed)"
+    r"([-:](\d*\.?\d*))?"
+)
+
+
+def parse_minimize(minimize: str) -> tuple[str, str | None]:
+    match = score_matcher.fullmatch(minimize)
+    if match is None:
+        raise ValueError(f"No score function '{minimize}' found.")
+    return match[1], match[3]
 
 
 @functools.lru_cache(maxsize=128)
 def _get_score_fn_str_cached(minimize: str) -> Objective:
-    if "-compressed" in minimize:
+    which, param = parse_minimize(minimize)
+    if which.endswith("-compressed"):
         from .compressed_cost import compressed_objective
 
         return compressed_objective(minimize)
-    match = _EXACT_SCORE_RE.fullmatch(minimize)
-    if match is None:
-        raise ValueError(f"No score function '{minimize}' found.")
-
-    which, _, param = match.groups()
     if which == "flops":
         return FlopsObjective()
     if which == "write":

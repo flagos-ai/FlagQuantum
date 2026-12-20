@@ -64,15 +64,9 @@ from .registry import (
     register_hyper_function,
 )
 from .tree import ContractionTree
+from .utils import BadTrial
+from .utils import BadTrialError as BadTrialError
 from .utils import get_rng as _get_rng
-
-
-class BadTrialError(Exception):
-    """Signal that a sampled trial contraction tree should be discarded."""
-
-
-BadTrial = BadTrialError
-
 
 register_hyper_function("labels", labels_to_tree.trial_fn, LABELS_SPACE, {})
 register_hyper_function(

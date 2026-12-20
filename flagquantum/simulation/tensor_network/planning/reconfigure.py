@@ -169,17 +169,32 @@ class AutoHQOptimizer(AutoOptimizer):
         super().__init__(**kwargs)
 
 
-@lru_cache(maxsize=2)
-def _auto(high_quality: bool) -> AutoOptimizer:
-    return AutoHQOptimizer() if high_quality else AutoOptimizer()
+@lru_cache(maxsize=None)
+def get_auto_optimizer() -> AutoOptimizer:
+    return AutoOptimizer()
+
+
+@lru_cache(maxsize=None)
+def get_auto_hq_optimizer() -> AutoHQOptimizer:
+    return AutoHQOptimizer()
+
+
+def auto_optimize_tree(inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
+    return get_auto_optimizer().search(inputs, output, size_dict, **kwargs)
+
+
+def auto_optimize_hq_tree(
+    inputs: Any, output: Any, size_dict: Any, **kwargs: Any
+) -> Any:
+    return get_auto_hq_optimizer().search(inputs, output, size_dict, **kwargs)
 
 
 def auto_optimize(inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
-    return _auto(False)(inputs, output, size_dict, **kwargs)
+    return get_auto_optimizer()(inputs, output, size_dict, **kwargs)
 
 
 def auto_hq_optimize(inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
-    return _auto(True)(inputs, output, size_dict, **kwargs)
+    return get_auto_hq_optimizer()(inputs, output, size_dict, **kwargs)
 
 
 _PRESETS_PATH: dict[str, Any] = {}
@@ -326,7 +341,7 @@ def _defaults() -> None:
         register_preset(
             name,
             auto_hq_optimize if hq else auto_optimize,
-            lambda *args, high=hq, **kwargs: _auto(high).search(*args, **kwargs),
+            auto_optimize_hq_tree if hq else auto_optimize_tree,
             False,
         )
     register_preset("greedy-span", greedy_span, trial_greedy_span, False, True)

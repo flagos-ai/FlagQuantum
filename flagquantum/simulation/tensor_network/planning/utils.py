@@ -18,6 +18,8 @@ from contextvars import ContextVar
 from functools import lru_cache, partial
 from typing import Any, TypeVar
 
+from .bit_members import BitMembers, BitSet
+
 
 def getter(index: Any) -> Callable[[Any], Any]:
     """Adapted from ``toolz``."""
@@ -335,6 +337,8 @@ def inputs_output_to_eq(inputs: Any, output: Any, canonicalize: bool = False) ->
 
 
 __all__ = [
+    "BitSet",
+    "BitMembers",
     "BadTrial",
     "GumbelBatchedGenerator",
     "MaxCounter",

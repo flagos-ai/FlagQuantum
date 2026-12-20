@@ -10,16 +10,36 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 
-@dataclass(frozen=True)
-class TreeStats:
+@dataclass(frozen=True, eq=False)
+class TreeStats(Mapping[str, int]):
+    """Immutable statistics with attribute and mapping access."""
+
     flops: int
     write: int
     size: int
+
+    def __getitem__(self, key: str) -> int:
+        if key == "flops":
+            return self.flops
+        if key == "write":
+            return self.write
+        if key == "size":
+            return self.size
+        raise KeyError(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(("flops", "write", "size"))
+
+    def __len__(self) -> int:
+        return 3
+
+    def __hash__(self) -> int:
+        return hash((self.flops, self.write, self.size))
 
 
 Result = TypeVar("Result")
