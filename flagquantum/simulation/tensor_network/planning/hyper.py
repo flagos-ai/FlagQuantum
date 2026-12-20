@@ -323,13 +323,16 @@ def trial_greedy(
     random_strength: float = 0.0,
     temperature: float = 0.0,
     costmod: float = 1.0,
+    seed: int | None = None,
 ) -> ContractionTree:
     """Run one cotengra-compatible greedy hyper trial."""
 
+    rng = random.Random(seed) if seed is not None else None
     if random_strength != 0.0:
         greedy_size_dict: Mapping[Hashable, int | float] = jitter_dict(
             size_dict,
             random_strength,
+            seed=rng,
         )
     else:
         greedy_size_dict = size_dict
@@ -341,7 +344,7 @@ def trial_greedy(
         costmod=costmod,
         temperature=temperature,
         use_ssa=True,
-        seed=None,
+        seed=rng,
     )
     return ContractionTree.from_ssa_path(
         inputs,
@@ -524,6 +527,28 @@ def _stats_dict(stats: Any) -> dict[str, int]:
     }
 
 
+class _RefinedTrial:
+    """Preserve pre-refinement counters and score the transformed tree."""
+
+    def __init__(self, fn: Any, stage: str, options: Mapping[str, Any]) -> None:
+        self.fn = fn
+        self.stage = stage
+        self.options = dict(options)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        trial: dict[str, Any] = self.fn(*args, **kwargs)
+        tree = trial["tree"]
+        for key, value in _stats_dict(tree.contract_stats()).items():
+            trial.setdefault("original_" + key, value)
+        if self.stage == "slice":
+            tree.slice_(**self.options)
+        else:
+            tree.subtree_reconfigure_(**self.options)
+            tree.already_optimized.clear()
+        trial.update(_stats_dict(tree.contract_stats()))
+        return trial
+
+
 class _SlicedReconfTrialFn:
     """Apply sliced-and-reconfigured refinement to each native trial."""
 
@@ -574,7 +599,7 @@ class HyperOptimizer:
 
     The native implementation currently supports only ``greedy`` and
     ``random-greedy`` with ``random`` or ``random-uniform`` optlibs. Progress
-    bars, annealing, standalone refinement, and compressed contraction
+    bars, annealing, forested refinement, and compressed contraction
     are rejected explicitly instead of being silently downgraded.
     """
 
@@ -643,21 +668,26 @@ class HyperOptimizer:
                 "FlagQuantum's native HyperOptimizer does not support "
                 "`progbar=True`."
             )
-        refinement_options = {
-            "simulated_annealing_opts": simulated_annealing_opts,
-            "slicing_opts": slicing_opts,
-            "reconf_opts": reconf_opts,
-        }
-        enabled_refinements = [
-            name for name, value in refinement_options.items() if value is not None
-        ]
-        if enabled_refinements:
-            raise ValueError(
-                "FlagQuantum's native HyperOptimizer does not support "
-                "refinement stages; pass None explicitly for "
-                + ", ".join(f"`{name}`" for name in enabled_refinements)
-                + "."
+        if simulated_annealing_opts is not None:
+            raise ValueError("simulated_annealing_opts must be None")
+        if slicing_opts is not None and (
+            not isinstance(slicing_opts, Mapping)
+            or not any(
+                slicing_opts.get(key) is not None
+                for key in ("target_size", "target_slices", "target_overhead")
             )
+        ):
+            raise ValueError("slicing_opts requires an explicit slicing target or None")
+        if reconf_opts is not None and (
+            not isinstance(reconf_opts, Mapping) or not reconf_opts
+        ):
+            raise ValueError("reconf_opts requires explicit options or None")
+        self.reconf_opts = dict(reconf_opts or {}) or None
+        if self.reconf_opts:
+            if self.reconf_opts.pop("forested", False) or self.reconf_opts.pop(
+                "parallel", False
+            ):
+                raise ValueError("reconf_opts requires serial subtree reconfiguration")
 
         self.max_repeats = max_repeats
         self._repeats_start = 0
@@ -673,7 +703,7 @@ class HyperOptimizer:
         self.costs_size: list[int | float] = []
 
         self.simulated_annealing_opts = None
-        self.slicing_opts = None
+        self.slicing_opts = dict(slicing_opts or {}) or None
         if slicing_reconf_opts is not None:
             if not isinstance(slicing_reconf_opts, Mapping):
                 raise ValueError(
@@ -683,7 +713,6 @@ class HyperOptimizer:
             if type(target) is not int or target < 1:
                 raise ValueError("slicing_reconf_opts requires a positive target_size")
         self.slicing_reconf_opts = dict(slicing_reconf_opts or {}) or None
-        self.reconf_opts = None
 
         self._methods = normalized_methods
         if constants is None:
@@ -772,8 +801,12 @@ class HyperOptimizer:
         size_dict: Mapping[Hashable, int],
     ) -> tuple[ComputeScore, tuple[Any, Any, Any]]:
         trial_fn: Any = TrialSetObjective(base_trial_fn, self.objective)
+        if self.slicing_opts:
+            trial_fn = _RefinedTrial(trial_fn, "slice", self.slicing_opts)
         if self.slicing_reconf_opts:
             trial_fn = _SlicedReconfTrialFn(trial_fn, **self.slicing_reconf_opts)
+        if self.reconf_opts:
+            trial_fn = _RefinedTrial(trial_fn, "subtree", self.reconf_opts)
         trial_fn = ComputeScore(
             trial_fn,
             score_fn=self.objective,

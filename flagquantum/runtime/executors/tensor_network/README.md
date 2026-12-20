@@ -187,3 +187,32 @@ These estimates exclude layout copies and collective overhead. Reuse the
 plan when possible to amortize search. Compare the `auto` and `subtree`
 cases in the slice benchmark above. The report includes planning time
 separately and the selected plan source, including any fallback.
+
+### Budgeted hyper search
+
+For reusable forward plans, call the simulation planner before distributing
+slice tasks.
+
+```python
+from flagquantum.simulation.tensor_network.hyper_slice import search_hyper_slices
+
+result = search_hyper_slices(
+    nodes, output_labels, world_size=2, max_slices=2, max_time=0.5, seed=42
+)
+slicing = result.plan
+```
+
+Each serial trial samples a greedy path and varies internal slicing
+temperature, subtree size and iteration count. The planner ranks executable
+paths by peak elements, busiest-rank work, total work and per-slice writes.
+The deadline is soft. A started trial finishes and is eligible to win.
+Use a fixed repeat count without a time limit for reproducibility. Select
+once and share the resulting cut and path across ranks.
+
+The slices-only benchmark reports hyper and hyper_cotengra when cotengra
+0.8.3 is available. Both use a 500 ms budget and at most 128 trials under
+the same schedule. Search time includes trial setup, conversion and scoring.
+The five execution samples use the same FlagQuantum executor. The two-GPU
+benchmark runs native search on rank zero and broadcasts the selected
+binary cut and pair positions before execution. Inspect trial counts,
+actual elapsed times and winning parameters alongside the contraction times.

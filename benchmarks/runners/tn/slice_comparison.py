@@ -10,6 +10,7 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from benchmarks.runners.tn.hyper_slice_budget import benchmark_hyper
 from benchmarks.runners.tn.vqe_graph_training import _circuit
 from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
     plan_distributed_tn_slice_tasks,
@@ -97,8 +98,16 @@ def measure_slices(
         ).contiguous()
         torch.cuda.synchronize(device)
         cases = {}
-        for mode in ("unsliced", "manual", "auto", "subtree", "cotengra"):
-            if mode == "cotengra" and reference != "0.8.3":
+        for mode in (
+            "unsliced",
+            "manual",
+            "auto",
+            "subtree",
+            "cotengra",
+            "hyper",
+            "hyper_cotengra",
+        ):
+            if mode in ("cotengra", "hyper_cotengra") and reference != "0.8.3":
                 continue
             if mode == "unsliced" and distributed:
                 continue
@@ -112,7 +121,12 @@ def measure_slices(
                 cuts = _reference_cut(plan)
             elif mode == "unsliced":
                 cuts = ()
-            if mode == "subtree":
+            metadata = {}
+            if mode in ("hyper", "hyper_cotengra"):
+                slicing, metadata = benchmark_hyper(
+                    plan, mode == "hyper_cotengra", distributed
+                )
+            elif mode == "subtree":
                 slicing = plan_reconfigured_slices(
                     plan.nodes, plan.output_labels, steps, world_size=2, max_slices=2
                 )
@@ -171,6 +185,7 @@ def measure_slices(
                 times.append(elapsed)
                 peak = max(peak, int(memory))
             cases[mode] = dict(
+                **metadata,
                 labels=slicing.sliced_labels,
                 source=slicing.contraction_path_source,
                 total_cost=slicing.total_estimated_cost,
