@@ -72,6 +72,7 @@ class MPSState(MPSPlanningMixin):
         self.triton_one_site_regions = 0
         self.triton_two_site_regions = 0
         self.eager_two_site_regions = 0
+        self.controlled_expansion_count = 0
         self.svd_gradient_method = "not_used"
         self.fixed_rank_qr_regions = 0
         self.spatial_two_site_bucket_count = 0

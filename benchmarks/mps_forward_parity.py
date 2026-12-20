@@ -218,13 +218,19 @@ def run_cuquantum(
 
 
 @torch.no_grad()
-def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
+def evaluate(
+    case: Case, gates: list[Gate], repeats: int, *, native_controlled: bool = False
+) -> dict[str, Any]:
     device = torch.device("cuda:0")
     circuit = fq.Circuit(case.wires, device=device, dtype=torch.complex64)
     operands = []
+    cx = torch.eye(4, dtype=torch.complex64)[[0, 1, 3, 2]]
     for wires, gate in gates:
         matrix = gate.to(device).contiguous()
-        circuit.any(*wires, matrix=matrix, name="prebuilt")
+        if native_controlled and len(wires) == 2 and torch.equal(gate, cx):
+            circuit.cx(*wires)
+        else:
+            circuit.any(*wires, matrix=matrix, name="prebuilt")
         operands.append((list(wires), matrix.reshape([2] * (2 * len(wires)))))
 
     diagnostics: dict[str, int] = {}
@@ -250,6 +256,7 @@ def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
                     eager_two_site_regions=state.eager_two_site_regions,
                     spatial_buckets=state.spatial_two_site_bucket_count,
                     swaps=state.local_swap_count,
+                    controlled_expansions=state.controlled_expansion_count,
                 )
             return end - start, [a[0] for a in state.tensors] if check else []
         return run_cuquantum(case, operands, name, check)
@@ -401,6 +408,11 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument(
+        "--native-controlled",
+        action="store_true",
+        help="Encode verified CX matrices as native CX and enable bounded expansion. Use matching baseline flags.",
+    )
     parser.add_argument("--suite", choices=("core", "stress"), default="core")
     args = parser.parse_args()
     suite = STRESS if args.suite == "stress" else SUITE
@@ -422,6 +434,8 @@ def main() -> None:
         FQ_TRITON_MPS_GATE_QR="1",
         FQ_MPS_SVD_STATS="1",
     )
+    if args.native_controlled:
+        os.environ["FQ_MPS_CONTROLLED_EXPANSION"] = "1"
     results: list[dict[str, Any]] = []
     report = dict(
         schema="mps-forward-parity-v1",
@@ -444,6 +458,7 @@ def main() -> None:
                 "FQ_TRITON_MPS_QR",
                 "FQ_TRITON_MPS_GATE_QR",
                 "FQ_MPS_SVD_STATS",
+                "FQ_MPS_CONTROLLED_EXPANSION",
             }
         },
         fidelity_tolerance=FIDELITY_TOL,
@@ -452,7 +467,12 @@ def main() -> None:
     )
     for case in suite:
         try:
-            result = evaluate(case, gates_for(case), args.repeats)
+            result = evaluate(
+                case,
+                gates_for(case),
+                args.repeats,
+                native_controlled=args.native_controlled,
+            )
         except Exception as exc:
             result = dict(case=asdict(case), error=str(exc), speedup=None)
         results.append(result)

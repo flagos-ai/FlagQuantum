@@ -14,6 +14,7 @@ from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
 from ....simulation.kernels.dispatch import _opt_in_environment_flag
+from ....simulation.mps.controlled import controlled_fits, expand_controlled_site
 from ....simulation.mps.forward_plan import cap_may_bind
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
@@ -75,11 +76,17 @@ def execute_torch_distributed_mps_forward(
     truncation_gradient_policy: str = "unsupported",
     compile_site_kernels: bool = False,
     overlap_boundary_work: bool = False,
+    controlled_expansion: bool = False,
     layer_lifecycle_callback: Callable[[dict[str, Any]], None] | None = None,
     factorization_workspace_policy: FactorizationWorkspacePolicy | None = None,
     factorization_memory_provider: MemoryProvider = cuda_factorization_memory_snapshot,
 ) -> TorchDistributedMPSForwardResult:
-    """Execute adjacent-gate IR while retaining only rank-owned MPS sites."""
+    """Execute adjacent-gate IR while retaining only rank-owned MPS sites.
+
+    Set controlled_expansion consistently on all ranks to permit an exact
+    factorized CX/CZ update for fixed, capped, no-gradient programs. Other
+    circuits retain the original split policy for the entire execution.
+    """
 
     if not dist.is_initialized():
         raise RuntimeError("rank-owned MPS execution requires torch.distributed")
@@ -195,8 +202,19 @@ def execute_torch_distributed_mps_forward(
     )
     # Compiled layers and gradient replay retain their own split convention.
     # All owners must make the same decision before the first boundary gate.
+    expand_controls = (
+        controlled_expansion
+        and not compile_site_kernels
+        and not torch.is_grad_enabled()
+        and truncation_gradient_policy == "unsupported"
+        and rebalance_threshold == float("inf")
+        and cutoff == 0
+        and max_bond is not None
+        and controlled_fits(ir, max_bond)
+    )
     balanced = (
-        not compile_site_kernels
+        not expand_controls
+        and not compile_site_kernels
         and truncation_gradient_policy == "unsupported"
         and _balanced_forward(state.config)
         and max_bond is not None
@@ -274,6 +292,33 @@ def execute_torch_distributed_mps_forward(
             owners = {fixed_owners[wire] for wire in wires}
         else:
             owners = {_owner(state.ownership, wire) for wire in wires}
+        if expand_controls and len(wires) == 2:
+            left = min(wires)
+            boundary = len(owners) == 2
+            boundary_count += int(boundary)
+            local_count += int(not boundary)
+            for wire in wires:
+                if wire in state.local_tensors:
+                    state.local_tensors[wire] = expand_controlled_site(
+                        state.local_tensors[wire],
+                        control=wire == wires[0],
+                        left=wire == left,
+                        gate=instruction.name,
+                    )
+            # Report each gate exactly once, on the same owner as the SVD path.
+            if left in state.local_tensors:
+                width = state.local_tensors[left].shape[-1]
+                local_truncation_records.append(
+                    dict(
+                        method="controlled_expansion",
+                        rank=width,
+                        original_rank=width,
+                        discarded_weight=0.0,
+                        bond=left,
+                        source="rank_boundary_gate" if boundary else "rank_local_gate",
+                    )
+                )
+            continue
         if (
             buckets
             and rank in owners

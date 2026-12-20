@@ -12,6 +12,7 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
+from .controlled import controlled_fits, expand_controlled_site
 from .models import CompiledMPSProgram
 from .state import MPSState
 from .training_policy import _training_mode
@@ -132,6 +133,17 @@ def run_local_mps(
     """Apply one validated IR to an initialized local MPS."""
 
     instructions = tuple(ir)
+    # Opt in only from a product state. Expanding an existing nontrivial
+    # bond could exceed the cap proved for the circuit alone.
+    expand_controls = (
+        _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
+        and not torch.is_grad_enabled()
+        and mps.bsz == 1
+        and mps.config.cutoff == 0
+        and mps.config.max_bond is not None
+        and all(width == 1 for width in mps.bond_dims)
+        and controlled_fits(instructions, mps.config.max_bond)
+    )
     # Narrow basis programs can also carry a rank-one storage proof.
     # Leave ordinary narrow rotation and entangling workloads unchanged.
     basis_controls = mps.device.type == "cpu" and (
@@ -192,6 +204,23 @@ def run_local_mps(
                 warned_dense_fallback = True
             mps.apply_instruction(instruction, parameter_bindings)
             continue
+        if expand_controls and len(instruction.wires) == 2:
+            for index in group:
+                gate = instructions[index]
+                left = min(gate.wires)
+                for wire in gate.wires:
+                    mps._validate_qubit(wire)
+                    mps.tensors[wire] = expand_controlled_site(
+                        mps.tensors[wire],
+                        control=wire == gate.wires[0],
+                        left=wire == left,
+                        gate=gate.name,
+                    )
+                mps.eager_two_site_regions += 1
+                mps.controlled_expansion_count += 1
+            mps._canonical_center_valid = False
+            mps.orthogonality_center = None
+            continue
         if basis_controls and operation.kind in {
             "adjacent_two",
             "remote_two",
@@ -250,4 +279,4 @@ def run_local_mps(
                 bsz=mps.bsz,
             )
         mps.apply_one(matrix, int(instruction.wires[0]))
-    return mps
+    return mps.orthogonalize_left() if expand_controls else mps

@@ -198,3 +198,76 @@ def test_validation_failure_then_exact_inward_sweep(
         nprocs=2,
         join=True,
     )
+
+
+def _controlled_worker(rank: int, rendezvous: str) -> None:
+    import flagquantum as fq
+    from flagquantum.runtime.executors.mps.transport import (
+        forward_sends_by_peer,
+        reset_mps_p2p_stats,
+    )
+
+    torch.set_num_threads(1)
+    dist.init_process_group(
+        "gloo",
+        rank=rank,
+        world_size=3,
+        init_method=rendezvous,
+        timeout=timedelta(seconds=45),
+    )
+    try:
+        c = fq.Circuit(6, dtype=torch.complex128)
+        for q in range(6):
+            c.ry(q, 0.3 + q * 0.2).rz(q, 0.21 * q)
+        c.cx(0, 1).cx(2, 1).cz(3, 4).h(2).cx(1, 2).cx(5, 4)
+        for cap, active in [(4, True), (2, False)]:
+            reset_mps_p2p_stats()
+            with torch.no_grad():
+                output = forward.execute_torch_distributed_mps_forward(
+                    c,
+                    device="cpu",
+                    dtype=torch.complex128,
+                    max_bond=cap,
+                    rebalance_threshold=float("inf"),
+                    inward_canonicalization=True,
+                    controlled_expansion=True,
+                )
+            records = output.truncation_records
+            assert len(records) == 5
+            assert all(
+                (r["method"] == "controlled_expansion") == active for r in records
+            )
+            assert output.boundary_gate_count == 3
+            if active:
+                assert output.boundary_messages == output.boundary_bytes == 0
+                assert sum(v[0] for v in forward_sends_by_peer().values()) == int(
+                    rank != 1
+                )
+                assert max(output.bond_dimensions) <= cap
+                assert output.canonicalization.residual < 1e-12
+                assert all(r["discarded_weight"] == 0 for r in records)
+            else:
+                assert output.boundary_messages > 0
+            state = forward.gather_mps_for_validation(output)
+            if active and rank == 0:
+                torch.testing.assert_close(
+                    state.to_statevector(), c.state(), atol=1e-11, rtol=1e-11
+                )
+            dist.barrier()
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.skipif(
+    not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
+)
+def test_controlled_cross_cuts_and_whole_program_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "3")
+    mp.spawn(
+        _controlled_worker,
+        args=((tmp_path / "controlled").as_uri(),),
+        nprocs=3,
+        join=True,
+    )
