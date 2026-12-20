@@ -253,3 +253,37 @@ def test_graph_replay_updates_inputs_and_keeps_prior_output(
         graph.replay(snapshot[:-1])
     with pytest.raises(ValueError, match="packed"):
         graph.replay(snapshot.requires_grad_())
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_training_replay_pending_forwards(dtype: torch.dtype) -> None:
+    from flagquantum.runtime.executors.tensor_network.graph_replay import (
+        capture_training_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.path_search import _contract_nodes_greedy
+
+    def nodes(x: torch.Tensor) -> tuple[TensorNetworkNode, ...]:
+        return (
+            TensorNetworkNode(x, (0, 1), "left"),
+            TensorNetworkNode(x.mH, (1, 2), "right"),
+        )
+
+    xs = [
+        torch.randn(3, 2, device="cuda", dtype=dtype, requires_grad=True)
+        for _ in range(2)
+    ]
+    _, steps = _contract_nodes_greedy(nodes(xs[0]), (0, 2), dry_run=True)
+    graph = capture_training_pair_steps(nodes(xs[0]), (0, 2), steps)
+    results = [graph.run(nodes(x)) for x in xs]
+    for x, y in reversed(list(zip(xs, results, strict=True))):
+        expected = x @ x.mH
+        torch.testing.assert_close(y, expected)
+        seed = torch.randn_like(y).T
+        torch.testing.assert_close(
+            torch.autograd.grad(y, x, seed)[0],
+            torch.autograd.grad(expected, x, seed)[0],
+        )
+    with pytest.raises(RuntimeError, match="first-order"):
+        torch.autograd.grad(
+            graph.run(nodes(xs[0])).real.sum(), xs[0], create_graph=True
+        )

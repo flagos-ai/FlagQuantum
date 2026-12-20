@@ -55,3 +55,24 @@ def test_capture_refuses_cpu_and_binding_rejects_invalid_inputs() -> None:
     ):
         with pytest.raises(ValueError):
             layout.pack(changed)
+
+
+def test_packed_vjp_matches_complex_matrix_product() -> None:
+    from flagquantum.runtime.executors.tensor_network.graph_replay import (
+        _pair_vjp,
+        capture_training_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.path_search import _contract_nodes_greedy
+
+    nodes = _inputs()
+    _, steps = _contract_nodes_greedy(nodes, (5, 9), dry_run=True)
+    layout = _Layout.from_nodes(nodes)
+    packed = layout.pack(nodes).requires_grad_()
+    a, b = layout.bind(packed)
+    expected = (a.tensor @ b.tensor).T
+    seed = torch.randn_like(expected)
+    payload = torch.cat((packed.detach(), seed.flatten()))
+    actual = _pair_vjp(layout, payload, expected.shape, (5, 9), steps)
+    torch.testing.assert_close(actual, torch.autograd.grad(expected, packed, seed)[0])
+    with pytest.raises(ValueError, match="CUDA"):
+        capture_training_pair_steps((a, b), (5, 9), steps)

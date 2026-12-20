@@ -82,7 +82,7 @@ for this layout. A snapshot does not reflect subsequent input edits.
 
 This opt-in inference path reuses the existing pair executor and the Compute
 graph adapter. It retains a private input buffer and graph storage until the
-handle is released. Use ordinary pair execution for training, changing
+handle is released. Use ordinary pair execution for higher derivatives, changing
 topology, unsupported captures or single-use workloads. Keep capture and
 replay outside another CUDA capture.
 
@@ -93,3 +93,20 @@ includes warmup. Per-call peak allocations exclude graph storage and the
 prepacked snapshot. The report separately records setup peak, retained
 allocations and the CUDA allocator's reservation change, which can include
 unused cached blocks.
+
+### First-order training
+
+Use `capture_training_pair_steps(nodes, output_labels, steps)` from
+`graph_replay` and call `handle.run(updated_nodes)` under ordinary autograd.
+The forward graph and the reverse graph have separate storage. Each pending
+backward keeps a packed input snapshot. The reverse graph recomputes the
+contraction and applies the incoming complex output gradient. Eager packing
+propagates derivatives through shared gate parameters. Higher derivatives
+are unsupported. Fixed layouts and capture restrictions still apply.
+
+Run `PYTHONPATH=. python -m benchmarks.runners.tn.benchmark_path_scores --training-only --cuda`
+for the ten-qubit Ising ring. Both methods reuse one greedy path and update
+20 RY angles with SGD. Timings include vectorized gate construction, binding,
+contraction, energy, backward and update. Two warmup updates precede twelve
+timed steps. The first energy and gradient are checked against a CPU
+statevector and every update is compared against eager execution.

@@ -54,11 +54,18 @@ def main() -> None:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--budget-only", action="store_true")
     modes.add_argument("--circuits-only", action="store_true")
+    modes.add_argument("--training-only", action="store_true")
     args = parser.parse_args()
     if min(args.paths, args.steps, args.repeats) < 1:
         parser.error("paths, steps and repeats must be positive")
     if args.cuda:
         from benchmarks.runners.tn.circuit_path_execution import measure_circuits
+        from benchmarks.runners.tn.vqe_graph_training import measure_training
+    if args.training_only:
+        if not args.cuda:
+            parser.error("--training-only requires --cuda")
+        print(json.dumps(measure_training(), indent=2))
+        return
     if args.circuits_only:
         if not args.cuda:
             parser.error("--circuits-only requires --cuda")
@@ -74,6 +81,7 @@ def main() -> None:
         reports.append(_search_benchmark(min(3, args.repeats), 8, 8, 32))
         reports.append(measure(cuda=True))
         reports.extend(measure_circuits())
+        reports.append(measure_training())
     print(json.dumps(reports, indent=2))
 
 
