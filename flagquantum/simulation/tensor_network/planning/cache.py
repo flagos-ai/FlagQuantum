@@ -57,34 +57,51 @@ class _PlanCache:
         *,
         cache_only: bool = False,
         overwrite: bool = False,
+        score: Callable[[_T], float] | None = None,
     ) -> tuple[_T, bool]:
         key = _digest(_json(identity))
+
+        def select(encoded: str | None) -> tuple[_T, str | None]:
+            current = None
+            if encoded is not None and not overwrite:
+                current = restore(json.loads(encoded))
+                if score is None:
+                    return current, None
+            if cache_only:
+                raise KeyError(key)
+            candidate = _json(create())
+            result = restore(json.loads(candidate))
+            if (
+                current is not None
+                and score is not None
+                and not score(result) < score(current)
+            ):
+                return current, None
+            return result, candidate
+
         with self._lock:
             if self.directory is None:
-                if not overwrite and key in self._memory:
-                    return restore(json.loads(self._memory[key])), True
-                if cache_only:
-                    raise KeyError(key)
-                encoded = _json(create())
-                result = restore(json.loads(encoded))
-                self._memory[key] = encoded
-                return result, False
+                result, encoded = select(self._memory.get(key))
+                if encoded is not None:
+                    self._memory[key] = encoded
+                return result, encoded is None
             path = self.directory / key[:2] / (key + ".json")
             if cache_only and not path.exists():
                 raise KeyError(key)
             with _plan_file_lock(path, exclusive=True):
+                cached = None
                 if not overwrite and path.is_file():
                     try:
                         record = json.loads(path.read_text(encoding="utf-8"))
-                        payload = record["payload"]
-                        if record["digest"] == _digest(key + _json(payload)):
-                            return restore(payload), True
+                        content = _json(record["payload"])
+                        if record["digest"] == _digest(key + content):
+                            cached = content
                     except (ValueError, KeyError, TypeError, IndexError, OverflowError):
                         pass
-                if cache_only:
-                    raise KeyError(key)
-                payload = create()
-                result = restore(payload)
+                result, encoded = select(cached)
+                if encoded is None:
+                    return result, True
+                payload = json.loads(encoded)
                 body = _json(
                     dict(payload=payload, digest=_digest(key + _json(payload)))
                 )

@@ -2301,7 +2301,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             native_auto.optimal_cutoff,
             reference_auto.optimal_cutoff,
         )
-        self.assertEqual(native_auto.kwargs["optlib"], "sses")
+        self.assertEqual(native_auto.kwargs["optlib"], "random")
         self.assertEqual(native_auto.kwargs["methods"], ("random-greedy",))
         self.assertEqual(native_auto.kwargs["max_repeats"], 128)
         self.assertEqual(native_auto.kwargs["max_time"], "rate:1e9")
@@ -2318,7 +2318,9 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
                 else normalize_value(native_auto.kwargs["reconf_opts"])
             ),
         )
-        self.assertIsNone(native_auto._optimizer_hyper_cls)
+        self.assertEqual(
+            native_auto._optimizer_hyper_cls.__name__, "ReusableHyperOptimizer"
+        )
 
         inputs, output, size_dict = grid_2x2
         for minimize in ("flops", "combo", "size"):
@@ -2339,14 +2341,11 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
 
         hardness = estimate_optimal_hardness(grid_3x4[0])
         self.assertGreater(hardness, 250)
-        over_native = AutoOptimizer(optimal_cutoff=hardness)
-        over_native.kwargs["parallel"] = False
-        with self.assertRaises(NotImplementedError):
-            over_native(*grid_3x4)
-        over_native = AutoOptimizer(optimal_cutoff=hardness)
-        over_native.kwargs["parallel"] = False
-        with self.assertRaises(NotImplementedError):
-            over_native.search(*grid_3x4)
+        over_native = AutoOptimizer(optimal_cutoff=hardness, parallel=False)
+        path = over_native(*grid_3x4)
+        tree = over_native.search(*grid_3x4)
+        self.assertTrue(tree.is_complete())
+        self.assertEqual(tree.get_path(), path)
 
         inputs, output, size_dict = grid_2x2
         for preset in (
@@ -2370,7 +2369,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
                 ),
             )
 
-        for rejected in ("auto-hq", "edgesort", "ncon"):
+        for rejected in ("edgesort", "ncon"):
             self.assertIsInstance(
                 capture_exception(
                     lambda preset=rejected: find_path(

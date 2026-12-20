@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .cache import _PlanCache
 from .cost import get_score_fn
@@ -22,9 +22,11 @@ class ReusableHyperOptimizer:
         *,
         directory: str | Path | None = None,
         cache_only: bool = False,
-        overwrite: bool = False,
+        overwrite: bool | Literal["improved"] = False,
         **options: Any,
     ) -> None:
+        if type(overwrite) is not bool and overwrite != "improved":
+            raise ValueError("overwrite must be False, True or 'improved'")
         if cache_only and overwrite:
             raise ValueError("cache_only and overwrite are mutually exclusive")
         self._cache = _PlanCache(directory)
@@ -79,12 +81,17 @@ class ReusableHyperOptimizer:
                 remove(labels[i])
             return tree
 
+        def score(tree: ContractionTree) -> float:
+            evaluate: Callable[[], float] = tree.get_score
+            return evaluate()
+
         tree, self.cache_hit = self._cache.get(
             identity,
             create,
             restore,
             cache_only=self.cache_only,
-            overwrite=self.overwrite,
+            overwrite=self.overwrite is True,
+            score=score if self.overwrite == "improved" else None,
         )
         return tree
 

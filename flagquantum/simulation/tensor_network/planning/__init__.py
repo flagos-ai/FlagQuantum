@@ -59,7 +59,10 @@ from .nodeops import (
 )
 from .planner import ContractionPlan, SlicingConfig, plan_greedy
 from .reconfigure import (
+    AutoHQOptimizer,
     AutoOptimizer,
+    auto_hq_optimize,
+    auto_optimize,
     estimate_optimal_hardness,
     find_path,
 )
@@ -78,6 +81,9 @@ from .tree import (
 
 __all__ = [
     "AutoOptimizer",
+    "AutoHQOptimizer",
+    "auto_optimize",
+    "auto_hq_optimize",
     "BadTrial",
     "BitSetInt",
     "ComboObjective",

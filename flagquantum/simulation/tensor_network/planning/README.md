@@ -37,8 +37,7 @@ scoring. Explicit `slicing_opts` and `reconf_opts` configure standalone
 slicing and subtree stages. Pass `None` for unused stages.
 
 Progress bars, annealing, forested refinement, methods
-outside the greedy family, compressed contraction, and optimal-cutoff hyper
-fallback are outside this surface. Unsupported requests fail explicitly rather
+outside the greedy family, compressed contraction, and external solver presets are outside this surface. Unsupported requests fail explicitly rather
 than silently changing the algorithm.
 
 ## Module Layout
@@ -178,5 +177,17 @@ and output positions, dimensions and JSON-compatible optimizer options.
 Consistent label renaming reuses the same path. Each call rebuilds a fresh
 tree with the current labels and cached cuts. Use `search` for sliced trees
 because the path alone omits slice information. Use `overwrite=True` to
-refresh or `cache_only=True` to raise KeyError on a miss. Disk caching
+refresh or `cache_only=True` to raise KeyError on a miss. With
+`overwrite="improved"`, the search runs again and replaces an existing
+record only for a strictly better objective score. A retained incumbent
+sets `cache_hit` even when a new candidate was evaluated. Disk caching
 requires a writable directory with POSIX advisory locks and atomic rename.
+
+
+## Automatic path selection
+
+Both `auto` and `auto-hq` switch from exact search to native hyper search
+at their hardness cutoffs (250 and 650). The native presets use the random
+sampler with supported greedy drivers, with larger subtrees for auto-hq.
+The default cached mode keeps an optimizer per thread. With `cache=False`,
+each new search starts without an incumbent from a previous network.

@@ -125,3 +125,65 @@ def test_cache_rejects_stale_layout_and_damaged_cost(tmp_path: Path) -> None:
     path.write_text(json.dumps(record))
     repaired, hit = cache.search(p.nodes, p.output_labels, world_size=2, max_repeats=1)
     assert not hit and repaired.plan == old.plan
+
+
+@pytest.mark.parametrize("disk", [False, True])
+def test_improved_compares_with_incumbent_under_lock(
+    tmp_path: Path, disk: bool
+) -> None:
+    from flagquantum.simulation.tensor_network.planning import ContractionTree
+
+    args = (("ab", "bc", "cd"), "ad", dict(a=2, b=40, c=2, d=40))
+
+    def make(first: int):
+        return ContractionTree.from_path(*args, path=[(first, first + 1), (0, 1)])
+
+    opts = dict(directory=tmp_path if disk else None, max_repeats=1)
+    opt = ReusableHyperOptimizer(**opts, overwrite="improved")
+    with patch(
+        "flagquantum.simulation.tensor_network.planning.HyperOptimizer.search",
+        side_effect=[make(i) for i in (1, 0, 0, 1)],
+    ):
+        for cost, retained in ((6400, False), (320, False), (320, True), (320, True)):
+            assert opt.search(*args).total_flops() == cost
+            assert opt.cache_hit is retained
+    if disk:
+        assert (
+            ReusableHyperOptimizer(**opts, cache_only=True).search(*args).total_flops()
+            == 320
+        )
+    with pytest.raises(ValueError, match="overwrite"):
+        ReusableHyperOptimizer(overwrite="unknown")
+
+
+def test_auto_thread_isolation_and_uncached_networks() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from flagquantum.simulation.tensor_network.planning import (
+        AutoHQOptimizer,
+        AutoOptimizer,
+        find_path,
+    )
+
+    barrier = Barrier(2)
+    small = (("ab", "bc", "cd"), "ad", dict.fromkeys("abcd", 2))
+    larger = (("ab", "bc", "cd", "de", "ef"), "af", dict.fromkeys("abcdef", 2))
+    opt = AutoHQOptimizer(optimal_cutoff=0, max_repeats=2)
+
+    def run(args):
+        tree = opt.search(*args)
+        assert tree.is_complete()
+        worker = opt._get_optimizer_hyper_threadsafe()
+        assert not worker.cache_hit
+        barrier.wait(timeout=10)
+        assert opt(*args) == tree.get_path() and worker.cache_hit
+        return worker
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.map(run, (small, larger))
+    assert a is not b
+    uncached = AutoOptimizer(optimal_cutoff=0, cache=False, max_repeats=2)
+    for args in (small, larger, small):
+        assert len(uncached(*args)) == len(args[0]) - 1
+    assert len(find_path(*small, optimize="auto-hq")) == 2

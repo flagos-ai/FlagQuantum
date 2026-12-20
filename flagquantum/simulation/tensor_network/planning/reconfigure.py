@@ -4,11 +4,16 @@ Derived from ``cotengra/presets.py`` and ``cotengra/interface.py`` in
 cotengra 0.8.3, Copyright (c) 2018-2025 Johnnie Gray and contributors,
 licensed under Apache-2.0. Modifications: presets are restricted to the
 native pure-Python optimal/greedy/auto surface, and unsupported
-hyper-optimization and external solvers report explicit errors.
+external solvers report explicit errors.
 See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 """
 
 from __future__ import annotations
+
+from copy import deepcopy
+from functools import lru_cache
+from threading import local
+from typing import Any
 
 from .greedy import (
     GreedyOptimizer,
@@ -17,10 +22,15 @@ from .greedy import (
     edge_path_to_linear,
     get_optimize_optimal,
 )
+from .hyper import HyperOptimizer
+from .reusable import ReusableHyperOptimizer
 from .tree import ContractionTree
 
 __all__ = (
     "AutoOptimizer",
+    "AutoHQOptimizer",
+    "auto_optimize",
+    "auto_hq_optimize",
     "OptimalOptimizer",
     "estimate_optimal_hardness",
     "find_path",
@@ -28,7 +38,7 @@ __all__ = (
 )
 
 
-def estimate_optimal_hardness(inputs):
+def estimate_optimal_hardness(inputs: Any) -> float:
     r"""Estimate the runtime exponent of exact optimal contraction search.
 
     The runtime is approximately exponential in :math:`n^2 k^{0.5}`, where
@@ -36,48 +46,56 @@ def estimate_optimal_hardness(inputs):
     """
     n = len(inputs)
     k = sum(map(len, inputs)) / n
-    return n**2 * k**0.5
+    return float(n**2 * k**0.5)
 
 
 class AutoOptimizer(PathOptimizer):
     """Choose exact optimal planning for networks below the configured cutoff.
 
-    This native port does not include the external hyper-optimization fallback
-    used above the cutoff. Such networks are explicitly rejected.
+    Larger networks use the native hyper search with optional per-thread reuse.
     """
 
     def __init__(
         self,
-        optimal_cutoff=250,
-        minimize="combo",
-        cache=True,
-        **hyperoptimizer_kwargs,
-    ):
+        optimal_cutoff: float = 250,
+        minimize: str = "combo",
+        cache: bool = True,
+        **hyperoptimizer_kwargs: Any,
+    ) -> None:
         self.minimize = minimize
         self.optimal_cutoff = optimal_cutoff
         self._optimize_optimal_fn = get_optimize_optimal()
 
-        self.kwargs = dict(hyperoptimizer_kwargs)
+        self.kwargs = deepcopy(hyperoptimizer_kwargs)
         self.kwargs.setdefault("methods", ("random-greedy",))
         self.kwargs.setdefault("max_repeats", 128)
         self.kwargs.setdefault("max_time", "rate:1e9")
-        self.kwargs.setdefault("optlib", "sses")
+        self.kwargs.setdefault("optlib", "random")
         self.kwargs.setdefault("parallel", "auto")
-        reconf_opts = self.kwargs.setdefault("reconf_opts", {})
-        reconf_opts.setdefault("subtree_size", 4)
-        reconf_opts.setdefault("maxiter", "auto")
-        reconf_opts.setdefault("maxiter_auto_cap", 128)
+        for name in ("simulated_annealing_opts", "slicing_opts", "slicing_reconf_opts"):
+            self.kwargs.setdefault(name, None)
+        reconf = self.kwargs.setdefault("reconf_opts", {})
+        if reconf is not None:
+            reconf.setdefault("subtree_size", 4)
+            reconf.setdefault("maxiter", "auto")
+            reconf.setdefault("maxiter_auto_cap", 128)
+        self._optimizer_hyper_cls = ReusableHyperOptimizer if cache else HyperOptimizer
+        self._local = local()
 
-        self._optimizer_hyper_cls = None
-        self._hyperoptimizers_by_thread = {}
+    def _get_optimizer_hyper_threadsafe(
+        self,
+    ) -> HyperOptimizer | ReusableHyperOptimizer:
+        # An uncached optimizer's incumbent belongs to just one problem.
+        if self._optimizer_hyper_cls is HyperOptimizer:
+            return HyperOptimizer(minimize=self.minimize, **deepcopy(self.kwargs))
+        if not hasattr(self._local, "optimizer"):
+            self._local.optimizer = self._optimizer_hyper_cls(
+                minimize=self.minimize, **self.kwargs
+            )
+        optimizer: ReusableHyperOptimizer = self._local.optimizer
+        return optimizer
 
-    def _get_optimizer_hyper_threadsafe(self):
-        raise NotImplementedError(
-            "AutoOptimizer's hyper-optimization fallback is not available "
-            "in the native pure-Python planning core."
-        )
-
-    def search(self, inputs, output, size_dict, **kwargs):
+    def search(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         if estimate_optimal_hardness(inputs) < self.optimal_cutoff:
             ssa_path = self._optimize_optimal_fn(
                 inputs,
@@ -100,7 +118,7 @@ class AutoOptimizer(PathOptimizer):
             **kwargs,
         )
 
-    def __call__(self, inputs, output, size_dict, **kwargs):
+    def __call__(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         if estimate_optimal_hardness(inputs) < self.optimal_cutoff:
             return self._optimize_optimal_fn(
                 inputs,
@@ -116,6 +134,36 @@ class AutoOptimizer(PathOptimizer):
             size_dict,
             **kwargs,
         )
+
+
+class AutoHQOptimizer(AutoOptimizer):
+    """Use a higher exact cutoff and larger subtrees for reusable paths."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs.setdefault("optimal_cutoff", 650)
+        kwargs.setdefault("max_time", "rate:1e8")
+        kwargs.setdefault("methods", ("random-greedy", "greedy"))
+        opts = kwargs.get("reconf_opts", {})
+        if opts is not None:
+            kwargs["reconf_opts"] = {
+                "subtree_size": 8,
+                "maxiter_auto_cap": 1024,
+                **opts,
+            }
+        super().__init__(**kwargs)
+
+
+@lru_cache(maxsize=2)
+def _auto(high_quality: bool) -> AutoOptimizer:
+    return AutoHQOptimizer() if high_quality else AutoOptimizer()
+
+
+def auto_optimize(inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
+    return _auto(False)(inputs, output, size_dict, **kwargs)
+
+
+def auto_hq_optimize(inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
+    return _auto(True)(inputs, output, size_dict, **kwargs)
 
 
 def _find_path_explicit_path(inputs, output, size_dict, optimize):
@@ -141,8 +189,10 @@ def _find_path_preset(inputs, output, size_dict, optimize, **kwargs):
     if optimize in ("greedy", "eager", "opportunistic"):
         return GreedyOptimizer()(inputs, output, size_dict, **kwargs)
     if optimize == "auto":
-        return AutoOptimizer()(inputs, output, size_dict, **kwargs)
-    if optimize in ("auto-hq", "edgesort", "ncon"):
+        return auto_optimize(inputs, output, size_dict, **kwargs)
+    if optimize == "auto-hq":
+        return auto_hq_optimize(inputs, output, size_dict, **kwargs)
+    if optimize in ("edgesort", "ncon"):
         raise NotImplementedError(
             f"Optimizer preset {optimize!r} is not available in the native "
             "pure-Python planning core."
