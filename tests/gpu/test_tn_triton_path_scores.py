@@ -120,3 +120,57 @@ def test_device_search_rejects_unsafe_metric() -> None:
     plan = TensorNetworkContractionPlan(64, 1, nodes, (), ())
     with pytest.raises(OverflowError, match="unsafe device"):
         plan.device_multistart_path(device=torch.device("cuda"), repeats=1)
+
+
+@pytest.mark.parametrize("multiplicity", [1, 5])
+@pytest.mark.parametrize("treewidth_first", [False, True])
+def test_fused_bond_generation_matches_every_sparse_step(
+    multiplicity: int, treewidth_first: bool
+) -> None:
+    from flagquantum.simulation.tensor_network.device_search import (
+        _bond_masks,
+        _generate,
+        _incidence,
+        _sparse_edges,
+    )
+
+    device = torch.device("cuda")
+    # A ring with chords, parallel bonds, open legs and non-power-of-two edge count.
+    terms: list[list[int]] = [[] for _ in range(35)]
+    label = 0
+    for i in range(35):
+        for _ in range(multiplicity):
+            terms[i].append(label)
+            terms[(i + 1) % 35].append(label)
+            label += 1
+    for i in range(0, 27, 3):
+        terms[i].append(label)
+        terms[i + 7].append(label)
+        label += 1
+    terms[0].append(label)
+    terms[17].append(label + 1)
+    outputs = (label, label + 1)
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.empty((2,) * len(term), device="meta"), tuple(term), str(i)
+        )
+        for i, term in enumerate(terms)
+    )
+    graph = _sparse_edges(nodes, device)
+    network = _incidence(nodes, outputs, device)
+    masks = _bond_masks(nodes, outputs, graph)
+    assert masks is not None
+    draws = torch.rand(
+        (17, 34),
+        generator=torch.Generator(device=device).manual_seed(12),
+        device=device,
+        dtype=torch.float64,
+    )
+    draws[0].zero_()
+    draws[1].fill_(0.999999)
+    expected = _generate(network, draws, graph=graph, treewidth_first=treewidth_first)
+    actual = _generate(
+        network, draws, graph=graph, treewidth_first=treewidth_first, bond_masks=masks
+    )
+    assert torch.equal(actual[0], expected[0])
+    assert torch.equal(actual[1], expected[1])

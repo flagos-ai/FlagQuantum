@@ -8,7 +8,7 @@ from itertools import combinations
 import torch
 
 from .models import PairContractionStep, TensorNetworkNode
-from .path_search import _contract_nodes_greedy, _label_dims, _path_score
+from .path_search import _contract_nodes_greedy, _label_counts, _label_dims, _path_score
 
 
 def _incidence(
@@ -53,6 +53,33 @@ def _sparse_edges(
     return endpoints, len(set(components))
 
 
+def _bond_masks(
+    nodes: Sequence[TensorNetworkNode],
+    outputs: Sequence[int],
+    graph: tuple[torch.Tensor, int],
+) -> torch.Tensor | None:
+    """Pack ordinary bonds and open legs. Other networks use general search."""
+    edges, components = graph
+    if components != 1 or len(nodes) < 2:
+        return None
+    dims = _label_dims(nodes)
+    counts = _label_counts(nodes)
+    protected = set(outputs)
+    if any(
+        dim != 2 or counts[label] != (1 if label in protected else 2)
+        for label, dim in dims.items()
+    ):
+        return None
+    positions = {label: divmod(i, 16) for i, label in enumerate(dims)}
+    words = 1 << ((len(dims) - 1) // 16).bit_length()
+    masks = [[0] * words for _ in nodes]
+    for row, node in zip(masks, nodes, strict=True):
+        for label in node.labels:
+            word, bit = positions[label]
+            row[word] |= 1 << bit
+    return torch.tensor(masks, dtype=torch.int32, device=edges.device)
+
+
 def _remap_edges(
     left: torch.Tensor, right: torch.Tensor, i: torch.Tensor, j: torch.Tensor, n: int
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -77,8 +104,19 @@ def _generate(
     *,
     graph: tuple[torch.Tensor, int] | None = None,
     treewidth_first: bool = False,
+    bond_masks: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Generate dynamic pairs and [size, cost] rows without host synchronization."""
+    if bond_masks is not None and graph is not None:
+        from flagquantum.simulation.kernels.triton.numerics.sparse_search import (
+            generate_bonds,
+        )
+
+        pairs, logs = generate_bonds(
+            bond_masks, graph[0], draws, treewidth_first=treewidth_first
+        )
+        return pairs, _expand_metrics(logs)
+
     device = network.device
     batch, steps = draws.shape
     live = network[:-2].expand(batch, -1, -1)
@@ -152,10 +190,15 @@ def _generate(
             survivors = live.gather(1, keep.unsqueeze(2).expand(-1, -1, live.size(2)))
             merged = result.gather(1, index.unsqueeze(2).expand(-1, -1, live.size(2)))
             live = torch.cat((survivors, merged), dim=1)
+    return pairs, _expand_metrics(metrics)
+
+
+def _expand_metrics(metrics: torch.Tensor) -> torch.Tensor:
+    steps = metrics.size(2)
     # Convert only selected log2 metrics. Zero flags an unsafe exponent
     # without ever shifting out of range or overflowing a later reduction.
     limit = (((1 << 63) - 1) // max(1, steps)).bit_length() - 1
-    return pairs, torch.where(metrics <= limit, 1 << metrics.clamp_max(limit), 0)
+    return torch.where(metrics <= limit, 1 << metrics.clamp_max(limit), 0)
 
 
 def _winner(scores: torch.Tensor) -> torch.Tensor:
@@ -188,6 +231,7 @@ def device_multistart_path(
         return ()
     rng = torch.Generator(device=device).manual_seed(seed)
     graph = _sparse_edges(nodes, device) if len(nodes) > 32 else None
+    masks = _bond_masks(nodes, outputs, graph) if graph is not None else None
     batch_size = 128
     if graph is not None:
         endpoints, components = graph
@@ -206,7 +250,11 @@ def device_multistart_path(
         if start == 0:
             draws = torch.cat((torch.zeros_like(draws[:1]), draws))
         pairs, metrics = _generate(
-            network, draws, graph=graph, treewidth_first=start == 0 and len(nodes) >= 64
+            network,
+            draws,
+            graph=graph,
+            treewidth_first=start == 0 and len(nodes) >= 64,
+            bond_masks=masks,
         )
         unsafe |= (metrics == 0).any()
         scores = reduce_paths(metrics)

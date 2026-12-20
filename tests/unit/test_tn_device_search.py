@@ -172,3 +172,27 @@ def test_unsafe_exponent_is_flagged_before_shifting() -> None:
     network = _incidence(nodes, (), torch.device("cpu"))
     _, metrics = _generate(network, torch.zeros(1, 1))
     assert metrics.tolist() == [[[1], [0]]]
+
+
+def test_bond_masks_pack_bits_and_keep_general_routes() -> None:
+    from flagquantum.simulation.tensor_network.device_search import (
+        _bond_masks,
+        _sparse_edges,
+    )
+
+    cpu = torch.device("cpu")
+
+    def pack(
+        terms: list[tuple[int, ...]], outputs: tuple[int, ...] = ()
+    ) -> torch.Tensor | None:
+        nodes = tuple(_node(term, str(i)) for i, term in enumerate(terms))
+        return _bond_masks(nodes, outputs, _sparse_edges(nodes, cpu))
+
+    bonds = tuple(range(1, 18))
+    masks = pack([bonds, (*bonds, 18)], (18,))
+    assert masks is not None and masks.tolist() == [[65535, 1], [65535, 3]]
+    assert pack([(1,), (1,), (1,)]) is None
+    assert pack([(1,), (1,)], (1,)) is None
+    assert pack([(1,), (1, 2)]) is None
+    assert pack([(1,), (1, 0)], (0,)) is None
+    assert pack([(1,), (2,)], (1, 2)) is None

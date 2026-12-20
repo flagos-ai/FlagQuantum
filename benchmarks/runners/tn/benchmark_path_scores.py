@@ -12,6 +12,7 @@ from typing import Any
 import torch
 
 from flagquantum.simulation.tensor_network.device_search import (
+    _bond_masks,
     _generate,
     _incidence,
     _sparse_edges,
@@ -144,27 +145,37 @@ def _compare_generation(
     )
     draws[0].zero_()
 
-    def generate(sparse: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    masks = _bond_masks(nodes, (), edges)
+    if masks is None:
+        raise RuntimeError("binary grid did not qualify for fused generation")
+
+    def generate(name: str) -> tuple[torch.Tensor, torch.Tensor]:
         return _generate(
             network,
             draws,
-            graph=edges if sparse else None,
+            graph=None if name == "dense" else edges,
+            bond_masks=masks if name == "fused" else None,
             treewidth_first=len(nodes) >= 64,
         )
 
-    if not all(
-        torch.equal(x, y) for x, y in zip(generate(False), generate(True), strict=True)
-    ):
-        raise RuntimeError("sparse candidates differ from dense reference")
-    times: dict[str, list[float]] = {"dense": [], "sparse": []}
+    reference = generate("dense")
+    for name in ("sparse", "fused"):
+        if not all(
+            torch.equal(x, y) for x, y in zip(reference, generate(name), strict=True)
+        ):
+            raise RuntimeError(f"{name} candidates differ from dense reference")
+    del reference
+    names = ("dense", "sparse", "fused")
+    times: dict[str, list[float]] = {name: [] for name in names}
     peaks: dict[str, int] = {}
     for i in range(samples):
-        for name in (("dense", "sparse") if i % 2 == 0 else ("sparse", "dense")):
+        offset = i % len(names)
+        for name in names[offset:] + names[:offset]:
             torch.cuda.synchronize()
             torch.cuda.reset_peak_memory_stats()
             initial = torch.cuda.memory_allocated()
             start = time.perf_counter_ns()
-            generate(name == "sparse")
+            generate(name)
             torch.cuda.synchronize()
             times[name].append((time.perf_counter_ns() - start) / 1e6)
             peaks[name] = max(
