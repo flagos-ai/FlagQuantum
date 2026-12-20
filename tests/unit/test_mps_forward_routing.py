@@ -66,6 +66,7 @@ def reports(monkeypatch):
         {"local_fidelity_vs_untruncated": 0.5},
         {"planned_exchange": True},
         {"stream_ordered": True},
+        {"shard_svd_stats": True},
         {"samples_ms": [1.0]},
     ],
 )

@@ -26,14 +26,20 @@ def _svd_stats_kernel(
     cutoff: tl.tensor,
     block: tl.constexpr,
     spectrum_block: tl.constexpr,
+    tiles: tl.constexpr,
 ) -> None:
     bond = tl.program_id(0)
-    i = tl.arange(0, block)
-    a = tl.load(u + bond * u_count + i, i < u_count, 0.0)
-    b = tl.load(vh + bond * v_count + i, i < v_count, 0.0)
-    valid = tl.min(
-        ((tl.abs(a) < float("inf")) & (tl.abs(b) < float("inf"))).to(tl.int32), axis=0
-    )
+    # Bound the live vector footprint for 128 x 128 solver outputs.
+    # Each real and imaginary component must pass, including the final tile.
+    valid = 1
+    for tile in tl.static_range(tiles):
+        i = tile * block + tl.arange(0, block)
+        a = tl.load(u + bond * u_count + i, i < u_count, 0.0)
+        b = tl.load(vh + bond * v_count + i, i < v_count, 0.0)
+        valid = valid & tl.min(
+            ((tl.abs(a) < float("inf")) & (tl.abs(b) < float("inf"))).to(tl.int32),
+            axis=0,
+        )
     j = tl.arange(0, spectrum_block)
     x = tl.load(s + bond * width + j, j < width, 0.0)
     valid = valid & tl.min((tl.abs(x) < float("inf")).to(tl.int32), axis=0)
@@ -67,7 +73,7 @@ def svd_bond_statistics(
         or not 0 < count <= 65535
         or not 1 <= limit <= width
         or not width == min(rows, cols)
-        or max(rows, cols) > 64
+        or max(rows, cols) > 128
         or u.shape != (*s.shape[:-1], rows, width)
         or vh.shape != (*s.shape[:-1], width, cols)
         or any(x.device != s.device or x.dtype != torch.complex64 for x in (u, vh))
@@ -83,6 +89,8 @@ def svd_bond_statistics(
     out = s.new_empty(count, 3)
     u_count = 2 * rows * width
     v_count = 2 * cols * width
+    span = max(u_count, v_count)
+    block = min(8192, 1 << (span - 1).bit_length())
     with torch.cuda.device(s.device):
         _svd_stats_kernel[(count,)](
             parts(u),
@@ -94,8 +102,9 @@ def svd_bond_statistics(
             width,
             limit,
             float(cutoff),
-            1 << (max(u_count, v_count) - 1).bit_length(),
+            block,
             1 << (width - 1).bit_length(),
+            (span + block - 1) // block,
         )
     return out.tolist()
 

@@ -91,7 +91,10 @@ def test_svd_window(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.gpu
 @pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
-@pytest.mark.parametrize("m,n", [(2, 4), (7, 5), (16, 16), (32, 64), (64, 64)])
+@pytest.mark.parametrize(
+    "m,n",
+    [(2, 4), (7, 5), (16, 16), (32, 64), (64, 64), (128, 63), (87, 128), (128, 128)],
+)
 def test_svd_statistics(m: int, n: int) -> None:
     from flagquantum.simulation.mps.svd_dispatch import _stats_launcher
 
@@ -107,9 +110,9 @@ def test_svd_statistics(m: int, n: int) -> None:
         assert rank == k
         assert gap == pytest.approx(float(row[k - 1] - row[k]), abs=1e-6)
         assert weight == pytest.approx(float(row[k:].square().sum()), rel=2e-6)
-    u[0, 0, 0, 0] = float("inf")
+    u[0, 0, -1, -1] = float("inf")
     s[1, 0, 0] = float("nan")
-    vh[2, 0, 0, 0] = float("nan")
+    vh[2, 0, -1, -1] = complex(0, float("nan"))
     assert all(row[0] == 0 for row in launch(u, s, vh, cap, 0.0))
 
 
@@ -159,3 +162,46 @@ def test_packed_rotations_read_live_inputs(monkeypatch: pytest.MonkeyPatch) -> N
             torch.autograd.grad(out.real.sum(), trainable),
             torch.autograd.grad(ref.real.sum(), trainable),
         )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@torch.no_grad()
+def test_wide_svd_statistics_require_shard_opt_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.mps.svd_dispatch import (
+        _svd_validator,
+        shard_svd_diagnostics,
+    )
+
+    matrix = torch.randn(1, 128, 128, device="cuda", dtype=torch.complex64)
+    config = MPSConfig(max_bond=64, cutoff=0)
+    monkeypatch.setenv("FQ_MPS_SVD_STATS", "1")
+    monkeypatch.delenv("FQ_MPS_SHARD_SVD_STATS", raising=False)
+    assert _svd_validator(matrix, config, [], sharded=True) is None
+    monkeypatch.setenv("FQ_MPS_SHARD_SVD_STATS", "1")
+    assert _svd_validator(matrix, config, []) is None
+    assert (
+        _svd_validator(matrix, MPSConfig(max_bond=64, cutoff=1e-5), [], sharded=True)
+        is None
+    )
+    assert (
+        _svd_validator(matrix.new_empty(1, 129, 64), config, [], sharded=True) is None
+    )
+    records: list[tuple[int, float | None, float]] = []
+    check = _svd_validator(matrix, config, records, sharded=True)
+    before = shard_svd_diagnostics()
+    u, s, vh = torch.linalg.svd(matrix, full_matrices=False, driver="gesvd")
+    assert check is not None and check(u, s, vh)
+    assert records[0][0] == 64 and records[0][2] == pytest.approx(
+        float(s[0, 64:].square().sum()), rel=2e-6
+    )
+    assert shard_svd_diagnostics()["wide_spectra"] == before["wide_spectra"] + 1
+    vh[0, -1, -1] = complex(0, float("inf"))
+    assert not check(u, s, vh)
+    assert (
+        len(records) == 1
+        and shard_svd_diagnostics()["wide_spectra"] == before["wide_spectra"] + 1
+    )

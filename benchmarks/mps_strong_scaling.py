@@ -109,6 +109,22 @@ def _check_cuquantum(row: Row, case: Case, version: str) -> None:
         raise ValueError("Invalid cuQuantum comparison")
 
 
+def _check_svd_counts(ranks: list[Row], enabled: bool, pairs: int) -> None:
+    total = 0
+    for rank in ranks:
+        counts = rank.get("fused_svd_checks")
+        if (
+            not isinstance(counts, dict)
+            or set(counts) != {"spectra", "wide_spectra"}
+            or any(type(v) is not int for v in counts.values())
+            or not 0 <= counts["wide_spectra"] <= counts["spectra"]
+        ):
+            raise ValueError("Invalid fused SVD counts")
+        total += counts["spectra"]
+    if total > (pairs if enabled else 0):
+        raise ValueError("Unexplained fused SVD checks")
+
+
 def _check_host_phases(phases: Any, times: list[float]) -> None:
     if not isinstance(phases, list) or len(phases) != len(times):
         raise ValueError("Missing per-rank MPS timing phases")
@@ -242,6 +258,13 @@ def _check(
         or (ordered and (not planned or cpu_diagnostic))
     ):
         raise ValueError("Mismatched stream_ordered mode or unsupported transport")
+    stats = row.get("shard_svd_stats", False)
+    if (
+        type(stats) is not bool
+        or stats is not baseline.get("shard_svd_stats", False)
+        or (stats and (cpu_diagnostic or not row.get("sharded_triton")))
+    ):
+        raise ValueError("Mismatched or unsupported shard_svd_stats")
     structural = row.get("structural_rank", False)
     if type(structural) is not bool or structural is not baseline.get(
         "structural_rank", False
@@ -286,6 +309,8 @@ def _check(
         centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
         gates = routed(original, centered=centered)
     ranks = row["rank_ownership"]
+    if stats or any("fused_svd_checks" in r for r in ranks):
+        _check_svd_counts(ranks, stats, sum(len(w) == 2 for w, _ in gates))
     plan = plan_sites(case, gates, world, cost_floor=row["cost_floor"])
     if (
         len(ranks) != world
@@ -400,7 +425,12 @@ def _check(
 
 
 def _check_forward_modes(rows: list[Row]) -> None:
-    for key in ("planned_exchange", "structural_rank", "stream_ordered"):
+    for key in (
+        "planned_exchange",
+        "structural_rank",
+        "stream_ordered",
+        "shard_svd_stats",
+    ):
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):
             raise ValueError(f"Inconsistent {key} across workloads")
 

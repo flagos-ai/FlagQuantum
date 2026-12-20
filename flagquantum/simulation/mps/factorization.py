@@ -398,7 +398,7 @@ def _split_pair_matrix(
         batched_u, batched_s, batched_vh = _cuda_svd(
             matrix,
             driver=config.svd_driver,
-            validate=_svd_validator(matrix, config, statistics),
+            validate=_svd_validator(matrix, config, statistics, sharded=sharded),
             promote=_promote_balanced_svd(matrix, config, balanced),
         )
     original_rank = int(batched_s.shape[-1])
@@ -573,7 +573,7 @@ def _split_pair_matrix_bucket(
         u, s, vh = _cuda_svd(
             matrices.detach(),
             driver=(svd_driver or config.svd_driver),
-            validate=_svd_validator(matrices, config, statistics),
+            validate=_svd_validator(matrices, config, statistics, sharded=sharded),
             promote=_promote_balanced_svd(matrices, config, balanced),
             shard_streams=sharded,
         )

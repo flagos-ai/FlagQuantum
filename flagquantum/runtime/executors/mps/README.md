@@ -201,3 +201,20 @@ and preserve their iteration and rank when attributing a latency. Medians
 of separate phases need not sum to the median forward time. Older reports
 without phase data are supported. If any rank reports phases, all ranks
 must provide finite nonnegative intervals that reconstruct every rank time.
+
+### Fused SVD diagnostics for sharded forward
+
+Pass `--triton --shard-svd-stats` to enable
+`FQ_MPS_SHARD_SVD_STATS=1`. For eligible single-sample, zero-cutoff
+complex64 shard splits with no gradients, the existing cataloged Triton
+statistics kernel checks the real and imaginary components of both factors
+and the singular values, and reduces the gap and discarded squared weight.
+The solver and error-budget checks stay in place. Factor dimensions up to
+128 are supported. Larger factors and unsupported splits keep the existing
+checks. The local statistics flag still has its original limit of 64.
+
+The final measured iteration reports accepted spectra per rank under
+`fused_svd_checks`. The `wide_spectra` subset counts matrices with at least
+one dimension greater than 64. Zero is expected for circuits that never
+reach an eligible solver. Keep these runs separate from calibration
+without this option. The counters assume one forward per launcher process.

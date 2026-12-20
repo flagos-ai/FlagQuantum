@@ -30,6 +30,15 @@ _MODES = (
     "shard_streams",
     "boundary_buckets",
 )
+_OPTIONAL_MODES = ("stream_ordered", "shard_svd_stats")
+
+
+def _matching_modes(row: Row, modes: Row) -> bool:
+    return all(
+        row.get(key, False) is modes.get(key, False) for key in _OPTIONAL_MODES
+    ) and all(row[k] == v for k, v in modes.items())
+
+
 _ID = ("host_token", "device_token", "device_model", "torch_version")
 
 
@@ -84,8 +93,7 @@ def compile_plan(reports: dict[int, list[Row]], *, cpu: bool) -> Row:
         raise ValueError("Incomplete fixed one-rank calibration")
     first = next(iter(table[1].values()))
     modes = {k: first[k] for k in _MODES}
-    if first.get("stream_ordered", False):
-        modes["stream_ordered"] = True
+    modes.update({k: True for k in _OPTIONAL_MODES if first.get(k, False)})
     identities: dict[str, list[Row]] = {}
     choices = {}
     rejected = []
@@ -101,9 +109,7 @@ def compile_plan(reports: dict[int, list[Row]], *, cpu: bool) -> Row:
             try:
                 row = table[w][name]
                 _validate(row, name, w, base, cpu)
-                if row.get("stream_ordered", False) is not modes.get(
-                    "stream_ordered", False
-                ) or any(row[k] != v for k, v in modes.items()):
+                if not _matching_modes(row, modes):
                     raise ValueError("Changed forward configuration")
                 ids = _identity(row)
                 if (
@@ -183,9 +189,7 @@ def audit(
             if (
                 row["samples_ms"] == samples
                 or _identity(row) != plan["identities"][key]
-                or row.get("stream_ordered", False)
-                is not plan["modes"].get("stream_ordered", False)
-                or any(row[k] != v for k, v in plan["modes"].items())
+                or not _matching_modes(row, plan["modes"])
             ):
                 raise ValueError("Reused calibration or changed measurement conditions")
             times[w] = row["median_ms"]

@@ -296,3 +296,16 @@ def test_reject_invalid_phase_timing(value: object) -> None:
         scaling._check_host_phases([dict(sample, gates=value)], [6.0])
     with pytest.raises(ValueError, match="Missing"):
         scaling._check_host_phases([], [6.0])
+
+
+def test_shard_svd_counts_respect_pair_budget() -> None:
+    valid = dict(fused_svd_checks=dict(spectra=3, wide_spectra=1))
+    scaling._check_svd_counts([valid], True, 3)
+    for rows, enabled in (
+        ([valid], False),
+        ([valid, valid], True),
+        ([{}], True),
+        ([dict(fused_svd_checks=dict(spectra=1, wide_spectra=2))], True),
+    ):
+        with pytest.raises(ValueError, match="fused SVD"):
+            scaling._check_svd_counts(rows, enabled, 3)

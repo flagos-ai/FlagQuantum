@@ -62,6 +62,7 @@ from flagquantum.simulation.mps.factorization import (
     reset_mps_svd_fallback_stats,
 )
 from flagquantum.simulation.mps.forward_plan import cap_may_bind
+from flagquantum.simulation.mps.svd_dispatch import shard_svd_diagnostics
 
 CASES = {c.name: c for c in (*SUITE, *STRESS)}
 
@@ -362,12 +363,14 @@ def measure(
         marks.append((name, time.perf_counter()))
 
     peaks: list[int] = []
+    before_stats: dict[str, int] = {}
     for iteration in range(repeats + 1):
         if device.type == "cuda":
             torch.cuda.synchronize(device)
             torch.cuda.reset_peak_memory_stats(device)
         reset_mps_p2p_stats()
         reset_mps_svd_fallback_stats()
+        before_stats = shard_svd_diagnostics()
         marks.clear()
         dist.barrier()
         start = time.perf_counter()
@@ -421,6 +424,9 @@ def measure(
                 ),
                 p2p=mps_p2p_stats(),
                 svd_fallbacks=mps_svd_fallback_stats(),
+                fused_svd_checks={
+                    k: v - before_stats[k] for k, v in shard_svd_diagnostics().items()
+                },
                 local_gates=result.local_gate_count,
                 boundary_gates=result.boundary_gate_count,
                 boundary_messages=result.boundary_messages,
@@ -507,6 +513,7 @@ def measure(
             cost_floor=cost_floor,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
+            shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
             structural_rank_active=native,
@@ -592,6 +599,11 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
     parser.add_argument("--boundary-buckets", action="store_true")
+    parser.add_argument(
+        "--shard-svd-stats",
+        action="store_true",
+        help="Fuse finite checks and truncation diagnostics in eligible CUDA shard splits.",
+    )
     parser.add_argument("--streams", action="store_true")
     parser.add_argument("--buckets", action="store_true")
     parser.add_argument("--triton", action="store_true")
@@ -653,6 +665,10 @@ def main() -> None:
         if not args.buckets:
             parser.error("--boundary-buckets requires --buckets")
         os.environ["FQ_MPS_BOUNDARY_BUCKETS"] = "1"
+    if args.shard_svd_stats:
+        if not args.triton:
+            parser.error("--shard-svd-stats requires --triton")
+        os.environ["FQ_MPS_SHARD_SVD_STATS"] = "1"
     if args.streams:
         if not args.buckets:
             parser.error("--streams requires --buckets")
@@ -695,6 +711,8 @@ def main() -> None:
                     shard_streams=args.streams,
                     boundary_buckets=args.boundary_buckets,
                 )
+                if args.shard_svd_stats:
+                    modes["shard_svd_stats"] = True
                 if args.stream_ordered:
                     modes["stream_ordered"] = True
                 content = args.route_plan.read_bytes()

@@ -147,25 +147,43 @@ def _stats_launcher() -> _Stats:
     return cast(_Stats, _load_cataloged_kernel(implementation))
 
 
+_SHARD_DIAGNOSTICS = {"spectra": 0, "wide_spectra": 0}
+
+
+def shard_svd_diagnostics() -> dict[str, int]:
+    """Read process-local counts of accepted fused factor checks."""
+    return _SHARD_DIAGNOSTICS.copy()
+
+
 def _svd_validator(
     matrix: torch.Tensor,
     config: MPSConfig,
     statistics: list[tuple[int, float | None, float]],
+    *,
+    sharded: bool = False,
 ) -> Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None:
     """Provide a check that collects diagnostics only after a successful solve."""
     if (
         not matrix.is_cuda
-        or not _opt_in_environment_flag("FQ_MPS_SVD_STATS")
         or matrix.requires_grad
         or matrix.dtype != torch.complex64
         or matrix.ndim not in (3, 4)
         or matrix.shape[-3] != 1
         or matrix.shape[0] > 65535
         or not matrix.numel()
-        or max(matrix.shape[-2:]) > 64
+        or max(matrix.shape[-2:]) > 128
         or torch.cuda.is_current_stream_capturing()
         or (config.max_bond is not None and config.max_bond < 1)
     ):
+        return None
+    wide = max(matrix.shape[-2:]) > 64
+    fused_shard = (
+        sharded
+        and config.cutoff == 0
+        and not torch.is_grad_enabled()
+        and _opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS")
+    )
+    if not fused_shard and (wide or not _opt_in_environment_flag("FQ_MPS_SVD_STATS")):
         return None
     width = min(matrix.shape[-2:])
     limit = min(width, int(config.max_bond)) if config.max_bond is not None else width
@@ -175,6 +193,10 @@ def _svd_validator(
             values = _stats_launcher()(u, s, vh, limit, config.cutoff)
         if any(rank == 0 for rank, _, _ in values):
             return False
+        if fused_shard:
+            _SHARD_DIAGNOSTICS["spectra"] += len(values)
+            if wide:
+                _SHARD_DIAGNOSTICS["wide_spectra"] += len(values)
         statistics.extend(
             (int(rank), gap if rank < width else None, weight)
             for rank, gap, weight in values
