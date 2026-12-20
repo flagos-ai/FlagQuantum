@@ -1269,10 +1269,23 @@ class MPSState(MPSPlanningMixin):
             raise ValueError("A two-qubit gate requires distinct qubits.")
         left = min(first, second)
         right = max(first, second)
-        for qubit in range(right - 1, left, -1):
+        # With truncation each routing split changes the state. Move both
+        # endpoints towards the central bond, giving the left endpoint the
+        # extra step for an even distance. Exact paths keep their original
+        # order so that the forward shape proof still applies.
+        pivot = (
+            (left + right) // 2
+            if _balanced_forward(self.config, self._cap_may_bind)
+            else left
+        )
+        for qubit in range(left, pivot):
             self.apply_swap(qubit)
-        self.apply_two(matrix, left, reverse=first > second)
-        for qubit in range(left + 1, right):
+        for qubit in range(right - 1, pivot, -1):
+            self.apply_swap(qubit)
+        self.apply_two(matrix, pivot, reverse=first > second)
+        for qubit in range(pivot + 1, right):
+            self.apply_swap(qubit)
+        for qubit in range(pivot - 1, left - 1, -1):
             self.apply_swap(qubit)
 
     def apply_swap(self, left_qubit: int) -> None:

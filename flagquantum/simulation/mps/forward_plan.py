@@ -31,7 +31,7 @@ def cap_may_bind(
         left, right = sorted(gate.wires)
         if not 0 <= left < right < n:
             return True
-        # Match apply_two_remote: move the right site next to the left,
+        # Test the exact route in apply_two_remote: move right next to left,
         # split the gate, then undo routing in reverse order.
         for site in range(right - 1, left, -1):
             if split(site):

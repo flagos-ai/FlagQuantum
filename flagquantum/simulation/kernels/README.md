@@ -1691,3 +1691,9 @@ measure cuQuantum memory. Output bytes count logical tensor elements.
 The SVD stream policy now includes complex64 32-by-32 spatial batches of
 at least 12 bonds under no_grad. It keeps the gesvd driver and the existing
 stream opt-out. Odd batches can use an additional worker up to eight.
+
+Balanced forward execution routes nonadjacent pairs to the central bond
+at floor((left + right) / 2) and restores the original wire order. Each
+intermediate swap can incur truncation, so this can change approximate
+outputs. The automatic planner first tries to prove that one-sided routing
+fits the cap. When it succeeds that same one-sided route is retained.

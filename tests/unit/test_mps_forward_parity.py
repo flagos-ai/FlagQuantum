@@ -152,3 +152,28 @@ def test_stress_results_cannot_replace_core() -> None:
     )
     with pytest.raises(ValueError, match="suite mismatch"):
         regression(dict(report, suite="stress"), report)
+
+
+@pytest.mark.parametrize("pair", [(0, 4), (4, 0), (0, 5), (5, 0)])
+@torch.no_grad()
+def test_capped_remote_matches_explicit_center_route(
+    monkeypatch: pytest.MonkeyPatch, pair: tuple[int, int]
+) -> None:
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
+    gates = gates_for(Case("brickwork", 6, 5, 2, 777))
+    swap = torch.eye(4, dtype=torch.complex128)[[0, 2, 1, 3]]
+    cx = torch.eye(4, dtype=torch.complex128)[[0, 1, 3, 2]]
+    # Both distances meet on bond 2. Undo the routing swaps after CX.
+    sites = [0, 1, 3] if max(pair) == 4 else [0, 1, 4, 3]
+    swaps = [((i, i + 1), swap) for i in sites]
+    center = (2, 3) if pair[0] == 0 else (3, 2)
+    results = []
+    for suffix in ([(pair, cx)], [*swaps, (center, cx), *reversed(swaps)]):
+        circuit = fq.Circuit(6, dtype=torch.complex128)
+        for wires, gate in gates + suffix:
+            circuit.any(*wires, matrix=gate.to(torch.complex128), name="prebuilt")
+        results.append(run_mps(circuit, max_bond=2))
+    assert results[0].local_swap_count == 2 * len(sites)
+    torch.testing.assert_close(
+        results[0].to_statevector(), results[1].to_statevector(), atol=1e-10, rtol=1e-10
+    )
