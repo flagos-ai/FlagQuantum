@@ -120,6 +120,7 @@ entry points; no planned kernel appears as an empty machine record.
 | FQK-MPS-010 | `mps.contract.two_site_gate_qr.local` | `fused_gate_qr` |
 | FQK-MPS-011 | `mps.factorization.svd_statistics.local` | `svd_bond_statistics` |
 | FQK-MPS-012 | `mps.gates.ry_rz.local` | `trainable_rotations` |
+| FQK-MPS-013 | `mps.factorization.frozen_projection.local` | `frozen_projection` |
 | FQK-MEAS-001 | `measurement.probabilities.statevector` | `statevector_probabilities` |
 | FQK-MEAS-002 | `measurement.expectation.pauli_product.statevector` | `statevector_pauli_expectation` |
 | FQK-MEAS-003 | `measurement.probabilities.marginal.statevector` | `statevector_marginal_probabilities` |
@@ -1534,8 +1535,8 @@ Both switches default to off and target complex64 CUDA states with gradients.
   the original PyTorch primitives. Set the value to `triton` for fused
   gate construction and a first-order pullback that preserves the two
   complex matrix products of PyTorch backward. Higher derivatives use
-  PyTorch. Both modes require float32 CUDA angles, zero cutoff and
-  sufficient bond capacity for exact evolution.
+  PyTorch. Both modes require float32 CUDA angles and either an exact
+  configuration or explicit authorization of projected gradients below.
 - `FQ_MPS_TRAINING_Z_ZZ=1` batches the coefficient upload while preserving
   the contraction order for Python real weights and bonds up to 128.
   The experimental `fast` value batches the contractions instead. This
@@ -1558,3 +1559,26 @@ gradient and optimizer checks. On CUDA, run
 to compare synchronized Adam updates, including gradients and parameters,
 with eager MPS. The benchmark and sweep use exact evolution only. Check
 multi-step agreement on each target device before relying on this path.
+
+### Truncated local MPS training
+
+For native `run_mps`, the default gradient policy continues to refuse backward
+through a truncating split. With explicit
+`truncated_gradient="projected_stop_subspace"`, the gradient is approximate.
+It holds the retained singular vectors fixed. The projection computes
+`U_r.mH @ A` and its input gradient is `U_r @ grad`. Neither the SVD solver
+nor the rank selection changes.
+
+- `FQ_MPS_SVD_PROJECTION=torch` combines the projections for at least two
+  bonds of equal shape and retained rank, with one unbind for backward.
+- `FQ_MPS_SVD_PROJECTION=triton` adds a complex64 CUDA first-order pullback
+  for matrices up to 32 by 32 with retained rank up to 16. Other dimensions
+  and higher derivatives use PyTorch. Mixed ranks retain per-bond execution.
+  Both options default to off.
+
+Run `python benchmarks/mps_truncated_training.py --n-wires 64 --max-bond 8`
+on CUDA. Each method evaluates the same parameters at each SGD step, following
+the baseline trajectory. Step zero warms up the kernels. Both optimized modes
+also enable Triton rotations and batched coefficient upload. The reported
+deltas compare the same projected rule and do not measure error relative to
+an exact gradient. Different accumulation orders may affect optimizer updates.

@@ -62,10 +62,15 @@ def _training_rotations(
         mps.device.type != "cuda"
         or mps.dtype != torch.complex64
         or not torch.is_grad_enabled()
-        or config.cutoff > 0
         or (
-            config.max_bond is not None
-            and int(config.max_bond).bit_length() <= mps.n_qubits // 2
+            config.truncated_gradient != "projected_stop_subspace"
+            and (
+                config.cutoff > 0
+                or (
+                    config.max_bond is not None
+                    and int(config.max_bond).bit_length() <= mps.n_qubits // 2
+                )
+            )
         )
         or _PARAMETER_BATCH_WINDOW.get() is not None
         or torch.cuda.is_current_stream_capturing()

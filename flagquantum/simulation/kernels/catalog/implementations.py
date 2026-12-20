@@ -405,6 +405,14 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         directions=("forward", "backward"),
     ),
     _triton(
+        "FQKI-TRITON-MPS-013-A",
+        "mps.factorization.frozen_projection.local",
+        "mps.projection",
+        "frozen_projection",
+        layouts=("mps_frozen_basis",),
+        directions=("forward", "backward"),
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

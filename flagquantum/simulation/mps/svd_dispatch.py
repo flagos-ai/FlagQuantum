@@ -1,7 +1,8 @@
-"""Catalog dispatch for forward-only, single-sample MPS truncation checks."""
+"""Catalog dispatch for MPS truncation diagnostics and frozen projections."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from functools import lru_cache
 from typing import cast
@@ -11,8 +12,10 @@ import torch
 from ..kernels.catalog import KernelRequest, match_kernel_implementations
 from ..kernels.dispatch import (
     _load_cataloged_kernel,
+    _load_cataloged_tensor_kernel,
     _opt_in_environment_flag,
     _require_cataloged_kernel,
+    _select_cataloged_kernel,
 )
 from .models import MPSConfig
 
@@ -75,3 +78,57 @@ def _svd_validator(
         return True
 
     return validate
+
+
+@lru_cache(maxsize=1)
+def _projection_launcher() -> Callable[..., torch.Tensor]:
+    request = KernelRequest(
+        semantic_id="mps.factorization.frozen_projection.local",
+        device="cuda",
+        dtype="complex64",
+        layout="mps_frozen_basis",
+        direction="forward",
+        addressing=("local",),
+        providers=("triton",),
+    )
+    selected = _select_cataloged_kernel(
+        request, preferred_id="FQKI-TRITON-MPS-013-A", requires_backward=True
+    )
+    if selected is None:
+        raise RuntimeError("No cataloged frozen-basis projection kernel")
+    return _load_cataloged_tensor_kernel(selected)
+
+
+def _bucket_projection(
+    u: torch.Tensor,
+    matrices: torch.Tensor,
+    config: MPSConfig,
+    statistics: list[tuple[int, float | None, float]],
+) -> tuple[torch.Tensor, ...] | None:
+    """Batch equal ranks and unbind once to avoid per-bond select backward."""
+    mode = os.getenv("FQ_MPS_SVD_PROJECTION")
+    if (
+        mode not in ("torch", "triton")
+        or not matrices.requires_grad
+        or config.truncated_gradient != "projected_stop_subspace"
+        or matrices.shape[0] < 2
+        or not statistics
+    ):
+        return None
+    rank = statistics[0][0]
+    if any(r != rank for r, _, _ in statistics):
+        return None
+    basis = u.detach()[..., :rank]
+    if (
+        mode == "triton"
+        and matrices.is_cuda
+        and matrices.dtype == torch.complex64
+        and max(matrices.shape[-2:]) <= 32
+        and rank <= 16
+        and matrices.shape[0] * matrices.shape[1] <= 65535
+        and not torch.cuda.is_current_stream_capturing()
+    ):
+        projected = _projection_launcher()(basis, matrices)
+    else:
+        projected = basis.mH @ matrices
+    return projected.unbind(0)

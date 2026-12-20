@@ -303,6 +303,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "variational_algorithms",
     ),
     _semantic(
+        "FQK-MPS-013",
+        "mps.factorization.frozen_projection.local",
+        "mps",
+        "Project onto a fixed retained basis with a batched complex pullback.",
+        "variational_algorithms",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",

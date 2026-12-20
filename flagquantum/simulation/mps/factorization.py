@@ -10,7 +10,7 @@ from torch.profiler import record_function
 from ...errors import CapabilityError
 from .models import MPSConfig, MpsSplitInfo
 from .qr_dispatch import _try_pair_qr
-from .svd_dispatch import _svd_validator
+from .svd_dispatch import _bucket_projection, _svd_validator
 
 _TRUNCATED_GRADIENT_REFUSAL = (
     "a truncated MPS bond split cannot supply an exact gradient: the split keeps "
@@ -419,13 +419,18 @@ def _split_pair_matrix_bucket(
     if not statistics:
         ranks, gaps, errors = _bucket_truncation(s.detach(), config)
         statistics = list(zip(ranks, gaps, errors, strict=True))
+    projections = _bucket_projection(u, matrices, config, statistics)
     outputs: list[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]] = []
     for item, (rank, singular_value_gap, step_error) in enumerate(statistics):
         retained_u = u[item, :, :, :rank]
         if matrices.requires_grad:
             retained_u = retained_u.detach()
-            projected = _project_through_frozen_subspace(
-                retained_u, matrices[item], config=config
+            projected = (
+                projections[item]
+                if projections is not None
+                else _project_through_frozen_subspace(
+                    retained_u, matrices[item], config=config
+                )
             )
             right = projected.reshape(matrices.shape[1], rank, 2, right_dim)
         else:
