@@ -39,9 +39,7 @@ def _worker(rank: int, url: str) -> None:
                 nodes, (0, 2), sliced_labels=(0,), local_world_size=2
             )
         with patch.object(dg, "capture_training_pair_steps") as capture:
-            graph = dg.capture_distributed_training(
-                nodes, (0, 2), sliced_labels=(1,), local_world_size=2
-            )
+            graph = dg.capture_distributed_training(nodes, (0, 2), local_world_size=2)
             _, labels, steps = capture.call_args.args
             capture.return_value.run.side_effect = lambda ns: execute_pair_steps(
                 ns, labels, steps

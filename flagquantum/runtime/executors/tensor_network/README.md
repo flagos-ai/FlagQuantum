@@ -143,3 +143,25 @@ on two CUDA devices. The tn_training record compares a 16-qubit Ising
 circuit on rank zero against two rank-owned slices. Step medians include
 both reductions and SGD, exclude capture and validation, and use the slower
 rank at each update.
+
+### Automatic internal cuts
+
+Omit `sliced_labels` in `capture_distributed_training` to select cuts on a
+fixed unsliced path. The native SliceFinder cost model ranks candidates by
+estimated work on the busiest rank, then total work and peak intermediate
+size. It checks each eligible single cut and keeps one prefix per slice
+count for multi-cut search. This heuristic stops expanding a prefix once
+all ranks have work. It excludes unit and output axes. The cost model does
+not include collective latency or guarantee a speedup. Explicit labels
+retain the previous behavior of planning after slicing.
+
+Run `python -m benchmarks.runners.tn.benchmark_path_scores --cuda --slices-only`
+for serial comparisons with optional cotengra 0.8.3. The two-rank command
+above reports manual and automatic cuts under tn_slices. Both benchmarks
+use the same greedy pair order for all methods. They measure full-state
+forward contraction on 20, 24 and 28 qubits with one warmup and five timed
+calls. Each result is checked against unsliced execution. Timings include
+local slicing and output reduction. Peak allocated bytes measure additional
+PyTorch allocations including the output, excluding the resident oracle
+and external NCCL allocations. The dual-device measurements take the
+maximum over ranks. Full-state output storage scales as 2^n on every rank.

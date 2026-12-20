@@ -28,9 +28,8 @@ def measure_distributed_training(device: torch.device) -> dict[str, Any]:
         _circuit(initial), device=device, dtype=torch.complex64
     )
     h = _ising(n, device)
-    bond = next(node.labels[-2] for node in plan.nodes if node.name == "0:ry")
     distributed = capture_distributed_training(
-        plan.nodes, plan.output_labels, sliced_labels=(bond,), local_world_size=2
+        plan.nodes, plan.output_labels, local_world_size=2
     )
     single = (
         capture_training_pair_steps(
@@ -86,7 +85,7 @@ def measure_distributed_training(device: torch.device) -> dict[str, Any]:
         rank=rank,
         world_size=dist.get_world_size(),
         slice_indices=[task.task_index for task in distributed.tasks],
-        bond=bond,
+        sliced_labels=[label for label, _ in distributed.tasks[0].assignments],
         warmup_updates=2,
         timed_updates=12,
         median_step_ms=medians,

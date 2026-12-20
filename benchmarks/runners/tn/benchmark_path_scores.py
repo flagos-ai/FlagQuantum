@@ -55,12 +55,19 @@ def main() -> None:
     modes.add_argument("--budget-only", action="store_true")
     modes.add_argument("--circuits-only", action="store_true")
     modes.add_argument("--training-only", action="store_true")
+    modes.add_argument("--slices-only", action="store_true")
     args = parser.parse_args()
     if min(args.paths, args.steps, args.repeats) < 1:
         parser.error("paths, steps and repeats must be positive")
     if args.cuda:
         from benchmarks.runners.tn.circuit_path_execution import measure_circuits
+        from benchmarks.runners.tn.slice_comparison import measure_slices
         from benchmarks.runners.tn.vqe_graph_training import measure_training
+    if args.slices_only:
+        if not args.cuda:
+            parser.error("--slices-only requires --cuda")
+        print(json.dumps(measure_slices(torch.device("cuda")), indent=2))
+        return
     if args.training_only:
         if not args.cuda:
             parser.error("--training-only requires --cuda")
@@ -82,6 +89,7 @@ def main() -> None:
         reports.append(measure(cuda=True))
         reports.extend(measure_circuits())
         reports.append(measure_training())
+        reports.extend(measure_slices(torch.device("cuda")))
     print(json.dumps(reports, indent=2))
 
 

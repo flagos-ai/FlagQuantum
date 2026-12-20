@@ -9,6 +9,7 @@ from typing import cast
 import torch
 import torch.distributed as dist
 
+from flagquantum.simulation.tensor_network.auto_slice import plan_rank_slices
 from flagquantum.simulation.tensor_network.contraction import (
     _build_slicing_plan,
     _slice_nodes,
@@ -64,7 +65,7 @@ def capture_distributed_training(
     nodes: Sequence[TensorNetworkNode],
     output_labels: Sequence[int],
     *,
-    sliced_labels: Sequence[int],
+    sliced_labels: Sequence[int] | None = None,
     local_world_size: int,
     max_slices: int = 4096,
 ) -> DistributedTrainingGraph:
@@ -73,17 +74,28 @@ def capture_distributed_training(
         raise RuntimeError("initialize the distributed process group before capture")
     world = dist.get_world_size()
     layout = _Layout.from_nodes(nodes, training=True)
-    slicing = _build_slicing_plan(
-        nodes, output_labels, sliced_labels=sliced_labels, contraction_strategy="greedy"
-    )
-    if not world <= slicing.n_slices <= max_slices:
-        raise ValueError("need at least one slice per rank and at most max_slices")
+    if sliced_labels is None:
+        base = _contract_nodes_quality_multistart(nodes, output_labels, repeats=1)
+        slicing = plan_rank_slices(
+            nodes, output_labels, base, world_size=world, max_slices=max_slices
+        )
+    else:
+        slicing = _build_slicing_plan(
+            nodes,
+            output_labels,
+            sliced_labels=sliced_labels,
+            contraction_strategy="greedy",
+        )
+        if not world <= slicing.n_slices <= max_slices:
+            raise ValueError("need at least one slice per rank and at most max_slices")
     plan = plan_distributed_tn_slice_tasks(
         slicing, world_size=world, local_world_size=local_world_size
     )
     rank = dist.get_rank()
     tasks = tuple(task for task in plan.tasks if task.owner_rank == rank)
     sample = _slice_nodes(nodes, dict(tasks[0].assignments))
-    steps = _contract_nodes_quality_multistart(sample, output_labels, repeats=1)
+    steps = slicing.contraction_path or _contract_nodes_quality_multistart(
+        sample, output_labels, repeats=1
+    )
     graph = capture_training_pair_steps(sample, output_labels, steps)
     return DistributedTrainingGraph(layout, graph, tasks)
