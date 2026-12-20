@@ -17,6 +17,7 @@ import textwrap
 import unittest
 import warnings
 from dataclasses import astuple, fields, replace
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -32,64 +33,109 @@ if ctg.__version__ != "0.8.3":
         allow_module_level=True,
     )
 
-from cotengra.pathfinders import path_basic as ctg_path_basic
-from cotengra.pathfinders import path_greedy as ctg_path_greedy
+ctg_path_basic = import_module("cotengra.pathfinders.path_basic")
+ctg_path_greedy = import_module("cotengra.pathfinders.path_greedy")
 
 pytestmark = pytest.mark.integration
 
 
-CHAIN = ("chain", 3, {
-    "target_peak_elements": 512,
-    "max_repeats": 8,
-    "methods": ("greedy", "random-greedy"),
-    "seed": 3,
-})
-CHAIN_SLICED_GREEDY = ("chain", 3, {
-    "target_peak_elements": 32,
-    "max_repeats": 8,
-    "methods": ("greedy",),
-    "seed": 3,
-})
-CHAIN_TARGET_SLICES_2 = ("chain", 3, {
-    "target_peak_elements": 64,
-    "max_repeats": 8,
-    "methods": ("greedy", "random-greedy"),
-    "seed": 3,
-    "target_slices": 2,
-})
-RING_NONSLICED = ("ring", 5, {
-    "target_peak_elements": 512,
-    "max_repeats": 12,
-    "methods": ("greedy", "random-greedy"),
-    "seed": 5,
-})
-RING_SLICED_16 = ("ring", 5, {
-    "target_peak_elements": 16,
-    "max_repeats": 12,
-    "methods": ("greedy", "random-greedy"),
-    "seed": 5,
-})
-TRIANGLE_SLICED = ("triangle", 3, {
-    "target_peak_elements": 64,
-    "max_repeats": 4,
-    "methods": ("greedy",),
-    "seed": 3,
-})
-GRID_SLICED = ("grid", 7, {
-    "target_peak_elements": 512,
-    "max_repeats": 6,
-    "methods": ("greedy", "random-greedy"),
-    "seed": 7,
-})
+CHAIN = (
+    "chain",
+    3,
+    {
+        "target_peak_elements": 512,
+        "max_repeats": 8,
+        "methods": ("greedy", "random-greedy"),
+        "seed": 3,
+    },
+)
+CHAIN_SLICED_GREEDY = (
+    "chain",
+    3,
+    {
+        "target_peak_elements": 32,
+        "max_repeats": 8,
+        "methods": ("greedy",),
+        "seed": 3,
+    },
+)
+CHAIN_TARGET_SLICES_2 = (
+    "chain",
+    3,
+    {
+        "target_peak_elements": 64,
+        "max_repeats": 8,
+        "methods": ("greedy", "random-greedy"),
+        "seed": 3,
+        "target_slices": 2,
+    },
+)
+RING_NONSLICED = (
+    "ring",
+    5,
+    {
+        "target_peak_elements": 512,
+        "max_repeats": 12,
+        "methods": ("greedy", "random-greedy"),
+        "seed": 5,
+    },
+)
+RING_SLICED_16 = (
+    "ring",
+    5,
+    {
+        "target_peak_elements": 16,
+        "max_repeats": 12,
+        "methods": ("greedy", "random-greedy"),
+        "seed": 5,
+    },
+)
+TRIANGLE_SLICED = (
+    "triangle",
+    3,
+    {
+        "target_peak_elements": 64,
+        "max_repeats": 4,
+        "methods": ("greedy",),
+        "seed": 3,
+    },
+)
+GRID_SLICED = (
+    "grid",
+    7,
+    {
+        "target_peak_elements": 512,
+        "max_repeats": 6,
+        "methods": ("greedy", "random-greedy"),
+        "seed": 7,
+    },
+)
 
 WORKLOADS = (
     ("chain_optimal", ("chain", 3, {**CHAIN[2], "methods": "optimal"})),
-    ("ring_optimal", ("ring", 5, {
-        **RING_SLICED_16[2], "methods": ("optimal",), "minimize": "flops",
-    })),
-    ("chain_optimal_slices", ("chain", 3, {
-        **CHAIN_TARGET_SLICES_2[2], "methods": "optimal",
-    })),
+    (
+        "ring_optimal",
+        (
+            "ring",
+            5,
+            {
+                **RING_SLICED_16[2],
+                "methods": ("optimal",),
+                "minimize": "flops",
+            },
+        ),
+    ),
+    (
+        "chain_optimal_slices",
+        (
+            "chain",
+            3,
+            {
+                **CHAIN_TARGET_SLICES_2[2],
+                "methods": "optimal",
+            },
+        ),
+    ),
     ("chain_nonsliced", CHAIN),
     ("chain_sliced_greedy", CHAIN_SLICED_GREEDY),
     ("chain_target_slices_2", CHAIN_TARGET_SLICES_2),
@@ -208,9 +254,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                 tensor = torch.ones(shape, dtype=dtype)
             if requires_grad:
                 tensor.requires_grad_(True)
-            nodes.append(
-                self.models.TensorNetworkNode(tensor, labels, name)
-            )
+            nodes.append(self.models.TensorNetworkNode(tensor, labels, name))
         return tuple(nodes), output
 
     def make_contract_plan(
@@ -300,7 +344,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                     self.assert_exception_message(
                         ValueError,
                         expected,
-                        lambda: resolve(invalid_explicit),  # type: ignore[arg-type]
+                        lambda invalid_explicit=invalid_explicit: resolve(invalid_explicit),  # type: ignore[arg-type]
                     )
 
     def test_default_reference_and_explicit_or_auto_sources(self) -> None:
@@ -375,8 +419,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             )
 
     def test_native_and_auto_native_never_import_cotengra(self) -> None:
-        script = textwrap.dedent(
-            """\
+        script = textwrap.dedent("""\
             import sys
 
             class BlockCotengra:
@@ -472,8 +515,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             assert blocker.hits, blocker.hits
             assert_clean()
             print("planner-backend-import-poison-ok")
-            """
-        )
+            """)
         repository_root = Path(__file__).resolve().parents[2]
         environment = os.environ.copy()
         environment["PYTHONPATH"] = str(repository_root)
@@ -500,7 +542,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
     def test_metadata_canonicalization_reads_only_tensor_metadata(self) -> None:
         torch = self.torch
         pb = self.planner_backend
-        _DryRunTensor = self.path_search._DryRunTensor
+        dry_run_tensor = self.path_search._DryRunTensor
 
         class FakeTensor:
             def __init__(
@@ -551,8 +593,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                     "element_size",
                 }:
                     raise AssertionError(
-                        f"tensor storage/metadata method {name!r} "
-                        "must not be called"
+                        f"tensor storage/metadata method {name!r} " "must not be called"
                     )
                 raise AttributeError(name)
 
@@ -577,8 +618,8 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             ),
         )
 
-        normalized, output, element_size = (
-            pb._canonicalize_metadata_nodes(nodes, (10, 11, 12))
+        normalized, output, element_size = pb._canonicalize_metadata_nodes(
+            nodes, (10, 11, 12)
         )
 
         self.assertEqual(output, (10, 12))
@@ -586,7 +627,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
         self.assertEqual(len(normalized), 1)
         self.assertEqual(normalized[0].name, "payload")
         self.assertEqual(normalized[0].labels, (10, 12))
-        self.assertIsInstance(normalized[0].tensor, _DryRunTensor)
+        self.assertIsInstance(normalized[0].tensor, dry_run_tensor)
         self.assertEqual(normalized[0].tensor.shape, (2, 3))
         self.assertEqual(normalized[0].tensor.dtype, torch.float64)
         self.assertEqual(
@@ -651,13 +692,13 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                             ),
                         )
                         runtime_outcome = outcome(
-                            lambda: contraction._canonicalize_unit_extent_nodes(
+                            lambda nodes=nodes: contraction._canonicalize_unit_extent_nodes(
                                 nodes,
                                 (0,),
                             )
                         )
                         metadata_outcome = outcome(
-                            lambda: pb._canonicalize_metadata_nodes(
+                            lambda nodes=nodes: pb._canonicalize_metadata_nodes(
                                 nodes,
                                 (0,),
                             )
@@ -680,12 +721,12 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             )
             self.assert_exception_message(
                 NotImplementedError,
-                '"mul_cpu" not implemented for \'BComplex32\'',
+                "\"mul_cpu\" not implemented for 'BComplex32'",
                 lambda: pb._canonicalize_metadata_nodes(nodes, (0,)),
             )
             self.assert_exception_message(
                 NotImplementedError,
-                '"mul_cpu" not implemented for \'BComplex32\'',
+                "\"mul_cpu\" not implemented for 'BComplex32'",
                 lambda: contraction._canonicalize_unit_extent_nodes(
                     nodes,
                     (0,),
@@ -721,11 +762,11 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             ),
         )
         output = (10, 11, 12, 20, 21, 22)
-        runtime_nodes, runtime_output = (
-            contraction._canonicalize_unit_extent_nodes(nodes, output)
+        runtime_nodes, runtime_output = contraction._canonicalize_unit_extent_nodes(
+            nodes, output
         )
-        metadata_nodes, metadata_output, element_size = (
-            pb._canonicalize_metadata_nodes(nodes, output)
+        metadata_nodes, metadata_output, element_size = pb._canonicalize_metadata_nodes(
+            nodes, output
         )
 
         self.assertEqual(runtime_output, metadata_output)
@@ -755,10 +796,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             )
         self.assertEqual(
             element_size,
-            max(
-                int(node.tensor.dtype.itemsize)
-                for node in runtime_nodes
-            ),
+            max(int(node.tensor.dtype.itemsize) for node in runtime_nodes),
         )
 
         scalar_nodes = (
@@ -776,8 +814,8 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
         runtime_scalar, runtime_scalar_output = (
             contraction._canonicalize_unit_extent_nodes(scalar_nodes, ())
         )
-        metadata_scalar, metadata_scalar_output, _ = (
-            pb._canonicalize_metadata_nodes(scalar_nodes, ())
+        metadata_scalar, metadata_scalar_output, _ = pb._canonicalize_metadata_nodes(
+            scalar_nodes, ()
         )
         self.assertEqual(runtime_scalar_output, metadata_scalar_output)
         self.assertEqual(len(runtime_scalar), 1)
@@ -846,10 +884,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                     self.assertEqual(
                         getattr(native, field.name),
                         getattr(reference, field.name),
-                        msg=(
-                            f"{workload_name}: plan field {field.name!r} "
-                            "mismatch"
-                        ),
+                        msg=(f"{workload_name}: plan field {field.name!r} " "mismatch"),
                     )
 
     def test_native_refusal_boundaries_and_auto_fallback(self) -> None:
@@ -949,9 +984,12 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
     def test_optimal_dispatch_preserves_objective(self) -> None:
         nodes, output = self.make_nodes("chain")
         for backend, module in (("auto", self.planner_backend), ("reference", ctg)):
-            with self.subTest(backend=backend), mock.patch.object(
-                module, "OptimalOptimizer", wraps=module.OptimalOptimizer
-            ) as optimizer:
+            with (
+                self.subTest(backend=backend),
+                mock.patch.object(
+                    module, "OptimalOptimizer", wraps=module.OptimalOptimizer
+                ) as optimizer,
+            ):
                 self.run_plan(
                     nodes,
                     output,
@@ -1023,9 +1061,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             original_search = optimizer.search
 
             def search(*search_args: Any, **search_kwargs: Any) -> Any:
-                hyper_capture["ssa_greedy"] = (
-                    ctg_path_greedy.ssa_greedy_optimize
-                )
+                hyper_capture["ssa_greedy"] = ctg_path_greedy.ssa_greedy_optimize
                 return original_search(*search_args, **search_kwargs)
 
             optimizer.search = search
@@ -1243,17 +1279,13 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             gradients = []
             for node in nodes:
                 if node.tensor.grad is None:
-                    raise AssertionError(
-                        f"missing gradient for tensor {node.name!r}"
-                    )
+                    raise AssertionError(f"missing gradient for tensor {node.name!r}")
                 gradients.append(node.tensor.grad.detach().clone())
                 node.tensor.grad = None
             return result.detach().clone(), loss.detach().clone(), tuple(gradients)
 
         native_result, native_loss, native_grads = run_and_backward(native)
-        reference_result, reference_loss, reference_grads = (
-            run_and_backward(reference)
-        )
+        reference_result, reference_loss, reference_grads = run_and_backward(reference)
 
         torch.testing.assert_close(
             native_result,

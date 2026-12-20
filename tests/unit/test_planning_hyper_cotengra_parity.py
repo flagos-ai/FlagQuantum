@@ -13,24 +13,10 @@ import random
 import unittest
 import warnings
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from importlib import import_module
 from typing import Any
 
 import pytest
-
-ctg = pytest.importorskip("cotengra")
-if ctg.__version__ != "0.8.3":
-    pytest.skip(
-        "planning parity tests require cotengra==0.8.3; "
-        f"found {ctg.__version__!r}",
-        allow_module_level=True,
-    )
-
-from cotengra import scoring as ctg_scoring
-from cotengra.hyperoptimizers import hyper as ctg_hyper
-from cotengra.hyperoptimizers import hyper_random as ctg_hyper_random
-from cotengra.pathfinders import path_basic as ctg_path_basic
-from cotengra.pathfinders import path_greedy as ctg_path_greedy
-from cotengra.utils import BadTrial as CotengraBadTrial
 
 from flagquantum.simulation.tensor_network.planning import (
     BadTrial,
@@ -53,6 +39,20 @@ from flagquantum.simulation.tensor_network.planning import (
     get_score_fn,
     trial_greedy,
 )
+
+ctg = pytest.importorskip("cotengra")
+if ctg.__version__ != "0.8.3":
+    pytest.skip(
+        "planning parity tests require cotengra==0.8.3; " f"found {ctg.__version__!r}",
+        allow_module_level=True,
+    )
+
+ctg_scoring = import_module("cotengra.scoring")
+ctg_hyper = import_module("cotengra.hyperoptimizers.hyper")
+ctg_hyper_random = import_module("cotengra.hyperoptimizers.hyper_random")
+ctg_path_basic = import_module("cotengra.pathfinders.path_basic")
+ctg_path_greedy = import_module("cotengra.pathfinders.path_greedy")
+CotengraBadTrial = ctg.utils.BadTrial
 
 pytestmark = pytest.mark.unit
 
@@ -129,10 +129,7 @@ def canonical_node_signature(tree: Any, node: int) -> tuple[Any, ...]:
         return ("leaf", node)
     return (
         "node",
-        tuple(
-            canonical_node_signature(tree, child)
-            for child in tree.children[node]
-        ),
+        tuple(canonical_node_signature(tree, child) for child in tree.children[node]),
     )
 
 
@@ -182,14 +179,12 @@ class HyperCotengraParityTests(unittest.TestCase):
     """Exact-value parity checks for greedy HyperOptimizer and its drivers."""
 
     def setUp(self) -> None:
-        ctg_path_greedy.ssa_greedy_optimize = (
-            _PURE_PYTHON_SSA_GREEDY_OPTIMIZE
-        )
+        ctg_path_greedy.ssa_greedy_optimize = _PURE_PYTHON_SSA_GREEDY_OPTIMIZE
 
     def tearDown(self) -> None:
         restore_cotengra_reference_backend()
 
-    def assertTreeParity(
+    def assert_tree_parity(
         self,
         native: ContractionTree,
         reference: ctg.ContractionTree,
@@ -227,7 +222,7 @@ class HyperCotengraParityTests(unittest.TestCase):
             )
         self.assertEqual(native.get_score(), reference.get_score())
 
-    def assertOptimizerParity(
+    def assert_optimizer_parity(
         self,
         native: HyperOptimizer,
         reference: ctg.HyperOptimizer,
@@ -256,7 +251,9 @@ class HyperCotengraParityTests(unittest.TestCase):
             deterministic_best(reference),
         )
         self.assertEqual(len(native.times), len(reference.times))
-        for native_time, reference_time in zip(native.times, reference.times):
+        for native_time, reference_time in zip(
+            native.times, reference.times, strict=False
+        ):
             self.assertGreaterEqual(native_time, 0.0)
             self.assertGreaterEqual(reference_time, 0.0)
 
@@ -277,7 +274,7 @@ class HyperCotengraParityTests(unittest.TestCase):
         if "tree" in native.best:
             self.assertIn("tree", reference.best)
             self.assertIs(native.tree, native.get_tree())
-            self.assertTreeParity(native.tree, reference.tree)
+            self.assert_tree_parity(native.tree, reference.tree)
             self.assertEqual(
                 normalize_path(native.path),
                 normalize_path(reference.path),
@@ -304,9 +301,7 @@ class HyperCotengraParityTests(unittest.TestCase):
         native_global_state = random.getstate()
 
         random.seed(global_seed)
-        reference = make_reference_optimizer(
-            **copy.deepcopy(dict(reference_kwargs))
-        )
+        reference = make_reference_optimizer(**copy.deepcopy(dict(reference_kwargs)))
         reference.search(inputs, output, size_dict)
         reference_global_state = random.getstate()
 
@@ -517,11 +512,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 temperature,
                 costmod,
             ) in enumerate(parameter_rows):
-                seed = (
-                    50000
-                    + 100 * network_index
-                    + 10 * parameter_index
-                )
+                seed = 50000 + 100 * network_index + 10 * parameter_index
                 kwargs = {
                     "random_strength": random_strength,
                     "temperature": temperature,
@@ -549,7 +540,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                     )
                     reference_state = random.getstate()
 
-                    self.assertTreeParity(native, reference)
+                    self.assert_tree_parity(native, reference)
                     self.assertEqual(native_state, reference_state)
                     self.assertEqual(native.size_dict, dict(size_dict))
                     self.assertEqual(reference.size_dict, dict(size_dict))
@@ -632,11 +623,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                         "reconf_opts": None,
                         **config,
                     }
-                    seed = (
-                        60000
-                        + 100 * network_index
-                        + 7 * config_index
-                    )
+                    seed = 60000 + 100 * network_index + 7 * config_index
                     (
                         native,
                         reference,
@@ -649,7 +636,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                         global_seed=seed,
                         native_kwargs=options,
                     )
-                    self.assertOptimizerParity(native, reference)
+                    self.assert_optimizer_parity(native, reference)
                     self.assertEqual(native_global, reference_global)
 
     def test_hyper_optimizer_custom_configuration(self) -> None:
@@ -661,8 +648,7 @@ class HyperCotengraParityTests(unittest.TestCase):
             trial.setdefault("write", stats["write"])
             trial.setdefault("size", stats["size"])
             return (
-                math.log2(stats["flops"] + 12 * stats["write"])
-                + 0.001 * stats["size"]
+                math.log2(stats["flops"] + 12 * stats["write"]) + 0.001 * stats["size"]
             )
 
         space = {
@@ -711,7 +697,7 @@ class HyperCotengraParityTests(unittest.TestCase):
             global_seed=818,
             native_kwargs=options,
         )
-        self.assertOptimizerParity(native, reference)
+        self.assert_optimizer_parity(native, reference)
         self.assertEqual(native_global, reference_global)
         expected_constants = {
             "greedy": {"costmod": 1.25},
@@ -750,7 +736,7 @@ class HyperCotengraParityTests(unittest.TestCase):
             optlib_opts={"seed": 12},
         )
         reference_precedence.search(inputs, output, size_dict)
-        self.assertOptimizerParity(
+        self.assert_optimizer_parity(
             native_precedence,
             reference_precedence,
         )
@@ -790,20 +776,14 @@ class HyperCotengraParityTests(unittest.TestCase):
                 native.search(inputs, output, size_dict)
 
                 random.seed(901)
-                reference = make_reference_optimizer(
-                    **copy.deepcopy(kwargs)
-                )
-                reference_reports: list[
-                    tuple[dict[str, Any], float]
-                ] = []
+                reference = make_reference_optimizer(**copy.deepcopy(kwargs))
+                reference_reports: list[tuple[dict[str, Any], float]] = []
 
                 def reference_report(
                     setting: dict[str, Any],
                     trial: dict[str, Any],
                     score: float,
-                    reports: list[
-                        tuple[dict[str, Any], float]
-                    ] = reference_reports,
+                    reports: list[tuple[dict[str, Any], float]] = reference_reports,
                 ) -> None:
                     reports.append((copy.deepcopy(setting), score))
 
@@ -811,7 +791,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 reference.search(inputs, output, size_dict)
 
                 self.assertEqual(native_reports, reference_reports)
-                self.assertOptimizerParity(native, reference)
+                self.assert_optimizer_parity(native, reference)
                 if max_training_steps == 0:
                     self.assertGreaterEqual(len(native_reports), 1)
 
@@ -850,9 +830,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 "best_score": optimizer.best_score,
                 "trials_since_best": optimizer.trials_since_best,
                 "best": deterministic_best(optimizer),
-                "sampler_rng": (
-                    optimizer._optimizer.sampler.rng.getstate()
-                ),
+                "sampler_rng": (optimizer._optimizer.sampler.rng.getstate()),
                 "global_rng": global_state,
             }
             if "tree" in optimizer.best:
@@ -884,13 +862,11 @@ class HyperCotengraParityTests(unittest.TestCase):
             *networks[2],
             memory_limit=None,
         )
-        reference_snapshots.append(
-            snapshot(reference, random.getstate())
-        )
+        reference_snapshots.append(snapshot(reference, random.getstate()))
 
         self.assertEqual(native_snapshots, reference_snapshots)
-        self.assertOptimizerParity(native, reference)
-        self.assertTreeParity(native_tree_2, reference_tree_2)
+        self.assert_optimizer_parity(native, reference)
+        self.assert_tree_parity(native_tree_2, reference_tree_2)
         self.assertIsInstance(native_path_3, tuple)
         self.assertEqual(
             normalize_path(native_path_3),
@@ -910,9 +886,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 {"a": 2, "b": 5},
             ),
         ]
-        for network_index, (inputs, output, size_dict) in enumerate(
-            small_networks
-        ):
+        for network_index, (inputs, output, size_dict) in enumerate(small_networks):
             for methods in ("greedy", ("random-greedy",)):
                 for minimize in ("flops", "combo-32"):
                     with self.subTest(
@@ -945,7 +919,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                             global_seed=222,
                             native_kwargs=options,
                         )
-                        self.assertOptimizerParity(native, reference)
+                        self.assert_optimizer_parity(native, reference)
                         self.assertEqual(native_global, reference_global)
 
         limit_networks = [
@@ -957,9 +931,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 {"a": 2, "b": 2, "c": 2, "d": 2, "x": 3, "y": 4},
             ),
         ]
-        for network_index, (inputs, output, size_dict) in enumerate(
-            limit_networks
-        ):
+        for network_index, (inputs, output, size_dict) in enumerate(limit_networks):
             with self.subTest(limit_network=network_index):
                 options = {
                     "methods": ("greedy", "random-greedy"),
@@ -977,16 +949,18 @@ class HyperCotengraParityTests(unittest.TestCase):
                 random.seed(333)
                 native = HyperOptimizer(**copy.deepcopy(options))
                 native_error = capture_exception(
-                    lambda: native.search(inputs, output, size_dict)
+                    lambda inputs=inputs, native=native, output=output, size_dict=size_dict: native.search(
+                        inputs, output, size_dict
+                    )
                 )
                 native_global = random.getstate()
 
                 random.seed(333)
-                reference = make_reference_optimizer(
-                    **copy.deepcopy(options)
-                )
+                reference = make_reference_optimizer(**copy.deepcopy(options))
                 reference_error = capture_exception(
-                    lambda: reference.search(inputs, output, size_dict)
+                    lambda inputs=inputs, output=output, reference=reference, size_dict=size_dict: reference.search(
+                        inputs, output, size_dict
+                    )
                 )
                 reference_global = random.getstate()
 
@@ -1036,7 +1010,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 )
                 self.assertEqual(len(native.scores), 1)
                 self.assertEqual(len(reference.scores), 1)
-                self.assertOptimizerParity(native, reference)
+                self.assert_optimizer_parity(native, reference)
                 self.assertEqual(native_global, reference_global)
 
         class SequenceObjective:
@@ -1078,7 +1052,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                     reference_kwargs=reference_options,
                 )
                 self.assertEqual(len(native.scores), amount + 2)
-                self.assertOptimizerParity(native, reference)
+                self.assert_optimizer_parity(native, reference)
                 self.assertEqual(native_global, reference_global)
 
     def test_compute_score_errors_warnings_and_smudge(self) -> None:
@@ -1088,7 +1062,9 @@ class HyperCotengraParityTests(unittest.TestCase):
         def reference_success() -> dict[str, Any]:
             return {"value": 8.0}
 
-        score_fn = lambda trial: math.log2(trial["value"])
+        def score_fn(trial: dict[str, Any]) -> float:
+            return math.log2(trial["value"])
+
         for compression, smudge, seed in (
             (0.75, 1e-6, 0),
             (0.5, 0.0, 11),
@@ -1146,6 +1122,7 @@ class HyperCotengraParityTests(unittest.TestCase):
 
         for mode in ("raise", "warn", "ignore"):
             with self.subTest(mode=mode):
+
                 def fail_native() -> dict[str, Any]:
                     raise ValueError("boom")
 
@@ -1188,6 +1165,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 for native_warning, reference_warning in zip(
                     native_warnings,
                     reference_warnings,
+                    strict=False,
                 ):
                     self.assertEqual(
                         native_warning.category,
@@ -1457,10 +1435,14 @@ class HyperCotengraParityTests(unittest.TestCase):
         ]
         for label, overrides in invalid_arguments:
             with self.subTest(case=label):
-                kwargs = {} if label == "default-constructor" else {
-                    **valid,
-                    **overrides,
-                }
+                kwargs = (
+                    {}
+                    if label == "default-constructor"
+                    else {
+                        **valid,
+                        **overrides,
+                    }
+                )
                 error = capture_exception(
                     lambda kwargs=kwargs: HyperOptimizer(**kwargs)
                 )
