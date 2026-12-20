@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -280,3 +282,44 @@ def test_staggered_coverage_for_small_chains() -> None:
             assert len(parts) == world and all(parts)
             assert [q for part in parts for q in part] == list(range(n))
             assert parts == plan(bonds, world, alignment=1, stagger_cuts=True)
+
+
+def test_report_failure_reaches_waiting_peers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from benchmarks import mps_sharded_forward as bench
+
+    messages: list[str | None] = []
+    calls: list[int] = []
+
+    def gather(error: str | None) -> tuple[str | None, None]:
+        messages.append(error)
+        return messages[0], None
+
+    def measure(*args: object, **kwargs: object) -> dict[str, object] | None:
+        calls.append(len(messages))
+        return {"passed": True} if not messages else None
+
+    monkeypatch.setattr(bench, "all_gather_json", gather)
+    monkeypatch.setattr(bench, "measure", measure)
+    monkeypatch.setattr(bench.dist, "init_process_group", lambda *args: None)
+    monkeypatch.setattr(bench.dist, "destroy_process_group", lambda: None)
+    monkeypatch.setattr(bench.os, "environ", {})
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "bench",
+            "--output",
+            str(tmp_path),
+            "--cases",
+            "ghz-64-1-2-302",
+            "brickwork-32-14-32-302",
+        ],
+    )
+    with pytest.raises(IsADirectoryError):
+        bench.main()
+    with pytest.raises(RuntimeError, match="IsADirectoryError"):
+        bench.main()
+    assert calls == [0, 1]
+    assert messages[0] and messages[0].startswith("IsADirectoryError:")
+    assert messages[1] is None

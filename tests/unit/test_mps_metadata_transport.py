@@ -65,3 +65,74 @@ def test_json_padding_and_unicode(monkeypatch, inference):
     monkeypatch.setattr(metadata_transport.dist, "all_gather", gather)
     with torch.inference_mode(inference):
         assert metadata_transport.all_gather_json(payload) == (payload, None)
+
+
+@pytest.mark.parametrize("modern", [False, True])
+@pytest.mark.parametrize("inference", [False, True])
+def test_contiguous_reports_match_list_gather(
+    monkeypatch: pytest.MonkeyPatch, inference: bool, modern: bool
+) -> None:
+    peers = [{"rank": 0, "records": []}, {"rank": 1, "label": "λ" * 5000}, None]
+    encoded = [
+        bytearray(json.dumps(peer, separators=(",", ":"), sort_keys=True).encode())
+        for peer in peers
+    ]
+    calls = []
+    monkeypatch.setattr(metadata_transport.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(metadata_transport.dist, "get_world_size", lambda: len(peers))
+
+    def gather(output: torch.Tensor, value: torch.Tensor) -> None:
+        assert output.ndim == value.ndim == 1
+        assert output.is_contiguous() and value.is_contiguous()
+        assert output.dtype == value.dtype
+        assert output.numel() == value.numel() * len(peers)
+        calls.append(value.dtype)
+        for row, payload in zip(output.view(len(peers), -1), encoded, strict=True):
+            if value.dtype == torch.int64:
+                row.fill_(len(payload))
+            else:
+                row.fill_(255)
+                row[: len(payload)].copy_(torch.frombuffer(payload, dtype=torch.uint8))
+
+    monkeypatch.setattr(
+        metadata_transport.dist,
+        "all_gather_single",
+        gather if modern else None,
+        raising=False,
+    )
+    if not modern:
+        monkeypatch.setattr(
+            metadata_transport.dist, "all_gather_into_tensor", gather, raising=False
+        )
+    with torch.inference_mode(inference):
+        assert metadata_transport.all_gather_json(peers[0], contiguous=True) == tuple(
+            peers
+        )
+    assert calls == [torch.int64, torch.uint8]
+
+
+@pytest.mark.parametrize("contiguous", [False, True])
+def test_packed_metric_bits_survive_transport(
+    monkeypatch: pytest.MonkeyPatch, contiguous: bool
+) -> None:
+    packed = torch.cat(
+        (
+            torch.tensor([2**54 + 3, 19, 31], dtype=torch.int64),
+            torch.tensor([1e-18, 0.875, 1.25], dtype=torch.float64).view(torch.int64),
+        )
+    )
+    table = packed.new_empty((2, packed.numel()))
+
+    def flat(output: torch.Tensor, value: torch.Tensor) -> None:
+        output.copy_(value.repeat(2))
+
+    def rows(outputs: list[torch.Tensor], value: torch.Tensor) -> None:
+        for row in outputs:
+            row.copy_(value)
+
+    monkeypatch.setattr(
+        metadata_transport.dist, "all_gather_single", flat, raising=False
+    )
+    monkeypatch.setattr(metadata_transport.dist, "all_gather", rows)
+    metadata_transport._gather_metadata_rows(table, packed, contiguous=contiguous)
+    assert torch.equal(table, packed.expand(2, -1))

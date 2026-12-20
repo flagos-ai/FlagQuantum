@@ -231,3 +231,17 @@ original placement if the peak estimate would rise by more than 25%.
 This heuristic changes only site ownership. It does not ensure that
 general circuits have disjoint boundary work or lower latency. Calibrate
 and replay with matching placement flags.
+
+### Rank-major forward metadata
+
+For planned CUDA exchanges with NCCL, each equal-width collective writes
+directly into a contiguous table in rank order. The canonicalization table
+keeps integer counters and the exact float64 bit patterns for residuals
+and norms. The forward report still exchanges lengths first, followed by
+padded JSON bytes, so each rank decodes only the declared lengths.
+Other backends retain list-based collectives. These buffers contain
+diagnostics and truncation records only. They never gather the MPS sites.
+
+The sharded benchmark also checks for rank-zero report errors on every
+worker before starting the next case. File I/O, progress printing and
+this status exchange occur outside the timed forward interval.

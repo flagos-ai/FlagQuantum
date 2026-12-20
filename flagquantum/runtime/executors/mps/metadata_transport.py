@@ -22,16 +22,27 @@ def _collective_device() -> torch.device:
     return torch.device("cpu")
 
 
-def all_gather_json(value: Any) -> tuple[Any, ...]:
+def _gather_metadata_rows(
+    rows: torch.Tensor, value: torch.Tensor, *, contiguous: bool
+) -> None:
+    """Gather equal-width vectors into a preallocated rank-major table."""
+    if contiguous:
+        gather = getattr(dist, "all_gather_single", None)
+        if gather is None:
+            gather = dist.all_gather_into_tensor
+        gather(rows.view(-1), value)
+    else:
+        dist.all_gather(list(rows.unbind()), value)
+
+
+def all_gather_json(value: Any, *, contiguous: bool = False) -> tuple[Any, ...]:
     """Gather JSON-compatible metadata without pickle or NumPy."""
     device = _collective_device()
     encoded = json.dumps(value, separators=(",", ":"), sort_keys=True).encode("utf-8")
     local_length = torch.tensor([len(encoded)], dtype=torch.int64, device=device)
-    gathered_lengths = [
-        torch.empty_like(local_length) for _ in range(dist.get_world_size())
-    ]
-    dist.all_gather(gathered_lengths, local_length)
-    lengths = torch.cat(gathered_lengths).cpu().tolist()
+    gathered_lengths = local_length.new_empty((dist.get_world_size(), 1))
+    _gather_metadata_rows(gathered_lengths, local_length, contiguous=contiguous)
+    lengths = gathered_lengths.view(-1).cpu().tolist()
     padded_length = max(lengths)
     # Keep the wire format but avoid constructing one Python integer per byte.
     data = bytearray(padded_length)
@@ -40,7 +51,7 @@ def all_gather_json(value: Any) -> tuple[Any, ...]:
     received = bytearray(padded_length * len(lengths))
     host = torch.frombuffer(received, dtype=torch.uint8).view(len(lengths), -1)
     buffers = host if device.type == "cpu" else torch.empty_like(host, device=device)
-    dist.all_gather(list(buffers.unbind()), local_bytes)
+    _gather_metadata_rows(buffers, local_bytes, contiguous=contiguous)
     if buffers is not host:
         host.copy_(buffers)
     return tuple(

@@ -774,20 +774,24 @@ def main() -> None:
                 cost_floor=args.cost_floor,
                 stagger_cuts=args.stagger_cuts,
             )
-            if row is not None:
-                if args.route_plan:
-                    row["route_plan_sha256"] = digest
-                rows.append(row)
-                args.output.write_text(
-                    json.dumps(rows, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-                )
-                print(
-                    case.name,
-                    row["median_ms"],
-                    row["fidelity_vs_local"],
-                    row["passed"],
-                    flush=True,
-                )
+            # Rank zero may fail to write or format a report. Propagate that
+            # failure before peers enter the next circuit's timed barriers.
+            with _validation_phase():
+                if row is not None:
+                    if args.route_plan:
+                        row["route_plan_sha256"] = digest
+                    rows.append(row)
+                    args.output.write_text(
+                        json.dumps(rows, indent=2, allow_nan=False) + "\n",
+                        encoding="utf-8",
+                    )
+                    print(
+                        case.name,
+                        row["median_ms"],
+                        row["fidelity_vs_local"],
+                        row["passed"],
+                        flush=True,
+                    )
         if not all(r["passed"] for r in rows):
             raise SystemExit(1)
     finally:

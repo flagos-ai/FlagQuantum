@@ -19,6 +19,7 @@ from ....simulation.mps.canonicalization import (
 )
 from ....simulation.mps.rank_local import tensor_nbytes
 from .exchange import ForwardExchange
+from .metadata_transport import _gather_metadata_rows
 from .transport import _recv_tensor_p2p, _send_tensor_p2p
 
 if TYPE_CHECKING:
@@ -187,9 +188,13 @@ def canonicalize_rank_owned_mps(
         packed = torch.cat(
             (counters, residual.reshape(1).view(torch.int64), norms.view(torch.int64))
         )
-        blocks = [torch.empty_like(packed) for _ in range(state.world_size)]
-        dist.all_gather(blocks, packed)
-        results = torch.stack(blocks).cpu()
+        blocks = packed.new_empty((state.world_size, packed.numel()))
+        _gather_metadata_rows(
+            blocks,
+            packed,
+            contiguous=device.type == "cuda" and dist.get_backend() == "nccl",
+        )
+        results = blocks.cpu()
         values = results[:, 3:].view(torch.float64)
         return MPSCanonicalizationMetrics(
             center=target,

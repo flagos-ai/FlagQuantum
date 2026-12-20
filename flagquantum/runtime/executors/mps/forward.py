@@ -548,7 +548,16 @@ def execute_torch_distributed_mps_forward(
     ]
     footprint = sum(tensor_nbytes(tensor) for tensor in state.local_tensors.values())
     payload = (widths, footprint, local_truncation_records)
-    reports = (payload,) if singleton else all_gather_json(payload)
+    reports = (
+        (payload,)
+        if singleton
+        else all_gather_json(
+            payload,
+            contiguous=exchange is not None
+            and backend == "nccl"
+            and resolved_device.type == "cuda",
+        )
+    )
     bond_dimensions = tuple(width for dims, _, _ in reports for width in dims)
     rank_tensor_bytes = tuple(size for _, size, _ in reports)
     truncation_records = tuple(
