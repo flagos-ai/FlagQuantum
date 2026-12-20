@@ -203,6 +203,27 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+      - name: Stage pinned pure-Python tensor-network reference wheels
+        id: tn-wheels
+        if: ${{ !inputs.qng_ablation && !inputs.precision_frontier && !inputs.validate_pool && !inputs.validate_mc550_pool }}
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          STAGING: ${{ steps.pack-source.outputs.staging-root }}
+        run: |
+          python3 -m pip download --only-binary=:all: --no-deps --disable-pip-version-check --require-hashes --dest "$STAGING/tn-wheels" -r /dev/stdin <<'EOF'
+          cotengra==0.8.3 --hash=sha256:51748e29714489d15f456055a69cb784c37e7215f0729108cdfd9ff74c00ae98
+          autoray==0.11.0 --hash=sha256:2e9ca95070834574e054162ee02946d2414f7821f65960308b95f49d08ee9227
+          EOF
+      - uses: ./.github/actions/upload-artifact
+        if: steps.tn-wheels.outcome == 'success'
+        timeout-minutes: 6
+        with:
+          name: tn-wheels-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.pack-source.outputs.staging-root }}/tn-wheels
+          retention-days: 1
+          compression-level: 0
+
       - name: Remove this producer's temporary source packs
         if: ${{ always() && steps.pack-source.outputs.staging-root != '' }}
         env:
@@ -542,6 +563,18 @@ jobs:
           mkdir -p hardware-run
           if [ -d "$output" ]; then cp -a "$output" hardware-run/qng-cuda; fi
           if [ -d "$output-watchdog" ]; then cp -a "$output-watchdog" hardware-run/qng-watchdog; fi
+      - name: Fetch optional tensor-network benchmark reference
+        id: tn-reference
+        if: ${{ !inputs.qng_ablation && !inputs.precision_frontier }}
+        uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          digest-mismatch: error
+          name: tn-wheels-${{ steps.source-stage.outputs.artifact-key }}
+          github-token: ${{ inputs.source_artifact_key && github.token || '' }}
+          run-id: ${{ steps.source-stage.outputs.artifact-run }}
+          path: ${{ steps.source-stage.outputs.path }}-tn-wheels
       - name: Select one idle physical GPU
         if: ${{ !inputs.qng_ablation && !inputs.precision_frontier }}
         timeout-minutes: 6
@@ -582,7 +615,19 @@ jobs:
           python -c "import torch; assert torch.cuda.device_count() == 1"
           python tools/ci/run_with_watchdog.py --phase one-gpu-correctness --stall-seconds 180 --timeout-seconds 600 --diagnostics hardware-run/watchdog-one-gpu-correctness -- python tests/distributed/correctness_hardware.py 2>&1 | tee hardware-run/one-gpu-correctness.json
           XLA_PYTHON_CLIENT_PREALLOCATE=false FQ_MODULE_CUDA_RECEIPTS=hardware-run/module-ir-cuda.json python tools/ci/run_with_watchdog.py --phase one-gpu-tests --stall-seconds 180 --timeout-seconds 600 --diagnostics hardware-run/watchdog-one-gpu-tests -- python -m pytest tests/test_statevector_triton_gates.py tests/qec/test_ising_comparison.py::test_real_cuda_complete_hyperedge_correction_and_timing tests/benchmark_contract/test_qng_hva_cuda.py::test_real_fused_tangents_metric_and_update_match_oracle tests/benchmark_contract/test_module_ir_cuda.py tests/gpu/test_tn_triton_path_scores.py -q -rs 2>&1 | tee hardware-run/one-gpu.log
-          python tools/ci/run_with_watchdog.py --phase tn-path-scores --stall-seconds 120 --timeout-seconds 180 --diagnostics hardware-run/watchdog-tn-path-scores -- python -m benchmarks.runners.tn.benchmark_path_scores --cuda | tee hardware-run/tn-path-scores.json
+          tn_path="${PYTHONPATH:-}"
+          if [[ "${{ steps.tn-reference.outcome }}" == success ]]; then
+            wheels="$FQ_CI_SOURCE_DIR-tn-wheels"
+            (cd "$wheels" && sha256sum -c - <<'EOF'
+          51748e29714489d15f456055a69cb784c37e7215f0729108cdfd9ff74c00ae98  cotengra-0.8.3-py3-none-any.whl
+          2e9ca95070834574e054162ee02946d2414f7821f65960308b95f49d08ee9227  autoray-0.11.0-py3-none-any.whl
+          EOF
+            )
+            tn_path="$wheels/cotengra-0.8.3-py3-none-any.whl:$wheels/autoray-0.11.0-py3-none-any.whl${tn_path:+:$tn_path}"
+          else
+            echo "::warning::Pinned reference wheels unavailable. Check cotengra_version before comparing budgets."
+          fi
+          PYTHONPATH="$tn_path" python tools/ci/run_with_watchdog.py --phase tn-path-scores --stall-seconds 120 --timeout-seconds 180 --diagnostics hardware-run/watchdog-tn-path-scores -- python -m benchmarks.runners.tn.benchmark_path_scores --cuda | tee hardware-run/tn-path-scores.json
           python tools/ci/run_with_watchdog.py --phase one-gpu-benchmark --stall-seconds 240 --timeout-seconds 900 --diagnostics hardware-run/watchdog-one-gpu-benchmark --hardware-samples hardware-run/one-gpu-telemetry.jsonl -- python benchmarks/continuous_performance.py --mode local-gpu --backend pytorch --warmup 10 --repetitions 30 --inner-loops 20 --output hardware-run/one-gpu-performance.json
           python tools/validation/evaluate_performance_artifact.py --write hardware-run/one-gpu-performance.json
           python tools/ci/run_with_watchdog.py --phase synth-sparse --stall-seconds 180 --timeout-seconds 300 --diagnostics hardware-run/watchdog-synth-sparse -- python -m benchmarks.synthesis.gpu_gate --output hardware-run/synth-sparse.json
