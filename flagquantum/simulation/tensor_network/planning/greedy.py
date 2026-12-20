@@ -26,13 +26,20 @@ from .cost import (
     is_simplifiable,
 )
 from .graph import ContractionProblem
+from .oe import PathOptimizer as PathOptimizer
 from .utils import get_rng
 
 DEFAULT_MAX_NEIGHBORS = 16
 
 
-class PathOptimizer:
-    """Minimal local equivalent of ``opt_einsum.paths.PathOptimizer``."""
+def _path_input_count(n_inputs: int | None, upstream_count: int | None) -> int | None:
+    if (
+        n_inputs is not None
+        and upstream_count is not None
+        and n_inputs != upstream_count
+    ):
+        raise ValueError("N and n_inputs disagree")
+    return upstream_count if n_inputs is None else n_inputs
 
 
 def compute_con_cost_flops(
@@ -681,9 +688,12 @@ class ContractionProcessor:
 def linear_to_ssa(
     path: Sequence[Sequence[int]],
     n_inputs: int | None = None,
+    *,
+    N: int | None = None,  # noqa: N803
 ) -> list[tuple[int, ...]]:
     """Convert recycled linear indices to single-assignment indices."""
 
+    n_inputs = _path_input_count(n_inputs, N)
     if n_inputs is None:
         n_inputs = sum(map(len, path)) - len(path) + 1
     active = list(range(n_inputs))
@@ -700,9 +710,12 @@ def linear_to_ssa(
 def ssa_to_linear(
     ssa_path: Sequence[Sequence[int]],
     n_inputs: int | None = None,
+    *,
+    N: int | None = None,  # noqa: N803
 ) -> list[list[int]]:
     """Convert single-assignment indices to recycled linear indices."""
 
+    n_inputs = _path_input_count(n_inputs, N)
     if n_inputs is None:
         n_inputs = sum(map(len, ssa_path)) - len(ssa_path) + 1
     active = list(range(n_inputs))
@@ -912,7 +925,14 @@ class GreedyOptimizer(PathOptimizer):
             ssa_path=ssa_path,
         )
 
-    def __call__(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
+    def __call__(
+        self,
+        inputs: Any,
+        output: Any,
+        size_dict: Any,
+        memory_limit: Any = None,
+        **kwargs: Any,
+    ) -> Any:
         return self._optimize_fn(
             inputs,
             output,
@@ -995,7 +1015,14 @@ class OptimalOptimizer(PathOptimizer):
             ssa_path=ssa_path,
         )
 
-    def __call__(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
+    def __call__(
+        self,
+        inputs: Any,
+        output: Any,
+        size_dict: Any,
+        memory_limit: Any = None,
+        **kwargs: Any,
+    ) -> Any:
         return self._optimize_fn(
             inputs,
             output,

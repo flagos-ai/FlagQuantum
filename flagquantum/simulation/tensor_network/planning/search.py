@@ -20,6 +20,7 @@ from .greedy import (
     ContractionProcessor,
     ssa_to_linear,
 )
+from .oe import PathOptimizer
 from .parallel import get_n_workers, parse_parallel_arg, submit
 from .tree import ContractionTree
 from .utils import get_rng as _get_rng
@@ -109,7 +110,7 @@ def get_optimize_random_greedy_track_flops(accel: bool | str = "auto") -> Any:
     raise ValueError(f"Unrecognized value for `accel`: {accel}.")
 
 
-class RandomGreedyOptimizer:
+class RandomGreedyOptimizer(PathOptimizer):
     """Stateful random-greedy optimizer matching cotengra 0.8.3 serial results.
 
     The optional ``cotengrust`` accelerator is not required. ``accel="auto"`` resolves to the
@@ -239,6 +240,7 @@ class RandomGreedyOptimizer:
         inputs: Sequence[Sequence[Hashable]],
         output: Sequence[Hashable],
         size_dict: Mapping[Hashable, int],
+        memory_limit: Any = None,
         **kwargs: Any,
     ) -> Any:
         ssa_path = self.ssa_path(

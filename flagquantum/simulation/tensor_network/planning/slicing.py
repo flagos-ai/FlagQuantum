@@ -34,7 +34,7 @@ class SliceFinder:
 
     def __init__(
         self,
-        tree: TreeState,
+        tree_or_info: Any = None,
         target_size: int | None = None,
         target_overhead: float | None = None,
         target_slices: int | None = None,
@@ -42,6 +42,8 @@ class SliceFinder:
         minimize: str | Any = "flops",
         allow_outer: bool | str = True,
         seed: int | random.Random | None = None,
+        *,
+        tree: TreeState | None = None,
     ) -> None:
         if all(
             target is None for target in (target_size, target_overhead, target_slices)
@@ -51,17 +53,26 @@ class SliceFinder:
                 "`target_overhead` or `target_slices`."
             )
 
-        self.tree = tree
-        self.cost0 = ContractionCosts(
-            tree.contraction_cost_rows(),
-            tree.size_dict,
-        )
+        if tree is not None:
+            if tree_or_info is not None:
+                raise TypeError("Specify only one of tree and tree_or_info")
+            tree_or_info = tree
+        if tree_or_info is None:
+            raise TypeError("A contraction tree or PathInfo is required")
+        self.info = tree_or_info
+        if hasattr(tree_or_info, "contraction_cost_rows"):
+            self.tree = tree_or_info
+        else:
+            from .tree import ContractionTree
+
+            self.tree = ContractionTree.from_info(tree_or_info)
+        self.cost0 = ContractionCosts.from_contraction_tree(self.tree)
         if allow_outer == "only":
-            self.forbidden: Any = set(self.cost0.size_dict) - set(tree.output)
+            self.forbidden: Any = set(self.cost0.size_dict) - set(self.tree.output)
         elif allow_outer:
             self.forbidden = ()
         else:
-            self.forbidden = set(tree.output)
+            self.forbidden = set(self.tree.output)
 
         self.costs: dict[frozenset[Hashable], ContractionCosts] = {
             frozenset(): self.cost0

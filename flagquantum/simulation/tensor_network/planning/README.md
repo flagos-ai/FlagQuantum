@@ -356,3 +356,14 @@ of the root and includes compressed dimensions in the state key.
 collection and updates the reusable optimizer only on improvement. It
 preserves the compression schedule and uses a peak objective for both
 the order-only and unrestricted passes.
+
+### opt_einsum interoperability
+
+When installed, `opt_einsum` supplies its optimizer base class at import
+time and can itself load NumPy. Pass native optimizers directly to
+`opt_einsum.contract_path` or `opt_einsum.contract`. The fourth
+`memory_limit` argument is accepted for protocol compatibility. Use
+`SliceFinder(tree_or_info=info, target_size=...)` to search for a specific
+size target from a returned PathInfo. Without opt_einsum, native planning
+still works and requires no NumPy installation. Both `N` and `n_inputs`
+are accepted for partial path conversions.

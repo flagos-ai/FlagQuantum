@@ -47,6 +47,7 @@ from .hyper_sbplx import SbplxOptLib as SbplxOptLib
 from .hyper_scipy import ScipyOptLib as ScipyOptLib
 from .hyper_skopt import SkoptOptLib as SkoptOptLib
 from .hyper_smac import SMACOptLib as SMACOptLib
+from .oe import PathOptimizer
 from .optlib import _OPTLIB_DEFAULTS, _OPTLIB_FNS, HyperOptLib, register_hyper_optlib
 from .parallel import get_n_workers, parse_parallel_arg, should_nest
 from .partition import jitter, jitter_dict
@@ -267,7 +268,7 @@ class _SlicedReconfTrialFn:
         return trial
 
 
-class HyperOptimizer(TrialTables):
+class HyperOptimizer(TrialTables, PathOptimizer):
     """Pure-Python hyper-optimizer for native path drivers.
 
     Search uses registered parameter samplers. Use HyperCompressedOptimizer for compressed trees.

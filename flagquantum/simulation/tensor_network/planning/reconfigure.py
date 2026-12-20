@@ -9,7 +9,6 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 from __future__ import annotations
 
 from functools import lru_cache, partial
-from importlib.util import find_spec
 from threading import local
 from typing import Any
 
@@ -25,6 +24,7 @@ from .hyper_defaults import (
     get_default_optlib,
     get_default_optlib_eco,
 )
+from .oe import get_path_fn, opt_einsum_installed, register_path_fn
 from .parallel import copy_search_options
 from .path_compressed_greedy import (
     greedy_compressed,
@@ -133,7 +133,14 @@ class AutoOptimizer(PathOptimizer):
             **kwargs,
         )
 
-    def __call__(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
+    def __call__(
+        self,
+        inputs: Any,
+        output: Any,
+        size_dict: Any,
+        memory_limit: Any = None,
+        **kwargs: Any,
+    ) -> Any:
         if estimate_optimal_hardness(inputs) < self.optimal_cutoff:
             return self._optimize_optimal_fn(
                 inputs,
@@ -217,8 +224,7 @@ def register_preset(
     """Register aliases together and invalidate cached path lookups."""
     global _preset_revision
     names = (preset,) if isinstance(preset, str) else tuple(preset)
-    if register_opt_einsum and find_spec("opt_einsum"):
-        from opt_einsum.paths import register_path_fn
+    if register_opt_einsum and opt_einsum_installed:
 
         if optimizer is not None:
             for name in names:
@@ -242,8 +248,7 @@ def register_preset(
 def preset_to_optimizer(preset: str) -> Any:
     if preset in _PRESETS_PATH:
         return _PRESETS_PATH[preset]
-    if find_spec("opt_einsum"):
-        from opt_einsum.paths import get_path_fn
+    if opt_einsum_installed:
 
         return get_path_fn(preset.removeprefix("opt_einsum:"))
     raise KeyError(

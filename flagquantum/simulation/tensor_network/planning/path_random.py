@@ -31,7 +31,7 @@ class RandomOptimizer(PathOptimizer):
         self.rng = get_rng(seed)
 
     def __call__(
-        self, inputs: Any, outputs: Any, size_dict: Any
+        self, inputs: Any, outputs: Any, size_dict: Any, memory_limit: Any = None
     ) -> list[tuple[int, int]]:
         count = len(inputs)
         path = []

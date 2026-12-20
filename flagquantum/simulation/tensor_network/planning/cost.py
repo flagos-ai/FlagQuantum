@@ -187,7 +187,7 @@ class ContractionCosts:
 
     def __init__(
         self,
-        contractions: Sequence[tuple[set[Hashable], set[Hashable], int, int]],
+        contractions: Iterable[tuple[set[Hashable], set[Hashable], int, int]],
         size_dict: Mapping[Hashable, int],
         nslices: int = 1,
         original_flops: int | None = None,
@@ -219,6 +219,30 @@ class ContractionCosts:
 
         self.nslices = nslices
         self.original_flops = self._flops if original_flops is None else original_flops
+
+    @classmethod
+    def from_contraction_tree(
+        cls, contraction_tree: Any, **kwargs: Any
+    ) -> ContractionCosts:
+        """Compute costs from the internal nodes of a native tree."""
+        return cls(
+            contraction_tree.contraction_cost_rows(),
+            contraction_tree.size_dict,
+            **kwargs,
+        )
+
+    @classmethod
+    def from_info(cls, info: Any, **kwargs: Any) -> ContractionCosts:
+        """Compute costs from opt_einsum PathInfo metadata only."""
+        from .tree import ContractionTree
+
+        return cls.from_contraction_tree(ContractionTree.from_info(info), **kwargs)
+
+    def __repr__(self) -> str:
+        return (
+            f"<ContractionCosts(flops={self.total_flops:.3e}, size={self.size:.3e}, "
+            f"nslices={self.nslices:.3e}, overhead={self.overhead:.3f})>"
+        )
 
     @property
     def flops(self) -> int:

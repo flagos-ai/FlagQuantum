@@ -46,7 +46,12 @@ class EdgeSortOptimizer(PathOptimizer):
         )
 
     def __call__(
-        self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any
+        self,
+        inputs: Any,
+        output: Any,
+        size_dict: Any,
+        memory_limit: Any = None,
+        **kwargs: Any,
     ) -> tuple[tuple[int, int], ...]:
         tree = self.search(
             inputs,
