@@ -75,3 +75,30 @@ state still produces a valid bond profile.
 draw used by the published Runtime result method. It receives retained states
 and the caller generator, preserves per-batch RNG order and never reconstructs
 a dense state. Lifecycle and result evidence remain Runtime.
+
+## Guarded wide forward splits
+
+Balanced CUDA forwards can use a double-precision Hermitian eigensolve
+for a complex64 pair matrix of shape 128 by 128 truncated to rank 64.
+Local execution requires the A800 auto policy (`FQ_MPS_AUTO=1`).
+Sharded execution uses the existing opt-in shard streams policy. Set
+`FQ_MPS_WIDE_PROJECTION=0` to disable this path. It requires a zero
+cutoff, the default gesvd configuration, one circuit sample and at most
+32 independent bonds. It is disabled for gradients, inference mode and
+CUDA graph capture.
+
+For a pair matrix A, diagonalize A Aᴴ in complex128. With U in ascending
+eigenvalue order, the row norms of Uᴴ A recover the singular values
+without taking square roots of small, possibly negative Gram eigenvalues.
+Use the leading 64 columns and corresponding rows in descending order,
+placing a square root of each retained singular value on each side. The
+discarded weight is the squared norm of the remaining rows.
+
+Forming a Gram matrix squares the condition number. Reject a group if
+the gap at the cutoff is at most 1e-5 times the input Frobenius norm,
+the eigensolve fails to converge, or any checked residual, energy or
+post-conversion truncation loss is inconsistent. A rejection sends the
+entire group to the original solver. The checks are local numerical
+guards. End-to-end accuracy still requires comparison with the reference
+circuit and a matched truncation policy. Double-precision temporaries can
+raise peak allocation, particularly for large spatial buckets.

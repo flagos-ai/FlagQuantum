@@ -17,6 +17,7 @@ from .svd_dispatch import (
     _try_jacobi,
 )
 from .svd_streams import _streamed_svd
+from .wide_projection import try_wide_projection
 
 _TRUNCATED_GRADIENT_REFUSAL = (
     "a truncated MPS bond split cannot supply an exact gradient: the split keeps "
@@ -354,7 +355,19 @@ def _split_pair_matrix(
         config.max_bond is None or int(config.max_bond) >= full_rank
     )
     balanced = balanced and not matrix.requires_grad and config.cutoff == 0
-    if balanced and (split := _try_jacobi(matrix, config, sharded=sharded)) is not None:
+    split = None
+    if balanced:
+        wide = (
+            try_wide_projection(matrix, config, config.svd_driver, sharded=sharded)
+            if matrix.shape[-2:] == (128, 128)
+            else None
+        )
+        if wide is not None:
+            a, b, diagnostics = wide
+            split = (a, b, *diagnostics[0])
+        else:
+            split = _try_jacobi(matrix, config, sharded=sharded)
+    if split is not None:
         left, right, gap, weight = split
         kept = left.shape[-1]
         details: MpsSplitInfo = {
@@ -519,15 +532,14 @@ def _split_pair_matrix_bucket(
         config.max_bond is None or int(config.max_bond) >= full_rank
     )
     balanced = balanced and not matrices.requires_grad and config.cutoff == 0
-    if (
-        balanced
-        and (
-            pair := _try_bucket_jacobi(
-                matrices, config, svd_driver or config.svd_driver, sharded=sharded
-            )
-        )
-        is not None
-    ):
+    pair = None
+    if balanced:
+        driver = svd_driver or config.svd_driver
+        if matrices.shape[-2:] == (128, 128):
+            pair = try_wide_projection(matrices, config, driver, sharded=sharded)
+        if pair is None:
+            pair = _try_bucket_jacobi(matrices, config, driver, sharded=sharded)
+    if pair is not None:
         lefts, rights, diagnostics = pair
         kept = lefts.shape[-1]
         solved = []

@@ -1,0 +1,140 @@
+"""Independent complex128 SVD checks for the guarded forward projection."""
+
+from __future__ import annotations
+
+from functools import partial
+
+import pytest
+import torch
+
+from flagquantum.simulation.mps import factorization, wide_projection
+from flagquantum.simulation.mps.models import MPSConfig
+
+pytestmark = pytest.mark.unit
+
+
+def _random() -> torch.Tensor:
+    return torch.randn(
+        2,
+        1,
+        128,
+        128,
+        generator=torch.Generator().manual_seed(36),
+        dtype=torch.complex64,
+    )
+
+
+def _check(matrix: torch.Tensor) -> None:
+    result = wide_projection._project(matrix)
+    assert result is not None
+    left, right, diagnostics = result
+    assert left.dtype == right.dtype == matrix.dtype
+    u, s, vh = torch.linalg.svd(matrix.cpu().to(torch.complex128), full_matrices=False)
+    left_ref = left.cpu().to(u.dtype)
+    right_ref = right.cpu().to(u.dtype)
+    expected = (u[..., :64] * s[..., :64].unsqueeze(-2)) @ vh[..., :64, :]
+    torch.testing.assert_close(left_ref @ right_ref, expected, rtol=2e-6, atol=1e-6)
+    diagonal = torch.diag_embed(s[..., :64]).to(u.dtype)
+    torch.testing.assert_close(left_ref.mH @ left_ref, diagonal, atol=1e-6, rtol=2e-6)
+    torch.testing.assert_close(right_ref @ right_ref.mH, diagonal, atol=1e-6, rtol=2e-6)
+    for (gap, weight), values in zip(diagnostics, s.reshape(-1, 128), strict=True):
+        assert gap == pytest.approx(float(values[63] - values[64]), abs=1e-10)
+        assert weight == pytest.approx(
+            float(values[64:].square().sum()), rel=1e-10, abs=1e-18
+        )
+
+
+def test_noncontiguous_and_rank_limited():
+    _check(_random().mT)
+    _check(
+        torch.diag(torch.cat((torch.ones(64), torch.zeros(64)))).to(torch.complex64)[
+            None
+        ]
+    )
+
+
+@pytest.mark.parametrize("kind", ["null", "deficient", "tied", "near", "inf", "nan"])
+def test_one_bad_sample_rejects_entire_group(kind: str):
+    matrix = _random()
+    bad = matrix[1, 0]
+    if kind in ("inf", "nan"):
+        bad[0, 1] = float(kind)
+    else:
+        bad.zero_()
+        if kind == "deficient":
+            bad.diagonal()[:63] = 1
+        elif kind in ("tied", "near"):
+            bad.diagonal()[:65] = 1
+            if kind == "near":
+                bad[64, 64] = 1 - 1e-6
+    assert wide_projection._project(matrix) is None
+
+
+def test_eigensolver_failure_and_wrong_vectors(monkeypatch: pytest.MonkeyPatch):
+    def fail(x):
+        raise torch.linalg.LinAlgError("did not converge")
+
+    monkeypatch.setattr(torch.linalg, "eigh", fail)
+    x = _random()
+    assert wide_projection._project(x) is None
+    monkeypatch.setattr(
+        torch.linalg, "eigh", lambda g: (g.diagonal(dim1=-2, dim2=-1).real, g)
+    )
+    assert wide_projection._project(x) is None
+
+
+def test_cpu_dispatch_stays_on_regular_solver(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    with torch.no_grad():
+        assert (
+            wide_projection.try_wide_projection(
+                _random(), MPSConfig(max_bond=64), "gesvd"
+            )
+            is None
+        )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@torch.no_grad()
+def test_cuda_projection_guards_and_fallback(monkeypatch: pytest.MonkeyPatch):
+    x = _random().cuda()
+    cfg = MPSConfig(max_bond=64)
+    solve = partial(wide_projection.try_wide_projection, sharded=True)
+    monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
+    assert wide_projection.try_wide_projection(x, cfg, "gesvd") is None
+    monkeypatch.setenv("FQ_MPS_AUTO", "1")
+    local = wide_projection.try_wide_projection(x, cfg, "gesvd")
+    assert (local is not None) == torch.cuda.get_device_name(x.device).startswith(
+        "NVIDIA A800"
+    )
+    monkeypatch.setenv("FQ_MPS_WIDE_PROJECTION", "0")
+    assert wide_projection.try_wide_projection(x, cfg, "gesvd") is None
+    monkeypatch.setenv("FQ_MPS_WIDE_PROJECTION", "1")
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "0")
+    assert solve(x, cfg, "gesvd") is None
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    assert solve(x, cfg, "gesvd") is not None
+    _check(x)
+    assert solve(x[0], cfg, "gesvd") is not None
+    assert solve(x, cfg, "gesvdj") is None
+    assert solve(x, MPSConfig(max_bond=63), "gesvd") is None
+    assert solve(x, MPSConfig(max_bond=64, cutoff=1e-5), "gesvd") is None
+    assert solve(x[:, :, :64], cfg, "gesvd") is None
+    assert solve(x.to(torch.complex128), cfg, "gesvd") is None
+    assert solve(x.detach().requires_grad_(), cfg, "gesvd") is None
+    with torch.enable_grad():
+        assert solve(x, cfg, "gesvd") is None
+    with torch.inference_mode():
+        assert solve(x, cfg, "gesvd") is None
+    tied = torch.eye(128, dtype=x.dtype, device=x.device)[None]
+    assert solve(tied, cfg, "gesvd") is None
+    for sharded in [False, True]:
+        pair = factorization._split_pair_matrix(
+            tied, left_dim=64, right_dim=64, config=cfg, balanced=True, sharded=sharded
+        )
+        if not sharded:
+            baseline = pair
+        else:
+            for i in range(2):
+                torch.testing.assert_close(pair[i], baseline[i], atol=0, rtol=0)
+            assert pair[2] == baseline[2]
