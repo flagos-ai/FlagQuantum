@@ -145,6 +145,7 @@ def weak_series(
                     backend=row["backend"],
                     stagger_cuts=row.get("stagger_cuts", False),
                     shard_svd_stats=row.get("shard_svd_stats", False),
+                    chain_graphs=row.get("chain_graphs", False),
                     projection_graphs=row.get("projection_graphs", False),
                     partial_projection=row.get("partial_projection", False),
                     balanced_reference_norm2=row.get("balanced_reference_norm2"),

@@ -171,3 +171,34 @@ def test_mixed_projection_evidence() -> None:
     for bad in (float("nan"), 0, True, "1"):
         with pytest.raises(ValueError, match="balanced reference"):
             _check_projection_policy(dict(row, balanced_reference_norm2=bad), case)
+
+
+def test_chain_replay_evidence() -> None:
+    from benchmarks.mps_strong_scaling import _check_chain_graphs
+
+    row = dict(
+        chain_graphs=True,
+        shard_streams=True,
+        inward_canonicalization=True,
+        planned_exchange=True,
+        rank_ownership=[dict(chain_replays=1, sites=[0, 1, 2])],
+    )
+    _check_chain_graphs(row, row, False)
+    _check_chain_graphs(dict(rank_ownership=[{}]), {}, False)
+    with pytest.raises(ValueError, match="chain_graphs"):
+        _check_chain_graphs(row, row, True)
+    for key in (
+        "shard_streams",
+        "inward_canonicalization",
+        "planned_exchange",
+        "chain_graphs",
+    ):
+        with pytest.raises(ValueError, match="chain_graphs"):
+            _check_chain_graphs(dict(row, **{key: False}), row, False)
+    for value in (-1, 2, None, True):
+        with pytest.raises(ValueError, match="count"):
+            _check_chain_graphs(
+                dict(row, rank_ownership=[dict(chain_replays=value, sites=[0, 1, 2])]),
+                row,
+                False,
+            )

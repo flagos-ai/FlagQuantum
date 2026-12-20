@@ -139,6 +139,22 @@ output sites and the final transfer. Use the measured allocator peak for
 internal solver and validation buffers. Disable grouping with
 `FQ_MPS_CHAIN_QR=0`. Autograd, inference mode and graph capture bypass it.
 
+For repeated CUDA forward passes, `--chain-graphs` enables
+`FQ_MPS_CHAIN_GRAPHS=1` with `--streams --inward --planned-exchange`.
+Only eligible groups on the default stream replay. Each host thread caches
+up to eight graphs keyed by device, group length and sweep direction.
+Other groups use the existing checked solve. The first call warms up and
+captures the solve on a side stream. Each replay refreshes the input
+storage and checks the current result before copying both outputs.
+The site and transfer tensors returned to the caller never alias graph
+storage. Failed numerical checks keep the existing QR fallback.
+
+The benchmark reports the requested mode as `chain_graphs` and counts
+graph submissions (including rejected groups) in each rank's
+`chain_replays` for the last forward pass. A count of zero is possible
+on short shards or small bonds. Compare warm timings separately from
+initial graph capture and check allocator peaks when enabling this option.
+
 For a fixed forward strong-scaling series, repeat the following with
 1, 2, 4 and 8 ranks and separate outputs. Use the slowest rank per
 iteration and the median of five measured iterations. Compare against

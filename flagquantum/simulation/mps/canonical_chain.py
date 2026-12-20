@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from threading import local
+from typing import NamedTuple
+
 import torch
 
 from ..kernels.dispatch import _opt_in_environment_flag
@@ -11,9 +14,13 @@ from .canonical_transfer_dispatch import (
 )
 
 
-def _factor_chain(
-    sites: list[torch.Tensor], *, right: bool
-) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
+class _Outputs(NamedTuple):
+    valid: torch.Tensor
+    sites: torch.Tensor
+    transfer: torch.Tensor
+
+
+def _solve_chain(sites: list[torch.Tensor], *, right: bool) -> _Outputs:
     """Propagate small triangular factors first, then solve all isometries together."""
     n = sites[0].shape[1]
     matrices: list[torch.Tensor] = []
@@ -57,11 +64,88 @@ def _factor_chain(
         & torch.isfinite(energy).all()
         & (error <= 1e-12 * energy).all()
     )
-    if not bool(valid):
-        return None
     canonical = out.mT if right else out
     last = transfers[-1:].clone()
-    return canonical.reshape(-1, n, 2, n).split(1), last.mT if right else last
+    return _Outputs(valid, canonical.reshape(-1, n, 2, n), last.mT if right else last)
+
+
+def _factor_chain(
+    sites: list[torch.Tensor], *, right: bool
+) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
+    valid, canonical, transfer = _solve_chain(sites, right=right)
+    if not bool(valid):
+        return None
+    return canonical.split(1), transfer
+
+
+class _Entry(NamedTuple):
+    inputs: list[torch.Tensor]
+    graph: torch.cuda.CUDAGraph
+    outputs: _Outputs
+
+
+class _ChainCache(local):
+    """Use private storage per host thread, shared only on the default stream."""
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[torch.device, int, bool], _Entry] = {}
+        self.streams: dict[torch.device, torch.cuda.Stream] = {}
+        self.replays = 0
+
+
+_cache = _ChainCache()
+
+
+def chain_replays() -> int:
+    """Number of graph submissions on this thread, including rejected solves."""
+    return _cache.replays
+
+
+def _capture(sites: list[torch.Tensor], right: bool) -> _Entry:
+    device = sites[0].device
+    stream = _cache.streams.get(device)
+    if stream is None:
+        stream = torch.cuda.Stream(device=device)
+        _cache.streams[device] = stream
+    caller = torch.cuda.current_stream(device)
+    # Normalize strides and resolve any lazy conjugation before capture.
+    frozen = [site.clone(memory_format=torch.contiguous_format) for site in sites]
+    stream.wait_stream(caller)
+    with torch.cuda.stream(stream):
+        for site in frozen:
+            site.record_stream(stream)
+        # Warm the libraries on this stream without waiting on NCCL peers.
+        _solve_chain(frozen, right=right)
+        graph = torch.cuda.CUDAGraph()
+        graph.capture_begin(capture_error_mode="thread_local")
+        try:
+            outputs = _solve_chain(frozen, right=right)
+        finally:
+            graph.capture_end()
+    caller.wait_stream(stream)
+    return _Entry(frozen, graph, outputs)
+
+
+def _replay(
+    sites: list[torch.Tensor], right: bool
+) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
+    key = (sites[0].device, len(sites), right)
+    entry = _cache.entries.get(key)
+    if entry is None:
+        if len(_cache.entries) >= 8:
+            return _factor_chain(sites, right=right)
+        entry = _capture(sites, right)
+        _cache.entries[key] = entry
+    else:
+        for dst, src in zip(entry.inputs, sites, strict=True):
+            dst.copy_(src)
+    entry.graph.replay()
+    _cache.replays += 1
+    valid, canonical, transfer = entry.outputs
+    if not bool(valid):
+        return None
+    # The next bucket may overwrite both graph outputs immediately.
+    return canonical.clone().split(1), transfer.clone()
 
 
 def chain_enabled(site: torch.Tensor) -> bool:
@@ -92,4 +176,8 @@ def try_canonical_chain(
         for x in sites
     ):
         return None
+    if _opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"):
+        with torch.cuda.device(sites[0].device):
+            if torch.cuda.current_stream() == torch.cuda.default_stream():
+                return _replay(sites, right)
     return _factor_chain(sites, right=right)

@@ -214,6 +214,38 @@ def _check_exchange(
             raise ValueError("Unexpected MPS exchange message counts")
 
 
+def _check_chain_graphs(row: Row, baseline: Row, cpu: bool) -> None:
+    enabled = row.get("chain_graphs", False)
+    if (
+        type(enabled) is not bool
+        or enabled is not baseline.get("chain_graphs", False)
+        or (
+            enabled
+            and (
+                cpu
+                or not all(
+                    row.get(k)
+                    for k in (
+                        "shard_streams",
+                        "inward_canonicalization",
+                        "planned_exchange",
+                    )
+                )
+            )
+        )
+    ):
+        raise ValueError("Mismatched or unsupported chain_graphs")
+    for owner in row["rank_ownership"]:
+        count = owner.get("chain_replays", None if enabled else 0)
+        # Each replay consumes at least two distinct sites in the last sweep.
+        if (
+            type(count) is not int
+            or count < 0
+            or (count and (not enabled or 2 * count > len(owner["sites"])))
+        ):
+            raise ValueError("Invalid canonical chain replay count")
+
+
 def _check_projection_policy(row: Row, case: Case) -> None:
     """Older reports predate the long-chain policy. Validate new evidence."""
     if "partial_projection" not in row:
@@ -277,6 +309,7 @@ def _check(
             raise ValueError(f"Mismatched {key}")
         enabled = mode
     _check_projection_policy(row, case)
+    _check_chain_graphs(row, baseline, cpu_diagnostic)
     planned = row.get("planned_exchange", False)
     if type(planned) is not bool or planned is not baseline.get(
         "planned_exchange", False
@@ -483,6 +516,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "shard_svd_stats",
         "stagger_cuts",
         "projection_graphs",
+        "chain_graphs",
     ):
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):
             raise ValueError(f"Inconsistent {key} across workloads")

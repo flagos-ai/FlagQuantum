@@ -121,3 +121,78 @@ def test_single_infinite_entry_rejects_otherwise_full_rank_chain() -> None:
     first[0, 0, 0, 0] = float("inf")
     second = torch.randn_like(first)
     assert chain._factor_chain([first, second], right=False) is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+@pytest.mark.parametrize("right", [False, True])
+@torch.no_grad()
+def test_chain_replay_storage_and_guards(
+    monkeypatch: pytest.MonkeyPatch, right: bool
+) -> None:
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_CHAIN_GRAPHS", "1")
+    cache = chain._ChainCache()
+    monkeypatch.setattr(chain, "_cache", cache)
+
+    def inputs() -> list[torch.Tensor]:
+        return [
+            torch.randn(1, 64, 64, 2, device="cuda", dtype=torch.complex64).mT.conj()
+            / 12
+            for _ in range(8)
+        ]
+
+    def run(xs: list[torch.Tensor]) -> tuple[torch.Tensor, ...]:
+        expected = chain._factor_chain(xs, right=right)
+        result = chain.try_canonical_chain(xs, right=right)
+        assert result is not None and expected is not None
+        values = (*result[0], result[1])
+        for a, b in zip(values, (*expected[0], expected[1]), strict=True):
+            torch.testing.assert_close(a, b, atol=0, rtol=0)
+        return values
+
+    x = inputs()
+    first = run(x)
+    before = [v.clone() for v in first]
+    y = [v.contiguous().conj() for v in inputs()]
+    run(y)
+    assert len(cache.entries) == 1
+    for bad in (0.0, float("nan"), float("inf")):
+        assert (
+            chain.try_canonical_chain(
+                y[:-1] + [torch.full_like(y[-1], bad)], right=right
+            )
+            is None
+        )
+    run(x)
+    run(x[:2])
+    assert chain.chain_replays() == 7 and len(cache.entries) == 2
+    for a, b in zip(first, before, strict=True):
+        torch.testing.assert_close(a, b, atol=0, rtol=0)
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        run(x)
+    stream.synchronize()
+    monkeypatch.setenv("FQ_MPS_CHAIN_GRAPHS", "0")
+    run(x)
+    assert chain.chain_replays() == 7
+
+
+def test_chain_cache_is_thread_local_and_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    cache = chain._ChainCache()
+    monkeypatch.setattr(chain, "_cache", cache)
+    cache.replays = 7
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        assert worker.submit(chain.chain_replays).result() == 0
+    assert chain.chain_replays() == 7
+    # No allocation or capture should occur for a new key after saturation.
+    keys = [(torch.device("cuda", index), 2, False) for index in range(8)]
+    monkeypatch.setattr(cache, "entries", dict.fromkeys(keys))
+    sites = [torch.randn(1, 8, 2, 8, dtype=torch.complex64) for _ in range(2)]
+    result = chain._replay(sites, False)
+    assert result is not None and chain.chain_replays() == 7
+    assert len(cache.entries) == 8

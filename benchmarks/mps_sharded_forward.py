@@ -58,6 +58,7 @@ from flagquantum.runtime.executors.mps.transport import (
 )
 from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 from flagquantum.simulation.mps import run_mps
+from flagquantum.simulation.mps.canonical_chain import chain_replays
 from flagquantum.simulation.mps.factorization import (
     mps_svd_fallback_stats,
     reset_mps_svd_fallback_stats,
@@ -408,6 +409,7 @@ def measure(
         reset_mps_p2p_stats()
         reset_mps_svd_fallback_stats()
         before_stats = shard_svd_diagnostics()
+        replay_start = chain_replays()
         marks.clear()
         dist.barrier()
         start = time.perf_counter()
@@ -445,6 +447,7 @@ def measure(
                 rank=state.rank,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
+                chain_replays=chain_replays() - replay_start,
                 host_phases_ms=phases,
                 neighbor_setup_seconds=setup,
                 local_rank=int(
@@ -559,6 +562,7 @@ def measure(
             stream_ordered=stream_ordered,
             wide_projection_allowed=state.config.allow_wide_projection,
             partial_projection=state.config.limit_shard_projection,
+            chain_graphs=_opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"),
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
@@ -676,6 +680,11 @@ def main() -> None:
         action="store_true",
         help="Limit projection to a prefix of wide spatial buckets on long chains.",
     )
+    parser.add_argument(
+        "--chain-graphs",
+        action="store_true",
+        help="Replay checked inward canonicalization groups on CUDA.",
+    )
     parser.add_argument("--streams", action="store_true")
     parser.add_argument("--buckets", action="store_true")
     parser.add_argument("--triton", action="store_true")
@@ -764,6 +773,12 @@ def main() -> None:
         if not args.triton:
             parser.error("--shard-svd-stats requires --triton")
         os.environ["FQ_MPS_SHARD_SVD_STATS"] = "1"
+    if args.chain_graphs:
+        if not (args.streams and args.inward and args.planned_exchange):
+            parser.error(
+                "--chain-graphs requires --streams --inward --planned-exchange"
+            )
+        os.environ["FQ_MPS_CHAIN_GRAPHS"] = "1"
     if args.partial_projection:
         if not args.streams:
             parser.error("--partial-projection requires --streams")
@@ -821,6 +836,8 @@ def main() -> None:
                     modes["shard_svd_stats"] = True
                 if args.stream_ordered:
                     modes["stream_ordered"] = True
+                if args.chain_graphs:
+                    modes["chain_graphs"] = True
                 if args.projection_graphs:
                     modes["projection_graphs"] = True
                 content = plan_path.read_bytes()
