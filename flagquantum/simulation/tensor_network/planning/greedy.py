@@ -222,6 +222,8 @@ class ContractionProcessor:
         size_dict: Mapping[Hashable, float],
         track_flops: bool = False,
         flops_limit: float = float("inf"),
+        *,
+        _accelerated: bool = False,
     ) -> None:
         self.nodes: dict[
             int,
@@ -231,27 +233,44 @@ class ContractionProcessor:
         self.indmap: dict[Hashable, int] = {}
         self.appearances: list[int] = []
         self.sizes: list[Any] = []
-        index_counter = 0
+        if _accelerated:
+            from ._accelerate import incidence
 
-        for node_index, term in enumerate(inputs):
-            legs: list[tuple[int, int]] = []
-            for label in term:
-                dim = size_dict[label]
-                if dim == 1:
-                    continue
-                index = self.indmap.get(label)
-                if index is None:
-                    index = self.indmap[label] = index_counter
-                    self.edges[index] = {node_index: None}
-                    self.appearances.append(1)
-                    self.sizes.append(dim)
-                    index_counter += 1
-                else:
-                    self.appearances[index] += 1
-                    self.edges[index][node_index] = None
-                legs.append((index, 1))
-            legs.sort()
-            self.nodes[node_index] = tuple(legs)
+            dense = []
+            for node_index, term in enumerate(inputs):
+                indices = [
+                    self.indmap.setdefault(label, len(self.indmap))
+                    for label in term
+                    if size_dict[label] != 1
+                ]
+                dense.append(indices)
+                self.nodes[node_index] = tuple((ix, 1) for ix in sorted(indices))
+            self.sizes = [size_dict[label] for label in self.indmap]
+            for label_id, row in enumerate(incidence(dense)):
+                self.edges[label_id] = dict.fromkeys(row)
+                self.appearances.append(len(row))
+        else:
+            index_counter = 0
+
+            for node_index, term in enumerate(inputs):
+                legs: list[tuple[int, int]] = []
+                for label in term:
+                    dim = size_dict[label]
+                    if dim == 1:
+                        continue
+                    index = self.indmap.get(label)
+                    if index is None:
+                        index = self.indmap[label] = index_counter
+                        self.edges[index] = {node_index: None}
+                        self.appearances.append(1)
+                        self.sizes.append(dim)
+                        index_counter += 1
+                    else:
+                        self.appearances[index] += 1
+                        self.edges[index][node_index] = None
+                    legs.append((index, 1))
+                legs.sort()
+                self.nodes[node_index] = tuple(legs)
 
         for label in output:
             try:
@@ -800,11 +819,14 @@ def optimize_greedy(
     use_ssa: bool = False,
     *,
     _use_rust: bool = True,
+    _accelerated: bool = False,
     seed: int | random.Random | None = None,
 ) -> list[tuple[int, ...]] | list[list[int]]:
     """Find a greedy path with cotengra-compatible tie breaking."""
 
-    processor = ContractionProcessor(inputs, output, size_dict)
+    processor = ContractionProcessor(
+        inputs, output, size_dict, _accelerated=_accelerated
+    )
     if simplify:
         processor.simplify()
     suffix = None
@@ -836,9 +858,13 @@ def optimize_optimal(
     search_outer: bool = False,
     simplify: bool = True,
     use_ssa: bool = False,
+    *,
+    _accelerated: bool = False,
 ) -> Any:
     """Find an optimal path with cotengra-compatible dynamic programming."""
-    processor = ContractionProcessor(inputs, output, size_dict)
+    processor = ContractionProcessor(
+        inputs, output, size_dict, _accelerated=_accelerated
+    )
     if simplify:
         processor.simplify()
     processor.optimize_optimal(
@@ -859,10 +885,7 @@ def get_optimize_greedy(accel: Any = "auto") -> Any:
         return optimize_greedy
 
     if accel is True:
-        raise NotImplementedError(
-            "The accelerated cotengrust backend is not available in the "
-            "native pure-Python planning core."
-        )
+        return functools.partial(optimize_greedy, _accelerated=True)
 
     if accel is False:
         return functools.partial(optimize_greedy, _use_rust=False)
@@ -949,10 +972,7 @@ def get_optimize_optimal(accel: Any = "auto") -> Any:
         accel = False
 
     if accel is True:
-        raise NotImplementedError(
-            "The accelerated cotengrust backend is not available in the "
-            "native pure-Python planning core."
-        )
+        return functools.partial(optimize_optimal, _accelerated=True)
 
     if accel is False:
         return optimize_optimal

@@ -367,3 +367,15 @@ time and can itself load NumPy. Pass native optimizers directly to
 size target from a returned PathInfo. Without opt_einsum, native planning
 still works and requires no NumPy installation. Both `N` and `n_inputs`
 are accepted for partial path conversions.
+
+### Explicit incidence acceleration
+
+With a freshly built extension, `get_hypergraph(..., accel=True)` and
+`tree.get_hypergraph(accel=True)` invert dense label incidences in Rust.
+Python retains arbitrary labels and node identifiers. Greedy, random-greedy
+and optimal optimizers also accept `accel=True` for this preprocessing
+step. Eligible deterministic greedy searches can additionally run the
+existing Rust search. Stochastic selection and optimal dynamic programming
+remain Python. Explicit requests fail if the incidence kernel is unavailable.
+Automatic construction uses Python lists and freezes each incidence once,
+avoiding repeated tuple copies and the boundary cost of a Rust call.

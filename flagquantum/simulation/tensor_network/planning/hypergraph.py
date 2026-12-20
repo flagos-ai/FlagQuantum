@@ -55,7 +55,14 @@ class HyperGraph:
 
     plot = plot_hypergraph
 
-    def __init__(self, inputs: Any, output: Any = None, size_dict: Any = None) -> None:
+    def __init__(
+        self,
+        inputs: Any,
+        output: Any = None,
+        size_dict: Any = None,
+        *,
+        _accelerated: bool = False,
+    ) -> None:
         self.inputs = inputs
         self.output = [] if output is None else list(output)
         self.size_dict = {} if size_dict is None else dict(size_dict)
@@ -65,10 +72,17 @@ class HyperGraph:
         else:
             self.nodes = dict(enumerate(map(tuple, inputs)))
 
-        self.edges: dict[Hashable, tuple[int, ...]] = {}
-        for i, term in self.nodes.items():
-            for e in term:
-                self.edges[e] = (*self.edges.setdefault(e, ()), i)
+        self.edges: dict[Hashable, tuple[int, ...]]
+        if _accelerated:
+            from ._accelerate import graph_edges
+
+            self.edges = graph_edges(self.nodes)
+        else:
+            by_label: dict[Hashable, list[int]] = {}
+            for i, term in self.nodes.items():
+                for e in term:
+                    by_label.setdefault(e, []).append(i)
+            self.edges = {e: tuple(row) for e, row in by_label.items()}
 
         self.node_counter = self.num_nodes - 1
 
@@ -747,12 +761,9 @@ def get_hypergraph(
     size_dict: Any = None,
     accel: bool | str | None = False,
 ) -> HyperGraph:
-    """Create a native pure-Python ``HyperGraph``."""
+    """Build a hypergraph, optionally inverting dense incidences in Rust."""
     if accel is True:
-        raise NotImplementedError(
-            "The accelerated hypergraph builder is not available in the "
-            "native pure-Python planning core."
-        )
+        return HyperGraph(inputs, output, size_dict, _accelerated=True)
     if accel not in (False, "auto", None, 0):
         raise ValueError(f"Unrecognized value for `accel`: {accel}.")
     return HyperGraph(inputs, output, size_dict)

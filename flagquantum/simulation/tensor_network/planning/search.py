@@ -10,6 +10,7 @@ type annotations, and kept free of tensor execution dependencies. See
 
 from __future__ import annotations
 
+import functools
 import math
 import random
 from collections.abc import Hashable, Mapping, Sequence
@@ -37,6 +38,8 @@ def optimize_random_greedy_track_flops(
     max_neighbors: int = DEFAULT_MAX_NEIGHBORS,
     simplify: bool = True,
     use_ssa: bool = False,
+    *,
+    _accelerated: bool = False,
 ) -> tuple[Any, float]:
     """Run random greedy trials and return the best path and ``log10(flops)``.
 
@@ -53,6 +56,7 @@ def optimize_random_greedy_track_flops(
         output,
         size_dict,
         track_flops=True,
+        _accelerated=_accelerated,
     )
     if simplify:
         cp0.simplify()
@@ -105,6 +109,8 @@ def optimize_random_greedy_track_flops(
 
 
 def get_optimize_random_greedy_track_flops(accel: bool | str = "auto") -> Any:
+    if accel is True:
+        return functools.partial(optimize_random_greedy_track_flops, _accelerated=True)
     if accel is False or accel == "auto":
         return optimize_random_greedy_track_flops
     raise ValueError(f"Unrecognized value for `accel`: {accel}.")

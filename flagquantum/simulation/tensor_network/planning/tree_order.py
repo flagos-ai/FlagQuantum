@@ -272,18 +272,9 @@ class TreeOrder:
         """Get a hypergraph representing the uncontracted network (i.e. the
         leaves).
         """
-        if accel is True:
-            raise NotImplementedError(
-                "The accelerated hypergraph builder is not available in the "
-                "native pure-Python planning core."
-            )
-        from .hypergraph import HyperGraph
+        from .hypergraph import get_hypergraph
 
-        if accel not in (False, "auto", None, 0):
-            raise ValueError(f"Unrecognized value for `accel`: {accel}.")
-
-        factory: Callable[..., HyperGraph] = HyperGraph
-        return factory(self.inputs, self.output, self.size_dict)
+        return get_hypergraph(self.inputs, self.output, self.size_dict, accel=accel)
 
     def reset_contraction_indices(self: TreeState) -> None:
         """Reset all information regarding a) the explicit contraction indices

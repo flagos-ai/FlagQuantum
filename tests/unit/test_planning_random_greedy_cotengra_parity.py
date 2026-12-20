@@ -167,7 +167,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
         self.assertEqual(native._nworkers, reference._nworkers)
 
         self.assertIsNotNone(RandomGreedyOptimizer(accel="auto", parallel="auto"))
-        accel_error = capture_exception(lambda: RandomGreedyOptimizer(accel=True))
+        accel_error = capture_exception(lambda: RandomGreedyOptimizer(accel="bad"))
         self.assertIsInstance(accel_error, ValueError)
         parallel_error = capture_exception(lambda: RandomGreedyOptimizer(parallel=-1))
         self.assertIsInstance(parallel_error, ValueError)

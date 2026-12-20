@@ -115,3 +115,52 @@ def test_rust_kernels_return_results_on_a_connected_grid() -> None:
             run()
             call.assert_called_once()
         assert original(*call.call_args.args) is not None
+
+
+@requires_rust
+def test_dense_incidence_labels_and_ids():
+    from flagquantum.simulation.tensor_network.planning import get_hypergraph
+
+    label = ("a", 3)
+    inputs = {1 << 110: (label, label, "z"), -1: (label, 42), 17: (), 8: (42, "z")}
+    graph = get_hypergraph(inputs, ("z",), {label: 3, "z": 4, 42: 5}, accel=True)
+    assert graph.edges == {
+        label: (1 << 110, 1 << 110, -1),
+        "z": (1 << 110, 8),
+        42: (-1, 8),
+    }
+    assert graph.nodes == inputs
+    assert graph.copy().edges == graph.edges
+    with pytest.raises(ValueError, match="dense"):
+        _accelerate.kernels.incidence([[2]])
+
+
+@requires_rust
+@pytest.mark.parametrize("method", ["greedy", "optimal", "random"])
+def test_explicit_native_incidence(method):
+    from flagquantum.simulation.tensor_network import planning as p
+
+    args = (("aa", "ab", "bc", "cd", "de", "ae"), "e", dict(a=2, b=1, c=3, d=4, e=2))
+    factory = {
+        "greedy": p.GreedyOptimizer,
+        "optimal": p.OptimalOptimizer,
+        "random": p.RandomGreedyOptimizer,
+    }[method]
+    opts = {"seed": 2, "max_repeats": 6} if method == "random" else {}
+    expected = factory(accel=False, **opts)(*args)
+    with patch.object(_accelerate, "incidence", wraps=_accelerate.incidence) as invert:
+        assert factory(accel=True, **opts)(*args) == expected
+        invert.assert_called_once()
+    tree = p.ContractionTree.from_path(*args, path=expected)
+    assert (
+        tree.get_hypergraph(accel=True).edges == tree.get_hypergraph(accel=False).edges
+    )
+
+
+def test_explicit_incidence_requires_extension():
+    inputs = (("a",), ("a",))
+    with (
+        patch.object(_accelerate, "kernels", None),
+        pytest.raises(NotImplementedError, match="FQ_BUILD_TN_RUST"),
+    ):
+        GreedyOptimizer(accel=True)(inputs, (), {"a": 2})

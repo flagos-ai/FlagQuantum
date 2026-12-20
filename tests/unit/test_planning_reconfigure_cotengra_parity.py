@@ -22,6 +22,7 @@ from collections.abc import Callable, Hashable, Mapping, Sequence
 from importlib import import_module
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -1051,9 +1052,11 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             get_hypergraph(inputs, output, size_dict, accel="auto"),
             HyperGraph,
         )
-        with self.assertRaisesRegex(
-            NotImplementedError,
-            "accelerated hypergraph",
+        from flagquantum.simulation.tensor_network.planning import _accelerate
+
+        with (
+            patch.object(_accelerate, "kernels", None),
+            self.assertRaisesRegex(NotImplementedError, "accelerated hypergraph"),
         ):
             get_hypergraph(inputs, output, size_dict, accel=True)
         with self.assertRaisesRegex(ValueError, "Unrecognized value"):
@@ -1529,7 +1532,12 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             graph_snapshot(native_hg),
             graph_snapshot(reference_hg),
         )
-        with self.assertRaises(NotImplementedError):
+        from flagquantum.simulation.tensor_network.planning import _accelerate
+
+        with (
+            patch.object(_accelerate, "kernels", None),
+            self.assertRaises(NotImplementedError),
+        ):
             native.get_hypergraph(accel=True)
         with self.assertRaisesRegex(ValueError, "Unrecognized value"):
             native.get_hypergraph(accel="invalid")

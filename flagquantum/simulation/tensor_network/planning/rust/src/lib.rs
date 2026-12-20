@@ -65,9 +65,35 @@ fn distances(
     })
 }
 
+// Invert dense labels without packing user labels or node IDs into machine
+// integers. Each repeated index contributes one incidence, in input order.
+#[pyfunction]
+fn incidence(py: Python<'_>, terms: Vec<Vec<usize>>) -> PyResult<Vec<Vec<usize>>> {
+    py.detach(move || {
+        let mut edges: Vec<Vec<usize>> = Vec::new();
+        for (node, term) in terms.into_iter().enumerate() {
+            for label in term {
+                if label == edges.len() {
+                    edges.push(Vec::new());
+                }
+                edges
+                    .get_mut(label)
+                    .ok_or_else(|| {
+                        pyo3::exceptions::PyValueError::new_err(
+                            "labels must be dense in first-seen order",
+                        )
+                    })?
+                    .push(node);
+            }
+        }
+        Ok(edges)
+    })
+}
+
 #[pymodule]
 fn _tn_rust(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(greedy_path, module)?)?;
+    module.add_function(wrap_pyfunction!(incidence, module)?)?;
     module.add_function(wrap_pyfunction!(distances, module)?)?;
     module.add_function(wrap_pyfunction!(slicing::slice_indices, module)?)?;
     Ok(())
