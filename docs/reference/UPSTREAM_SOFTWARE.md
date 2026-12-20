@@ -56,7 +56,10 @@ The adapted implementation lives under
 random-greedy, greedy-family hyper-optimization, optimal dynamic programming, tree
 accounting, slicing, and reconfiguration over labels, dimensions, and costs.
 FlagQuantum adds process-based search and uses native planning by default.
-The port excludes tensor execution, plotting, accelerator planning,
+The optional PyO3 extension in `planning/rust/` implements CPU greedy
+search and slice scoring following the same Apache-2.0 reference semantics.
+It also computes hypergraph distances by traversing incidence lists.
+The port excludes tensor execution, plotting, GPU planning,
 compressed contraction and optional `cotengrust` dispatch. The
 package-local README records ownership and compatibility boundaries, and
 module docstrings identify the upstream files and modifications.

@@ -121,3 +121,40 @@ and the frozen baseline are documented in
 [UPSTREAM_SOFTWARE.md](../../../../docs/reference/UPSTREAM_SOFTWARE.md). The
 complete upstream license is preserved in
 [cotengra-0.8.3-LICENSE.md](../../../../docs/reference/licenses/cotengra-0.8.3-LICENSE.md).
+
+## Optional Rust CPU kernels
+
+A normal checkout works with Python alone for planning. To build the optional
+extension from a checkout, use Rust 1.85 or newer and an environment that
+already has the project's Python build dependencies and PyTorch installed.
+
+```bash
+python -m pip install setuptools-rust==1.14.0
+FQ_BUILD_TN_RUST=1 python setup.py build_rust --inplace --release
+python -m pytest -q tests/unit/test_tn_rust_planning.py
+PYTHONPATH=. python benchmarks/runners/tn/benchmark_rust_planning.py --output rust-planning.json
+```
+
+Set `FQ_BUILD_TN_RUST=1` when building a wheel to include the extension.
+This flag is independent of the compiler build. If the extension is available,
+native planning dispatches eligible work automatically. Set
+`FLAGQUANTUM_TN_RUST=0` before importing FlagQuantum to use Python throughout.
+A missing module selects Python. A broken installed module raises its load error.
+
+- Deterministic greedy search uses Rust after simplification with at least 12
+  active terms, unit cost modifier and zero temperature. Python retains index
+  normalization, simplification and path conversion. Disconnected searches
+  that need final outer products retry with Python. `GreedyOptimizer(accel=False)`
+  keeps the Python path.
+- Hypergraph distances expand each incident hyperedge once per source when
+  at least eight target nodes are requested. Node IDs must fit signed 64 bits.
+- Default native slicing with at least 12 inputs scores internal axes for
+  `write`, `size` and `flops`. Python applies the selected axes to the tree.
+  Other objectives and randomized slicing use Python.
+
+The extension accepts metadata only and releases the GIL during search.
+Checked 128-bit cost overflow returns to Python arbitrary-precision arithmetic
+before mutating the plan. The optional extension does not depend on cotengra,
+cotengrust or a GPU runtime. The benchmark checks exact results before timing
+and reports separate medians for paths, distances, slicing and the full
+metadata plan on closed grids. Numerical contraction time is excluded.

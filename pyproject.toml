@@ -190,6 +190,8 @@ where = ["."]
 include = ["flagquantum*"]
 exclude = [
     "tests*", "docs*", "scripts*", "examples*",
+    "flagquantum.simulation.tensor_network.planning.rust",
+    "flagquantum.simulation.tensor_network.planning.rust.*",
     "flagquantum.compiler.rust", "flagquantum.compiler.rust.*",
     "flagquantum.qec.decoders.csrc", "flagquantum.qec.decoders.csrc.*",
     "flagquantum.simulation.kernels.native_cpu.csrc",
@@ -201,6 +203,7 @@ exclude = [
 # dist-info and carries only the compiled extensions and runtime resources.
 [tool.setuptools.exclude-package-data]
 "flagquantum.compiler" = ["rust/*"]
+"flagquantum.simulation.tensor_network.planning" = ["rust/*"]
 "flagquantum.qec.decoders" = ["csrc/*"]
 "flagquantum.simulation.kernels.native_cpu" = ["csrc/*"]
 "flagquantum.simulation.stabilizer" = ["csrc/*"]

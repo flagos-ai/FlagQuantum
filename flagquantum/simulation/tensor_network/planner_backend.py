@@ -30,7 +30,7 @@ import torch
 
 from .models import TensorNetworkNode
 from .path_search import _DryRunTensor, _label_dims
-from .planning import ContractionTree, GreedyOptimizer, OptimalOptimizer
+from .planning import ContractionTree, GreedyOptimizer, OptimalOptimizer, _accelerate
 from .planning import HyperOptimizer as _PlanningHyperOptimizer
 
 PLANNER_BACKEND_ENV = "FLAGQUANTUM_TN_PLANNER_BACKEND"
@@ -383,7 +383,7 @@ def _native_search(
         optimizer = (
             OptimalOptimizer(minimize=minimize, accel=False)
             if normalized_methods == ("optimal",)
-            else GreedyOptimizer(temperature=0.0, accel=False)
+            else GreedyOptimizer(temperature=0.0)
         )
         dynamic_path = optimizer(inputs, output, dims)
         tree = ContractionTree.from_path(
@@ -404,6 +404,17 @@ def _native_search(
                     raise ValueError(
                         "target_slices must be positive and fit the internal axes"
                     )
+            if (
+                tree.max_size() > target_peak_elements or (target_slices or 1) > 1
+            ) and _accelerate.slice_default(
+                tree,
+                dims,
+                output,
+                target_peak_elements,
+                int(target_slices or 1),
+                minimize,
+            ):
+                return tree
             options = dict(
                 allow_outer=False,
                 temperature=0.0,

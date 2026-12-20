@@ -16,7 +16,7 @@ from .path_search import _label_dims
 from .planning import ContractionTree, GreedyOptimizer
 from .planning.utils import get_symbol
 
-_GREEDY_OPTIMIZER = GreedyOptimizer(temperature=0.0, accel=False)
+_GREEDY_OPTIMIZER = GreedyOptimizer(temperature=0.0)
 
 
 def _canonical_contraction(

@@ -18,6 +18,7 @@ import random
 from collections.abc import Hashable, Mapping, Sequence
 from typing import Any
 
+from . import _accelerate
 from .cost import (
     compute_contracted,
     compute_flops,
@@ -790,6 +791,7 @@ def optimize_greedy(
     simplify: bool = True,
     use_ssa: bool = False,
     *,
+    _use_rust: bool = True,
     seed: int | random.Random | None = None,
 ) -> list[tuple[int, ...]] | list[list[int]]:
     """Find a greedy path with cotengra-compatible tie breaking."""
@@ -797,13 +799,19 @@ def optimize_greedy(
     processor = ContractionProcessor(inputs, output, size_dict)
     if simplify:
         processor.simplify()
-    processor.optimize_greedy(
-        costmod=costmod,
-        temperature=temperature,
-        max_neighbors=max_neighbors,
-        seed=seed,
-    )
-    processor.optimize_remaining_by_size()
+    suffix = None
+    if _use_rust and simplify and costmod == 1.0 and temperature == 0.0:
+        suffix = _accelerate.greedy_path(processor, max_neighbors)
+    if suffix is None:
+        processor.optimize_greedy(
+            costmod=costmod,
+            temperature=temperature,
+            max_neighbors=max_neighbors,
+            seed=seed,
+        )
+        processor.optimize_remaining_by_size()
+    else:
+        processor.ssa_path.extend(suffix)
     if use_ssa:
         return processor.ssa_path
     return ssa_to_linear(processor.ssa_path, len(inputs))
@@ -836,9 +844,9 @@ def optimize_optimal(
 
 @functools.lru_cache()
 def get_optimize_greedy(accel="auto"):
-    """Resolve a greedy optimizer with pure-Python-only native semantics."""
+    """Resolve native greedy search, respecting explicit Python-only requests."""
     if accel == "auto":
-        accel = False
+        return optimize_greedy
 
     if accel is True:
         raise NotImplementedError(
@@ -847,7 +855,7 @@ def get_optimize_greedy(accel="auto"):
         )
 
     if accel is False:
-        return optimize_greedy
+        return functools.partial(optimize_greedy, _use_rust=False)
 
     raise ValueError(f"Unrecognized value for `accel`: {accel}.")
 

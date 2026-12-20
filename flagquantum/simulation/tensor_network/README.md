@@ -17,7 +17,9 @@ evidence.
 - Start in `planner_backend.py` for backend selection (`reference`, `native`,
   `auto`) and the metadata-only bridge to the Torch-free planning core.
 - Start in `planning/` for the CPU-only, Torch-free contraction planning core
-  aligned with cotengra 0.8.3's covered pure-Python subset.
+  aligned with cotengra 0.8.3's covered pure-Python subset. See the
+  [optional Rust CPU kernels](planning/README.md#optional-rust-cpu-kernels)
+  for build instructions, dispatch conditions and parity benchmarks.
 - Start in `local.py` for Circuit/IR adaptation, local plan construction, and
   local numerical execution.
 - Start in `observables.py` for Pauli/Hamiltonian plans, MPO compression, and

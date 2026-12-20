@@ -89,3 +89,4 @@ artifacts/benchmarks/smoke/hardware-certification-*/
 # `git add -A` sweeps ~140 of them into whichever commit is next.
 /.scratch/
 /flagquantum/compiler/rust/target/
+/flagquantum/simulation/tensor_network/planning/rust/target/

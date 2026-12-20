@@ -13,6 +13,7 @@ import collections
 import itertools
 import math
 
+from . import _accelerate
 from .utils import compute_size_by_dict, prod, unique
 
 
@@ -325,6 +326,13 @@ class HyperGraph:
             nodes = set(self.nodes)
         elif not isinstance(nodes, set):
             nodes = set(nodes)
+
+        if _accelerate.kernels is not None:
+            distances = _accelerate.distances(
+                list(self.nodes), list(self.edges.values()), nodes
+            )
+            if distances is not None:
+                return distances
 
         # build lazily
         neighbors_map = {}
