@@ -4,7 +4,7 @@ Derived from ``cotengra/hyperoptimizers/hyper.py``,
 ``cotengra/hyperoptimizers/hyper_random.py``, and
 ``cotengra/pathfinders/path_greedy.py`` in cotengra 0.8.3,
 Copyright (c) 2018-2025 Johnnie Gray and contributors, licensed under
-Apache-2.0. Modifications: reduced to the CPU-only, serial, pure-Python
+Apache-2.0. Modifications: reduced to the CPU-only, pure-Python
 ``greedy``/``random-greedy`` hyper-optimizer surface, adapted to
 FlagQuantum's package layout and type annotations, and given explicit
 unsupported-option errors. See ``docs/reference/UPSTREAM_SOFTWARE.md``.
@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import functools
 import math
+import multiprocessing
 import random
 import re
 import time
 import warnings
 from collections.abc import Hashable, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from typing import Any
 
 from .cost import Objective, get_score_fn
@@ -520,12 +522,67 @@ class ComputeScore:
         return trial
 
 
+def _stats_dict(stats: Any) -> dict[str, int]:
+    if isinstance(stats, Mapping):
+        return dict(stats)
+    return {
+        "flops": stats.flops,
+        "write": stats.write,
+        "size": stats.size,
+    }
+
+
+class _SlicedReconfTrialFn:
+    """Apply sliced-and-reconfigured refinement to each native trial."""
+
+    def __init__(
+        self,
+        trial_fn: Any,
+        forested: bool = False,
+        parallel: Any = False,
+        **opts: Any,
+    ) -> None:
+        if forested:
+            raise NotImplementedError(
+                "Forested reconfiguration is not available in the native "
+                "pure-Python planning core."
+            )
+        if not (parallel is False or parallel is None):
+            raise NotImplementedError(
+                "FlagQuantum's native planner supports only serial "
+                "sliced-and-reconfigured refinement."
+            )
+        self.trial_fn = trial_fn
+        self.opts = opts
+
+    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        trial = self.trial_fn(*args, **kwargs)
+        tree = trial["tree"]
+        stats = _stats_dict(tree.contract_stats())
+        trial.setdefault("original_flops", stats["flops"])
+        trial.setdefault("original_write", stats["write"])
+        trial.setdefault("original_size", stats["size"])
+        tree.slice_and_reconfigure_(**self.opts)
+        tree.already_optimized.clear()
+        trial.update(_stats_dict(tree.contract_stats()))
+        return trial
+
+
+def _run_trial(
+    fn: ComputeScore, args: tuple[Any, ...], kwargs: dict[str, Any], seed: int
+) -> dict[str, Any]:
+    """Seed only the isolated worker process, independently of task order."""
+    random.seed(seed)
+    fn.rng = random.Random(seed)
+    return fn(*args, **kwargs)
+
+
 class HyperOptimizer:
-    """Serial pure-Python hyper-optimizer for greedy path drivers.
+    """Pure-Python hyper-optimizer for greedy path drivers.
 
     The native implementation currently supports only ``greedy`` and
-    ``random-greedy`` with ``random`` or ``random-uniform`` optlibs. Parallel
-    execution, progress bars, refinement stages, and compressed contraction
+    ``random-greedy`` with ``random`` or ``random-uniform`` optlibs. Progress
+    bars, annealing, standalone refinement, and compressed contraction
     are rejected explicitly instead of being silently downgraded.
     """
 
@@ -592,15 +649,6 @@ class HyperOptimizer:
                 f"optlib {optlib!r}; supported values are 'random' and "
                 "'random-uniform'."
             )
-        if not (
-            parallel is False
-            or parallel is None
-            or parallel == "auto"
-        ):
-            raise ValueError(
-                "FlagQuantum's native HyperOptimizer supports only serial "
-                "execution (`parallel=False` or `parallel='auto'`)."
-            )
         if progbar:
             raise ValueError(
                 "FlagQuantum's native HyperOptimizer does not support "
@@ -609,7 +657,7 @@ class HyperOptimizer:
         refinement_options = {
             "simulated_annealing_opts": simulated_annealing_opts,
             "slicing_opts": slicing_opts,
-            "slicing_reconf_opts": slicing_reconf_opts,
+
             "reconf_opts": reconf_opts,
         }
         enabled_refinements = [
@@ -640,7 +688,13 @@ class HyperOptimizer:
 
         self.simulated_annealing_opts = None
         self.slicing_opts = None
-        self.slicing_reconf_opts = None
+        if slicing_reconf_opts is not None:
+            if not isinstance(slicing_reconf_opts, Mapping):
+                raise ValueError("slicing_reconf_opts requires explicit options or None")
+            target = slicing_reconf_opts.get("target_size")
+            if type(target) is not int or target < 1:
+                raise ValueError("slicing_reconf_opts requires a positive target_size")
+        self.slicing_reconf_opts = dict(slicing_reconf_opts or {}) or None
         self.reconf_opts = None
 
         self._methods = normalized_methods
@@ -678,6 +732,9 @@ class HyperOptimizer:
             | kwargs
             | (optlib_opts or {})
         )
+        seed = options.get("seed")
+        rng = random.Random(seed) if isinstance(seed, int) else random.SystemRandom()
+        self._trial_seed = rng.getrandbits(64)
         self._optimizer.setup(
             self._methods,
             space,
@@ -708,14 +765,15 @@ class HyperOptimizer:
             parallel is False
             or parallel is None
             or parallel == "auto"
+            or (type(parallel) is int and parallel > 0)
         ):
             raise ValueError(
-                "FlagQuantum's native HyperOptimizer supports only serial "
-                "execution (`parallel=False` or `parallel='auto'`)."
+                "FlagQuantum's native HyperOptimizer requires a positive "
+                "worker count, False, None, or auto."
             )
         self._parallel = parallel
         self._pool = None
-        self._nworkers = 1
+        self._nworkers = parallel if type(parallel) is int else 1
 
     @property
     def tree(self) -> ContractionTree:
@@ -732,6 +790,8 @@ class HyperOptimizer:
         size_dict: Mapping[Hashable, int],
     ) -> tuple[ComputeScore, tuple[Any, Any, Any]]:
         trial_fn: Any = TrialSetObjective(base_trial_fn, self.objective)
+        if self.slicing_reconf_opts:
+            trial_fn = _SlicedReconfTrialFn(trial_fn, **self.slicing_reconf_opts)
         trial_fn = ComputeScore(
             trial_fn,
             score_fn=self.objective,
@@ -739,9 +799,6 @@ class HyperOptimizer:
             on_trial_error=self.on_trial_error,
         )
         return trial_fn, (inputs, output, size_dict)
-
-    def _maybe_cancel_futures(self) -> None:
-        pass
 
     def _maybe_report_result(
         self,
@@ -780,6 +837,29 @@ class HyperOptimizer:
         trial_fn: ComputeScore,
         trial_args: tuple[Any, Any, Any],
     ):
+        if self._nworkers > 1:
+            # Limit outstanding work to one batch and commit in proposal order.
+            workers = min(self._nworkers, len(repeats))
+            if not workers:
+                return
+            with ProcessPoolExecutor(
+                max_workers=workers, mp_context=multiprocessing.get_context("spawn")
+            ) as pool:
+                for start in range(0, len(repeats), workers):
+                    batch = []
+                    for index in repeats[start:start + workers]:
+                        setting = self._optimizer.get_setting()
+                        method = setting["method"]
+                        kwargs = {"method": method, **setting["params"], **self._constants[method]}
+                        future = pool.submit(
+                            _run_trial, trial_fn, trial_args, kwargs, self._trial_seed + index
+                        )
+                        batch.append((setting, future))
+                    for setting, future in batch:
+                        trial = future.result()
+                        self._maybe_report_result(setting, trial)
+                        yield trial
+            return
         for _ in repeats:
             setting = self._optimizer.get_setting()
             method = setting["method"]
@@ -830,20 +910,22 @@ class HyperOptimizer:
         repeats = range(start_repeat, stop_repeat)
         trials = self._gen_results(repeats, trial_fn, trial_args)
 
-        for trial in trials:
-            if trial["score"] < self.best["score"]:
-                self.trials_since_best = 0
-                self.best = trial
-                self.best["params"] = dict(self.param_choices[-1])
-                self.best["params"]["method"] = self.method_choices[-1]
-            else:
-                self.trials_since_best += 1
+        try:
+            for trial in trials:
+                if trial["score"] < self.best["score"]:
+                    self.trials_since_best = 0
+                    self.best = trial
+                    self.best["params"] = dict(self.param_choices[-1])
+                    self.best["params"]["method"] = self.method_choices[-1]
+                else:
+                    self.trials_since_best += 1
 
-            if should_stop():
-                break
+                if should_stop():
+                    break
 
-        self._maybe_cancel_futures()
-        self._optimizer.cleanup()
+        finally:
+            trials.close()
+            self._optimizer.cleanup()
 
     def search(
         self,

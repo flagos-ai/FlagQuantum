@@ -407,7 +407,7 @@ def _cotengra_slicing_plan(
     target_peak_elements: int,
     max_repeats: int = 16,
     minimize: str = "write",
-    parallel: bool | str = False,
+    parallel: bool | int | str = False,
     methods: Sequence[str] | str | None = None,
     seed: int = 0,
     target_slices: int | None = None,

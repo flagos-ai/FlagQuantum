@@ -884,8 +884,8 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             with self.subTest(parallel=parallel):
                 self.assert_exception_message(
                     NotImplementedError,
-                    "FlagQuantum's native planner backend supports only serial "
-                    "hyper-optimization with parallel=False; "
+                    "FlagQuantum's native planner backend supports serial or process-based "
+                    "hyper-optimization with parallel=False or a positive worker count; "
                     f"got parallel={parallel!r}.",
                     lambda parallel=parallel: pb.search_contraction_plan(
                         nodes,

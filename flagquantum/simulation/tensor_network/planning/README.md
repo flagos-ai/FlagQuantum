@@ -19,7 +19,7 @@ imports remain lazy inside the hypergraph methods that need them.
 ## Supported Surface
 
 - Greedy, optimal, and stateful random-greedy path planning.
-- Serial pure-Python `HyperOptimizer` for `greedy` and `random-greedy` with
+- Pure-Python `HyperOptimizer` for `greedy` and `random-greedy` with
   the `random` and `random-uniform` optlibs.
 - `AutoOptimizer`, `estimate_optimal_hardness()`, and `find_path()` dispatch.
 - `ContractionTree` traversal, statistics, slicing, subtree reconfiguration,
@@ -27,7 +27,15 @@ imports remain lazy inside the hypergraph methods that need them.
 - `SliceFinder`, contraction costs, slicing objectives, `HyperGraph`,
   `LineGraph`, node-operation backends, and `plan_greedy()`.
 
-Parallel planning, progress bars, annealing and refinement options, methods
+Set `parallel=2` to run trials in two spawned CPU processes. Guard the script
+entry point with `if __name__ == "__main__"`. Trial inputs must be picklable.
+An integer `optlib_opts={"seed": 17}` fixes proposals and worker seeds. Trials
+are scored in proposal order. Early stopping waits for the active batch.
+Parallel trials have a separate random stream from the serial reference.
+Pass `slicing_reconf_opts={"target_size": 256}` to refine each trial before
+scoring. Leave other refinement options at `None`.
+
+Progress bars, annealing, standalone refinement options, methods
 outside the greedy family, compressed contraction, and optimal-cutoff hyper
 fallback are outside this surface. Unsupported requests fail explicitly rather
 than silently changing the algorithm.

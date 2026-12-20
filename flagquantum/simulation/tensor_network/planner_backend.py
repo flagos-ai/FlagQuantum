@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import functools
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,7 +31,6 @@ from .models import TensorNetworkNode
 from .path_search import _DryRunTensor, _label_dims
 from .planning import ContractionTree, GreedyOptimizer, OptimalOptimizer
 from .planning import HyperOptimizer as _PlanningHyperOptimizer
-from .planning import hyper as _planning_hyper
 
 PLANNER_BACKEND_ENV = "FLAGQUANTUM_TN_PLANNER_BACKEND"
 VALID_PLANNER_BACKENDS = ("reference", "native", "auto")
@@ -245,95 +244,6 @@ def _canonicalize_metadata_nodes(
     return tuple(normalized), normalized_output, element_size
 
 
-def _stats_dict(stats: Any) -> dict[str, int]:
-    if isinstance(stats, Mapping):
-        return dict(stats)
-    return {
-        "flops": stats.flops,
-        "write": stats.write,
-        "size": stats.size,
-    }
-
-
-class _SlicedReconfTrialFn:
-    """Apply sliced-and-reconfigured refinement to each native trial."""
-
-    def __init__(
-        self,
-        trial_fn: Any,
-        forested: bool = False,
-        parallel: Any = False,
-        **opts: Any,
-    ) -> None:
-        if forested:
-            raise NotImplementedError(
-                "Forested reconfiguration is not available in the native "
-                "pure-Python planning core."
-            )
-        if not (parallel is False or parallel is None):
-            raise NotImplementedError(
-                "FlagQuantum's native planner supports only serial "
-                "sliced-and-reconfigured refinement."
-            )
-        self.trial_fn = trial_fn
-        self.opts = opts
-
-    def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        trial = self.trial_fn(*args, **kwargs)
-        tree = trial["tree"]
-        stats = _stats_dict(tree.contract_stats())
-        trial.setdefault("original_flops", stats["flops"])
-        trial.setdefault("original_write", stats["write"])
-        trial.setdefault("original_size", stats["size"])
-        tree.slice_and_reconfigure_(**self.opts)
-        tree.already_optimized.clear()
-        trial.update(_stats_dict(tree.contract_stats()))
-        return trial
-
-
-class _NativeSlicedHyperOptimizer(_PlanningHyperOptimizer):
-    """Private serial HyperOptimizer with sliced-and-reconfigured trials.
-
-    The public native ``HyperOptimizer`` intentionally refuses all refinement
-    stages. Stage 4 needs only cotengra's default sliced-reconfigure refinement
-    for FlagQuantum's planning entry point, so it is kept private here.
-    """
-
-    def __init__(
-        self,
-        *args: Any,
-        target_peak_elements: int,
-        **kwargs: Any,
-    ) -> None:
-        kwargs["slicing_reconf_opts"] = None
-        super().__init__(*args, **kwargs)
-        self.slicing_reconf_opts = {
-            "target_size": int(target_peak_elements)
-        }
-
-    def setup(
-        self,
-        inputs: Sequence[Sequence[Any]],
-        output: Sequence[Any],
-        size_dict: Mapping[Any, int],
-    ) -> tuple[Any, tuple[Any, Any, Any]]:
-        trial_fn: Any = _planning_hyper.TrialSetObjective(
-            _planning_hyper.base_trial_fn,
-            self.objective,
-        )
-        trial_fn = _SlicedReconfTrialFn(
-            trial_fn,
-            **self.slicing_reconf_opts,
-        )
-        trial_fn = _planning_hyper.ComputeScore(
-            trial_fn,
-            score_fn=self.objective,
-            score_compression=self.score_compression,
-            on_trial_error=self.on_trial_error,
-        )
-        return trial_fn, (inputs, output, size_dict)
-
-
 def _normalize_methods(
     methods: Sequence[str] | str | None,
 ) -> tuple[str, ...] | None:
@@ -347,7 +257,7 @@ def _normalize_methods(
 def _native_can_cover(
     *,
     methods: Sequence[str] | str | None,
-    parallel: bool | str,
+    parallel: bool | int | str,
 ) -> bool:
     """Return whether native planning exactly covers the requested semantics."""
 
@@ -359,8 +269,8 @@ def _native_can_cover(
     ):
         return False
     # cotengra's "auto" parallelism can create a worker pool, so it is not
-    # semantically covered by the serial native planner.
-    return parallel is False or parallel is None
+    # semantically covered by the native planner.
+    return parallel is False or parallel is None or (type(parallel) is int and parallel > 0)
 
 
 def _load_reference_backend() -> tuple[Any, Any, Any]:
@@ -386,7 +296,7 @@ def _reference_search(
     methods: Sequence[str] | str | None,
     minimize: str,
     max_repeats: int,
-    parallel: bool | str,
+    parallel: bool | int | str,
     seed: int,
     target_peak_elements: int,
     target_slices: int | None,
@@ -462,7 +372,7 @@ def _native_search(
     methods: Sequence[str] | str | None,
     minimize: str,
     max_repeats: int,
-    parallel: bool | str,
+    parallel: bool | int | str,
     seed: int,
     target_peak_elements: int,
     target_slices: int | None,
@@ -497,13 +407,13 @@ def _native_search(
             )
         return tree
 
-    if not (parallel is False or parallel is None):
+    if not (parallel is False or parallel is None or (type(parallel) is int and parallel > 0)):
         raise NotImplementedError(
-            "FlagQuantum's native planner backend supports only serial "
-            "hyper-optimization with parallel=False; "
+            "FlagQuantum's native planner backend supports serial or process-based "
+            "hyper-optimization with parallel=False or a positive worker count; "
             f"got parallel={parallel!r}."
         )
-    optimizer = _NativeSlicedHyperOptimizer(
+    optimizer = _PlanningHyperOptimizer(
         methods=normalized_methods,
         minimize=str(minimize),
         max_repeats=int(max_repeats),
@@ -514,7 +424,7 @@ def _native_search(
         reconf_opts=None,
         optlib="random",
         optlib_opts={"seed": int(seed)},
-        target_peak_elements=int(target_peak_elements),
+        slicing_reconf_opts={"target_size": int(target_peak_elements)},
     )
     tree = optimizer.search(inputs=inputs, output=output, size_dict=dims)
     if target_slices is not None and tree.nslices < int(target_slices):
@@ -535,7 +445,7 @@ def search_contraction_plan(
     target_peak_elements: int,
     max_repeats: int = 16,
     minimize: str = "write",
-    parallel: bool | str = False,
+    parallel: bool | int | str = False,
     methods: Sequence[str] | str | None = None,
     seed: int = 0,
     target_slices: int | None = None,

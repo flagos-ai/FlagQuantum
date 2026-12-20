@@ -1436,7 +1436,8 @@ class HyperCotengraParityTests(unittest.TestCase):
             ("optlib-none", {"optlib": None}),
             ("optlib-unsupported", {"optlib": "sses"}),
             ("parallel-true", {"parallel": True}),
-            ("parallel-int", {"parallel": 2}),
+            ("parallel-zero", {"parallel": 0}),
+            ("parallel-negative", {"parallel": -1}),
             ("parallel-name", {"parallel": "threads"}),
             ("progress", {"progbar": True}),
             (
