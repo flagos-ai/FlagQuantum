@@ -239,6 +239,15 @@ def _pair_qr(
     return q, r
 
 
+def _balanced_factors(
+    u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor, rank: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    # An exact QR or one-sided SVD changes the metric of a subsequent
+    # local truncation. Use the same gauge even before the cap is reached.
+    scale = singular[..., :rank].sqrt()
+    return u[..., :rank] * scale.unsqueeze(-2), scale.unsqueeze(-1) * vh[..., :rank, :]
+
+
 def _split_pair_matrix(
     matrix: torch.Tensor,
     *,
@@ -246,6 +255,7 @@ def _split_pair_matrix(
     right_dim: int,
     config: MPSConfig,
     allow_triton_qr: bool = False,
+    balanced: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     """Split a two-site MPS matrix with an AD-friendly exact path."""
 
@@ -253,7 +263,8 @@ def _split_pair_matrix(
     exact_split = config.cutoff <= 0 and (
         config.max_bond is None or int(config.max_bond) >= full_rank
     )
-    if exact_split:
+    balanced = balanced and not matrix.requires_grad and config.cutoff == 0
+    if exact_split and not balanced:
         with record_function("flagquantum::mps::qr"):
             if matrix.requires_grad:
                 return _split_pair_matrix_exact_autograd(
@@ -295,6 +306,8 @@ def _split_pair_matrix(
         # Freeze the phase-dependent singular vectors under the existing policy.
         retained = retained.detach()
         right = _project_through_frozen_subspace(retained, matrix, config=config)
+    elif balanced:
+        retained, right = _balanced_factors(batched_u, batched_s, batched_vh, rank)
     else:
         right = batched_s[:, :rank, None] * batched_vh[:, :rank, :]
     info: MpsSplitInfo = {
@@ -360,6 +373,7 @@ def _split_pair_matrix_bucket(
     config: MPSConfig,
     svd_driver: str | None = None,
     allow_triton_qr: bool = False,
+    balanced: bool = False,
 ) -> tuple[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
     """Split independent equal-shape pairs with one batched QR/SVD launch.
 
@@ -395,7 +409,8 @@ def _split_pair_matrix_bucket(
     exact_split = config.cutoff <= 0 and (
         config.max_bond is None or int(config.max_bond) >= full_rank
     )
-    if exact_split:
+    balanced = balanced and not matrices.requires_grad and config.cutoff == 0
+    if exact_split and not balanced:
         with record_function("flagquantum::mps::batched_qr"):
             q, r = _pair_qr(matrices, allow_triton=allow_triton_qr)
         rank = int(q.shape[-1])
@@ -425,6 +440,9 @@ def _split_pair_matrix_bucket(
     if not statistics:
         ranks, gaps, errors = _bucket_truncation(s.detach(), config)
         statistics = list(zip(ranks, gaps, errors, strict=True))
+    balanced_pair = None
+    if balanced:
+        balanced_pair = _balanced_factors(u, s, vh, statistics[0][0])
     projections = _bucket_projection(u, matrices, config, statistics)
     outputs: list[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]] = []
     for item, (rank, singular_value_gap, step_error) in enumerate(statistics):
@@ -439,6 +457,11 @@ def _split_pair_matrix_bucket(
                 )
             )
             right = projected.reshape(matrices.shape[1], rank, 2, right_dim)
+        elif balanced_pair is not None:
+            retained_u = balanced_pair[0][item]
+            right = balanced_pair[1][item].reshape(
+                matrices.shape[1], rank, 2, right_dim
+            )
         else:
             right = (s[item, :, :rank, None] * vh[item, :, :rank, :]).reshape(
                 matrices.shape[1], rank, 2, right_dim

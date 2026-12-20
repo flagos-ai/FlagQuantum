@@ -1627,3 +1627,20 @@ driver. To compare baseline and automatic training on an A800, run
 `python benchmarks/mps_large_bond_training.py --auto --n-wires 32 --max-bond 32 --iterations 99`.
 The output includes warmup step zero, per-step loss, gradient and parameter
 differences, worker task counts and PyTorch allocator measurements.
+
+### Balanced local MPS forward splits
+
+For capped pure forward runs, set `FQ_MPS_BALANCED_SVD=1` and call
+`run_mps` under `torch.no_grad()` with a finite `max_bond` and zero
+`cutoff`. This uses the factors `U sqrt(S)` and `sqrt(S) Vh` at each
+two-site split. Applying the convention before the first rank reduction
+matters because a later local SVD depends on the neighboring tensor bases.
+The symmetric factors need not be isometries, so the canonical center is
+invalidated. Additional decompositions can increase runtime.
+
+The option defaults to off. It does not select the fixed-rank QR
+approximation, change the training gradient policy or imply an exact
+truncated simulation. It is inactive with gradients enabled, nonzero
+cutoff, no bond cap or explicit fixed-rank QR. Compare normalized overlaps
+against an independent reference and report norms separately when comparing
+different MPS implementations.

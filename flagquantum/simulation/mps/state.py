@@ -36,6 +36,17 @@ from .two_site_dispatch import (
 )
 
 
+def _balanced_forward(config: MPSConfig) -> bool:
+    """Keep symmetric singular-value placement across capped forward splits."""
+    return (
+        not torch.is_grad_enabled()
+        and config.max_bond is not None
+        and config.cutoff == 0
+        and not _opt_in_environment_flag("FQ_MPS_FIXED_RANK_QR")
+        and os.getenv("FQ_MPS_BALANCED_SVD") == "1"
+    )
+
+
 class MPSState(MPSPlanningMixin):
     """Batched MPS state with tensors shaped [batch, left, physical, right]."""
 
@@ -1079,6 +1090,7 @@ class MPSState(MPSPlanningMixin):
             return
         if (
             not reverse
+            and not _balanced_forward(self.config)
             and (
                 pair := _try_gate_qr(
                     left, matrix, right, self.config, len(self.tensors)
@@ -1140,6 +1152,7 @@ class MPSState(MPSPlanningMixin):
             right = self.tensors[int(qubit) + 1]
             key = (tuple(left.shape), tuple(right.shape))
             buckets.setdefault(key, []).append(position)
+        balanced = _balanced_forward(self.config)
         for positions in buckets.values():
             if len(positions) < 2:
                 position = positions[0]
@@ -1165,8 +1178,12 @@ class MPSState(MPSPlanningMixin):
             flat_left = left.reshape(bond_count * batch, left_dim, 2, middle_dim)
             flat_right = right.reshape(bond_count * batch, middle_dim, 2, right_dim)
             flat_gates = gates.reshape(bond_count * batch, 4, 4)
-            pair = _try_gate_qr(
-                flat_left, flat_gates, flat_right, self.config, len(self.tensors)
+            pair = (
+                None
+                if balanced
+                else _try_gate_qr(
+                    flat_left, flat_gates, flat_right, self.config, len(self.tensors)
+                )
             )
             if pair is not None:
                 q, r = pair
@@ -1211,6 +1228,7 @@ class MPSState(MPSPlanningMixin):
                 left_dim=left_dim,
                 right_dim=right_dim,
                 allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
+                balanced=balanced,
                 config=self.config,
             )
             for qubit, (left_out, right_out, split_info) in zip(
@@ -1221,7 +1239,9 @@ class MPSState(MPSPlanningMixin):
                 self.orthogonality_center = qubit + 1
                 self._canonical_center_valid = False
                 discarded_weight = float(split_info["discarded_weight"])
-                if split_info["method"] == "svd":
+                if split_info["method"] == "svd" and not (
+                    balanced and split_info["rank"] == split_info["original_rank"]
+                ):
                     self.svd_gradient_method = str(
                         split_info.get("gradient_method", "exact")
                     )
@@ -1265,19 +1285,23 @@ class MPSState(MPSPlanningMixin):
         canonical_split = self._split_preserves_center(int(left_qubit))
         bsz, left_dim, _, _, right_dim = theta.shape
         matrix = theta.reshape(bsz, left_dim * 2, 2 * right_dim)
+        balanced = _balanced_forward(self.config)
         left_tensor, right_tensor, split_info = _split_pair_matrix(
             matrix,
             left_dim=left_dim,
             right_dim=right_dim,
             allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
+            balanced=balanced,
             config=self.config,
         )
         self.tensors[left_qubit] = left_tensor
         self.tensors[left_qubit + 1] = right_tensor
         self.orthogonality_center = int(left_qubit) + 1
-        self._canonical_center_valid = canonical_split
+        self._canonical_center_valid = canonical_split and not balanced
         discarded_weight = float(split_info["discarded_weight"])
-        if split_info["method"] == "svd":
+        if split_info["method"] == "svd" and not (
+            balanced and split_info["rank"] == split_info["original_rank"]
+        ):
             self.svd_gradient_method = str(split_info.get("gradient_method", "exact"))
             self.truncation_records.append(
                 MPSTruncationRecord(
