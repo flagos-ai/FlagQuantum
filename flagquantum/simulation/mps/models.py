@@ -58,6 +58,9 @@ class MPSConfig:
     #: returning a gradient that is not one, and
     #: ``"projected_stop_subspace"`` authorizes the approximation.
     truncated_gradient: TruncatedGradient = "refuse"
+    # A structural cap reduction must not re-enable a solver vetoed for
+    # the original chain. dataclasses.replace preserves this decision.
+    allow_wide_projection: bool = True
 
 
 if TYPE_CHECKING:

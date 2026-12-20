@@ -549,6 +549,7 @@ def measure(
             edge_sites=edge_sites,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
+            wide_projection_allowed=state.config.allow_wide_projection,
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),

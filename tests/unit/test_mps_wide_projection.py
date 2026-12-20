@@ -293,3 +293,28 @@ def test_projection_replay_storage_and_checks(monkeypatch, rows, cols, cap):
     assert len(cache.entries) == 1
     for a, b in zip(first[:2], before, strict=True):
         torch.testing.assert_close(a, b, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize(
+    "sites,cap,allowed",
+    [
+        (256, 64, True),
+        (257, 64, False),
+        (512, 64, False),
+        (1024, 64, False),
+        (1024, 16, True),
+        (64, None, True),
+    ],
+)
+def test_shard_projection_limit(sites: int, cap: int | None, allowed: bool) -> None:
+    assert wide_projection.allow_shard_projection(sites, cap) is allowed
+
+
+def test_projection_veto_survives_a_structural_split() -> None:
+    from flagquantum.simulation.mps.controlled import controlled_split_config
+
+    config = MPSConfig(max_bond=64, allow_wide_projection=False)
+    reduced = controlled_split_config(config, 16, 32, 32)
+    assert reduced.max_bond == 32
+    assert not reduced.allow_wide_projection
+    assert MPSConfig(max_bond=64).allow_wide_projection

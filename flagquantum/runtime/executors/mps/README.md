@@ -398,3 +398,11 @@ a batched matrix multiply, then applies the gate to the two physical
 indices in wire order. This also handles rectangular ends of the chain.
 The split, cap, numerical checks and boundary exchange are unchanged.
 Reversed pairs retain their existing physical-axis permutations.
+
+For sharded chains longer than 256 sites with a configured maximum bond
+of 64, the executor disables wide Gram projection even when graph replay
+is requested. The direct split costs more but avoids the accumulated
+squared-norm discrepancy observed at 512 and 1024 sites. The cutoff is
+the last passing size in a doubling sweep, not an error bound for other
+circuits. The sharded benchmark records this policy in
+`wide_projection_allowed`. Eligibility alone does not imply execution.

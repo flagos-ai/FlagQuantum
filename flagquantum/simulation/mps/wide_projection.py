@@ -195,6 +195,16 @@ _SHAPES = frozenset(
 )
 
 
+def allow_shard_projection(sites: int, max_bond: int | None) -> bool:
+    """Limit cap-64 projection to the validated chain length.
+
+    At 512 and 1024 sites, locally valid Gram splits can accumulate
+    squared-norm disagreement above 1e-4 with direct GESVD. The last
+    passing size in the doubling series was 256 sites.
+    """
+    return max_bond != 64 or sites <= 256
+
+
 def try_wide_projection(
     matrix: torch.Tensor,
     config: MPSConfig,
@@ -203,6 +213,8 @@ def try_wide_projection(
     sharded: bool = False,
 ) -> _WideSplit | None:
     """Called only for balanced forward splits. Keep the strict SVD fallback."""
+    if not config.allow_wide_projection:
+        return None
     cap = config.max_bond
     if sharded and matrix.shape[-2:] == (64, 64):
         if cap not in (32, 64):
