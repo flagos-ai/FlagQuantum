@@ -53,6 +53,7 @@ from flagquantum.runtime.executors.mps.transport import (
     mps_p2p_stats,
     reset_mps_p2p_stats,
     stream_ordered_mps_p2p,
+    warmup_mps_neighbor_communicators,
 )
 from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 from flagquantum.simulation.mps import run_mps
@@ -316,6 +317,9 @@ def measure(
 ) -> dict[str, Any] | None:
     if cost_floor and not weighted:
         raise ValueError("cost_floor requires weighted placement")
+    # Establish both directions on every cut before ranks diverge into
+    # circuit-specific ordering. Record setup separately from steady state.
+    setup = warmup_mps_neighbor_communicators(device) if stream_ordered else 0.0
     original = gates_for(case)
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
@@ -373,6 +377,7 @@ def measure(
                 rank=state.rank,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
+                neighbor_setup_seconds=setup,
                 local_rank=int(
                     os.environ.get("LOCAL_RANK", state.rank % result.local_world_size)
                 ),

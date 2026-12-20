@@ -208,3 +208,26 @@ def test_structural_rank_native_input_checked():
     for bad in [((1, 2), torch.eye(4)), ((0, 3), gates[-1][1])]:
         with pytest.raises(ValueError, match="adjacent CX"):
             make_circuit(case, [bad], torch.device("cpu"), native_cx=True)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_stream_routes_initialized_before_circuit_work(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    from benchmarks import mps_sharded_forward as bench
+
+    device = torch.device("cuda:0")
+    events: list[torch.device] = []
+
+    def prepare(target: torch.device) -> float:
+        events.append(target)
+        return 0.01
+
+    def stop(case: Case) -> None:
+        raise RuntimeError("circuit setup")
+
+    monkeypatch.setattr(bench, "warmup_mps_neighbor_communicators", prepare)
+    monkeypatch.setattr(bench, "gates_for", stop)
+    with pytest.raises(RuntimeError, match="circuit setup"):
+        bench.measure(Case("ghz", 4, 1, 2, 302), device, 5, stream_ordered=enabled)
+    assert events == ([device] if enabled else [])

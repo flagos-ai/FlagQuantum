@@ -174,3 +174,10 @@ stream stalls, implicit synchronization by a solver, and other collectives.
 Use end-to-end forward samples to compare modes. The scaling checks verify
 `stream_ordered_count` against independently reconstructed send and receive
 counts. Keep a separate calibration for each mode.
+
+Before the first stream-ordered circuit, all ranks collectively call
+`warmup_mps_neighbor_communicators(device)`. This initializes both directions
+of every adjacent route before different shards can submit different orders
+of operations. Record the setup time in `rank_ownership[].neighbor_setup_seconds`.
+A cached call reports zero. This one-time setup precedes the ordinary warmup
+and is excluded from steady-state samples and message counts.
