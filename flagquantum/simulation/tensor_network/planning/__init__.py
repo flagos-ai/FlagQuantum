@@ -59,6 +59,14 @@ from .hypergraph import (
     get_hypergraph,
 )
 from .interface import array_contract_path, array_contract_tree, einsum_tree, find_tree
+from .multi import ContractionTreeMulti
+from .multi_cost import (
+    MultiObjective,
+    MultiObjectiveDense,
+    MultiObjectiveLinear,
+    MultiObjectiveUniform,
+)
+from .multi_optimizer import HyperMultiOptimizer
 from .nodeops import (
     BitSetInt,
     NodeOpsBitSetInt,
@@ -89,6 +97,7 @@ from .reconfigure import (
 )
 from .reusable import (
     ReusableHyperCompressedOptimizer,
+    ReusableHyperMultiOptimizer,
     ReusableHyperOptimizer,
     ReusableRandomGreedyOptimizer,
 )
@@ -118,6 +127,12 @@ __all__ = [
     "ContractionProblem",
     "ContractionProcessor",
     "ContractionTree",
+    "ContractionTreeMulti",
+    "HyperMultiOptimizer",
+    "MultiObjective",
+    "MultiObjectiveDense",
+    "MultiObjectiveLinear",
+    "MultiObjectiveUniform",
     "ExactObjective",
     "FlopsObjective",
     "GreedyOptimizer",
@@ -128,6 +143,7 @@ __all__ = [
     "GreedyCompressed",
     "GreedySpan",
     "ReusableHyperOptimizer",
+    "ReusableHyperMultiOptimizer",
     "ReusableRandomGreedyOptimizer",
     "ReusableHyperCompressedOptimizer",
     "hash_contraction",

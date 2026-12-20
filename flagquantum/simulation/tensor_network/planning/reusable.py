@@ -22,6 +22,9 @@ from .graph import ContractionProblem
 from .greedy import DEFAULT_MAX_NEIGHBORS, PathOptimizer
 from .hashing import hash_contraction, options_hash, sortedtuple
 from .hyper import HyperCompressedOptimizer, HyperOptimizer
+from .multi import ContractionTreeMulti
+from .multi_cost import MultiObjectiveUniform
+from .multi_optimizer import HyperMultiOptimizer
 from .parallel import copy_search_options, get_n_workers
 from .search import RandomGreedyOptimizer
 from .tree import ContractionTree
@@ -179,13 +182,21 @@ class ReusableOptimizer(PathOptimizer):
             )
 
         def restore(record: dict[str, Any]) -> ContractionTree:
+            cuts = record["cuts"]
+            if self.tree_type is ContractionTreeMulti:
+                return ContractionTreeMulti.from_path(
+                    *problem.cotengra_args(),
+                    path=tuple(map(tuple, record["path"])),
+                    autocomplete=False,
+                    objective=self.minimize,
+                    sliced_inds=[labels[i] for i in cuts],
+                )
             tree = self.tree_type.from_path(
                 *problem.cotengra_args(),
                 path=tuple(map(tuple, record["path"])),
                 autocomplete=False,
                 objective=get_score_fn(self.minimize),
             )
-            cuts = record["cuts"]
             for i, project in zip(
                 cuts, record.get("projects", [None] * len(cuts)), strict=True
             ):
@@ -301,3 +312,37 @@ class ReusableHyperCompressedOptimizer(ReusableHyperOptimizer):
             if options.get(key) is not None:
                 raise ValueError(f"Cannot use {key} with compressed contraction.")
         super().__init__(methods=methods, minimize=minimize, **options)
+
+
+class ReusableHyperMultiOptimizer(ReusableOptimizer):
+    """Cache multi-configuration paths without persisting tensors."""
+
+    family = "native-multi-v1"
+    tree_type = ContractionTreeMulti
+    optimizer = HyperMultiOptimizer
+    relevant = ReusableHyperOptimizer.relevant + (
+        ("varmults", ()),
+        ("numconfigs", None),
+    )
+
+    def __init__(
+        self,
+        varmults: Any = (),
+        numconfigs: int | None = None,
+        *,
+        minimize: Any = None,
+        **kwargs: Any,
+    ) -> None:
+        if minimize is None:
+            minimize = MultiObjectiveUniform(1 if numconfigs is None else numconfigs)
+        super().__init__(
+            varmults=tuple(varmults), numconfigs=numconfigs, minimize=minimize, **kwargs
+        )
+
+    def _geometry(
+        self, problem: ContractionProblem
+    ) -> tuple[Any, tuple[Hashable, ...]]:
+        identity, labels = super()._geometry(problem)
+        positions = {ix: i for i, ix in enumerate(labels)}
+        variables = tuple(positions[ix] for ix in self._options["varmults"])
+        return (*identity, variables), labels

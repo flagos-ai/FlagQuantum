@@ -285,3 +285,23 @@ explicit positive integer count.
 The tensor-network bridge uses local planning for both `planner_backend="auto"`
 and `"native"`. Unsupported methods raise a local error. Only explicit
 `"reference"` selection (argument or environment) loads cotengra.
+
+## Multiple configurations
+
+`ContractionTreeMulti.from_path(..., sliced_inds=("a", "e"), path=path)`
+models several fixed values of selected indices. Dense, uniform and linear
+multiplicity estimates are available. Use `exact_multi_stats(configs)` for
+actual assignments, e.g. `[{"a": 0, "e": 0}, {"a": 0, "e": 1}]`. Estimates
+count pairwise intermediate storage, excluding the original inputs.
+`contract_configs(arrays, configs)` yields one result per assignment in
+input order, sharing subtrees and releasing them after the last consumer.
+It materializes the schedule before execution. Repeated results may alias.
+Use `contract(arrays)` to evaluate the full equation instead.
+
+In 0.8.3 HyperMultiOptimizer references uninitialized attributes and missing
+setters. The native extension accepts `varmults` as the labels to vary and
+`numconfigs` as the number of assignments. Dimensions come from the problem.
+Each proposed path is rebuilt with the selected multi-objective before
+scoring. The default estimate assumes independent uniform draws.
+`ReusableHyperMultiOptimizer` stores paths and variable indices, without
+persisting arrays. Additional slicing during multi search is unsupported.
