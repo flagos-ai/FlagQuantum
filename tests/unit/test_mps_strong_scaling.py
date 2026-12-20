@@ -330,3 +330,32 @@ def test_projection_graphs_require_matching_cuda_streams(mode):
         scaling._check(row, scaling.CASES[0], 1, _single())
     with pytest.raises(ValueError, match="projection_graphs"):
         scaling._check(row, scaling.CASES[0], 1, row)
+
+
+def test_expansion_evidence_requires_all_pairs_and_consistent_mode() -> None:
+    case = scaling.CASES[0]
+    row = dict(_single(), exact_controls=True, controlled_expansions=case.wires - 1)
+    scaling._check(row, case, 1, row)
+    for bad in (None, 0, True, case.wires):
+        with pytest.raises(ValueError, match="controlled expansion"):
+            scaling._check(dict(row, controlled_expansions=bad), case, 1, row)
+    with pytest.raises(ValueError, match="exact_controls"):
+        scaling._check(row, case, 1, _single())
+
+
+def test_expansion_keeps_only_rectangular_sweep_messages() -> None:
+    case = scaling.CASES[0]
+    gates = gates_for(case)
+    plan = ((0,), tuple(range(1, case.wires)))
+    pair = gates[1]
+    # Three applications on the first cut create width eight before
+    # a rectangular QR at the left endpoint compresses it to two.
+    sends, boundary = scaling._expected_sends(
+        type(case)(case.family, case.wires, case.depth, 8),
+        [*gates, pair, pair],
+        plan,
+        case.wires // 2,
+        expanded_cx=True,
+    )
+    assert boundary == 0
+    assert sends == [{"1": [1, 2 * 8 * 8]}, {}]

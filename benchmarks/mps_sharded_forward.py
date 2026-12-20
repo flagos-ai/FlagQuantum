@@ -113,7 +113,33 @@ def routed(gates: list[Gate], *, centered: bool) -> list[Gate]:
     return result
 
 
-def ownership_check(rows: list[dict[str, Any]], wires: int, gates: list[Gate]) -> bool:
+def exact_cx_widths(gates: list[Gate], cap: int) -> dict[int, int]:
+    """Prove that every routed pair can expand, before copying gates to CUDA."""
+    widths: dict[int, int] = {}
+    cx = torch.eye(4, dtype=torch.complex64)[[0, 1, 3, 2]]
+    for wires, matrix in gates:
+        if len(wires) == 1:
+            continue
+        if (
+            len(wires) != 2
+            or abs(wires[0] - wires[1]) != 1
+            or not torch.equal(matrix, cx)
+        ):
+            return {}
+        cut = min(wires)
+        widths[cut] = 2 * widths.get(cut, 1)
+        if widths[cut] > min(cap, 64):
+            return {}
+    return widths
+
+
+def ownership_check(
+    rows: list[dict[str, Any]],
+    wires: int,
+    gates: list[Gate],
+    *,
+    expanded_cx: bool = False,
+) -> bool:
     owners = {}
     for rank, row in enumerate(rows):
         if not row["sites"] or row["rank"] != rank or row["bytes"] <= 0:
@@ -134,7 +160,7 @@ def ownership_check(rows: list[dict[str, Any]], wires: int, gates: list[Gate]) -
         else:
             boundaries += 1
             for peer in peers:
-                messages[peer] += 2
+                messages[peer] += 0 if expanded_cx else 2
     return all(
         r["local_gates"] == local[i]
         and r["boundary_gates"] == boundaries
@@ -356,6 +382,7 @@ def measure(
     stream_ordered: bool = False,
     check_cuquantum: bool = False,
     balanced_reference: bool = False,
+    exact_controls: bool = False,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
     edge_sites: int = 0,
@@ -390,8 +417,9 @@ def measure(
             gates, ownership or initial_mps_ownership(case.wires, dist.get_world_size())
         )
     structural_rank = _opt_in_environment_flag("FQ_MPS_STRUCTURAL_RANK")
-    native = structural_rank and centered and case.family == "brickwork"
-    ir = make_circuit(case, gates, device, native_cx=native).to_ir()
+    expand = exact_controls and bool(exact_cx_widths(gates, case.cap))
+    native = not expand and structural_rank and centered and case.family == "brickwork"
+    ir = make_circuit(case, gates, device, native_cx=native or expand).to_ir()
     samples = []
     rank_samples: list[float] = []
     phases: list[dict[str, float]] = []
@@ -422,6 +450,7 @@ def measure(
                 rebalance_threshold=float("inf"),
                 site_ownership=ownership,
                 overlap_boundary_work=overlap,
+                controlled_expansion=expand,
                 inward_canonicalization=inward,
                 phase_observer=mark,
             )
@@ -514,7 +543,12 @@ def measure(
             if check_cuquantum
             else None
         )
-        ownership_ok = ownership_check(rows, case.wires, gates)
+        expansions = sum(
+            r.get("method") == "controlled_expansion" for r in result.truncation_records
+        )
+        if expansions != (sum(len(w) == 2 for w, _ in gates) if expand else 0):
+            raise ValueError("Unexpected number of exact controlled expansions")
+        ownership_ok = ownership_check(rows, case.wires, gates, expanded_cx=expand)
         center = case.wires // 2 if inward else case.wires - 1
         canonical = result.canonicalization
         canonical_ok = (
@@ -568,6 +602,8 @@ def measure(
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
             structural_rank_active=native,
+            exact_controls=exact_controls,
+            controlled_expansions=expansions,
             boundary_bucket_sizes=[
                 item["boundary_bucket_size"]
                 for item in result.truncation_records
@@ -689,6 +725,11 @@ def main() -> None:
     parser.add_argument("--buckets", action="store_true")
     parser.add_argument("--triton", action="store_true")
     parser.add_argument(
+        "--exact-controls",
+        action="store_true",
+        help="Expand adjacent CX gates locally when all routed cuts fit the cap",
+    )
+    parser.add_argument(
         "--structural-rank",
         action="store_true",
         help="Use native CX rank bounds on capped brickwork only.",
@@ -761,6 +802,8 @@ def main() -> None:
         parser.error("--stream-ordered requires --planned-exchange and CUDA")
     if args.planned_exchange:
         os.environ["FQ_MPS_PLANNED_EXCHANGE"] = "1"
+    if args.exact_controls and args.triton:
+        os.environ["FQ_TRITON_MPS_CONTROLLED"] = "1"
     if args.structural_rank:
         os.environ["FQ_MPS_STRUCTURAL_RANK"] = "1"
     if args.check_cuquantum and args.device != "cuda":
@@ -830,6 +873,8 @@ def main() -> None:
                     shard_streams=args.streams,
                     boundary_buckets=args.boundary_buckets,
                 )
+                if args.exact_controls:
+                    modes["exact_controls"] = True
                 if args.stagger_cuts:
                     modes["stagger_cuts"] = True
                 if args.shard_svd_stats:
@@ -885,6 +930,7 @@ def main() -> None:
                     stream_ordered=args.stream_ordered,
                     check_cuquantum=args.check_cuquantum,
                     balanced_reference=args.balanced_reference,
+                    exact_controls=args.exact_controls,
                     cost_floor=floor,
                     stagger_cuts=args.stagger_cuts,
                     edge_sites=edge,

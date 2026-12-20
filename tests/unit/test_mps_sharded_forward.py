@@ -323,3 +323,40 @@ def test_report_failure_reaches_waiting_peers(
     assert calls == [0, 1]
     assert messages[0] and messages[0].startswith("IsADirectoryError:")
     assert messages[1] is None
+
+
+def test_exact_cx_proof_requires_all_routed_pairs_and_counts_both_directions() -> None:
+    from benchmarks.mps_sharded_forward import exact_cx_widths
+
+    h, pair = gates_for(Case("ghz", 2, 1, 2))
+    cx = pair[1]
+    gates = [h, pair, ((1, 0), cx), ((1, 2), cx)]
+    assert exact_cx_widths(gates, 4) == {0: 4, 1: 2}
+    assert not exact_cx_widths(gates, 3)
+    assert not exact_cx_widths([h], 64)
+    assert not exact_cx_widths([pair] * 7, 128)
+    assert not exact_cx_widths([pair, ((0, 2), cx)], 4)
+    perturbed = cx.clone()
+    perturbed[0, 1] = 1e-8
+    assert not exact_cx_widths([pair, ((1, 2), perturbed)], 4)
+
+
+def test_expanded_cuts_still_require_gate_ownership() -> None:
+    gates = gates_for(Case("ghz", 2, 1, 2))
+    rows = [
+        dict(
+            rank=i,
+            sites=[i],
+            bytes=32,
+            local_gates=int(i == 0),
+            boundary_gates=1,
+            boundary_messages=0,
+            boundary_bytes=0,
+        )
+        for i in range(2)
+    ]
+    assert ownership_check(rows, 2, gates, expanded_cx=True)
+    assert not ownership_check(rows, 2, gates)
+    for field in ("boundary_messages", "boundary_bytes", "boundary_gates"):
+        bad = [rows[0], dict(rows[1], **{field: 2})]
+        assert not ownership_check(bad, 2, gates, expanded_cx=True)

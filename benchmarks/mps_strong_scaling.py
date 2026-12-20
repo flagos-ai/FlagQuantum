@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import statistics
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,7 @@ def _expected_sends(
     center: int,
     *,
     structural_rank: bool = False,
+    expanded_cx: bool = False,
 ) -> tuple[list[dict[str, list[int]]], int]:
     """Replay zero-cutoff shapes, independently of measured traffic counters."""
     owners = {q: r for r, sites in enumerate(plan) for q in sites}
@@ -67,6 +69,9 @@ def _expected_sends(
         if len(wires) == 1:
             continue
         left, right = sorted(wires)
+        if expanded_cx:
+            widths[right] *= 2
+            continue
         outer = 2 * widths[right + 1]
         boundary += send(owners[right], owners[left], widths[right] * outer)
         # Only opt in for proven adjacent native controls on balanced SVD.
@@ -385,9 +390,26 @@ def _check(
         source = make_circuit(case, original, torch.device("cpu"))
         centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
         gates = routed(original, centered=centered)
+    exact = row.get("exact_controls", False)
+    if type(exact) is not bool or exact is not baseline.get("exact_controls", False):
+        raise ValueError("Mismatched exact_controls")
+    # Reconstruct eligibility from the original operator list, independently
+    # of the timed executor, mode decision and recorded message counts.
+    pairs = [(w, m) for w, m in gates if len(w) == 2]
+    cx = torch.eye(4, dtype=torch.complex64)[[0, 1, 3, 2]]
+    cuts = Counter(min(w) for w, _ in pairs)
+    expand = (
+        exact
+        and bool(pairs)
+        and all(abs(w[0] - w[1]) == 1 and torch.equal(m, cx) for w, m in pairs)
+        and (1 << max(cuts.values())) <= min(64, case.cap)
+    )
+    count = row.get("controlled_expansions", None if exact else 0)
+    if type(count) is not int or count != (len(pairs) if expand else 0):
+        raise ValueError("Invalid controlled expansion count")
     ranks = row["rank_ownership"]
     if stats or any("fused_svd_checks" in r for r in ranks):
-        _check_svd_counts(ranks, stats, sum(len(w) == 2 for w, _ in gates))
+        _check_svd_counts(ranks, stats, len(pairs) - count)
     plan = plan_sites(
         case,
         gates,
@@ -401,7 +423,7 @@ def _check(
         or tuple(tuple(r["sites"]) for r in ranks) != plan
         or row["original_gate_count"] != len(original)
         or row["routed_gate_count"] != len(gates)
-        or not ownership_check(ranks, case.wires, gates)
+        or not ownership_check(ranks, case.wires, gates, expanded_cx=expand)
     ):
         raise ValueError("Invalid site ownership or gate counts")
     if world >= 16 and row["node_count"] < 2:
@@ -430,7 +452,8 @@ def _check(
         raise ValueError("Rank placement does not match launcher topology")
     center = case.wires // 2 if row["inward_canonicalization"] else case.wires - 1
     active = (
-        structural
+        not expand
+        and structural
         and case.family == "brickwork"
         and cap_may_bind(
             make_circuit(case, original, torch.device("cpu"), native_cx=True).to_ir(),
@@ -441,7 +464,7 @@ def _check(
     if row.get("structural_rank_active", False) is not active:
         raise ValueError("Invalid structural rank selection")
     expected, boundary_bytes = _expected_sends(
-        case, gates, plan, center, structural_rank=active
+        case, gates, plan, center, structural_rank=active, expanded_cx=expand
     )
     comm = row["communication"]
     if (
@@ -511,6 +534,7 @@ def _check(
 def _check_forward_modes(rows: list[Row]) -> None:
     for key in (
         "planned_exchange",
+        "exact_controls",
         "structural_rank",
         "stream_ordered",
         "shard_svd_stats",

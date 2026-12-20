@@ -85,7 +85,24 @@ The slowest rank determines each sample. Use the one-rank run of the same
 executor as a strong-scaling baseline. Check the optimized local engine
 separately before making end-to-end performance claims.
 
-Each boundary participant reports both payloads. The benchmark divides
+For an exact forward route add `--exact-controls` to the sharded benchmark.
+The input adapter checks every routed pair against the CX matrix and doubles
+the width of each affected cut starting at one. If all cuts fit both the
+configured cap and width 64, the benchmark builds native CX instructions
+and passes `controlled_expansion=True` to the executor. With `--triton`
+this also requests the existing Triton site expansion implementation.
+An unsupported pair or excessive width keeps the standard circuit route.
+Expansion is all-or-nothing because a partial gauge change before a
+truncation could change the output state.
+
+The report records the policy and actual expansion count separately.
+Expanded boundary gates still count toward ownership. Their endpoints
+append the same branch independently, so only the final canonicalization
+crosses the cut. The strong-scaling audit recomputes eligibility, reduced
+QR transfer shapes and directional byte counts. Recalibrate placement
+and world-size plans if the policy changes.
+
+For a conventional split each boundary participant reports both payloads. The benchmark divides
 their sum by two and checks send counters including the final left-to-right
 canonicalization sweep. Payload totals exclude descriptors and collectives.
 Memory reports resident output site bytes, not peak allocator usage.
