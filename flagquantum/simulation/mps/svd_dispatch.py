@@ -97,7 +97,9 @@ def _try_bucket_jacobi(
         )
 
 
-def _try_jacobi(matrix: torch.Tensor, config: MPSConfig) -> _BalancedSplit | None:
+def _try_jacobi(
+    matrix: torch.Tensor, config: MPSConfig, *, sharded: bool = False
+) -> _BalancedSplit | None:
     if (
         not matrix.is_cuda
         or matrix.dtype != torch.complex64
@@ -108,10 +110,12 @@ def _try_jacobi(matrix: torch.Tensor, config: MPSConfig) -> _BalancedSplit | Non
         or config.svd_driver != "gesvd"
         or config.cutoff != 0
         or config.max_bond is None
-        or not 1 <= config.max_bond <= 8
-        or max(matrix.shape[-2:]) > 16
+        or not 1 <= config.max_bond <= (64 if sharded else 8)
+        or max(matrix.shape[-2:]) > (32 if sharded else 16)
         or not matrix.numel()
-        or _training_mode("FQ_TRITON_MPS_JACOBI", matrix.device) != "1"
+        or (
+            not sharded and _training_mode("FQ_TRITON_MPS_JACOBI", matrix.device) != "1"
+        )
     ):
         return None
     with torch.profiler.record_function("flagquantum::mps::balanced_jacobi"):

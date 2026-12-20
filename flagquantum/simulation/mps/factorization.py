@@ -290,6 +290,7 @@ def _split_pair_matrix(
     right_dim: int,
     config: MPSConfig,
     allow_triton_qr: bool = False,
+    sharded: bool = False,
     balanced: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     """Split a two-site MPS matrix with an AD-friendly exact path."""
@@ -299,7 +300,7 @@ def _split_pair_matrix(
         config.max_bond is None or int(config.max_bond) >= full_rank
     )
     balanced = balanced and not matrix.requires_grad and config.cutoff == 0
-    if balanced and (split := _try_jacobi(matrix, config)) is not None:
+    if balanced and (split := _try_jacobi(matrix, config, sharded=sharded)) is not None:
         left, right, gap, weight = split
         kept = left.shape[-1]
         details: MpsSplitInfo = {

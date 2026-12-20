@@ -80,7 +80,17 @@ def _single() -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "bad",
-    ["sample", "memory", "count", "replica", "norm", "center", "schedule", "device"],
+    [
+        "sample",
+        "memory",
+        "count",
+        "replica",
+        "norm",
+        "center",
+        "schedule",
+        "triton",
+        "device",
+    ],
 )
 def test_scaling_rejects_unverified_records(bad: str) -> None:
     row, base = _single(), _single()
@@ -98,6 +108,8 @@ def test_scaling_rejects_unverified_records(bad: str) -> None:
         row["norm2_delta"] = 1e-2
     elif bad == "center":
         row["canonical_center"] = 0
+    elif bad == "triton":
+        row["sharded_triton"] = True
     elif bad == "schedule":
         row["overlap_boundary_work"] = False
     else:

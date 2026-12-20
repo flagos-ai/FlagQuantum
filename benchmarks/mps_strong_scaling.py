@@ -79,6 +79,10 @@ def _check(row: Row, case: Case, world: int, baseline: Row) -> None:
     ):
         if row[key] != baseline[key]:
             raise ValueError(f"Mismatched {key}")
+    if type(row.get("sharded_triton", False)) is not bool or row.get(
+        "sharded_triton", False
+    ) is not baseline.get("sharded_triton", False):
+        raise ValueError("Mismatched sharded_triton")
     local = row["local_world_size"]
     if (
         row["backend"] != "nccl"

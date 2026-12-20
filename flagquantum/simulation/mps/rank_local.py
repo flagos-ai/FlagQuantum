@@ -10,8 +10,13 @@ from torch.profiler import record_function
 from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import gate_matrix
+from ..kernels.dispatch import _opt_in_environment_flag
 from .factorization import _split_pair_matrix
 from .models import MPSConfig, MpsSplitInfo
+from .two_site_dispatch import (
+    _apply_cataloged_mps_two_site,
+    _mps_two_site_implementation,
+)
 
 
 def instruction_matrix_for_mps(
@@ -44,6 +49,38 @@ def apply_two_mps_tensors_with_info(
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     with record_function("flagquantum::mps::two_site_split"):
         matrix = matrix.to(device=left.device, dtype=left.dtype)
+        sharded = (
+            balanced
+            and left.is_cuda
+            and _opt_in_environment_flag("FQ_TRITON_MPS_SHARDED")
+            and not torch.is_grad_enabled()
+            and left.dtype == torch.complex64
+            and left.shape[0] == right.shape[0] == 1
+            and not any(t.requires_grad for t in (left, right, matrix))
+            and config.svd_driver == "gesvd"
+            and config.cutoff == 0
+            and config.max_bond is not None
+            and 1 <= config.max_bond <= 64
+        )
+        if (
+            sharded
+            and not reverse
+            and matrix.shape in ((4, 4), (1, 4, 4))
+            and min(left.shape[1], left.shape[3], right.shape[3]) >= 16
+            and max(left.shape[1], left.shape[3], right.shape[3]) <= 64
+            and (impl := _mps_two_site_implementation(left, matrix, right)) is not None
+        ):
+            pair = _apply_cataloged_mps_two_site(
+                left, matrix, right, implementation=impl
+            )
+            return _split_pair_matrix(
+                pair,
+                left_dim=left.shape[1],
+                right_dim=right.shape[3],
+                config=config,
+                balanced=True,
+                sharded=True,
+            )
         theta = torch.einsum("blsm,bmtr->blstr", left, right)
         if reverse:
             theta = theta.transpose(2, 3)
@@ -63,6 +100,7 @@ def apply_two_mps_tensors_with_info(
             right_dim=right_dim,
             config=config,
             balanced=balanced,
+            sharded=sharded,
         )
 
 

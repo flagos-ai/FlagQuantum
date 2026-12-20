@@ -43,6 +43,7 @@ from flagquantum.runtime.executors.mps.transport import (
     mps_p2p_stats,
     reset_mps_p2p_stats,
 )
+from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 from flagquantum.simulation.mps import run_mps
 from flagquantum.simulation.mps.forward_plan import cap_may_bind
 
@@ -325,6 +326,7 @@ def measure(
         boundary_waves=waves,
         cost_floor=cost_floor,
         inward_canonicalization=inward,
+        sharded_triton=_opt_in_environment_flag("FQ_TRITON_MPS_SHARDED"),
         canonical_ok=canonical_ok,
         canonical_center=canonical.center,
         canonical_residual=canonical.residual,
@@ -384,6 +386,7 @@ def main() -> None:
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--cases", nargs="+", choices=list(CASES), required=True)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--triton", action="store_true")
     parser.add_argument("--inward", action="store_true")
     parser.add_argument("--cost-floor", type=float, default=0.0)
     parser.add_argument("--overlap", action="store_true")
@@ -399,6 +402,10 @@ def main() -> None:
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+    if args.triton:
+        if args.device != "cuda":
+            parser.error("--triton requires CUDA")
+        os.environ["FQ_TRITON_MPS_SHARDED"] = "1"
     device = torch.device(args.device)
     if args.device == "cuda":
         device = torch.device("cuda", int(os.environ["LOCAL_RANK"]))

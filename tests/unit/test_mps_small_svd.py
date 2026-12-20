@@ -42,7 +42,17 @@ def test_jacobi_window(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.triton
 @cuda
 @pytest.mark.parametrize(
-    "rows,cols,rank", [(2, 2, 2), (8, 16, 8), (16, 8, 5), (7, 13, 3), (16, 16, 8)]
+    "rows,cols,rank",
+    [
+        (2, 2, 2),
+        (8, 16, 8),
+        (16, 8, 5),
+        (7, 13, 3),
+        (16, 16, 8),
+        (32, 32, 16),
+        (32, 16, 16),
+        (16, 32, 12),
+    ],
 )
 def test_balanced_jacobi(rows: int, cols: int, rank: int) -> None:
     rng = torch.Generator().manual_seed(42)
@@ -284,3 +294,42 @@ def test_narrow_pair_dispatch(
     torch.testing.assert_close(
         actual, left.flatten(1, 2) @ right.flatten(2, 3), atol=3e-5, rtol=3e-5
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+@pytest.mark.parametrize("reverse", [False, True])
+def test_shard_pair_dispatch(monkeypatch: pytest.MonkeyPatch, reverse: bool) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.simulation.mps import rank_local
+
+    rng = torch.Generator().manual_seed(302)
+    left, right, gate = [
+        torch.randn(*shape, generator=rng, dtype=torch.complex64).cuda()
+        for shape in ((1, 16, 2, 16), (1, 16, 2, 16), (4, 4))
+    ]
+    config = MPSConfig(max_bond=16)
+    apply = rank_local.apply_two_mps_tensors_with_info
+    fused = Mock(wraps=rank_local._apply_cataloged_mps_two_site)
+    solver = Mock(wraps=svd_dispatch._jacobi_launcher())
+    monkeypatch.setattr(rank_local, "_apply_cataloged_mps_two_site", fused)
+    monkeypatch.setattr(svd_dispatch, "_jacobi_launcher", lambda: solver)
+    monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", "0")
+    a, b, ref = apply(left, right, gate, config, balanced=True, reverse=reverse)
+    assert not fused.called and not solver.called
+    monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", "1")
+    c, d, info = apply(left, right, gate, config, balanced=True, reverse=reverse)
+    assert fused.call_count == int(not reverse)
+    solver.assert_called_once()
+    assert info["rank"] == ref["rank"] == 16
+    assert info["discarded_weight"] == pytest.approx(ref["discarded_weight"], rel=1e-5)
+    expected = a.flatten(1, 2) @ b.flatten(2)
+    actual = c.flatten(1, 2) @ d.flatten(2)
+    assert torch.linalg.norm(actual - expected) < 5e-5 * torch.linalg.norm(expected)
+    with torch.enable_grad():
+        apply(left, right, gate, config, balanced=True)
+    assert fused.call_count == int(not reverse)
+    solver.assert_called_once()

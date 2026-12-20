@@ -134,12 +134,20 @@ def balanced_jacobi(
         or x.requires_grad
         or x.ndim != 3
         or x.shape[0] != 1
-        or not 1 <= rank <= min(8, *x.shape[-2:])
-        or max(x.shape[-2:]) > 16
+        or not 1 <= rank <= min(32, *x.shape[-2:])
+        or max(x.shape[-2:]) > 32
     ):
         return None
 
     result = _launch(x, rank)
+    # On wide tiles the null space can delay column orthogonalization.
+    # Retry the adjoint with fewer active columns under the same validity checks.
+    if result is None and x.shape[-2] < x.shape[-1] and x.shape[-1] > 16:
+        retry = _launch(x.mH, rank)
+        if retry is not None:
+            u, v, diagnostics = retry
+            gap, weight = diagnostics[0]
+            return v.mH.resolve_conj(), u.mH.resolve_conj(), gap, weight
     if result is None:
         return None
     left, right, diagnostics = result
