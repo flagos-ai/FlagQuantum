@@ -328,11 +328,12 @@ class _TensorNetworkPathPlan:
         max_repeats: int = 16,
         minimize: str = "write",
         parallel: bool | str = False,
-        methods: Sequence[str] | None = None,
+        methods: Sequence[str] | str | None = None,
         seed: int = 0,
         target_slices: int | None = None,
+        planner_backend: str | None = None,
     ) -> TensorNetworkSlicingPlan:
-        """Jointly plan contraction and slicing with optional cotengra."""
+        """Jointly plan contraction and slicing with the selected backend."""
 
         from .contraction import _cotengra_slicing_plan
 
@@ -346,6 +347,7 @@ class _TensorNetworkPathPlan:
             methods=methods,
             seed=seed,
             target_slices=target_slices,
+            planner_backend=planner_backend,
         )
 
     def contract_slicing_plan(self, slicing: TensorNetworkSlicingPlan) -> torch.Tensor:

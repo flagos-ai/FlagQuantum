@@ -56,11 +56,44 @@ class _DryRunTensor:
     device: torch.device = torch.device("meta")  # noqa: RUF009
     is_cuda: bool = False
 
+    @property
+    def ndim(self) -> int:
+        return len(self.shape)
+
     def numel(self) -> int:
         return _product(self.shape)
 
     def element_size(self) -> int:
         return self.dtype.itemsize
+
+    def select(self, axis: int, index: int) -> _DryRunTensor:
+        ndim = len(self.shape)
+        normalized_axis = int(axis)
+        if normalized_axis < 0:
+            normalized_axis += ndim
+        if normalized_axis < 0 or normalized_axis >= ndim:
+            raise IndexError(
+                f"Dimension out of range (expected to be in range of "
+                f"[-{ndim}, {ndim - 1}], but got {axis})"
+            )
+        extent = self.shape[normalized_axis]
+        normalized_index = int(index)
+        if normalized_index < 0:
+            normalized_index += extent
+        if normalized_index < 0 or normalized_index >= extent:
+            raise IndexError(
+                f"index {index} is out of bounds for dimension "
+                f"{normalized_axis} with size {extent}"
+            )
+        return _DryRunTensor(
+            shape=(
+                self.shape[:normalized_axis]
+                + self.shape[normalized_axis + 1 :]
+            ),
+            dtype=self.dtype,
+            device=self.device,
+            is_cuda=self.is_cuda,
+        )
 
 
 _SearchTensor = torch.Tensor | _DryRunTensor
@@ -88,6 +121,8 @@ def _dry_run_tensor(shape: Sequence[int], reference: _SearchTensor) -> _DryRunTe
     return _DryRunTensor(
         shape=tuple(int(dim) for dim in shape),
         dtype=reference.dtype,
+        device=reference.device,
+        is_cuda=reference.is_cuda,
     )
 
 
