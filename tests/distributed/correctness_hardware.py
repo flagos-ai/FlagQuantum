@@ -42,6 +42,19 @@ def main() -> None:
             ),
             "cleanup_verified": False,
         }
+        if world == 2:
+            # torchrun invokes this file directly. Benchmarks live in the checkout.
+            import sys
+            from pathlib import Path
+
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+            try:
+                from benchmarks.runners.tn.distributed_graph_training import (
+                    measure_distributed_training,
+                )
+            finally:
+                sys.path.pop(0)
+            payload["tn_training"] = measure_distributed_training(reduced.device)
     finally:
         if world > 1 and dist.is_initialized():
             dist.destroy_process_group()

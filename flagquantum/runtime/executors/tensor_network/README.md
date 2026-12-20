@@ -110,3 +110,36 @@ for the ten-qubit Ising ring. Both methods reuse one greedy path and update
 contraction, energy, backward and update. Two warmup updates precede twelve
 timed steps. The first energy and gradient are checked against a CPU
 statevector and every update is compared against eager execution.
+
+### Rank-owned training replay
+
+In a torchrun job, select one CUDA device per process and initialize the
+default NCCL group. Call the following on every rank with identical inputs,
+internal labels, gradient requirements and loss. Keep the group alive for
+the handle's lifetime.
+
+```python
+from flagquantum.runtime.executors.tensor_network.distributed_graph import (
+    capture_distributed_training,
+)
+
+handle = capture_distributed_training(
+    nodes, output_labels, sliced_labels=(bond,), local_world_size=2
+)
+state = handle.run(updated_nodes)
+(gradient,) = torch.autograd.grad(energy(state), theta)
+```
+
+One graph pair per rank processes all assigned slices. A forward SUM
+replicates the output. The backward pass sums packed input gradients once
+across ranks before propagating through gate construction. Do not apply an
+additional gradient reduction. All ranks must enter the same collectives in
+the same order. The output and packed inputs must fit on every device.
+At least one slice per rank is required, with a default cap of 4096 slices.
+Only first derivatives are supported.
+
+Run `torchrun --standalone --nproc-per-node=2 tests/distributed/correctness_hardware.py`
+on two CUDA devices. The tn_training record compares a 16-qubit Ising
+circuit on rank zero against two rank-owned slices. Step medians include
+both reductions and SGD, exclude capture and validation, and use the slower
+rank at each update.
