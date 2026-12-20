@@ -17,7 +17,7 @@ from .tree import ContractionTree
 
 
 class TrialConvertTree:
-    """Convert between native exact and compressed trees, preserving path order."""
+    """Convert between native exact and compressed trees, preserving surface priorities."""
 
     def __init__(self, trial_fn: Any, cls: type[ContractionTree]) -> None:
         self.trial_fn = trial_fn
@@ -26,13 +26,9 @@ class TrialConvertTree:
     def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         trial: dict[str, Any] = self.trial_fn(*args, **kwargs)
         tree = trial["tree"]
-        if type(tree) is self.cls:
-            return trial
-        if self.cls is ContractionTreeCompressed:
-            path = tree.get_ssa_path()
-            tree.__class__ = self.cls
-            tree.set_surface_order_from_path(path)
-        else:
+        # Preserve explicit priorities. Otherwise compressed traversal uses
+        # extent and centrality rather than the exact depth-first schedule.
+        if type(tree) is not self.cls:
             tree.__class__ = self.cls
         return trial
 

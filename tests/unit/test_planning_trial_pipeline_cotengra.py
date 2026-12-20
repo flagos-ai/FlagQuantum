@@ -54,3 +54,18 @@ def test_slice_trial_uses_local_random_stream():
     second = run_trial(fn, (), {}, 31)
     assert first["tree"].sliced_inds == second["tree"].sliced_inds
     assert random.getstate() == before
+
+
+def test_conversion_preserves_explicit_and_default_surface_priorities():
+    args = (tuple((i, i + 1) for i in range(6)), (0, 6), dict.fromkeys(range(7), 2))
+    path = [(0, 1), (2, 3), (6, 7), (4, 5), (8, 9)]
+    for explicit in (False, True):
+        tree = p.ContractionTree.from_path(*args, ssa_path=path)
+        if explicit:
+            tree.set_surface_order_from_path(path)
+        expected = tree.get_ssa_path_surface()
+        assert (expected == tree.get_ssa_path()) == explicit
+        convert = hyper.TrialConvertTree(
+            lambda t=tree: {"tree": t}, p.ContractionTreeCompressed
+        )
+        assert convert()["tree"].get_ssa_path() == expected
