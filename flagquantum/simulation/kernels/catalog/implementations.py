@@ -434,6 +434,15 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         layouts=("mps_site_tensor",),
     ),
     _triton(
+        "FQKI-TRITON-MPS-017-A",
+        "mps.factorization.refinement_step.local",
+        "mps.refinement",
+        "correction",
+        layouts=("mps_pair_bucket",),
+        dtypes=("complex128",),
+        precision=_COMPLEX128_FP64,
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

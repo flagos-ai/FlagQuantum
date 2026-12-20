@@ -331,6 +331,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "circuit_simulation",
     ),
     _semantic(
+        "FQK-MPS-017",
+        "mps.factorization.refinement_step.local",
+        "mps",
+        "Compute a guarded complex correction from projected Gram and overlap matrices.",
+        "circuit_simulation",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",

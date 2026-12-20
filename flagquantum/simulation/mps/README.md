@@ -231,8 +231,8 @@ a direct sharded benchmark, or replace case selection with
 
 With planned sharding, structural rank and projection graphs enabled,
 `FQ_MPS_REFINE_PROJECTION=1` permits an energy-normalized complex64
-eigensolve for 128 by 128 matrices at cap 64. This uses the same
-default-stream and group-size limits as projection graphs. The option is
+eigensolve for 128 by 128 matrices at cap 64. The default stream can replay
+groups of up to five such matrices when refinement is enabled. The option is
 off by default. Three complex128 basis corrections resolve the retained
 directions and the first excluded direction. The remaining 63 directions
 form a block whose maximum absolute row sum bounds its spectrum.
@@ -241,5 +241,9 @@ The block residual and orthogonality defect must each be at most 1e-12
 (relative to input energy for the residual). The solver checks ordering,
 a conservative gap, energy and rounded reconstruction. If any member
 fails, the whole group retries the standard complex128 solve before the
-usual SVD fallback. CUDA postprocessing caches distinguish the seed dtype.
+usual SVD fallback. CUDA postprocessing caches distinguish the seed dtype
+and the fused update policy. With `FQ_TRITON_MPS_SHARDED=1`, each
+correction computes the Rayleigh gaps, safety mask and complex entries
+in one Triton launch. The projected matrices and the acceptance checks
+still use complex128 arithmetic.
 These local checks do not bound accumulated circuit error.

@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import lru_cache
 from threading import local
 from typing import NamedTuple, TypeVar
 
 import torch
 
-from ..kernels.dispatch import _opt_in_environment_flag
+from ..kernels.catalog import KernelRequest, match_kernel_implementations
+from ..kernels.dispatch import (
+    _load_cataloged_tensor_kernel,
+    _opt_in_environment_flag,
+    _require_cataloged_kernel,
+)
 from .models import MPSConfig
 from .training_policy import _auto_enabled
 
@@ -51,10 +57,50 @@ class _Factors(NamedTuple):
     diagnostics: torch.Tensor
 
 
+@lru_cache(maxsize=1)
+def _correction_launcher() -> Callable[..., torch.Tensor]:
+    request = KernelRequest(
+        semantic_id="mps.factorization.refinement_step.local",
+        device="cuda",
+        dtype="complex128",
+        layout="mps_pair_bucket",
+        direction="forward",
+        addressing=("local",),
+        providers=("triton",),
+    )
+    implementation = _require_cataloged_kernel(
+        match_kernel_implementations(request),
+        implementation_id="FQKI-TRITON-MPS-017-A",
+        description="MPS refinement correction",
+    )
+    return _load_cataloged_tensor_kernel(implementation)
+
+
+def _fuse(seed: torch.Tensor) -> bool:
+    return (
+        seed.dtype == torch.complex64
+        and seed.is_cuda
+        and 1 <= seed.numel() // 16384 <= 5
+        and not torch.is_grad_enabled()
+        and _opt_in_environment_flag("FQ_TRITON_MPS_SHARDED")
+    )
+
+
 def _refine_basis(
     gram: torch.Tensor, energy: torch.Tensor, seed: torch.Tensor
 ) -> torch.Tensor:
     """Resolve the 64 retained directions and their nearest competitor."""
+    if _fuse(seed):
+        # Group both (batch, 1, n, n) buckets and single splits for baddbmm.
+        correction = _correction_launcher()
+        v = seed.cdouble().reshape(-1, 128, 128)
+        g = gram.reshape_as(v)
+        for tolerance in (1e-7, 1e-11, 1e-11):
+            delta = correction(v.mH @ (g @ v), v.mH @ v, energy, tolerance)
+            v = torch.baddbmm(v, v, delta)
+        identity = torch.eye(128, device=v.device, dtype=v.dtype)
+        return torch.baddbmm(v, v, identity - v.mH @ v, alpha=0.5).reshape_as(seed)
+
     v = seed.cdouble()
     index = torch.arange(128, device=v.device)
     eye = (index[:, None] == index[None, :]).double()
@@ -211,7 +257,7 @@ class _ProjectionCache(local):
 
     def __init__(self) -> None:
         self.entries: dict[
-            tuple[torch.device, torch.Size, int, bool, bool, torch.dtype], _Replay
+            tuple[torch.device, torch.Size, int, bool, bool, torch.dtype, bool], _Replay
         ] = {}
         self.grams: dict[
             tuple[torch.device, torch.Size, tuple[int, ...]], _GramReplay
@@ -288,6 +334,7 @@ def _replay(
         transpose,
         check_balance,
         inputs.vectors.dtype,
+        _fuse(inputs.vectors),
     )
     entry = _cache.entries.get(key)
     if entry is None:
@@ -419,7 +466,14 @@ def try_wide_projection(
             return None
         replay = (
             sharded
-            and matrix.shape[0] <= 4
+            and (
+                matrix.shape[0] <= 4
+                or (
+                    config.refine_projection
+                    and matrix.shape[0] == 5
+                    and matrix.shape[-2:] == (128, 128)
+                )
+            )
             and _opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS")
             and torch.cuda.current_stream() == torch.cuda.default_stream()
         )
