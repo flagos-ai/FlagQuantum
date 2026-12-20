@@ -82,7 +82,10 @@ trial budget over workers in deterministic submission order.
 | `reusable.py`, `cache.py` | Reusable tree search and atomic plan records |
 | `hypergraph.py` | Hypergraph and line-graph helpers |
 | `nodeops.py` | Frozenset, bitset, and SSA node operations |
-| `tree.py` | Contraction tree, statistics, slicing, and reconfiguration |
+| `tree.py`, `tree_meta.py` | Construction, traversal and shared tree state |
+| `tree_nodes.py`, `tree_order.py` | Node accounting, path ordering and summaries |
+| `tree_refine.py`, `forest.py`, `anneal.py` | Slicing and local or multi-tree refinement |
+| `parallel.py` | Pool management, worker setup and task dispatch |
 | `slicing.py` | `SliceFinder` |
 | `reconfigure.py` | Auto/optimal dispatch and optimal hardness |
 | `planner.py` | `ContractionPlan`, `SlicingConfig`, and `plan_greedy()` |

@@ -13,8 +13,9 @@ import itertools
 import math
 import operator
 import random
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache, partial
-from typing import Any
+from typing import Any, TypeVar
 
 
 def getter(index):
@@ -55,12 +56,17 @@ def interleave(seqs):
             iters = itertools.cycle(itertools.takewhile(predicate, iters))
 
 
-def unique(it):
+T = TypeVar("T")
+
+
+def unique(it: Iterable[T]) -> Iterator[T]:
     yield from dict.fromkeys(it)
 
 
-def deprecated(fn, old_name, new_name):
-    def new_fn(*args, **kwargs):
+def deprecated(
+    fn: Callable[..., Any], old_name: str, new_name: str
+) -> Callable[..., Any]:
+    def new_fn(*args: Any, **kwargs: Any) -> Any:
         import warnings
 
         warnings.warn(
@@ -72,7 +78,7 @@ def deprecated(fn, old_name, new_name):
     return new_fn
 
 
-def prod(it):
+def prod(it: Iterable[Any]) -> Any:
     x = 1
     for i in it:
         x *= i
@@ -84,7 +90,7 @@ class OrderedSet:
 
     __slots__ = ("_d",)
 
-    def __init__(self, it=()):
+    def __init__(self, it: Iterable[Any] = ()) -> None:
         self._d = dict.fromkeys(it)
 
     @classmethod
@@ -100,10 +106,10 @@ class OrderedSet:
     def copy(self):
         return oset.from_dict(self._d)
 
-    def add(self, k):
+    def add(self, k: Any) -> None:
         self._d[k] = None
 
-    def discard(self, k):
+    def discard(self, k: Any) -> None:
         self._d.pop(k, None)
 
     def remove(self, k):
@@ -208,8 +214,8 @@ class MaxCounter:
 
     __slots__ = ("_c", "_max_element")
 
-    def __init__(self, it=None):
-        self._c = collections.Counter(it)
+    def __init__(self, it: Any = None) -> None:
+        self._c: collections.Counter[Any] = collections.Counter(it)
         self._max_element = -float("inf") if it is None else max(self._c)
 
     def copy(self):
@@ -263,7 +269,7 @@ class BadTrialError(Exception):
 BadTrial = BadTrialError
 
 
-def compute_size_by_dict(indices, size_dict):
+def compute_size_by_dict(indices: Iterable[Any], size_dict: Mapping[Any, int]) -> int:
     d = 1
     for i in indices:
         d *= size_dict[i]
@@ -274,7 +280,7 @@ _einsum_symbols_base = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
 @lru_cache(2**14)
-def get_symbol(i):
+def get_symbol(i: int) -> str:
     if i < 52:
         return _einsum_symbols_base[i]
 
@@ -313,7 +319,7 @@ def eq_to_inputs_output(eq):
     return inputs, output
 
 
-def inputs_output_to_eq(inputs, output, canonicalize=False):
+def inputs_output_to_eq(inputs: Any, output: Any, canonicalize: bool = False) -> str:
     if canonicalize:
         ind_map = collections.defaultdict(map(get_symbol, itertools.count()).__next__)
         inputs = (map(ind_map.__getitem__, term) for term in inputs)

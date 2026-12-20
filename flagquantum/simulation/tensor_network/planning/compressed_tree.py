@@ -53,11 +53,9 @@ class ContractionTreeCompressed(ContractionTree):
             )
 
         if path is not None:
-
             ssa_path = linear_to_ssa(path)
 
-        factory: Callable[..., ContractionTreeCompressed] = super().from_path
-        result = factory(
+        result = super().from_path(
             inputs,
             output,
             size_dict,
@@ -67,7 +65,7 @@ class ContractionTreeCompressed(ContractionTree):
             **kwargs,
         )
 
-        tree: Any = result
+        tree = result
         tree.set_surface_order_from_path(ssa_path)
 
         if (len(tree.children) < tree.N - 1) and autocomplete:

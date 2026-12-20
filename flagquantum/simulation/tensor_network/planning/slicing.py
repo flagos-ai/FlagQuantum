@@ -14,7 +14,7 @@ from collections.abc import Hashable
 from typing import Any
 
 from .cost import ContractionCosts, get_slice_objective
-from .tree import ContractionTree
+from .tree_meta import TreeState
 
 
 def _get_rng(seed: int | random.Random | None = None) -> Any:
@@ -32,7 +32,7 @@ class SliceFinder:
 
     def __init__(
         self,
-        tree: ContractionTree,
+        tree: TreeState,
         target_size: int | None = None,
         target_overhead: float | None = None,
         target_slices: int | None = None,
