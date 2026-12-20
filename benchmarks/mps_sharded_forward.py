@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
+import socket
 import statistics
 import time
 from collections.abc import Iterator
@@ -54,6 +56,33 @@ from flagquantum.simulation.mps import run_mps
 from flagquantum.simulation.mps.forward_plan import cap_may_bind
 
 CASES = {c.name: c for c in (*SUITE, *STRESS)}
+
+
+def weak_cases(world: int) -> tuple[Case, Case]:
+    """Grow a single connected circuit by 64 sites per rank at fixed depth."""
+    if world not in (1, 2, 4, 8, 16, 32, 64):
+        raise ValueError("Weak scaling requires powers of two up to 64 ranks")
+    return Case("brickwork", 64 * world, 10, 16, 302), Case(
+        "brickwork", 64 * world, 14, 64, 777
+    )
+
+
+def _rank_identity(device: torch.device) -> dict[str, str | None]:
+    """Record equality tokens without publishing raw hostnames or device IDs."""
+
+    def token(value: str) -> str:
+        return hashlib.sha256(value.encode()).hexdigest()
+
+    gpu = device.type == "cuda"
+    uuid = (
+        getattr(torch.cuda.get_device_properties(device), "uuid", None) if gpu else None
+    )
+    return dict(
+        host_token=token(socket.gethostname()),
+        device_token=token(str(uuid)) if uuid else None,
+        device_model=torch.cuda.get_device_name(device) if gpu else "cpu",
+        torch_version=str(torch.__version__),
+    )
 
 
 def routed(gates: list[Gate], *, centered: bool) -> list[Gate]:
@@ -283,6 +312,7 @@ def measure(
         )
     ir = make_circuit(case, gates, device).to_ir()
     samples = []
+    rank_samples: list[float] = []
     peaks: list[int] = []
     for iteration in range(repeats + 1):
         if device.type == "cuda":
@@ -310,6 +340,7 @@ def measure(
         dist.all_reduce(duration, op=dist.ReduceOp.MAX)
         if iteration:
             samples.append(duration.item())
+            rank_samples.append(elapsed)
         if iteration < repeats:
             del result
     state = result.shard_state
@@ -317,6 +348,8 @@ def measure(
         all_gather_json(
             dict(
                 rank=state.rank,
+                **_rank_identity(device),
+                samples_ms=rank_samples,
                 local_rank=int(
                     os.environ.get("LOCAL_RANK", state.rank % result.local_world_size)
                 ),
@@ -351,13 +384,15 @@ def measure(
         baseline = [t[0] for t in local.tensors]
         overlap_score = fidelity(actual, baseline)
         norm = inner(actual, actual).real
-        norm_delta = abs(norm - inner(baseline, baseline).real)
+        local_norm = inner(baseline, baseline).real
+        norm_delta = abs(norm - local_norm)
         ref = (
             dense(case.wires, original).to(device)
             if case.wires <= 12
             else expanded(case.wires, original, device)
         )
         score = _reference_score(actual, ref, norm)
+        local_score = _reference_score(baseline, ref, local_norm)
         comparison = (
             _cuquantum_check(case, original, actual, ref, norm, score)
             if check_cuquantum
@@ -453,6 +488,8 @@ def measure(
             cuquantum_mps=comparison,
             fidelity_vs_local=overlap_score,
             norm2=norm,
+            local_norm2=local_norm,
+            local_fidelity_vs_untruncated=local_score,
             norm2_delta=norm_delta,
             fidelity_vs_untruncated=score,
             passed=passed,
@@ -468,7 +505,9 @@ def measure(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    parser.add_argument("--cases", nargs="+", choices=list(CASES), required=True)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--cases", nargs="+", choices=list(CASES))
+    selection.add_argument("--weak", action="store_true")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
     parser.add_argument("--boundary-buckets", action="store_true")
@@ -484,6 +523,17 @@ def main() -> None:
     args = parser.parse_args()
     if not 0 <= args.cost_floor <= 1 or (args.cost_floor and not args.weighted):
         parser.error("Use --cost-floor in [0,1] with --weighted")
+    if args.weak and not (
+        args.weighted
+        and args.waves
+        and args.inward
+        and args.overlap
+        and args.cost_floor == 0.35
+        and args.repeats >= 5
+    ):
+        parser.error(
+            "--weak requires --weighted --waves --inward --overlap --cost-floor 0.35 and >=5 repeats"
+        )
     if args.repeats < 1:
         parser.error("Positive repetitions required")
     for key in list(os.environ):
@@ -517,9 +567,14 @@ def main() -> None:
         dist.init_process_group("gloo")
     try:
         rows = []
-        for name in args.cases:
+        selected = (
+            weak_cases(dist.get_world_size())
+            if args.weak
+            else tuple(CASES[name] for name in args.cases)
+        )
+        for case in selected:
             row = measure(
-                CASES[name],
+                case,
                 device,
                 args.repeats,
                 weighted=args.weighted,
@@ -535,7 +590,7 @@ def main() -> None:
                     json.dumps(rows, indent=2, allow_nan=False) + "\n", encoding="utf-8"
                 )
                 print(
-                    name,
+                    case.name,
                     row["median_ms"],
                     row["fidelity_vs_local"],
                     row["passed"],

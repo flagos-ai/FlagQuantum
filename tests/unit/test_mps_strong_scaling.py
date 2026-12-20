@@ -157,6 +157,11 @@ def test_series_requires_all_controls_and_reports_misses(
     with pytest.raises(ValueError, match="three workloads"):
         scaling.strong_series([r[1:] for r in reports])
     monkeypatch.setattr(scaling, "_check", lambda *args: None)
+    with pytest.raises(ValueError, match="placement evidence"):
+        scaling.strong_series(reports)
+    for report in reports:
+        for row in report:
+            row["rank_ownership"] = [{"host_token": "test"}]
     rows = scaling.strong_series(reports)
     assert rows[0]["target_met"] is None
     assert rows[-4]["efficiency"] == pytest.approx(2 / 3)

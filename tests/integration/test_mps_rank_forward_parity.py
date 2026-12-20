@@ -46,6 +46,10 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
                     assert result is None
                     continue
                 assert result is not None and result["passed"]
+                ranks = result["rank_ownership"]
+                assert len({r["host_token"] for r in ranks}) == 1
+                assert all(r["device_token"] is None for r in ranks)
+                assert result["samples_ms"] == [max(r["samples_ms"][0] for r in ranks)]
                 assert result["canonical_ok"]
                 assert result["canonical_center"] == (
                     case.wires // 2 if inward else case.wires - 1

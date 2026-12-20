@@ -31,18 +31,21 @@ def all_gather_json(value: Any) -> tuple[Any, ...]:
         torch.empty_like(local_length) for _ in range(dist.get_world_size())
     ]
     dist.all_gather(gathered_lengths, local_length)
-    lengths = tuple(int(length.item()) for length in gathered_lengths)
-    padded_length = max(lengths, default=0)
-    local_bytes = torch.zeros(padded_length, dtype=torch.uint8, device=device)
-    if encoded:
-        local_bytes[: len(encoded)] = torch.tensor(
-            list(encoded), dtype=torch.uint8, device=device
-        )
-    gathered_bytes = [
-        torch.empty_like(local_bytes) for _ in range(dist.get_world_size())
-    ]
-    dist.all_gather(gathered_bytes, local_bytes)
+    lengths = torch.cat(gathered_lengths).cpu().tolist()
+    padded_length = max(lengths)
+    # Keep the wire format but avoid constructing one Python integer per byte.
+    data = bytearray(padded_length)
+    data[: len(encoded)] = encoded
+    local_bytes = torch.frombuffer(data, dtype=torch.uint8).to(device)
+    received = bytearray(padded_length * len(lengths))
+    host = torch.frombuffer(received, dtype=torch.uint8).view(len(lengths), -1)
+    buffers = host if device.type == "cpu" else torch.empty_like(host, device=device)
+    dist.all_gather(list(buffers.unbind()), local_bytes)
+    if buffers is not host:
+        host.copy_(buffers)
     return tuple(
-        json.loads(bytes(buffer[:length].cpu().tolist()).decode("utf-8"))
-        for buffer, length in zip(gathered_bytes, lengths, strict=True)
+        json.loads(received[offset : offset + length])
+        for offset, length in zip(
+            range(0, len(received), padded_length), lengths, strict=True
+        )
     )

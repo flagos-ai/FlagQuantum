@@ -1,0 +1,177 @@
+"""Verify fixed-density, connected MPS forward runs from one through 64 ranks.
+
+Use --cpu-diagnostic only for local Gloo checks. Only complete NCCL series
+evaluate the 64-GPU timing objective. No result certifies memory capacity.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+from benchmarks.mps_forward_parity import FIDELITY_TOL, NORM_TOL, Case
+from benchmarks.mps_sharded_forward import weak_cases
+from benchmarks.mps_strong_scaling import Row, _check
+
+WORLDS = (1, 2, 4, 8, 16, 32, 64)
+
+
+def split_work(case: Case, plan: tuple[tuple[int, ...], ...]) -> list[int]:
+    """Estimate dense split work at the actual solver owner, including cuts."""
+    owners = {q: rank for rank, sites in enumerate(plan) for q in sites}
+    costs = [0] * len(plan)
+    widths = [1] * (case.wires + 1)
+    for layer in range(case.depth):
+        for q in range(layer % 2, case.wires - 1, 2):
+            m, n = 2 * widths[q], 2 * widths[q + 2]
+            costs[owners[q]] += m * n * min(m, n)
+            widths[q + 1] = min(m, n, case.cap)
+    return costs
+
+
+def _workload(row: Row, case: Case, world: int) -> list[int]:
+    if not (
+        row["boundary_waves"]
+        and row["inward_canonicalization"]
+        and row["overlap_boundary_work"]
+        and row["cost_floor"] == 0.35
+    ):
+        raise ValueError("Expected fixed weak-scaling schedule")
+    plan = tuple(tuple(r["sites"]) for r in row["rank_ownership"])
+    costs = split_work(case, plan)
+    if min(costs) <= 0 or max(costs) > 1.10 * min(costs):
+        raise ValueError("Unbalanced solver work")
+    scopes = row["communication"]["p2p_by_scope"]
+    # Every cut participates in half of the layers with one send in each
+    # direction, then one triangular transfer during canonicalization.
+    between = row["node_count"] - 1
+    for scope, cuts in (("inter_node", between), ("intra_node", world - 1 - between)):
+        if scopes[scope]["sends"] != cuts * (case.depth + 1):
+            raise ValueError("Boundary traffic does not cover the connected chain")
+    norm = row["local_norm2"]
+    score = row["local_fidelity_vs_untruncated"]
+    if not (
+        0 < norm < math.inf
+        and row["norm2_delta"] == abs(row["norm2"] - norm)
+        and row["norm2_delta"] <= NORM_TOL * norm
+        and abs(row["center_norm2"] - row["norm2"]) <= NORM_TOL * norm
+        and 0 <= score <= 1 + FIDELITY_TOL
+        and abs(score - row["fidelity_vs_untruncated"]) <= FIDELITY_TOL
+    ):
+        raise ValueError("Local and sharded reference checks disagree")
+    return costs
+
+
+def weak_series(
+    reports: list[list[Row]], *, cpu_diagnostic: bool = False, partial: bool = False
+) -> list[Row]:
+    """Audit a contiguous prefix of the fixed sizes or require the full run."""
+    if (
+        not 1 <= len(reports) <= len(WORLDS)
+        or (not cpu_diagnostic and not partial and len(reports) != len(WORLDS))
+        or any(len(rows) != 2 for rows in reports)
+    ):
+        raise ValueError(
+            "Expected two connected workloads at every required rank count"
+        )
+    results = []
+    baselines = []
+    for world, rows in zip(WORLDS[: len(reports)], reports, strict=True):
+        for i, (row, case) in enumerate(zip(rows, weak_cases(world), strict=True)):
+            baseline = reports[0][i]
+            _check(
+                row,
+                case,
+                world,
+                baseline,
+                parity_only=True,
+                cpu_diagnostic=cpu_diagnostic,
+            )
+            if len(row["samples_ms"]) < 5 or not all(
+                "host_token" in rank for rank in row["rank_ownership"]
+            ):
+                raise ValueError(
+                    "Weak scaling requires placement tokens and five or more samples"
+                )
+            if not cpu_diagnostic and row["local_world_size"] != min(
+                world, reports[-1][i]["local_world_size"]
+            ):
+                raise ValueError(
+                    "Expected fixed per-node GPU count after the first full node"
+                )
+            if i and [
+                (r["host_token"], r["device_token"]) for r in row["rank_ownership"]
+            ] != [
+                (r["host_token"], r["device_token"]) for r in rows[0]["rank_ownership"]
+            ]:
+                raise ValueError("Device assignments changed between workloads")
+            if i and any(
+                row[k] != rows[0][k]
+                for k in (
+                    "node_count",
+                    "device_model",
+                    "local_world_size",
+                    "torch_version",
+                    "sharded_triton",
+                    "shard_buckets",
+                    "shard_streams",
+                    "boundary_buckets",
+                )
+            ):
+                raise ValueError("Different configurations within one size")
+            costs = _workload(row, case, world)
+            if world == 1:
+                baselines.append(costs[0])
+            work_ratio = sum(costs) / (world * baselines[i])
+            if work_ratio < 1:
+                raise ValueError("Per-rank solver work shrank")
+            assess = world == 64 and not (cpu_diagnostic or partial)
+            efficiency = (
+                None if cpu_diagnostic else baseline["median_ms"] / row["median_ms"]
+            )
+            results.append(
+                dict(
+                    case=case.name,
+                    world_size=world,
+                    node_count=row["node_count"],
+                    backend=row["backend"],
+                    wires_per_rank=case.wires // world,
+                    gate_count=row["original_gate_count"],
+                    split_costs_by_rank=costs,
+                    mean_split_work_vs_one_rank=work_ratio,
+                    median_ms=row["median_ms"],
+                    efficiency=efficiency,
+                    target_met=bool(efficiency is not None and efficiency >= 0.70)
+                    if assess
+                    else None,
+                    p2p_by_scope=row["communication"]["p2p_by_scope"],
+                    fidelity_vs_local=row["fidelity_vs_local"],
+                    fidelity_vs_untruncated=row["fidelity_vs_untruncated"],
+                    scalability_claim_allowed=False,
+                    release_gate_allowed=False,
+                )
+            )
+    return results
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cpu-diagnostic", action="store_true")
+    mode.add_argument("--partial", action="store_true")
+    parser.add_argument("reports", nargs="+", type=Path)
+    args = parser.parse_args()
+    rows = weak_series(
+        [json.loads(p.read_text(encoding="utf-8")) for p in args.reports],
+        cpu_diagnostic=args.cpu_diagnostic,
+        partial=args.partial,
+    )
+    print(json.dumps(rows, indent=2, allow_nan=False))
+    if any(row["target_met"] is False for row in rows):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -100,8 +100,55 @@ def _check_cuquantum(row: Row, case: Case, version: str) -> None:
         raise ValueError("Invalid cuQuantum comparison")
 
 
+def _rank_checks(row: Row, cpu: bool) -> None:
+    ranks = row["rank_ownership"]
+    hosts: dict[int, str] = {}
+    devices: set[str] = set()
+    samples = row["samples_ms"]
+    if row["benchmark_evidence_class"] != ("local" if cpu else "accelerator_semantics"):
+        raise ValueError("Unexpected evidence class")
+    for r in ranks:
+        host = r.get("host_token")
+        gpu = r.get("device_token")
+        if (
+            not host
+            or hosts.setdefault(r["node_rank"], host) != host
+            or r["device_model"] != row["device_model"]
+            or r["torch_version"] != row["torch_version"]
+        ):
+            raise ValueError("Inconsistent machine or software identity")
+        if cpu:
+            if (
+                gpu is not None
+                or row["device_model"] != "cpu"
+                or row["node_count"] != 1
+            ):
+                raise ValueError("Expected single-host Gloo diagnostics")
+        else:
+            if not gpu or gpu in devices or row["device_model"] == "cpu":
+                raise ValueError("Missing or repeated device identity")
+            devices.add(gpu)
+        times = r.get("samples_ms", [])
+        if len(times) != len(samples) or any(
+            not math.isfinite(t) or t <= 0 for t in times
+        ):
+            raise ValueError("Invalid rank samples")
+    if len(set(hosts.values())) != row["node_count"]:
+        raise ValueError("Node count does not match distinct hosts")
+    if [max(r["samples_ms"][i] for r in ranks) for i in range(len(samples))] != samples:
+        raise ValueError(
+            "Reported times must equal the slowest rank for each iteration"
+        )
+
+
 def _check(
-    row: Row, case: Case, world: int, baseline: Row, *, parity_only: bool = False
+    row: Row,
+    case: Case,
+    world: int,
+    baseline: Row,
+    *,
+    parity_only: bool = False,
+    cpu_diagnostic: bool = False,
 ) -> None:
     if row["case"] != asdict(case) or row["world_size"] != world:
         raise ValueError("Mismatched workload or world size")
@@ -139,7 +186,7 @@ def _check(
         _check_cuquantum(row, case, baseline["cuquantum_mps"]["version"])
     local = row["local_world_size"]
     if (
-        row["backend"] != "nccl"
+        row["backend"] != ("gloo" if cpu_diagnostic else "nccl")
         or local < 1
         or local * row["node_count"] != world
         or row["distribution_semantics"]
@@ -174,13 +221,22 @@ def _check(
         or not ownership_check(ranks, case.wires, gates)
     ):
         raise ValueError("Invalid site ownership or gate counts")
+    if world >= 16 and row["node_count"] < 2:
+        raise ValueError("Multi-node measurement required from 16 ranks")
+    if (
+        world >= 16
+        or cpu_diagnostic
+        or any("host_token" in rank or "samples_ms" in rank for rank in ranks)
+    ):
+        _rank_checks(row, cpu_diagnostic)
     sizes = row["memory"]["tensor_bytes_by_rank"]
     peaks = row["memory"]["torch_peak_allocated_bytes_by_rank"]
     if (
         sizes != [r["bytes"] for r in ranks]
         or peaks != [r["peak_allocated_bytes"] for r in ranks]
         or any(
-            peak is None or peak < size for peak, size in zip(peaks, sizes, strict=True)
+            (peak is not None if cpu_diagnostic else peak is None or peak < size)
+            for peak, size in zip(peaks, sizes, strict=True)
         )
     ):
         raise ValueError("Invalid allocation counters")
@@ -254,6 +310,13 @@ def strong_series(reports: list[list[Row]]) -> list[Row]:
         raise ValueError(
             "Expected 1, 2, 4, 8 and optionally 16 ranks with all three workloads"
         )
+    if len(reports) == 5 and any(
+        not row.get("rank_ownership")
+        or any(not rank.get("host_token") for rank in row["rank_ownership"])
+        for report in reports
+        for row in report
+    ):
+        raise ValueError("Multi-node series requires placement evidence at every size")
     output = []
     for index, report in enumerate(reports):
         world = 2**index

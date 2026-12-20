@@ -44,3 +44,24 @@ def test_collective_device_resolves_nccl_device_through_platform(monkeypatch):
     )
 
     assert metadata_transport._collective_device() == torch.device("cuda", 3)
+
+
+@pytest.mark.parametrize("inference", [True, False])
+def test_json_padding_and_unicode(monkeypatch, inference):
+    payload = ["量子", "a" * 16384, "\x00"]
+    monkeypatch.setattr(metadata_transport.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(metadata_transport.dist, "get_world_size", lambda: 2)
+
+    def gather(outputs, value):
+        outputs[0].copy_(value)
+        if value.dtype == torch.int64:
+            outputs[1].fill_(4)
+        else:
+            outputs[1].fill_(255)
+            outputs[1][:4].copy_(
+                torch.frombuffer(bytearray(b"null"), dtype=torch.uint8)
+            )
+
+    monkeypatch.setattr(metadata_transport.dist, "all_gather", gather)
+    with torch.inference_mode(inference):
+        assert metadata_transport.all_gather_json(payload) == (payload, None)

@@ -1,0 +1,139 @@
+"""Fixed weak-scaling workloads, placement checks and timing gates."""
+
+import pytest
+
+from benchmarks import mps_weak_scaling as weak
+from benchmarks.mps_sharded_forward import plan_sites
+from benchmarks.mps_strong_scaling import _expected_sends, _rank_checks
+
+pytestmark = [pytest.mark.unit, pytest.mark.benchmark_contract]
+
+
+def test_all_sizes_keep_work_and_cross_every_cut():
+    base = {}
+    with pytest.raises(ValueError):
+        weak.weak_cases(3)
+    for world in weak.WORLDS:
+        for case in weak.weak_cases(world):
+            assert case.wires == 64 * world
+            gates = [
+                ((q, q + 1), None)
+                for d in range(case.depth)
+                for q in range(d % 2, case.wires - 1, 2)
+            ]
+            plan = plan_sites(case, gates, world, cost_floor=0.35)
+            peers, _ = _expected_sends(case, gates, plan, case.wires // 2)
+            sends = [0, 0]
+            for i, targets in enumerate(peers):
+                for j, (count, _) in targets.items():
+                    sends[int(i // 8 != int(j) // 8)] += count
+            row = dict(
+                boundary_waves=True,
+                inward_canonicalization=True,
+                overlap_boundary_work=True,
+                cost_floor=0.35,
+                rank_ownership=[dict(sites=s) for s in plan],
+                node_count=max(1, world // 8),
+                communication=dict(
+                    p2p_by_scope=dict(
+                        intra_node=dict(sends=sends[0]), inter_node=dict(sends=sends[1])
+                    )
+                ),
+                local_norm2=0.5,
+                center_norm2=0.5,
+                norm2=0.5,
+                norm2_delta=0.0,
+                local_fidelity_vs_untruncated=0.4,
+                fidelity_vs_untruncated=0.4,
+            )
+            costs = weak._workload(row, case, world)
+            assert sum(costs) >= world * base.setdefault(case.cap, costs[0])
+            if world == 64:
+                with pytest.raises(ValueError, match="reference"):
+                    weak._workload(
+                        dict(row, local_fidelity_vs_untruncated=0.5), case, world
+                    )
+                row["communication"]["p2p_by_scope"]["inter_node"]["sends"] -= 1
+                with pytest.raises(ValueError, match="traffic"):
+                    weak._workload(row, case, world)
+
+
+def test_rank_evidence():
+    ranks = [
+        dict(
+            host_token=str(i),
+            device_token=str(i),
+            node_rank=i,
+            device_model="test",
+            torch_version="test",
+            samples_ms=[1 + i, 2 - i],
+        )
+        for i in range(2)
+    ]
+    row = dict(
+        rank_ownership=ranks,
+        device_model="test",
+        torch_version="test",
+        node_count=2,
+        samples_ms=[2, 2],
+        benchmark_evidence_class="accelerator_semantics",
+    )
+    _rank_checks(row, False)
+    for key, value in (
+        ("host_token", "0"),
+        ("device_token", "0"),
+        ("device_token", None),
+        ("torch_version", "other"),
+        ("samples_ms", [1, 1]),
+        ("samples_ms", [float("nan"), 1]),
+    ):
+        with pytest.raises(ValueError):
+            _rank_checks(
+                dict(row, rank_ownership=[ranks[0], dict(ranks[1], **{key: value})]),
+                False,
+            )
+
+
+def test_timing_gate_requires_complete_series(monkeypatch):
+    # Isolate timing arithmetic from the independently tested physical checks.
+    monkeypatch.setattr(weak, "_check", lambda *args, **kwargs: None)
+    monkeypatch.setattr(weak, "_workload", lambda row, case, w: [10] * w)
+    reports = [
+        [
+            dict(
+                rank_ownership=[dict(host_token="a", device_token="b")],
+                node_count=max(1, w // 8),
+                local_world_size=min(w, 8),
+                device_model="test",
+                torch_version="test",
+                backend="nccl",
+                original_gate_count=1,
+                communication=dict(p2p_by_scope={}),
+                fidelity_vs_local=1.0,
+                fidelity_vs_untruncated=0.4,
+                median_ms=7 if w == 1 else 10 + i,
+                samples_ms=[1] * 5,
+                sharded_triton=False,
+                shard_buckets=False,
+                shard_streams=False,
+                boundary_buckets=False,
+            )
+            for i in range(2)
+        ]
+        for w in weak.WORLDS
+    ]
+    with pytest.raises(ValueError):
+        weak.weak_series(reports[:-1])
+    assert all(r["target_met"] is None for r in weak.weak_series(reports, partial=True))
+    assert all(
+        r["efficiency"] is None for r in weak.weak_series(reports, cpu_diagnostic=True)
+    )
+    rows = weak.weak_series(reports)
+    assert [r["target_met"] for r in rows] == [None] * 12 + [True, False]
+    reports[4][0]["local_world_size"] = 4
+    with pytest.raises(ValueError, match="per-node"):
+        weak.weak_series(reports)
+    reports[4][0]["local_world_size"] = 8
+    reports[-1][0]["samples_ms"].pop()
+    with pytest.raises(ValueError, match="five"):
+        weak.weak_series(reports)
