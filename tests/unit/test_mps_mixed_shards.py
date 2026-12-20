@@ -61,8 +61,10 @@ def test_edge_requires_one_disjoint_local_forward_pair():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA streams required")
 @pytest.mark.parametrize("shape", [(32, 64), (64, 32), (16, 64), (64, 16)])
+@pytest.mark.parametrize("projection", [False, True])
 @torch.no_grad()
-def test_mixed_matches_serial(monkeypatch, shape):
+def test_mixed_matches_serial(monkeypatch, shape, projection):
+    monkeypatch.setenv("FQ_MPS_WIDE_PROJECTION", "1" if projection else "0")
     gates, state = _layer(torch.device("cuda"), *shape)
     monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
     monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", "1")
@@ -86,7 +88,12 @@ def test_mixed_matches_serial(monkeypatch, shape):
         assert cache[0][2] == info
         for i in range(2):
             torch.testing.assert_close(cache[0][i], expected[i], atol=0, rtol=0)
-        monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "0")
+        if projection:
+            # Disable overlap only. Disabling streams would also switch the
+            # numerical algorithm from projection to gesvd.
+            monkeypatch.setattr(pairs, "_edge_pair", lambda *args: None)
+        else:
+            monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "0")
         control = {}
         pairs.prepare_local_buckets(gates, 0, state, control)
         assert set(control) == {1, 2}

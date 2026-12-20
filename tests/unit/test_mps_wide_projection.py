@@ -119,7 +119,10 @@ def test_cuda_projection_guards_and_fallback(monkeypatch: pytest.MonkeyPatch):
     assert solve(x, cfg, "gesvdj") is None
     assert solve(x, MPSConfig(max_bond=63), "gesvd") is None
     assert solve(x, MPSConfig(max_bond=64, cutoff=1e-5), "gesvd") is None
-    assert solve(x[:, :, :64], cfg, "gesvd") is None
+    assert solve(x[:, :, :63], cfg, "gesvd") is None
+    assert solve(x[:, :, :64], cfg, "gesvd") is not None
+    rectangle = wide_projection.try_wide_projection(x[:, :, :64], cfg, "gesvd")
+    assert (rectangle is not None) == (local is not None)
     assert solve(x.to(torch.complex128), cfg, "gesvd") is None
     assert solve(x.detach().requires_grad_(), cfg, "gesvd") is None
     with torch.enable_grad():
@@ -138,3 +141,62 @@ def test_cuda_projection_guards_and_fallback(monkeypatch: pytest.MonkeyPatch):
             for i in range(2):
                 torch.testing.assert_close(pair[i], baseline[i], atol=0, rtol=0)
             assert pair[2] == baseline[2]
+
+
+@pytest.mark.parametrize("shape", sorted(wide_projection._SHAPES - {(128, 128)}))
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="CUDA required"
+            ),
+        ),
+    ],
+)
+@torch.no_grad()
+def test_rectangular_projection_preserves_balance(
+    shape: tuple[int, int], device: str
+) -> None:
+    m, n = shape
+    x = _random()[:, :, :m, :n].to(device)
+    original = x.clone()
+    result = wide_projection._project(x)
+    assert result is not None
+    left, right, diagnostics = result
+    assert torch.equal(original, x)
+    assert left.is_contiguous() and right.is_contiguous()
+    assert not left.is_conj() and not right.is_conj()
+    lhs = left.cpu().to(torch.complex128)
+    rhs = right.cpu().to(torch.complex128)
+    ref = original.cpu().to(torch.complex128)
+    torch.testing.assert_close(lhs @ rhs, ref, atol=1e-6, rtol=2e-6)
+    singular = torch.linalg.svdvals(ref)
+    diagonal = torch.diag_embed(singular).to(ref.dtype)
+    torch.testing.assert_close(lhs.mH @ lhs, diagonal, atol=1e-6, rtol=2e-6)
+    torch.testing.assert_close(rhs @ rhs.mH, diagonal, atol=1e-6, rtol=2e-6)
+    for (gap, weight), values in zip(diagnostics, singular[:, 0], strict=True):
+        assert weight == 0.0
+        assert gap == pytest.approx(float(values[-1]), abs=1e-10)
+    x[1].zero_()
+    assert wide_projection._project(x) is None
+
+
+def test_last_chunk_can_reject_entire_bucket(monkeypatch: pytest.MonkeyPatch):
+    size = wide_projection._CHUNK_SIZE
+    x = _random()[:1].repeat(size + 1, 1, 1, 1)
+    seen = []
+    project = torch.linalg.eigh
+
+    def record(part: torch.Tensor):
+        seen.append(len(part))
+        return project(part)
+
+    monkeypatch.setattr(torch.linalg, "eigh", record)
+    result = wide_projection._project(x)
+    assert seen == [size, 1] and result is not None
+    assert len(result[2]) == size + 1
+    x[-1].zero_()
+    assert wide_projection._project(x) is None

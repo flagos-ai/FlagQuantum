@@ -1,4 +1,4 @@
-"""Checked leading subspace for balanced 128 by 128 forward splits."""
+"""Checked leading subspace for wide balanced forward splits."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from ..kernels.dispatch import _opt_in_environment_flag
 from .models import MPSConfig
 from .training_policy import _auto_enabled
 
+_CHUNK_SIZE = 14
 _WideSplit = tuple[torch.Tensor, torch.Tensor, list[tuple[float, float]]]
 
 
@@ -15,33 +16,52 @@ def _energy(x: torch.Tensor) -> torch.Tensor:
     return torch.view_as_real(x).square().sum((-3, -2, -1))
 
 
+def _bounded_eigh(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Bound solver workspace without splitting contractions or diagnostics."""
+    if gram.shape[0] <= _CHUNK_SIZE:
+        return torch.linalg.eigh(gram)
+    eigensystems = [torch.linalg.eigh(chunk) for chunk in gram.split(_CHUNK_SIZE)]
+    values, vectors = zip(*eigensystems, strict=True)
+    return torch.cat(values), torch.cat(vectors)
+
+
 def _project(matrix: torch.Tensor) -> _WideSplit | None:
-    """Reject the whole group if the retained space cannot be resolved."""
+    """Form the smaller Gram matrix, retaining the original orientation on return."""
+    transpose = matrix.shape[-2] > matrix.shape[-1]
+    if transpose:
+        matrix = matrix.mH
+    start = 64 if matrix.shape[-2] == 128 else 0
     # The Gram matrix squares the conditioning. Form and diagonalize it
     # in double precision. Never pass a nonfinite matrix to the eigensolver.
     a = matrix.to(torch.complex128)
     energy = _energy(a)
-    safe = torch.where(torch.isfinite(energy)[..., None, None], a, 0.0)
-    gram = safe @ safe.mH
+    a = torch.where(torch.isfinite(energy)[..., None, None], a, 0.0)
+    gram = a @ a.mH
     try:
-        values, vectors = torch.linalg.eigh(gram)
+        values, vectors = _bounded_eigh(gram)
     except torch.linalg.LinAlgError:
         return None
 
     # Measure singular values and discarded weight in the original space.
     # In particular, do not take square roots of noisy null eigenvalues.
-    coefficients = vectors.mH @ safe
+    coefficients = vectors.mH @ a
     squared = torch.view_as_real(coefficients).square().sum((-2, -1))
-    last = squared[..., 64].sqrt()
-    first = squared[..., 63].sqrt()
-    gap = last - first
-    tail = squared[..., :64].sum(-1)
-    scale = squared[..., 64:].sqrt().sqrt()
+    # For an untruncated rectangle the smallest singular value must
+    # itself be separated from zero. Its discarded weight is exactly zero.
+    gap = squared[..., start].sqrt()
+    if start:
+        gap = gap - squared[..., start - 1].sqrt()
+    tail = squared[..., :start].sum(-1)
+    scale = squared[..., start:].sqrt().sqrt()
     # Reverse the retained columns to preserve descending order.
-    left = (vectors[..., 64:] * scale.unsqueeze(-2)).flip(-1).to(matrix.dtype)
-    right = (coefficients[..., 64:, :] / scale.unsqueeze(-1)).flip(-2).to(matrix.dtype)
+    left = (vectors[..., start:] * scale.unsqueeze(-2)).flip(-1).to(matrix.dtype)
+    right = (
+        (coefficients[..., start:, :] / scale.unsqueeze(-1)).flip(-2).to(matrix.dtype)
+    )
 
+    del coefficients
     residual = _energy(gram @ vectors - vectors * values.unsqueeze(-2))
+    del gram, vectors
     reconstructed = left.to(a.dtype) @ right.to(a.dtype)
     loss = _energy(a - reconstructed)
     valid = (
@@ -53,10 +73,34 @@ def _project(matrix: torch.Tensor) -> _WideSplit | None:
         & ((squared.sum(-1) - energy).abs() <= 1e-12 * energy)
         & ((loss - tail).abs() <= 1e-11 * energy)
     )
+    if transpose:
+        # A contiguous adjoint may still carry a lazy conjugate bit.
+        # Materialize it before passing either factor to a raw CUDA kernel.
+        left, right = (
+            right.mH.contiguous().resolve_conj(),
+            left.mH.contiguous().resolve_conj(),
+        )
+    elif not start:
+        left = left.contiguous()
     report = torch.stack((valid, gap, tail), -1).reshape(-1, 3).tolist()
     if not all(ok for ok, _, _ in report):
         return None
     return left, right, [(g, t) for _, g, t in report]
+
+
+_SHAPES = frozenset(
+    {
+        (128, 128),
+        (128, 64),
+        (64, 128),
+        (128, 32),
+        (32, 128),
+        (64, 16),
+        (16, 64),
+        (64, 32),
+        (32, 64),
+    }
+)
 
 
 def try_wide_projection(
@@ -68,7 +112,7 @@ def try_wide_projection(
 ) -> _WideSplit | None:
     """Called only for balanced forward splits. Keep the strict SVD fallback."""
     if (
-        matrix.shape[-2:] != (128, 128)
+        matrix.shape[-2:] not in _SHAPES
         or matrix.ndim not in (3, 4)
         or matrix.shape[-3] != 1
         or not 1 <= matrix.shape[0] <= 32
