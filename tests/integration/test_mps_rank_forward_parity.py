@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -12,6 +13,7 @@ import torch.multiprocessing as mp
 
 from benchmarks.mps_forward_parity import Case
 from benchmarks.mps_sharded_forward import measure
+from flagquantum.runtime.executors.mps import canonicalization, forward
 
 pytestmark = pytest.mark.integration
 
@@ -27,21 +29,52 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
     )
     try:
         for case in (
+            Case("ghz", world, 1, 2),
             Case("ghz", 8, 1, 2),
             Case("brickwork", 10, 8, 4),
             Case("random", 8, 6, 4, 777),
         ):
             for inward in (False, True):
-                result = measure(
-                    case,
-                    torch.device("cpu"),
-                    1,
-                    weighted=True,
-                    waves=True,
-                    overlap=True,
-                    inward=inward,
-                    cost_floor=0.25 if inward else 0.0,
-                )
+                with (
+                    patch.object(
+                        forward,
+                        "instruction_matrix_for_mps",
+                        wraps=forward.instruction_matrix_for_mps,
+                    ) as matrix,
+                    patch.object(
+                        canonicalization,
+                        "_left_step",
+                        wraps=canonicalization._left_step,
+                    ) as left,
+                    patch.object(
+                        canonicalization,
+                        "_right_step",
+                        wraps=canonicalization._right_step,
+                    ) as right,
+                ):
+                    result = measure(
+                        case,
+                        torch.device("cpu"),
+                        1,
+                        weighted=True,
+                        waves=True,
+                        overlap=True,
+                        inward=inward,
+                        cost_floor=0.25 if inward else 0.0,
+                    )
+                for step, direction in ((left, 1), (right, -1)):
+                    for call in step.call_args_list:
+                        state, wire = call.args
+                        assert (
+                            wire in state.local_tensors
+                            or wire + direction in state.local_tensors
+                        )
+                if case.family == "ghz":
+                    # Each cut occurs once per run. Only its two owners prepare
+                    # the matrix. Include one warmup and one measured iteration.
+                    assert matrix.call_count == 2 * (
+                        int(rank > 0) + int(rank + 1 < world)
+                    )
                 if rank:
                     assert result is None
                     continue
@@ -50,6 +83,7 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
                 assert len({r["host_token"] for r in ranks}) == 1
                 assert all(r["device_token"] is None for r in ranks)
                 assert result["samples_ms"] == [max(r["samples_ms"][0] for r in ranks)]
+                assert result["reference_norm2"] == pytest.approx(1.0, abs=1e-5)
                 assert result["canonical_ok"]
                 assert result["canonical_center"] == (
                     case.wires // 2 if inward else case.wires - 1

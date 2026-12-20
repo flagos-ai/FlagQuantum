@@ -128,6 +128,13 @@ def main() -> None:
         gathered = gather_mps_for_validation(result)
         if rank == 0:
             assert gathered is not None
+            assert result.bond_dimensions == tuple(
+                t.shape[-1] for t in gathered.tensors[:-1]
+            )
+            assert result.rank_tensor_bytes == tuple(
+                sum(gathered.tensors[q].nbytes for q in sites)
+                for sites in result.shard_state.ownership
+            )
             expected = run_mps(circuit, max_bond=8)
             torch.testing.assert_close(
                 gathered.to_statevector(),

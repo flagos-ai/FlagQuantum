@@ -15,6 +15,7 @@ from benchmarks.mps_forward_parity import (
     flatten,
     gates_for,
     qualifies,
+    requires_unit_fidelity,
     summary,
 )
 from flagquantum.simulation.mps import run_mps
@@ -177,3 +178,14 @@ def test_capped_remote_matches_explicit_center_route(
     torch.testing.assert_close(
         results[0].to_statevector(), results[1].to_statevector(), atol=1e-10, rtol=1e-10
     )
+
+
+@pytest.mark.parametrize("depth", [9, 10])
+def test_cx_representability_requires_independent_accuracy(depth):
+    case = Case("brickwork", 4096, depth, 32)
+    assert requires_unit_fidelity(case)
+    assert not requires_unit_fidelity(Case("brickwork", 4096, depth, 31))
+    assert not requires_unit_fidelity(Case("random", 4096, depth, 32))
+    # Two solvers can agree with each other and still lose normalization.
+    metrics = dict(norm2=1.00038, reference=0.999999996, strict=1.0)
+    assert not qualifies({"gesvd": metrics, "fq": metrics}, "fq", case)

@@ -311,17 +311,24 @@ def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
     )
 
 
+def requires_unit_fidelity(case: Case) -> bool:
+    """Require exact-state checks whenever the ideal circuit fits the cap."""
+    # Each cut in the alternating brickwork sees at most ceil(depth / 2)
+    # CX gates. Each has operator Schmidt rank two. A large enough cap
+    # guarantees representability, even if a solver still loses accuracy.
+    return (
+        case.family == "ghz"
+        or case.cap >= 2 ** (case.wires // 2)
+        or (case.family == "brickwork" and case.cap >= 2 ** ((case.depth + 1) // 2))
+    )
+
+
 def qualifies(checks: dict[str, dict[str, float]], name: str, case: Case) -> bool:
     if "gesvd" not in checks or name not in checks:
         return False
     base = checks["gesvd"]
     value = checks[name]
-    # Each disjoint nearest-neighbor layer can double the largest bond.
-    if (
-        case.cap >= 2 ** (case.wires // 2)
-        or case.family == "ghz"
-        or (case.family == "brickwork" and case.cap >= 2**case.depth)
-    ):
+    if requires_unit_fidelity(case):
         if any(
             abs(c["norm2"] - 1) > NORM_TOL or abs(c["reference"] - 1) > FIDELITY_TOL
             for c in (base, value)

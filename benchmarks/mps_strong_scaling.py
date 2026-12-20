@@ -21,6 +21,7 @@ from benchmarks.mps_forward_parity import (
     Gate,
     gates_for,
     qualifies,
+    requires_unit_fidelity,
 )
 from benchmarks.mps_sharded_forward import (
     make_circuit,
@@ -276,6 +277,14 @@ def _check(
         or (row["node_count"] > 1 and scopes["inter_node"]["sends"] == 0)
     ):
         raise ValueError("Invalid communication counters")
+    # Legacy reports omitted the independent norm. Never silently discard
+    # an invalid reference when that evidence is present.
+    if "reference_norm2" in row:
+        norm = row["reference_norm2"]
+        if not 0 < norm < math.inf or (
+            requires_unit_fidelity(case) and abs(norm - 1) > NORM_TOL
+        ):
+            raise ValueError("Invalid independent reference norm")
     score = row["fidelity_vs_untruncated"]
     if not parity_only and not (
         abs(row["norm2"] - baseline["norm2"]) <= NORM_TOL
@@ -295,7 +304,7 @@ def _check(
         and abs(row["fidelity_vs_local"] - 1) <= FIDELITY_TOL
         and 0 <= score <= 1 + FIDELITY_TOL
         and (
-            case.family != "ghz"
+            not requires_unit_fidelity(case)
             or (abs(score - 1) <= FIDELITY_TOL and abs(row["norm2"] - 1) <= NORM_TOL)
         )
     ):

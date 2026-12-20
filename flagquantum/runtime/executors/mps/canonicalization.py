@@ -97,12 +97,6 @@ def _right_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
     return messages, communicated, temporary
 
 
-def _local_mixed_residual(state: RankOwnedMPSState, center: int) -> float:
-    residual = local_mixed_canonical_residual(state.local_tensors, center)
-    dist.all_reduce(residual, op=dist.ReduceOp.MAX)
-    return float(residual.cpu())
-
-
 def canonicalize_rank_owned_mps(
     state: Any, *, center: int | None = None, inward: bool = False
 ) -> MPSCanonicalizationMetrics:
@@ -116,17 +110,23 @@ def canonicalize_rank_owned_mps(
     # there can immediately start the opposite sweep. Only the center
     # consumes both transfers, in deterministic left-then-right order.
     left_stop = target if inward else state.n_qubits - 1
-    for wire in range(left_stop):
+    # Include the incoming edge on either side of the local interval.
+    # Internal steps of other shards cannot affect this rank.
+    first, last = min(state.local_tensors), max(state.local_tensors)
+    for wire in range(max(0, first - 1), min(last + 1, left_stop)):
         messages, byte_count, temporary = _left_step(state, wire)
         local_messages += messages
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary)
-    for wire in range(state.n_qubits - 1, target, -1):
+    for wire in range(min(state.n_qubits - 1, last + 1), max(first - 1, target), -1):
         messages, byte_count, temporary = _right_step(state, wire)
         local_messages += messages
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary)
 
+    # Finished shards can check their isometries while downstream ranks
+    # consume the transfers. Keep the collective order identical on all ranks.
+    residual = local_mixed_canonical_residual(state.local_tensors, target)
     # Account for the metrics all-gather, norm broadcast and residual all-reduce.
     local_messages += 3
     local_bytes += 3 * torch.empty((), dtype=torch.int64).element_size()
@@ -155,9 +155,10 @@ def canonicalize_rank_owned_mps(
         norms = torch.empty(state.bsz, dtype=torch.float64, device=device)
     norms = norms.to(dtype=torch.float64)
     dist.broadcast(norms, src=center_owner)
+    dist.all_reduce(residual, op=dist.ReduceOp.MAX)
     return MPSCanonicalizationMetrics(
         center=target,
-        residual=_local_mixed_residual(state, target),
+        residual=float(residual.cpu()),
         state_norms=tuple(float(value) for value in norms.cpu()),
         messages_by_rank=tuple(int(row[0]) for row in table),
         bytes_by_rank=tuple(int(row[1]) for row in table),

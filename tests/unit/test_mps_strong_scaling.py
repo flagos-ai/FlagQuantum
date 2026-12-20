@@ -86,6 +86,7 @@ def _single() -> dict[str, Any]:
         "count",
         "replica",
         "norm",
+        "input_drift",
         "center",
         "schedule",
         "triton",
@@ -112,6 +113,8 @@ def test_scaling_rejects_unverified_records(bad: str) -> None:
         row["communication"]["boundary_tensor_transfers"] = 1
     elif bad == "replica":
         row["rank_ownership"][0]["sites"].append(0)
+    elif bad == "input_drift":
+        row["reference_norm2"] = 1.00023
     elif bad == "norm":
         row["norm2_delta"] = 1e-2
     elif bad == "center":

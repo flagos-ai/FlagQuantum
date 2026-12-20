@@ -33,7 +33,6 @@ from .compiled_layers import (
 )
 from .distribution import (
     apply_rank_boundary_gate,
-    global_mps_bond_dimensions,
     rebalance_mps_if_needed,
 )
 from .errors import (
@@ -117,6 +116,24 @@ def execute_torch_distributed_mps_forward(
     resolved_device = torch.device(device or "cpu")
     resolved_dtype = dtype or getattr(torch, ir.dtype)
     bsz = int(ir.metadata.get("batch_size", 1))
+    ownership = (
+        initial_mps_ownership(ir.n_wires, world_size)
+        if site_ownership is None
+        else validate_mps_ownership(site_ownership, ir.n_wires, world_size)
+    )
+    # In eager fixed-placement forward, validation can also select the local
+    # instruction stream. Preserve global indices for lookahead and buckets.
+    fixed_owners = (
+        {wire: owner for owner, sites in enumerate(ownership) for wire in sites}
+        if world_size > 1
+        and not compile_site_kernels
+        and not torch.is_grad_enabled()
+        and rebalance_threshold == float("inf")
+        and truncation_gradient_policy == "unsupported"
+        else None
+    )
+    local_indices: list[int] = []
+    remote_boundaries = 0
     for index, instruction in enumerate(ir.instructions):
         wires = tuple(int(wire) for wire in instruction.wires)
         if (
@@ -136,11 +153,13 @@ def execute_torch_distributed_mps_forward(
                 f"instruction {index}:{instruction.name} on wires {wires} is "
                 "not one-site or adjacent two-site; route it before MPS execution"
             )
-    ownership = (
-        initial_mps_ownership(ir.n_wires, world_size)
-        if site_ownership is None
-        else validate_mps_ownership(site_ownership, ir.n_wires, world_size)
-    )
+        if fixed_owners is not None:
+            first = fixed_owners[wires[0]]
+            last = fixed_owners[wires[-1]]
+            if rank == first or rank == last:
+                local_indices.append(index)
+            elif first != last:
+                remote_boundaries += 1
     # |0> is written as a device-side comparison rather than by assigning the
     # integer 1 into a slice: assigning a host scalar lifts one fresh device
     # scalar per owned site, which a profiler records as a host-to-device copy
@@ -188,7 +207,7 @@ def execute_torch_distributed_mps_forward(
     factorization_workspace_policy = (
         factorization_workspace_policy or FactorizationWorkspacePolicy()
     )
-    local_count = boundary_count = messages = byte_count = rebalances = 0
+    local_count = messages = byte_count = rebalances = 0
     rebalance_messages = rebalance_bytes = 0
     local_truncation_records: list[dict[str, Any]] = []
     history = [ownership]
@@ -213,15 +232,11 @@ def execute_torch_distributed_mps_forward(
         and _opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS")
     )
     combine_boundary = buckets and _opt_in_environment_flag("FQ_MPS_BOUNDARY_BUCKETS")
-    # Eager buckets require fixed ownership, so a remote-only instruction
-    # cannot migrate a site or end a compiled layer on this rank.
-    fixed_owners = (
-        {wire: owner for owner, sites in enumerate(ownership) for wire in sites}
-        if combine_boundary and world_size > 1
-        else None
-    )
+    boundary_count = remote_boundaries
     bucket_end = -1
-    for instruction_index, instruction in enumerate(ir.instructions):
+    indices = local_indices if fixed_owners is not None else range(len(ir.instructions))
+    for instruction_index in indices:
+        instruction = ir.instructions[instruction_index]
         if (
             compile_site_kernels
             and instruction.name in {"ry", "rxx", "ryy", "rzz"}
@@ -257,9 +272,6 @@ def execute_torch_distributed_mps_forward(
         wires = tuple(int(wire) for wire in instruction.wires)
         if fixed_owners is not None:
             owners = {fixed_owners[wire] for wire in wires}
-            if rank not in owners:
-                boundary_count += int(len(owners) == 2)
-                continue
         else:
             owners = {_owner(state.ownership, wire) for wire in wires}
         if (
@@ -363,7 +375,7 @@ def execute_torch_distributed_mps_forward(
             byte_count += event_bytes
             if record is not None:
                 local_truncation_records.append(record)
-        if len(wires) == 2:
+        if len(wires) == 2 and fixed_owners is None:
             rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
                 state, rebalance_threshold
             )
@@ -410,10 +422,21 @@ def execute_torch_distributed_mps_forward(
     canonicalization = canonicalize_rank_owned_mps(
         state, center=canonical_center, inward=inward_canonicalization
     )
-    bond_dimensions = global_mps_bond_dimensions(state)
-    gathered_records = all_gather_json(local_truncation_records)
+    # The final partition is ordered and contiguous, including after migration.
+    # Piggyback the shape and footprint integers on the mandatory error-budget
+    # exchange. This avoids one device scalar per global bond and two collectives.
+    owned = state.ownership[rank]
+    widths = [
+        int(state.local_tensors[wire].shape[3])
+        for wire in owned
+        if wire < state.n_qubits - 1
+    ]
+    footprint = sum(tensor_nbytes(tensor) for tensor in state.local_tensors.values())
+    reports = all_gather_json((widths, footprint, local_truncation_records))
+    bond_dimensions = tuple(width for dims, _, _ in reports for width in dims)
+    rank_tensor_bytes = tuple(size for _, size, _ in reports)
     truncation_records = tuple(
-        record for rank_records in gathered_records for record in rank_records
+        record for _, _, records in reports for record in records
     )
     truncation_error = sum(
         float(record["discarded_weight"]) for record in truncation_records
@@ -450,18 +473,6 @@ def execute_torch_distributed_mps_forward(
         raise RuntimeError(
             "exact truncation-gradient policy cannot describe a truncated forward"
         )
-    # The footprint is a host-known integer, so it is scaled onto the device
-    # rather than written into a device vector element by element: writing it
-    # would lift one fresh device scalar inside the region the caller may be
-    # timing, and the exchange below is the only interchange this accounting
-    # needs. The gathered vector is read back once, not once per rank.
-    footprint = sum(tensor_nbytes(tensor) for tensor in state.local_tensors.values())
-    local_bytes = torch.ones((), dtype=torch.int64, device=resolved_device) * footprint
-    gathered_bytes = [torch.zeros_like(local_bytes) for _ in range(world_size)]
-    dist.all_gather(gathered_bytes, local_bytes)
-    rank_tensor_bytes = tuple(
-        int(value) for value in torch.stack(gathered_bytes).tolist()
-    )
     return TorchDistributedMPSForwardResult(
         shard_state=state,
         local_gate_count=local_count,

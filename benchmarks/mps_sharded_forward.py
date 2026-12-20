@@ -35,6 +35,7 @@ from benchmarks.mps_forward_parity import (
     gates_for,
     inner,
     qualifies,
+    requires_unit_fidelity,
     run_cuquantum,
 )
 from flagquantum.runtime.executors.mps.forward import (
@@ -220,13 +221,15 @@ def peer_totals(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return totals
 
 
-def _reference_score(sites: Sites, ref: Sites | torch.Tensor, norm: float) -> float:
+def _reference_score(
+    sites: Sites, ref: Sites | torch.Tensor, norm: float, ref_norm: float
+) -> float:
+    denominator = norm * ref_norm
+    if not 0 < denominator < math.inf:
+        raise ValueError("Invalid reference or candidate norm")
     if isinstance(ref, torch.Tensor):
-        return float(
-            torch.vdot(ref, flatten(sites)).abs().square()
-            / (norm * torch.vdot(ref, ref).real)
-        )
-    return fidelity(sites, ref)
+        return float(torch.vdot(ref, flatten(sites)).abs().square() / denominator)
+    return abs(inner(sites, ref)) ** 2 / denominator
 
 
 def _cuquantum_check(
@@ -236,6 +239,7 @@ def _cuquantum_check(
     ref: Sites | torch.Tensor,
     norm: float,
     score: float,
+    ref_norm: float,
 ) -> dict[str, Any]:
     """Compare the gathered sharded state to strict cuTensorNet outside timing."""
     try:
@@ -250,7 +254,7 @@ def _cuquantum_check(
         metrics = {
             "gesvd": dict(
                 norm2=other_norm,
-                reference=_reference_score(other, ref, other_norm),
+                reference=_reference_score(other, ref, other_norm, ref_norm),
                 strict=1.0,
             ),
             "sharded": dict(
@@ -380,6 +384,10 @@ def measure(
             return None
         assert gathered is not None
         actual = [t[0] for t in gathered.tensors]
+        if tuple(t.shape[-1] for t in actual[:-1]) != result.bond_dimensions:
+            raise ValueError("Reported bond dimensions disagree with gathered tensors")
+        if tuple(row["bytes"] for row in rows) != result.rank_tensor_bytes:
+            raise ValueError("Reported shard sizes disagree with owned tensors")
         local = run_mps(source, device=device, max_bond=case.cap)
         baseline = [t[0] for t in local.tensors]
         overlap_score = fidelity(actual, baseline)
@@ -391,10 +399,17 @@ def measure(
             if case.wires <= 12
             else expanded(case.wires, original, device)
         )
-        score = _reference_score(actual, ref, norm)
-        local_score = _reference_score(baseline, ref, local_norm)
+        # Reuse the independent norm and expose input drift separately from
+        # loss introduced by the solver, especially on long unitary circuits.
+        ref_norm = (
+            float(torch.vdot(ref, ref).real)
+            if isinstance(ref, torch.Tensor)
+            else inner(ref, ref).real
+        )
+        score = _reference_score(actual, ref, norm, ref_norm)
+        local_score = _reference_score(baseline, ref, local_norm, ref_norm)
         comparison = (
-            _cuquantum_check(case, original, actual, ref, norm, score)
+            _cuquantum_check(case, original, actual, ref, norm, score, ref_norm)
             if check_cuquantum
             else None
         )
@@ -413,11 +428,7 @@ def measure(
         sends = sum(r["p2p"]["logical_tensor_count"] for r in rows)
         by_scope = peer_totals(rows)
         transport_ok = sends == transfers + state.world_size - 1
-        exact = (
-            case.family == "ghz"
-            or case.cap >= 2 ** (case.wires // 2)
-            or (case.family == "brickwork" and case.cap >= 2**case.depth)
-        )
+        exact = requires_unit_fidelity(case)
         passed = (
             (comparison is None or comparison["passed"])
             and ownership_ok
@@ -427,7 +438,11 @@ def measure(
             and norm_delta <= NORM_TOL
             and (
                 not exact
-                or (abs(score - 1) <= FIDELITY_TOL and abs(norm - 1) <= NORM_TOL)
+                or (
+                    abs(score - 1) <= FIDELITY_TOL
+                    and abs(norm - 1) <= NORM_TOL
+                    and abs(ref_norm - 1) <= NORM_TOL
+                )
             )
         )
         info = result.summary()
@@ -465,7 +480,7 @@ def measure(
             ownership_ok=ownership_ok,
             transport_ok=transport_ok,
             memory=dict(
-                tensor_bytes_by_rank=result.rank_tensor_bytes,
+                tensor_bytes_by_rank=list(result.rank_tensor_bytes),
                 torch_peak_allocated_bytes_by_rank=[
                     r["peak_allocated_bytes"] for r in rows
                 ],
@@ -488,6 +503,7 @@ def measure(
             cuquantum_mps=comparison,
             fidelity_vs_local=overlap_score,
             norm2=norm,
+            reference_norm2=ref_norm,
             local_norm2=local_norm,
             local_fidelity_vs_untruncated=local_score,
             norm2_delta=norm_delta,
