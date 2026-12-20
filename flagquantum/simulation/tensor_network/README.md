@@ -453,15 +453,21 @@ Packing alone can exceed Python scoring time. No automatic crossover is assumed.
 
 ## Experimental device-generated multistart search
 
-For small binary networks, generate and rank the candidate paths on CUDA.
+For binary networks, generate and rank the candidate paths on CUDA.
 
 ```python
 steps = plan.device_multistart_path(device=torch.device("cuda:0"), repeats=128, seed=0)
 ```
 
-This requires PyTorch with CUDA and Triton. It accepts 1 to 32 nodes and up
-to 56 distinct labels of dimension one or two, with no repeated label within
-a node. These bounds limit the dense pair table and keep all sums in int64.
+This requires PyTorch with CUDA and Triton. It accepts 1 to 128 nodes and up
+to 256 distinct labels of dimension one or two, with no repeated label within
+a node. Above 32 nodes, search tracks pairs sharing a dimension-two label.
+It remaps endpoints after each contraction, masks loops and duplicates,
+and switches to all pairs when that table is smaller or only outer products
+remain. Trial batches shrink with the pair table and label count. At 64
+nodes and above the baseline uses the host treewidth heuristic.
+If any selected step exceeds the conservative int64 sum bound, the call
+raises `OverflowError`. Use Python scoring for larger metrics.
 The search transfers network membership once, uses a private device generator
 and ranks the greedy baseline plus the requested trials. Each random step
 samples the best four eligible pairs with the same squared-uniform bias as
@@ -469,7 +475,11 @@ the host. Python and CUDA random streams differ, so winners can differ.
 Only the winning pair indices and score return to the host, where replay
 builds ordinary contraction steps and checks the score.
 
-The CUDA benchmark above also compares complete searches on a 3 by 4 grid,
+The CUDA benchmark above also compares complete searches on 3 by 4 and 8 by 8 grids,
 including candidate generation and host replay. It alternates execution
 order after warmup, reports both winners' scores and excludes tensor execution.
 Both variants use Triton scoring and bypass the multistart result cache.
+On the larger grid it also checks every sparse pair and metric against
+dense generation with identical draws and reports synchronized generation
+times and incremental peak PyTorch allocations. These exclude setup and
+the final reduction.

@@ -81,13 +81,94 @@ def test_device_search_limits() -> None:
         _incidence([_node((1, 1), "a")], (), cpu)
     with pytest.raises(ValueError, match="known outputs"):
         _incidence([_node((1,), "a")], (2,), cpu)
-    with pytest.raises(ValueError, match="32 nodes"):
-        _incidence([_node((1,), "a")] * 33, (), cpu)
+    with pytest.raises(ValueError, match="128 nodes"):
+        _incidence([_node((1,), "a")] * 129, (), cpu)
     with pytest.raises(ValueError, match="dimension"):
         _incidence([TensorNetworkNode(torch.empty(3), (1,))], (), cpu)
-    with pytest.raises(ValueError, match="56 labels"):
-        _incidence([_node(tuple(range(57)), "a")], (), cpu)
+    with pytest.raises(ValueError, match="256 labels"):
+        _incidence(
+            [_node(tuple(range(i, i + 3)), str(i)) for i in range(0, 257, 3)], (), cpu
+        )
     with pytest.raises(ValueError, match="invalid replay"):
         _contract_nodes_greedy(
             [_node((1,), "a")] * 2, (), dry_run=True, replay_pairs=[(1, 1)]
         )
+
+
+@pytest.mark.parametrize("count", [33, 64, 128])
+def test_sparse_chain_matches_scalar_search(count: int) -> None:
+    from flagquantum.simulation.tensor_network.device_search import _sparse_edges
+
+    cpu = torch.device("cpu")
+    nodes = tuple(_node((i + 1, i + 2), str(i)) for i in range(count))
+    outputs = (1, count + 1)
+    edges, components = _sparse_edges(nodes, cpu)
+    assert edges.shape == (count - 1, 2)
+    assert components == 1
+    rng = random.Random(25)
+    draws = torch.tensor(
+        [[0.0] * (count - 1), [rng.random() for _ in range(count - 1)]],
+        dtype=torch.float64,
+    )
+    pairs, metrics = _generate(
+        _incidence(nodes, outputs, cpu),
+        draws,
+        graph=(edges, components),
+        treewidth_first=count >= 64,
+    )
+    expected = [
+        _contract_nodes_greedy(
+            nodes,
+            outputs,
+            dry_run=True,
+            objective="treewidth" if count >= 64 else "quality",
+        )[1],
+        _contract_nodes_greedy(
+            nodes,
+            outputs,
+            dry_run=True,
+            objective="quality",
+            random_state=random.Random(25),
+            random_pool_size=4,
+        )[1],
+    ]
+    assert torch.equal(metrics, _pack_path_metrics(expected).long())
+    for path, indices in zip(expected, pairs.tolist(), strict=True):
+        assert (
+            path
+            == _contract_nodes_greedy(
+                nodes, outputs, dry_run=True, replay_pairs=indices
+            )[1]
+        )
+
+
+def test_sparse_hyperedges_and_disconnected_outer_products() -> None:
+    from flagquantum.simulation.tensor_network.device_search import _sparse_edges
+
+    cpu = torch.device("cpu")
+    # Two chains and an isolated scalar. Multiple bonds coalesce after merging.
+    nodes = tuple(
+        _node((i, i + 1, 100 + i // 3, 200 + i // 3), str(i))
+        for i in range(1, 39)
+        if i != 20
+    ) + (
+        _node((), "scalar"),
+    )
+    network = _incidence(nodes, (1, 39, 101), cpu)
+    graph = _sparse_edges(nodes, cpu)
+    draws = torch.rand(
+        (6, len(nodes) - 1),
+        generator=torch.Generator().manual_seed(17),
+        dtype=torch.float64,
+    )
+    dense = _generate(network, draws)
+    sparse = _generate(network, draws, graph=graph)
+    assert graph[1] == 3
+    assert all(torch.equal(a, b) for a, b in zip(dense, sparse, strict=True))
+
+
+def test_unsafe_exponent_is_flagged_before_shifting() -> None:
+    nodes = (_node(tuple(range(1, 34)), "l"), _node(tuple(range(34, 65)), "r"))
+    network = _incidence(nodes, (), torch.device("cpu"))
+    _, metrics = _generate(network, torch.zeros(1, 1))
+    assert metrics.tolist() == [[[1], [0]]]

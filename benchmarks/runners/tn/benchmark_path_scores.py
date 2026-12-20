@@ -11,12 +11,18 @@ from typing import Any
 
 import torch
 
+from flagquantum.simulation.tensor_network.device_search import (
+    _generate,
+    _incidence,
+    _sparse_edges,
+)
 from flagquantum.simulation.tensor_network.models import (
     PairContractionStep,
     TensorNetworkContractionPlan,
     TensorNetworkNode,
 )
 from flagquantum.simulation.tensor_network.path_search import (
+    _contract_nodes_greedy,
     _pack_path_metrics,
     _path_score,
     _triton_path_scores,
@@ -50,17 +56,21 @@ def main() -> None:
     widths = (args.cost_bits,) if args.cost_bits else (30, 40)
     reports = [_benchmark(args, bits) for bits in widths]
     if args.cuda:
-        reports.append(_search_benchmark(min(7, args.repeats)))
+        reports.append(_search_benchmark(min(7, args.repeats), 3, 4, 128))
+        reports.append(_search_benchmark(min(3, args.repeats), 8, 8, 32))
     print(json.dumps(reports, indent=2))
 
 
-def _search_benchmark(samples: int) -> dict[str, Any]:
-    """Compare uncached host-generated and device-generated trials on a 3x4 grid."""
-    terms: list[list[int]] = [[] for _ in range(12)]
+def _search_benchmark(
+    samples: int, height: int, width: int, repeats: int
+) -> dict[str, Any]:
+    """Compare uncached host-generated and device-generated trials on a binary grid."""
+    count = height * width
+    terms: list[list[int]] = [[] for _ in range(count)]
     label = 0
-    for i in range(12):
-        for j in (i + 1, i + 4):
-            if j >= 12 or (j == i + 1 and j % 4 == 0):
+    for i in range(count):
+        for j in (i + 1, i + width):
+            if j >= count or (j == i + 1 and j % width == 0):
                 continue
             terms[i].append(label)
             terms[j].append(label)
@@ -71,17 +81,24 @@ def _search_benchmark(samples: int) -> dict[str, Any]:
         )
         for i, term in enumerate(terms)
     )
-    plan = TensorNetworkContractionPlan(12, 1, nodes, (), ())
+    plan = TensorNetworkContractionPlan(count, 1, nodes, (), ())
     device = torch.device("cuda")
 
     def host() -> tuple[PairContractionStep, ...]:
-        return plan.quality_multistart_path(repeats=128, triton_device=device)
+        return plan.quality_multistart_path(repeats=repeats, triton_device=device)
 
     def generated() -> tuple[PairContractionStep, ...]:
-        return plan.device_multistart_path(repeats=128, device=device)
+        return plan.device_multistart_path(repeats=repeats, device=device)
 
-    host_score, device_score = _path_score(host()), _path_score(generated())
-    if device_score > _path_score(plan.quality_greedy_path()):
+    host_score = _path_score(host())
+    torch.cuda.reset_peak_memory_stats()
+    initial = torch.cuda.memory_allocated()
+    device_score = _path_score(generated())
+    peak_bytes = torch.cuda.max_memory_allocated() - initial
+    _, baseline = _contract_nodes_greedy(
+        nodes, (), dry_run=True, objective="treewidth" if count >= 64 else "quality"
+    )
+    if device_score > _path_score(baseline):
         raise RuntimeError("device search lost the greedy baseline")
     times: dict[str, list[float]] = {"host_generated": [], "device_generated": []}
     for i in range(samples):
@@ -93,14 +110,69 @@ def _search_benchmark(samples: int) -> dict[str, Any]:
                 (time.perf_counter_ns() - start) / 1e6
             )
     return dict(
-        network="3x4 binary grid",
-        trials=129,
+        network=f"{height}x{width} binary grid",
+        generation_comparison=(
+            _compare_generation(nodes, repeats, samples, device) if count > 32 else None
+        ),
+        device_search_peak_allocated_bytes=peak_bytes,
+        initial_connected_pairs=label,
+        initial_all_pairs=count * (count - 1) // 2,
+        trials=repeats + 1,
         samples=samples,
         host_score=host_score,
         device_score=device_score,
         search_median_ms={
             name: statistics.median(values) for name, values in times.items()
         },
+    )
+
+
+def _compare_generation(
+    nodes: tuple[TensorNetworkNode, ...],
+    repeats: int,
+    samples: int,
+    device: torch.device,
+) -> dict[str, Any]:
+    """Use identical draws for dense and sparse generation, excluding setup."""
+    network = _incidence(nodes, (), device)
+    edges = _sparse_edges(nodes, device)
+    draws = torch.rand(
+        (repeats + 1, len(nodes) - 1),
+        generator=torch.Generator(device=device).manual_seed(0),
+        device=device,
+        dtype=torch.float64,
+    )
+    draws[0].zero_()
+
+    def generate(sparse: bool) -> tuple[torch.Tensor, torch.Tensor]:
+        return _generate(
+            network,
+            draws,
+            graph=edges if sparse else None,
+            treewidth_first=len(nodes) >= 64,
+        )
+
+    if not all(
+        torch.equal(x, y) for x, y in zip(generate(False), generate(True), strict=True)
+    ):
+        raise RuntimeError("sparse candidates differ from dense reference")
+    times: dict[str, list[float]] = {"dense": [], "sparse": []}
+    peaks: dict[str, int] = {}
+    for i in range(samples):
+        for name in (("dense", "sparse") if i % 2 == 0 else ("sparse", "dense")):
+            torch.cuda.synchronize()
+            torch.cuda.reset_peak_memory_stats()
+            initial = torch.cuda.memory_allocated()
+            start = time.perf_counter_ns()
+            generate(name == "sparse")
+            torch.cuda.synchronize()
+            times[name].append((time.perf_counter_ns() - start) / 1e6)
+            peaks[name] = max(
+                peaks.get(name, 0), torch.cuda.max_memory_allocated() - initial
+            )
+    return dict(
+        median_ms={name: statistics.median(values) for name, values in times.items()},
+        peak_allocated_bytes=peaks,
     )
 
 

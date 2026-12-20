@@ -94,3 +94,29 @@ def test_device_search_crosses_batch_boundary_and_matches_draws() -> None:
         nodes, plan.output_labels, dry_run=True, replay_pairs=replay
     )[1]
     assert plan.device_multistart_path(device=device, repeats=131, seed=17) == expected
+
+
+def test_sparse_cuda_chain_replays_all_128_nodes() -> None:
+    nodes = tuple(
+        TensorNetworkNode(torch.empty(2, 2, device="meta"), (i, i + 1), str(i))
+        for i in range(128)
+    )
+    plan = TensorNetworkContractionPlan(129, 1, nodes, (0, 128), ())
+    steps = plan.device_multistart_path(device=torch.device("cuda"), repeats=8, seed=39)
+    assert len(steps) == 127
+    assert set(steps[-1].output_labels) == {0, 128}
+    assert all(
+        step.estimated_cost == 8 and step.intermediate_size == 4 for step in steps
+    )
+
+
+def test_device_search_rejects_unsafe_metric() -> None:
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.empty((2,) * 32, device="meta"), tuple(range(i, i + 32)), str(i)
+        )
+        for i in (0, 32)
+    )
+    plan = TensorNetworkContractionPlan(64, 1, nodes, (), ())
+    with pytest.raises(OverflowError, match="unsafe device"):
+        plan.device_multistart_path(device=torch.device("cuda"), repeats=1)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import combinations
 
 import torch
 
@@ -14,11 +15,11 @@ def _incidence(
     nodes: Sequence[TensorNetworkNode], outputs: Sequence[int], device: torch.device
 ) -> torch.Tensor:
     """Encode node membership, protected labels and nontrivial dimensions once."""
-    if not 1 <= len(nodes) <= 32:
-        raise ValueError("device search requires 1 to 32 nodes")
+    if not 1 <= len(nodes) <= 128:
+        raise ValueError("device search requires 1 to 128 nodes")
     dims = _label_dims(nodes)
-    if len(dims) > 56 or any(dim not in (1, 2) for dim in dims.values()):
-        raise ValueError("device search supports up to 56 labels of dimension 1 or 2")
+    if len(dims) > 256 or any(dim not in (1, 2) for dim in dims.values()):
+        raise ValueError("device search supports up to 256 labels of dimension 1 or 2")
     if any(len(set(node.labels)) != len(node.labels) for node in nodes):
         raise ValueError("device search requires distinct labels within each node")
     if len(set(outputs)) != len(outputs) or not set(outputs).issubset(dims):
@@ -29,8 +30,53 @@ def _incidence(
     return torch.tensor(rows, dtype=torch.bool, device=device)
 
 
+def _sparse_edges(
+    nodes: Sequence[TensorNetworkNode], device: torch.device
+) -> tuple[torch.Tensor, int]:
+    """Build the simple graph of pairs sharing a dimension-two label."""
+    owners: dict[int, list[int]] = {}
+    for i, node in enumerate(nodes):
+        for label, dim in zip(node.labels, node.tensor.shape, strict=True):
+            if dim == 2:
+                owners.setdefault(label, []).append(i)
+    edges = sorted(
+        {edge for group in owners.values() for edge in combinations(group, 2)}
+    )
+    # Every connected contraction removes one node without changing the
+    # component count. This predicts the outer-product phase without a GPU sync.
+    components = list(range(len(nodes)))
+    for i, j in edges:
+        a, b = components[i], components[j]
+        if a != b:
+            components = [a if c == b else c for c in components]
+    endpoints = torch.tensor(edges, device=device, dtype=torch.int64).reshape(-1, 2)
+    return endpoints, len(set(components))
+
+
+def _remap_edges(
+    left: torch.Tensor, right: torch.Tensor, i: torch.Tensor, j: torch.Tensor, n: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Compact endpoints, mapping both contracted nodes to the appended node."""
+
+    def remap(x: torch.Tensor) -> torch.Tensor:
+        return torch.where(
+            (x == i) | (x == j), n - 2, x - (x > i).long() - (x > j).long()
+        )
+
+    a, b = remap(left), remap(right)
+    # The selected edge becomes a loop, so at least one slot can be dropped.
+    # Keep other loops as zero padding and mask duplicate keys on the next step.
+    codes = torch.minimum(a, b) * n + torch.maximum(a, b)
+    codes = codes.masked_fill(a == b, 0).sort(1).values[:, 1:]
+    return codes // n, codes % n
+
+
 def _generate(
-    network: torch.Tensor, draws: torch.Tensor
+    network: torch.Tensor,
+    draws: torch.Tensor,
+    *,
+    graph: tuple[torch.Tensor, int] | None = None,
+    treewidth_first: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Generate dynamic pairs and [size, cost] rows without host synchronization."""
     device = network.device
@@ -39,11 +85,26 @@ def _generate(
     protected, binary = network[-2:].unbind()
     pairs = torch.empty((batch, steps, 2), device=device, dtype=torch.int64)
     metrics = torch.empty((batch, 2, steps), device=device, dtype=torch.int64)
+    edges = None
+    components = 0
+    if graph is not None:
+        endpoints, components = graph
+        edges = (endpoints[:, 0].expand(batch, -1), endpoints[:, 1].expand(batch, -1))
     for step in range(steps):
         n = steps + 1 - step
-        left, right = torch.triu_indices(n, n, offset=1, device=device)
-        a = live.index_select(1, left)
-        b = live.index_select(1, right)
+        if edges is not None and (
+            n == components or edges[0].size(1) >= n * (n - 1) // 2
+        ):
+            edges = None
+        if edges is None:
+            x, y = torch.triu_indices(n, n, offset=1, device=device)
+            a = live.index_select(1, x)
+            b = live.index_select(1, y)
+            left, right = x.expand(batch, -1), y.expand(batch, -1)
+        else:
+            left, right = edges
+            a = live.gather(1, left.unsqueeze(2).expand(-1, -1, live.size(2)))
+            b = live.gather(1, right.unsqueeze(2).expand(-1, -1, live.size(2)))
         union = a | b
         shared = a & b
         counts = live.sum(1, keepdim=True)
@@ -51,28 +112,38 @@ def _generate(
         result = union & (protected | (counts > 2) | ((counts == 2) & ~shared))
         common = (shared & binary).sum(2)
         connected = common > 0
+        if edges is not None:
+            connected &= left != right
+            connected[:, 1:] &= (left[:, 1:] != left[:, :-1]) | (
+                right[:, 1:] != right[:, :-1]
+            )
         degree = connected.sum(1)
         size = (result & binary).sum(2)
         cost = (union & binary).sum(2)
         eliminated = (union & ~result).sum(2)
 
-        # Base 64 fits every label count. The final pair index breaks ties
-        # identically to the host's lexicographic (left, right) ordering.
-        key = (~connected).long() * 64 - eliminated
-        key = ((key * 64 + size) * 64 + cost) * 64 - common
-        key = key * (n * n) + left * n + right
-        pool = min(4, left.numel())
+        # Base 257 covers counts up to 256. Pair order breaks ties.
+        key = (-eliminated * 257 + size) * 257 + cost
+        if treewidth_first:
+            key[0] = (size[0] * 257 + cost[0]) * 257 - eliminated[0]
+        key = (key * 257 - common) * (n * n) + left * n + right
+        key.masked_fill_(
+            (degree[:, None] > 0) & ~connected, torch.iinfo(torch.int64).max
+        )
+        pool = min(4, left.size(1))
         best = key.topk(pool, largest=False, sorted=True).indices
         choices = torch.where(degree == 0, pool, degree.clamp_max(pool))
         rank = (draws[:, step].square() * choices).long().unsqueeze(1)
         index = best.gather(1, rank)
-        i = left.gather(0, index.flatten())
-        j = right.gather(0, index.flatten())
+        i = left.gather(1, index).flatten()
+        j = right.gather(1, index).flatten()
         pairs[:, step, 0] = i
         pairs[:, step, 1] = j
-        metrics[:, 0, step] = 1 << size.gather(1, index).flatten()
-        metrics[:, 1, step] = 1 << cost.gather(1, index).flatten()
+        metrics[:, 0, step] = size.gather(1, index).flatten()
+        metrics[:, 1, step] = cost.gather(1, index).flatten()
         if n > 2:
+            if edges is not None:
+                edges = _remap_edges(left, right, i[:, None], j[:, None], n)
             # Compact the surviving nodes in their original order, then append
             # the new node. Avoid boolean indexing with a data-dependent shape.
             keep = torch.arange(n - 2, device=device).expand(batch, -1)
@@ -81,7 +152,10 @@ def _generate(
             survivors = live.gather(1, keep.unsqueeze(2).expand(-1, -1, live.size(2)))
             merged = result.gather(1, index.unsqueeze(2).expand(-1, -1, live.size(2)))
             live = torch.cat((survivors, merged), dim=1)
-    return pairs, metrics
+    # Convert only selected log2 metrics. Zero flags an unsafe exponent
+    # without ever shifting out of range or overflowing a later reduction.
+    limit = (((1 << 63) - 1) // max(1, steps)).bit_length() - 1
+    return pairs, torch.where(metrics <= limit, 1 << metrics.clamp_max(limit), 0)
 
 
 def _winner(scores: torch.Tensor) -> torch.Tensor:
@@ -113,17 +187,28 @@ def device_multistart_path(
     if len(nodes) == 1:
         return ()
     rng = torch.Generator(device=device).manual_seed(seed)
+    graph = _sparse_edges(nodes, device) if len(nodes) > 32 else None
+    batch_size = 128
+    if graph is not None:
+        endpoints, components = graph
+        slots = max(len(nodes), endpoints.size(0), components * (components - 1) // 2)
+        # Budget about four million pair-label entries per temporary.
+        batch_size = max(1, min(128, (1 << 22) // (slots * max(1, network.size(1)))))
     winners = []
-    for start in range(0, repeats, 128):
+    unsafe = torch.zeros((), dtype=torch.bool, device=device)
+    for start in range(0, repeats, batch_size):
         draws = torch.rand(
-            (min(128, repeats - start), len(nodes) - 1),
+            (min(batch_size, repeats - start), len(nodes) - 1),
             device=device,
             generator=rng,
             dtype=torch.float64,
         )
         if start == 0:
             draws = torch.cat((torch.zeros_like(draws[:1]), draws))
-        pairs, metrics = _generate(network, draws)
+        pairs, metrics = _generate(
+            network, draws, graph=graph, treewidth_first=start == 0 and len(nodes) >= 64
+        )
+        unsafe |= (metrics == 0).any()
         scores = reduce_paths(metrics)
         index = _winner(scores)
         winners.append(
@@ -136,7 +221,10 @@ def device_multistart_path(
             )
         )
     finalists = torch.cat(winners)
-    row = finalists.index_select(0, _winner(finalists[:, :3]))[0].tolist()
+    winner = finalists.index_select(0, _winner(finalists[:, :3]))[0]
+    overflow, *row = torch.cat((unsafe.long().reshape(1), winner)).tolist()
+    if overflow:
+        raise OverflowError("unsafe device path metrics, use Python scoring")
     replay = list(zip(row[3::2], row[4::2], strict=True))
     _, steps = _contract_nodes_greedy(nodes, outputs, dry_run=True, replay_pairs=replay)
     if list(_path_score(steps)) != row[:3]:

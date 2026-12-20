@@ -249,7 +249,7 @@ class _TensorNetworkPathPlan:
     def device_multistart_path(
         self, *, device: torch.device, repeats: int = 128, seed: int = 0
     ) -> tuple[PairContractionStep, ...]:
-        """Search small binary networks with device-native random trials.
+        """Search binary networks of up to 128 nodes with device-native random trials.
 
         Requires CUDA and Triton. The device RNG differs from Python's RNG.
         Only the selected path is reconstructed as host step records.
