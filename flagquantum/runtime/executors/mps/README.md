@@ -385,3 +385,16 @@ runs during external capture, inference mode, gradient recording or
 local non-sharded execution. The option trades additional GPU memory
 for fewer launches from Python. Measure peak memory in a fresh process
 when comparing with an uncached configuration.
+
+### Small contractions on fixed shards
+
+With shard buckets enabled, the forward executor broadcasts each
+one-site gate across the left bond. A group of disjoint sites has one
+gate per site, with a separate axis for the bond. For ascending adjacent
+pairs the cataloged Triton contraction still takes precedence when all
+bond dimensions are at least 16 and the implementation matches.
+Otherwise the small balanced shard path contracts the middle bond with
+a batched matrix multiply, then applies the gate to the two physical
+indices in wire order. This also handles rectangular ends of the chain.
+The split, cap, numerical checks and boundary exchange are unchanged.
+Reversed pairs retain their existing physical-axis permutations.

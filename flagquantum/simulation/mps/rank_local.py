@@ -38,6 +38,24 @@ def apply_one_mps_tensor(tensor: torch.Tensor, matrix: torch.Tensor) -> torch.Te
     return torch.einsum("bpq,blqr->blpr", matrix, tensor)
 
 
+def _apply_shard_gate(sites: torch.Tensor, gate: torch.Tensor) -> torch.Tensor:
+    """Apply one operator per shard sample, broadcasting over the left bond."""
+    return (gate.unsqueeze(1) if gate.ndim == 3 else gate) @ sites
+
+
+def _contract_shard_pair(
+    left: torch.Tensor, right: torch.Tensor, gate: torch.Tensor
+) -> torch.Tensor:
+    """Contract the middle bond before combining both physical indices."""
+    batch, rows, _, middle = left.shape
+    cols = right.shape[-1]
+    theta = torch.bmm(
+        left.reshape(batch, 2 * rows, middle),
+        right.reshape(batch, middle, 2 * cols),
+    )
+    return _apply_shard_gate(theta.reshape(batch, rows, 4, cols), gate)
+
+
 def _apply_rank_bucket(
     instructions: Sequence[Instruction],
     sites: Sequence[tuple[torch.Tensor, ...]],
@@ -60,7 +78,7 @@ def _apply_rank_bucket(
         ]
     )
     if len(sites[0]) == 1:
-        return tuple((site,) for site in apply_one_mps_tensor(left, gates).split(1))
+        return tuple((site,) for site in _apply_shard_gate(left, gates).split(1))
     right = torch.cat([pair[1] for pair in sites])
     count, rows, _, bond = left.shape
     cols = right.shape[-1]
@@ -70,10 +88,7 @@ def _apply_rank_bucket(
     ):
         matrix = _apply_cataloged_mps_two_site(left, gates, right, implementation=impl)
     else:
-        theta = torch.einsum("blsm,bmtr->blstr", left, right).reshape(
-            count, rows, 4, cols
-        )
-        matrix = torch.einsum("bij,bljr->blir", gates, theta)
+        matrix = _contract_shard_pair(left, right, gates)
     return _split_pair_matrix_bucket(
         matrix.reshape(count, 1, 2 * rows, 2 * cols),
         left_dim=rows,
@@ -112,13 +127,20 @@ def apply_two_mps_tensors_with_info(
             sharded
             and not reverse
             and matrix.shape in ((4, 4), (1, 4, 4))
-            and min(left.shape[1], left.shape[3], right.shape[3]) >= 16
             and max(left.shape[1], left.shape[3], right.shape[3]) <= 64
-            and (impl := _mps_two_site_implementation(left, matrix, right)) is not None
         ):
-            pair = _apply_cataloged_mps_two_site(
-                left, matrix, right, implementation=impl
-            )
+            if (
+                min(left.shape[1], left.shape[3], right.shape[3]) >= 16
+                and (impl := _mps_two_site_implementation(left, matrix, right))
+                is not None
+            ):
+                pair = _apply_cataloged_mps_two_site(
+                    left, matrix, right, implementation=impl
+                )
+            else:
+                pair = _contract_shard_pair(left, right, matrix).reshape(
+                    1, 2 * left.shape[1], 2 * right.shape[3]
+                )
             return _split_pair_matrix(
                 pair,
                 left_dim=left.shape[1],
@@ -177,6 +199,7 @@ def apply_rank_local_mps_instruction(
     device: torch.device | str,
     dtype: torch.dtype,
     balanced: bool = False,
+    shard_one_site: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], MpsSplitInfo | None]:
     """Apply one already-routed instruction to its rank-local site tensors."""
 
@@ -191,6 +214,8 @@ def apply_rank_local_mps_instruction(
         dtype=dtype,
     )
     if len(tensors) == 1:
+        if shard_one_site and tensors[0].is_cuda and not torch.is_grad_enabled():
+            return (_apply_shard_gate(tensors[0], matrix),), None
         return (apply_one_mps_tensor(tensors[0], matrix),), None
     if len(tensors) == 2:
         left, right, split_info = apply_two_mps_tensors_with_info(

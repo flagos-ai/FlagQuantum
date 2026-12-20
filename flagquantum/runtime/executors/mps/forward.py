@@ -403,6 +403,7 @@ def execute_torch_distributed_mps_forward(
                         bsz=bsz,
                         device=resolved_device,
                         dtype=resolved_dtype,
+                        shard_one_site=buckets,
                     )
                 state.local_tensors[wires[0]] = outputs[0]
                 local_count += 1
