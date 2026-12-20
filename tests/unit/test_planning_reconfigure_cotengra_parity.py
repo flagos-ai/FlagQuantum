@@ -2265,7 +2265,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             native_auto.optimal_cutoff,
             reference_auto.optimal_cutoff,
         )
-        self.assertEqual(native_auto.kwargs["optlib"], "random")
+        self.assertEqual(native_auto.kwargs["optlib"], reference_auto.kwargs["optlib"])
         self.assertEqual(native_auto.kwargs["methods"], ("random-greedy",))
         self.assertEqual(native_auto.kwargs["max_repeats"], 128)
         self.assertEqual(native_auto.kwargs["max_time"], "rate:1e9")

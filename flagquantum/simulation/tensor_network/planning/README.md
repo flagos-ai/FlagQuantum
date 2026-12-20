@@ -262,3 +262,13 @@ The optional optlibs `optuna`, `cmaes`, `nevergrad` and `skopt` load the
 corresponding library only on sampler setup. For `skopt` the distribution is
 `scikit-optimize`. Pass library-specific options in `optlib_opts`. The Optuna
 adapter preserves the application's logging level.
+
+## Hyper search defaults
+
+`HyperOptimizer()` pairs greedy with KaHyPar when available, otherwise
+labels. Default sampling selects Optuna, CMA-ES or Subplex in that order.
+The lower-overhead AutoOptimizer chooses CMA-ES, Nevergrad or SS-ES.
+With all refinement options left on auto, exact search applies subtree
+reconfiguration. Specifying one stage disables the other automatic stages.
+For reproducible baselines select the sampler, methods and seeds explicitly.
+Progress and tabular reports use optional tqdm and pandas respectively.

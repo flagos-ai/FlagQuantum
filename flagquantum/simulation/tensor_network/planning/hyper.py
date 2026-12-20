@@ -19,7 +19,7 @@ import random
 import re
 import time
 import warnings
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Generator, Hashable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from importlib.util import find_spec
 from typing import Any
@@ -28,6 +28,12 @@ from .compressed_tree import ContractionTreeCompressed
 from .cost import Objective, get_score_fn
 from .greedy import optimize_greedy
 from .hyper_cmaes import CMAESOptLib as CMAESOptLib
+from .hyper_defaults import (
+    TrialTables,
+    get_default_hq_methods,
+    get_default_optlib,
+    progress_description,
+)
 from .hyper_es import ESOptLib as ESOptLib
 from .hyper_neldermead import NelderMeadOptLib as NelderMeadOptLib
 from .hyper_nevergrad import NevergradOptLib as NevergradOptLib
@@ -58,11 +64,11 @@ BadTrial = BadTrialError
 
 
 def sample_bool(rng: Any) -> bool:
-    return rng.choice([False, True])
+    return bool(rng.choice([False, True]))
 
 
 def sample_int(rng: Any, low: int, high: int) -> int:
-    return rng.randint(low, high)
+    return int(rng.randint(low, high))
 
 
 def sample_option(rng: Any, options: Sequence[Any]) -> Any:
@@ -70,11 +76,11 @@ def sample_option(rng: Any, options: Sequence[Any]) -> Any:
 
 
 def sample_uniform(rng: Any, low: float, high: float) -> float:
-    return rng.uniform(low, high)
+    return float(rng.uniform(low, high))
 
 
 def sample_loguniform(rng: Any, low: float, high: float) -> float:
-    return 2 ** rng.uniform(math.log2(low), math.log2(high))
+    return float(2 ** rng.uniform(math.log2(low), math.log2(high)))
 
 
 class RandomSpace:
@@ -233,6 +239,7 @@ class RandomSampler:
         seed: int | random.Random | None = None,
     ) -> None:
         self.rng = _get_rng(seed)
+        self._rspaces: dict[str, RandomSpace | LHSRandomSpace]
         self._rmethods = tuple(methods)
         if n_samples is not None and n_samples > 0:
             self._rspaces = {
@@ -399,7 +406,7 @@ class TrialSetObjective:
         self.objective = objective
 
     def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        trial = self.trial_fn(*args, **kwargs)
+        trial: dict[str, Any] = self.trial_fn(*args, **kwargs)
         tree = trial["tree"]
         if self.compressed and not isinstance(tree, ContractionTreeCompressed):
             tree.__class__ = ContractionTreeCompressed
@@ -436,7 +443,7 @@ class ComputeScore:
     def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         start = time.time()
         try:
-            trial = self.fn(*args, **kwargs)
+            trial: dict[str, Any] = self.fn(*args, **kwargs)
             score = self.score_fn(trial)
             trial["score"] = score
             trial["score_optimize"] = score**self.score_compression + self.rng.gauss(
@@ -531,7 +538,7 @@ class _SlicedReconfTrialFn:
         self.opts = opts
 
     def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        trial = self.trial_fn(*args, **kwargs)
+        trial: dict[str, Any] = self.trial_fn(*args, **kwargs)
         tree = trial["tree"]
         stats = _stats_dict(tree.contract_stats())
         trial.setdefault("original_flops", stats["flops"])
@@ -555,11 +562,10 @@ def _run_trial(
     return fn(*args, **kwargs)
 
 
-class HyperOptimizer:
+class HyperOptimizer(TrialTables):
     """Pure-Python hyper-optimizer for native path drivers.
 
-    Search uses registered parameter samplers. Progress
-    bars are disabled. Use HyperCompressedOptimizer for compressed trees.
+    Search uses registered parameter samplers. Use HyperCompressedOptimizer for compressed trees.
     """
 
     compressed = False
@@ -587,9 +593,7 @@ class HyperOptimizer:
         **kwargs: Any,
     ) -> None:
         if methods is None:
-            raise ValueError(
-                "FlagQuantum's native HyperOptimizer requires explicit `methods`."
-            )
+            methods = get_default_hq_methods()
         if isinstance(methods, str):
             normalized_methods = [methods]
         else:
@@ -608,15 +612,30 @@ class HyperOptimizer:
                 f"{list_hyper_functions()!r}."
             )
 
-        if optlib is None or optlib not in _OPTLIB_FNS:
+        if optlib is None:
+            optlib = get_default_optlib()
+        if optlib not in _OPTLIB_FNS:
             raise ValueError(
-                f"Choose an explicit optlib from {sorted(_OPTLIB_FNS)}, got {optlib!r}"
+                f"Unknown optlib {optlib!r}. Choose from {sorted(_OPTLIB_FNS)}"
             )
-        if progbar:
-            raise ValueError(
-                "FlagQuantum's native HyperOptimizer does not support "
-                "`progbar=True`."
+        if all(
+            x == "auto"
+            for x in (
+                simulated_annealing_opts,
+                slicing_opts,
+                slicing_reconf_opts,
+                reconf_opts,
             )
+        ):
+            reconf_opts = {}
+        if simulated_annealing_opts == "auto":
+            simulated_annealing_opts = None
+        if slicing_opts == "auto":
+            slicing_opts = None
+        if slicing_reconf_opts == "auto":
+            slicing_reconf_opts = None
+        if reconf_opts == "auto":
+            reconf_opts = None
         if simulated_annealing_opts is not None and not (
             isinstance(simulated_annealing_opts, Mapping)
         ):
@@ -629,11 +648,9 @@ class HyperOptimizer:
             )
         ):
             raise ValueError("slicing_opts requires an explicit slicing target or None")
-        if reconf_opts is not None and (
-            not isinstance(reconf_opts, Mapping) or not reconf_opts
-        ):
+        if reconf_opts is not None and (not isinstance(reconf_opts, Mapping)):
             raise ValueError("reconf_opts requires explicit options or None")
-        self.reconf_opts = dict(reconf_opts or {}) or None
+        self.reconf_opts = None if reconf_opts is None else dict(reconf_opts)
         if self.reconf_opts:
             if not self.reconf_opts.get("forested", False) and self.reconf_opts.pop(
                 "parallel", False
@@ -669,11 +686,12 @@ class HyperOptimizer:
                 raise ValueError("slicing_reconf_opts requires a positive target_size")
         self.slicing_reconf_opts = dict(slicing_reconf_opts or {}) or None
 
+        self._constants: dict[str, dict[str, Any]]
         self._methods = normalized_methods
         if constants is None:
             self._constants = {method: {} for method in self._methods}
         else:
-            self._constants = dict(constants)
+            self._constants = {name: dict(v) for name, v in constants.items()}
 
         for method in self._methods:
             for key, value in _HYPER_CONSTANTS[method].items():
@@ -697,7 +715,7 @@ class HyperOptimizer:
             space = get_hyper_space()
 
         self._optimizer = _OPTLIB_FNS[optlib]()
-        options = _OPTLIB_DEFAULTS[optlib] | kwargs | (optlib_opts or {})
+        options = _OPTLIB_DEFAULTS[optlib] | kwargs | dict(optlib_opts or {})
         seed = options.get("seed")
         rng = random.Random(seed) if isinstance(seed, int) else random.SystemRandom()
         self._trial_seed = rng.getrandbits(64)
@@ -743,10 +761,11 @@ class HyperOptimizer:
 
     @property
     def tree(self) -> ContractionTree:
-        return self.best["tree"]
+        tree: ContractionTree = self.best["tree"]
+        return tree
 
     @property
-    def path(self):
+    def path(self) -> Any:
         return self.tree.get_path()
 
     def setup(
@@ -764,7 +783,7 @@ class HyperOptimizer:
             trial_fn = _RefinedTrial(trial_fn, "slice", self.slicing_opts)
         if self.slicing_reconf_opts:
             trial_fn = _SlicedReconfTrialFn(trial_fn, **self.slicing_reconf_opts)
-        if self.reconf_opts:
+        if self.reconf_opts is not None:
             trial_fn = _RefinedTrial(
                 trial_fn, "window" if self.compressed else "subtree", self.reconf_opts
             )
@@ -812,7 +831,7 @@ class HyperOptimizer:
         repeats: range,
         trial_fn: ComputeScore,
         trial_args: tuple[Any, Any, Any],
-    ):
+    ) -> Generator[dict[str, Any], None, None]:
         if self._nworkers > 1:
             # Limit outstanding work to one batch and commit in proposal order.
             workers = min(self._nworkers, len(repeats))
@@ -866,23 +885,30 @@ class HyperOptimizer:
             start = time.time()
             if isinstance(self.max_time, str):
                 match = re.match(r"(rate|equil):(.+)", self.max_time)
+                if match is None:
+                    raise ValueError(
+                        "Expected rate:<flops per second> or equil:<trials>"
+                    )
                 which, amount = match.groups()
                 if which == "rate":
                     rate = float(amount)
 
                     def should_stop() -> bool:
-                        return (time.time() - start) > (self.best["flops"] / rate)
+                        return (time.time() - start) > (
+                            float(self.best["flops"]) / rate
+                        )
 
                 else:
-                    amount = int(amount)
+                    patience = int(amount)
 
                     def should_stop() -> bool:
-                        return self.trials_since_best > amount
+                        return self.trials_since_best > patience
 
             else:
+                timeout = self.max_time
 
                 def should_stop() -> bool:
-                    return (time.time() - start) > self.max_time
+                    return (time.time() - start) > timeout
 
         else:
 
@@ -895,7 +921,13 @@ class HyperOptimizer:
         repeats = range(start_repeat, stop_repeat)
         trials = self._gen_results(repeats, trial_fn, trial_args)
 
+        progress: Any = None
         try:
+            if self.progbar:
+                from tqdm import tqdm
+
+                progress = tqdm(total=self.max_repeats)
+                progress.set_description(progress_description(self.best), refresh=False)
             for trial in trials:
                 if trial["score"] < self.best["score"]:
                     self.trials_since_best = 0
@@ -905,10 +937,18 @@ class HyperOptimizer:
                 else:
                     self.trials_since_best += 1
 
+                if progress is not None:
+                    if not self.trials_since_best:
+                        progress.set_description(
+                            progress_description(self.best), refresh=False
+                        )
+                    progress.update()
                 if should_stop():
                     break
 
         finally:
+            if progress is not None:
+                progress.close()
             trials.close()
             self._optimizer.cleanup()
 
@@ -930,7 +970,7 @@ class HyperOptimizer:
         output: Sequence[Hashable],
         size_dict: Mapping[Hashable, int],
         memory_limit: int | None = None,
-    ):
+    ) -> tuple[Any, ...]:
         self._search(inputs, output, size_dict)
         return tuple(self.path)
 
@@ -1041,11 +1081,13 @@ class HyperCompressedOptimizer(HyperOptimizer):
             if kwargs.get(k, "auto") == "auto":
                 kwargs[k] = None
 
-        kwargs.setdefault("optlib", "random")
         super().__init__(methods=methods, minimize=minimize, **kwargs)
 
 
+UniformOptimizer = functools.partial(HyperOptimizer, optlib="random")
+
 __all__ = [
+    "UniformOptimizer",
     "BadTrial",
     "ComputeScore",
     "HyperOptLib",

@@ -20,7 +20,12 @@ from .greedy import (
     PathOptimizer,
     get_optimize_optimal,
 )
-from .hyper import HyperOptimizer
+from .hyper import HyperCompressedOptimizer, HyperOptimizer
+from .hyper_defaults import (
+    get_default_hq_methods,
+    get_default_optlib,
+    get_default_optlib_eco,
+)
 from .path_compressed_greedy import (
     greedy_compressed,
     greedy_span,
@@ -78,7 +83,7 @@ class AutoOptimizer(PathOptimizer):
         self.kwargs.setdefault("methods", ("random-greedy",))
         self.kwargs.setdefault("max_repeats", 128)
         self.kwargs.setdefault("max_time", "rate:1e9")
-        self.kwargs.setdefault("optlib", "random")
+        self.kwargs.setdefault("optlib", get_default_optlib_eco())
         self.kwargs.setdefault("parallel", "auto")
         for name in ("simulated_annealing_opts", "slicing_opts", "slicing_reconf_opts"):
             self.kwargs.setdefault(name, None)
@@ -150,9 +155,8 @@ class AutoHQOptimizer(AutoOptimizer):
     def __init__(self, **kwargs: Any) -> None:
         kwargs.setdefault("optimal_cutoff", 650)
         kwargs.setdefault("max_time", "rate:1e8")
-        kwargs.setdefault(
-            "methods", ("greedy", "kahypar" if find_spec("kahypar") else "labels")
-        )
+        kwargs.setdefault("methods", get_default_hq_methods())
+        kwargs.setdefault("optlib", get_default_optlib())
         opts = kwargs.get("reconf_opts", {})
         if opts is not None:
             kwargs["reconf_opts"] = {
@@ -246,7 +250,64 @@ def _optimizer_path(
     return factory(**kwargs)(inputs, output, size_dict)
 
 
+def hyper_optimize(
+    inputs: Any,
+    output: Any,
+    size_dict: Any,
+    memory_limit: Any = None,
+    get: Any = "path",
+    **opts: Any,
+) -> Any:
+    if memory_limit is not None:
+        import warnings
+
+        warnings.warn("`memory_limit` is not supported in hyper_optimize, ignoring.")
+
+    optimizer = HyperOptimizer(**opts)
+    if get == "path":
+        return optimizer(inputs, output, size_dict)
+    if get == "tree":
+        return optimizer.search(inputs, output, size_dict)
+    raise ValueError(f"Unknown get option {get}")
+
+
+def hyper_compressed_optimize(
+    inputs: Any,
+    output: Any,
+    size_dict: Any,
+    get: Any = "path",
+    **opts: Any,
+) -> Any:
+    optimizer = HyperCompressedOptimizer(**opts)
+
+    if get == "path":
+        return optimizer(inputs, output, size_dict)
+    if get == "tree":
+        return optimizer.search(inputs, output, size_dict)
+    raise ValueError(f"Unknown get option {get}")
+
+
 def _defaults() -> None:
+    hyper_presets: dict[str, dict[str, Any]] = {
+        "hyper": {},
+        "hyper-256": {"max_repeats": 256},
+        "hyper-balanced": {"methods": ["kahypar-balanced"], "max_repeats": 16},
+        **{
+            f"hyper-{m}": {"methods": [m]}
+            for m in ("greedy", "labels", "kahypar", "spinglass", "betweenness")
+        },
+    }
+    for preset, options in hyper_presets.items():
+        fn = partial(hyper_optimize, **options)
+        register_preset(preset, fn, partial(fn, get="tree"), False)
+    register_preset(
+        "hyper-compressed",
+        hyper_compressed_optimize,
+        partial(hyper_compressed_optimize, get="tree"),
+        False,
+        True,
+    )
+
     for names, opt in (
         (("optimal", "dp", "dynamic-programming"), OptimalOptimizer()),
         ("optimal-outer", OptimalOptimizer(search_outer=True)),

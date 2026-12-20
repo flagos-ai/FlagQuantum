@@ -1403,21 +1403,17 @@ class HyperCotengraParityTests(unittest.TestCase):
             "reconf_opts": None,
         }
         invalid_arguments = [
-            ("default-constructor", {}),
-            ("methods-none", {"methods": None}),
             ("methods-empty", {"methods": ()}),
             ("method-unsupported", {"methods": "not-registered"}),
             (
                 "method-list-unsupported",
                 {"methods": ("greedy", "not-registered")},
             ),
-            ("optlib-none", {"optlib": None}),
             ("optlib-unsupported", {"optlib": "unregistered"}),
             ("parallel-true", {"parallel": True}),
             ("parallel-zero", {"parallel": 0}),
             ("parallel-negative", {"parallel": -1}),
             ("parallel-name", {"parallel": "threads"}),
-            ("progress", {"progbar": True}),
             (
                 "annealing-refinement",
                 {"simulated_annealing_opts": "invalid"},
@@ -1427,8 +1423,6 @@ class HyperCotengraParityTests(unittest.TestCase):
                 "slicing-reconf-refinement",
                 {"slicing_reconf_opts": {}},
             ),
-            ("reconf-refinement", {"reconf_opts": {}}),
-            ("auto-refinement", {"reconf_opts": "auto"}),
             (
                 "invalid-compressed-objective",
                 {"minimize": "invalid-compressed"},
@@ -1436,14 +1430,7 @@ class HyperCotengraParityTests(unittest.TestCase):
         ]
         for label, overrides in invalid_arguments:
             with self.subTest(case=label):
-                kwargs = (
-                    {}
-                    if label == "default-constructor"
-                    else {
-                        **valid,
-                        **overrides,
-                    }
-                )
+                kwargs = {**valid, **overrides}
                 error = capture_exception(
                     lambda kwargs=kwargs: HyperOptimizer(**kwargs)
                 )
