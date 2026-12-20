@@ -46,7 +46,11 @@ def prepare_local_buckets(
                 tuple(state.local_tensors[w] for w in gate.wires) for gate in gates
             ]
             cache.update(
-                zip(chunk, _apply_rank_bucket(gates, sites, state.config), strict=True)
+                zip(
+                    chunk,
+                    _apply_rank_bucket(gates, sites, state.split_config(*sites[0])),
+                    strict=True,
+                )
             )
     return end
 
@@ -83,7 +87,9 @@ def boundary_bucket(
     if not positions:
         return None
     gates = [instructions[index], *(instructions[p] for p in positions)]
-    first, *others = _apply_rank_bucket(gates, sites, state.config, first_matrix=matrix)
+    first, *others = _apply_rank_bucket(
+        gates, sites, state.split_config(*sites[0]), first_matrix=matrix
+    )
     assert len(first) == 3
     cache.update(zip(positions, others, strict=True))
     return first, len(sites)
@@ -123,7 +129,7 @@ def independent_pair_work(
         tensors, info = apply_rank_local_mps_instruction(
             gate,
             pair,
-            state.config,
+            state.split_config(*pair),
             bsz=state.bsz,
             device=pair[0].device,
             dtype=pair[0].dtype,

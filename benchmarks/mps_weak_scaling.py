@@ -18,7 +18,9 @@ from benchmarks.mps_strong_scaling import Row, _check
 WORLDS = (1, 2, 4, 8, 16, 32, 64)
 
 
-def split_work(case: Case, plan: tuple[tuple[int, ...], ...]) -> list[int]:
+def split_work(
+    case: Case, plan: tuple[tuple[int, ...], ...], *, structural_rank: bool = False
+) -> list[int]:
     """Estimate dense split work at the actual solver owner, including cuts."""
     owners = {q: rank for rank, sites in enumerate(plan) for q in sites}
     costs = [0] * len(plan)
@@ -27,7 +29,8 @@ def split_work(case: Case, plan: tuple[tuple[int, ...], ...]) -> list[int]:
         for q in range(layer % 2, case.wires - 1, 2):
             m, n = 2 * widths[q], 2 * widths[q + 2]
             costs[owners[q]] += m * n * min(m, n)
-            widths[q + 1] = min(m, n, case.cap)
+            cap = min(case.cap, 2 * widths[q + 1]) if structural_rank else case.cap
+            widths[q + 1] = min(m, n, cap)
     return costs
 
 
@@ -40,7 +43,9 @@ def _workload(row: Row, case: Case, world: int) -> list[int]:
     ):
         raise ValueError("Expected fixed weak-scaling schedule")
     plan = tuple(tuple(r["sites"]) for r in row["rank_ownership"])
-    costs = split_work(case, plan)
+    costs = split_work(
+        case, plan, structural_rank=row.get("structural_rank_active", False)
+    )
     if min(costs) <= 0 or max(costs) > 1.10 * min(costs):
         raise ValueError("Unbalanced solver work")
     scopes = row["communication"]["p2p_by_scope"]

@@ -67,7 +67,7 @@ def apply_rank_boundary_gate(
                 left,
                 right,
                 matrix,
-                state.config,
+                state.split_config(left, right),
                 reverse=first > second,
                 balanced=balanced,
             )

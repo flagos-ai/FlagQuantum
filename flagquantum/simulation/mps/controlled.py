@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from functools import lru_cache
 
 import torch
@@ -19,6 +20,7 @@ from ..kernels.dispatch import (
     _load_cataloged_tensor_kernel,
     _opt_in_environment_flag,
 )
+from .models import MPSConfig
 
 
 @lru_cache(maxsize=8)
@@ -34,6 +36,45 @@ def _expansion_match(*, device_type: str, dtype: str) -> KernelMatchResult:
             providers=("triton",),
         )
     )
+
+
+def structural_rank_enabled(instructions: Iterable[Instruction]) -> bool:
+    """Require a native rank-at-most-two operator at every adjacent split."""
+    return _opt_in_environment_flag("FQ_MPS_STRUCTURAL_RANK") and all(
+        len(g.wires) == 1
+        or (
+            len(g.wires) == 2
+            and abs(g.wires[0] - g.wires[1]) == 1
+            and g.matrix is None
+            and not g.metadata
+            and not getattr(g, "parameter_slots", ())
+            and (
+                (g.name in ("cx", "cz") and not g.params)
+                or (g.name == "rzz" and set(g.params) == {"theta"})
+            )
+        )
+        for g in instructions
+    )
+
+
+@lru_cache(maxsize=128)
+def _with_cap(config: MPSConfig, cap: int) -> MPSConfig:
+    return replace(config, max_bond=cap)
+
+
+def controlled_split_config(
+    config: MPSConfig, middle: int, left: int, right: int
+) -> MPSConfig:
+    """Each operator term contributes at most the incoming bond width.
+
+    Keep the usual balanced SVD and account for any floating-point tail
+    in its discarded weight. Never raise the caller's truncation cap.
+    """
+    if config.max_bond is None or 2 * middle >= min(
+        config.max_bond, 2 * left, 2 * right
+    ):
+        return config
+    return _with_cap(config, 2 * middle)
 
 
 def controlled_fits(

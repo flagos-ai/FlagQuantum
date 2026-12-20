@@ -213,3 +213,15 @@ def test_check_direct_comparison(bad: str) -> None:
         scaling._check(row, case, 1, row)
     with pytest.raises(ValueError, match="complete"):
         scaling.direct_parity([row])
+
+
+def test_structural_rank_reduces_return_and_qr_payloads() -> None:
+    case = scaling.Case("brickwork", 4, 2, 4)
+    gates = gates_for(case)
+    plan = ((0, 1), (2, 3))
+    peers, boundary = scaling._expected_sends(
+        case, gates, plan, center=2, structural_rank=True
+    )
+    assert boundary == 32 + 64
+    assert peers == [{"1": [2, 96]}, {"0": [1, 32]}]
+    assert scaling._expected_sends(case, gates, plan, center=2)[1] == 32 + 128

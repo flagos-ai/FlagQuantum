@@ -204,3 +204,56 @@ def test_diagonal_guard_is_exact():
     altered[0, 3] = 1e-23j
     assert not controlled_fits([replace(g, matrix=altered)], 2, local=True)
     assert not controlled_fits([g], 2)
+
+
+@pytest.mark.parametrize("bucket", [True, False])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_structural_rank_split(monkeypatch, bucket, reverse):
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    monkeypatch.setenv("FQ_MPS_STRUCTURAL_RANK", "1")
+    monkeypatch.delenv("FQ_MPS_CONTROLLED_EXPANSION", raising=False)
+    c = fq.Circuit(8, dtype=torch.complex128)
+    for q in range(8):
+        c.ry(q, 0.2 + q * 0.1)
+    for q in range(0, 8, 2):
+        c.cx(q, q + 1)
+    for q in (1, 3, 5):
+        a, b = (q + 1, q) if reverse else (q, q + 1)
+        c.cz(a, b)
+    with torch.no_grad():
+        monkeypatch.setenv("FQ_MPS_SPATIAL_BUCKET", str(int(bucket)))
+        result = run_mps(c, max_bond=3)
+        assert result.structural_rank_count == 3
+        assert result.config.max_bond == 3 and not result._structural_rank
+        records = [
+            r for r in result.truncation_records if r.source == "controlled_rank"
+        ]
+        assert len(records) == 3
+        assert all(
+            r.kept_rank == 2
+            and r.original_rank == 4
+            and r.max_bond == 3
+            and 0 <= r.discarded_weight < 1e-24
+            for r in records
+        )
+        torch.testing.assert_close(
+            result.to_statevector(), c.state(), atol=1e-11, rtol=1e-11
+        )
+
+
+@pytest.mark.parametrize(
+    "mode", ["off", "grad", "cutoff", "custom", "distant", "unbalanced", "swap"]
+)
+def test_structural_rank_guards(monkeypatch, mode):
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "0" if mode == "unbalanced" else "1")
+    monkeypatch.setenv("FQ_MPS_STRUCTURAL_RANK", "0" if mode == "off" else "1")
+    c = fq.Circuit(4, dtype=torch.complex128).h(0).h(2).cx(0, 1).cx(2, 3).cx(1, 2)
+    if mode == "custom":
+        c.any(1, 2, matrix=torch.eye(4, dtype=torch.complex128), name="prebuilt")
+    if mode == "distant":
+        c.cx(0, 3)
+    if mode == "swap":
+        c.swap(1, 2)
+    with torch.set_grad_enabled(mode == "grad"):
+        result = run_mps(c, max_bond=4, cutoff=1e-10 if mode == "cutoff" else 0)
+    assert result.structural_rank_count == 0

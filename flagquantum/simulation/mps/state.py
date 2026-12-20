@@ -18,6 +18,7 @@ from ..matrices import gate_entry
 from ..statevector.operations import _apply_matrix
 from .canonical import move_orthogonality_center as _move_orthogonality_center
 from .canonical import sweep_center_left as _sweep_center_left
+from .controlled import controlled_split_config
 from .factorization import (
     _discarded_weight,
     _select_rank,
@@ -73,6 +74,8 @@ class MPSState(MPSPlanningMixin):
         self.triton_two_site_regions = 0
         self.eager_two_site_regions = 0
         self.controlled_expansion_count = 0
+        self._structural_rank = False
+        self.structural_rank_count = 0
         self.svd_gradient_method = "not_used"
         self.fixed_rank_qr_regions = 0
         self.spatial_two_site_bucket_count = 0
@@ -1237,13 +1240,20 @@ class MPSState(MPSPlanningMixin):
                     bond_count * batch, left_dim * 2, 2 * right_dim
                 )
                 self.eager_two_site_regions += bond_count
+            split_config = self.config
+            if balanced and self._structural_rank:
+                split_config = controlled_split_config(
+                    self.config, middle_dim, left_dim, right_dim
+                )
+                if split_config is not self.config:
+                    self.structural_rank_count += bond_count
             split = _split_pair_matrix_bucket(
                 matrix.reshape(bond_count, batch, left_dim * 2, 2 * right_dim),
                 left_dim=left_dim,
                 right_dim=right_dim,
                 allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
                 balanced=balanced,
-                config=self.config,
+                config=split_config,
             )
             for qubit, (left_out, right_out, split_info) in zip(
                 qubits, split, strict=True
@@ -1267,7 +1277,9 @@ class MPSState(MPSPlanningMixin):
                             discarded_weight=discarded_weight,
                             max_bond=self.config.max_bond,
                             cutoff=self.config.cutoff,
-                            source="two_site_bucket",
+                            source="controlled_rank"
+                            if split_config is not self.config
+                            else "two_site_bucket",
                         )
                     )
                 if discarded_weight > 0:
@@ -1328,13 +1340,20 @@ class MPSState(MPSPlanningMixin):
         bsz, left_dim, _, _, right_dim = theta.shape
         matrix = theta.reshape(bsz, left_dim * 2, 2 * right_dim)
         balanced = _balanced_forward(self.config, self._cap_may_bind)
+        split_config = self.config
+        if balanced and self._structural_rank:
+            split_config = controlled_split_config(
+                self.config, self.tensors[left_qubit].shape[3], left_dim, right_dim
+            )
+            if split_config is not self.config:
+                self.structural_rank_count += 1
         left_tensor, right_tensor, split_info = _split_pair_matrix(
             matrix,
             left_dim=left_dim,
             right_dim=right_dim,
             allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
             balanced=balanced,
-            config=self.config,
+            config=split_config,
         )
         self.tensors[left_qubit] = left_tensor
         self.tensors[left_qubit + 1] = right_tensor
@@ -1353,7 +1372,9 @@ class MPSState(MPSPlanningMixin):
                     discarded_weight=discarded_weight,
                     max_bond=self.config.max_bond,
                     cutoff=self.config.cutoff,
-                    source="two_site",
+                    source="controlled_rank"
+                    if split_config is not self.config
+                    else "two_site",
                 )
             )
         if discarded_weight > 0:

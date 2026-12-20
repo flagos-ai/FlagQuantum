@@ -11,6 +11,7 @@ import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR
 
+from ....simulation.mps.controlled import controlled_split_config
 from ....simulation.mps.models import MPSConfig, TruncatedGradient
 from ....simulation.mps.rank_local import tensor_nbytes as _tensor_nbytes
 from .errors import MPSFullMaterializationError, MPSReverseContractError
@@ -32,6 +33,17 @@ class RankOwnedMPSState:
     config: MPSConfig
     local_tensors: dict[int, torch.Tensor]
     ownership: tuple[tuple[int, ...], ...]
+
+    structural_rank: bool = False
+
+    def split_config(
+        self, left: torch.Tensor, right: torch.Tensor | None = None
+    ) -> MPSConfig:
+        if self.structural_rank and right is not None:
+            return controlled_split_config(
+                self.config, left.shape[3], left.shape[1], right.shape[3]
+            )
+        return self.config
 
     def owner(self, qubit: int) -> int:
         for rank, qubits in enumerate(self.ownership):

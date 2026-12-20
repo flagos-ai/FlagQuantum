@@ -39,7 +39,12 @@ Row = dict[str, Any]
 
 
 def _expected_sends(
-    case: Case, gates: list[Gate], plan: tuple[tuple[int, ...], ...], center: int
+    case: Case,
+    gates: list[Gate],
+    plan: tuple[tuple[int, ...], ...],
+    center: int,
+    *,
+    structural_rank: bool = False,
 ) -> tuple[list[dict[str, list[int]]], int]:
     """Replay zero-cutoff shapes, independently of measured traffic counters."""
     owners = {q: r for r, sites in enumerate(plan) for q in sites}
@@ -63,7 +68,9 @@ def _expected_sends(
         left, right = sorted(wires)
         outer = 2 * widths[right + 1]
         boundary += send(owners[right], owners[left], widths[right] * outer)
-        widths[right] = min(case.cap, 2 * widths[left], outer)
+        # Only opt in for proven adjacent native controls on balanced SVD.
+        cap = min(case.cap, 2 * widths[right]) if structural_rank else case.cap
+        widths[right] = min(cap, 2 * widths[left], outer)
         boundary += send(owners[left], owners[right], widths[right] * outer)
     # Each inward QR sends its reduced triangular transfer across the cut.
     for wire in range(center):
@@ -174,6 +181,11 @@ def _check(
         ):
             raise ValueError(f"Mismatched {key}")
         enabled = mode
+    structural = row.get("structural_rank", False)
+    if type(structural) is not bool or structural is not baseline.get(
+        "structural_rank", False
+    ):
+        raise ValueError("Mismatched structural_rank")
     combined = row.get("boundary_buckets", False)
     if (
         type(combined) is not bool
@@ -247,7 +259,20 @@ def _check(
     ):
         raise ValueError("Rank placement does not match launcher topology")
     center = case.wires // 2 if row["inward_canonicalization"] else case.wires - 1
-    expected, boundary_bytes = _expected_sends(case, gates, plan, center)
+    active = (
+        structural
+        and case.family == "brickwork"
+        and cap_may_bind(
+            make_circuit(case, original, torch.device("cpu"), native_cx=True).to_ir(),
+            (1,) * (case.wires - 1),
+            case.cap,
+        )
+    )
+    if row.get("structural_rank_active", False) is not active:
+        raise ValueError("Invalid structural rank selection")
+    expected, boundary_bytes = _expected_sends(
+        case, gates, plan, center, structural_rank=active
+    )
     comm = row["communication"]
     if (
         expected != [r["sends_by_peer"] for r in ranks]

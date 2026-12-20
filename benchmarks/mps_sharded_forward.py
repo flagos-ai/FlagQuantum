@@ -134,9 +134,17 @@ def ownership_check(rows: list[dict[str, Any]], wires: int, gates: list[Gate]) -
     )
 
 
-def make_circuit(case: Case, gates: list[Gate], device: torch.device) -> fq.Circuit:
+def make_circuit(
+    case: Case, gates: list[Gate], device: torch.device, *, native_cx: bool = False
+) -> fq.Circuit:
     circuit = fq.Circuit(case.wires, device=device, dtype=torch.complex64)
+    cx = torch.eye(4, dtype=torch.complex64)[[0, 1, 3, 2]] if native_cx else None
     for wires, matrix in gates:
+        if cx is not None and len(wires) == 2:
+            if abs(wires[0] - wires[1]) != 1 or not torch.equal(matrix, cx):
+                raise ValueError("Expected adjacent CX for structural rank")
+            circuit.cx(*wires)
+            continue
         circuit.any(*wires, matrix=matrix.to(device), name="prebuilt")
     return circuit
 
@@ -314,7 +322,9 @@ def measure(
         gates = boundary_waves(
             gates, ownership or initial_mps_ownership(case.wires, dist.get_world_size())
         )
-    ir = make_circuit(case, gates, device).to_ir()
+    structural_rank = _opt_in_environment_flag("FQ_MPS_STRUCTURAL_RANK")
+    native = structural_rank and centered and case.family == "brickwork"
+    ir = make_circuit(case, gates, device, native_cx=native).to_ir()
     samples = []
     rank_samples: list[float] = []
     peaks: list[int] = []
@@ -451,6 +461,8 @@ def measure(
             boundary_waves=waves,
             cost_floor=cost_floor,
             inward_canonicalization=inward,
+            structural_rank=structural_rank,
+            structural_rank_active=native,
             boundary_bucket_sizes=[
                 item["boundary_bucket_size"]
                 for item in result.truncation_records
@@ -530,6 +542,11 @@ def main() -> None:
     parser.add_argument("--streams", action="store_true")
     parser.add_argument("--buckets", action="store_true")
     parser.add_argument("--triton", action="store_true")
+    parser.add_argument(
+        "--structural-rank",
+        action="store_true",
+        help="Use native CX rank bounds on capped brickwork only.",
+    )
     parser.add_argument("--inward", action="store_true")
     parser.add_argument("--cost-floor", type=float, default=0.0)
     parser.add_argument("--overlap", action="store_true")
@@ -556,6 +573,8 @@ def main() -> None:
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+    if args.structural_rank:
+        os.environ["FQ_MPS_STRUCTURAL_RANK"] = "1"
     if args.check_cuquantum and args.device != "cuda":
         parser.error("--check-cuquantum requires CUDA")
     if args.boundary_buckets:

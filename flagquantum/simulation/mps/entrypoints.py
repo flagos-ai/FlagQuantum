@@ -9,11 +9,12 @@ import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
+from .controlled import structural_rank_enabled
 from .forward_plan import cap_may_bind
 from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory
-from .state import MPSState
+from .state import MPSState, _balanced_forward
 
 _TRUNCATED_GRADIENT_POLICIES = frozenset({"refuse", "projected_stop_subspace"})
 
@@ -104,6 +105,9 @@ def run_mps(
         and not torch.is_grad_enabled()
     ):
         mps._cap_may_bind = cap_may_bind(ir, mps.bond_dims, max_bond)
+    mps._structural_rank = _balanced_forward(
+        mps.config, mps._cap_may_bind
+    ) and structural_rank_enabled(ir)
     try:
         return run_local_mps(
             ir,
@@ -116,6 +120,7 @@ def run_mps(
     finally:
         # A returned state may receive gates outside this circuit.
         mps._cap_may_bind = True
+        mps._structural_rank = False
 
 
 def run_mps_adaptive(

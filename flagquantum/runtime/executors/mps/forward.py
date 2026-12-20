@@ -14,7 +14,11 @@ from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
 from ....simulation.kernels.dispatch import _opt_in_environment_flag
-from ....simulation.mps.controlled import controlled_fits, expand_controlled_site
+from ....simulation.mps.controlled import (
+    controlled_fits,
+    expand_controlled_site,
+    structural_rank_enabled,
+)
 from ....simulation.mps.forward_plan import cap_may_bind
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
@@ -222,6 +226,9 @@ def execute_torch_distributed_mps_forward(
             state.config, cap_may_bind(ir, (1,) * (ir.n_wires - 1), max_bond)
         )
     )
+    state.structural_rank = (
+        rebalance_threshold == float("inf") and balanced and structural_rank_enabled(ir)
+    )
     factorization_workspace_policy = (
         factorization_workspace_policy or FactorizationWorkspacePolicy()
     )
@@ -374,7 +381,9 @@ def execute_torch_distributed_mps_forward(
                             state.local_tensors[left],
                             state.local_tensors[left + 1],
                         ),
-                        state.config,
+                        state.split_config(
+                            state.local_tensors[left], state.local_tensors[left + 1]
+                        ),
                         bsz=bsz,
                         device=resolved_device,
                         dtype=resolved_dtype,
@@ -473,6 +482,7 @@ def execute_torch_distributed_mps_forward(
     canonicalization = canonicalize_rank_owned_mps(
         state, center=canonical_center, inward=inward_canonicalization
     )
+    state.structural_rank = False
     # The final partition is ordered and contiguous, including after migration.
     # Piggyback the shape and footprint integers on the mandatory error-budget
     # exchange. This avoids one device scalar per global bond and two collectives.

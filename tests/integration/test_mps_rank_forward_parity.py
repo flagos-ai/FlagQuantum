@@ -254,6 +254,39 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                     state.to_statevector(), c.state(), atol=1e-11, rtol=1e-11
                 )
             dist.barrier()
+
+        import os
+
+        os.environ["FQ_MPS_BALANCED_SVD"] = "1"
+        native = fq.Circuit(6, dtype=torch.complex128)
+        for q in range(6):
+            native.ry(q, 0.1 + q * 0.3)
+        native.cx(0, 1).cx(2, 3).cx(4, 5).cx(2, 1).rzz(3, 4, 0.13)
+        with torch.no_grad():
+            for enabled in (False, True):
+                os.environ["FQ_MPS_STRUCTURAL_RANK"] = str(int(enabled))
+                output = forward.execute_torch_distributed_mps_forward(
+                    native,
+                    device="cpu",
+                    dtype=torch.complex128,
+                    max_bond=3,
+                    rebalance_threshold=float("inf"),
+                    inward_canonicalization=True,
+                    overlap_boundary_work=True,
+                )
+                boundary = [
+                    r
+                    for r in output.truncation_records
+                    if r["source"] == "rank_boundary_gate"
+                ]
+                assert len(boundary) == 2
+                assert all(r["rank"] == (2 if enabled else 3) for r in boundary)
+                state = forward.gather_mps_for_validation(output)
+                if rank == 0:
+                    torch.testing.assert_close(
+                        state.to_statevector(), native.state(), atol=1e-11, rtol=1e-11
+                    )
+                dist.barrier()
     finally:
         dist.destroy_process_group()
 

@@ -257,6 +257,7 @@ def evaluate(
                     spatial_buckets=state.spatial_two_site_bucket_count,
                     swaps=state.local_swap_count,
                     controlled_expansions=state.controlled_expansion_count,
+                    structural_splits=state.structural_rank_count,
                 )
             return end - start, [a[0] for a in state.tensors] if check else []
         return run_cuquantum(case, operands, name, check)
@@ -419,7 +420,14 @@ def main() -> None:
         action="store_true",
         help="Enable the experimental controlled endpoint kernel with --native-controlled.",
     )
+    parser.add_argument(
+        "--structural-rank",
+        action="store_true",
+        help="Bound balanced splits for adjacent native controls.",
+    )
     args = parser.parse_args()
+    if args.structural_rank and not args.native_controlled:
+        parser.error("--structural-rank requires --native-controlled")
     if args.triton_controlled and not args.native_controlled:
         parser.error("--triton-controlled requires --native-controlled")
     suite = STRESS if args.suite == "stress" else SUITE
@@ -441,6 +449,8 @@ def main() -> None:
         FQ_TRITON_MPS_GATE_QR="1",
         FQ_MPS_SVD_STATS="1",
     )
+    if args.structural_rank:
+        os.environ["FQ_MPS_STRUCTURAL_RANK"] = "1"
     if args.native_controlled:
         os.environ["FQ_MPS_CONTROLLED_EXPANSION"] = "1"
     if args.triton_controlled:
@@ -468,6 +478,7 @@ def main() -> None:
                 "FQ_TRITON_MPS_GATE_QR",
                 "FQ_MPS_SVD_STATS",
                 "FQ_MPS_CONTROLLED_EXPANSION",
+                "FQ_MPS_STRUCTURAL_RANK",
                 "FQ_TRITON_MPS_CONTROLLED",
             }
         },

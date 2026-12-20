@@ -196,3 +196,15 @@ def test_boundary_bucket_only_caches_eligible_pairs() -> None:
         boundary_bucket(instructions, 0, state, cache, sites[10], right, gates[0][1])
         is None
     )
+
+
+def test_structural_rank_native_input_checked():
+    from benchmarks.mps_sharded_forward import make_circuit
+
+    case = Case("brickwork", 4, 2, 4)
+    gates = gates_for(case)
+    ir = make_circuit(case, gates, torch.device("cpu"), native_cx=True).to_ir()
+    assert [g.name for g in ir if len(g.wires) == 2] == ["cx"] * 3
+    for bad in [((1, 2), torch.eye(4)), ((0, 3), gates[-1][1])]:
+        with pytest.raises(ValueError, match="adjacent CX"):
+            make_circuit(case, [bad], torch.device("cpu"), native_cx=True)

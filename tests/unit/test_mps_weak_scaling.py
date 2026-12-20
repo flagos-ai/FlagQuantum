@@ -9,7 +9,8 @@ from benchmarks.mps_strong_scaling import _expected_sends, _rank_checks
 pytestmark = [pytest.mark.unit, pytest.mark.benchmark_contract]
 
 
-def test_all_sizes_keep_work_and_cross_every_cut():
+@pytest.mark.parametrize("structural", [False, True])
+def test_all_sizes_keep_work_and_cross_every_cut(structural):
     base = {}
     with pytest.raises(ValueError):
         weak.weak_cases(3)
@@ -22,12 +23,15 @@ def test_all_sizes_keep_work_and_cross_every_cut():
                 for q in range(d % 2, case.wires - 1, 2)
             ]
             plan = plan_sites(case, gates, world, cost_floor=0.35)
-            peers, _ = _expected_sends(case, gates, plan, case.wires // 2)
+            peers, _ = _expected_sends(
+                case, gates, plan, case.wires // 2, structural_rank=structural
+            )
             sends = [0, 0]
             for i, targets in enumerate(peers):
                 for j, (count, _) in targets.items():
                     sends[int(i // 8 != int(j) // 8)] += count
             row = dict(
+                structural_rank_active=structural,
                 boundary_waves=True,
                 inward_canonicalization=True,
                 overlap_boundary_work=True,
@@ -47,6 +51,8 @@ def test_all_sizes_keep_work_and_cross_every_cut():
                 fidelity_vs_untruncated=0.4,
             )
             costs = weak._workload(row, case, world)
+            if structural:
+                assert sum(costs) < sum(weak.split_work(case, plan))
             assert sum(costs) >= world * base.setdefault(case.cap, costs[0])
             if world == 64:
                 with pytest.raises(ValueError, match="reference"):
