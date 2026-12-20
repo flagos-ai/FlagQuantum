@@ -1,0 +1,132 @@
+"""Independent reference and ranking contract for MPS forward comparisons."""
+
+from dataclasses import asdict
+
+import pytest
+import torch
+
+import flagquantum as fq
+from benchmarks.mps_forward_parity import (
+    SUITE,
+    Case,
+    dense,
+    expanded,
+    fidelity,
+    flatten,
+    gates_for,
+    qualifies,
+    summary,
+)
+from flagquantum.simulation.mps import run_mps
+
+pytestmark = [pytest.mark.unit, pytest.mark.benchmark_contract]
+
+
+@pytest.mark.parametrize(
+    "family", ["ghz", "qft", "qaoa", "tfim", "swap", "random", "brickwork"]
+)
+@torch.no_grad()
+def test_gate_order_and_reference(family: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(family, 6, 3, 8)
+    gates = gates_for(case)
+    ref = dense(6, gates)
+    c = fq.Circuit(6, dtype=torch.complex128)
+    for wires, gate in gates:
+        c.any(*wires, matrix=gate.to(torch.complex128), name="prebuilt")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    actual = run_mps(c, max_bond=8)
+    torch.testing.assert_close(
+        actual.to_statevector().flatten(), ref, atol=1e-9, rtol=1e-9
+    )
+    if family in {"ghz", "brickwork"}:
+        sites = expanded(6, gates, torch.device("cpu"))
+        torch.testing.assert_close(flatten(sites), ref, atol=1e-12, rtol=1e-12)
+        assert fidelity(sites, sites) == pytest.approx(1.0)
+
+
+def test_reference_limits() -> None:
+    with pytest.raises(ValueError, match="Dense reference"):
+        dense(13, [])
+    with pytest.raises(ValueError, match="adjacent"):
+        expanded(20, [((0, 3), torch.eye(4))], torch.device("cpu"))
+    with pytest.raises(ValueError, match="norm"):
+        fidelity([torch.zeros(1, 2, 1)], [torch.zeros(1, 2, 1)])
+
+
+@pytest.mark.parametrize("key", ["norm2", "reference", "strict"])
+def test_inaccurate_results_are_not_ranked(key: str) -> None:
+    item = dict(norm2=0.75, reference=0.79, strict=1.0)
+    metrics = {"gesvd": item, "fq": item.copy()}
+    assert qualifies(metrics, "fq", SUITE[-2])
+    assert not qualifies(metrics, "fq", SUITE[0])
+    assert not qualifies(metrics, "fq", SUITE[-3])
+    metrics["fq"][key] -= 0.01
+    assert not qualifies(metrics, "fq", SUITE[-2])
+    assert not qualifies({}, "fq", SUITE[-2])
+
+
+def test_no_geomean_for_selected_successes() -> None:
+    records = [dict(case=asdict(c), speedup=2.0) for c in SUITE]
+    assert summary(records)["target_met"]
+    assert summary(records[:-1])["geomean"] is None
+    assert summary(records + [records[-1]])["geomean"] is None
+    records[-1]["speedup"] = None
+    assert not summary(records)["complete"]
+
+
+def test_regression_gate() -> None:
+    from copy import deepcopy
+
+    from benchmarks.mps_forward_parity import regression
+
+    item = dict(norm2=1.0, reference=1.0, strict=1.0)
+    baseline = dict(
+        schema="v1",
+        device="test",
+        torch_version="test",
+        cuquantum_version="test",
+        flags={},
+        fidelity_tolerance=1e-5,
+        norm_squared_tolerance=1e-4,
+        results=[
+            dict(
+                case=asdict(c),
+                speedup=2.0,
+                metrics={"gesvd": item, "fq": item},
+                samples_ms={"fq": [100] * 5},
+            )
+            for c in SUITE
+        ],
+    )
+    current = deepcopy(baseline)
+    current["results"][0]["samples_ms"]["fq"] = [105] * 5
+    assert regression(current, baseline)["passed"]
+    current["results"][0]["samples_ms"]["fq"] = [106] * 5
+    assert regression(current, baseline)["failed"] == [SUITE[0].name]
+    current["device"] = "different"
+    with pytest.raises(ValueError, match="device"):
+        regression(current, baseline)
+
+
+@torch.no_grad()
+def test_forward_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.mps.forward_plan import cap_may_bind
+
+    gates = [SimpleNamespace(wires=w) for w in [(0,), (0, 1), (2, 3), (1, 2)]]
+    assert not cap_may_bind(gates[:-1], (1, 1, 1), 2)
+    assert cap_may_bind(gates, (1, 1, 1), 2)
+    assert not cap_may_bind(gates, (1, 1, 1), 4)
+    assert cap_may_bind([SimpleNamespace(wires=(3, 0))], (1, 1, 1), 2)
+    assert cap_may_bind([SimpleNamespace(wires=(1, 2, 3))], (1, 1, 1), 4)
+    for depth in [1, 5]:
+        c = fq.Circuit(6, dtype=torch.complex128)
+        for wires, gate in gates_for(Case("brickwork", 6, depth, 2)):
+            c.any(*wires, matrix=gate.to(torch.complex128), name="prebuilt")
+        monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+        ref = run_mps(c, max_bond=2)
+        monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
+        actual = run_mps(c, max_bond=2)
+        assert actual._cap_may_bind
+        torch.testing.assert_close(actual.to_statevector(), ref.to_statevector())

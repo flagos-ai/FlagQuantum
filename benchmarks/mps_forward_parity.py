@@ -1,0 +1,426 @@
+"""Paired local MPS forward benchmark with independent accuracy checks.
+
+Run from the repository root with python -m benchmarks.mps_forward_parity.
+No gradients, sampling, Hamiltonian evaluation or gate creation in timing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import statistics
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import torch
+
+import flagquantum as fq
+from flagquantum.simulation.mps import run_mps
+
+Gate = tuple[tuple[int, ...], torch.Tensor]
+Sites = list[torch.Tensor]
+
+
+@dataclass(frozen=True)
+class Case:
+    family: str
+    wires: int
+    depth: int
+    cap: int
+    seed: int = 302
+
+    @property
+    def name(self) -> str:
+        return f"{self.family}-{self.wires}-{self.depth}-{self.cap}-{self.seed}"
+
+
+SUITE = (
+    Case("ghz", 64, 1, 2),
+    Case("qft", 10, 1, 32),
+    Case("swap", 10, 6, 32),
+    Case("random", 10, 8, 32),
+    Case("qaoa", 12, 3, 64),
+    Case("tfim", 12, 4, 64),
+    Case("brickwork", 32, 5, 32),
+    Case("brickwork", 32, 14, 32),
+    Case("brickwork", 64, 16, 64),
+)
+DRIVERS = ("gesvd", "gesvdj", "gesvdp")
+FIDELITY_TOL = 1e-5
+NORM_TOL = 1e-4
+
+
+def gates_for(case: Case) -> list[Gate]:
+    """Build CPU complex64 gates once for both engines and the reference."""
+    rng = torch.Generator().manual_seed(case.seed)
+    n = case.wires
+    h = torch.tensor([[1, 1], [1, -1]], dtype=torch.complex64) / math.sqrt(2)
+    x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex64)
+    eye = torch.eye(2, dtype=torch.complex64)
+    cx = torch.block_diag(eye, x)
+    swap = torch.eye(4, dtype=torch.complex64)[[0, 2, 1, 3]]
+    result: list[Gate] = []
+    if case.family == "ghz":
+        return [((0,), h)] + [((q, q + 1), cx) for q in range(n - 1)]
+    if case.family == "qft":
+        result.append(((0,), x))
+        for q in range(n):
+            result.append(((q,), h))
+            for j in range(q + 1, n):
+                phase = torch.tensor([0.0, 0.0, 0.0, math.pi / (2 ** (j - q))])
+                result.append(((q, j), torch.diag((1j * phase).exp())))
+        return result + [((q, n - 1 - q), swap) for q in range(n // 2)]
+    if case.family in ("qaoa", "tfim"):
+        result.extend(((q,), h) for q in range(n))
+        for _ in range(case.depth):
+            a, b = torch.randn(2, generator=rng)
+            zz = torch.diag((-1j * a * torch.tensor([1.0, -1.0, -1.0, 1.0])).exp())
+            rx = b.cos() * eye - 1j * b.sin() * x
+            result.extend(((q, q + 1), zz) for q in range(n - 1))
+            if case.family == "qaoa":
+                result.append(((0, n - 1), zz))
+            result.extend(((q,), rx) for q in range(n))
+        return result
+    if case.family not in ("swap", "random", "brickwork"):
+        raise ValueError("Unknown circuit family")
+    for layer in range(case.depth):
+        for i in range(n):
+            a, b = torch.randn(2, generator=rng) / 2
+            ry = torch.stack([a.cos(), -a.sin(), a.sin(), a.cos()]).reshape(2, 2)
+            rz = torch.diag(torch.stack([(-1j * b).exp(), (1j * b).exp()]))
+            result.append(((i,), rz @ ry.to(torch.complex64)))
+        order = (
+            torch.randperm(n, generator=rng).tolist()
+            if case.family == "random"
+            else list(range(n))
+        )
+        for i in range(layer % 2, n - 1, 2):
+            result.append(
+                ((order[i], order[i + 1]), swap if case.family == "swap" else cx)
+            )
+    return result
+
+
+def dense(n: int, gates: list[Gate]) -> torch.Tensor:
+    """Independent small-circuit reference, never used for timing."""
+    if n > 12:
+        raise ValueError("Dense reference restricted to 12 wires")
+    state = torch.zeros([2] * n, dtype=torch.complex128)
+    state.flatten()[0] = 1
+    for wires, gate in gates:
+        axes = list(wires) + [q for q in range(n) if q not in wires]
+        updated = gate.to(torch.complex128) @ state.permute(axes).reshape(
+            2 ** len(wires), -1
+        )
+        state = updated.reshape([2] * n).permute([axes.index(q) for q in range(n)])
+    return state.flatten()
+
+
+def expanded(n: int, gates: list[Gate], device: torch.device) -> Sites:
+    """Uncompressed exact CX expansion. Reject any other two-site gate."""
+    zero = torch.tensor([1, 0], device=device, dtype=torch.complex128)
+    sites = [zero.reshape(1, 2, 1)] * n
+    cx = torch.eye(4, dtype=torch.complex64)[[0, 1, 3, 2]]
+    for wires, gate in gates:
+        q = wires[0]
+        left = sites[q]
+        if len(wires) == 1:
+            sites[q] = torch.einsum(
+                "ij,ljr->lir", gate.to(device=device, dtype=left.dtype), left
+            )
+        else:
+            if wires != (q, q + 1) or not torch.equal(gate, cx):
+                raise ValueError("Large reference requires adjacent oriented CX")
+            right = sites[q + 1]
+            sites[q] = torch.cat(
+                [left * zero[:, None], left * zero.flip(0)[:, None]], 2
+            )
+            sites[q + 1] = torch.cat([right, right.flip(1)], 0)
+    return sites
+
+
+def flatten(sites: Sites) -> torch.Tensor:
+    if len(sites) > 12:
+        raise ValueError("No large statevector materialization")
+    state = sites[0].to(torch.complex128)
+    for site in sites[1:]:
+        state = torch.tensordot(state, site.to(torch.complex128), dims=([-1], [0]))
+    return state.flatten()
+
+
+def inner(a: Sites, b: Sites) -> complex:
+    env = torch.ones(1, 1, device=a[0].device, dtype=torch.complex128)
+    for x, y in zip(a, b, strict=True):
+        x, y = x.to(env.dtype), y.to(env.dtype)
+        env = x[:, 0].mH @ env @ y[:, 0] + x[:, 1].mH @ env @ y[:, 1]
+    return complex(env.item())
+
+
+def fidelity(a: Sites, b: Sites) -> float:
+    denom = inner(a, a).real * inner(b, b).real
+    if not math.isfinite(denom) or denom <= 0:
+        raise ValueError("Invalid MPS norm")
+    return abs(inner(a, b)) ** 2 / denom
+
+
+def stamp() -> float:
+    torch.cuda.synchronize()
+    return time.perf_counter() * 1000
+
+
+@torch.no_grad()
+def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
+    from cuquantum.tensornet import ExecutionCUDA, NetworkOptions
+    from cuquantum.tensornet.experimental import MPSConfig, NetworkState
+
+    device = torch.device("cuda:0")
+    circuit = fq.Circuit(case.wires, device=device, dtype=torch.complex64)
+    operands = []
+    for wires, gate in gates:
+        matrix = gate.to(device).contiguous()
+        circuit.any(*wires, matrix=matrix, name="prebuilt")
+        operands.append((list(wires), matrix.reshape([2] * (2 * len(wires)))))
+
+    def run(name: str, check: bool) -> tuple[float, Sites]:
+        if name == "fq":
+            start = stamp()
+            state = run_mps(circuit, max_bond=case.cap, device=device, cutoff=0.0)
+            end = stamp()
+            return end - start, [a[0] for a in state.tensors] if check else []
+        network = NetworkState(
+            [2] * case.wires,
+            dtype="complex64",
+            config=MPSConfig(
+                max_extent=case.cap,
+                algorithm=name,
+                canonical_center=None,
+                abs_cutoff=None,
+                rel_cutoff=None,
+                discarded_weight_cutoff=None,
+            ),
+            execution=ExecutionCUDA(device_id=0),
+            options=NetworkOptions(blocking="auto"),
+        )
+        try:
+            for targets, matrix in operands:
+                network.apply_tensor_operator(
+                    targets, matrix, unitary=True, gradient=False
+                )
+            start = stamp()
+            result = network.compute_output_state()
+            end = stamp()
+            return end - start, [
+                a.reshape(1 if i == 0 else a.shape[0], 2, -1).clone()
+                for i, a in enumerate(result)
+            ] if check else []
+        finally:
+            network.free()
+
+    ref = (
+        dense(case.wires, gates).to(device)
+        if case.wires <= 12
+        else expanded(case.wires, gates, device)
+    )
+    checks: dict[str, dict[str, float]] = {}
+    errors: dict[str, str] = {}
+    outputs: dict[str, Sites] = {}
+    for name in ("gesvd", "fq", "gesvdj", "gesvdp"):
+        try:
+            _, out = run(name, True)
+            norm = inner(out, out).real
+            if isinstance(ref, torch.Tensor):
+                score = float(
+                    (
+                        torch.vdot(ref, flatten(out)).abs().square()
+                        / (norm * torch.vdot(ref, ref).real)
+                    ).item()
+                )
+            else:
+                score = fidelity(out, ref)
+            strict = fidelity(out, outputs.get("gesvd", out))
+            if not all(math.isfinite(x) for x in (norm, score, strict)):
+                raise ValueError("Nonfinite validation metric")
+            checks[name] = dict(norm2=norm, reference=score, strict=strict)
+            outputs[name] = out
+        except (RuntimeError, ValueError) as exc:
+            errors[name] = str(exc)
+    qualified = [name for name in checks if qualifies(checks, name, case)]
+    times: dict[str, list[float]] = {name: [] for name in qualified}
+    for i in range(repeats + 1):
+        for name in (
+            qualified[i % len(qualified) :] + qualified[: i % len(qualified)]
+            if qualified
+            else []
+        ):
+            ms, _ = run(name, False)
+            if i:
+                times[name].append(ms)
+    medians = {name: statistics.median(samples) for name, samples in times.items()}
+    best = min(
+        (k for k in DRIVERS if k in medians), key=medians.__getitem__, default=None
+    )
+    return dict(
+        case=asdict(case),
+        gates=len(gates),
+        metrics=checks,
+        errors=errors,
+        qualified=qualified,
+        samples_ms=times,
+        median_ms=medians,
+        fastest_cuq=best,
+        speedup=medians[best] / medians["fq"] if best and "fq" in medians else None,
+    )
+
+
+def qualifies(checks: dict[str, dict[str, float]], name: str, case: Case) -> bool:
+    if "gesvd" not in checks or name not in checks:
+        return False
+    base = checks["gesvd"]
+    value = checks[name]
+    # Each disjoint nearest-neighbor layer can double the largest bond.
+    if (
+        case.cap >= 2 ** (case.wires // 2)
+        or case.family == "ghz"
+        or (case.family == "brickwork" and case.cap >= 2**case.depth)
+    ):
+        if any(
+            abs(c["norm2"] - 1) > NORM_TOL or abs(c["reference"] - 1) > FIDELITY_TOL
+            for c in (base, value)
+        ):
+            return False
+    return (
+        abs(value["strict"] - 1) <= FIDELITY_TOL
+        and abs(value["reference"] - base["reference"]) <= FIDELITY_TOL
+        and abs(value["norm2"] - base["norm2"]) <= NORM_TOL
+    )
+
+
+def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
+    ratios = [r["speedup"] for r in results if r.get("speedup") is not None]
+    complete = [r["case"] for r in results] == [asdict(case) for case in SUITE] and len(
+        ratios
+    ) == len(SUITE)
+    mean = statistics.geometric_mean(ratios) if complete else None
+    return dict(
+        qualified_cases=len(ratios),
+        complete=complete,
+        geomean=mean,
+        target_met=mean is not None and mean >= 1.5,
+    )
+
+
+def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+    """Compare like-for-like median forward latencies for all fixed cases."""
+    for key in (
+        "schema",
+        "device",
+        "torch_version",
+        "cuquantum_version",
+        "flags",
+        "fidelity_tolerance",
+        "norm_squared_tolerance",
+    ):
+        if report[key] != baseline[key]:
+            raise ValueError(f"Baseline mismatch: {key}")
+    ratios = {}
+    for data in (baseline, report):
+        if not summary(data["results"])["complete"]:
+            raise ValueError("Regression comparison requires two complete suites")
+    for case, old, new in zip(
+        SUITE, baseline["results"], report["results"], strict=True
+    ):
+        for row in (old, new):
+            if not qualifies(row["metrics"], "fq", case):
+                raise ValueError(f"Accuracy failed: {case.name}")
+            samples = row["samples_ms"]["fq"]
+            if len(samples) < 5 or not all(math.isfinite(t) and t > 0 for t in samples):
+                raise ValueError(f"Invalid timing samples: {case.name}")
+        ratios[case.name] = statistics.median(
+            new["samples_ms"]["fq"]
+        ) / statistics.median(old["samples_ms"]["fq"])
+    failed = [name for name, ratio in ratios.items() if ratio > 1.05]
+    return dict(latency_ratio=ratios, failed=failed, passed=not failed)
+
+
+@torch.no_grad()
+def main() -> None:
+    import cuquantum
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--baseline", type=Path)
+    args = parser.parse_args()
+    if args.baseline and args.baseline.resolve() == args.output.resolve():
+        parser.error("Use separate baseline and output files")
+    baseline = (
+        json.loads(args.baseline.read_text(encoding="utf-8")) if args.baseline else None
+    )
+    if args.repeats < 1:
+        parser.error("Expected positive repetitions")
+    for key in list(os.environ):
+        if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
+            del os.environ[key]
+    os.environ.update(
+        FQ_MPS_AUTO="1",
+        FQ_TRITON_MPS_TWO_SITE="1",
+        FQ_MPS_BALANCED_SVD="auto",
+        FQ_TRITON_MPS_QR="1",
+        FQ_TRITON_MPS_GATE_QR="1",
+        FQ_MPS_SVD_STATS="1",
+    )
+    results: list[dict[str, Any]] = []
+    report = dict(
+        schema="mps-forward-parity-v1",
+        device=torch.cuda.get_device_name(),
+        torch_version=torch.__version__,
+        cuquantum_version=cuquantum.__version__,
+        benchmark_evidence_class="local",
+        release_gate_allowed=False,
+        scalability_claim_allowed=False,
+        distribution_semantics="single_device_fast_path",
+        flags={
+            k: v
+            for k, v in os.environ.items()
+            if k
+            in {
+                "FQ_MPS_AUTO",
+                "FQ_TRITON_MPS_TWO_SITE",
+                "FQ_MPS_BALANCED_SVD",
+                "FQ_TRITON_MPS_QR",
+                "FQ_TRITON_MPS_GATE_QR",
+                "FQ_MPS_SVD_STATS",
+            }
+        },
+        fidelity_tolerance=FIDELITY_TOL,
+        norm_squared_tolerance=NORM_TOL,
+        results=results,
+    )
+    for case in SUITE:
+        try:
+            result = evaluate(case, gates_for(case), args.repeats)
+        except Exception as exc:
+            result = dict(case=asdict(case), error=str(exc), speedup=None)
+        results.append(result)
+        print(case.name, result.get("speedup"), result.get("error"), flush=True)
+        report["summary"] = summary(results)
+        if baseline is not None and len(results) == len(SUITE):
+            try:
+                report["regression"] = regression(report, baseline)
+            except (ValueError, KeyError, TypeError) as exc:
+                report["regression"] = dict(passed=False, error=str(exc))
+        args.output.write_text(
+            json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+    if not summary(results)["target_met"] or (
+        baseline is not None and not report["regression"]["passed"]
+    ):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

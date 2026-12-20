@@ -1644,3 +1644,35 @@ truncated simulation. It is inactive with gradients enabled, nonzero
 cutoff, no bond cap or explicit fixed-rank QR. Compare normalized overlaps
 against an independent reference and report norms separately when comparing
 different MPS implementations.
+
+With `FQ_MPS_BALANCED_SVD=auto`, local `run_mps` propagates bond sizes
+through adjacent gates and the forward and reverse routing swaps. If every
+full split fits, the regular exact path (including eligible QR kernels)
+can run. Otherwise the entire circuit uses balanced splits. After return,
+new gates use the conservative balanced policy. This check concerns factor
+sizes only and cannot certify floating-point error.
+
+### Paired single-GPU forward benchmark
+
+Run with one visible GPU, PyTorch, Triton and cuQuantum Python installed.
+
+```sh
+python -m benchmarks.mps_forward_parity --output first.json
+python -m benchmarks.mps_forward_parity --baseline first.json --output repeat.json
+```
+
+The script selects its own MPS flags. It compares prebuilt complex64 gates
+with cuTensorNet NetworkState MPS (gesvd, gesvdj, gesvdp). It times run_mps
+and compute_output_state with synchronization, excluding circuit creation,
+operator registration, validation and output conversion. The fixed suite
+uses one warmup and five timed rounds per qualifying backend by default.
+Small circuits use a complex128 dense reference. Large circuits use an
+uncompressed complex128 expansion of adjacent controlled-X gates.
+References start from the same rounded inputs. For truncated cases, matching
+gesvd does not guarantee high fidelity to the uncompressed reference.
+
+Each case ranks the fastest qualifying cuQuantum driver. Missing cases
+invalidate the geometric mean. The command fails below 1.5x or when any
+paired FlagQuantum median exceeds 105% of the supplied baseline. Use at
+least five timed samples for regression checks. A repeat on one GPU is
+local evidence only. It cannot establish distributed scalability.

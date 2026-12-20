@@ -36,14 +36,17 @@ from .two_site_dispatch import (
 )
 
 
-def _balanced_forward(config: MPSConfig) -> bool:
+def _balanced_forward(config: MPSConfig, may_bind: bool = True) -> bool:
     """Keep symmetric singular-value placement across capped forward splits."""
     return (
         not torch.is_grad_enabled()
         and config.max_bond is not None
         and config.cutoff == 0
         and not _opt_in_environment_flag("FQ_MPS_FIXED_RANK_QR")
-        and os.getenv("FQ_MPS_BALANCED_SVD") == "1"
+        and (
+            (mode := os.getenv("FQ_MPS_BALANCED_SVD")) == "1"
+            or (mode == "auto" and may_bind)
+        )
     )
 
 
@@ -60,6 +63,7 @@ class MPSState(MPSPlanningMixin):
             raise ValueError("MPSState requires at least one tensor.")
         self.tensors = list(tensors)
         self.config = config or MPSConfig()
+        self._cap_may_bind = True
         self.local_swap_count = 0
         self.truncation_errors: list[float] = []
         self.truncation_records: list[MPSTruncationRecord] = []
@@ -1090,7 +1094,7 @@ class MPSState(MPSPlanningMixin):
             return
         if (
             not reverse
-            and not _balanced_forward(self.config)
+            and not _balanced_forward(self.config, self._cap_may_bind)
             and (
                 pair := _try_gate_qr(
                     left, matrix, right, self.config, len(self.tensors)
@@ -1152,7 +1156,7 @@ class MPSState(MPSPlanningMixin):
             right = self.tensors[int(qubit) + 1]
             key = (tuple(left.shape), tuple(right.shape))
             buckets.setdefault(key, []).append(position)
-        balanced = _balanced_forward(self.config)
+        balanced = _balanced_forward(self.config, self._cap_may_bind)
         for positions in buckets.values():
             if len(positions) < 2:
                 position = positions[0]
@@ -1285,7 +1289,7 @@ class MPSState(MPSPlanningMixin):
         canonical_split = self._split_preserves_center(int(left_qubit))
         bsz, left_dim, _, _, right_dim = theta.shape
         matrix = theta.reshape(bsz, left_dim * 2, 2 * right_dim)
-        balanced = _balanced_forward(self.config)
+        balanced = _balanced_forward(self.config, self._cap_may_bind)
         left_tensor, right_tensor, split_info = _split_pair_matrix(
             matrix,
             left_dim=left_dim,

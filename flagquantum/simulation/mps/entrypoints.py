@@ -9,6 +9,7 @@ import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
+from .forward_plan import cap_may_bind
 from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory
@@ -96,14 +97,25 @@ def run_mps(
         "off",
         "no",
     }
-    return run_local_mps(
-        ir,
-        mps,
-        parameter_bindings=parameter_bindings,
-        program_cache=program_cache,
-        fuse_single_qubit=fuse_single_qubit,
-        spatial_bucket=spatial_bucket,
-    )
+    if (
+        os.getenv("FQ_MPS_BALANCED_SVD") == "auto"
+        and max_bond is not None
+        and cutoff == 0
+        and not torch.is_grad_enabled()
+    ):
+        mps._cap_may_bind = cap_may_bind(ir, mps.bond_dims, max_bond)
+    try:
+        return run_local_mps(
+            ir,
+            mps,
+            parameter_bindings=parameter_bindings,
+            program_cache=program_cache,
+            fuse_single_qubit=fuse_single_qubit,
+            spatial_bucket=spatial_bucket,
+        )
+    finally:
+        # A returned state may receive gates outside this circuit.
+        mps._cap_may_bind = True
 
 
 def run_mps_adaptive(
