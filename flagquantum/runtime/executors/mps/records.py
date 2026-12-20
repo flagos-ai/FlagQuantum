@@ -15,6 +15,7 @@ import torch.distributed as dist
 from flagquantum.runtime.distributed import placement as _placement
 
 from .canonicalization import MPSCanonicalizationMetrics
+from .distribution import MPSRebalancePolicy
 from .errors import MPSReverseContractError
 from .metadata_transport import _collective_device
 from .state import RankOwnedMPSState
@@ -369,6 +370,9 @@ class TorchDistributedMPSForwardResult:
     factorization_records: tuple[dict[str, Any], ...] = ()
     layer_cache_empty_at_return: bool = True
     gate_matrix_materialization: str = "per_instruction_last_use"
+    rebalance_check_count: int = 0
+    rebalance_policy: MPSRebalancePolicy | None = None
+    rebalance_events: tuple[dict[str, Any], ...] = ()
 
     def full_state(self) -> torch.Tensor:
         return self.shard_state.full_state()
@@ -427,6 +431,13 @@ class TorchDistributedMPSForwardResult:
             "communication_primitive": "torch.distributed_point_to_point",
             "local_tensor_bytes_by_rank": self.rank_tensor_bytes,
             "rebalance_count": self.rebalance_count,
+            "rebalance_check_count": self.rebalance_check_count,
+            "rebalance_policy": (
+                None
+                if self.rebalance_policy is None
+                else self.rebalance_policy.metadata()
+            ),
+            "rebalance_events": list(self.rebalance_events),
             "partition_history": self.partition_history,
             "bond_dimensions": self.bond_dimensions,
             "orthogonality_center": self.canonicalization.center,

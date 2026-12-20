@@ -50,7 +50,7 @@ class MPSConfig:
     max_bond: int | None = None
     cutoff: float = 0.0
     dense_observable_qubits: int = 12
-    svd_driver: str | None = "gesvd"
+    svd_driver: str | None = "auto"
     #: What a backward pass may do when a bond split discarded weight. The split
     #: keeps the retained subspace fixed and lets autograd differentiate
     #: ``U_r^H A``; that equals the derivative of the forward map only when the
@@ -76,6 +76,9 @@ def _mps_instruction_schedule(
                 tuple(sorted(instruction.params)),
                 instruction.matrix is not None,
                 bool(instruction.metadata.get("is_channel")),
+                bool(instruction.metadata.get("is_dynamic")),
+                "conditions" in instruction.metadata,
+                "condition_clauses" in instruction.metadata,
             )
             for instruction in instructions
         ),
@@ -138,11 +141,36 @@ def _is_fusible_one_qubit_instruction(instruction: Instruction) -> bool:
     )
 
 
+def _is_absorbable_one_qubit_instruction(instruction: Instruction) -> bool:
+    metadata = instruction.metadata
+    return (
+        len(instruction.wires) == 1
+        and instruction.name not in {"measure", "reset"}
+        and not metadata.get("is_channel")
+        and not metadata.get("is_dynamic")
+        and "conditions" not in metadata
+        and "condition_clauses" not in metadata
+    )
+
+
+def _is_absorbable_one_site_operation(
+    operation: CompiledMPSOperation,
+    instructions: tuple[Instruction, ...],
+) -> bool:
+    return bool(operation.instruction_indices) and all(
+        _is_absorbable_one_qubit_instruction(instructions[index])
+        for index in operation.instruction_indices
+    )
+
+
 @dataclass(frozen=True)
 class CompiledMPSOperation:
     instruction_indices: tuple[int, ...]
     kind: str
     qubits: tuple[int, ...]
+    # One entry per two-site instruction. Each entry lists the preceding
+    # one-site instruction indices absorbed into that two-site gate.
+    absorbed_one_site_indices: tuple[tuple[int, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -159,9 +187,10 @@ class CompiledMPSProgram:
         *,
         signature: tuple[Any, ...],
         fuse_single_qubit: bool,
+        absorb_one_site: bool = False,
     ) -> "CompiledMPSProgram":
         schedule = _mps_instruction_schedule(instructions, fuse_single_qubit)
-        operations = []
+        raw_operations: list[CompiledMPSOperation] = []
         for group in schedule:
             instruction = instructions[group[0]]
             qubits = tuple(instruction.wires)
@@ -179,7 +208,97 @@ class CompiledMPSProgram:
                 kind = "remote_two"
             else:
                 kind = "dense_fallback"
-            operations.append(CompiledMPSOperation(group, kind, qubits))
+            raw_operations.append(CompiledMPSOperation(group, kind, qubits))
+
+        if not absorb_one_site:
+            return cls(signature=signature, operations=tuple(raw_operations))
+
+        operations: list[CompiledMPSOperation] = []
+        index = 0
+        while index < len(raw_operations):
+            operation = raw_operations[index]
+            if operation.kind not in {"one", "fused_one"}:
+                operations.append(operation)
+                index += 1
+                continue
+
+            run_end = index
+            while (
+                run_end < len(raw_operations)
+                and raw_operations[run_end].kind in {"one", "fused_one"}
+            ):
+                run_end += 1
+            if run_end >= len(raw_operations):
+                operations.extend(raw_operations[index:run_end])
+                break
+
+            two_site = raw_operations[run_end]
+            eligible_two_site = two_site.kind == "adjacent_two_bucket" or (
+                two_site.kind == "adjacent_two"
+                and len(two_site.qubits) == 2
+                and two_site.qubits[0] < two_site.qubits[1]
+            )
+            if not eligible_two_site:
+                operations.extend(raw_operations[index:run_end])
+                index = run_end
+                continue
+
+            pair_lefts = [
+                min(instructions[instruction_index].wires)
+                for instruction_index in two_site.instruction_indices
+            ]
+            absorbed_by_pair: list[tuple[int, ...]] = []
+            absorbing_wires: set[int] = set()
+            for left in pair_lefts:
+                pair_wires = (int(left), int(left) + 1)
+                pair_indices: list[int] = []
+                blocked = False
+                for one_site in raw_operations[index:run_end]:
+                    wire = int(
+                        instructions[one_site.instruction_indices[0]].wires[0]
+                    )
+                    if wire not in pair_wires:
+                        continue
+                    if not _is_absorbable_one_site_operation(
+                        one_site, instructions
+                    ):
+                        blocked = True
+                        break
+                    pair_indices.extend(one_site.instruction_indices)
+                if blocked:
+                    absorbed_by_pair.append(())
+                else:
+                    absorbed_by_pair.append(tuple(pair_indices))
+                    if pair_indices:
+                        absorbing_wires.update(pair_wires)
+
+            if not absorbing_wires:
+                operations.extend(raw_operations[index : run_end + 1])
+                index = run_end + 1
+                continue
+
+            operations.extend(
+                one_site
+                for one_site in raw_operations[index:run_end]
+                if not (
+                    int(
+                        instructions[one_site.instruction_indices[0]].wires[0]
+                    )
+                    in absorbing_wires
+                    and _is_absorbable_one_site_operation(
+                        one_site, instructions
+                    )
+                )
+            )
+            operations.append(
+                CompiledMPSOperation(
+                    instruction_indices=two_site.instruction_indices,
+                    kind=two_site.kind,
+                    qubits=two_site.qubits,
+                    absorbed_one_site_indices=tuple(absorbed_by_pair),
+                )
+            )
+            index = run_end + 1
         return cls(signature=signature, operations=tuple(operations))
 
 

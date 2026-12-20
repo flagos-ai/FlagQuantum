@@ -12,6 +12,11 @@ import torch.distributed as dist
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
+from ....simulation.mps.local import (
+    _StaticMatrixCache,
+    _cached_local_gate_matrix,
+    _matrix_cache_for_program,
+)
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction as _apply_rank_local_instruction,
@@ -29,9 +34,12 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
+    MPSRebalanceController,
+    MPSRebalancePolicy,
+    MPS_REBALANCE_DEFAULT_MAX_INTERVAL,
     apply_rank_boundary_gate,
     global_mps_bond_dimensions,
-    rebalance_mps_if_needed,
+    observe_mps_rebalance,
 )
 from .errors import (
     MPSForwardLifetimeError,
@@ -51,8 +59,78 @@ from .state import (
     _owner,
     initial_mps_ownership,
 )
+from .transport import (
+    ForwardTransportPlan,
+    _commit_forward_transport_plan,
+    _record_forward_transport_plan_lookup,
+    _reject_forward_transport_plan,
+)
 
 _prepare_compiled_layer = prepare_compiled_mps_layer
+
+
+def _forward_transport_signature(
+    *,
+    n_qubits: int,
+    bsz: int,
+    device: torch.device,
+    dtype: torch.dtype,
+    max_bond: int | None,
+    cutoff: float,
+    world_size: int,
+    backend: str,
+    rebalance_threshold: float,
+    rebalance_interval: int,
+    rebalance_policy_version: str,
+    compile_site_kernels: bool,
+    instruction_count: int,
+) -> tuple[Any, ...]:
+    return (
+        "distributed_forward_transport",
+        int(n_qubits),
+        int(bsz),
+        str(device),
+        str(dtype),
+        max_bond,
+        float(cutoff),
+        int(world_size),
+        str(backend),
+        float(rebalance_threshold),
+        int(rebalance_interval),
+        str(rebalance_policy_version),
+        bool(compile_site_kernels),
+        int(instruction_count),
+    )
+
+
+def _gate_matrix_for_forward(
+    instruction: Any,
+    *,
+    bsz: int,
+    device: torch.device,
+    dtype: torch.dtype,
+    parameter_bindings: tuple[torch.Tensor, ...] | None,
+    matrix_cache: _StaticMatrixCache | None,
+) -> torch.Tensor:
+    matrix = None
+    if matrix_cache is not None:
+        matrix = _cached_local_gate_matrix(
+            instruction,
+            bsz=bsz,
+            device=device,
+            dtype=dtype,
+            parameter_bindings=parameter_bindings,
+            matrix_cache=matrix_cache,
+        )
+    if matrix is None:
+        matrix = instruction_matrix_for_mps(
+            instruction,
+            bsz=bsz,
+            device=device,
+            dtype=dtype,
+            parameter_bindings=parameter_bindings,
+        )
+    return matrix
 
 
 def execute_torch_distributed_mps_forward(
@@ -63,6 +141,7 @@ def execute_torch_distributed_mps_forward(
     max_bond: int | None = None,
     cutoff: float = 0.0,
     rebalance_threshold: float = 1.5,
+    rebalance_interval: int = 1,
     canonical_center: int | None = None,
     global_error_budget: float | None = None,
     error_budget_policy: str = "enforce",
@@ -85,8 +164,23 @@ def execute_torch_distributed_mps_forward(
         raise ValueError(
             "truncation_gradient_policy must be exact, approximate, or unsupported"
         )
+    if (
+        isinstance(rebalance_interval, bool)
+        or not isinstance(rebalance_interval, int)
+        or rebalance_interval <= 0
+    ):
+        raise ValueError("rebalance_interval must be a positive integer")
     if compile_site_kernels and rebalance_threshold != float("inf"):
         raise ValueError("compiled site buckets require rebalance_threshold=inf")
+    rebalance_policy = MPSRebalancePolicy(
+        threshold=rebalance_threshold,
+        minimum_interval=rebalance_interval,
+        maximum_interval=max(
+            MPS_REBALANCE_DEFAULT_MAX_INTERVAL,
+            rebalance_interval,
+        ),
+    )
+    rebalance_controller = MPSRebalanceController(rebalance_policy)
     world_size = dist.get_world_size()
     rank = dist.get_rank()
     backend = str(dist.get_backend())
@@ -94,6 +188,67 @@ def execute_torch_distributed_mps_forward(
     resolved_device = torch.device(device or "cpu")
     resolved_dtype = dtype or getattr(torch, ir.dtype)
     bsz = int(ir.metadata.get("batch_size", 1))
+    binding_source = getattr(circuit_or_ir, "_parameter_bindings", None)
+    parameter_bindings = (
+        None if binding_source is None else tuple(binding_source.values())
+    )
+    program_cache = getattr(circuit_or_ir, "_backend_programs", None)
+    if parameter_bindings is None:
+        cache_signature = (
+            "distributed_forward",
+            int(ir.n_wires),
+            bsz,
+            str(resolved_device),
+            resolved_dtype,
+            max_bond,
+            float(cutoff),
+        )
+        matrix_cache = (
+            _matrix_cache_for_program(program_cache, cache_signature)
+            if isinstance(program_cache, dict)
+            else _StaticMatrixCache()
+        )
+    else:
+        matrix_cache = None
+    transport_cache_key: tuple[Any, ...] | None = None
+    transport_signature: tuple[Any, ...] | None = None
+    transport_plan: ForwardTransportPlan | None = None
+    cold_transport_observations: list[dict[str, Any]] | None = None
+    transport_plan_invalidated = False
+    if parameter_bindings is None and isinstance(program_cache, dict):
+        transport_signature = _forward_transport_signature(
+            n_qubits=ir.n_wires,
+            bsz=bsz,
+            device=resolved_device,
+            dtype=resolved_dtype,
+            max_bond=max_bond,
+            cutoff=cutoff,
+            world_size=world_size,
+            backend=backend,
+            rebalance_threshold=rebalance_threshold,
+            rebalance_interval=rebalance_interval,
+            rebalance_policy_version=rebalance_policy.version,
+            compile_site_kernels=compile_site_kernels,
+            instruction_count=len(ir.instructions),
+        )
+        transport_cache_key = (
+            "mps_forward_transport_plans",
+            transport_signature,
+        )
+        cached_transport_plan = program_cache.get(transport_cache_key)
+        if cached_transport_plan is not None:
+            if (
+                isinstance(cached_transport_plan, ForwardTransportPlan)
+                and cached_transport_plan.signature == transport_signature
+            ):
+                transport_plan = cached_transport_plan
+            else:
+                _reject_forward_transport_plan(
+                    program_cache, transport_cache_key
+                )
+        if transport_plan is None:
+            cold_transport_observations = []
+    two_site_gate_count = 0
     for index, instruction in enumerate(ir.instructions):
         wires = tuple(int(wire) for wire in instruction.wires)
         if (
@@ -152,6 +307,7 @@ def execute_torch_distributed_mps_forward(
     )
     local_count = boundary_count = messages = byte_count = rebalances = 0
     rebalance_messages = rebalance_bytes = 0
+    rebalance_events: list[dict[str, Any]] = []
     local_truncation_records: list[dict[str, Any]] = []
     history = [ownership]
     precomputed: dict[int, _PreparedMPSOutput] = {}
@@ -207,6 +363,14 @@ def execute_torch_distributed_mps_forward(
                         )
                     outputs = cached_output
                 else:
+                    matrix = _gate_matrix_for_forward(
+                        instruction,
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
+                        parameter_bindings=parameter_bindings,
+                        matrix_cache=matrix_cache,
+                    )
                     outputs, _ = _apply_rank_local_instruction(
                         instruction,
                         (state.local_tensors[wires[0]],),
@@ -214,6 +378,7 @@ def execute_torch_distributed_mps_forward(
                         bsz=bsz,
                         device=resolved_device,
                         dtype=resolved_dtype,
+                        matrix=matrix,
                     )
                 state.local_tensors[wires[0]] = outputs[0]
                 local_count += 1
@@ -230,6 +395,14 @@ def execute_torch_distributed_mps_forward(
                         )
                     updated_left, updated_right, split_info = cached_output
                 else:
+                    matrix = _gate_matrix_for_forward(
+                        instruction,
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
+                        parameter_bindings=parameter_bindings,
+                        matrix_cache=matrix_cache,
+                    )
                     outputs, split_info = _apply_rank_local_instruction(
                         instruction,
                         (
@@ -240,6 +413,7 @@ def execute_torch_distributed_mps_forward(
                         bsz=bsz,
                         device=resolved_device,
                         dtype=resolved_dtype,
+                        matrix=matrix,
                     )
                     updated_left, updated_right = outputs
                     assert split_info is not None
@@ -250,15 +424,58 @@ def execute_torch_distributed_mps_forward(
                 )
                 local_count += 1
         else:
-            matrix = instruction_matrix_for_mps(
+            matrix = _gate_matrix_for_forward(
                 instruction,
                 bsz=bsz,
                 device=resolved_device,
                 dtype=resolved_dtype,
+                parameter_bindings=parameter_bindings,
+                matrix_cache=matrix_cache,
             )
-            event_messages, event_bytes, record = apply_rank_boundary_gate(
-                state, instruction, matrix
-            )
+            active_transport_entry = None
+            if transport_plan is not None:
+                active_transport_entry = transport_plan.entry_for(
+                    instruction_index
+                )
+                if active_transport_entry is None:
+                    if (
+                        transport_cache_key is not None
+                        and isinstance(program_cache, dict)
+                    ):
+                        _reject_forward_transport_plan(
+                            program_cache, transport_cache_key
+                        )
+                    transport_plan = None
+                    transport_plan_invalidated = True
+                    raise RuntimeError(
+                        "MPS forward transport plan is missing boundary "
+                        f"instruction {instruction_index}; refusing to fall "
+                        "back to stale ownership"
+                    )
+                _record_forward_transport_plan_lookup(hit=True)
+            elif transport_cache_key is not None:
+                _record_forward_transport_plan_lookup(hit=False)
+            try:
+                event_messages, event_bytes, record = (
+                    apply_rank_boundary_gate(
+                        state,
+                        instruction,
+                        matrix,
+                        instruction_index=instruction_index,
+                        transport_plan_entry=active_transport_entry,
+                        transport_observations=cold_transport_observations,
+                    )
+                )
+            except Exception:
+                if (
+                    transport_plan is not None
+                    and transport_cache_key is not None
+                    and isinstance(program_cache, dict)
+                ):
+                    _reject_forward_transport_plan(
+                        program_cache, transport_cache_key
+                    )
+                raise
             del matrix
             boundary_count += 1
             messages += event_messages
@@ -266,14 +483,30 @@ def execute_torch_distributed_mps_forward(
             if record is not None:
                 local_truncation_records.append(record)
         if len(wires) == 2:
-            rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
-                state, rebalance_threshold
-            )
-            rebalance_messages += event_messages
-            rebalance_bytes += event_bytes
-            if rebalanced:
-                rebalances += 1
-                history.append(state.ownership)
+            two_site_gate_count += 1
+            if rebalance_controller.should_check(two_site_gate_count):
+                rebalanced, event_messages, event_bytes = observe_mps_rebalance(
+                    state,
+                    rebalance_controller,
+                    two_site_gate_count,
+                    event_log=rebalance_events,
+                )
+                rebalance_messages += event_messages
+                rebalance_bytes += event_bytes
+                if rebalanced:
+                    rebalances += 1
+                    history.append(state.ownership)
+                    transport_plan_invalidated = True
+                    cold_transport_observations = None
+                    if transport_plan is not None:
+                        transport_plan = None
+                        if (
+                            transport_cache_key is not None
+                            and isinstance(program_cache, dict)
+                        ):
+                            _reject_forward_transport_plan(
+                                program_cache, transport_cache_key
+                            )
         if instruction_index in layer_ends:
             sequence, layer_start, kind, prepared_entries = layer_ends.pop(
                 instruction_index
@@ -361,6 +594,25 @@ def execute_torch_distributed_mps_forward(
     rank_tensor_bytes = tuple(
         int(value) for value in torch.stack(gathered_bytes).tolist()
     )
+    if (
+        transport_cache_key is not None
+        and transport_signature is not None
+        and cold_transport_observations is not None
+        and not transport_plan_invalidated
+        and isinstance(program_cache, dict)
+    ):
+        rank_transport_observations = all_gather_json(
+            cold_transport_observations
+        )
+        _commit_forward_transport_plan(
+            program_cache,
+            transport_cache_key,
+            signature=transport_signature,
+            rank_observations=rank_transport_observations,
+            world_size=world_size,
+            n_qubits=ir.n_wires,
+            rebalanced=rebalances > 0,
+        )
     return TorchDistributedMPSForwardResult(
         shard_state=state,
         local_gate_count=local_count,
@@ -370,6 +622,9 @@ def execute_torch_distributed_mps_forward(
         rebalance_messages=rebalance_messages,
         rebalance_bytes=rebalance_bytes,
         rebalance_count=rebalances,
+        rebalance_check_count=rebalance_controller.check_count,
+        rebalance_policy=rebalance_policy,
+        rebalance_events=tuple(rebalance_events),
         partition_history=tuple(history),
         bond_dimensions=bond_dimensions,
         rank_tensor_bytes=rank_tensor_bytes,

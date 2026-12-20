@@ -56,7 +56,7 @@ class FactorizationWorkspacePolicy:
     maximum_chunk_size: int = 8
     high_bond_threshold: int = 1024
     high_bond_maximum_chunk_size: int = 1
-    svd_driver: str | None = "gesvd"
+    svd_driver: str | None = "auto"
     policy_id: str = "mps_factorization_workspace_v1"
 
     def __post_init__(self) -> None:
@@ -82,7 +82,15 @@ class FactorizationWorkspacePolicy:
             <= 0
         ):
             raise ValueError("factorization chunk and bond limits must be positive")
-        if self.svd_driver not in {None, "gesvd", "gesvdj", "gesvda"}:
+        if self.svd_driver not in {
+            None,
+            "auto",
+            "gesvd",
+            "gesvdj",
+            "gesvda",
+            "gram_eigh",
+            "gram_eigh_fp64",
+        }:
             raise ValueError("unsupported CUDA SVD driver")
 
 

@@ -20,10 +20,15 @@ def instruction_matrix_for_mps(
     bsz: int,
     device: torch.device | str,
     dtype: torch.dtype,
+    parameter_bindings: tuple[torch.Tensor, ...] | None = None,
 ) -> torch.Tensor:
-    return gate_matrix(instruction, bsz=bsz, device=device, dtype=dtype).to(
-        device=device, dtype=dtype
-    )
+    return gate_matrix(
+        instruction,
+        bsz=bsz,
+        device=device,
+        dtype=dtype,
+        parameter_bindings=parameter_bindings,
+    ).to(device=device, dtype=dtype)
 
 
 def apply_one_mps_tensor(tensor: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
@@ -90,6 +95,7 @@ def apply_rank_local_mps_instruction(
     bsz: int,
     device: torch.device | str,
     dtype: torch.dtype,
+    matrix: torch.Tensor | None = None,
 ) -> tuple[tuple[torch.Tensor, ...], MpsSplitInfo | None]:
     """Apply one already-routed instruction to its rank-local site tensors."""
 
@@ -97,12 +103,13 @@ def apply_rank_local_mps_instruction(
         raise ValueError(
             "instruction wires and rank-local tensors must have equal arity"
         )
-    matrix = instruction_matrix_for_mps(
-        instruction,
-        bsz=bsz,
-        device=device,
-        dtype=dtype,
-    )
+    if matrix is None:
+        matrix = instruction_matrix_for_mps(
+            instruction,
+            bsz=bsz,
+            device=device,
+            dtype=dtype,
+        )
     if len(tensors) == 1:
         return (apply_one_mps_tensor(tensors[0], matrix),), None
     if len(tensors) == 2:

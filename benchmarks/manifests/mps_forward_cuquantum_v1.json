@@ -1,0 +1,134 @@
+{
+  "schema": "flagquantum.benchmark.mps_forward_cuquantum.manifest.v1",
+  "benchmark": "mps_forward_cuquantum",
+  "frozen_at": "2026-12-19",
+  "evidence_class": "local_non_release",
+  "non_release_evidence": true,
+  "release_gate_allowed": false,
+  "scalability_claim_allowed": false,
+  "training_claim_allowed": false,
+  "scope": {
+    "execution_semantics": "single_device_pure_forward",
+    "distribution_semantics": "single_device_pure_forward"
+  },
+  "workload": {
+    "families": [
+      "mixed",
+      "tfim"
+    ],
+    "dtype": "complex64",
+    "batch_size": 1,
+    "cutoff": 0.0,
+    "shape_matrix": [
+      {
+        "n_qubits": 8,
+        "depth": 8,
+        "max_bond": 16
+      },
+      {
+        "n_qubits": 8,
+        "depth": 32,
+        "max_bond": 16
+      },
+      {
+        "n_qubits": 12,
+        "depth": 8,
+        "max_bond": 32
+      },
+      {
+        "n_qubits": 12,
+        "depth": 32,
+        "max_bond": 32
+      },
+      {
+        "n_qubits": 12,
+        "depth": 32,
+        "max_bond": 64
+      },
+      {
+        "n_qubits": 16,
+        "depth": 8,
+        "max_bond": 64
+      },
+      {
+        "n_qubits": 16,
+        "depth": 32,
+        "max_bond": 64
+      },
+      {
+        "n_qubits": 16,
+        "depth": 32,
+        "max_bond": 128
+      }
+    ]
+  },
+  "execution_matrix": {
+    "gate_constructions": [
+      "public",
+      "prebuilt"
+    ],
+    "flagquantum_backends": [
+      "fq-eager",
+      "fq-triton"
+    ],
+    "cuquantum_strict": {
+      "algorithm": "gesvd",
+      "blocking": true
+    },
+    "cuquantum_scan": [
+      {
+        "algorithm": "gesvd",
+        "blocking": true
+      },
+      {
+        "algorithm": "gesvd",
+        "blocking": "auto"
+      },
+      {
+        "algorithm": "gesvdj",
+        "blocking": true
+      },
+      {
+        "algorithm": "gesvdj",
+        "blocking": "auto"
+      },
+      {
+        "algorithm": "gesvdp",
+        "blocking": true
+      },
+      {
+        "algorithm": "gesvdp",
+        "blocking": "auto"
+      },
+      {
+        "algorithm": "gesvdr",
+        "blocking": true
+      },
+      {
+        "algorithm": "gesvdr",
+        "blocking": "auto"
+      }
+    ],
+    "validation": {
+      "families": [
+        "mixed"
+      ],
+      "n_qubits": [
+        2,
+        3,
+        4
+      ],
+      "depth": 2,
+      "max_relative_l2_to_dense": 0.0005
+    }
+  },
+  "measurement": {
+    "clock": "time.perf_counter_ns",
+    "synchronization": "torch.cuda.synchronize after output materialization",
+    "warmup": 3,
+    "repeats": 10,
+    "required_independent_runs": 2,
+    "timed_boundary": "public or prebuilt gate inputs plus vacuum MPS or NetworkState initialization, every gate application, output MPS materialization, and CUDA synchronization",
+    "cleanup_boundary": "resource release such as NetworkState.free() and Python state destruction occurs after the timed interval"
+  }
+}

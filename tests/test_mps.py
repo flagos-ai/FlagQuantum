@@ -120,7 +120,8 @@ def test_mps_schedule_cache_evicts_least_recently_used_program(
     assert len(mps_models._MPS_INSTRUCTION_SCHEDULE_CACHE) == 256
 
 
-def test_mps_program_is_shape_and_truncation_specialized():
+def test_mps_program_is_shape_and_truncation_specialized(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_ONE_SITE_ABSORB", "0")
     circuit = fq.Circuit(3).ry(0, 0.2).cx(0, 1).cx(0, 2)
 
     fqmps.run_mps(circuit, max_bond=2, cutoff=0.0)
@@ -140,6 +141,1697 @@ def test_mps_program_is_shape_and_truncation_specialized():
         "adjacent_two",
         "remote_two",
     }
+
+
+def test_mps_static_matrix_cache_reuses_repeated_forward():
+    circuit = fq.Circuit(2).h(0).cx(0, 1)
+
+    first = fqmps.run_mps(circuit)
+    cache = next(
+        value
+        for key, value in circuit._backend_programs.items()
+        if key[0] == "mps_static_matrices"
+    )
+    assert cache.hits == 0
+    assert cache.misses == 1
+    assert cache.size_bytes > 0
+
+    second = fqmps.run_mps(circuit)
+
+    assert cache.hits == 1
+    assert cache.misses == 1
+    torch.testing.assert_close(
+        first.to_statevector(), second.to_statevector(), atol=1e-6, rtol=1e-6
+    )
+    torch.testing.assert_close(
+        second.to_statevector(), circuit.state(), atol=1e-6, rtol=1e-6
+    )
+
+
+def test_mps_static_matrix_cache_reuses_python_scalar_rotations():
+    circuit = fq.Circuit(2).ry(0, theta=0.17).rz(0, theta=-0.23).cx(0, 1)
+
+    first = fqmps.run_mps(circuit)
+    cache = next(
+        value
+        for key, value in circuit._backend_programs.items()
+        if key[0] == "mps_static_matrices"
+    )
+    second = fqmps.run_mps(circuit)
+
+    assert cache.hits > 0
+    assert cache.misses > 0
+    torch.testing.assert_close(
+        first.to_statevector(), second.to_statevector(), atol=1e-6, rtol=1e-6
+    )
+
+
+def test_mps_static_matrix_cache_reuses_single_scalar_rotation():
+    circuit = fq.Circuit(1).ry(0, theta=0.17)
+
+    first = fqmps.run_mps(circuit)
+    cache = next(
+        value
+        for key, value in circuit._backend_programs.items()
+        if key[0] == "mps_static_matrices"
+    )
+    second = fqmps.run_mps(circuit)
+
+    assert cache.misses == 1
+    assert cache.hits == 1
+    torch.testing.assert_close(
+        first.to_statevector(), second.to_statevector(), atol=1e-6, rtol=1e-6
+    )
+    torch.testing.assert_close(
+        second.to_statevector(), circuit.state(), atol=1e-6, rtol=1e-6
+    )
+
+
+def test_mps_static_matrix_cache_tracks_in_place_tensor_updates():
+    theta = torch.tensor(0.31)
+    circuit = fq.Circuit(2).rxx(0, 1, theta)
+
+    first = fqmps.run_mps(circuit)
+    theta.add_(0.52)
+    second = fqmps.run_mps(circuit)
+    reference = fq.Circuit(2).rxx(0, 1, theta.detach()).state()
+    cache = next(
+        value
+        for key, value in circuit._backend_programs.items()
+        if key[0] == "mps_static_matrices"
+    )
+    third = fqmps.run_mps(circuit)
+
+    assert not torch.allclose(first.to_statevector(), second.to_statevector())
+    torch.testing.assert_close(
+        second.to_statevector(), reference, atol=1e-6, rtol=1e-6
+    )
+    torch.testing.assert_close(
+        third.to_statevector(), reference, atol=1e-6, rtol=1e-6
+    )
+    assert cache.misses == 2
+    assert cache.hits == 1
+
+
+def test_mps_static_matrix_cache_bypasses_grad_parameters():
+    theta = torch.tensor(0.31, requires_grad=True)
+    reference_theta = theta.detach().clone().requires_grad_(True)
+    circuit = fq.Circuit(2).rxx(0, 1, theta)
+    reference = fq.Circuit(2).rxx(0, 1, reference_theta)
+
+    loss = fqmps.run_mps(circuit).expectation_z().sum()
+    reference_loss = reference.expectation_z().sum()
+    loss.backward()
+    reference_loss.backward()
+    cache = next(
+        value
+        for key, value in circuit._backend_programs.items()
+        if key[0] == "mps_static_matrices"
+    )
+
+    assert cache.hits == 0
+    assert cache.misses == 0
+    assert cache.size_bytes == 0
+    torch.testing.assert_close(loss, reference_loss, atol=2e-6, rtol=2e-6)
+    torch.testing.assert_close(
+        theta.grad, reference_theta.grad, atol=2e-6, rtol=2e-6
+    )
+
+
+def test_mps_static_matrix_cache_tracks_prebuilt_matrix_updates():
+    matrix = torch.tensor(
+        [[0.0, 1.0], [1.0, 0.0]],
+        dtype=torch.complex64,
+    )
+    circuit = fq.Circuit(1, dtype=torch.complex64).any(
+        0,
+        matrix=matrix,
+        name="prebuilt_x",
+    )
+
+    first = fqmps.run_mps(circuit)
+    matrix.copy_(
+        torch.tensor(
+            [[1.0, 0.0], [0.0, -1.0]],
+            dtype=torch.complex64,
+        )
+    )
+    second = fqmps.run_mps(circuit)
+    third = fqmps.run_mps(circuit)
+    cache = next(
+        value
+        for key, value in circuit._backend_programs.items()
+        if key[0] == "mps_static_matrices"
+    )
+
+    torch.testing.assert_close(
+        first.to_statevector(),
+        torch.tensor([[0.0, 1.0]], dtype=torch.complex64),
+        atol=1e-6,
+        rtol=1e-6,
+    )
+    torch.testing.assert_close(
+        second.to_statevector(),
+        torch.tensor([[1.0, 0.0]], dtype=torch.complex64),
+        atol=1e-6,
+        rtol=1e-6,
+    )
+    torch.testing.assert_close(
+        third.to_statevector(), second.to_statevector(), atol=1e-6, rtol=1e-6
+    )
+    assert cache.misses == 2
+    assert cache.hits == 1
+
+
+def test_mps_static_matrix_key_rejects_dynamic_and_channel_instructions():
+    from flagquantum.simulation.mps.local import _static_instruction_key
+
+    keyed = dict(device=torch.device("cpu"), dtype=torch.complex64)
+    static = Instruction("x", (0,))
+    assert _static_instruction_key(static, parameter_bindings=None, **keyed) is not None
+
+    rejected = (
+        Instruction("x", (0,), metadata={"is_dynamic": True}),
+        Instruction("x", (0,), metadata={"conditions": ((0, 1),)}),
+        Instruction("x", (0,), metadata={"condition_clauses": (((0, 1),),)}),
+        Instruction(
+            "depolarizing",
+            (0,),
+            params={"probability": 0.1},
+            metadata={"is_channel": True},
+        ),
+        Instruction("measure", (0,), metadata={"is_dynamic": True}),
+        Instruction("reset", (0,), metadata={"is_dynamic": True}),
+        Instruction("barrier", (0,), metadata={"is_dynamic": True}),
+    )
+    for instruction in rejected:
+        assert (
+            _static_instruction_key(
+                instruction,
+                parameter_bindings=None,
+                **keyed,
+            )
+            is None
+        )
+    assert (
+        _static_instruction_key(
+            static,
+            parameter_bindings=(),
+            **keyed,
+        )
+        is None
+    )
+
+
+def test_mps_static_matrix_cache_is_bounded_lru():
+    from flagquantum.simulation.mps.local import _StaticMatrixCache
+
+    cache = _StaticMatrixCache(max_entries=2, max_bytes=4096)
+    first_key = ("first",)
+    second_key = ("second",)
+    third_key = ("third",)
+    first = torch.eye(2, dtype=torch.complex64)
+    second = torch.eye(2, dtype=torch.complex64)
+    third = torch.eye(2, dtype=torch.complex64)
+    cache.put(first_key, first, ())
+    cache.put(second_key, second, ())
+    assert cache.get(first_key) is first
+
+    cache.put(third_key, third, ())
+
+    assert cache.get(second_key) is None
+    assert cache.get(first_key) is first
+    assert cache.get(third_key) is third
+    assert cache.evictions == 1
+    assert cache.hits == 3
+    assert cache.misses == 1
+    assert cache.size_bytes > 0
+
+
+def test_mps_static_matrix_cache_does_not_store_inference_tensors():
+    from flagquantum.simulation.mps.local import _StaticMatrixCache
+
+    cache = _StaticMatrixCache(max_entries=2, max_bytes=4096)
+    with torch.inference_mode():
+        inference_matrix = torch.eye(2, dtype=torch.complex64)
+        cache.put(("inference",), inference_matrix, ())
+    assert cache.size_bytes == 0
+
+    normal = torch.eye(2, dtype=torch.complex64)
+    with torch.inference_mode():
+        cache.put(("mode",), normal, ())
+    assert cache.size_bytes == 0
+
+
+@pytest.mark.parametrize("value", [0, -1, True, False, 1.5, "1", None])
+def test_distributed_forward_rejects_invalid_rebalance_interval(value):
+    from flagquantum.runtime.executors.mps import forward as mps_forward
+
+    circuit = fq.Circuit(2)
+    with patch.object(torch.distributed, "is_initialized", return_value=True):
+        with pytest.raises(
+            ValueError, match="rebalance_interval must be a positive integer"
+        ):
+            mps_forward.execute_torch_distributed_mps_forward(
+                circuit,
+                rebalance_interval=value,
+            )
+
+
+def test_distributed_correctness_case_matrix_filters_only_too_small_bases():
+    from dataclasses import replace
+
+    from benchmarks.mps_forward_distributed_correctness import _build_case_matrix
+
+    two_rank = _build_case_matrix(2)
+    four_rank = _build_case_matrix(4)
+    two_by_name = {spec.name: spec for spec in two_rank}
+    four_by_name = {spec.name: spec for spec in four_rank}
+
+    assert len(two_rank) == 42
+    assert len(four_rank) == 33
+    assert all(spec.n_qubits >= 4 for spec in four_rank)
+    assert set(four_by_name) < set(two_by_name)
+    assert len(set(two_by_name) - set(four_by_name)) == 9
+    assert all("_n2_" in name for name in set(two_by_name) - set(four_by_name))
+    for name, four_spec in four_by_name.items():
+        two_spec = two_by_name[name]
+        if name == "rebalance_migration_n8_exact":
+            assert two_spec.require_rebalance_migration is True
+            assert four_spec.require_rebalance_migration is True
+            assert two_spec.custom_gates != four_spec.custom_gates
+            assert (
+                replace(two_spec, custom_gates=four_spec.custom_gates)
+                == four_spec
+            )
+        else:
+            assert four_spec == two_spec
+
+
+def test_distributed_boundary_participation_excludes_non_boundary_ranks():
+    from benchmarks.mps_forward_distributed_correctness import (
+        _boundary_gate_participation_by_rank,
+    )
+
+    circuit = fq.Circuit(8)
+    circuit.cx(1, 2)
+    circuit.cx(4, 3)
+    circuit.cx(6, 7)
+
+    participation = _boundary_gate_participation_by_rank(
+        circuit,
+        ((0, 1), (2, 3), (4, 5), (6, 7)),
+    )
+
+    assert participation == {0: 1, 1: 2, 2: 1, 3: 0}
+
+
+def test_mps_rebalance_rejects_small_and_non_improving_candidates():
+    from flagquantum.runtime.executors.mps.distribution import (
+        MPSRebalancePolicy,
+        evaluate_mps_rebalance_candidate,
+    )
+
+    policy = MPSRebalancePolicy(threshold=1.5)
+    ownership = ((0, 1, 2, 3), (4, 5, 6, 7))
+
+    assert (
+        evaluate_mps_rebalance_candidate(
+            (130, 0, 0, 0, 100, 0, 0, 0),
+            ownership,
+            2,
+            policy,
+        )
+        is None
+    )
+    non_improving_sizes = (
+        32,
+        128,
+        512,
+        2048,
+        8192,
+        8192,
+        2048,
+        2048,
+        2048,
+        2048,
+        2048,
+        2048,
+        2048,
+        512,
+        128,
+        32,
+    )
+    assert (
+        evaluate_mps_rebalance_candidate(
+            non_improving_sizes,
+            ((0, 1, 2, 3, 4, 5, 6, 7), (8, 9, 10, 11, 12, 13, 14, 15)),
+            2,
+            policy,
+        )
+        is None
+    )
+
+
+def test_mps_rebalance_accepts_materially_better_candidate():
+    from flagquantum.runtime.executors.mps.distribution import (
+        MPSRebalancePolicy,
+        evaluate_mps_rebalance_candidate,
+        mps_rank_load_ratio,
+    )
+
+    sizes = (32, 32, 16, 16, 16, 16, 16, 16)
+    ownership = ((0, 1, 2, 3), (4, 5, 6, 7))
+    candidate = evaluate_mps_rebalance_candidate(
+        sizes,
+        ownership,
+        2,
+        MPSRebalancePolicy(threshold=1.5),
+    )
+
+    assert candidate is not None
+    assert candidate.current_ratio == 1.5
+    assert candidate.candidate_ratio == 1.0
+    assert candidate.ownership == ((0, 1, 2), (3, 4, 5, 6, 7))
+    assert (
+        mps_rank_load_ratio(sizes, candidate.ownership)
+        == candidate.candidate_ratio
+    )
+
+
+def test_mps_initial_and_weighted_ownership_support_four_ranks():
+    from flagquantum.runtime.executors.mps.state import (
+        _weighted_ownership,
+        initial_mps_ownership,
+        validate_mps_ownership,
+    )
+
+    initial = initial_mps_ownership(8, 4)
+    assert initial == ((0, 1), (2, 3), (4, 5), (6, 7))
+    assert all(initial)
+    assert validate_mps_ownership(initial, 8, 4) == initial
+
+    weighted = _weighted_ownership(
+        (30, 30, 30, 30, 10, 10, 10, 10),
+        4,
+    )
+    assert weighted == ((0,), (1,), (2, 3), (4, 5, 6, 7))
+    assert validate_mps_ownership(weighted, 8, 4) == weighted
+
+
+def test_mps_rebalance_improves_four_rank_load_partition():
+    from flagquantum.runtime.executors.mps.distribution import (
+        MPSRebalancePolicy,
+        evaluate_mps_rebalance_candidate,
+    )
+
+    ownership = ((0, 1), (2, 3), (4, 5), (6, 7))
+    sizes = (30, 30, 30, 30, 10, 10, 10, 10)
+    candidate = evaluate_mps_rebalance_candidate(
+        sizes,
+        ownership,
+        4,
+        MPSRebalancePolicy(threshold=1.5),
+    )
+
+    assert candidate is not None
+    assert candidate.current_rank_bytes == (60, 60, 20, 20)
+    assert candidate.current_ratio == 3.0
+    assert candidate.ownership == ((0,), (1,), (2, 3), (4, 5, 6, 7))
+    assert candidate.candidate_rank_bytes == (30, 30, 60, 40)
+    assert candidate.candidate_ratio == 2.0
+
+
+def test_mps_rebalance_confirms_three_matching_candidates_and_cools_down():
+    from flagquantum.runtime.executors.mps.distribution import (
+        MPSRebalanceController,
+        MPSRebalancePolicy,
+    )
+
+    controller = MPSRebalanceController(
+        MPSRebalancePolicy(
+            threshold=1.5,
+            minimum_interval=1,
+            confirmation_observations=3,
+            cooldown_two_site_gates=8,
+        )
+    )
+    ownership = ((0, 1, 2, 3), (4, 5, 6, 7))
+    sizes = (
+        (32, 32, 16, 16, 16, 16, 16, 16),
+        (32, 64, 32, 16, 16, 16, 16, 16),
+        (32, 64, 64, 32, 16, 16, 16, 16),
+        (32, 64, 64, 32, 16, 16, 16, 16),
+    )
+
+    first = controller.observe_check(1, sizes[0], ownership, 2)
+    second = controller.observe_check(2, sizes[1], ownership, 2)
+    third = controller.observe_check(3, sizes[2], ownership, 2)
+    fourth = controller.observe_check(4, sizes[3], ownership, 2)
+
+    assert first.migration_ownership is None
+    assert first.confirmation_count == 1
+    assert second.confirmation_count == 1
+    assert third.confirmation_count == 2
+    assert fourth.confirmation_count == 3
+    assert fourth.migration_ownership == (
+        (0, 1),
+        (2, 3, 4, 5, 6, 7),
+    )
+    assert controller.check_count == 4
+    assert controller.pending_ownership is None
+    assert not controller.should_check(12)
+    assert controller.should_check(13)
+
+
+def test_mps_rebalance_candidate_change_resets_confirmation():
+    from flagquantum.runtime.executors.mps.distribution import (
+        MPSRebalanceController,
+        MPSRebalancePolicy,
+    )
+
+    controller = MPSRebalanceController(MPSRebalancePolicy(threshold=1.5))
+    ownership = ((0, 1, 2, 3), (4, 5, 6, 7))
+
+    first = controller.observe_check(
+        1,
+        (32, 32, 16, 16, 16, 16, 16, 16),
+        ownership,
+        2,
+    )
+    changed = controller.observe_check(
+        2,
+        (32, 64, 32, 16, 16, 16, 16, 16),
+        ownership,
+        2,
+    )
+    repeated = controller.observe_check(
+        3,
+        (32, 64, 32, 16, 16, 16, 16, 16),
+        ownership,
+        2,
+    )
+
+    assert first.candidate is not None
+    assert changed.candidate is not None
+    assert first.candidate.ownership != changed.candidate.ownership
+    assert changed.confirmation_count == 1
+    assert repeated.confirmation_count == 2
+    assert repeated.migration_ownership is None
+
+
+def test_mps_rebalance_backoff_caps_at_32_two_site_gates():
+    from flagquantum.runtime.executors.mps.distribution import (
+        MPSRebalanceController,
+        MPSRebalancePolicy,
+    )
+
+    controller = MPSRebalanceController(MPSRebalancePolicy(threshold=1.5))
+    ownership = ((0, 1), (2, 3))
+    gate = 1
+    checked_gates = []
+    while controller.should_check(gate):
+        checked_gates.append(gate)
+        outcome = controller.observe_check(
+            gate,
+            (1, 1, 1, 1),
+            ownership,
+            2,
+        )
+        assert outcome.migration_ownership is None
+        gate = controller.next_check_gate
+        if len(checked_gates) == 7:
+            break
+
+    assert checked_gates == [1, 3, 7, 15, 31, 63, 95]
+    assert controller.current_interval == 32
+    assert controller.next_check_gate == 127
+
+
+def test_distributed_gate_matrix_for_forward_reuses_static_cache():
+    from flagquantum.runtime.executors.mps.forward import _gate_matrix_for_forward
+    from flagquantum.simulation.mps.local import _StaticMatrixCache
+
+    instruction = Instruction("ry", (0,), params={"theta": 0.37})
+    cache = _StaticMatrixCache()
+    options = dict(
+        bsz=1,
+        device=torch.device("cpu"),
+        dtype=torch.complex64,
+        parameter_bindings=None,
+        matrix_cache=cache,
+    )
+
+    first = _gate_matrix_for_forward(instruction, **options)
+    second = _gate_matrix_for_forward(instruction, **options)
+
+    assert cache.misses == 1
+    assert cache.hits == 1
+    assert first.data_ptr() == second.data_ptr()
+    torch.testing.assert_close(first, second, atol=1e-6, rtol=1e-6)
+
+
+def test_distributed_gate_matrix_for_forward_bypasses_parameter_bound_cache():
+    from flagquantum.runtime.executors.mps.forward import _gate_matrix_for_forward
+    from flagquantum.simulation.mps.local import _StaticMatrixCache
+
+    instruction = Instruction("ry", (0,), params={"theta": 0.37})
+    cache = _StaticMatrixCache()
+    options = dict(
+        bsz=1,
+        device=torch.device("cpu"),
+        dtype=torch.complex64,
+        parameter_bindings=(),
+        matrix_cache=cache,
+    )
+
+    first = _gate_matrix_for_forward(instruction, **options)
+    second = _gate_matrix_for_forward(instruction, **options)
+
+    assert cache.hits == 0
+    assert cache.misses == 0
+    assert cache.size_bytes == 0
+    torch.testing.assert_close(first, second, atol=1e-6, rtol=1e-6)
+
+
+def test_distributed_matrix_cache_is_scoped_to_program_signature():
+    from flagquantum.simulation.mps.local import (
+        _StaticMatrixCache,
+        _matrix_cache_for_program,
+    )
+
+    programs = {}
+    first = _matrix_cache_for_program(programs, ("distributed_forward", 1, 2))
+    second = _matrix_cache_for_program(programs, ("distributed_forward", 1, 2))
+    other = _matrix_cache_for_program(programs, ("distributed_forward", 1, 4))
+
+    assert isinstance(first, _StaticMatrixCache)
+    assert first is second
+    assert other is not first
+    assert len(programs) == 2
+
+
+def _transport_plan_entry_metadata(**overrides):
+    metadata = {
+        "instruction_index": 3,
+        "left_rank": 0,
+        "right_rank": 1,
+        "left_wire": 1,
+        "right_wire": 2,
+        "request_shape": [1, 1, 2, 1],
+        "response_shape": [1, 2, 2, 1],
+    }
+    metadata.update(overrides)
+    return metadata
+
+
+def test_forward_transport_plan_merges_matching_rank_observations():
+    from flagquantum.runtime.executors.mps.transport import (
+        _merge_forward_transport_observations,
+    )
+
+    observation = _transport_plan_entry_metadata()
+    plan, reason = _merge_forward_transport_observations(
+        ((observation,), (dict(observation),)),
+        signature=("transport", 4),
+        world_size=2,
+        n_qubits=4,
+    )
+
+    assert reason is None
+    assert plan is not None
+    assert plan.signature == ("transport", 4)
+    entry = plan.entry_for(3)
+    assert entry is not None
+    assert entry.request_shape == (1, 1, 2, 1)
+    assert entry.response_shape == (1, 2, 2, 1)
+    assert plan.entry_for(4) is None
+    with pytest.raises(TypeError):
+        plan._entries_by_index[4] = entry
+
+
+def test_forward_transport_plan_merges_four_rank_boundary_observations():
+    from flagquantum.runtime.executors.mps.transport import (
+        _merge_forward_transport_observations,
+    )
+
+    observation = _transport_plan_entry_metadata()
+    plan, reason = _merge_forward_transport_observations(
+        (
+            [observation],
+            [dict(observation)],
+            [],
+            [],
+        ),
+        signature=("transport", 8),
+        world_size=4,
+        n_qubits=8,
+    )
+
+    assert reason is None
+    assert plan is not None
+    assert plan.entry_for(3) is not None
+
+    rejected_plan, rejected_reason = _merge_forward_transport_observations(
+        (
+            [observation],
+            [dict(observation)],
+            [dict(observation)],
+            [],
+        ),
+        signature=("transport", 8),
+        world_size=4,
+        n_qubits=8,
+    )
+    assert rejected_plan is None
+    assert rejected_reason is not None
+    assert "rank 2 reported instruction 3" in rejected_reason
+
+
+def test_forward_transport_plan_rejects_duplicate_instruction_entries():
+    from flagquantum.runtime.executors.mps.transport import (
+        ForwardTransportPlan,
+        ForwardTransportPlanEntry,
+    )
+
+    entry = ForwardTransportPlanEntry(**{
+        **_transport_plan_entry_metadata(),
+        "request_shape": (1, 1, 2, 1),
+        "response_shape": (1, 2, 2, 1),
+    })
+
+    with pytest.raises(ValueError, match="duplicate instruction index 3"):
+        ForwardTransportPlan(("transport", 4), (entry, entry))
+
+
+@pytest.mark.parametrize(
+    "left_observation,right_observation",
+    [
+        (
+            _transport_plan_entry_metadata(),
+            _transport_plan_entry_metadata(response_shape=[1, 3, 2, 1]),
+        ),
+        (
+            _transport_plan_entry_metadata(),
+            _transport_plan_entry_metadata(right_wire=3),
+        ),
+        (
+            _transport_plan_entry_metadata(),
+            (),
+        ),
+        (
+            _transport_plan_entry_metadata(left_rank=2, right_rank=1),
+            _transport_plan_entry_metadata(left_rank=2, right_rank=1),
+        ),
+        (
+            _transport_plan_entry_metadata(left_wire=0, right_wire=2),
+            _transport_plan_entry_metadata(left_wire=0, right_wire=2),
+        ),
+        (
+            _transport_plan_entry_metadata(unexpected=True),
+            _transport_plan_entry_metadata(unexpected=True),
+        ),
+    ],
+)
+def test_forward_transport_plan_rejects_inconsistent_observations(
+    left_observation,
+    right_observation,
+):
+    from flagquantum.runtime.executors.mps.transport import (
+        _merge_forward_transport_observations,
+    )
+
+    plan, reason = _merge_forward_transport_observations(
+        ((left_observation,), (right_observation,)),
+        signature=("transport", 4),
+        world_size=2,
+        n_qubits=4,
+    )
+
+    assert plan is None
+    assert reason is not None
+
+
+def test_send_tensor_payload_p2p_rejects_shape_mismatch_before_transport():
+    from flagquantum.runtime.executors.mps import transport as mps_transport
+
+    tensor = torch.ones((1, 1, 2, 1), dtype=torch.complex64)
+    with patch.object(mps_transport, "_run_batched_p2p") as run_p2p:
+        with pytest.raises(RuntimeError, match="shape mismatch before send"):
+            mps_transport._send_tensor_payload_p2p(
+                tensor,
+                dst=1,
+                expected_shape=(1, 2, 2, 1),
+                diagnostic="test_shape_mismatch",
+            )
+
+    run_p2p.assert_not_called()
+    assert mps_transport.mps_p2p_stats()["payload_only_message_count"] == 0
+
+
+def test_send_tensor_payload_p2p_counts_payload_without_descriptor():
+    from flagquantum.runtime.executors.mps import transport as mps_transport
+
+    mps_transport.reset_mps_p2p_stats()
+    tensor = torch.ones((1, 1, 2, 1), dtype=torch.complex64)
+    with (
+        patch.object(
+            mps_transport.dist,
+            "P2POp",
+            side_effect=lambda *args, **kwargs: object(),
+        ),
+        patch.object(mps_transport, "_run_batched_p2p") as run_p2p,
+    ):
+        mps_transport._send_tensor_payload_p2p(
+            tensor,
+            dst=1,
+            expected_shape=(1, 1, 2, 1),
+            diagnostic="test_payload",
+        )
+
+    assert run_p2p.call_count == 1
+    stats = mps_transport.mps_p2p_stats()
+    assert stats["payload_only_message_count"] == 1
+    assert stats["descriptor_message_count"] == 0
+    assert stats["logical_tensor_count"] == 1
+    assert stats["logical_payload_bytes"] == tensor.numel() * tensor.element_size()
+
+
+def test_hot_rank_boundary_gate_uses_payload_only_without_descriptor(monkeypatch):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps.state import (
+        RankOwnedMPSState,
+        initial_mps_ownership,
+    )
+    from flagquantum.runtime.executors.mps.transport import (
+        ForwardTransportPlanEntry,
+    )
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    payload_calls = []
+
+    def fake_send_payload(
+        tensor, *, dst, expected_shape, diagnostic
+    ):
+        payload_calls.append(
+            ("send", tuple(tensor.shape), dst, tuple(expected_shape), diagnostic)
+        )
+
+    def fake_recv_payload(*, src, reference, expected_shape, diagnostic):
+        payload_calls.append(
+            ("recv", src, tuple(expected_shape), diagnostic)
+        )
+        return torch.full(
+            tuple(expected_shape),
+            2.0,
+            dtype=reference.dtype,
+            device=reference.device,
+        )
+
+    def forbidden_descriptor(*args, **kwargs):
+        raise AssertionError("hot path used a descriptor exchange")
+
+    monkeypatch.setattr(
+        mps_distribution, "_send_tensor_payload_p2p", fake_send_payload
+    )
+    monkeypatch.setattr(
+        mps_distribution, "_recv_tensor_payload_p2p", fake_recv_payload
+    )
+    monkeypatch.setattr(
+        mps_distribution, "_send_tensor_p2p", forbidden_descriptor
+    )
+    monkeypatch.setattr(
+        mps_distribution, "_recv_tensor_p2p", forbidden_descriptor
+    )
+
+    ownership = initial_mps_ownership(4, 2)
+    state = RankOwnedMPSState(
+        n_qubits=4,
+        bsz=1,
+        rank=1,
+        world_size=2,
+        config=MPSConfig(),
+        local_tensors={
+            2: torch.ones((1, 1, 2, 1), dtype=torch.complex64),
+            3: torch.ones((1, 1, 2, 1), dtype=torch.complex64),
+        },
+        ownership=ownership,
+    )
+    entry = ForwardTransportPlanEntry(
+        instruction_index=7,
+        left_rank=0,
+        right_rank=1,
+        left_wire=1,
+        right_wire=2,
+        request_shape=(1, 1, 2, 1),
+        response_shape=(1, 2, 2, 1),
+    )
+
+    messages, sent_bytes, record = mps_distribution.apply_rank_boundary_gate(
+        state,
+        Instruction("cx", (1, 2)),
+        torch.eye(2, dtype=torch.complex64).reshape(1, 2, 2),
+        instruction_index=7,
+        transport_plan_entry=entry,
+    )
+
+    assert messages == 2
+    assert sent_bytes > 0
+    assert record is None
+    assert [call[0] for call in payload_calls] == ["send", "recv"]
+    assert payload_calls[0][2:] == (
+        0,
+        (1, 1, 2, 1),
+        payload_calls[0][4],
+    )
+    assert payload_calls[1][1:] == (
+        0,
+        (1, 2, 2, 1),
+        payload_calls[1][3],
+    )
+    assert tuple(state.local_tensors[2].shape) == (1, 2, 2, 1)
+
+
+def test_cold_rank_boundary_gate_records_one_shared_observation(monkeypatch):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps.state import (
+        RankOwnedMPSState,
+        initial_mps_ownership,
+    )
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    calls = []
+
+    def fake_recv(*, src, reference, sequence=None):
+        calls.append(("recv", src, sequence))
+        return torch.ones((1, 1, 2, 1), dtype=reference.dtype)
+
+    def fake_send(tensor, *, dst, sequence=None):
+        calls.append(("send", dst, tuple(tensor.shape), sequence))
+
+    def fake_apply(left, right, matrix, config, *, reverse):
+        assert reverse is False
+        return (
+            left.clone(),
+            torch.ones((1, 2, 2, 1), dtype=left.dtype),
+            {"discarded_weight": 0.0, "method": "patched"},
+        )
+
+    def forbidden_payload(*args, **kwargs):
+        raise AssertionError("cold path used payload-only transport")
+
+    monkeypatch.setattr(mps_distribution, "_recv_tensor_p2p", fake_recv)
+    monkeypatch.setattr(mps_distribution, "_send_tensor_p2p", fake_send)
+    monkeypatch.setattr(
+        mps_distribution, "_apply_two_mps_tensors_with_info", fake_apply
+    )
+    monkeypatch.setattr(
+        mps_distribution, "_send_tensor_payload_p2p", forbidden_payload
+    )
+    monkeypatch.setattr(
+        mps_distribution, "_recv_tensor_payload_p2p", forbidden_payload
+    )
+
+    state = RankOwnedMPSState(
+        n_qubits=4,
+        bsz=1,
+        rank=0,
+        world_size=2,
+        config=MPSConfig(),
+        local_tensors={
+            0: torch.ones((1, 1, 2, 1), dtype=torch.complex64),
+            1: torch.ones((1, 1, 2, 1), dtype=torch.complex64),
+        },
+        ownership=initial_mps_ownership(4, 2),
+    )
+    observations = []
+
+    messages, sent_bytes, record = mps_distribution.apply_rank_boundary_gate(
+        state,
+        Instruction("cx", (1, 2)),
+        torch.eye(2, dtype=torch.complex64).reshape(1, 2, 2),
+        instruction_index=5,
+        transport_observations=observations,
+    )
+
+    assert messages == 2
+    assert sent_bytes > 0
+    assert record is not None
+    assert [call[0] for call in calls] == ["recv", "send"]
+    assert observations == [
+        _transport_plan_entry_metadata(
+            instruction_index=5,
+            request_shape=[1, 1, 2, 1],
+            response_shape=[1, 2, 2, 1],
+        )
+    ]
+
+
+def test_rank_boundary_gate_rejects_plan_mismatch_before_p2p(monkeypatch):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps.state import (
+        RankOwnedMPSState,
+        initial_mps_ownership,
+    )
+    from flagquantum.runtime.executors.mps.transport import (
+        ForwardTransportPlanEntry,
+    )
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    def forbidden_p2p(*args, **kwargs):
+        raise AssertionError("mismatched plan reached P2P")
+
+    for name in (
+        "_send_tensor_payload_p2p",
+        "_recv_tensor_payload_p2p",
+        "_send_tensor_p2p",
+        "_recv_tensor_p2p",
+    ):
+        monkeypatch.setattr(mps_distribution, name, forbidden_p2p)
+
+    state = RankOwnedMPSState(
+        n_qubits=4,
+        bsz=1,
+        rank=1,
+        world_size=2,
+        config=MPSConfig(),
+        local_tensors={
+            2: torch.ones((1, 1, 2, 1), dtype=torch.complex64),
+            3: torch.ones((1, 1, 2, 1), dtype=torch.complex64),
+        },
+        ownership=initial_mps_ownership(4, 2),
+    )
+    entry = ForwardTransportPlanEntry(
+        instruction_index=0,
+        left_rank=0,
+        right_rank=1,
+        left_wire=0,
+        right_wire=1,
+        request_shape=(1, 1, 2, 1),
+        response_shape=(1, 2, 2, 1),
+    )
+    matrix = torch.eye(2, dtype=torch.complex64).reshape(1, 2, 2)
+
+    with pytest.raises(RuntimeError, match="plan mismatch before P2P"):
+        mps_distribution.apply_rank_boundary_gate(
+            state,
+            Instruction("cx", (1, 2)),
+            matrix,
+            instruction_index=0,
+            transport_plan_entry=entry,
+        )
+    with pytest.raises(ValueError, match="cannot use a hot transport plan"):
+        mps_distribution.apply_rank_boundary_gate(
+            state,
+            Instruction("cx", (1, 2)),
+            matrix,
+            instruction_index=0,
+            transport_plan_entry=ForwardTransportPlanEntry(
+                instruction_index=0,
+                left_rank=0,
+                right_rank=1,
+                left_wire=1,
+                right_wire=2,
+                request_shape=(1, 1, 2, 1),
+                response_shape=(1, 2, 2, 1),
+            ),
+            transport_observations=[],
+        )
+
+
+def test_forward_transport_plan_commit_and_rebalance_rejection():
+    from flagquantum.runtime.executors.mps import transport as mps_transport
+
+    mps_transport.reset_mps_p2p_stats()
+    cache = {}
+    key = ("mps_forward_transport_plans", ("transport", 4))
+    observation = _transport_plan_entry_metadata()
+    cache[key] = object()
+
+    rejected = mps_transport._commit_forward_transport_plan(
+        cache,
+        key,
+        signature=("transport", 4),
+        rank_observations=([observation], [dict(observation)]),
+        world_size=2,
+        n_qubits=4,
+        rebalanced=True,
+    )
+
+    assert rejected is None
+    assert key not in cache
+    stats = mps_transport.mps_p2p_stats()
+    assert stats["transport_plan_rejections"] == 1
+    assert stats["transport_plan_commits"] == 0
+
+    committed = mps_transport._commit_forward_transport_plan(
+        cache,
+        key,
+        signature=("transport", 4),
+        rank_observations=([observation], [dict(observation)]),
+        world_size=2,
+        n_qubits=4,
+        rebalanced=False,
+    )
+
+    assert committed is not None
+    assert cache[key] is committed
+    assert mps_transport.mps_p2p_stats()["transport_plan_commits"] == 1
+
+
+def test_forward_transport_plan_cache_stats_ignore_other_caches():
+    from flagquantum.runtime.executors.mps.transport import (
+        ForwardTransportPlan,
+        ForwardTransportPlanEntry,
+        mps_forward_transport_plan_cache_stats,
+    )
+
+    entry = ForwardTransportPlanEntry(
+        instruction_index=3,
+        left_rank=0,
+        right_rank=1,
+        left_wire=1,
+        right_wire=2,
+        request_shape=(1, 1, 2, 1),
+        response_shape=(1, 2, 2, 1),
+    )
+    plan = ForwardTransportPlan(("transport", 4), (entry,))
+    programs = {
+        ("mps_forward_transport_plans", ("transport", 4)): plan,
+        ("mps_forward_transport_plans", ("invalid",)): object(),
+        ("mps_reverse_transport_plans", ("transport", 4)): plan,
+        ("mps_static_descriptors", 1): object(),
+    }
+
+    assert mps_forward_transport_plan_cache_stats(programs) == {
+        "plan_count": 1,
+        "entry_count": 1,
+    }
+    assert mps_forward_transport_plan_cache_stats(None) == {
+        "plan_count": 0,
+        "entry_count": 0,
+    }
+
+
+def _run_fake_distributed_forward(
+    monkeypatch,
+    circuit,
+    *,
+    world_size=2,
+    **kwargs,
+):
+    from flagquantum.runtime.executors.mps import forward as mps_forward
+    from flagquantum.runtime.executors.mps.canonicalization import (
+        MPSCanonicalizationMetrics,
+    )
+
+    metrics = MPSCanonicalizationMetrics(
+        center=1,
+        residual=0.0,
+        state_norms=(1.0,),
+        messages_by_rank=(0,) * world_size,
+        bytes_by_rank=(0,) * world_size,
+        temporary_bytes_by_rank=(0,) * world_size,
+    )
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(
+        torch.distributed,
+        "get_world_size",
+        lambda: world_size,
+    )
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda: 0)
+    monkeypatch.setattr(torch.distributed, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(
+        mps_forward._placement, "resolve_local_world_size", lambda world: 1
+    )
+    monkeypatch.setattr(
+        mps_forward, "canonicalize_rank_owned_mps", lambda *a, **k: metrics
+    )
+    monkeypatch.setattr(
+        mps_forward, "global_mps_bond_dimensions", lambda state: (1, 1, 1)
+    )
+
+    def fake_all_gather_json(value):
+        if value and all(
+            isinstance(entry, dict)
+            and {"left_rank", "right_rank"} <= set(entry)
+            for entry in value
+        ):
+            rank_observations = [[] for _ in range(world_size)]
+            for entry in value:
+                for observer_rank in (
+                    int(entry["left_rank"]),
+                    int(entry["right_rank"]),
+                ):
+                    rank_observations[observer_rank].append(dict(entry))
+            return tuple(rank_observations)
+        return tuple(value for _ in range(world_size))
+
+    monkeypatch.setattr(
+        mps_forward,
+        "all_gather_json",
+        fake_all_gather_json,
+    )
+
+    def fake_all_gather(outputs, value):
+        for output in outputs:
+            output.copy_(value)
+
+    monkeypatch.setattr(torch.distributed, "all_gather", fake_all_gather)
+    return mps_forward.execute_torch_distributed_mps_forward(
+        circuit,
+        device=torch.device("cpu"),
+        dtype=torch.complex64,
+        **kwargs,
+    )
+
+
+def _run_fake_two_rank_forward(monkeypatch, circuit, **kwargs):
+    return _run_fake_distributed_forward(
+        monkeypatch,
+        circuit,
+        world_size=2,
+        **kwargs,
+    )
+
+
+def test_distributed_forward_transport_signature_includes_rebalance_policy():
+    from flagquantum.runtime.executors.mps.forward import (
+        _forward_transport_signature,
+    )
+
+    signature = _forward_transport_signature(
+        n_qubits=4,
+        bsz=1,
+        device=torch.device("cpu"),
+        dtype=torch.complex64,
+        max_bond=4,
+        cutoff=0.0,
+        world_size=2,
+        backend="gloo",
+        rebalance_threshold=1.5,
+        rebalance_interval=1,
+        rebalance_policy_version="mps_rebalance_policy_v2",
+        compile_site_kernels=False,
+        instruction_count=3,
+    )
+
+    assert signature[-3] == "mps_rebalance_policy_v2"
+
+
+def test_distributed_forward_commits_stable_plan_and_hits_it_hot(monkeypatch):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps import forward as mps_forward
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_forward_transport_plan_cache_stats,
+        mps_p2p_stats,
+        reset_mps_p2p_stats,
+    )
+
+    circuit = fq.Circuit(4, dtype=torch.complex64).rxx(
+        1, 2, theta=0.37
+    )
+
+    def fake_boundary_gate(
+        state,
+        instruction,
+        matrix,
+        *,
+        instruction_index=None,
+        transport_plan_entry=None,
+        transport_observations=None,
+    ):
+        del state, instruction, matrix, transport_plan_entry
+        if transport_observations is not None:
+            transport_observations.append(
+                {
+                    "instruction_index": int(instruction_index),
+                    "left_rank": 0,
+                    "right_rank": 1,
+                    "left_wire": 1,
+                    "right_wire": 2,
+                    "request_shape": [1, 1, 2, 1],
+                    "response_shape": [1, 1, 2, 1],
+                }
+            )
+        return 2, 0, None
+
+    monkeypatch.setattr(
+        mps_forward,
+        "apply_rank_boundary_gate",
+        fake_boundary_gate,
+    )
+    monkeypatch.setattr(
+        mps_distribution,
+        "global_mps_tensor_bytes",
+        lambda state: (1,) * state.n_qubits,
+    )
+
+    reset_mps_p2p_stats()
+    cold = _run_fake_two_rank_forward(monkeypatch, circuit)
+    cold_p2p = mps_p2p_stats()
+    assert cold.rebalance_count == 0
+    assert cold.rebalance_check_count == 1
+    assert cold.rebalance_policy is not None
+    assert cold.rebalance_policy.version == "mps_rebalance_policy_v2"
+    assert cold_p2p["transport_plan_misses"] == 1
+    assert cold_p2p["transport_plan_commits"] == 1
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 1, "entry_count": 1}
+
+    reset_mps_p2p_stats()
+    hot = _run_fake_two_rank_forward(monkeypatch, circuit)
+    hot_p2p = mps_p2p_stats()
+    assert hot.rebalance_count == 0
+    assert hot.rebalance_check_count == 1
+    assert hot_p2p["transport_plan_hits"] == 1
+    assert hot_p2p["transport_plan_misses"] == 0
+    assert hot_p2p["transport_plan_commits"] == 0
+    assert hot_p2p["transport_plan_rejections"] == 0
+
+
+def test_distributed_forward_four_rank_commits_plan_and_hits_it_hot(monkeypatch):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps import forward as mps_forward
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_forward_transport_plan_cache_stats,
+        mps_p2p_stats,
+        reset_mps_p2p_stats,
+    )
+
+    circuit = fq.Circuit(8, dtype=torch.complex64).rxx(
+        1, 2, theta=0.37
+    )
+
+    def fake_boundary_gate(
+        state,
+        instruction,
+        matrix,
+        *,
+        instruction_index=None,
+        transport_plan_entry=None,
+        transport_observations=None,
+    ):
+        del state, instruction, matrix, transport_plan_entry
+        if transport_observations is not None:
+            transport_observations.append(
+                {
+                    "instruction_index": int(instruction_index),
+                    "left_rank": 0,
+                    "right_rank": 1,
+                    "left_wire": 1,
+                    "right_wire": 2,
+                    "request_shape": [1, 1, 2, 1],
+                    "response_shape": [1, 1, 2, 1],
+                }
+            )
+        return 2, 0, None
+
+    monkeypatch.setattr(
+        mps_forward,
+        "apply_rank_boundary_gate",
+        fake_boundary_gate,
+    )
+    monkeypatch.setattr(
+        mps_distribution,
+        "global_mps_tensor_bytes",
+        lambda state: (1,) * state.n_qubits,
+    )
+
+    reset_mps_p2p_stats()
+    cold = _run_fake_distributed_forward(
+        monkeypatch,
+        circuit,
+        world_size=4,
+    )
+    cold_p2p = mps_p2p_stats()
+    assert cold.shard_state.ownership == (
+        (0, 1),
+        (2, 3),
+        (4, 5),
+        (6, 7),
+    )
+    assert cold.rebalance_count == 0
+    assert cold.rebalance_check_count == 1
+    assert cold_p2p["transport_plan_misses"] == 1
+    assert cold_p2p["transport_plan_commits"] == 1
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 1, "entry_count": 1}
+
+    reset_mps_p2p_stats()
+    hot = _run_fake_distributed_forward(
+        monkeypatch,
+        circuit,
+        world_size=4,
+    )
+    hot_p2p = mps_p2p_stats()
+    assert hot.rebalance_count == 0
+    assert hot.rebalance_check_count == 1
+    assert hot_p2p["transport_plan_hits"] == 1
+    assert hot_p2p["transport_plan_misses"] == 0
+    assert hot_p2p["transport_plan_commits"] == 0
+    assert hot_p2p["transport_plan_rejections"] == 0
+
+
+def test_distributed_forward_migration_invalidates_cached_transport_plan(
+    monkeypatch,
+):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps import forward as mps_forward
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_forward_transport_plan_cache_stats,
+        mps_p2p_stats,
+        reset_mps_p2p_stats,
+    )
+
+    circuit = (
+        fq.Circuit(4, dtype=torch.complex64)
+        .rxx(1, 2, theta=0.11)
+        .rxx(1, 2, theta=0.13)
+        .rxx(1, 2, theta=0.17)
+    )
+
+    def fake_boundary_gate(
+        state,
+        instruction,
+        matrix,
+        *,
+        instruction_index=None,
+        transport_plan_entry=None,
+        transport_observations=None,
+    ):
+        del state, instruction, matrix, transport_plan_entry
+        if transport_observations is not None:
+            transport_observations.append(
+                {
+                    "instruction_index": int(instruction_index),
+                    "left_rank": 0,
+                    "right_rank": 1,
+                    "left_wire": 1,
+                    "right_wire": 2,
+                    "request_shape": [1, 1, 2, 1],
+                    "response_shape": [1, 1, 2, 1],
+                }
+            )
+        return 2, 0, None
+
+    migrations = []
+
+    def fake_migrate(state, ownership):
+        migrations.append(ownership)
+        state.ownership = ownership
+        return 1, 0
+
+    monkeypatch.setattr(
+        mps_forward,
+        "apply_rank_boundary_gate",
+        fake_boundary_gate,
+    )
+    monkeypatch.setattr(
+        mps_distribution,
+        "migrate_mps_partitions",
+        fake_migrate,
+    )
+    monkeypatch.setattr(
+        mps_distribution,
+        "global_mps_tensor_bytes",
+        lambda state: (1,) * state.n_qubits,
+    )
+
+    reset_mps_p2p_stats()
+    _run_fake_two_rank_forward(monkeypatch, circuit)
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 1, "entry_count": 3}
+
+    monkeypatch.setattr(
+        mps_distribution,
+        "global_mps_tensor_bytes",
+        lambda state: (100, 100, 1, 1),
+    )
+    reset_mps_p2p_stats()
+    migrated = _run_fake_two_rank_forward(monkeypatch, circuit)
+    p2p = mps_p2p_stats()
+
+    assert migrations == [((0,), (1, 2, 3))]
+    assert migrated.rebalance_count == 1
+    assert migrated.rebalance_check_count == 3
+    assert p2p["transport_plan_hits"] == 3
+    assert p2p["transport_plan_rejections"] == 1
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 0, "entry_count": 0}
+
+
+def test_distributed_forward_continues_cold_after_mid_circuit_migration(
+    monkeypatch,
+):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps import forward as mps_forward
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_forward_transport_plan_cache_stats,
+        mps_p2p_stats,
+        reset_mps_p2p_stats,
+    )
+
+    circuit = (
+        fq.Circuit(4, dtype=torch.complex64)
+        .rxx(1, 2, theta=0.11)
+        .rxx(1, 2, theta=0.13)
+        .rxx(1, 2, theta=0.17)
+        .rxx(0, 1, theta=0.19)
+    )
+
+    def fake_boundary_gate(
+        state,
+        instruction,
+        matrix,
+        *,
+        instruction_index=None,
+        transport_plan_entry=None,
+        transport_observations=None,
+    ):
+        del state, instruction, matrix, transport_plan_entry
+        if transport_observations is not None:
+            transport_observations.append(
+                {
+                    "instruction_index": int(instruction_index),
+                    "left_rank": 0,
+                    "right_rank": 1,
+                    "left_wire": 1,
+                    "right_wire": 2,
+                    "request_shape": [1, 1, 2, 1],
+                    "response_shape": [1, 1, 2, 1],
+                }
+            )
+        return 2, 0, None
+
+    def fake_migrate(state, ownership):
+        state.ownership = ownership
+        return 1, 0
+
+    monkeypatch.setattr(
+        mps_forward,
+        "apply_rank_boundary_gate",
+        fake_boundary_gate,
+    )
+    monkeypatch.setattr(
+        mps_distribution,
+        "migrate_mps_partitions",
+        fake_migrate,
+    )
+    monkeypatch.setattr(
+        mps_distribution,
+        "global_mps_tensor_bytes",
+        lambda state: (1,) * state.n_qubits,
+    )
+
+    reset_mps_p2p_stats()
+    _run_fake_two_rank_forward(monkeypatch, circuit)
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 1, "entry_count": 3}
+
+    monkeypatch.setattr(
+        mps_distribution,
+        "global_mps_tensor_bytes",
+        lambda state: (100, 100, 1, 1),
+    )
+    reset_mps_p2p_stats()
+    migrated = _run_fake_two_rank_forward(monkeypatch, circuit)
+    p2p = mps_p2p_stats()
+
+    assert migrated.partition_history[-1] == ((0,), (1, 2, 3))
+    assert migrated.boundary_gate_count == 4
+    assert migrated.rebalance_count == 1
+    assert migrated.rebalance_check_count == 3
+    assert p2p["transport_plan_hits"] == 3
+    assert p2p["transport_plan_misses"] == 1
+    assert p2p["transport_plan_rejections"] == 1
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 0, "entry_count": 0}
+
+
+def test_distributed_forward_infinite_threshold_skips_footprint_collective(
+    monkeypatch,
+):
+    from flagquantum.runtime.executors.mps import distribution as mps_distribution
+    from flagquantum.runtime.executors.mps import forward as mps_forward
+
+    circuit = fq.Circuit(4, dtype=torch.complex64).rxx(
+        1, 2, theta=0.37
+    )
+
+    def fake_boundary_gate(
+        state,
+        instruction,
+        matrix,
+        *,
+        instruction_index=None,
+        transport_plan_entry=None,
+        transport_observations=None,
+    ):
+        del state, instruction, matrix, instruction_index
+        del transport_plan_entry, transport_observations
+        return 2, 0, None
+
+    def unexpected_footprint_collective(state):
+        raise AssertionError(
+            f"unexpected footprint collective for rank {state.rank}"
+        )
+
+    monkeypatch.setattr(
+        mps_forward,
+        "apply_rank_boundary_gate",
+        fake_boundary_gate,
+    )
+    monkeypatch.setattr(
+        mps_distribution,
+        "global_mps_tensor_bytes",
+        unexpected_footprint_collective,
+    )
+
+    result = _run_fake_two_rank_forward(
+        monkeypatch,
+        circuit,
+        rebalance_threshold=float("inf"),
+    )
+
+    assert result.rebalance_count == 0
+    assert result.rebalance_check_count == 0
+    assert result.rebalance_policy is not None
+    assert result.rebalance_policy.metadata()["threshold"] == "inf"
+
+
+def test_distributed_forward_persists_plan_only_for_static_circuit(
+    monkeypatch,
+):
+    from flagquantum.runtime.builder_compilation import BuilderBindings
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_forward_transport_plan_cache_stats,
+    )
+
+    circuit = fq.Circuit(2, dtype=torch.complex64).h(0)
+    _run_fake_two_rank_forward(monkeypatch, circuit)
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 1, "entry_count": 0}
+
+    bound = fq.Circuit(2, dtype=torch.complex64).h(0)
+    bindings = BuilderBindings()
+    bindings.bind(())
+    bound._parameter_bindings = bindings
+    _run_fake_two_rank_forward(monkeypatch, bound)
+    assert mps_forward_transport_plan_cache_stats(
+        bound._backend_programs
+    ) == {"plan_count": 0, "entry_count": 0}
+
+    raw = fq.Circuit(2, dtype=torch.complex64).h(0).to_ir()
+    _run_fake_two_rank_forward(monkeypatch, raw)
+
+    non_dict = fq.Circuit(2, dtype=torch.complex64).h(0)
+    non_dict._backend_programs = []
+    _run_fake_two_rank_forward(monkeypatch, non_dict)
+    assert non_dict._backend_programs == []
+
+
+def test_distributed_forward_applies_bound_parameter_slots(monkeypatch):
+    from flagquantum.runtime.builder_compilation import (
+        BuilderBindings,
+        CompiledInstruction,
+        SlotParameterMapping,
+    )
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_forward_transport_plan_cache_stats,
+    )
+    from flagquantum.simulation.gate_matrix import gate_matrix
+
+    theta = torch.tensor(0.83, dtype=torch.float32)
+    bindings = BuilderBindings()
+    bindings.bind((theta,))
+    instructions = (
+        CompiledInstruction(
+            name="ry",
+            wires=(0,),
+            params=SlotParameterMapping({}, {"theta": 0}, bindings),
+            matrix=None,
+            metadata={},
+            parameter_slots=(0,),
+            parameter_constants=(None,),
+        ),
+    )
+    circuit = fq.Circuit(2, dtype=torch.complex64)
+    circuit._instructions.extend(instructions)
+    circuit._parameter_bindings = bindings
+
+    result = _run_fake_two_rank_forward(monkeypatch, circuit)
+
+    matrix = gate_matrix(
+        instructions[0],
+        bsz=1,
+        device=torch.device("cpu"),
+        dtype=torch.complex64,
+        parameter_bindings=(theta,),
+    )
+    initial = torch.tensor([1.0, 0.0], dtype=torch.complex64).reshape(1, 1, 2, 1)
+    expected = torch.einsum("bpq,blqr->blpr", matrix, initial)
+    torch.testing.assert_close(
+        result.shard_state.local_tensors[0],
+        expected,
+        atol=1e-6,
+        rtol=1e-6,
+    )
+    assert mps_forward_transport_plan_cache_stats(
+        circuit._backend_programs
+    ) == {"plan_count": 0, "entry_count": 0}
+
+
+def test_gate_matrix_reuses_matching_prebuilt_tensor_without_conversion():
+    from flagquantum.simulation.gate_matrix import gate_matrix
+
+    matrix = torch.tensor(
+        [[1.0, 0.0], [0.0, -1.0]], dtype=torch.complex64
+    ).reshape(1, 2, 2)
+    instruction = Instruction("prebuilt_z", (0,), matrix=matrix)
+
+    with patch.object(
+        torch,
+        "as_tensor",
+        side_effect=AssertionError("matching tensor was reconverted"),
+    ):
+        operator = gate_matrix(
+            instruction,
+            bsz=1,
+            device=matrix.device,
+            dtype=matrix.dtype,
+        )
+
+    assert operator.shape == (2, 2)
+    assert operator.data_ptr() == matrix.data_ptr()
+    torch.testing.assert_close(operator, matrix.reshape(2, 2))
 
 
 def test_mps_parameterized_adjacent_two_qubit_gate():
@@ -166,6 +1858,53 @@ def test_mps_spatial_two_site_bucket_is_default_and_matches_sequential(monkeypat
     assert bucketed.summary()["spatial_two_site_bucketed_gate_count"] == 2
     assert bucketed.summary()["triton_mps_two_site_enabled"] is False
     assert sequential.summary()["spatial_two_site_bucket_count"] == 0
+
+
+def test_mps_one_site_absorption_is_default_and_matches_sequential(monkeypatch):
+    def build():
+        return (
+            fq.Circuit(4)
+            .ry(0, theta=0.17)
+            .rz(1, theta=-0.23)
+            .rx(2, theta=0.31)
+            .ry(3, theta=-0.29)
+            .rxx(0, 1, theta=0.41)
+            .rzz(2, 3, theta=-0.37)
+        )
+
+    monkeypatch.delenv("FQ_MPS_ONE_SITE_ABSORB", raising=False)
+    absorbed_circuit = build()
+    absorbed = fqmps.run_mps(absorbed_circuit)
+    absorbed_program = next(
+        value
+        for key, value in absorbed_circuit._backend_programs.items()
+        if key[0] == "mps"
+    )
+
+    monkeypatch.setenv("FQ_MPS_ONE_SITE_ABSORB", "0")
+    sequential_circuit = build()
+    sequential = fqmps.run_mps(sequential_circuit)
+    sequential_program = next(
+        value
+        for key, value in sequential_circuit._backend_programs.items()
+        if key[0] == "mps"
+    )
+
+    torch.testing.assert_close(
+        absorbed.to_statevector(),
+        sequential.to_statevector(),
+        atol=1e-6,
+        rtol=1e-6,
+    )
+    assert any(
+        operation.kind == "adjacent_two_bucket"
+        and operation.absorbed_one_site_indices == ((0, 1), (2, 3))
+        for operation in absorbed_program.operations
+    )
+    assert all(
+        not operation.absorbed_one_site_indices
+        for operation in sequential_program.operations
+    )
 
 
 def test_mps_spatial_two_site_bucket_preserves_parameter_gradients(monkeypatch):
@@ -495,6 +2234,74 @@ def test_mps_truncation_records_are_reported_per_bond():
         "from_statevector",
         "two_site",
     }
+
+
+@pytest.mark.parametrize("cutoff", (0.0, 0.2))
+def test_mps_factorization_metadata_batches_rank_and_truncation_summary(
+    cutoff: float,
+) -> None:
+    from flagquantum.simulation.mps.factorization import (
+        _discarded_weight,
+        _factorization_metadata,
+        _select_rank,
+    )
+
+    singular = torch.tensor(
+        [
+            [[2.0, 0.5, 0.15, 0.05, 0.0], [1.8, 0.4, 0.3, 0.1, 0.0]],
+            [[1.0, 0.1, 0.05, 0.0, 0.0], [0.9, 0.35, 0.25, 0.2, 0.0]],
+            [[1.0, 1.0, 1.0, 1.0, 1.0], [2.0, 2.0, 2.0, 2.0, 2.0]],
+        ],
+        dtype=torch.float32,
+    )
+    max_bond = 3
+
+    ranks, discarded_weights, gaps = _factorization_metadata(
+        singular,
+        max_bond=max_bond,
+        cutoff=cutoff,
+    )
+
+    expected_ranks = []
+    expected_weights = []
+    expected_gaps = []
+    for batch_spectra in singular:
+        item_ranks = [
+            _select_rank(values, max_bond, cutoff) for values in batch_spectra
+        ]
+        rank = max(item_ranks)
+        expected_ranks.append(rank)
+        expected_weights.append(
+            max(
+                _discarded_weight(values, rank)
+                for values in batch_spectra
+            )
+        )
+        expected_gaps.append(
+            min(
+                float(torch.abs(values[rank - 1] - values[rank]))
+                for values in batch_spectra
+            )
+            if rank < int(singular.shape[-1])
+            else None
+        )
+
+    assert ranks == expected_ranks
+    assert discarded_weights == pytest.approx(expected_weights)
+    for actual, expected in zip(gaps, expected_gaps, strict=True):
+        if expected is None:
+            assert actual is None
+        else:
+            assert actual == pytest.approx(expected)
+
+    full_ranks, full_weights, full_gaps = _factorization_metadata(
+        torch.ones((2, 1, 4)),
+        max_bond=None,
+        cutoff=0.0,
+    )
+    assert full_ranks == [4, 4]
+    assert full_weights == [0.0, 0.0]
+    assert full_gaps == [None, None]
 
 
 def test_mps_adaptive_bond_plan_uses_truncation_hotspots():

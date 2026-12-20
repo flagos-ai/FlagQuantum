@@ -208,15 +208,23 @@ def _dense_operator(
             f"{tuple(instruction.wires)} carries a {type(carried).__name__} where a "
             f"{entries}-entry dense operator is required"
         )
-    try:
-        tensor = torch.as_tensor(carried, dtype=dtype, device=device)
-    except (TypeError, ValueError, RuntimeError) as error:
-        raise ValidationError(
-            f"instruction {instruction.name!r} on operands "
-            f"{tuple(instruction.wires)} carries a {type(carried).__name__} that is "
-            f"not a dense operator; gate_matrix requires {entries} entries for "
-            f"{arity} operand(s)"
-        ) from error
+    target_device = torch.device(device)
+    if (
+        isinstance(carried, torch.Tensor)
+        and carried.device == target_device
+        and carried.dtype == dtype
+    ):
+        tensor = carried
+    else:
+        try:
+            tensor = torch.as_tensor(carried, dtype=dtype, device=device)
+        except (TypeError, ValueError, RuntimeError) as error:
+            raise ValidationError(
+                f"instruction {instruction.name!r} on operands "
+                f"{tuple(instruction.wires)} carries a {type(carried).__name__} that is "
+                f"not a dense operator; gate_matrix requires {entries} entries for "
+                f"{arity} operand(s)"
+            ) from error
     if tensor.numel() != entries:
         raise ValidationError(
             f"instruction {instruction.name!r} on operands "

@@ -96,6 +96,14 @@ def run_mps(
         "off",
         "no",
     }
+    absorb_one_site = os.getenv(
+        "FQ_MPS_ONE_SITE_ABSORB", "1"
+    ).strip().lower() not in {
+        "0",
+        "false",
+        "off",
+        "no",
+    }
     return run_local_mps(
         ir,
         mps,
@@ -103,6 +111,7 @@ def run_mps(
         program_cache=program_cache,
         fuse_single_qubit=fuse_single_qubit,
         spatial_bucket=spatial_bucket,
+        absorb_one_site=absorb_one_site,
     )
 
 

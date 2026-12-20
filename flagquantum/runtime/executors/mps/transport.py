@@ -6,7 +6,10 @@ import datetime
 import math
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
 
 import torch
 import torch.distributed as dist
@@ -30,6 +33,60 @@ def _p2p_state() -> str:
         f"process_group=initialized,backend={dist.get_backend()},"
         f"rank={dist.get_rank()},world_size={dist.get_world_size()}"
     )
+
+
+@dataclass(frozen=True)
+class ForwardTransportPlanEntry:
+    """One validated rank-boundary exchange shape for the forward hot path."""
+
+    instruction_index: int
+    left_rank: int
+    right_rank: int
+    left_wire: int
+    right_wire: int
+    request_shape: tuple[int, ...]
+    response_shape: tuple[int, ...]
+
+    def to_metadata(self) -> dict[str, Any]:
+        return {
+            "instruction_index": int(self.instruction_index),
+            "left_rank": int(self.left_rank),
+            "right_rank": int(self.right_rank),
+            "left_wire": int(self.left_wire),
+            "right_wire": int(self.right_wire),
+            "request_shape": [int(value) for value in self.request_shape],
+            "response_shape": [int(value) for value in self.response_shape],
+        }
+
+
+@dataclass(frozen=True)
+class ForwardTransportPlan:
+    """Circuit-scoped payload-only communication plan for forward boundaries."""
+
+    signature: tuple[Any, ...]
+    entries: tuple[ForwardTransportPlanEntry, ...]
+    _entries_by_index: Mapping[int, ForwardTransportPlanEntry] = field(
+        init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        by_index: dict[int, ForwardTransportPlanEntry] = {}
+        for entry in self.entries:
+            previous = by_index.get(entry.instruction_index)
+            if previous is not None:
+                raise ValueError(
+                    "forward transport plan contains duplicate instruction "
+                    f"index {entry.instruction_index}"
+                )
+            by_index[int(entry.instruction_index)] = entry
+        object.__setattr__(
+            self, "_entries_by_index", MappingProxyType(by_index)
+        )
+
+    def entry_for(
+        self, instruction_index: int
+    ) -> ForwardTransportPlanEntry | None:
+        return self._entries_by_index.get(int(instruction_index))
 
 
 def _wait_batched_p2p(operations: list[dist.P2POp], *, diagnostic: str) -> None:
@@ -72,6 +129,11 @@ _MPS_P2P_STATS: dict[str, float | int] = {
     "descriptor_cache_misses": 0,
     "descriptor_cache_invalidations": 0,
     "static_payload_message_count": 0,
+    "payload_only_message_count": 0,
+    "transport_plan_hits": 0,
+    "transport_plan_misses": 0,
+    "transport_plan_commits": 0,
+    "transport_plan_rejections": 0,
 }
 
 
@@ -90,6 +152,214 @@ def clear_mps_static_descriptor_cache() -> None:
 
 def mps_static_descriptor_cache_entries() -> int:
     return len(_MPS_STATIC_DESCRIPTOR_CACHE)
+
+
+def mps_forward_transport_plan_cache_stats(
+    program_cache: Mapping[tuple[Any, ...], Any] | None,
+) -> dict[str, int]:
+    """Report forward transport plans without consulting the reverse cache."""
+    stats = {"plan_count": 0, "entry_count": 0}
+    if not isinstance(program_cache, Mapping):
+        return stats
+    for key, value in program_cache.items():
+        if (
+            isinstance(key, tuple)
+            and len(key) == 2
+            and key[0] == "mps_forward_transport_plans"
+            and isinstance(value, ForwardTransportPlan)
+        ):
+            stats["plan_count"] += 1
+            stats["entry_count"] += len(value.entries)
+    return stats
+
+
+def _strict_plan_int(value: Any, *, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label} must be an integer")
+    return int(value)
+
+
+def _strict_plan_shape(value: Any, *, label: str) -> tuple[int, ...]:
+    if (
+        not isinstance(value, Sequence)
+        or isinstance(value, (str, bytes, bytearray))
+        or not value
+    ):
+        raise ValueError(f"{label} must be a non-empty shape")
+    shape = tuple(
+        _strict_plan_int(dimension, label=label) for dimension in value
+    )
+    if any(dimension < 0 for dimension in shape):
+        raise ValueError(f"{label} must contain only non-negative dimensions")
+    return shape
+
+
+def _coerce_forward_transport_plan_entry(
+    value: Any,
+) -> ForwardTransportPlanEntry:
+    if isinstance(value, ForwardTransportPlanEntry):
+        return value
+    if not isinstance(value, Mapping):
+        raise ValueError("forward transport observation must be a mapping")
+    expected_keys = {
+        "instruction_index",
+        "left_rank",
+        "right_rank",
+        "left_wire",
+        "right_wire",
+        "request_shape",
+        "response_shape",
+    }
+    if set(value) != expected_keys:
+        raise ValueError(
+            "forward transport observation has unexpected fields: "
+            f"{sorted(str(key) for key in value)}"
+        )
+    return ForwardTransportPlanEntry(
+        instruction_index=_strict_plan_int(
+            value["instruction_index"], label="instruction_index"
+        ),
+        left_rank=_strict_plan_int(value["left_rank"], label="left_rank"),
+        right_rank=_strict_plan_int(value["right_rank"], label="right_rank"),
+        left_wire=_strict_plan_int(value["left_wire"], label="left_wire"),
+        right_wire=_strict_plan_int(value["right_wire"], label="right_wire"),
+        request_shape=_strict_plan_shape(
+            value["request_shape"], label="request_shape"
+        ),
+        response_shape=_strict_plan_shape(
+            value["response_shape"], label="response_shape"
+        ),
+    )
+
+
+def _merge_forward_transport_observations(
+    rank_observations: Sequence[Sequence[Any]],
+    *,
+    signature: tuple[Any, ...],
+    world_size: int,
+    n_qubits: int,
+) -> tuple[ForwardTransportPlan | None, str | None]:
+    """Merge per-rank cold observations into one fail-closed static plan."""
+    if world_size <= 0 or n_qubits <= 0:
+        return None, "world_size and n_qubits must be positive"
+    if len(rank_observations) != world_size:
+        return (
+            None,
+            f"expected observations from {world_size} ranks, "
+            f"received {len(rank_observations)}",
+        )
+    grouped: dict[
+        int, list[tuple[int, ForwardTransportPlanEntry]]
+    ] = {}
+    for observer_rank, raw_entries in enumerate(rank_observations):
+        if (
+            not isinstance(raw_entries, Sequence)
+            or isinstance(raw_entries, (str, bytes, bytearray))
+        ):
+            return None, f"rank {observer_rank} observations are not a sequence"
+        for raw_entry in raw_entries:
+            try:
+                entry = _coerce_forward_transport_plan_entry(raw_entry)
+            except (TypeError, ValueError) as error:
+                return None, f"rank {observer_rank} observation invalid: {error}"
+            if not (
+                0 <= entry.instruction_index
+                and 0 <= entry.left_wire < entry.right_wire < n_qubits
+                and entry.left_wire + 1 == entry.right_wire
+            ):
+                return (
+                    None,
+                    f"instruction {entry.instruction_index} has invalid wires "
+                    f"{(entry.left_wire, entry.right_wire)}",
+                )
+            if not (
+                0 <= entry.left_rank < world_size
+                and 0 <= entry.right_rank < world_size
+                and entry.left_rank != entry.right_rank
+            ):
+                return (
+                    None,
+                    f"instruction {entry.instruction_index} has invalid ranks "
+                    f"{(entry.left_rank, entry.right_rank)}",
+                )
+            if observer_rank not in {entry.left_rank, entry.right_rank}:
+                return (
+                    None,
+                    f"rank {observer_rank} reported instruction "
+                    f"{entry.instruction_index} owned by "
+                    f"{(entry.left_rank, entry.right_rank)}",
+                )
+            grouped.setdefault(entry.instruction_index, []).append(
+                (observer_rank, entry)
+            )
+
+    entries: list[ForwardTransportPlanEntry] = []
+    for instruction_index in sorted(grouped):
+        observations = grouped[instruction_index]
+        if len(observations) != 2:
+            return (
+                None,
+                f"instruction {instruction_index} expected two rank "
+                f"observations, received {len(observations)}",
+            )
+        observer_ranks = {rank for rank, _ in observations}
+        canonical = observations[0][1]
+        if any(entry != canonical for _, entry in observations[1:]):
+            return (
+                None,
+                f"instruction {instruction_index} observations disagree",
+            )
+        expected_ranks = {canonical.left_rank, canonical.right_rank}
+        if observer_ranks != expected_ranks:
+            return (
+                None,
+                f"instruction {instruction_index} observed by "
+                f"{sorted(observer_ranks)}, expected "
+                f"{sorted(expected_ranks)}",
+            )
+        entries.append(canonical)
+    return ForwardTransportPlan(signature, tuple(entries)), None
+
+
+def _reject_forward_transport_plan(
+    program_cache: dict[tuple[Any, ...], Any],
+    cache_key: tuple[Any, ...],
+) -> None:
+    program_cache.pop(cache_key, None)
+    _MPS_P2P_STATS["transport_plan_rejections"] += 1
+
+
+def _record_forward_transport_plan_lookup(*, hit: bool) -> None:
+    key = "transport_plan_hits" if hit else "transport_plan_misses"
+    _MPS_P2P_STATS[key] += 1
+
+
+def _commit_forward_transport_plan(
+    program_cache: dict[tuple[Any, ...], Any],
+    cache_key: tuple[Any, ...],
+    *,
+    signature: tuple[Any, ...],
+    rank_observations: Sequence[Sequence[Any]],
+    world_size: int,
+    n_qubits: int,
+    rebalanced: bool,
+) -> ForwardTransportPlan | None:
+    """Commit a cold transcript only when every rank agrees and ownership held."""
+    if rebalanced:
+        _reject_forward_transport_plan(program_cache, cache_key)
+        return None
+    plan, _reason = _merge_forward_transport_observations(
+        rank_observations,
+        signature=signature,
+        world_size=world_size,
+        n_qubits=n_qubits,
+    )
+    if plan is None:
+        _reject_forward_transport_plan(program_cache, cache_key)
+        return None
+    program_cache[cache_key] = plan
+    _MPS_P2P_STATS["transport_plan_commits"] += 1
+    return plan
 
 
 def _pooled_p2p_buffer(
@@ -269,6 +539,56 @@ def _recv_tensor_p2p(
             f"received {actual_sequence}; payload drained before failure"
         )
     return flat.reshape(shape_tuple)
+
+
+def _send_tensor_payload_p2p(
+    tensor: torch.Tensor,
+    *,
+    dst: int,
+    expected_shape: Sequence[int],
+    diagnostic: str,
+) -> None:
+    """Send a hot-path payload after validating its planned shape locally."""
+    shape = _strict_plan_shape(expected_shape, label="expected_shape")
+    actual_shape = tuple(int(value) for value in tensor.shape)
+    if actual_shape != shape:
+        raise RuntimeError(
+            "MPS payload-only P2P shape mismatch before send: "
+            f"expected {shape}, received {actual_shape}; {diagnostic}"
+        )
+    payload = tensor.contiguous().reshape(-1)
+    _MPS_P2P_STATS["logical_tensor_count"] += 1
+    _MPS_P2P_STATS["logical_payload_bytes"] += (
+        payload.numel() * payload.element_size()
+    )
+    _MPS_P2P_STATS["payload_only_message_count"] += 1
+    _run_batched_p2p(
+        [dist.P2POp(dist.isend, payload, dst)],
+        tensor.device,
+        diagnostic=diagnostic,
+    )
+
+
+def _recv_tensor_payload_p2p(
+    *,
+    src: int,
+    reference: torch.Tensor,
+    expected_shape: Sequence[int],
+    diagnostic: str,
+) -> torch.Tensor:
+    """Receive a hot-path payload into a planned shape without a descriptor."""
+    shape = _strict_plan_shape(expected_shape, label="expected_shape")
+    elements = int(math.prod(shape))
+    flat = torch.empty(
+        elements, dtype=reference.dtype, device=reference.device
+    )
+    _MPS_P2P_STATS["payload_only_message_count"] += 1
+    _run_batched_p2p(
+        [dist.P2POp(dist.irecv, flat, src)],
+        reference.device,
+        diagnostic=diagnostic,
+    )
+    return flat.reshape(shape)
 
 
 def _static_descriptor_key(
@@ -522,7 +842,10 @@ def _recv_tensor_async_p2p(*, src: int, reference: torch.Tensor) -> torch.Tensor
 
 
 __all__ = (
+    "ForwardTransportPlan",
+    "ForwardTransportPlanEntry",
     "clear_mps_static_descriptor_cache",
+    "mps_forward_transport_plan_cache_stats",
     "mps_p2p_stats",
     "mps_static_descriptor_cache_entries",
     "reset_mps_p2p_stats",
