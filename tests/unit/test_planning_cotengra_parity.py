@@ -11,20 +11,10 @@ from __future__ import annotations
 import random
 import unittest
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from importlib import import_module
 from typing import Any
 
 import pytest
-
-ctg = pytest.importorskip("cotengra")
-if ctg.__version__ != "0.8.3":
-    pytest.skip(
-        "planning parity tests require cotengra==0.8.3; "
-        f"found {ctg.__version__!r}",
-        allow_module_level=True,
-    )
-
-from cotengra import scoring as ctg_scoring
-from cotengra.pathfinders import path_basic as ctg_path_basic
 
 from flagquantum.simulation.tensor_network.planning import (
     ContractionCosts,
@@ -44,6 +34,16 @@ from flagquantum.simulation.tensor_network.planning.greedy import (
     linear_to_ssa,
     ssa_to_linear,
 )
+
+ctg = pytest.importorskip("cotengra")
+if ctg.__version__ != "0.8.3":
+    pytest.skip(
+        "planning parity tests require cotengra==0.8.3; " f"found {ctg.__version__!r}",
+        allow_module_level=True,
+    )
+
+ctg_scoring = import_module("cotengra.scoring")
+ctg_path_basic = import_module("cotengra.pathfinders.path_basic")
 
 pytestmark = pytest.mark.unit
 
@@ -191,7 +191,7 @@ EDGE_CASES = (
 class PlanningCotengraParityTests(unittest.TestCase):
     """Exact-value parity checks for the native cotengra planning surface."""
 
-    def assertPathParity(
+    def assert_path_parity(
         self,
         inputs: Sequence[Sequence[Hashable]],
         output: Sequence[Hashable],
@@ -228,7 +228,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
             )
             self.assertEqual(native, reference)
 
-    def assertTreeParity(
+    def assert_tree_parity(
         self,
         native: ContractionTree,
         reference: ctg.ContractionTree,
@@ -305,7 +305,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                         getattr(reference, method)(reference_node),
                     )
 
-    def assertCostsParity(
+    def assert_costs_parity(
         self,
         native: ContractionCosts,
         reference: Any,
@@ -331,7 +331,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
         self.assertEqual(native.total_flops, reference.total_flops)
         self.assertEqual(native.overhead, reference.overhead)
 
-    def assertFinderParity(
+    def assert_finder_parity(
         self,
         native: SliceFinder,
         reference: Any,
@@ -339,11 +339,9 @@ class PlanningCotengraParityTests(unittest.TestCase):
         max_repeats: int,
     ) -> tuple[frozenset[Hashable], ContractionCosts, Any]:
         native_selected, native_costs = native.search(max_repeats=max_repeats)
-        reference_selected, reference_costs = reference.search(
-            max_repeats=max_repeats
-        )
+        reference_selected, reference_costs = reference.search(max_repeats=max_repeats)
         self.assertEqual(native_selected, reference_selected)
-        self.assertCostsParity(native_costs, reference_costs)
+        self.assert_costs_parity(native_costs, reference_costs)
 
         native_keys = sorted(native.costs, key=lambda key: tuple(sorted(key, key=repr)))
         reference_keys = sorted(
@@ -353,15 +351,15 @@ class PlanningCotengraParityTests(unittest.TestCase):
         self.assertEqual(native_keys, reference_keys)
         for key in native_keys:
             with self.subTest(cache_key=key):
-                self.assertCostsParity(native.costs[key], reference.costs[key])
+                self.assert_costs_parity(native.costs[key], reference.costs[key])
 
         native_best_selected, native_best_costs = native.best()
         reference_best_selected, reference_best_costs = reference.best()
         self.assertEqual(native_best_selected, reference_best_selected)
-        self.assertCostsParity(native_best_costs, reference_best_costs)
+        self.assert_costs_parity(native_best_costs, reference_best_costs)
         return native_selected, native_costs, reference_costs
 
-    def assertPlanParity(
+    def assert_plan_parity(
         self,
         problem: ContractionProblem,
         *,
@@ -462,7 +460,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
             problem.size_dict,
             reference_ssa,
         )
-        self.assertTreeParity(native_tree, reference_tree)
+        self.assert_tree_parity(native_tree, reference_tree)
         self.assertEqual(
             native_plan.stats,
             TreeStats(
@@ -502,18 +500,18 @@ class PlanningCotengraParityTests(unittest.TestCase):
             allow_outer=slicing.allow_outer,
             seed=slicing.seed,
         )
-        selected, _native_costs, finder_reference_costs = self.assertFinderParity(
+        selected, _native_costs, finder_reference_costs = self.assert_finder_parity(
             native_finder,
             fresh_reference_finder,
             max_repeats=slicing.max_repeats,
         )
         self.assertIsNotNone(native_plan.sliced_costs)
         self.assertIsNotNone(reference_costs)
-        self.assertCostsParity(
+        self.assert_costs_parity(
             native_plan.sliced_costs,
             reference_costs,
         )
-        self.assertCostsParity(
+        self.assert_costs_parity(
             native_plan.sliced_costs,
             finder_reference_costs,
         )
@@ -549,8 +547,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
         self.assertEqual(
             native_plan.sliced_shape,
             tuple(
-                problem.size_dict[index]
-                for index in reference_sliced_tree.sliced_inds
+                problem.size_dict[index] for index in reference_sliced_tree.sliced_inds
             ),
         )
         self.assertEqual(native_plan.nslices, reference_sliced_tree.nslices)
@@ -577,7 +574,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
     def test_greedy_edge_cases(self) -> None:
         for case_index, (inputs, output, size_dict) in enumerate(EDGE_CASES):
             with self.subTest(case=case_index):
-                self.assertPathParity(
+                self.assert_path_parity(
                     inputs,
                     output,
                     size_dict,
@@ -598,7 +595,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                             max_neighbors=max_neighbors,
                             simplify=simplify,
                         ):
-                            self.assertPathParity(
+                            self.assert_path_parity(
                                 inputs,
                                 output,
                                 size_dict,
@@ -628,7 +625,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                     network=network_seed,
                     config=config_index,
                 ):
-                    self.assertPathParity(
+                    self.assert_path_parity(
                         inputs,
                         output,
                         size_dict,
@@ -673,9 +670,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                 )
 
     def test_tree_topology_and_accounting(self) -> None:
-        provenances = list(EDGE_CASES) + [
-            random_network(seed) for seed in range(24)
-        ]
+        provenances = list(EDGE_CASES) + [random_network(seed) for seed in range(24)]
         for case_index, (inputs, output, size_dict) in enumerate(provenances):
             with self.subTest(case=case_index):
                 ssa_path = reference_greedy_path(
@@ -691,7 +686,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                     size_dict,
                     ssa_path,
                 )
-                self.assertTreeParity(native, reference)
+                self.assert_tree_parity(native, reference)
 
     def test_contraction_tree_from_manual_paths(self) -> None:
         inputs = (
@@ -729,7 +724,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                     path=path,
                     autocomplete=False,
                 )
-                self.assertTreeParity(native, reference)
+                self.assert_tree_parity(native, reference)
 
     def test_contraction_costs_all_fields_and_removals(self) -> None:
         inputs, output, size_dict = EDGE_CASES[-2]
@@ -750,18 +745,16 @@ class PlanningCotengraParityTests(unittest.TestCase):
             native_tree.contraction_cost_rows(),
             native_tree.size_dict,
         )
-        reference = ctg.slicer.ContractionCosts.from_contraction_tree(
-            reference_tree
-        )
-        self.assertCostsParity(native, reference)
+        reference = ctg.slicer.ContractionCosts.from_contraction_tree(reference_tree)
+        self.assert_costs_parity(native, reference)
 
         for index in ("x", "y", "a"):
             with self.subTest(removed=index):
                 native_error = capture_exception(
-                    lambda index=index: native.remove(index)
+                    lambda index=index, native=native: native.remove(index)
                 )
                 reference_error = capture_exception(
-                    lambda index=index: reference.remove(index)
+                    lambda index=index, reference=reference: reference.remove(index)
                 )
                 self.assertIs(
                     type(native_error),
@@ -779,7 +772,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                 else:
                     native = native.remove(index)
                     reference = reference.remove(index)
-                    self.assertCostsParity(native, reference)
+                    self.assert_costs_parity(native, reference)
 
         native_inplace = native.copy()
         reference_inplace = reference.copy()
@@ -788,7 +781,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
             reference_inplace.remove("b", inplace=True),
             reference_inplace,
         )
-        self.assertCostsParity(native_inplace, reference_inplace)
+        self.assert_costs_parity(native_inplace, reference_inplace)
 
     def test_slice_objective_parsing_and_scoring(self) -> None:
         inputs, output, size_dict = EDGE_CASES[-2]
@@ -872,9 +865,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                 self.assertEqual(str(native_error), str(reference_error))
 
         native_error = capture_exception(lambda: get_slice_objective(123))
-        reference_error = capture_exception(
-            lambda: ctg_scoring.get_score_fn(123)
-        )
+        reference_error = capture_exception(lambda: ctg_scoring.get_score_fn(123))
         self.assertIs(type(native_error), type(reference_error))
         self.assertEqual(native_error.args, reference_error.args)
         self.assertEqual(str(native_error), str(reference_error))
@@ -959,10 +950,14 @@ class PlanningCotengraParityTests(unittest.TestCase):
                                 continue
 
                             native_selected_error = capture_exception(
-                                lambda: native_finder.search(max_repeats=2)
+                                lambda native_finder=native_finder: native_finder.search(
+                                    max_repeats=2
+                                )
                             )
                             reference_selected_error = capture_exception(
-                                lambda: reference_finder.search(max_repeats=2)
+                                lambda reference_finder=reference_finder: reference_finder.search(
+                                    max_repeats=2
+                                )
                             )
                             if (
                                 native_selected_error is not None
@@ -978,7 +973,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                                 )
                                 continue
 
-                            self.assertFinderParity(
+                            self.assert_finder_parity(
                                 native_finder,
                                 reference_finder,
                                 max_repeats=0,
@@ -1018,7 +1013,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
                         allow_outer=True,
                         seed=seed,
                     )
-                    self.assertFinderParity(
+                    self.assert_finder_parity(
                         native_finder,
                         reference_finder,
                         max_repeats=4,
@@ -1177,14 +1172,10 @@ class PlanningCotengraParityTests(unittest.TestCase):
                 ):
                     native_error = None
                     try:
-                        self.assertPlanParity(
+                        self.assert_plan_parity(
                             problem,
-                            costmod=(1.0, 0.3, 2.0)[
-                                config_index % 3
-                            ],
-                            temperature=(0.0, 0.2)[
-                                network_seed % 2
-                            ],
+                            costmod=(1.0, 0.3, 2.0)[config_index % 3],
+                            temperature=(0.0, 0.2)[network_seed % 2],
                             greedy_seed=6000 + network_seed,
                             max_neighbors=(16, 2)[network_seed % 2],
                             simplify=not bool(network_seed % 3 == 0),
@@ -1288,7 +1279,7 @@ class PlanningCotengraParityTests(unittest.TestCase):
             size_dict,
             (),
         )
-        self.assertTreeParity(native_tree, reference_tree)
+        self.assert_tree_parity(native_tree, reference_tree)
 
         native_finder = SliceFinder(
             native_tree,
@@ -1300,19 +1291,22 @@ class PlanningCotengraParityTests(unittest.TestCase):
             target_size=1,
             temperature=0.0,
         )
-        selected, costs, _reference_costs = self.assertFinderParity(
+        selected, costs, _reference_costs = self.assert_finder_parity(
             native_finder,
             reference_finder,
             max_repeats=1,
         )
         self.assertEqual(selected, frozenset({"a"}))
-        self.assertEqual(costs.to_dict(), {
-            "flops": 1,
-            "size": 1,
-            "nslices": 2,
-            "total_flops": 2,
-            "overhead": 1.0,
-        })
+        self.assertEqual(
+            costs.to_dict(),
+            {
+                "flops": 1,
+                "size": 1,
+                "nslices": 2,
+                "total_flops": 2,
+                "overhead": 1.0,
+            },
+        )
 
         # cotengra 0.8.3 has an upstream single-leaf remove_ind bookkeeping
         # defect. Keep it documented, but do not copy it into native plans.

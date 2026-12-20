@@ -8,9 +8,10 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from functools import reduce
 from operator import or_
-from typing import Any, Iterable, Iterator
+from typing import Any
 
 
 class NodeOpsFrozenset:
@@ -74,8 +75,8 @@ class NodeOpsFrozenset:
         return len(node) == 1
 
     @staticmethod
-    def is_supremum(node, N):
-        return len(node) == N
+    def is_supremum(node, n_inputs):
+        return len(node) == n_inputs
 
 
 class BitSetInt(int):
@@ -224,8 +225,8 @@ class NodeOpsBitSetInt:
         return node.bit_count() == 1
 
     @staticmethod
-    def is_supremum(node, N):
-        return node == BitSetInt.supremum(N)
+    def is_supremum(node, n_inputs):
+        return node == BitSetInt.supremum(n_inputs)
 
 
 class NodeOpsSSA:
@@ -233,9 +234,9 @@ class NodeOpsSSA:
 
     __slots__ = ("ssa", "N")
 
-    def __init__(self, N):
-        self.ssa = N + 1
-        self.N = N
+    def __init__(self, n_inputs):
+        self.ssa = n_inputs + 1
+        self.N = n_inputs
 
     def copy(self):
         new = object.__new__(NodeOpsSSA)
@@ -289,15 +290,15 @@ class NodeOpsSSA:
     def is_leaf(self, node):
         return 0 <= node < self.N
 
-    def is_supremum(self, node, N):
-        return node == N
+    def is_supremum(self, node, n_inputs):
+        return node == n_inputs
 
 
 nodeops_frozenset = NodeOpsFrozenset()
 nodeops_bitsetint = NodeOpsBitSetInt()
 
 
-def get_nodeops(node_type_str: str, N: int | None = None) -> Any:
+def get_nodeops(node_type_str: str, n_inputs: int | None = None) -> Any:
     """Return the node operations namespace for ``node_type_str``."""
 
     if node_type_str == "auto":
@@ -308,7 +309,7 @@ def get_nodeops(node_type_str: str, N: int | None = None) -> Any:
     if node_type_str == "BitSetInt":
         return nodeops_bitsetint
     if node_type_str == "ssa":
-        return NodeOpsSSA(N)
+        return NodeOpsSSA(n_inputs)
     raise ValueError(f"Unknown node type: {node_type_str}")
 
 

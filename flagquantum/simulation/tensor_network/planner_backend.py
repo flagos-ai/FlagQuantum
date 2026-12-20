@@ -147,9 +147,7 @@ def _mul_dtype(
         return torch.promote_types(scalar_dtype, tensor_dtype)
     result_index = _MIXED_PROMOTION_ROWS[scalar_index][tensor_index]
     if result_index < 0:
-        raise NotImplementedError(
-            '"mul_cpu" not implemented for \'BComplex32\''
-        )
+        raise NotImplementedError("\"mul_cpu\" not implemented for 'BComplex32'")
     return _MIXED_DTYPES[result_index]
 
 
@@ -210,9 +208,7 @@ def _canonicalize_metadata_nodes(
     if not normalized:
         if scalar is None:
             raise ValueError("cannot canonicalize an empty tensor network")
-        normalized.append(
-            TensorNetworkNode(tensor=scalar, labels=(), name="scalar")
-        )
+        normalized.append(TensorNetworkNode(tensor=scalar, labels=(), name="scalar"))
     elif scalar is not None:
         first = normalized[0]
         first_tensor = first.tensor
@@ -270,7 +266,11 @@ def _native_can_cover(
         return False
     # cotengra's "auto" parallelism can create a worker pool, so it is not
     # semantically covered by the native planner.
-    return parallel is False or parallel is None or (type(parallel) is int and parallel > 0)
+    return (
+        parallel is False
+        or parallel is None
+        or (type(parallel) is int and parallel > 0)
+    )
 
 
 def _load_reference_backend() -> tuple[Any, Any, Any]:
@@ -407,7 +407,11 @@ def _native_search(
             )
         return tree
 
-    if not (parallel is False or parallel is None or (type(parallel) is int and parallel > 0)):
+    if not (
+        parallel is False
+        or parallel is None
+        or (type(parallel) is int and parallel > 0)
+    ):
         raise NotImplementedError(
             "FlagQuantum's native planner backend supports serial or process-based "
             "hyper-optimization with parallel=False or a positive worker count; "
@@ -463,9 +467,7 @@ def search_contraction_plan(
     if requested == "auto":
         effective = (
             "native"
-            if _native_can_cover(
-                methods=normalized_methods, parallel=parallel
-            )
+            if _native_can_cover(methods=normalized_methods, parallel=parallel)
             else "reference"
         )
     else:
@@ -519,9 +521,7 @@ def search_contraction_plan(
         source = f"cotengra:{getattr(ctg, '__version__', 'unknown')}"
 
     sliced_labels = tuple(int(label) for label in tree.sliced_inds)
-    dynamic_path = tuple(
-        (int(step[0]), int(step[1])) for step in tree.get_path()
-    )
+    dynamic_path = tuple((int(step[0]), int(step[1])) for step in tree.get_path())
     baseline_cost = int(tree.unslice_all().total_flops())
     return _PlannerBackendResult(
         nodes=canonical_nodes,

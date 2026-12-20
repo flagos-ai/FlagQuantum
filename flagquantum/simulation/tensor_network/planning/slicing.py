@@ -42,8 +42,7 @@ class SliceFinder:
         seed: int | random.Random | None = None,
     ) -> None:
         if all(
-            target is None
-            for target in (target_size, target_overhead, target_slices)
+            target is None for target in (target_size, target_overhead, target_slices)
         ):
             raise ValueError(
                 "You need to specify at least one of `target_size`, "
@@ -83,12 +82,8 @@ class SliceFinder:
         target_slices: int | None = None,
     ) -> Any:
         target_size = self._maybe_default("target_size", target_size)
-        target_overhead = self._maybe_default(
-            "target_overhead", target_overhead
-        )
-        target_slices = self._maybe_default(
-            "target_slices", target_slices
-        )
+        target_overhead = self._maybe_default("target_overhead", target_overhead)
+        target_slices = self._maybe_default("target_slices", target_slices)
 
         size_specified = target_size is not None
         overhead_specified = target_overhead is not None
@@ -96,18 +91,9 @@ class SliceFinder:
 
         valid = filter(
             lambda item: (
-                (
-                    not size_specified
-                    or item[1].size <= target_size
-                )
-                and (
-                    not overhead_specified
-                    or item[1].overhead <= target_overhead
-                )
-                and (
-                    not slices_specified
-                    or item[1].nslices >= target_slices
-                )
+                (not size_specified or item[1].size <= target_size)
+                and (not overhead_specified or item[1].overhead <= target_overhead)
+                and (not slices_specified or item[1].nslices >= target_slices)
             ),
             self.costs.items(),
         )
@@ -143,12 +129,8 @@ class SliceFinder:
     ) -> ContractionCosts:
         temperature = self._maybe_default("temperature", temperature)
         target_size = self._maybe_default("target_size", target_size)
-        target_overhead = self._maybe_default(
-            "target_overhead", target_overhead
-        )
-        target_slices = self._maybe_default(
-            "target_slices", target_slices
-        )
+        target_overhead = self._maybe_default("target_overhead", target_overhead)
+        target_slices = self._maybe_default("target_slices", target_slices)
 
         size_specified = target_size is not None
         overhead_specified = target_overhead is not None
@@ -168,11 +150,7 @@ class SliceFinder:
                 key=lambda candidate: (
                     self.minimize.score_slice_index(cost, candidate)
                     - temperature * math.log(-math.log(self.rng.random()))
-                    - (
-                        0
-                        if candidate not in self.forbidden
-                        else float("inf")
-                    )
+                    - (0 if candidate not in self.forbidden else float("inf"))
                 ),
             )
             if index in self.forbidden:

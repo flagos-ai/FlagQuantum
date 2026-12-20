@@ -187,9 +187,7 @@ class ContractionCosts:
 
     def __init__(
         self,
-        contractions: Sequence[
-            tuple[set[Hashable], set[Hashable], int, int]
-        ],
+        contractions: Sequence[tuple[set[Hashable], set[Hashable], int, int]],
         size_dict: Mapping[Hashable, int],
         nslices: int = 1,
         original_flops: int | None = None,
@@ -198,15 +196,15 @@ class ContractionCosts:
         self.contractions = list(contractions)
         self._flops = 0
         self._sizes = MaxCounter()
-        self._flop_reductions: collections.defaultdict[
-            Hashable, int
-        ] = collections.defaultdict(lambda: 0)
-        self._write_reductions: collections.defaultdict[
-            Hashable, int
-        ] = collections.defaultdict(lambda: 0)
-        self._where: collections.defaultdict[
-            Hashable, set[int]
-        ] = collections.defaultdict(set)
+        self._flop_reductions: collections.defaultdict[Hashable, int] = (
+            collections.defaultdict(lambda: 0)
+        )
+        self._write_reductions: collections.defaultdict[Hashable, int] = (
+            collections.defaultdict(lambda: 0)
+        )
+        self._where: collections.defaultdict[Hashable, set[int]] = (
+            collections.defaultdict(set)
+        )
 
         for position, contraction in enumerate(self.contractions):
             involved, legs, size, flops = contraction
@@ -265,9 +263,7 @@ class ContractionCosts:
         costs.nslices *= dim
 
         for position in costs._where.pop(index):
-            old_involved, old_legs, old_size, old_flops = costs.contractions[
-                position
-            ]
+            old_involved, old_legs, old_size, old_flops = costs.contractions[position]
             new_flops = old_flops // dim
             costs._flops += new_flops - old_flops
             new_involved = old_involved.copy()
@@ -277,9 +273,7 @@ class ContractionCosts:
                 other_dim = costs.size_dict[other_index]
                 old_reduction = old_flops - old_flops // other_dim
                 new_reduction = old_reduction // dim
-                costs._flop_reductions[other_index] += (
-                    new_reduction - old_reduction
-                )
+                costs._flop_reductions[other_index] += new_reduction - old_reduction
 
             if index in old_legs:
                 new_size = old_size // dim
@@ -404,9 +398,7 @@ class _LimitObjective(_SliceObjective):
         )
 
 
-_SLICE_OBJECTIVE_RE = re.compile(
-    r"(flops|size|write|combo|limit)([-:](\d*\.?\d*))?"
-)
+_SLICE_OBJECTIVE_RE = re.compile(r"(flops|size|write|combo|limit)([-:](\d*\.?\d*))?")
 
 
 def get_slice_objective(minimize: str | Any) -> Any:
@@ -453,10 +445,7 @@ class Objective:
         raise NotImplementedError
 
     def __repr__(self) -> str:
-        params = {
-            key: getattr(self, key)
-            for key in getattr(self, "__slots__", ())
-        }
+        params = {key: getattr(self, key) for key in getattr(self, "__slots__", ())}
         return (
             f"{self.__class__.__name__}("
             + ", ".join(f"{key}={value}" for key, value in params.items())
@@ -688,9 +677,7 @@ class ComboObjective(ExactObjective):
 
     def __call__(self, trial: dict[str, Any]) -> float:
         _ensure_basic_quantities_are_computed(trial)
-        return math.log2(
-            trial["flops"] + self.factor * trial["write"]
-        )
+        return math.log2(trial["flops"] + self.factor * trial["write"])
 
 
 class LimitObjective(ExactObjective):
@@ -715,7 +702,7 @@ class LimitObjective(ExactObjective):
             return math.log2(
                 sum(
                     max(flop, self.factor * write)
-                    for flop, write in zip(flops, size)
+                    for flop, write in zip(flops, size, strict=False)
                 )
             )
         except TypeError:
@@ -740,9 +727,7 @@ class LimitObjective(ExactObjective):
         return math.log2(tree.combo_cost(factor=self.factor, combine=max))
 
 
-_EXACT_SCORE_RE = re.compile(
-    r"(flops|size|write|combo|limit)([-:](\d*\.?\d*))?"
-)
+_EXACT_SCORE_RE = re.compile(r"(flops|size|write|combo|limit)([-:](\d*\.?\d*))?")
 
 
 @functools.lru_cache(maxsize=128)

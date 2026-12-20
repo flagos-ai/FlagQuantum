@@ -40,9 +40,7 @@ class ContractionProblem:
                     f"dimension for label {label!r} must be an integer"
                 ) from error
             if normalized < 1:
-                raise ValueError(
-                    f"dimension for label {label!r} must be positive"
-                )
+                raise ValueError(f"dimension for label {label!r} must be positive")
             normalized_dims[label] = normalized
 
         for term_index, term in enumerate(terms):
@@ -54,9 +52,7 @@ class ContractionProblem:
                     )
         for label in output_tuple:
             if label not in normalized_dims:
-                raise KeyError(
-                    f"output references unknown label {label!r}"
-                )
+                raise KeyError(f"output references unknown label {label!r}")
 
         object.__setattr__(self, "inputs", terms)
         object.__setattr__(self, "output", output_tuple)

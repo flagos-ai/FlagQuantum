@@ -294,9 +294,7 @@ def test_invalid_planner_width_is_not_a_trigger(
     monkeypatch.setattr(
         width_module.GreedyOptimizer,
         "search",
-        lambda *args, **kwargs: SimpleNamespace(
-            contraction_width=lambda: invalid
-        ),
+        lambda *args, **kwargs: SimpleNamespace(contraction_width=lambda: invalid),
     )
     with pytest.raises(ValueError, match="planner"):
         tensor_contraction_width(
@@ -334,9 +332,7 @@ def test_native_width_and_default_path_work_with_cotengra_blocked(
     simplified = contract_register_tensors(
         nodes, signature, {}, {"q": ((0,),)}, simplification_atol=0
     )
-    baseline = contract_register_tensors(
-        nodes, signature, {}, {"q": ((0,),)}
-    )
+    baseline = contract_register_tensors(nodes, signature, {}, {"q": ((0,),)})
     torch.testing.assert_close(simplified, baseline)
     torch.testing.assert_close(simplified, torch.ones(2))
 

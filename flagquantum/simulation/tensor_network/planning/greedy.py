@@ -156,11 +156,11 @@ def parse_minimize_for_optimal(minimize):
     """Parse a cotengra optimal cost objective into its cost function."""
     if minimize == "flops":
         return compute_con_cost_flops
-    elif minimize == "max":
+    if minimize == "max":
         return compute_con_cost_max
-    elif minimize == "size":
+    if minimize == "size":
         return compute_con_cost_size
-    elif minimize == "write":
+    if minimize == "write":
         return compute_con_cost_write
 
     minimize, *maybe_factor = minimize.split("-")
@@ -176,10 +176,9 @@ def parse_minimize_for_optimal(minimize):
 
     if minimize == "combo":
         return functools.partial(compute_con_cost_combo, factor=factor)
-    elif minimize == "limit":
+    if minimize == "limit":
         return functools.partial(compute_con_cost_limit, factor=factor)
-    else:
-        raise ValueError(f"Couldn't parse `minimize` value: {minimize}.")
+    raise ValueError(f"Couldn't parse `minimize` value: {minimize}.")
 
 
 class GumbelBatchedGenerator:
@@ -304,8 +303,7 @@ class ContractionProcessor:
 
     def print_current_terms(self) -> str:
         return ",".join(
-            "".join(str(ix) for ix, c in term)
-            for term in self.nodes.values()
+            "".join(str(ix) for ix, c in term) for term in self.nodes.values()
         )
 
     def remove_ix(self, index: int) -> None:
@@ -361,9 +359,7 @@ class ContractionProcessor:
             self.flops += compute_flops(left_legs, right_legs, self.sizes)
 
         if new_legs is None:
-            new_legs = compute_contracted(
-                left_legs, right_legs, self.appearances
-            )
+            new_legs = compute_contracted(left_legs, right_legs, self.appearances)
         parent = self.add_node(new_legs)
         self.ssa_path.append((left, right))
         return parent
@@ -402,9 +398,7 @@ class ContractionProcessor:
             if smallest is not None:
                 scalars.append(smallest)
             for position in range(len(scalars) - 1):
-                parent = self.contract_nodes(
-                    scalars[position], scalars[position + 1]
-                )
+                parent = self.contract_nodes(scalars[position], scalars[position + 1])
                 scalars[position + 1] = parent
 
     def simplify_hadamard(self) -> None:
@@ -513,15 +507,11 @@ class ContractionProcessor:
 
         while queue:
             _, contraction_id = heapq.heappop(queue)
-            left, right, parent_size, parent_legs = contractions.pop(
-                contraction_id
-            )
+            left, right, parent_size, parent_legs = contractions.pop(contraction_id)
             if left not in self.nodes or right not in self.nodes:
                 continue
 
-            parent = self.contract_nodes(
-                left, right, new_legs=parent_legs
-            )
+            parent = self.contract_nodes(left, right, new_legs=parent_legs)
             if self.track_flops and self.flops >= self.flops_limit:
                 return False
 
@@ -588,9 +578,7 @@ class ContractionProcessor:
                             contractions[m - k].items(),
                         )
                     else:
-                        pairs = itertools.combinations(
-                            contractions[k].items(), 2
-                        )
+                        pairs = itertools.combinations(contractions[k].items(), 2)
 
                     for (subgraph_i, (ilegs, iscore, ipath)), (
                         subgraph_j,
@@ -740,7 +728,7 @@ def edge_path_to_ssa(
     inputs: Sequence[Sequence[Hashable]],
 ) -> tuple[tuple[int, ...], ...]:
     """Convert an edge elimination ordering to an SSA contraction path."""
-    N = len(inputs)
+    n_inputs = len(inputs)
     ind_to_ssas = {}
     ssa_to_inds = {}
     for i, term in enumerate(inputs):
@@ -749,7 +737,7 @@ def edge_path_to_ssa(
         ssa_to_inds[i] = set(term)
 
     ssa_path = []
-    ssa = N
+    ssa = n_inputs
     for ix in edge_path:
         scon = ind_to_ssas.pop(ix)
         if len(scon) < 2:

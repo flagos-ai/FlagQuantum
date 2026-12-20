@@ -922,14 +922,24 @@ class _ReplicatedTNInputs(torch.autograd.Function):
 
 
 def _bind_replicated_inputs(
-    nodes: Sequence[TensorNetworkNode], slicing: TensorNetworkSlicingPlan
+    nodes: Sequence[TensorNetworkNode],
+    output_labels: Sequence[int],
+    slicing: TensorNetworkSlicingPlan,
 ) -> tuple[TensorNetworkNode, ...]:
     """Check agreement before ranks enter different slice and gradient loops."""
     metadata = tuple(
-        (n.name, n.labels, tuple(n.tensor.shape), n.tensor.dtype, n.tensor.requires_grad)
+        (
+            n.name,
+            n.labels,
+            tuple(n.tensor.shape),
+            n.tensor.dtype,
+            n.tensor.requires_grad,
+        )
         for n in nodes
     )
-    digest = hashlib.sha256(repr((metadata, slicing)).encode()).digest()
+    digest = hashlib.sha256(
+        repr((metadata, output_labels, torch.is_grad_enabled(), slicing)).encode()
+    ).digest()
     local = torch.tensor(list(digest), dtype=torch.uint8, device=nodes[0].tensor.device)
     gathered = [torch.empty_like(local) for _ in range(dist.get_world_size())]
     dist.all_gather(gathered, local)
@@ -966,7 +976,8 @@ def run_distributed_tensor_network(
     are summed here and must not be reduced a second time by the caller.
     """
     if slicing_plan is not None and (
-        sliced_labels is not None or max_intermediate_size is not None
+        sliced_labels is not None
+        or max_intermediate_size is not None
         or options.get("max_intermediate_bytes") is not None
     ):
         raise ValueError("a supplied slicing_plan owns its labels and memory budget")
@@ -996,19 +1007,32 @@ def run_distributed_tensor_network(
     else:
         slicing = slicing_plan
         if context is not None and context.initialized:
-            nodes = _bind_replicated_inputs(nodes, slicing)
+            nodes = _bind_replicated_inputs(nodes, plan.output_labels, slicing)
         if slicing.n_slices < world_size:
             raise ValueError("slicing_plan needs at least one slice per rank")
         if not slicing.contraction_path:
             raise ValueError("slicing_plan requires an embedded contraction path")
-        if not slicing.budget_satisfied:
+        peak = max(step.intermediate_size for step in slicing.contraction_path)
+        if (
+            not slicing.budget_satisfied
+            or (
+                slicing.target_peak_size is not None and peak > slicing.target_peak_size
+            )
+            or (
+                slicing.target_peak_bytes is not None
+                and peak * max(n.tensor.element_size() for n in nodes)
+                > slicing.target_peak_bytes
+            )
+        ):
             raise ValueError("slicing_plan exceeds its memory budget")
 
     def contract_tasks(owned: Sequence[DistributedTNSliceTask]) -> torch.Tensor:
         if slicing_plan is None:
             return _contract_assigned_tensor_slices(nodes, plan.output_labels, owned)
         return _contract_nodes_with_slicing_plan(
-            nodes, plan.output_labels, slicing,
+            nodes,
+            plan.output_labels,
+            slicing,
             assigned_values=tuple(
                 tuple(value for _, value in task.assignments) for task in owned
             ),
