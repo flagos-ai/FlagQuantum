@@ -18,6 +18,16 @@ from .compressed import CompressionStats
 from .cost import DEFAULT_COMBO_FACTOR, get_score_fn
 from .forest import ForestRefinement
 from .nodeops import get_nodeops
+from .plot import (
+    plot_contractions,
+    plot_contractions_alt,
+    plot_tree_circuit,
+    plot_tree_flat,
+    plot_tree_ring,
+    plot_tree_rubberband,
+    plot_tree_span,
+    plot_tree_tent,
+)
 from .tree_meta import (
     SliceInfo as SliceInfo,
 )
@@ -98,6 +108,18 @@ class ContractionTree(
         subgraph of the node. The value is a dictionary to cache information
         about effective 'leg' indices, size, flops of formation etc.
     """
+
+    plot_contractions = plot_contractions
+    plot_contractions_alt = plot_contractions_alt
+    plot_ring = plot_tree_ring
+    plot_tent = plot_tree_tent
+    plot_span = plot_tree_span
+    plot_flat = plot_tree_flat
+    plot_circuit = plot_tree_circuit
+    plot_rubberband = plot_tree_rubberband
+
+    def plot_hypergraph(self, **kwargs: Any) -> Any:
+        return self.get_hypergraph(accel=False).plot(**kwargs)
 
     def __init__(
         self,

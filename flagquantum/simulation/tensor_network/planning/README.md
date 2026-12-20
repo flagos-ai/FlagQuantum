@@ -312,3 +312,10 @@ path, including unary reductions. Pass the original input count to
 The `greedy_optimize`, `optimal_optimize` and `optimal_outer_optimize`
 presets are callable. The QuickBB and FlowCutter functions require their
 respective external solver executables.
+
+Plotting dependencies load on demand. For example, call
+`fig, ax = tree.plot_ring(show_and_close=False)` with Matplotlib, NetworkX
+and SciPy installed. Trial, slicing and contraction diagnostics also offer
+Altair charts with pandas. Matplotlib slicing plots use Seaborn.
+A span layout requires an embedding in the original graph. If no embedding
+exists, use a ring or tent layout.

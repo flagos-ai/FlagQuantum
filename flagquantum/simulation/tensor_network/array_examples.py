@@ -178,6 +178,13 @@ class Contraction(NamedTuple):
         factory: Callable[..., Any] = HyperGraph
         return factory(self.inputs, self.output, self.size_dict)
 
+    def plot(self, **kwargs: Any) -> Any:
+        """Draw this contraction as a hypergraph."""
+        return self.get_hypergraph().plot(**kwargs)
+
+    def draw(self, **kwargs: Any) -> Any:
+        return self.plot(**kwargs)
+
 
 def rand_equation(
     n: int,

@@ -14,6 +14,7 @@ from collections.abc import Hashable
 from typing import Any
 
 from .cost import ContractionCosts, get_slice_objective
+from .plot import plot_slicings, plot_slicings_alt
 from .tree_meta import TreeState
 
 
@@ -29,6 +30,9 @@ def _get_rng(seed: int | random.Random | None = None) -> Any:
 
 class SliceFinder:
     """Search for indices whose removal meets memory/cost targets."""
+
+    plot_slicings = plot_slicings
+    plot_slicings_alt = plot_slicings_alt
 
     def __init__(
         self,

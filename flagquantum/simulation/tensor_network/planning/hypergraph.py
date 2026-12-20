@@ -2,7 +2,7 @@
 
 Derived from ``cotengra/hypergraph.py`` in cotengra 0.8.3, Copyright
 (c) 2018-2025 Johnnie Gray and contributors, licensed under Apache-2.0.
-Modifications: plotting and accelerated backend detection are removed, and
+Modifications: native plotting and pure-Python graph operations, and
 NumPy and NetworkX are imported lazily inside the methods that need them.
 See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 """
@@ -13,6 +13,7 @@ import collections
 import itertools
 import math
 
+from .plot import plot_hypergraph
 from .utils import compute_size_by_dict, prod, unique
 
 
@@ -49,6 +50,8 @@ class HyperGraph:
         "edges",
         "node_counter",
     )
+
+    plot = plot_hypergraph
 
     def __init__(self, inputs, output=None, size_dict=None):
         self.inputs = inputs

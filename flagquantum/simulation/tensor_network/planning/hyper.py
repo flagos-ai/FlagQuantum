@@ -48,6 +48,13 @@ from .partition import jitter, jitter_dict
 from .path_greedy import trial_greedy
 from .path_labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
 from .path_random import trial_random
+from .plot import (
+    plot_parameters_parallel,
+    plot_scatter,
+    plot_scatter_alt,
+    plot_trials,
+    plot_trials_alt,
+)
 from .registry import (
     _HYPER_CONSTANTS,
     _PATH_FNS,
@@ -269,6 +276,12 @@ class HyperOptimizer(TrialTables):
 
     compressed = False
     multicontraction = False
+
+    plot_trials = plot_trials
+    plot_trials_alt = plot_trials_alt
+    plot_scatter = plot_scatter
+    plot_scatter_alt = plot_scatter_alt
+    plot_parameters_parallel = plot_parameters_parallel
 
     def __init__(
         self,
