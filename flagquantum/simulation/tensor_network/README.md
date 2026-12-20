@@ -86,8 +86,15 @@ slicing plan it is built on:
   requested method and parallelism semantics; otherwise it falls back to
   `reference` and records the backend actually used.
 
+For small networks, use
+`plan.cotengra_slicing_plan(target_peak_elements=256, methods="optimal", planner_backend="native")`.
+This runs serial dynamic programming with the requested `minimize` objective
+(default `write`) before slicing. Search can take exponential time. As with
+standalone greedy, `max_repeats` and `parallel` do not start extra trials.
+Use `optimal` alone, outside the hyperoptimizer method list.
+
 The native `planning` core is adapted from cotengra 0.8.3 for the covered
-CPU-only, Torch-free subset: greedy, serial greedy-family `HyperOptimizer`,
+CPU-only, Torch-free subset: greedy, optimal, serial greedy-family `HyperOptimizer`,
 slicing, tree reconfiguration, and Stage 5's shape-only contraction width. It
 is not the full cotengra feature set, and the default backend is still
 `reference`: external cotengra has not been removed, `path_search.py` remains

@@ -83,6 +83,13 @@ GRID_SLICED = ("grid", 7, {
 })
 
 WORKLOADS = (
+    ("chain_optimal", ("chain", 3, {**CHAIN[2], "methods": "optimal"})),
+    ("ring_optimal", ("ring", 5, {
+        **RING_SLICED_16[2], "methods": ("optimal",), "minimize": "flops",
+    })),
+    ("chain_optimal_slices", ("chain", 3, {
+        **CHAIN_TARGET_SLICES_2[2], "methods": "optimal",
+    })),
     ("chain_nonsliced", CHAIN),
     ("chain_sliced_greedy", CHAIN_SLICED_GREEDY),
     ("chain_target_slices_2", CHAIN_TARGET_SLICES_2),
@@ -412,6 +419,17 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                 assert not loaded, loaded
 
             assert_clean()
+            optimal = search_contraction_plan(
+                nodes,
+                output,
+                target_peak_elements=512,
+                methods="optimal",
+                planner_backend="auto",
+            )
+            assert optimal.planner_backend == "native"
+            assert not blocker.hits, blocker.hits
+            assert_clean()
+
             native = search_contraction_plan(
                 nodes,
                 output,
@@ -775,7 +793,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             metadata_scalar[0].tensor.shape,
         )
 
-    def test_complete_plan_and_pair_step_parity_for_seven_workloads(
+    def test_complete_plan_and_pair_step_parity_for_all_workloads(
         self,
     ) -> None:
         for workload_name, (kind, seed, params) in WORKLOADS:
@@ -927,6 +945,24 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
             parallel_auto.contraction_path_source,
             "cotengra:0.8.3",
         )
+
+    def test_optimal_dispatch_preserves_objective(self) -> None:
+        nodes, output = self.make_nodes("chain")
+        for backend, module in (("auto", self.planner_backend), ("reference", ctg)):
+            with self.subTest(backend=backend), mock.patch.object(
+                module, "OptimalOptimizer", wraps=module.OptimalOptimizer
+            ) as optimizer:
+                self.run_plan(
+                    nodes,
+                    output,
+                    backend=backend,
+                    params={
+                        "methods": "optimal",
+                        "minimize": "flops",
+                        "target_peak_elements": 512,
+                    },
+                )
+                optimizer.assert_called_once_with(minimize="flops", accel=False)
 
     def test_reference_optimizer_identity_and_serial_configuration(
         self,

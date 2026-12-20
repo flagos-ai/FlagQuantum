@@ -29,7 +29,7 @@ import torch
 
 from .models import TensorNetworkNode
 from .path_search import _DryRunTensor, _label_dims
-from .planning import ContractionTree, GreedyOptimizer
+from .planning import ContractionTree, GreedyOptimizer, OptimalOptimizer
 from .planning import HyperOptimizer as _PlanningHyperOptimizer
 from .planning import hyper as _planning_hyper
 
@@ -37,7 +37,7 @@ PLANNER_BACKEND_ENV = "FLAGQUANTUM_TN_PLANNER_BACKEND"
 VALID_PLANNER_BACKENDS = ("reference", "native", "auto")
 DEFAULT_PLANNER_BACKEND = "reference"
 
-_NATIVE_GREEDY_METHODS = ("greedy",)
+_DIRECT_METHODS = (("greedy",), ("optimal",))
 _NATIVE_HYPER_METHODS = frozenset(("greedy", "random-greedy"))
 
 
@@ -344,10 +344,6 @@ def _normalize_methods(
     return tuple(methods)
 
 
-def _is_single_greedy(methods: Sequence[str] | str | None) -> bool:
-    return _normalize_methods(methods) == _NATIVE_GREEDY_METHODS
-
-
 def _native_can_cover(
     *,
     methods: Sequence[str] | str | None,
@@ -356,7 +352,7 @@ def _native_can_cover(
     """Return whether native planning exactly covers the requested semantics."""
 
     normalized = _normalize_methods(methods)
-    if normalized == _NATIVE_GREEDY_METHODS:
+    if normalized in _DIRECT_METHODS:
         return True
     if not normalized or any(
         method not in _NATIVE_HYPER_METHODS for method in normalized
@@ -396,8 +392,12 @@ def _reference_search(
     target_slices: int | None,
 ) -> Any:
     normalized_methods = _normalize_methods(methods)
-    if _is_single_greedy(normalized_methods):
-        optimizer = ctg.GreedyOptimizer(temperature=0.0, accel=False)
+    if normalized_methods in _DIRECT_METHODS:
+        optimizer = (
+            ctg.OptimalOptimizer(minimize=minimize, accel=False)
+            if normalized_methods == ("optimal",)
+            else ctg.GreedyOptimizer(temperature=0.0, accel=False)
+        )
         dynamic_path = optimizer(inputs, output, dims)
         tree = ctg.ContractionTree.from_path(
             inputs=inputs,
@@ -408,6 +408,7 @@ def _reference_search(
         if target_slices is not None and int(target_slices) > 1:
             tree.slice_(
                 target_slices=int(target_slices),
+                allow_outer=normalized_methods != ("optimal",),
                 temperature=0.0,
                 minimize=str(minimize),
                 seed=int(seed),
@@ -415,7 +416,8 @@ def _reference_search(
             )
         elif tree.max_size() > int(target_peak_elements):
             tree.slice_and_reconfigure_(
-                target_size=int(target_peak_elements)
+                target_size=int(target_peak_elements),
+                allow_outer=normalized_methods != ("optimal",),
             )
         return tree
 
@@ -466,8 +468,12 @@ def _native_search(
     target_slices: int | None,
 ) -> ContractionTree:
     normalized_methods = _normalize_methods(methods)
-    if _is_single_greedy(normalized_methods):
-        optimizer = GreedyOptimizer(temperature=0.0, accel=False)
+    if normalized_methods in _DIRECT_METHODS:
+        optimizer = (
+            OptimalOptimizer(minimize=minimize, accel=False)
+            if normalized_methods == ("optimal",)
+            else GreedyOptimizer(temperature=0.0, accel=False)
+        )
         dynamic_path = optimizer(inputs, output, dims)
         tree = ContractionTree.from_path(
             inputs=inputs,
@@ -478,6 +484,7 @@ def _native_search(
         if target_slices is not None and int(target_slices) > 1:
             tree.slice_(
                 target_slices=int(target_slices),
+                allow_outer=normalized_methods != ("optimal",),
                 temperature=0.0,
                 minimize=str(minimize),
                 seed=int(seed),
@@ -485,7 +492,8 @@ def _native_search(
             )
         elif tree.max_size() > int(target_peak_elements):
             tree.slice_and_reconfigure_(
-                target_size=int(target_peak_elements)
+                target_size=int(target_peak_elements),
+                allow_outer=normalized_methods != ("optimal",),
             )
         return tree
 
