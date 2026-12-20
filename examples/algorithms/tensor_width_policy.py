@@ -42,7 +42,8 @@ def main() -> None:
             f"Width {width:g}: ADCR {'selected' if width > 12 else 'not selected'}; {actual.numel()} complex outputs"
         )
     print(
-        "Optional Cotengra plans shapes; native PyTorch executes. Added physical gates: 0."
+        "Native planning computes shapes; native PyTorch executes. "
+        "Added physical gates: 0."
     )
 
 

@@ -14,6 +14,10 @@ evidence.
   and bounded-optimal contraction-order search.
 - Start in `contraction.py` for slicing-plan construction, contraction profiles,
   and sliced contraction execution.
+- Start in `planner_backend.py` for backend selection (`reference`, `native`,
+  `auto`) and the metadata-only bridge to the Torch-free planning core.
+- Start in `planning/` for the CPU-only, Torch-free contraction planning core
+  aligned with cotengra 0.8.3's covered pure-Python subset.
 - Start in `local.py` for Circuit/IR adaptation, local plan construction, and
   local numerical execution.
 - Start in `observables.py` for Pauli/Hamiltonian plans, MPO compression, and
@@ -66,18 +70,43 @@ represented state:
 planners can return different costs for the same network and a recorded cost is
 only traceable with the search that produced it. This package's own search and
 its own slicers report `native`. A sliced profile inherits the source of the
-slicing plan it is built on, so when a slicing plan carries an external
-provenance the profile reports that instead; `cotengra_slicing_plan` is the route
-that records one, as `cotengra:<version>`. `opt_einsum` is surveyed in the parity
-strategy's licence table but is not adopted here, so no route reports it.
+slicing plan it is built on:
+
+- `TensorNetworkContractionPlan.cotengra_slicing_plan(planner_backend=...)`
+  keeps its historical name and delegates through `planner_backend.py`. Backend
+  resolution checks the explicit `planner_backend=` argument, then
+  `FLAGQUANTUM_TN_PLANNER_BACKEND`, then the built-in default `reference`.
+- `reference` invokes the optional external cotengra package; parity tests and
+  benchmarks pin `cotengra==0.8.3` and its pure-Python serial path. The slicing
+  plan records `cotengra:<version>`.
+- `native` invokes only `planning/`, does not import or require cotengra, and
+  rejects unsupported options explicitly. The slicing plan records
+  `native:planning`.
+- `auto` selects `native` only when the internal capability table covers the
+  requested method and parallelism semantics; otherwise it falls back to
+  `reference` and records the backend actually used.
+
+The native `planning` core is adapted from cotengra 0.8.3 for the covered
+CPU-only, Torch-free subset: greedy, serial greedy-family `HyperOptimizer`,
+slicing, tree reconfiguration, and Stage 5's shape-only contraction width. It
+is not the full cotengra feature set, and the default backend is still
+`reference`: external cotengra has not been removed, `path_search.py` remains
+for the other existing strategies, and GPU or Triton numerical execution is not
+migrated. `contraction_width.py` now delegates its locked shape-only width
+calculation to native planning without importing cotengra at runtime; it
+preserves cotengra 0.8.3's single-leaf raw-size behavior and returns `float`.
+`opt_einsum` is surveyed in the parity strategy's licence table but is not
+adopted here, so no route reports it.
 
 These costs are estimates of a plan, not measured runtime or achieved-memory
-evidence. Every native objective is a self-built search heuristic. The `optimal`
-objective is exact only up to the node ceiling `_contract_nodes_optimal` accepts
-(`max_nodes`, 7 by default); above that ceiling it delegates to a bounded beam
-search, so an `optimal` cost must not be presented as exact for a larger network.
-No strategy here may be described as a cuTensorNet-class or cotengra-class
-planner.
+evidence. Strategies under `path_search.py` are existing self-built search
+heuristics; the `optimal` objective there is exact only up to the node ceiling
+`_contract_nodes_optimal` accepts (`max_nodes`, 7 by default), and above that
+ceiling it delegates to a bounded beam search, so an `optimal` cost must not be
+presented as exact for a larger network. Do not describe those strategies as
+cuTensorNet-class. The separate cotengra-aligned `planning` core covers only the
+serial pure-Python subset and must not be presented as covering cotengra's
+accelerated backends.
 
 ## Explicit dense register inspection
 
