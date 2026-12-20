@@ -372,3 +372,33 @@ explains why explicit provider declarations replace Python method reflection,
 which source decomposition errors retain leaves, and why native materialized
 graphs propagate classifier failures instead of running a foreign lazy factory.
 Use existing Compiler expansion and Simulation suppliers for this workflow.
+
+### Reusing a slicing plan across ranks
+
+Build a contraction plan with the batch size, dtype and device used for
+execution. For example, on each CPU rank with the same circuit and parameters:
+
+```python
+from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+from flagquantum.runtime.executors.tensor_network.execution import (
+    run_distributed_tensor_network,
+)
+
+plan = build_local_tensor_network(circuit)
+slicing = plan.cotengra_slicing_plan(
+    planner_backend="native", methods="optimal",
+    target_peak_elements=256, target_slices=2,
+)
+local = plan.contract_slicing_plan(slicing)
+state = run_distributed_tensor_network(
+    circuit, slicing_plan=slicing, world_size=2, distributed_executor="torch",
+    backend="gloo", device="cpu",
+).state()
+```
+
+Use a small circuit with internal edges and a configured process group.
+Each rank needs the same path and at least one owned slice. Every rank must
+differentiate the same scalar loss on the replicated output. The executor
+sums input gradients before gate differentiation. Do not reduce them again.
+Ownership applies to the initial state contraction. The full output remains
+replicated, and refresh and observable methods use the local facade.
