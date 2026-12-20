@@ -41,7 +41,10 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
         or matrix.shape[0] < 8
         or matrix.shape[1] != 1
         or matrix.shape[-2] != matrix.shape[-1]
-        or matrix.shape[-1] not in (64, 128, 256)
+        or matrix.shape[-1] not in (32, 64, 128, 256)
+        or (
+            matrix.shape[-1] == 32 and (torch.is_grad_enabled() or matrix.shape[0] < 12)
+        )
         or _training_mode("FQ_MPS_SVD_STREAMS", matrix.device) != "1"
     ):
         return None
@@ -51,7 +54,12 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
         caller = torch.cuda.current_stream()
         # Allocate all factors on the caller stream. The worker threads
         # write disjoint slices and finish before any buffer can be reused.
-        chunks = min(8, matrix.shape[0] // 2)
+        # Avoid a three-matrix tail when splitting an odd number of bonds.
+        chunks = (
+            min(8, (matrix.shape[0] + 1) // 2)
+            if not torch.is_grad_enabled()
+            else min(8, matrix.shape[0] // 2)
+        )
         u = torch.empty_like(matrix, memory_format=torch.contiguous_format).mT
         vh = torch.empty_like(u)
         singular = matrix.real.new_empty(matrix.shape[:-1])

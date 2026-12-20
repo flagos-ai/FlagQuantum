@@ -130,3 +130,25 @@ def test_forward_plan(monkeypatch: pytest.MonkeyPatch) -> None:
         actual = run_mps(c, max_bond=2)
         assert actual._cap_may_bind
         torch.testing.assert_close(actual.to_statevector(), ref.to_statevector())
+
+
+def test_stress_results_cannot_replace_core() -> None:
+    from benchmarks.mps_forward_parity import STRESS, regression
+
+    stress = [dict(case=asdict(c), speedup=2.0) for c in STRESS]
+    assert summary(stress, STRESS)["target_met"]
+    assert not summary(stress)["complete"]
+    assert not summary(stress[:-1], STRESS)["complete"]
+    stress[-1]["speedup"] = None
+    assert summary(stress, STRESS)["geomean"] is None
+    report = dict(
+        schema="v1",
+        device="test",
+        torch_version="test",
+        cuquantum_version="test",
+        flags={},
+        fidelity_tolerance=1e-5,
+        norm_squared_tolerance=1e-4,
+    )
+    with pytest.raises(ValueError, match="suite mismatch"):
+        regression(dict(report, suite="stress"), report)

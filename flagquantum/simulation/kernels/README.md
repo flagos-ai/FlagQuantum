@@ -1676,3 +1676,18 @@ invalidate the geometric mean. The command fails below 1.5x or when any
 paired FlagQuantum median exceeds 105% of the supplied baseline. Use at
 least five timed samples for regression checks. A repeat on one GPU is
 local evidence only. It cannot establish distributed scalability.
+
+Run the separate stress suite with
+`python -m benchmarks.mps_forward_parity --suite stress --output stress.json`.
+It adds other seeds, tighter caps, an odd bond cap and nonlocal gates under
+truncation. A missing or inaccurate case invalidates the entire suite's
+geometric mean. Regression comparisons require matching suites. Reports
+without a suite label refer to the original core suite.
+
+The `fq_validation` fields describe the untimed check run. Peak delta is
+the PyTorch CUDA allocator high-water mark above live allocations just
+before FlagQuantum execution. It excludes other allocators and does not
+measure cuQuantum memory. Output bytes count logical tensor elements.
+The SVD stream policy now includes complex64 32-by-32 spatial batches of
+at least 12 bonds under no_grad. It keeps the gesvd driver and the existing
+stream opt-out. Odd batches can use an additional worker up to eight.

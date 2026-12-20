@@ -90,3 +90,26 @@ def test_repeated_projected_splits(monkeypatch: pytest.MonkeyPatch) -> None:
             expected = grad
         else:
             torch.testing.assert_close(grad, expected, atol=0, rtol=0)
+
+
+@cuda
+@pytest.mark.gpu
+@pytest.mark.parametrize(("bonds", "width"), [(12, 32), (13, 32), (11, 64), (25, 128)])
+def test_forward_stream_buckets(
+    monkeypatch: pytest.MonkeyPatch, bonds: int, width: int
+) -> None:
+    monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "1")
+    with torch.cuda.stream(torch.cuda.Stream()):
+        x = torch.randn(bonds, 1, width, width, device="cuda", dtype=torch.complex64)
+        if width == 32:
+            assert svd_streams._streamed_svd(x, "gesvd") is None
+        with torch.no_grad():
+            if width == 32:
+                assert svd_streams._streamed_svd(x[:11], "gesvd") is None
+            ref = torch.linalg.svd(x, full_matrices=False, driver="gesvd")
+            factors = svd_streams._streamed_svd(x, "gesvd")
+            assert factors is not None
+            for actual, expected in zip(factors, ref, strict=True):
+                torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+            monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "0")
+            assert svd_streams._streamed_svd(x, "gesvd") is None

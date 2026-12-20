@@ -49,6 +49,15 @@ SUITE = (
     Case("brickwork", 32, 14, 32),
     Case("brickwork", 64, 16, 64),
 )
+STRESS = (
+    Case("brickwork", 32, 14, 16, 302),
+    Case("brickwork", 48, 12, 16, 777),
+    Case("brickwork", 32, 14, 32, 777),
+    Case("brickwork", 24, 10, 13, 123),
+    Case("random", 10, 8, 8, 777),
+    Case("qaoa", 12, 5, 8, 123),
+    Case("tfim", 12, 6, 8, 777),
+)
 DRIVERS = ("gesvd", "gesvdj", "gesvdp")
 FIDELITY_TOL = 1e-5
 NORM_TOL = 1e-4
@@ -185,11 +194,30 @@ def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
         circuit.any(*wires, matrix=matrix, name="prebuilt")
         operands.append((list(wires), matrix.reshape([2] * (2 * len(wires)))))
 
+    diagnostics: dict[str, int] = {}
+
     def run(name: str, check: bool) -> tuple[float, Sites]:
         if name == "fq":
+            if check:
+                torch.cuda.synchronize(device)
+                torch.cuda.reset_peak_memory_stats(device)
+                allocated = torch.cuda.memory_allocated(device)
             start = stamp()
             state = run_mps(circuit, max_bond=case.cap, device=device, cutoff=0.0)
             end = stamp()
+            if check:
+                diagnostics.update(
+                    torch_peak_delta_bytes=torch.cuda.max_memory_allocated(device)
+                    - allocated,
+                    output_bytes=sum(
+                        x.numel() * x.element_size() for x in state.tensors
+                    ),
+                    max_bond=state.max_bond,
+                    triton_two_site_regions=state.triton_two_site_regions,
+                    eager_two_site_regions=state.eager_two_site_regions,
+                    spatial_buckets=state.spatial_two_site_bucket_count,
+                    swaps=state.local_swap_count,
+                )
             return end - start, [a[0] for a in state.tensors] if check else []
         network = NetworkState(
             [2] * case.wires,
@@ -267,6 +295,7 @@ def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
         case=asdict(case),
         gates=len(gates),
         metrics=checks,
+        fq_validation=diagnostics,
         errors=errors,
         qualified=qualified,
         samples_ms=times,
@@ -299,11 +328,13 @@ def qualifies(checks: dict[str, dict[str, float]], name: str, case: Case) -> boo
     )
 
 
-def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
+def summary(
+    results: list[dict[str, Any]], suite: tuple[Case, ...] = SUITE
+) -> dict[str, Any]:
     ratios = [r["speedup"] for r in results if r.get("speedup") is not None]
-    complete = [r["case"] for r in results] == [asdict(case) for case in SUITE] and len(
+    complete = [r["case"] for r in results] == [asdict(case) for case in suite] and len(
         ratios
-    ) == len(SUITE)
+    ) == len(suite)
     mean = statistics.geometric_mean(ratios) if complete else None
     return dict(
         qualified_cases=len(ratios),
@@ -326,12 +357,15 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
     ):
         if report[key] != baseline[key]:
             raise ValueError(f"Baseline mismatch: {key}")
+    suite = STRESS if report.get("suite") == "stress" else SUITE
+    if report.get("suite", "core") != baseline.get("suite", "core"):
+        raise ValueError("Baseline suite mismatch")
     ratios = {}
     for data in (baseline, report):
-        if not summary(data["results"])["complete"]:
+        if not summary(data["results"], suite)["complete"]:
             raise ValueError("Regression comparison requires two complete suites")
     for case, old, new in zip(
-        SUITE, baseline["results"], report["results"], strict=True
+        suite, baseline["results"], report["results"], strict=True
     ):
         for row in (old, new):
             if not qualifies(row["metrics"], "fq", case):
@@ -354,7 +388,9 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--suite", choices=("core", "stress"), default="core")
     args = parser.parse_args()
+    suite = STRESS if args.suite == "stress" else SUITE
     if args.baseline and args.baseline.resolve() == args.output.resolve():
         parser.error("Use separate baseline and output files")
     baseline = (
@@ -376,6 +412,7 @@ def main() -> None:
     results: list[dict[str, Any]] = []
     report = dict(
         schema="mps-forward-parity-v1",
+        suite=args.suite,
         device=torch.cuda.get_device_name(),
         torch_version=torch.__version__,
         cuquantum_version=cuquantum.__version__,
@@ -400,15 +437,15 @@ def main() -> None:
         norm_squared_tolerance=NORM_TOL,
         results=results,
     )
-    for case in SUITE:
+    for case in suite:
         try:
             result = evaluate(case, gates_for(case), args.repeats)
         except Exception as exc:
             result = dict(case=asdict(case), error=str(exc), speedup=None)
         results.append(result)
         print(case.name, result.get("speedup"), result.get("error"), flush=True)
-        report["summary"] = summary(results)
-        if baseline is not None and len(results) == len(SUITE):
+        report["summary"] = summary(results, suite)
+        if baseline is not None and len(results) == len(suite):
             try:
                 report["regression"] = regression(report, baseline)
             except (ValueError, KeyError, TypeError) as exc:
@@ -416,7 +453,7 @@ def main() -> None:
         args.output.write_text(
             json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         )
-    if not summary(results)["target_met"] or (
+    if not summary(results, suite)["target_met"] or (
         baseline is not None and not report["regression"]["passed"]
     ):
         raise SystemExit(1)
