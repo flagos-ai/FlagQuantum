@@ -1616,7 +1616,7 @@ a static policy based on local measurements. It performs no startup timing.
 | --- | --- | --- |
 | Trainable RY then RZ | Triton if installed, otherwise batched PyTorch | `FQ_MPS_TRAINING_ROTATIONS` |
 | Z/ZZ energy | Batch the coefficient copy, preserve contraction order | `FQ_MPS_TRAINING_Z_ZZ` |
-| Frozen projection | Batched PyTorch | `FQ_MPS_SVD_PROJECTION` |
+| Frozen projection | Batched PyTorch for one complex64 sample, matrix dimensions up to 64 and retained rank up to 32. Larger projections stay per bond. | `FQ_MPS_SVD_PROJECTION` |
 | Large independent SVD solves | Concurrent gesvd for eligible buckets | `FQ_MPS_SVD_STREAMS` |
 
 An explicit override takes precedence, including `0` to disable a single

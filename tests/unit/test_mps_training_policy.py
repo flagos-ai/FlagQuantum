@@ -42,7 +42,6 @@ def test_auto_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(training_policy, "find_spec", lambda name: object())
     for flag, default in (
         ("FQ_MPS_TRAINING_ROTATIONS", "triton"),
-        ("FQ_MPS_SVD_PROJECTION", "torch"),
         ("FQ_MPS_SVD_STREAMS", "1"),
     ):
         monkeypatch.delenv(flag, raising=False)
@@ -87,3 +86,20 @@ def test_auto_training(monkeypatch: pytest.MonkeyPatch) -> None:
             reference = grad
         else:
             torch.testing.assert_close(grad, reference, atol=1e-5, rtol=1e-5)
+
+
+def test_large_projection_preserves_per_bond_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(training_policy, "_auto_enabled", lambda device: True)
+    monkeypatch.delenv("FQ_MPS_SVD_PROJECTION", raising=False)
+    small = torch.empty(9, 1, 64, 64, dtype=torch.complex64)
+    large = torch.empty(9, 1, 256, 256, dtype=torch.complex64)
+    assert training_policy._projection_mode(small, 32) == "torch"
+    assert training_policy._projection_mode(small, 33) is None
+    assert training_policy._projection_mode(small.expand(9, 2, 64, 64), 32) is None
+    assert training_policy._projection_mode(large, 128) is None
+    monkeypatch.setenv("FQ_MPS_SVD_PROJECTION", "torch")
+    assert training_policy._projection_mode(large, 128) == "torch"
+    monkeypatch.setenv("FQ_MPS_SVD_PROJECTION", "0")
+    assert training_policy._projection_mode(small, 32) == "0"

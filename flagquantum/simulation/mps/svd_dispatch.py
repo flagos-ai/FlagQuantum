@@ -17,7 +17,7 @@ from ..kernels.dispatch import (
     _select_cataloged_kernel,
 )
 from .models import MPSConfig
-from .training_policy import _training_mode
+from .training_policy import _projection_mode
 
 _Stats = Callable[
     [torch.Tensor, torch.Tensor, torch.Tensor, int, float], list[list[float]]
@@ -106,17 +106,16 @@ def _bucket_projection(
     statistics: list[tuple[int, float | None, float]],
 ) -> tuple[torch.Tensor, ...] | None:
     """Batch equal ranks and unbind once to avoid per-bond select backward."""
-    mode = _training_mode("FQ_MPS_SVD_PROJECTION", matrices.device)
     if (
-        mode not in ("torch", "triton")
-        or not matrices.requires_grad
+        not matrices.requires_grad
         or config.truncated_gradient != "projected_stop_subspace"
         or matrices.shape[0] < 2
         or not statistics
     ):
         return None
     rank = statistics[0][0]
-    if any(r != rank for r, _, _ in statistics):
+    mode = _projection_mode(matrices, rank)
+    if mode not in ("torch", "triton") or any(r != rank for r, _, _ in statistics):
         return None
     basis = u.detach()[..., :rank]
     if (

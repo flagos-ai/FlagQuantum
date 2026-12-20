@@ -26,8 +26,22 @@ def _training_mode(name: str, device: torch.device) -> str | None:
         return override
     if name == "FQ_MPS_TRAINING_ROTATIONS":
         return "triton" if find_spec("triton") is not None else "torch"
-    if name == "FQ_MPS_SVD_PROJECTION":
-        return "torch"
     if name == "FQ_MPS_SVD_STREAMS":
         return "1"
+    return None
+
+
+def _projection_mode(matrices: torch.Tensor, rank: int) -> str | None:
+    """Larger batched GEMMs can perturb the next truncated subspace."""
+    explicit = os.getenv("FQ_MPS_SVD_PROJECTION")
+    if explicit is not None:
+        return explicit
+    if (
+        matrices.dtype == torch.complex64
+        and matrices.shape[1] == 1
+        and max(matrices.shape[-2:]) <= 64
+        and rank <= 32
+        and _auto_enabled(matrices.device)
+    ):
+        return "torch"
     return None
